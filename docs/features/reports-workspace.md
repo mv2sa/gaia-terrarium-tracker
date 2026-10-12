@@ -54,6 +54,14 @@ remains visible and blocks generation; Back/Forward restores Reports scope.
 The shared header day picker is hidden in Overview and Reports; Reports has its own range controls.
 Timeline, Trends and Settings retain the day picker, date value, accessible name and URL date state.
 
+The five-view navigation reflows rather than shrinking or splitting its labels. Normal text keeps
+48px-high controls and `--text-sm` labels: the measured 320/330/340px layouts use two rows (3 + 2),
+while 390/480/600px use one row of five. The existing narrow-screen breakpoint is 380px. At 320px
+with 200% root text, navigation uses three rows (2 + 2 + 1); the measured content-driven height is
+73.390625px and labels grow from 12.8px to 25.6px. Overview, Timeline, Reports and Settings share
+this geometry. Every label remains a single whole word, all five icons remain visible, touch
+targets remain at least 44px, and neither labels, the control panel nor the page overflow.
+
 Reports has a native grouped scope selector, 3/7/14/30/90/365-day presets (30 default), custom dates
 up to 366 inclusive civil dates, and the eleven section choices with existing per-scope preferences.
 Overview report links open this workspace with the chosen scope without generating a report.

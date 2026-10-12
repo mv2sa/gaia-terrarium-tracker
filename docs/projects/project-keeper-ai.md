@@ -146,6 +146,38 @@ archive retirement, CV, sensor-authority changes, recovery, or data migration.
   namespaces and the Git tag, ran dry first, then appended the immutable ledger reservation.
   Earlier ledger bytes are preserved. Publication waits for the integrated exact gate, merge and
   applicable master CI; the source is not rebuilt from a mutable checkout or retargeted later.
+- First full-gate result: candidate `dff0f38e` failed the EV-04 rename inventory because four new
+  frontend tests duplicated the retained internal app-context namespace literal. Node ran 13,421
+  passing tests, one failure and fifteen existing skips; no full-gate receipt was accepted. The
+  tests now import the existing runtime-context accessor instead of adding namespace exemptions.
+  Focused acceptance passes eleven frontend tests, forty-four rename tests and the real rename
+  checker. Production behavior and independent code/visual approvals are unchanged.
+- The unused **3.13.0** reservation is retained verbatim and will not be retargeted or published
+  from that ungated source. After exact acceptance, the corrected immutable application source
+  will receive a **3.13.1** reservation. No image publication or live deployment has occurred.
+- Corrected full-gate run: all 763 executed Node suites / 13,422 tests passed with strict backend
+  and expanded coverage acceptance (fifteen existing skips); all 172 frontend suites passed.
+  The gate reached browsers and found seven outdated smoke expectations: the removed Settings/
+  Overview report modal and four-tab single-row navigation. Equivalent Reports idle/busy/cancel/
+  stale-session, lengths/preferences and critical-tab checks are being migrated; five-tab text
+  reflow retains exact geometry, readable labels, touch targets and no overflow. Other browser
+  journeys passed (Arcadia 2, Evergreen 12, Owner 7). No full acceptance receipt was published.
+- Deployment preparation remains non-mutating: canonical three-file preflight and pinned rollback
+  image availability passed. The reviewed operation holds one shared flock across env/update/up/
+  verification/rollback, scrubs Compose overrides and changes only the image reference. A private
+  env-only transaction utility passed ten synthetic tests; implementation security review is active.
+  No live env, service, authority, credentials or hardware has been changed.
+- Smoke migration accepted: parent independently ran all four affected browser files together,
+  47 tests passing. Independent review confirms equivalent idle/busy/confirmed-abort/stale-session,
+  exact download, length preference/query, no-auto-generation and critical-tab guarantees. Measured
+  five-tab reflow is exact (3+2 narrow normal, five wider normal, 2+2+1 at 200% text), with all
+  controls/whole-word labels visible, 44px+ targets and no overflow; no production CSS change.
+  The foreground tool timeout was not test failure: the original run was allowed to terminate,
+  then a bounded background rerun produced the verified complete result. Full gate rerun is next.
+- Env transaction implementation is independently approved at its recorded private source hash;
+  parent repeated all ten synthetic tests. Capture/prepare buffers remain private, uncertain
+  commits stop before `up`, rollback is pinned and the full operation holds one lock. Final runner
+  code and exact 3.13.1 source/digest binding remain prerequisites for any live operation.
 
 ### Owner tests after authorized app-only delivery
 

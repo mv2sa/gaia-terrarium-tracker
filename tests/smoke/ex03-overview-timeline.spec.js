@@ -168,55 +168,121 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
   });
 }
 
-test('EX03 navigation preserves normal-size labels and reflows 200% text across Overview, Timeline and Settings', async ({ page }, info) => {
-  await page.setViewportSize({ width: 320, height: 720 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const { errors } = await fixture(page);
-  await page.goto('/?date=2026-07-10');
-  await expect(page.locator('#app-loading-splash')).toBeHidden();
-  await expect(page.locator('.overview-card')).toBeVisible();
-  await settleLayout(page);
-  const nav = page.locator('.sidebar-nav');
-  const normalLayouts = [];
-  for (const width of [320, 330, 340, 390, 480, 600]) {
-    await page.setViewportSize({ width, height: 720 });
-    await settleLayout(page);
+test.describe('EX03 navigation five-view geometry', () => {
+  const labels = ['Overview', 'Timeline', 'Trends', 'Reports', 'Settings'];
+  const views = ['overview', 'timeline', 'reports', 'settings'];
+  const normalRows = { 320: [3, 2], 330: [3, 2], 340: [3, 2], 390: [5], 480: [5], 600: [5] };
+  async function measureNavigation(nav) {
     const geometry = await navigationGeometry(nav);
-    normalLayouts.push(geometry);
-    expect(geometry.documentWidth, `${width}px document fits the viewport`).toBeLessThanOrEqual(width);
-    expect(geometry.rows, `${width}px normal-size navigation stays in one row`).toBe(1);
-    for (const button of geometry.buttons) {
-      // Measured on master with both fallback sans-serif and loaded Outfit.
-      expect(button.height, `${width}px ${button.label} keeps its original height`).toBeCloseTo(48, 1);
-      expect(button.labelLines, `${width}px ${button.label} stays on one line`).toBe(1);
-    }
+    const typography = await nav.evaluate(el => {
+      const reference = document.createElement('span');
+      reference.style.fontSize = 'var(--text-sm)';
+      reference.style.position = 'absolute';
+      el.append(reference);
+      const minimumLabelSize = parseFloat(getComputedStyle(reference).fontSize);
+      reference.remove();
+      const rows = new Map();
+      const fontSizes = [...el.querySelectorAll('.tab-btn')].map(button => {
+        rows.set(button.offsetTop, (rows.get(button.offsetTop) || 0) + 1);
+        return parseFloat(getComputedStyle(button.querySelector('.nav-label')).fontSize);
+      });
+      return { rowPattern: [...rows.values()], minimumLabelSize, fontSizes };
+    });
+    return { ...geometry, ...typography };
   }
-  await test.info().attach('normal-navigation-geometry', { body: JSON.stringify(normalLayouts), contentType: 'application/json' });
-  await page.setViewportSize({ width: 320, height: 720 });
-  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-  await settleLayout(page);
-
-  for (const tab of ['overview', 'timeline', 'settings']) {
+  async function activateView(page, tab) {
     await page.locator(`[data-tab="tab-${tab}"]`).click();
     await expect(page.locator(`#tab-${tab}`)).toHaveClass(/active/);
     if (tab === 'timeline') await expect(page.locator('#timeline-list')).toContainText('Original caretaker text');
     if (tab === 'settings') await expect(page.locator('#setup-validation-body')).toContainText('Record storage');
+    if (tab === 'reports') {
+      await expect(page.locator('#date-select')).toBeHidden();
+      await expect(page.locator('#reports-scope')).toHaveValue(enclosure.id);
+    }
     await settleLayout(page);
-    const geometry = await navigationGeometry(nav);
-    expect(geometry.documentWidth, `${tab} document fits the viewport`).toBeLessThanOrEqual(geometry.viewportWidth);
-    expect(geometry.panelWidth, `${tab} control panel does not overflow`).toBeLessThanOrEqual(geometry.panelClientWidth);
-    expect(geometry.rows, 'Enlarged navigation uses two readable rows').toBe(2);
-    for (const button of geometry.buttons) {
+  }
+  function expectReadable(geometry, context) {
+    expect(geometry.buttons.map(button => button.label)).toEqual(labels);
+    expect(geometry.documentWidth, `${context} document fits the viewport`).toBeLessThanOrEqual(geometry.viewportWidth);
+    expect(geometry.panelWidth, `${context} control panel does not overflow`).toBeLessThanOrEqual(geometry.panelClientWidth);
+    geometry.buttons.forEach((button, index) => {
       expect(button.width).toBeGreaterThanOrEqual(44); expect(button.height).toBeGreaterThanOrEqual(44);
       expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
       expect(button.labelWidth).toBeLessThanOrEqual(button.labelClientWidth);
-      expect(button.labelLines, `${tab} ${button.label} has no mid-word break at 200%`).toBe(1);
-    }
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.screenshot({ path: info.outputPath(`${tab}-320-text-zoom.png`), fullPage: true, animations: 'disabled' });
-    await test.info().attach(`${tab}-text-zoom-geometry`, { body: JSON.stringify(geometry), contentType: 'application/json' });
+      expect(button.labelLines, `${context} ${button.label} stays a single whole word`).toBe(1);
+      expect(geometry.fontSizes[index], `${context} ${button.label} retains at least --text-sm`).toBeGreaterThanOrEqual(geometry.minimumLabelSize);
+    });
   }
-  expect(errors).toEqual([]);
+  async function openNavigation(page) {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const controls = await fixture(page);
+    await page.goto('/?date=2026-07-10');
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('.overview-card')).toBeVisible();
+    await settleLayout(page);
+    return { ...controls, nav: page.locator('.sidebar-nav') };
+  }
+  async function captureNavigation(nav, info, tab, scale) {
+    const image = await nav.screenshot({ path: info.outputPath(`${tab}-320-navigation-${scale}.png`), animations: 'disabled' });
+    if (tab === 'reports') {
+      // Shared Playwright output can be cleared by another browser lane. Retain two bounded,
+      // synthetic nav-only review artifacts without touching any visual golden.
+      const directory = '.local-ci-tmp/keeper-reports-navigation';
+      require('node:fs').mkdirSync(directory, { recursive: true });
+      require('node:fs').writeFileSync(`${directory}/reports-320-${scale}.png`, image);
+    }
+  }
+  // Separate normal/enlarged passes retain the suite's 45s timeout while checking all 28 layouts.
+  test('normal text at 320,330,340,390,480,600 across Overview Timeline Reports Settings', async ({ page }, info) => {
+    const { errors, requests, nav } = await openNavigation(page);
+    const normalLayouts = [];
+    for (const width of [320, 330, 340, 390, 480, 600]) {
+      await page.setViewportSize({ width, height: 720 });
+      for (const tab of views) {
+        await activateView(page, tab);
+        const geometry = await measureNavigation(nav);
+        normalLayouts.push({ width, tab, ...geometry });
+        console.log(`NAVIGATION_GEOMETRY ${JSON.stringify(normalLayouts.at(-1))}`);
+        expectReadable(geometry, `${width}px ${tab}`);
+        expect(geometry.rowPattern, `${width}px ${tab} intentional five-view row pattern`).toEqual(normalRows[width]);
+        expect(geometry.rows).toBe(normalRows[width].length);
+        for (const button of geometry.buttons) {
+          expect(button.height, `${width}px ${button.label} retains the 48px normal tier`).toBeCloseTo(48, 1);
+        }
+        await expect(nav.locator('.nav-icon')).toHaveCount(5);
+        for (const icon of await nav.locator('.nav-icon').all()) await expect(icon).toBeVisible();
+        if (width === 320) await captureNavigation(nav, info, tab, 'normal');
+      }
+    }
+    await info.attach('normal-navigation-geometry', { body: JSON.stringify(normalLayouts), contentType: 'application/json' });
+    expect(requests.filter(url => url.pathname === '/api/reports')).toHaveLength(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('200% text at320 across Overview Timeline Reports Settings', async ({ page }, info) => {
+    const { errors, requests, nav } = await openNavigation(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await settleLayout(page);
+    for (const tab of views) {
+      await activateView(page, tab);
+      const geometry = await measureNavigation(nav);
+      console.log(`NAVIGATION_GEOMETRY_200 ${JSON.stringify({ tab, ...geometry })}`);
+      await info.attach(`${tab}-text-zoom-geometry`, { body: JSON.stringify(geometry), contentType: 'application/json' });
+      expectReadable(geometry, `${tab} 200% text`);
+      expect(geometry.rowPattern, '200% text uses three complete-word rows, two/two/one').toEqual([2, 2, 1]);
+      expect(geometry.rows).toBe(3);
+      for (const button of geometry.buttons) {
+        // Measured 73.390625px: the 200% icon/label keep their full content height, not a 48px cap.
+        expect(button.height, 'Enlarged icon and label receive their natural content height').toBeCloseTo(73.4, 1);
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: info.outputPath(`${tab}-320-text-zoom.png`), fullPage: true, animations: 'disabled' });
+      await captureNavigation(nav, info, tab, '200');
+    }
+    expect(requests.filter(url => url.pathname === '/api/reports')).toHaveLength(0);
+    expect(errors).toEqual([]);
+  });
 });
 
 test('EX03 legacy upload link and expired cursor retain filter intent', async ({ page }) => {

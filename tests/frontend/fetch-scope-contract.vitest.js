@@ -159,7 +159,7 @@ describe('terrarium-scoped window.fetch contract', () => {
 
   it('requests Reports with explicit scope exactly once and forwards the abort signal', async () => {
     const { fetchMock } = await loadApp('?terrarium=header-enclosure');
-    const appContext = globalThis[Symbol.for('terrarium-tracker.appContext')];
+    const { appContext } = await import('../../public/app/runtime-context.js');
     const controller = new AbortController();
 
     await appContext.deps.requestReport({
@@ -197,7 +197,7 @@ describe('terrarium-scoped window.fetch contract', () => {
       ${reportsMarkup()}
     `;
     const { fetchMock } = await loadApp('?tab=tab-overview&terrarium=header-enclosure', shellMarkup);
-    const appContext = globalThis[Symbol.for('terrarium-tracker.appContext')];
+    const { appContext } = await import('../../public/app/runtime-context.js');
     appContext.state.terrariumsRegistry = [
       { id: 'header-enclosure', role: 'animal', name: 'Header Enclosure' },
       { id: 'room-reference', role: 'reference', name: 'Room Reference' }
@@ -277,7 +277,7 @@ describe('terrarium-scoped window.fetch contract', () => {
     const { fetchMock } = await loadApp(
       '?date=2026-10-12&tab=tab-reports&terrarium=header-enclosure&reportScope=unknown-explicit', shellMarkup
     );
-    const appContext = globalThis[Symbol.for('terrarium-tracker.appContext')];
+    const { appContext } = await import('../../public/app/runtime-context.js');
     appContext.state.terrariumsRegistry = [{ id: 'header-enclosure', role: 'animal', name: 'Header Enclosure' }];
     appContext.state.defaultTerrarium = 'header-enclosure';
 
@@ -293,7 +293,7 @@ describe('terrarium-scoped window.fetch contract', () => {
 
   it('does not expose a Reports error response body', async () => {
     const { fetchMock } = await loadApp('?terrarium=header-enclosure');
-    const appContext = globalThis[Symbol.for('terrarium-tracker.appContext')];
+    const { appContext } = await import('../../public/app/runtime-context.js');
     fetchMock.mockResolvedValueOnce({ ok: false, json: () => Promise.resolve({ error: '/private/path/secret' }) });
 
     await expect(appContext.deps.requestReport({ scopeId: 'unknown-explicit' })).rejects.toThrow('Reports could not be generated for this scope.');

@@ -239,21 +239,52 @@ test('real length authority loss clears type labels notes and exports before any
   await expect(modal).not.toContainText(/Fern|Private|77\.500000/); await expect(modal.locator('input,textarea,select,canvas,a,[role="tab"]')).toHaveCount(0);
 });
 
-test('Data Report Settings and Overview expose default-on lengths and send the section flag', async () => {
+test('Reports direct entry and Overview shortcut preserve per-scope length and weight section preferences', async () => {
   await seed('svl', null, '120.50', '2026-01-03');
-  await page.addInitScript(() => localStorage.setItem('gaia:data-report-sections:weight-habitat', JSON.stringify({ weights: false, notes: true })));
-  await page.goto(`/?tab=tab-settings&settings=data-support&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
-  const reportToggle = page.locator('#data-report-section .settings-section-toggle');
-  if (await reportToggle.getAttribute('aria-expanded') === 'false') await reportToggle.click();
-  await expect(page.locator('#chk-report-lengths')).toBeChecked(); await expect(page.locator('#chk-report-weights')).not.toBeChecked();
+  await page.addInitScript(() => {
+    const key = 'gaia:data-report-sections:weight-habitat';
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ weights: false, notes: true }));
+  });
+  const reportRequests = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/reports') reportRequests.push(url);
+  });
+
+  await page.goto(`/?tab=tab-reports&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(page.locator('#reports-form')).toBeVisible();
+  await expect(page.locator('#reports-scope')).toHaveValue(terrarium);
+  await expect(page.locator('#chk-report-lengths')).toBeChecked();
+  await expect(page.locator('#chk-report-weights')).not.toBeChecked();
+  expect(reportRequests).toEqual([]);
+
+  await page.goto(`/?tab=tab-overview&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const scopedLink = page.locator(`[data-scoped-view="tab-reports"][data-terrarium="${terrarium}"]`).first();
+  await expect(scopedLink).toBeVisible();
+  await scopedLink.click();
+  await expect(page.locator('#tab-reports')).toHaveClass(/active/);
+  await expect(page.locator('#reports-scope')).toHaveValue(terrarium);
+  expect(new URL(page.url()).searchParams.get('terrarium')).toBe(terrarium);
+  expect(new URL(page.url()).searchParams.get('reportScope')).toBe(terrarium);
+  await expect(page.locator('#chk-report-lengths')).toBeChecked();
+  await expect(page.locator('#chk-report-weights')).not.toBeChecked();
+  expect(reportRequests).toEqual([]);
+
   await page.locator('#chk-report-lengths').uncheck();
-  const requested = page.waitForRequest(request => new URL(request.url()).pathname === '/api/context-dump');
-  await page.locator('#btn-download-llm-context').click(); expect(new URL((await requested).url()).searchParams.get('lengths')).toBe('false');
-  await expect(page.locator('#btn-download-llm-context')).toBeEnabled();
-  await page.goto('/?tab=tab-overview'); await expect(page.locator('#app-loading-splash')).toBeHidden();
-  await page.locator('[data-overview-report]').first().click();
-  await expect(page.locator('#chk-overview-report-lengths')).toBeChecked();
-  await page.locator('#chk-overview-report-lengths').uncheck();
-  const overviewRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/context-dump');
-  await page.locator('#btn-download-overview-report').click(); expect(new URL((await overviewRequest).url()).searchParams.get('lengths')).toBe('false');
+  await page.goto(`/?tab=tab-overview&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator(`[data-scoped-view="tab-reports"][data-terrarium="${terrarium}"]`).first().click();
+  await expect(page.locator('#reports-form')).toBeVisible();
+  await expect(page.locator('#chk-report-lengths')).not.toBeChecked();
+  await expect(page.locator('#chk-report-weights')).not.toBeChecked();
+  expect(reportRequests).toEqual([]);
+
+  const requested = page.waitForRequest(request => new URL(request.url()).pathname === '/api/reports');
+  await page.locator('#btn-generate-report').click();
+  const request = await requested;
+  const params = new URL(request.url()).searchParams;
+  expect(params.get('terrarium')).toBe(terrarium);
+  expect(params.get('lengths')).toBe('false');
+  expect(params.get('weights')).toBe('false');
+  await expect(page.locator('#reports-result')).toBeVisible();
+  expect(reportRequests).toHaveLength(1);
 });
