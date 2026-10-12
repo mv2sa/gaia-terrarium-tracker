@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Corrected Reports source passed all 39 local gates; immutable 3.13.1 reserved; integrated reservation gate and app-only delivery pending."
-next: "Gate the reservation candidate, push/merge the integrated PR, verify master CI, publish/deploy app-only and clean safely."
+current: "Standalone Reports delivered app-only as 3.13.1/4cef1409; healthy with preserved bindings; Owner acceptance and delivery receipt pending."
+next: "Merge verified delivery receipt and clean the merged Keeper lane; await Owner acceptance before any AI or automation milestone."
 updated: "2026-10-12"
 ---
 
@@ -193,6 +193,70 @@ complete prior ledger prefix, including unused 3.13.0. This binding is immutable
 reservation/documentation candidate still needs its own exact gate before push/merge; master CI,
 dual-image publication verification, app-only deployment and cleanup remain owed. No live operation
 has occurred, and no data format, authority, recovery, credentials or hardware hold is lifted.
+
+### Merge and publication checkpoint (2026-10-12)
+
+[PR #926](https://github.com/mv2sa/terrarium-tracker/pull/926) merged as
+`10a8fe27b97aa19ecc850cb8ed7379d0faace736`. Its tree
+`810640b11fe935d8e9d3e225e8ce75ac147be4ba` exactly matches integrated head `58e7a002` accepted
+by all 39 local commands in run `ee0f656b-25cb-4135-a125-8c4b6dbca12f` (1,720 seconds).
+The reserved application source `4cef1409` is proven an ancestor of master.
+
+Hosted [run 38301684942](https://github.com/mv2sa/terrarium-tracker/actions/runs/38301684942)
+is **not passed**: all four jobs had zero steps and were refused before startup by GitHub's
+billing/spending-limit restriction. No hosted test ran or reported a code regression. No master
+protected/required check exists. Under the Owner's standing local-authoritative direction, this
+bounded delivery continues on the exact local evidence; this is not a global CI waiver or a lift
+of unrelated holds. The limitation is also recorded on the PR.
+
+The repository's normal dual-image publisher built the detached immutable source and verified both
+namespaces and OCI metadata. Version **3.13.1** / source **`4cef1409b72a7bd7ebc1bfdcf4b311d70dc62dbf`** /
+format **2** resolves to index
+`sha256:d0295e776f299ec34f19e2e69587887fe367b1a02d288b0cbd1679a53b5027c3`, with amd64 child
+`sha256:15787fb6cd2407a7f58ebf26a738c8004d91a33ee37cad250ab17ead7ca1ced2` and arm64 child
+`sha256:2e36e6d8224393fd04ae22241ecc6338049ce8d59f66994996c305e703fc1220`.
+Parent independently reran both official verifiers and pulled that exact index locally.
+The pinned 3.12.7 rollback remains retained; no pruning or live data operation occurred.
+
+The first real-host locked dry run stopped before mutation because Compose interpolation changed
+the prospective image while `env_file` still supplied the old mirror. The bounded private runner
+is correcting that preview with explicit projected-candidate semantics; actual post-commit render
+must match the approved candidate exactly. No live env or service has changed. Final runner review,
+dry/apply verification, delivery evidence and safe cleanup remain owed.
+
+### App-only delivery verified (2026-10-12)
+
+The reviewed locked transaction completed successfully: live version **3.13.1**, full source
+**`4cef1409b72a7bd7ebc1bfdcf4b311d70dc62dbf`**, app-data format **2**, image index **`d0295e77…`**.
+Parent independently verified healthy state, zero restarts, user `10001:10001`, `unless-stopped`,
+all ten exact bind mappings/modes, port binding, and actual network MTU **1280**. Only
+`TERRARIUM_IMAGE_REF` changed; all other environment bytes, UID/GID and mode **0600** were preserved.
+
+- Original/candidate env SHA-256: `6cb053be0293d9716faa34ba9cb1ff53001f86180b857becaa4d881c423e3cc2`
+  / `36fc9c82ed43f85d31601bbfbee5979d5f4e653357472898df294308f5ca7ccf`.
+- Exact mount/port/network bindings stayed unchanged, SHA-256 respectively
+  `c27020222b540b59271367c93b8d66694a410d624f81e94e17c3775d0d59575b`,
+  `9978905a6ba76d0148b02fc53548e7c6f483ab845b3dad9a60c3e2d945328133`,
+  `84757f0bc84783ff7dd531d33b3d5a28a97e84fbafb5bf86ba6f6b096e4f5083`.
+- Actual raw three-file render binding:
+  `3eac94f794d1caa19857f01e64bd285c16fc3c678538c22938645529802a182b`.
+  The explicit candidate preview (env-file mirror projection on both checker renders) bound to
+  `c5ba86c2f7efea5c5fe748d900888276f3b7a8526da29713d80dfa220773d977`; comparison normalized
+  only the image and its mirror, with actual raw image/mirror checks retained.
+- The final runner and hash-pinned wrapper received independent preservation-invariant approval;
+  parent verified 63 private fixture tests and a real exclusive-flock dry run before applying.
+  No root execution, extra Compose override, dependency restart, data/schema rewrite or hold lift.
+- Mode-0600 original config and metadata-only deployment receipt remain in private mode-0700
+  Git metadata storage. Keep them until the Owner closes the rollback window. Pinned rollback is
+  the retained 3.12.7 index `adcfffcf…`, not a mutable tag; no cleanup/GC of images was performed.
+- The primary checkout's pre-existing Blue Whale staged changes remain untouched. The delivery
+  receipt's own documentation gate/merge and clean merged-Keeper branch/worktree removal remain
+  owed; no dirty or unmerged worktree will be removed.
+
+This completes the authorized standalone on-demand app delivery, **not Owner acceptance** and not
+the wider Keeper AI project. Gemini/key/enablement, weekly/history, fleet/troubleshooter, CV,
+archive retirement, Pi/hardware, recovery/authority, credentials, retention and GC remain deferred
+or held exactly as before. Hosted CI remains unavailable as recorded above, never claimed passed.
 
 ### Owner tests after authorized app-only delivery
 
@@ -995,8 +1059,8 @@ To eliminate architectural debt and confusion:
 
 | ID | Status | Deliverable | Acceptance Evidence Path |
 | --- | --- | --- | --- |
-| KA-00 | Deterministic slice reviewed; release pending | Shared deterministic report model, contracts and synthetic fixtures; AI-specific projection/redaction/citation indexing remains deferred. | Model/export parity, adversarial reads and strict coverage pass; independent backend review approves; exact full gate and delivery remain owed. |
-| KA-01 | Reviewed; release pending | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | Focused UI/DOM, desktop/mobile navigation/download and unit parity pass; independent frontend review approves; final visuals, gate and delivery remain owed. |
+| KA-00 | Deterministic slice delivered; AI-specific foundation deferred | Shared deterministic report model, contracts and synthetic fixtures; AI-specific projection/redaction/citation indexing remains deferred. | Model/export parity, adversarial reads, strict coverage, independent review and all 39 local gates pass; delivered as 3.13.1/4cef1409, format 2. |
+| KA-01 | Delivered; Owner acceptance pending | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | UI/DOM, desktop/mobile/200% reflow, same-evidence download, visual baselines and independent review pass; healthy app-only delivery verified. |
 | KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
 | KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
 | KA-02 | Planned | On-demand Evidence Review MVP: Gemini client, key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, and 12w save. | Integration tests with mocked Google API; Owner synthetic live smoke; rejection tests for schema/safety/citation failures; usage cap enforcement; functions cleanly without camera CV evidence; CV branch retired. |
