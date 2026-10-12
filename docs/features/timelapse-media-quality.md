@@ -72,6 +72,11 @@ clears the latest video's poster, generation metadata and results. Switching enc
 player and selector before loading the new scoped status; stale responses cannot repaint them.
 
 The optional custom range retains #916's native, initially collapsed disclosure and 44px targets.
+Its summary centers the label inside that minimum target, grows for wrapped/scaled text, and keeps
+the native marker and Space/Enter behavior. The closed card never stretches with render-state rows
+or reserves space for its hidden fields/help. Timelapse's Open, Download and FFmpeg file-list links
+retain native anchors and visible keyboard focus but no underline in any interaction state; ordinary
+text links remain underlined. The style guide shows the closed range while evaluating at 7%.
 Its help explains inclusive daily clock windows and the camera filename clock. The FFmpeg file-list
 link uses the same active mode, range, filter switches, sensitivities and cross-fade settings as
 Generate, including values in a closed range disclosure. It refreshes on edits and activation;

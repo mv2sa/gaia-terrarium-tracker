@@ -40,11 +40,28 @@ async function measureRange(range) {
     const helpBox = el.querySelector('small').getBoundingClientRect();
     const text = document.createRange();
     text.selectNodeContents(summary);
+    const textBox = text.getBoundingClientRect();
+    // Measure this font's glyph insets separately: ink is not necessarily centered in its
+    // line box (especially at fractional font sizes). Layout must center the line boxes.
+    const probe = document.createElement('span');
+    Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'nowrap', font: summaryStyle.font });
+    probe.textContent = summary.textContent;
+    document.body.append(probe);
+    const probeBox = probe.getBoundingClientRect();
+    const glyph = document.createRange(); glyph.selectNodeContents(probe);
+    const glyphBox = glyph.getBoundingClientRect();
+    const lineBoxTopInset = textBox.top - summaryBox.top - (glyphBox.top - probeBox.top);
+    const lineBoxBottomInset = summaryBox.bottom - textBox.bottom - (probeBox.bottom - glyphBox.bottom);
+    probe.remove();
     const token = name => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
     return {
       tokens: { touch: token('--touch-target-min'), fine: token('--space-hairline'), space2: token('--space-2'), space3: token('--space-3'), space4: token('--space-4') },
       height: box.height,
       summaryHeight: summaryBox.height,
+      textTopInset: textBox.top - summaryBox.top,
+      textBottomInset: summaryBox.bottom - textBox.bottom,
+      lineBoxTopInset,
+      lineBoxBottomInset,
       lineCount: text.getClientRects().length,
       lineHeight: parseFloat(summaryStyle.lineHeight),
       summaryPadding: { top: parseFloat(summaryStyle.paddingTop), bottom: parseFloat(summaryStyle.paddingBottom) },
@@ -62,6 +79,164 @@ async function measureRange(range) {
         return { top: labelBox.top, bottom: labelBox.bottom, left: labelBox.left, right: labelBox.right, inputHeight: inputBox.height, inputRight: inputBox.right, labelGap: parseFloat(getComputedStyle(label).gap) };
       })
     };
+  });
+}
+
+for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 1440]) {
+  test(`timelapse ${mode === 'all' ? 'All Photos ' : ''}action links and range text stay balanced through render states at ${width}px`, async ({}, info) => {
+    seedTrendsWorkspace();
+    const { page, cleanup, consoleErrors } = await createSmokePage(test, info, { viewport: { width, height: 900 } });
+    const ready = { status: 'idle', mode: 'daily-best', videoExists: true, videoUrl: '/balanced-fixture.mp4', videoStats: { size: 1024, mtime: '2026-10-06T12:00:00Z' } };
+    let status = ready;
+    await page.route('**/api/sensors/scan*', route => route.fulfill({ json: { channels: [] } }));
+    await page.route('**/api/timelapse/render-status*', route => route.fulfill({ json: status }));
+    await page.route('**/api/timelapse/videos?*', route => route.fulfill({ json: { videos: [] } }));
+    await page.route('**/balanced-fixture.mp4*', route => route.fulfill({ contentType: 'video/mp4', path: path.join(__dirname, '..', '..', 'public/demo/arcadia/media/arcadia-timelapse-clip.mp4') }));
+    try {
+      await page.goto('/?tab=tab-settings&settings=timelapse-capture', { waitUntil: 'networkidle' });
+      const screenshotPrefix = mode === 'all' ? 'timelapse-all-photos' : 'timelapse-balanced';
+      if (mode === 'all') {
+        // A server fixture's mode field does not select the UI. Exercise its real change handler.
+        await expect(page.locator('#timelapse-threshold-controls')).toBeHidden();
+        await page.locator('#timelapse-mode').selectOption('all');
+        await expect(page.locator('#timelapse-mode')).toHaveValue('all');
+        await expect(page.locator('#timelapse-threshold-controls')).toBeVisible();
+        Object.assign(ready, { mode: 'all', darkEnabled: true, blurEnabled: true, fogEnabled: true });
+      }
+      const range = page.locator('.timelapse-range');
+      const states = {
+        idle: {}, preparing: { status: 'rendering', phase: 'preparing', pct: 1, action: 'Selecting photos…' },
+        evaluating: { status: 'rendering', phase: 'preparing', pct: 7, action: 'Evaluating photos…' },
+        encoding: { status: 'rendering', phase: 'encoding', pct: 45, action: 'Encoding video with FFmpeg…' },
+        ready: { pct: 100, action: 'Complete' }, error: { status: 'error', action: 'Generation failed.' },
+        cancelled: { action: 'Generation cancelled.' }
+      };
+      const geometry = {};
+      for (const [name, fields] of Object.entries(states)) {
+        status = { ...ready, ...fields };
+        // Use the real status renderer and layout, not a test-only progress/card approximation.
+        // The module URL belongs to the browser's served ESM graph, not Node's filesystem graph.
+        await page.evaluate(async moduleUrl => (await import(moduleUrl)).checkRenderStatus(), '/app/features/core/render-status.js');
+        geometry[name] = await assertCollapsedRange(range);
+        const metric = geometry[name];
+        expect.soft(Math.abs(metric.textTopInset - metric.textBottomInset), `${name}: actual text is centered, not merely equal CSS padding`).toBeLessThanOrEqual(0.5);
+        expect(metric.height, `${name}: changing action rows never stretches the range`).toBe(geometry.idle.height);
+        await expect(page.locator('#timelapse-progress-container'))[fields.status === 'rendering' ? 'toBeVisible' : 'toBeHidden']();
+        if (mode === 'all') {
+          const busy = fields.status === 'rendering';
+          await expect(page.locator('#timelapse-mode')).toHaveValue('all');
+          await expect(page.locator('#timelapse-threshold-controls')).toBeVisible();
+          await expect(page.locator('#timelapse-auto-quality-note')).toBeHidden();
+          for (const id of ['timelapse-dark-enabled', 'timelapse-blur-enabled', 'timelapse-condensation-enabled', 'timelapse-dark-threshold', 'timelapse-blur-threshold', 'timelapse-condensation-threshold']) {
+            const control = page.locator(`#${id}`);
+            await expect(control).toBeVisible();
+            await expect(control)[busy ? 'toBeDisabled' : 'toBeEnabled']();
+            if (busy) await expect(control).toHaveAttribute('aria-disabled', 'true');
+            else await expect(control).not.toHaveAttribute('aria-disabled');
+          }
+          if (busy) await expect(page.locator('#timelapse-controls-container')).toHaveAttribute('aria-busy', 'true');
+          else await expect(page.locator('#timelapse-controls-container')).not.toHaveAttribute('aria-busy');
+          const decoration = await page.evaluate(() => Object.fromEntries(['link-watch-timelapse', 'link-download-timelapse', 'link-ffmpeg-list', 'btn-reload-timelapse', 'btn-delete-timelapse'].map(id => [id, getComputedStyle(document.getElementById(id)).textDecorationLine])));
+          expect(Object.values(decoration), `${name}: native buttons and anchors stay consistent`).toEqual(Array(5).fill('none'));
+          // STRESS ONLY, not a claim about the owner's cause: force +200px into the actual grid.
+          // Restoring the exact original style leaves the normal layout and screenshots untouched.
+          const originalStyle = await range.evaluate(el => {
+            const parent = el.parentElement, original = parent.getAttribute('style');
+            parent.style.height = `${parent.getBoundingClientRect().height + 200}px`;
+            return original;
+          });
+          let stress;
+          try {
+            stress = await measureRange(range);
+            expect.soft(stress.height, `${name}: STRESS +200px grid slack must not stretch the closed card`).toBe(metric.height);
+            expect.soft(stress.bottomInset, `${name}: STRESS leaves no band below the summary`).toBeCloseTo(metric.tokens.fine, 0);
+          } finally {
+            await range.evaluate((el, original) => original === null ? el.parentElement.removeAttribute('style') : el.parentElement.setAttribute('style', original), originalStyle);
+          }
+          geometry[name].stress = stress;
+          geometry[name].decoration = decoration;
+          await assertCollapsedRange(range);
+          if (['idle', 'evaluating'].includes(name)) {
+            await expect(range).toHaveScreenshot(`${screenshotPrefix}-range-${name}-${width}.png`, { animations: 'disabled' });
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.screenshot({ path: info.outputPath(`${screenshotPrefix}-${name}-${width}-full.png`), fullPage: true, animations: 'disabled' });
+          }
+        }
+      }
+      await page.locator('#timelapse-mode').focus();
+      if (mode !== 'all') await expect(range).toHaveScreenshot(`${screenshotPrefix}-range-${width}.png`, { animations: 'disabled' });
+      // Plain text links keep their normal affordance, including inside this feature.
+      await page.locator('.timelapse-intro').evaluate(el => el.insertAdjacentHTML('beforeend', ' <a id="inline-link-fixture" href="#timelapse-settings-section">Example text link</a>'));
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+      const { root } = await cdp.send('DOM.getDocument');
+      const decorations = {};
+      for (const id of ['link-watch-timelapse', 'link-download-timelapse', 'link-ffmpeg-list', 'btn-reload-timelapse', 'btn-delete-timelapse', 'inline-link-fixture']) {
+        const control = page.locator(`#${id}`);
+        const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `#${id}` });
+        decorations[id] = {};
+        for (const state of ['default', 'hover', 'focus-visible', 'active', 'visited']) {
+          await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: state === 'default' ? [] : [state] });
+          decorations[id][state] = await control.evaluate(el => getComputedStyle(el).textDecorationLine);
+          expect.soft(decorations[id][state], `${id} ${state}`).toBe(id === 'inline-link-fixture' ? 'underline' : 'none');
+        }
+        // Visited styles are privacy-filtered: this cannot prove actual visited-history styling.
+        // Source review checks the shared rule; no real media/history navigation is performed.
+        await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+      }
+      await cdp.detach();
+      for (const id of ['link-watch-timelapse', 'link-download-timelapse', 'link-ffmpeg-list']) {
+        const link = page.locator(`#${id}`);
+        expect(await link.evaluate(el => el.tagName)).toBe('A');
+        await expect(link).toHaveAttribute('href', /.+/);
+        await link.focus();
+        await expect(link).toBeFocused();
+        expect(await link.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0)).toBe(true);
+      }
+      await expect(page.locator('#link-watch-timelapse')).toHaveAttribute('target', '_blank');
+      await expect(page.locator('#link-download-timelapse')).toHaveAttribute('download', '');
+      await page.locator('#timelapse-mode').focus();
+      await expect(page.locator('.timelapse-player-actions')).toHaveScreenshot(`${screenshotPrefix}-actions-${width}.png`, { animations: 'disabled' });
+      await expect(page.locator('#link-ffmpeg-list')).toHaveScreenshot(`${screenshotPrefix}-ffmpeg-${width}.png`, { animations: 'disabled' });
+      const summary = range.locator('summary');
+      for (const scale of [0.75, 2]) {
+        await summary.evaluate((el, scale) => el.style.fontSize = `calc(var(--text-sm) * ${scale})`, scale);
+        const metric = await assertCollapsedRange(range);
+        expect.soft(Math.abs(metric.lineBoxTopInset - metric.lineBoxBottomInset), `text scale ${scale}: unused minimum target space is balanced`).toBeLessThanOrEqual(0.1);
+        expect(metric.height).toBeGreaterThanOrEqual(46);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+      }
+      await summary.evaluate(el => el.style.removeProperty('font-size'));
+      await summary.focus(); await summary.press('Space');
+      await expect(range).toHaveJSProperty('open', true);
+      for (const [id, value] of Object.entries(customRangeValues)) await page.locator(`#${id}`).fill(value);
+      await summary.press('Enter'); await assertCollapsedRange(range);
+      await summary.press('Space');
+      for (const [id, value] of Object.entries(customRangeValues)) await expect(page.locator(`#${id}`)).toHaveValue(value);
+      if (mode === 'all') {
+        await summary.press('Enter');
+        const params = await page.locator('#link-ffmpeg-list').evaluate(el => Object.fromEntries(new URL(el.href).searchParams));
+        expect(params).toMatchObject({ mode: 'all', startDate: '2026-10-01', endDate: '2026-10-05', startTime: '08:00', endTime: '20:00', darkEnabled: 'true', blurEnabled: 'true', fogEnabled: 'true', terrarium: 'smoke-enclosure' });
+        const renderRequests = [];
+        await page.route('**/api/timelapse/render?*', route => {
+          renderRequests.push({ terrarium: new URL(route.request().url()).searchParams.get('terrarium'), body: route.request().postDataJSON() });
+          return route.fulfill({ json: { status: 'started' } });
+        });
+        await page.locator('#btn-generate-timelapse').click();
+        await expect.poll(() => renderRequests.length).toBe(1);
+        expect(renderRequests[0].terrarium).toBe(params.terrarium);
+        for (const [key, value] of Object.entries(params)) if (key !== 'terrarium') expect(String(renderRequests[0].body[key])).toBe(value);
+        geometry.requests = { params, renderRequests };
+      }
+      await info.attach(`${screenshotPrefix}-${width}-metrics`, { body: JSON.stringify({ geometry, decorations }), contentType: 'application/json' });
+      if (mode !== 'all') {
+        await page.goto('/style-guide', { waitUntil: 'networkidle' });
+        const guide = page.getByRole('region', { name: 'Timelapse actions and custom range', exact: true });
+        await expect(guide.locator('details')).toHaveJSProperty('open', false);
+        await expect(guide).toHaveScreenshot(`${screenshotPrefix}-guide-${width}.png`, { animations: 'disabled' });
+      }
+      expect(consoleErrors).toEqual([]);
+    } finally { await cleanup(); }
   });
 }
 

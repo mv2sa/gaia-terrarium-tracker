@@ -268,6 +268,8 @@
   gap: var(--space-4);
 }
 .timelapse-controls-panel > div:first-child { display: grid; gap: var(--space-4); min-width: 0; }
+/* These are native links with button chrome. Leave ordinary text links untouched. */
+.timelapse-controls-panel a.btn { text-decoration: none; }
 .timelapse-intro { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; margin: 0; }
 .timelapse-source-field,
 .timelapse-output-field { display: grid; gap: var(--space-2); min-width: 0; }
@@ -287,9 +289,10 @@
 .timelapse-toggle-copy small,
 .timelapse-range > small { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
 .timelapse-toggle-row .switch-control { flex-shrink: 0; }
-.timelapse-range { border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 0 var(--space-4); }
+.timelapse-range { align-self: start; border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 0 var(--space-4); }
 .timelapse-range[open] { padding-bottom: var(--space-4); }
-.timelapse-range summary { cursor: pointer; color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; min-height: var(--touch-target-min); padding: var(--space-3) 0; }
+/* Center spare minimum-target space without replacing list-item/native marker or clipping wraps. */
+.timelapse-range summary { align-content: center; cursor: pointer; color: var(--text-primary); font-size: var(--text-sm); line-height: 1.5; min-height: var(--touch-target-min); padding: var(--space-3) 0; }
 .timelapse-range > small { display: block; }
 .timelapse-range-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-2); margin-bottom: var(--space-3); }
 .timelapse-range-grid label { display: grid; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); min-width: 0; }
