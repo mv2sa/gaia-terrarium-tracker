@@ -2,8 +2,8 @@
 project: "Timelapse Visual Polish"
 description: "Consistent Timelapse action links and compact, balanced collapsed date-range controls."
 status: active
-current: "Reports composition preserves both UIs; parent 14 Timelapse and seven guide cases pass; composed review and fresh gate pending."
-next: "Complete the rebase, review the composed delta, repeat exact validation and deliver without dropping upstream Reports."
+current: "Rebase complete; composed source and four guide-crop deltas independently approved; stable-checkout full validation pending."
+next: "Validate the exact candidate with independent Git refs, then merge and deliver without dropping upstream Reports."
 updated: "2026-10-12"
 ---
 
@@ -154,6 +154,14 @@ and all seven combined guide cases without snapshot updates: all passed. Integra
 521,046/573,440 bytes and CSS 155,469/171,008 bytes against upstream's reviewed Reports budgets;
 this visual slice introduces no application-budget update. Rebase completion, composed-delta
 review and fresh full-gate acceptance still precede delivery.
+
+Composed code review and independent eight-image before/after inspection approve the rebase delta:
+the same 43 intended files remain, all Reports styles and seven upstream guide assertions survive,
+and the four crops differ only by expected sub-pixel rasterization/crop rounding. The 320px label
+still wraps without clipping and native link/disclosure behavior is preserved. The parent verified
+the rebased commit/tree and a clean worktree. For the repeat exact gate, a standalone validation
+checkout with independent Git refs prevents another session's fetch from moving the comparison
+base during this run; normal candidate/toolset/receipt checks remain mandatory and unchanged.
 
 ## Follow-ups outside #925
 
