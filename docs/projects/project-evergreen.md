@@ -2,12 +2,27 @@
 project: "Evergreen"
 description: "Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename."
 status: paused
-current: "Candidate implementation complete; integrated ci:all/review/merge and authorized publication/deployment pending; live 3.12.7 human v9; EV-05 holds."
-next: "Complete integrated ci:all/review/merge; then execute authorized immutable publication/app-only deployment; repo rename, signing, quarantine remain held."
+current: "Corrected source 8c4a6fe7 and 3.13.2 reserved; source/visual review approved; exact local gate and app-only delivery pending; EV-05 held."
+next: "Pass integrated gate, merge and publish/deploy 3.13.2; verify corrected marks and record receipt; preserve unrelated holds."
 updated: "2026-10-12"
 ---
 
 # Project Evergreen — Execution Tracker
+
+## Corrected artwork qualification (2026-10-12)
+
+Immutable source checkpoint `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26` contains the corrected
+canonical family, generated assets, restoration snapshot, contracts and twelve intentional visual
+baseline updates. Version **3.13.2** was reserved dry-run-first after confirming absence from Git,
+the ledger and both image namespaces; prior ledger lines remain unchanged. Publication is pending.
+The parent independently passed 58 brand tests, all 78 visual tests (63 standard, 2 Arcadia,
+13 Evergreen), and all 18 owner-input RGBA comparisons. All 205 baseline hashes were checked:
+193 remain byte-identical, twelve change only artwork, and all image dimensions are unchanged.
+Independent source and visual reviews approved; the private app-only rollout helper also passed
+29 synthetic safety tests and independent security re-review after correcting failed-health-wait
+rollback and disabled-archive flag handling. No production operation has run for this correction.
+The exact integrated full gate, PR/merge, immutable publication, app-only deployment and deployed
+revision/health/brand verification remain owed. Owner acceptance and unrelated holds remain separate.
 
 ## Current execution brief (2026-10-12)
 
