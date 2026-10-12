@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Standalone Reports, context/failure parity and visual baselines independently approved; exact release gate and app-only delivery pending."
-next: "Bind the release source, run the exact full gate, merge the integrated PR, verify master CI, deploy app-only and clean safely."
+current: "Corrected Reports source passed all 39 local gates; immutable 3.13.1 reserved; integrated reservation gate and app-only delivery pending."
+next: "Gate the reservation candidate, push/merge the integrated PR, verify master CI, publish/deploy app-only and clean safely."
 updated: "2026-10-12"
 ---
 
@@ -178,6 +178,21 @@ archive retirement, CV, sensor-authority changes, recovery, or data migration.
   parent repeated all ten synthetic tests. Capture/prepare buffers remain private, uncertain
   commits stop before `up`, rollback is pinned and the full operation holds one lock. Final runner
   code and exact 3.13.1 source/digest binding remain prerequisites for any live operation.
+
+### Corrected source acceptance and release binding
+
+The exact corrected source tree `191120ea994a1c7900409a1a796a73bb6287fb63` passed all 39 local
+commands under run `c17f6f6a-72e2-40de-be9b-0f6509909df1`. Committing the identical accepted tree
+produced application source **`4cef1409b72a7bd7ebc1bfdcf4b311d70dc62dbf`**. Evidence includes
+763 executed Node suites / 13,422 passing tests (fifteen existing skips), 2,569 frontend tests,
+1,063 sensor Python and 517 vision tests, 197 smoke tests, Arcadia 2, Evergreen 12, Owner 7,
+and blocking visual stages 63 / 2 / 13. Strict backend and expanded coverage contracts pass.
+
+The normal utility dry-checked and appended **3.13.1** for that exact source, preserving the
+complete prior ledger prefix, including unused 3.13.0. This binding is immutable. The integrated
+reservation/documentation candidate still needs its own exact gate before push/merge; master CI,
+dual-image publication verification, app-only deployment and cleanup remain owed. No live operation
+has occurred, and no data format, authority, recovery, credentials or hardware hold is lifted.
 
 ### Owner tests after authorized app-only delivery
 
