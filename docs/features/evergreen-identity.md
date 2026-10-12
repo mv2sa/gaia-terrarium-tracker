@@ -6,16 +6,19 @@ preserving compatibility-sensitive package, repository, API, event, wire-format,
 ## Canonical assets
 
 The owner approved **Option C**, the compact-run cleanup variant of the revised Concept A direction,
-on 2026-08-18 after iterative comparison. This is not the historical plated-chevron Concept C. The only editable
-production marks are these three canonical sources:
+on 2026-08-18 after iterative comparison. This is not the historical plated-chevron Concept C. The
+current canonical family incorporates the owner's hand-edited artwork correction; its supplied
+`new.svg` is provenance input, not a fourth canonical source or a required tracked candidate file.
+The prior human v9 source set remains frozen for restoration. The only editable production marks are
+these three canonical sources:
 
 | Source | SHA-256 | Contract |
 | --- | --- | --- |
-| `brand/gaia/full.svg` | `741651d79c99038d63a24fff8edb05a543d0b044b74c0c7be9619c8d147a70e7` | 58,028 bytes; 152 paths; exact eight-color palette; 1024 viewBox/path geometry; generic full-mark role at 96px and larger |
-| `brand/gaia/compact.svg` | `4903be85ec985149e013ee789819c1b50b3b5e2ed6220d94d03314945a800ac1` | 58,036 bytes; same palette, 152 paths, and geometry; compact at 48px in the app header and 160px on the splash (previously 108px); Auth remains 40px, with the historical 64px discrepancy below |
-| `brand/gaia/micro.svg` | `c2bcd6341d673a391dcd13d5f6afafe932a11840e1efeaaf1a808b804847387e` | 58,034 bytes; same palette, 152 paths, and geometry; micro role at 16px |
+| `brand/gaia/full.svg` | `ff8ebb9123b2c60851a6b6bfe16a43a86d4bc3bd17fbf950cb07f537fbf4c666` | 51,964 bytes; 152 paths; exact eight-color palette; 1024 viewBox/path geometry; generic full-mark role at 96px and larger |
+| `brand/gaia/compact.svg` | `95ffebcc23be5f928396fdea69d6da1d3e3ebc5e29f3c8a81e1f80655606031b` | 51,972 bytes; same palette, 152 paths, and geometry; compact at 48px in the app header and 160px on the splash (previously 108px); Auth remains 40px, with the historical 64px discrepancy below |
+| `brand/gaia/micro.svg` | `f0e1c8e66c03e2d6721795752d3faeacddd979665b30a4e66a2380d35e9ddf48` | 51,970 bytes; same palette, 152 paths, and geometry; micro role at 16px |
 
-The canonical production baseline is the owner human v9 node and loop cleanup lineage (152 paths, exact approved eight-color palette, normalized geometry). It represents a pixel-identical sanitization lineage that supersedes the prior calico production geometry. The [prior calico canonical family](../../brand/snapshots/calico/README.md) and the previous shipped arrangement (v6, released in 3.5.15) remain preserved byte-exact, with the v6 restore documented at [`brand/snapshots/v6/`](../../brand/snapshots/v6/README.md).
+The corrected full, compact, and micro marks share the owner's corrected viewBox/path geometry; each has 152 paths and the approved eight-color palette. They are not curve-for-curve identical to the former human v9 artwork. Rendered pixels were independently matched against the owner's supplied hand-edited `new.svg` artwork input (provenance only) at 16, 32, 48, 128, 512, and 1024px. The prior human v9 production family is preserved byte-exact in [`brand/snapshots/human-v9/`](../../brand/snapshots/human-v9/README.md), and the earlier [calico family](../../brand/snapshots/calico/README.md) and v6 restore at [`brand/snapshots/v6/`](../../brand/snapshots/v6/README.md) remain historical records.
 
 All three sources use the exact eight-color palette and the same 1024 viewBox/path geometry. They
 are the owner-approved editable sources; generated public copies, inline markup, and favicons are
@@ -28,12 +31,15 @@ module, splash markup, SVG/PNG favicons, and the multi-size ICO deterministicall
 atomic, and the generator checks the whole family for drift.
 Runtime generation is forbidden.
 
-Canonical-source promotion is not a deployment claim. The operational record is the healthy
-Gaia 3.11.1 / `e4fbd6b0` format-2 app-only deployment documented in the
-[Evergreen 3.11.1 delivery record](../projects/project-evergreen.md#3111-app-only-delivery-complete-2026-10-08),
-which achieved live human v9 mark visibility under owner authorization. Scope authorization overrides
-dated 2026-10-06 constraints for this release; general promotion-is-not-deployment invariants remain true,
-and EV-05 repository rename remains paused.
+Canonical-source promotion alone is not a deployment claim. The current operational record is the
+healthy Gaia 3.12.7 / `393cff99f9f9b93a62282abad97b01ceb1bc3856` format-2 runtime, with zero restarts
+as `10001:10001`, documented in the [Timelapse Completeness deployed receipt](../projects/project-timelapse-completeness.md#published-and-deployed-milestone);
+it still carries the previously released human v9 marks. On 2026-10-12 the owner explicitly
+authorized full implementation, review, necessary PRs/merges, immutable publication, and app-only
+milestone deployment for this corrected-source slice. Publication and deployment follow the required
+gates, review, and merge; execution remains pending. This authorization is distinct from generic logo
+approval and does not release the repository rename, signing, quarantine, Pi, migration, data, or
+credential holds; EV-05 remains paused.
 
 ## Surface use
 
@@ -65,5 +71,7 @@ not.
 
 Option C supersedes prior production assets. Release 2.1.0 preserves its historical ledger, tags,
 and digests, but is quarantined, undeployable, and must never be retagged, republished, or deployed.
-A corrected image requires a new SemVer and separate publication/deployment authorization. Logo
-approval authorizes no image publication, homelab restart/migration, signing, or repository rename.
+A corrected image requires a new SemVer and an explicit immutable-release authorization. Logo
+approval alone authorizes no image publication, homelab restart/migration, signing, or repository
+rename; the separately scoped 2026-10-12 correction authorization above grants only its named
+publication and app-only milestone deployment after gates, review, and merge.

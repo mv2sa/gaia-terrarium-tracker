@@ -14,17 +14,17 @@ const CANONICAL_FILES = Object.freeze({
 });
 
 const EXPECTED_CANONICAL = Object.freeze({
-  full: Object.freeze({ bytes: 58028, sha256: '741651d79c99038d63a24fff8edb05a543d0b044b74c0c7be9619c8d147a70e7', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
-  compact: Object.freeze({ bytes: 58036, sha256: '4903be85ec985149e013ee789819c1b50b3b5e2ed6220d94d03314945a800ac1', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
-  micro: Object.freeze({ bytes: 58034, sha256: 'c2bcd6341d673a391dcd13d5f6afafe932a11840e1efeaaf1a808b804847387e', colors: 8, viewBox: '0 0 1024 1024', paths: 152 })
+  full: Object.freeze({ bytes: 51964, sha256: 'ff8ebb9123b2c60851a6b6bfe16a43a86d4bc3bd17fbf950cb07f537fbf4c666', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
+  compact: Object.freeze({ bytes: 51972, sha256: '95ffebcc23be5f928396fdea69d6da1d3e3ebc5e29f3c8a81e1f80655606031b', colors: 8, viewBox: '0 0 1024 1024', paths: 152 }),
+  micro: Object.freeze({ bytes: 51970, sha256: 'f0e1c8e66c03e2d6721795752d3faeacddd979665b30a4e66a2380d35e9ddf48', colors: 8, viewBox: '0 0 1024 1024', paths: 152 })
 });
 
 const EXPECTED_RENDERED = Object.freeze({
-  'public/favicon-16x16.png': '4b857570eeab2047093901be628255792bbd60fcb869e298d58c55252cbaf0cb',
-  'public/favicon-32x32.png': '0085dd0bf35a01753887568d9a1ce95f077fe6bbb084bcea249fbf76bc0c13c7',
-  'public/favicon.ico': '740295de9227baf03a71149d3e3793524463f4cbaf77f26d2a0029ba1091da28'
+  'public/favicon-16x16.png': '573cf08829a1798af9f0a74fd77aedfe1634295037f37d7c732732d627d8af9c',
+  'public/favicon-32x32.png': 'b56671a461c6fa4c5ac311afac878b926c9a20373e91e32295ef9b30ebc18254',
+  'public/favicon.ico': '7e93a09b7edbb3c9fcf8bfeca895a01b3a1a528493c44c38877c0fe51f8249ad'
 });
-const EXPECTED_COMPACT_INLINE_BYTES = 56842;
+const EXPECTED_COMPACT_INLINE_BYTES = 50778;
 
 const GENERATED_FILES = Object.freeze([
   'public/assets/brand/gaia-full.svg', 'public/assets/brand/gaia-compact.svg', 'public/assets/brand/gaia-micro.svg',
