@@ -4,7 +4,7 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 current: "BW-C20:F v8 mixed-care tooling; reviews and native evidence verified, integrated release qualification in progress"
 next: "Atomic length preferences and N/R witness/uncertainty follow-ons after v8 release acceptance; production holds retained"
-updated: "2026-10-11"
+updated: "2026-10-12"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -4405,3 +4405,27 @@ from ten to eleven with classification, rationale and all strict checker logic u
 identifier migration, inventory suppression or gate-policy waiver is introduced. Parent focused
 verification passes the checker and all 44 related tests. The 13,212 other Node tests passed, but
 that is not full release acceptance; the remaining integrated gate must pass on the corrected tree.
+
+Latest-master composition retained the independently delivered timelapse UI, while reviewed care
+source remained byte-identical. The latest composed gate still encountered moving five-second
+integration-test deadlines; its failed results remain failed evidence and cannot be replaced by
+the earlier exact old-base pass. Read-only diagnosis identified four concurrently scheduled early
+lanes and four Jest workers, with no supported stock CLI option to reduce that contention. It also
+identified a concrete fixture-budget coupling: a full native enrollment plus a 3.5-second lock wait
+inside one five-second test, and a real-server auth lifecycle inside another five-second body.
+
+The Owner authorized maintenance limited to those two test blocks: fresh setup and validated
+teardown in scoped hooks, preserving all real operations, native waits, assertions and existing
+five-second per-test/hook defaults. This deliberately changes the aggregate timing contract into
+separate lifecycle phases; it is not described as an unchanged total deadline. No production source,
+global timeout, worker count or gate scheduling changes are authorized. Parent focused acceptance
+passes 37 cases across the observation/auth/migration suites; independent review is checking
+assertion preservation and partial-failure cleanup before exact composed-tree release validation.
+
+Independent test-lifecycle review found and closed a new late-startup ownership race: if setup
+outlives its hook budget, teardown now marks that invocation cancelled and a late successful
+startup kills its own child, removes its own scratch root and never publishes stale shared handles.
+The same reviewer approves the corrected hooks and preserved business/shutdown/persistence checks;
+parent three-suite acceptance passes all 37 cases. This approval covers the explicitly authorized
+separate lifecycle timing phases, not an unchanged aggregate timing contract or a release receipt.
+Latest-master composition and the genuine 39-command gate remain required before delivery.

@@ -616,9 +616,15 @@ describe('BW-C20:F Observation-File Allocation Boundaries & Invariant Contracts'
   });
 
   describe('7. Lock contention: holding real withObservationLock prevents bypassing via empty paths', () => {
-    test('holding real withObservationLock on enrolled observation file blocks append with OBSERVATION_LOCK_BUSY under bounded timeout', async () => {
-      await setupStandardFixture({ birthEnabled: true });
+    let lockSeedRef;
 
+    // Fresh genuine fixture per test, set up in its own hook phase so the
+    // fixture build and the lock-contention body each get their own 5s budget.
+    beforeEach(async () => {
+      ({ seedRef: lockSeedRef } = await setupStandardFixture({ birthEnabled: true }));
+    });
+
+    test('holding real withObservationLock on enrolled observation file blocks append with OBSERVATION_LOCK_BUSY under bounded timeout', async () => {
       const obsDir = path.join(fileFixture.roots.N, 'forest-1', 'observations');
       const fileName = '2026-10-01-observations.jsonl';
 
@@ -636,31 +642,21 @@ describe('BW-C20:F Observation-File Allocation Boundaries & Invariant Contracts'
     });
 
     test('holding real withObservationLock prevents birth-enabled stage wrapper from bypassing lock via empty trusted paths', async () => {
-      const { seedRef } = await setupStandardFixture({ birthEnabled: true });
-
       const obsDir = path.join(fileFixture.roots.N, 'forest-1', 'observations');
       const fileName = '2026-10-01-observations.jsonl';
 
       await withObservationLock(obsDir, fileName, async () => {
         const cut1Staging = path.join(stagingDir, 'cut-1-contention');
-        let stageCompleted = false;
 
-        try {
-          await stageBirthDelta({
-            dbContext,
-            fileContext,
-            source,
-            parentVerifiedCut: null,
-            ownedStagingRoot: cut1Staging,
-            verifiedSeed: seedRef,
-            authority
-          });
-          stageCompleted = true;
-        } catch (err) {
-          stageCompleted = false;
-        }
-
-        expect(stageCompleted).toBe(false);
+        await expect(stageBirthDelta({
+          dbContext,
+          fileContext,
+          source,
+          parentVerifiedCut: null,
+          ownedStagingRoot: cut1Staging,
+          verifiedSeed: lockSeedRef,
+          authority
+        })).rejects.toThrow(expect.objectContaining({ code: 'OBSERVATION_LOCK_BUSY' }));
       });
     });
   });
