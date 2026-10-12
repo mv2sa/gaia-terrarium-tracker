@@ -1,17 +1,160 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: proposed
-current: "Core KA-00–KA-06 deterministic reports & bounded Gemini retained; frame-evidence CV branch retired; timelapse stabilization spun out to standalone project."
-next: "Awaiting explicit authorization to begin KA-00 contracts, safety copy, structured evidence models, and verification fixtures."
-updated: "2026-10-09"
+status: active
+current: "Standalone Reports, context/failure parity and visual baselines independently approved; exact release gate and app-only delivery pending."
+next: "Bind the release source, run the exact full gate, merge the integrated PR, verify master CI, deploy app-only and clean safely."
+updated: "2026-10-12"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
-## Current execution brief (2026-10-10)
+## Current execution brief (2026-10-12)
+
+The Owner authorized implementation, verification, independent review, PR/merge, milestone app
+deployment and safe cleanup of the approved **on-demand deterministic Reports workspace**. This
+authorization supersedes the earlier planning-only hold for the deterministic KA-00/KA-01 slice;
+it does not authorize Gemini, weekly scheduling/history, fleet triage, troubleshooting, historical
+archive retirement, CV, sensor-authority changes, recovery, or data migration.
+
+- Observable outcome: Owner and Keeper can select any registered enclosure/reference zone, choose
+  existing presets or a custom range up to 366 days and granular sections, read a structured summary
+  and full evidence details, and download the same deterministic evidence as Markdown without AI.
+- One integration owner: parent session owns contract freeze, shared composition/navigation wiring,
+  generated assets, documentation, exact-candidate acceptance, independent review and delivery.
+  Backend report and designer workspace lanes have disjoint implementation ownership after discovery.
+- Isolation: `omos/keeper-reports` starts at `621de457`; the primary checkout's pre-existing recovery
+  edits are preserved. Report reads consume existing sensor interfaces; no storage/authority changes.
+- Verification: focused model/export parity and scope/Demo/failure tests; frontend state/navigation
+  and browser/visual evidence; final exact integrated `npm run ci:all` before merge. No gate waiver.
+- Delivery boundary: reviewed, gated application-only deployment, revision/health and rollback
+  evidence; no Pi deployment or changes to existing operational holds. Deployment is not acceptance.
+- Runtime monitoring: completion hooks are available; five-minute watchdog qualification is not
+  exposed by this session's tool interface and remains unverified. No polling or monitor sessions.
+- Frozen contract: [Reports workspace](../features/reports-workspace.md), version
+  `keeper-report-v1`, one calculation for structured evidence and Markdown, separate `reportScope`.
+- Current state: discovery reconciled; disjoint backend report, designer workspace and mechanical
+  shell/navigation writer lanes admitted. Parent retains documentation and final integration.
+  Controlled-toolset preparation hit the host temporary-filesystem quota during compilation;
+  disk-backed subprocess scratch and a private creation umask resolved the quota and package-mode
+  failures without changing gate code or checks. Independent toolset integrity verification passed
+  (39,562 files; 2,167,044,850 accounted bytes). Focused tests may borrow existing dependencies;
+  only exact coordinator acceptance is full proof.
+- Baseline: pinned upstream `621de457` passed nine unchanged reporting suites / 119 tests in an
+  isolated source snapshot: telemetry/evidence, event-response, exclusions, daily consistency,
+  fallbacks, diagnostic API, historical identity, demo diagnostics and report periods. This is
+  focused baseline evidence, not full-gate acceptance of the implementation.
+- Owed sequence: reconcile all writers and run their acceptance commands; integrated frontend build,
+  browser/visual evidence and full local gate; independent review/corrections; PR/merge/protected-check
+  verification; app-only milestone deployment with rollback/health/revision evidence and Owner tests;
+  documentary delivery receipt and safe merged-branch/worktree cleanup.
+- Integration checkpoint: parent reran six focused URL/shell/seam/scoping suites (43 tests) and
+  changed-source ESLint successfully. Artifact review identified a requested-scope entry mismatch
+  and duplicated URL/request orchestration in the app shell; the integration lane is correcting
+  these before acceptance. The corrected integration passed parent acceptance: seven suites /
+  49 tests and production-source ESLint, with scoped form entry/history tests and thin shell wiring.
+  Parent also verified the bounded date-error adapter: two focused suites / 17 tests and ESLint;
+  only the allowlisted range error code survives a bounded response, never raw exception text.
+- Backend checkpoint: parent reran five report/parity suites (80 tests), architecture and source
+  lint successfully. Expanded focused behavior checks passed eleven suites / 151 tests, but their
+  changed-module coverage remains below the strict 100% contract. Inspection also found the new
+  route group absent from the production mount. Independent security/data-integrity review is
+  active on stable backend files; mount, complete evidence parity and coverage corrections remain
+  owed before final acceptance. The independent reviewer reproduced the missing mount and
+  inventory/roster/note parity failures; corrections and a subsequent re-review are required.
+- UI checkpoint: parent independently reran four focused suites / 60 tests, source lint and the
+  frontend build successfully. Size, dead-code, docs-size, CSS and HTML checks pass. Integrated
+  checks identified backend complexity, main-bundle headroom and the summary temperature seam;
+  backend/UI corrections are active, including real desktop/mobile browser acceptance. Bundle
+  budget adjustment awaits final measurement and waste review, not removal of required behavior.
+- Corrected backend acceptance: parent verified 46 suites / 599 tests with 100% statements,
+  branches, functions and lines for all nine changed/new backend modules. The real server tests
+  prove Owner/Keeper Reports access, unchanged legacy Owner-only boundaries, unknown-scope rejection
+  and synthetic Demo isolation. Architecture, complexity and production-source lint pass.
+- Corrected UI acceptance: parent verified four suites / 67 tests and all three isolated mocked
+  browser journeys (desktop, 320px mobile, retry/scoped navigation/unknown deep link). These exercise
+  complete 35-record details, exact download without another generation, and no horizontal page
+  overflow. Production acquisition is established by backend tests, not the mocked browser fixture.
+  Independent backend re-review and screenshot analysis are active; final header date-control
+  adjustment, golden visual review, full candidate gate and delivery remain owed.
+- Independent screenshots: desktop and 320px mobile passed visual analysis with no material
+  clipping/readability issue. Final header behavior passed parent unit acceptance (four suites /
+  75 tests). A browser rerun overlapped the in-progress length-reader refactor and could not boot
+  that interim server; it is not candidate evidence and will be rerun after the writer finishes.
+- Remaining security finding: canonical length-reader policy errors (unsafe paths/hard links,
+  read limits and concurrent changes) must produce unavailable sections with no contradictory
+  records. An explicit shared read/model result is replacing the capture proxy; adversarial tests
+  and independent re-review remain required. Prior mount/inventory/note findings are resolved.
+- Artifact measurement: upstream `621de457` measured 500,591 JS / 146,571 CSS bytes; corrected
+  Reports measured 519,749 / 155,378 using the same dependencies. Reviewed waste removal/shared
+  helpers add no dependency. The budget records the feature delta and approximately 10% headroom,
+  preserving all required evidence, safety copy, accessibility and interaction behavior.
+- Frontend corpus: 172 suites ran; 2,543 tests passed and one old four-tab assertion failed.
+  The assertion now checks the exact five-tab order and its five-test focused suite passes;
+  full frontend acceptance will be established by the integrated gate after production corrections.
+- Independent frontend review reproduced a Fahrenheit delta/rate error (fan rebound treated as
+  an absolute reading), mixed units on direct event-change fields and humidity changes labeled as
+  relative percentages. Explicit measurement/change classification and Celsius/Fahrenheit/percentage-
+  point regression tests are being added. Parent independently ran the reviewed ten-suite set /
+  123 tests and reproduced the faulty formatter; independent re-review remains required.
+- Final corrections: parent verified canonical single-read length reporting (43 focused tests,
+  100% length-module coverage) and diagnostic integration (212 tests, 100% service coverage).
+  Unsafe paths/read limits/concurrent changes now return unavailable with no partial records;
+  source bytes and deliberate external appends are preserved. Deselected records are omitted as
+  well as Markdown (25 focused tests; 100% model coverage).
+- Independent approvals: security review approves the bounded backend after real-service
+  adversarial/deselection reproductions; frontend review approves explicit temperature change/rate
+  conversion and humidity percentage-point semantics. Parent reran their acceptance commands:
+  seven backend suites / 52 tests and ten frontend suites / 148 tests, all passing. No approval
+  covers deployment or substitutes for the full local gate.
+- Current state: production writers are reconciled; integrated Reports/Arcadia browser and golden
+  visual checks are running. The exact staged full gate, PR/merge, release identity/publication,
+  app-only deployment verification, delivery receipt and safe cleanup remain owed.
+- Integrated browser acceptance passed the three Reports journeys and both authenticated Arcadia
+  journeys after the length-read correction. Final source measurements are 521,046 JS / 155,378 CSS
+  bytes; finite budgets retain measured headroom. Standard visuals passed 56 unrelated cases but
+  exposed the required showcase's height/ARIA contracts. Measured style-guide heights are
+  25,178 / 37,718 / 28,337 pixels (desktop/mobile/tablet); finite approximately 10% capture headroom
+  preserves complete examples. Named showcase sections and direct Reports visual baselines are
+  being completed, without changing existing pixel tolerances or assertions.
+- Final context parity inspection reproduced a regression against legacy export: saved enclosure
+  `general_instructions` disappeared when there was no applicable resident/reference scope. The
+  existing profiles switch must retain this generic keeper context while resident-linked fields
+  remain not applicable. A bounded model/renderer correction and independent re-review are active.
+  Two adjacent Data Protection snapshot changes are being independently compared before acceptance.
+- Final context verification: parent verified 136 focused tests at 100% model/service coverage.
+  Generic enclosure instructions are retained without resident attribution; corrupt reference or
+  empty-resident baselines now produce unavailable generic context with identical failure text in
+  the section and full Markdown. Proven ENOENT retains N/A, and resident-only sections remain N/A.
+  The last bounded security re-review is pending; no further production implementation is planned.
+- Visual acceptance: parent verified all seven style-guide tests without snapshot updates,
+  including direct whole-widget Reports baselines at desktop/mobile/tablet. Independent image
+  review approves all three new baselines and both adjacent Data Protection renders (desktop 1px
+  origin/height shift; no content, warning, action or contrast regression). Arcadia's two and
+  Evergreen's thirteen visual tests pass unchanged. Mobile evidence tables stay locally scrollable
+  and the final column is tested reachable; a stronger scroll cue remains a non-blocking follow-up.
+- Candidate freeze: final security re-review approves mixed reference/empty-resident baseline
+  failures, successful generic context, ENOENT and deselection. Parent reran its six-suite /
+  46-test acceptance plus architecture, complexity, dead-code and coverage-ignore checks. Backend
+  and frontend independent approvals, image reviews and intentional baseline acceptance are complete.
+  The integrated release candidate will bind one immutable application source and release identity
+  before the exact full local gate; nothing is published or deployed by that reservation.
+
+### Non-blocking review follow-ups
+
+These are retained for a separately scoped UX follow-up, not silently added to this delivery:
+
+- Review generation-cancellation prompts for Back/Forward and header enclosure switching
+  (`public/app/core/event-listeners.js`, terrarium-manager lifecycle); cleanup is correct but the
+  long-running request may be cancelled without a generation-specific prompt.
+- Avoid a redundant same-tab confirmation and update legacy “download” wording during report
+  generation (shell tab navigation); no source data or result bytes are corrupted.
+- Evaluate deferred object-URL revocation for Safari downloads and avoid preference writes for
+  unknown report scopes (`public/app/features/reports/index.js`).
+
+## Historical planning-only execution brief (2026-10-10; superseded for KA-00/KA-01)
 
 **Status:** proposed — awaiting explicit authorization; no implementation has begun. **Authorized
 scope:** planning and documentation only. The 2026-10-09 owner decision retained the deterministic
@@ -782,8 +925,8 @@ To eliminate architectural debt and confusion:
 
 | ID | Status | Deliverable | Acceptance Evidence Path |
 | --- | --- | --- | --- |
-| KA-00 | Planned | Canonical contracts, safety/privacy copy, structured report projection model, evidence ID indexing, and synthetic verification fixtures. | Focused unit tests verify projection models, deterministic redaction, schema definitions, and evidence ID consistency across sample enclosures. |
-| KA-01 | Planned | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | UI/DOM tests, accessibility audit, navigation journey tests, and parity verification with existing Data Report downloads. |
+| KA-00 | Deterministic slice reviewed; release pending | Shared deterministic report model, contracts and synthetic fixtures; AI-specific projection/redaction/citation indexing remains deferred. | Model/export parity, adversarial reads and strict coverage pass; independent backend review approves; exact full gate and delivery remain owed. |
+| KA-01 | Reviewed; release pending | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | Focused UI/DOM, desktop/mobile navigation/download and unit parity pass; independent frontend review approves; final visuals, gate and delivery remain owed. |
 | KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
 | KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
 | KA-02 | Planned | On-demand Evidence Review MVP: Gemini client, key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, and 12w save. | Integration tests with mocked Google API; Owner synthetic live smoke; rejection tests for schema/safety/citation failures; usage cap enforcement; functions cleanly without camera CV evidence; CV branch retired. |

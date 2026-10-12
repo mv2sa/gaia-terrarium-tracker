@@ -9,10 +9,12 @@ function setupTabs() {
     <button class="tab-btn active" data-tab="tab-overview" aria-current="page">Overview</button>
     <button class="tab-btn" data-tab="tab-timeline">Timeline</button>
     <button class="tab-btn" data-tab="tab-trends">Trends</button>
+    <button class="tab-btn" data-tab="tab-reports">Reports</button>
     <button class="tab-btn" data-tab="tab-settings">Settings</button>
     <section id="tab-overview" class="tab-pane active"></section>
     <section id="tab-timeline" class="tab-pane"></section>
     <section id="tab-trends" class="tab-pane"></section>
+    <section id="tab-reports" class="tab-pane"></section>
     <section id="tab-settings" class="tab-pane"></section>
   `;
   const state = createInitialAppState({ now: () => new Date('2026-07-10T12:00:00Z') });
@@ -30,7 +32,9 @@ function setupTabs() {
       fetchUnconfirmedSightings: vi.fn(),
       fetchLastSighting: vi.fn(),
       loadOnboardingChecklist: vi.fn(),
-      loadVisionReplayStatus: vi.fn()
+      loadVisionReplayStatus: vi.fn(),
+      enterReports: vi.fn(),
+      invalidateReports: vi.fn()
     }
   };
   init(ctx);
@@ -39,6 +43,7 @@ function setupTabs() {
 
 describe('features/core/tab-url-controller', () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     setupTabs();
     window.history.pushState({}, '', '/?date=2026-07-09&tab=tab-report&terrarium=gaia');
   });
@@ -86,6 +91,82 @@ describe('features/core/tab-url-controller', () => {
 
     switchTab('tab-uploads');
     expect(ctx.actions.loadVisionReplayStatus).not.toHaveBeenCalled();
+  });
+
+  it('treats Reports as a distinct valid tab while keeping the legacy report alias on Overview', () => {
+    const ctx = setupTabs();
+    switchTab('tab-reports');
+    expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
+    switchTab('tab-report');
+    expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-overview');
+    expect(ctx.actions.loadOverview).toHaveBeenCalledOnce();
+  });
+
+  it.each(['tab-timeline', 'tab-trends', 'tab-settings'])('restores the shared header day picker in %s after Reports without changing its date or accessible name', tabId => {
+    const ctx = setupTabs();
+    const date = document.getElementById('date-select');
+    const container = document.createElement('div');
+    container.className = 'date-picker-container';
+    date.before(container);
+    container.append(date);
+    date.setAttribute('aria-label', 'Select date');
+    window.history.replaceState({}, '', '/?tab=tab-reports&date=2026-07-09&terrarium=gaia');
+    loadStateFromUrl();
+    expect(container.hidden).toBe(true);
+    expect(date.value).toBe('2026-07-09');
+    expect(ctx.state.selectedDate).toBe('2026-07-09');
+    switchTab(tabId);
+    expect(container.hidden).toBe(false);
+    expect(date.getAttribute('aria-label')).toBe('Select date');
+    expect(date.value).toBe('2026-07-09');
+    syncStateToUrl(ctx.state.selectedDate, tabId, ctx.state.activeTerrarium);
+    expect(new URLSearchParams(location.search).get('date')).toBe('2026-07-09');
+    switchTab('tab-overview');
+    expect(container.hidden).toBe(true);
+    switchTab('tab-reports');
+    expect(container.hidden).toBe(true);
+  });
+
+  it('also hides and restores a standalone header date input when no container exists', () => {
+    setupTabs();
+    const date = document.getElementById('date-select');
+    switchTab('tab-reports');
+    expect(date.hidden).toBe(true);
+    switchTab('tab-timeline');
+    expect(date.hidden).toBe(false);
+    switchTab('tab-overview');
+    expect(date.hidden).toBe(true);
+  });
+
+  it('enters direct Reports scopes, preserves reportScope in one history entry, and ignores invalid tabs', () => {
+    const ctx = setupTabs();
+    ctx.state.terrariumsRegistry = [
+      { id: 'gaia', role: 'animal' },
+      { id: 'ambient', role: 'reference' }
+    ];
+    ctx.state.defaultTerrarium = 'gaia';
+    window.history.replaceState({}, '', '/?tab=tab-reports&terrarium=gaia&reportScope=ambient');
+
+    loadStateFromUrl();
+
+    expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
+    expect(ctx.state.activeTerrarium).toBe('gaia');
+    expect(ctx.actions.enterReports).toHaveBeenCalledOnce();
+    expect(ctx.actions.enterReports).toHaveBeenLastCalledWith({ scopeId: 'ambient' });
+
+    const push = vi.spyOn(history, 'pushState');
+    syncStateToUrl('2026-07-10', 'tab-reports', 'gaia', { reportScope: 'unknown-explicit' });
+    expect(push).toHaveBeenCalledOnce();
+    expect(new URLSearchParams(location.search).get('reportScope')).toBe('unknown-explicit');
+    expect(history.state.reportScope).toBe('unknown-explicit');
+    expect(ctx.actions.enterReports).toHaveBeenCalledTimes(2);
+
+    ctx.actions.invalidateReports.mockClear();
+    switchTab('tab-bogus');
+    expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
+    expect(ctx.actions.invalidateReports).not.toHaveBeenCalled();
+    switchTab('tab-overview');
+    expect(ctx.actions.invalidateReports).toHaveBeenCalledOnce();
   });
 
   it('syncs selected tab state into the URL without duplicating identical state', () => {

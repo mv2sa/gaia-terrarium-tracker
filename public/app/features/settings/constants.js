@@ -60,7 +60,6 @@ export const SETTINGS_SUBPAGES = [
     sections: [
       'data-protection-section',
       'support-diagnostics-section',
-      'data-report-section',
       'historical-archive-section',
       'account-management-section'
     ]

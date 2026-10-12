@@ -78,7 +78,9 @@ it('preserves a keeper-opened or keeper-closed date/time range through repeat se
 
 it('retains navigation and gallery instructions without redundant headings or analysis copy', () => {
   const doc = new DOMParser().parseFromString(`${nav}${uploads}`, 'text/html');
-  expect(doc.querySelectorAll('.tab-btn')).toHaveLength(4);
+  expect([...doc.querySelectorAll('.tab-btn')].map(button => button.dataset.tab)).toEqual([
+    'tab-overview', 'tab-timeline', 'tab-trends', 'tab-reports', 'tab-settings'
+  ]);
   expect(doc.querySelector('.sidebar-logo')).toBeNull();
   expect(doc.body.textContent).not.toContain('Control Panel');
   expect(doc.body.textContent).not.toContain('Photos are not analyzed.');

@@ -5,11 +5,11 @@ const { createDiagnosticService } = require('../lib/services/diagnostic');
 
 const ROUTE_GROUPS = {
   bundle: ['bundle'],
-  context: ['context-dump', 'progress']
+  context: ['context-dump', 'progress', 'reports']
 };
 
 function selectedRoutes(routes) {
-  if (!routes) return new Set(['bundle', 'context-dump', 'progress']);
+  if (!routes) return new Set(['bundle', 'context-dump', 'progress', 'reports']);
   return new Set(routes.flatMap(route => ROUTE_GROUPS[route] || [route]));
 }
 
@@ -46,6 +46,42 @@ function createDiagnosticRouter(deps) {
         ? service.reportProgress(terrariumId, reportId)
         : { status: 'idle' };
       return res.json(progress);
+    });
+  }
+
+  if (routes.has('reports')) {
+    function explicitReportScope(req, res) {
+      const explicit = typeof req.query?.terrarium === 'string' ? req.query.terrarium.trim() : '';
+      const scoped = req.tPaths?.terrarium;
+      if (!explicit || !scoped || scoped.id !== explicit) {
+        res.status(400).json({ error: 'An explicit valid report scope is required.', code: 'REPORT_SCOPE_REQUIRED' });
+        return null;
+      }
+      if (req.tPaths.demo === true) {
+        res.status(503).json({ error: 'Synthetic report adapter unavailable.', code: 'REPORT_DEMO_UNAVAILABLE' });
+        return null;
+      }
+      return explicit;
+    }
+    router.get('/api/reports', async (req, res) => {
+      if (!explicitReportScope(req, res)) return;
+      try {
+        sendResult(res, await service.buildReport(req.tPaths, req.query));
+      } catch (_) {
+        return res.status(500).json({ error: 'Failed to compile report.', code: 'REPORT_GENERATION_FAILED' });
+      }
+    });
+    router.get('/api/reports/progress', (req, res) => {
+      const terrariumId = explicitReportScope(req, res);
+      if (!terrariumId) return;
+      const reportId = typeof req.query?.reportId === 'string' ? req.query.reportId : '';
+      let progress = { status: 'idle' };
+      try {
+        if (typeof service.reportProgressExact === 'function') progress = service.reportProgressExact(terrariumId, reportId);
+      } catch (_) {
+        progress = { status: 'idle' };
+      }
+      return res.json({ ...progress, report_id: reportId || null });
     });
   }
 

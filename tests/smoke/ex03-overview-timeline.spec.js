@@ -97,7 +97,7 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     await expect(page.locator('#tab-overview')).toHaveClass(/active/);
     await expect(page.locator('#date-select')).toBeHidden();
-    await expect(page.locator('.sidebar-nav .tab-btn')).toHaveText(['🏡Overview', '📸Timeline', '📊Trends', '⚙️Settings']);
+    await expect(page.locator('.sidebar-nav .tab-btn')).toHaveText(['🏡Overview', '📸Timeline', '📊Trends', '📋Reports', '⚙️Settings']);
     await expect(page.locator('.overview-card')).toContainText('28°C');
     await expect(page.locator('.overview-card')).toContainText('67%');
     await expect(page.locator('[data-overview-refresh]')).toBeHidden();

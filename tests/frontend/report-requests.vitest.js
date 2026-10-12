@@ -1,0 +1,132 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createReportRequests } from '../../public/app/core/report-requests.js';
+
+function createPorts(fetch = vi.fn(async () => ({ ok: true, json: async () => ({ result: true }) }))) {
+  const apiPathForTerrarium = vi.fn((url, scopeId) => /[?&]terrarium=/.test(url)
+    ? url
+    : `${url}${url.includes('?') ? '&' : '?'}terrarium=${encodeURIComponent(scopeId)}`);
+  return { ...createReportRequests({ fetch, apiPathForTerrarium }), fetch, apiPathForTerrarium };
+}
+
+describe('core/report-requests', () => {
+  it('builds a single explicitly scoped Reports URL and passes its AbortSignal', async () => {
+    const ports = createPorts();
+    const controller = new AbortController();
+
+    await ports.requestReport({
+      scopeId: 'room-reference',
+      range: { timeframe: '30' },
+      sections: { targets: true, residents: false },
+      reportId: 'report 1',
+      signal: controller.signal
+    });
+
+    const [url, options] = ports.fetch.mock.calls[0];
+    const parsed = new URL(url, 'http://localhost');
+    expect(parsed.pathname).toBe('/api/reports');
+    expect([...parsed.searchParams.entries()]).toEqual([
+      ['reportId', 'report 1'], ['timeframe', '30'], ['targets', 'true'],
+      ['residents', 'false'], ['terrarium', 'room-reference']
+    ]);
+    expect(options.signal).toBe(controller.signal);
+    expect(ports.apiPathForTerrarium).toHaveBeenCalledOnce();
+  });
+
+  it('encodes custom civil dates and progress scope independently', async () => {
+    const ports = createPorts();
+    await ports.requestReport({
+      scopeId: 'ambient zone', range: { timeframe: 'custom', startDate: '2026-10-01', endDate: '2026-10-12' }, sections: {}
+    });
+    await ports.requestReportProgress({ scopeId: 'ambient zone', reportId: 'r-1' });
+
+    const report = new URL(ports.fetch.mock.calls[0][0], 'http://localhost');
+    expect(report.searchParams.get('startDate')).toBe('2026-10-01');
+    expect(report.searchParams.get('endDate')).toBe('2026-10-12');
+    expect(report.searchParams.get('timeframe')).toBeNull();
+    const progress = new URL(ports.fetch.mock.calls[1][0], 'http://localhost');
+    expect(progress.pathname).toBe('/api/reports/progress');
+    expect(progress.searchParams.getAll('terrarium')).toEqual(['ambient zone']);
+    expect(progress.searchParams.get('reportId')).toBe('r-1');
+  });
+
+  it('returns generic bounded errors for failed requests and response decoding', async () => {
+    const rejectedBody = vi.fn();
+    const nonOkFetch = vi.fn(async () => ({ ok: false, json: rejectedBody }));
+    const failed = createPorts(nonOkFetch);
+    await expect(failed.requestReport({ scopeId: 'unknown-explicit' }))
+      .rejects.toThrow('Reports could not be generated for this scope.');
+    expect(rejectedBody).not.toHaveBeenCalled();
+
+    const rejectedFetch = vi.fn(async () => { throw new Error('/private/path'); });
+    await expect(createPorts(rejectedFetch).requestReportProgress({ scopeId: 'unknown-explicit' }))
+      .rejects.toThrow('Reports progress is unavailable.');
+
+    const invalidJson = createPorts(vi.fn(async () => ({ ok: true, json: async () => { throw new Error('/private/path'); } })));
+    await expect(invalidJson.requestReport({ scopeId: 'unknown-explicit' }))
+      .rejects.toThrow('The Reports response could not be read.');
+  });
+
+  it('preserves only the exact range error code from the bounded 400 response schema', async () => {
+    const rawBodyText = '/private/path should never be exposed';
+    const known = createPorts(vi.fn(async () => new Response(JSON.stringify({
+      error: rawBodyText,
+      code: 'DATA_REPORT_RANGE_INVALID'
+    }), { status: 400, headers: { 'content-type': 'application/json' } })));
+
+    await expect(known.requestReport({ scopeId: 'room-reference' })).rejects.toMatchObject({
+      code: 'DATA_REPORT_RANGE_INVALID',
+      message: 'The requested report range is invalid.'
+    });
+
+    const cases = [
+      [400, { error: rawBodyText, code: 'OTHER_ERROR' }],
+      [400, { code: 'DATA_REPORT_RANGE_INVALID' }],
+      [400, { error: 42, code: 'DATA_REPORT_RANGE_INVALID' }],
+      [400, { error: 'x'.repeat(5000), code: 'DATA_REPORT_RANGE_INVALID' }],
+      [400, '{malformed json'],
+      [500, { error: rawBodyText, code: 'DATA_REPORT_RANGE_INVALID' }]
+    ];
+    for (const [status, body] of cases) {
+      const raw = typeof body === 'string' ? body : JSON.stringify(body);
+      const ports = createPorts(vi.fn(async () => new Response(raw, {
+        status,
+        headers: { 'content-type': 'application/json' }
+      })));
+      const error = await ports.requestReport({ scopeId: 'unknown-explicit' }).catch(reason => reason);
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe('Reports could not be generated for this scope.');
+      expect(error.message).not.toContain(rawBodyText);
+      expect(error.code).toBeUndefined();
+    }
+  });
+
+  it('keeps abort identity and converts an aborted bounded error-body read to a generic error', async () => {
+    let started = false;
+    const body = new ReadableStream({
+      pull() {
+        started = true;
+        return new Promise(() => {});
+      }
+    });
+    const controller = new AbortController();
+    const fetch = vi.fn(async (_url, options) => {
+      expect(options.signal).toBe(controller.signal);
+      return new Response(body, { status: 400, headers: { 'content-type': 'application/json' } });
+    });
+    const ports = createPorts(fetch);
+    const pending = ports.requestReport({ scopeId: 'unknown-explicit', signal: controller.signal });
+    await vi.waitFor(() => expect(started).toBe(true));
+    controller.abort(new Error('/private/path abort details'));
+
+    await expect(pending).rejects.toMatchObject({
+      message: 'Reports could not be generated for this scope.'
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
+  it('requires its explicit fetch and terrarium URL dependencies', () => {
+    expect(() => createReportRequests({ apiPathForTerrarium: () => '' })).toThrow(/require fetch/);
+    expect(() => createReportRequests({ fetch: vi.fn() })).toThrow(/require apiPathForTerrarium/);
+  });
+});

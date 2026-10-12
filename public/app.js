@@ -10,6 +10,7 @@ import { bindAppWhitespaceNormalization } from './app/core/form-validation.js';
 import { bindClockPreference, formatDisplayDateTime } from './app/core/clock-preference.js';
 import { bindIdleReturn } from './app/core/idle-return.js';
 import { installUnloadGuard, showLastUnloadBlockDiagnostic } from './app/core/unload-guard.js';
+import { createReportRequests } from './app/core/report-requests.js';
 import { createOverviewReadingSettings } from './app/features/settings/overview-reading.js';
 import * as temperature from './app/domain/temperature.js';
 import { formatTargetInputValue } from './app/domain/environment-targets.js';
@@ -67,7 +68,7 @@ import { markAppShellFailed, markAppShellReady } from './app/core/loading-splash
 import {
   init as initTerrariumManagerFeature,
   apiPathForTerrarium,
-  fetchTerrariums,
+  fetchTerrariums as fetchTerrariumsFeature,
   populateSwitcher,
   switchActiveTerrarium,
   getTerrariumIdFromUrl,
@@ -104,6 +105,12 @@ import {
 import {
   init as initScheduleActivityFeature
 } from './app/features/trends/schedule-activity.js';
+import {
+  init as initReportsFeature,
+  bindReports as bindReportsFeature,
+  enterReports as enterReportsFeature,
+  invalidateReports as invalidateReportsFeature
+} from './app/features/reports/index.js';
 
 import {
   init as initOnboardingFeature,
@@ -281,8 +288,29 @@ function stopLiveCameraFeeds() { return stopLiveCameraFeedsFeature(); }
 function startLiveMonitorMode() { return startLiveMonitorModeFeature(appContext); }
 function syncLiveMonitorMode(...args) { return syncLiveMonitorModeFeature(...args); }
 function refreshTimeline() { return getActiveTabId() === 'tab-timeline' ? loadTimeline(appContext, { refresh: true }) : undefined; }
-function invalidateEvidenceViews() { return invalidateEvidenceViewsFeature(appContext); }
+function invalidateEvidenceViews(options = {}) {
+  const result = invalidateEvidenceViewsFeature(appContext, options);
+  if (options.scopeChanged !== false) invalidateReports({ reason: 'evidence-reset' });
+  return result;
+}
 function invalidateLightboxMedia() { return invalidateLightboxMediaFeature(appContext); }
+
+const reportRequests = createReportRequests({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
+const { requestReport, requestReportProgress } = reportRequests;
+
+function syncReportsScopeToUrl(scopeId) {
+  return tabUrlController.syncReportsScopeToUrl(scopeId);
+}
+
+function enterReports(options) { return enterReportsFeature(appContext, options); }
+function invalidateReports(options = {}) { return invalidateReportsFeature(appContext, options); }
+async function fetchTerrariums(...args) {
+  const result = await fetchTerrariumsFeature(...args);
+  if (!result?.stale) invalidateReports({ reason: 'registry-change' });
+  return result;
+}
+
+function openReports(scopeId) { return tabUrlController.openReports(scopeId); }
 
 function showToast(message, type = 'info') { return uiPrimitives.showToast(message, type); }
 function setLightboxMedia(url) { return uiPrimitives.setLightboxMedia(url); }
@@ -322,10 +350,8 @@ function cssChartColor(name, fallback) {
 function reloadTimelapsePlayer() { return timelapsePlayerFeature.reloadTimelapsePlayer(); }
 
 function getActiveTabId() { return tabUrlController.getActiveTabId(); }
-function switchTab(tabId) { return tabUrlController.switchTab(tabId); }
-function syncStateToUrl(date, tabId, terrariumId, options = {}) {
-  return tabUrlController.syncStateToUrl(date, tabId, terrariumId, options);
-}
+function switchTab(tabId, options) { return tabUrlController.switchTab(tabId, options); }
+function syncStateToUrl(date, tabId, terrariumId, options = {}) { return tabUrlController.syncStateToUrl(date, tabId, terrariumId, options); }
 function loadStateFromUrl() { return tabUrlController.loadStateFromUrl(); }
 
 function loadArchivePage() { return archiveFeature.loadArchivePage(); }
@@ -365,6 +391,8 @@ initSensorsFeature(appContext);
 initScheduleActivityFeature(appContext);
 
 Object.assign(appContext.deps, {
+    document,
+    window,
     readThemeColor: uiPrimitives.readThemeColor,
     hexToRgba: uiPrimitives.hexToRgba,
     convertDeltaC: value => temperature.convertDeltaC(value, temperatureUnit()),
@@ -402,7 +430,14 @@ Object.assign(appContext.deps, {
     fetchTerrariums,
     loadOnboardingChecklist,
     getActiveTabId,
+    loadStateFromUrl,
+    registry: () => appState.terrariumsRegistry,
+    activeTerrarium: getActiveTerrarium,
+    referenceZone: () => appState.terrariumsRegistry.find(terrarium => terrarium?.role === 'reference') || null,
     switchTab,
+    requestReport,
+    requestReportProgress,
+    syncReportsScopeToUrl,
     startOverviewLivePoll,
     stopOverviewLivePoll,
     stopLiveCameraFeeds,
@@ -473,6 +508,9 @@ Object.assign(appContext.actions, {
     setEnvironmentTargetSource,
     readCareSheetFile,
     setSelectedDateAndSync,
+    openReports,
+    enterReports,
+    invalidateReports,
     beginSettingsWrite,
     finishSettingsWrite,
     refreshSettingsFormsForTerrarium,
@@ -480,6 +518,8 @@ Object.assign(appContext.actions, {
     applyTerrariumSettings,
     populateSwitcher
 });
+
+initReportsFeature(appContext);
 
 bindAppWhitespaceNormalization(typeof document !== 'undefined' ? document : null);
 bindOverview(appContext);
@@ -534,6 +574,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
       closeImageLightbox
     };
     bindShellListeners(ctx, shellPorts, { signal: effectiveSignal });
+    window.addEventListener('pagehide', () => invalidateReports({ reason: 'pagehide' }), { signal: effectiveSignal });
 
     // 3. Terrarium
     bindTerrariumManagerControls(ctx, {}, { signal: effectiveSignal });
@@ -569,6 +610,10 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
 
     // 10. Bind Trends
     bindTrendsFeature(ctx);
+
+    // 10a. Reports workspace controls use explicit, already-scoped acquisition ports.
+    const reportPorts = { requestReport, requestReportProgress, syncReportsScopeToUrl, getActiveTabId };
+    bindReportsFeature(ctx, reportPorts, { signal: effectiveSignal });
 
     // 11. Timelapse last BEFORE initial checkRenderStatus
     initRenderStatusFeature(ctx, renderStatusPorts, { signal: effectiveSignal });

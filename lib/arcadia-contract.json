@@ -183,6 +183,14 @@
       ]
     },
     {
+      "id": "reports",
+      "policy": "simulate_safe_report",
+      "routes": [
+        "GET /api/reports",
+        "GET /api/reports/progress"
+      ]
+    },
+    {
       "id": "historical_archive",
       "policy": "reject",
       "routes": [

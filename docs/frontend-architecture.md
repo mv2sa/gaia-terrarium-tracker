@@ -82,7 +82,7 @@ in sync with `lib/generated/gaia-inline-mark.js`; see the [Gaia identity contrac
 | 9 | `public/css/09-trends.css` | Trends charts, sensor telemetry cards, and trend style-guide samples. |
 | 10 | `public/css/10-settings-layout-forms.css` | Settings shell, subpage nav, form primitives, and basic controls. |
 | 11 | `public/css/11-settings-residents-care.css` | Resident roster, care profiles, reconciliation, schedules, and compact Settings actions. |
-| 12 | `public/css/12-report-workspace.css` | Multi-cadence report media and generated report content. |
+| 12 | `public/css/12-report-workspace.css` | [Deterministic Reports](features/reports-workspace.md) controls, summary cards, evidence tables and disclosures. |
 | 13 | `public/css/13-reports-editing-themes.css` | Report workspace/archive layout, editing controls, multi-terrarium theming, responsive overrides. |
 | 14 | `public/css/14-onboarding.css` | Onboarding wizard and demo callout. |
 | 15 | `public/css/15-modals-utilities.css` | Large content modal shell, file-upload utilities, responsive wizard utilities, and diagnostics. |
@@ -104,7 +104,7 @@ When changing styles, edit the relevant partial and run `npm run build:frontend`
 | 3 | `public/html/03-ambient-header.html` | Ambient background decor layers and the app `<header>`. |
 | 4 | `public/html/04-banners-sidebar-nav.html` | Demo ribbon, `<main>`/`<aside>` open, branding, and tab navigation. |
 | 5 | `public/html/05-sidebar-panels.html` | Closes the sidebar `<aside>` (last-sighting and Data Report panels moved into the Reports tab). |
-| 6 | `public/html/06-tab-report.html` | Main content/tab-contents open, the Reports-only last-sighting and Data Report Download quick panels, and the Report tab pane. |
+| 6 | `public/html/06-tab-report.html` | Main content/tab-contents open, fleet Overview and the on-demand deterministic Reports workspace. |
 | 7 | `public/html/07-tab-observations-uploads.html` | Observations and Uploads tab panes. |
 | 8 | `public/html/08-tab-trends.html` | Trends tab pane. |
 | 9 | `public/html/09-tab-settings-shell-setup-dashboard.html` | Settings tab open, settings shell, setup validation, and dashboard configuration subpage. |

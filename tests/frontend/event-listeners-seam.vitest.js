@@ -105,7 +105,7 @@ describe('event listener seam contract', () => {
     expect(() => bindShellListeners({ state: {} }, ports)).toThrow(/shell: missing required port closeImageLightbox/);
   });
 
-  it.each(['logo', 'sidebar'])('protects Settings and report generation through the shared %s navigation guard', async entry => {
+  it.each(['logo', 'sidebar'])('protects Settings drafts through the shared %s navigation guard', async entry => {
     document.body.innerHTML = `
       <a id="gaia-overview-link" href="/?tab=tab-overview" aria-label="Gaia — Overview">Gaia</a>
       <button class="tab-btn" data-tab="tab-overview">Overview</button>
@@ -113,7 +113,7 @@ describe('event listener seam contract', () => {
       <input id="draft" value="Unsaved keeper draft">
     `;
     const controller = new AbortController();
-    const state = { selectedDate: '2026-07-09', activeTerrarium: 'arbitrary-enclosure', dataReportGenerating: true };
+    const state = { selectedDate: '2026-07-09', activeTerrarium: 'arbitrary-enclosure' };
     const ports = createDummyPorts({
       getActiveTabId: vi.fn(() => 'tab-settings'),
       showConfirmDialog: vi.fn().mockResolvedValue(false),
@@ -123,12 +123,8 @@ describe('event listener seam contract', () => {
     const trigger = document.querySelector(entry === 'logo' ? '#gaia-overview-link' : '.tab-btn');
     const url = location.href;
     trigger.click();
-    await vi.waitFor(() => expect(ports.showConfirmDialog).toHaveBeenCalledOnce());
-    expect(ports.confirmDiscardSettingsChanges).not.toHaveBeenCalled();
-    expect(ports.switchTab).not.toHaveBeenCalled();
-    ports.showConfirmDialog.mockResolvedValue(true);
-    trigger.click();
     await vi.waitFor(() => expect(ports.confirmDiscardSettingsChanges).toHaveBeenCalledOnce());
+    expect(ports.showConfirmDialog).not.toHaveBeenCalled();
     expect(ports.switchTab).not.toHaveBeenCalled();
     expect(ports.syncStateToUrl).not.toHaveBeenCalled();
     expect(location.href).toBe(url);
@@ -143,12 +139,38 @@ describe('event listener seam contract', () => {
     controller.abort();
   });
 
+  it('keeps the existing report-generation navigation guard active for the Reports workspace', async () => {
+    document.body.innerHTML = '<button class="tab-btn" data-tab="tab-overview">Overview</button>';
+    const controller = new AbortController();
+    const state = {
+      selectedDate: '2026-10-12',
+      activeTerrarium: 'header-enclosure',
+      reportsView: { busy: true, scopeId: 'room-reference' },
+      dataReportGenerating: true
+    };
+    const ports = createDummyPorts({
+      getActiveTabId: vi.fn(() => 'tab-reports'),
+      showConfirmDialog: vi.fn().mockResolvedValue(false)
+    });
+    bindShellListeners({ state }, ports, { signal: controller.signal });
+
+    document.querySelector('.tab-btn').click();
+    await vi.waitFor(() => expect(ports.showConfirmDialog).toHaveBeenCalledOnce());
+    expect(ports.switchTab).not.toHaveBeenCalled();
+
+    ports.showConfirmDialog.mockResolvedValue(true);
+    document.querySelector('.tab-btn').click();
+    await vi.waitFor(() => expect(ports.switchTab).toHaveBeenCalledWith('tab-overview'));
+    expect(ports.syncStateToUrl).toHaveBeenCalledWith('2026-10-12', 'tab-overview', 'header-enclosure');
+    controller.abort();
+  });
+
   it('leaves modified and middle clicks native and makes current Overview a no-op', () => {
     // Hash-only href avoids jsdom's unsupported native navigation; browser coverage uses real URLs.
     document.body.innerHTML = '<a id="gaia-overview-link" href="#native-overview">Gaia</a>';
     const controller = new AbortController();
     const ports = createDummyPorts({ getActiveTabId: vi.fn(() => 'tab-overview') });
-    bindShellListeners({ state: { dataReportGenerating: true } }, ports, { signal: controller.signal });
+    bindShellListeners({ state: { reportsView: { generating: true } } }, ports, { signal: controller.signal });
     const link = document.getElementById('gaia-overview-link');
     const nativeDefaults = [];
     // Observe the production handler's decision, then cancel jsdom's unsupported browser default.
@@ -165,6 +187,35 @@ describe('event listener seam contract', () => {
     expect(ports.switchTab).not.toHaveBeenCalled();
     expect(ports.syncStateToUrl).not.toHaveBeenCalled();
     expect(ports.showConfirmDialog).not.toHaveBeenCalled();
+    controller.abort();
+  });
+
+  it('routes Reports scope Back/Forward through URL restoration', async () => {
+    document.body.innerHTML = '<input id="date-select">';
+    const state = {
+      selectedDate: '2026-10-12',
+      activeTerrarium: 'header-enclosure',
+      terrariumsRegistry: [{ id: 'header-enclosure', role: 'animal' }],
+      defaultTerrarium: 'header-enclosure'
+    };
+    const controller = new AbortController();
+    const ports = createDummyPorts({
+      getActiveTabId: vi.fn(() => 'tab-overview'),
+      syncStateToUrl: vi.fn(),
+      loadStateFromUrl: vi.fn(),
+      fetchConfig: vi.fn()
+    });
+    bindShellListeners({ state }, ports, { signal: controller.signal });
+
+    window.history.replaceState({}, '', '/?tab=tab-reports&terrarium=header-enclosure&reportScope=unknown-explicit');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    await vi.waitFor(() => expect(ports.loadStateFromUrl).toHaveBeenCalledOnce());
+    expect(ports.fetchConfig).toHaveBeenCalledOnce();
+
+    window.history.replaceState({}, '', '/?tab=tab-overview&terrarium=header-enclosure');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+    await vi.waitFor(() => expect(ports.loadStateFromUrl).toHaveBeenCalledTimes(2));
+    expect(ports.fetchConfig).toHaveBeenCalledTimes(2);
     controller.abort();
   });
 

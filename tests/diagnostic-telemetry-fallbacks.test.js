@@ -188,6 +188,10 @@ test('returns early for enclosures without sensors and for room-reference zones'
   const { report } = telemetryHarness();
   const disabled = await report.buildSensorTelemetryMarkdown({ id: 'x', has_sensors: false }, {});
   expect(disabled).toContain('Sensors are not enabled for this enclosure');
+  expect(await report.buildSensorTelemetryReport({ id: 'x', has_sensors: false })).toMatchObject({
+    summary: { history_status: 'not_applicable', latest_status: 'not_applicable' },
+    details: { history: { status: 'not_applicable' }, latest: { status: 'not_applicable' } }
+  });
 
   const reference = await report.buildSensorTelemetryMarkdown({ id: 'ambient', has_sensors: true, role: 'reference' }, {});
   expect(reference).toContain('room-reference zone (ambient only)');
@@ -287,6 +291,12 @@ test('renders latest readings, computed gradient, and room-reference deltas', as
   expect(markdown).toContain('**Room reference (ambient):** 21.0 °C, 50.0% RH');
   expect(markdown).toContain('enclosure averages 5.5 °C vs room.');
   expect(markdown).toContain('RH delta 20.0%.');
+  const fahrenheit = await report.buildSensorTelemetryMarkdown(
+    { id: 'primary', has_sensors: true },
+    { timeframe: 30, tPaths: { terrarium: { id: 'primary', has_sensors: true } }, asOf: AS_OF, temperatureUnit: 'f' }
+  );
+  expect(fahrenheit).toContain('Cross-probe air-temperature spread: 9.9 °F');
+  expect(fahrenheit).toContain('enclosure averages 9.9 °F vs room.');
 });
 
 test('renders dash rows for series whose cadence is unavailable', async () => {
@@ -315,6 +325,32 @@ test('renders dash rows for series whose cadence is unavailable', async () => {
   );
   expect(markdown).toContain('n/a (insufficient_intervals)');
   expect(markdown).toContain('| sparse | Temp °C | — | — | — | — | — | — | — | — |');
+});
+
+test('partitions long telemetry windows using their measured coverage and recency', async () => {
+  const startMs = Date.parse(AS_OF) - (30 * 86400000);
+  const rows = [];
+  for (let timestamp = startMs; timestamp <= Date.parse(AS_OF); timestamp += 6 * 3600000) {
+    rows.push({
+      timestamp: new Date(timestamp).toISOString(),
+      readings: { upper: { temp_c: 23, humidity_pct: 60 } }
+    });
+  }
+  const { report } = telemetryHarness({
+    sensorsService: {
+      fetchLatest: jest.fn(async () => ({ probe_series: [] })),
+      loadSensorHistoryWindow: jest.fn(async () => ({
+        source: 'server_sensor_authority', diagnostics: [],
+        terrariumHistory: { contract_version: 'sensor-telemetry-v2', probe_series: [descriptor], rows }
+      }))
+    }
+  });
+  const markdown = await report.buildSensorTelemetryMarkdown(
+    { id: 'primary', has_sensors: true },
+    { timeframe: 30, tPaths: { terrarium: { id: 'primary', has_sensors: true } }, asOf: AS_OF }
+  );
+  expect(markdown).toContain('30-local-date window');
+  expect(markdown).toContain('| Upper \\| alert | Temp °C |');
 });
 
 test('falls back to latest descriptors when history evidence is unavailable', async () => {

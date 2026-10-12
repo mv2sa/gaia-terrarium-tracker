@@ -15,7 +15,7 @@ import {
 
 describe('features/core/tab-url-state', () => {
   it('lists the known tabs and validates membership', () => {
-    expect(VALID_TABS).toEqual(['tab-overview', 'tab-timeline', 'tab-trends', 'tab-settings']);
+    expect(VALID_TABS).toEqual(['tab-overview', 'tab-timeline', 'tab-trends', 'tab-reports', 'tab-settings']);
     expect(DEFAULT_SETTINGS_SUBPAGE).toBe('setup-hardware');
     expect(VALID_SETTINGS_SUBPAGES).toEqual([
       'setup-hardware',
@@ -36,6 +36,7 @@ describe('features/core/tab-url-state', () => {
     expect(resolveTargetTab('tab-uploads')).toBe('tab-timeline');
     expect(resolveTargetTab('tab-observations')).toBe('tab-timeline');
     expect(resolveTargetTab('tab-trends')).toBe('tab-trends');
+    expect(resolveTargetTab('tab-reports')).toBe('tab-reports');
     expect(resolveTargetTab('tab-bogus')).toBeNull();
   });
 
@@ -63,21 +64,24 @@ describe('features/core/tab-url-state', () => {
   });
 
   it('detects whether the tab/date/terrarium triple changed', () => {
-    const current = { tab: 'tab-report', date: '2024-05-01', terrarium: 'a', settings: null, section: null };
-    expect(urlStateChanged(current, { tab: 'tab-report', date: '2024-05-01', terrarium: 'a', settings: null, section: null })).toBe(false);
+    const current = { tab: 'tab-report', date: '2024-05-01', terrarium: 'a', settings: null, section: null, reportScope: 'reference' };
+    expect(urlStateChanged(current, { tab: 'tab-report', date: '2024-05-01', terrarium: 'a', settings: null, section: null, reportScope: 'reference' })).toBe(false);
     expect(urlStateChanged(current, { tab: 'tab-trends', date: '2024-05-01', terrarium: 'a', settings: null, section: null })).toBe(true);
     expect(urlStateChanged(current, { tab: 'tab-report', date: '2024-05-02', terrarium: 'a', settings: null, section: null })).toBe(true);
     expect(urlStateChanged(current, { tab: 'tab-report', date: '2024-05-01', terrarium: 'b', settings: null, section: null })).toBe(true);
     expect(urlStateChanged(current, { tab: 'tab-report', date: '2024-05-01', terrarium: 'a', settings: 'setup-hardware', section: null })).toBe(true);
     expect(urlStateChanged(current, { tab: 'tab-report', date: '2024-05-01', terrarium: 'a', settings: null, section: 'settings-substrate-section' })).toBe(true);
+    expect(urlStateChanged(current, { tab: 'tab-report', date: '2024-05-01', terrarium: 'a', settings: null, section: null, reportScope: 'other-reference' })).toBe(true);
     expect(urlStateChanged(null, current)).toBe(true);
   });
 
   it('parses date/tab/terrarium out of a location.search string', () => {
     expect(parseUrlState('?date=2024-05-01&tab=tab-settings&terrarium=a&settings=environmental-setup&section=settings-environment-targets')).toEqual({
-      date: '2024-05-01', tab: 'tab-settings', terrarium: 'a', settings: 'environmental-setup', section: 'settings-environment-targets'
+      date: '2024-05-01', tab: 'tab-settings', terrarium: 'a', settings: 'environmental-setup', section: 'settings-environment-targets', reportScope: null
     });
-    expect(parseUrlState('')).toEqual({ date: null, tab: null, terrarium: null, settings: null, section: null });
+    expect(parseUrlState('')).toEqual({ date: null, tab: null, terrarium: null, settings: null, section: null, reportScope: null });
+    expect(parseUrlState('?tab=tab-reports&reportScope=unknown-explicit').reportScope).toBe('unknown-explicit');
+    expect(parseUrlState('?tab=tab-overview&reportScope=stale').reportScope).toBeNull();
   });
 
   it('builds a synced Settings URL preserving unrelated query params', () => {
@@ -109,6 +113,20 @@ describe('features/core/tab-url-state', () => {
     expect(parsed.searchParams.get('tab')).toBe('tab-report');
     expect(parsed.searchParams.get('settings')).toBeNull();
     expect(parsed.searchParams.get('section')).toBeNull();
+  });
+
+  it('keeps reportScope independent from the header enclosure and removes it outside Reports', () => {
+    const reportsUrl = buildSyncedUrl('/', '?tab=tab-overview&terrarium=header-enclosure', {
+      date: '2026-10-12', tab: 'tab-reports', terrarium: 'header-enclosure', reportScope: 'reference-zone'
+    });
+    const reportsParams = new URL(reportsUrl, 'http://localhost').searchParams;
+    expect(reportsParams.get('terrarium')).toBe('header-enclosure');
+    expect(reportsParams.get('reportScope')).toBe('reference-zone');
+
+    const overviewUrl = buildSyncedUrl('/', '?tab=tab-reports&reportScope=reference-zone', {
+      date: '2026-10-12', tab: 'tab-overview', terrarium: 'header-enclosure'
+    });
+    expect(new URL(overviewUrl, 'http://localhost').searchParams.has('reportScope')).toBe(false);
   });
 
   it('round-trips independent source choices including no sources without polluting other views', () => {

@@ -6,8 +6,9 @@ This extends [`DESIGN.md`](../../DESIGN.md) and follows the evidence language in
 
 ## Timeframe selector and range details
 
-- Keep selector labels concise: `3 days`, `7 days`, `14 days`, and `30 days`, with `30 days` as the
-  default. Values remain `3`, `7`, `14`, and `30`.
+- The [Reports workspace](reports-workspace.md) is the authoritative on-demand surface. Keep
+  preset labels concise: `3 days`, `7 days`, `14 days`, `30 days` (default), `90 days`, and `1 year`;
+  values are `3`, `7`, `14`, `30`, `90`, and `365`. Custom ranges accept up to 366 inclusive local dates.
 - Do not place calendar or partial-date semantics in the option labels. Put a short explanation
   next to the select and associate it with `aria-describedby`.
 - The nearby help states that the range uses installation-local calendar dates through download
@@ -15,17 +16,15 @@ This extends [`DESIGN.md`](../../DESIGN.md) and follows the evidence language in
 - The generated Markdown is the precise record: it names the report instant, installation
   timezone, inclusive local start and end dates, and whether the final date is partial. The UI's
   short `days` labels must not replace or weaken that report metadata.
-- The same help sentence is authored twice, as `#llm-timeframe-help` in
-  `public/html/14-tab-settings-data-protection-support-manage.html` and
-  `#overview-report-timeframe-help` in `public/html/15-overlays-lightbox-photo-picker.html`. This
-  duplication is accepted: `scripts/build-html.js` concatenates `public/html/*.html` with a raw
-  `fs.readFileSync` + `Buffer.concat` and no templating or substitution, so the partials cannot
-  share a constant, and injecting the copy at runtime would make help text depend on JavaScript.
-  The identical text is locked by an assertion in `tests/frontend/data-report-feature.vitest.js`.
+- `#reports-timeframe-help` in `public/html/06-tab-report.html` provides the persistent explanation.
+  The earlier identical help in Settings and the Overview modal was intentionally consolidated
+  when those report controls moved to Reports; generated HTML still comes from ordered fragments.
 
 ## Retained API and scope
 
-`GET /api/context-dump?terrarium=<id>&timeframe=<3|7|14|30>` returns `{ "markdown": "..." }`.
+The legacy Owner-only `GET /api/context-dump?terrarium=<id>&timeframe=<3|7|14|30|90|365>` returns
+`{ "markdown": "...", "period": { ... } }`. Reports adds explicitly scoped, Owner/Keeper-readable
+`/api/reports` and `/api/reports/progress`; the legacy endpoint's permissions remain unchanged.
 The implementation remains `createDiagnosticService().contextDump(tPaths, query)` through
 `routes/diagnostic.js`; the legacy module name does not imply seasonal diagnosis. Missing or
 unsupported timeframe values use 30. At exact installation-local midnight the last included date
@@ -40,9 +39,10 @@ material without removing enclosure evidence.
 
 EX-01 removes AI narratives, sighting summaries, observation-derived activity statistics, generated
 report inclusion and target reconciliation. Old `stats`, `sightings`, or `reports` parameters do
-not re-enable them. No provider or report compiler is invoked. Under planned EX-06, the report expands
-to custom date ranges up to 366 days and ten granular section selectors for dual human and AI diagnostic
-review, preserving 100% of current telemetry evidence without querying the Pi for events. The canonical
+not re-enable them. No provider is invoked. Existing range and granular selectors include targets,
+schedules, residents, profiles, notes, weights, lengths, sensors, plants, cleanup crew and substrate.
+The deterministic workspace exposes these selections without AI review and preserves the complete
+current telemetry evidence without querying the Pi for events. The canonical
 issue #609 exclusions, coverage, schedule-event calculations, and single-history-load contract below remain unchanged.
 
 ## Historical original-file archive

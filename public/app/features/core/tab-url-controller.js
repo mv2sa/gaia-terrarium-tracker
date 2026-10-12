@@ -59,12 +59,17 @@ function syncOverviewLink(date = state().selectedDate, terrarium = state().activ
   }));
 }
 
-function switchTab(tabId) {
+function switchTab(tabId, { scopeId } = {}) {
   if (tabId === 'tab-uploads') setTimelineTypes(activeCtx, ['upload']);
-  tabId = tabUrlState.resolveTargetTab(tabId);
-  if (!tabButtons || !tabPanes) return;
+  const targetTabId = tabUrlState.resolveTargetTab(tabId);
+  if (!targetTabId || !tabButtons || !tabPanes) return;
+  tabId = targetTabId;
   const btn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
   if (!btn) return;
+  const previousTabId = getActiveTabId();
+  if (previousTabId === 'tab-reports' && tabId !== 'tab-reports') {
+    call('invalidateReports', { reason: 'tab-exit' });
+  }
   invalidateEvidenceViews(activeCtx, { scopeChanged: false });
 
   tabButtons.forEach(b => {
@@ -81,7 +86,7 @@ function switchTab(tabId) {
   }
 
   const overview = tabId === 'tab-overview';
-  if (dateInput) (dateInput.closest('.date-picker-container') || dateInput).hidden = overview;
+  if (dateInput) (dateInput.closest('.date-picker-container') || dateInput).hidden = overview || tabId === 'tab-reports';
   document.body.classList.toggle('view-overview', overview);
   const label = document.getElementById('terrarium-switcher-label');
   if (label) label.textContent = overview ? 'Timeline & Settings enclosure' : 'Current enclosure';
@@ -111,29 +116,92 @@ function switchTab(tabId) {
     call('loadLiveMonitorModeSetting');
   } else if (tabId === 'tab-timeline') {
     call('fetchData');
+  } else if (tabId === 'tab-reports') {
+    const params = new URLSearchParams(window.location.search);
+    const selectedScope = scopeId !== undefined
+      ? scopeId
+      : tabUrlState.resolveTargetTab(params.get('tab')) === 'tab-reports' && params.has('reportScope')
+        ? params.get('reportScope')
+        : state().activeTerrarium;
+    call('enterReports', { scopeId: selectedScope });
   } else if (overview) {
     call('loadOverview');
     call('loadOnboardingChecklist');
   }
 }
 
-function syncStateToUrl(date, tabId, terrariumId, { settingsSubPage = state().activeSettingsSubPage, settingsSection = state().activeSettingsSection, replace = false } = {}) {
+function syncStateToUrl(date, tabId, terrariumId, {
+  settingsSubPage = state().activeSettingsSubPage,
+  settingsSection = state().activeSettingsSection,
+  reportScope,
+  replace = false
+} = {}) {
   if (tabId === 'tab-uploads') setTimelineTypes(activeCtx, ['upload']);
   tabId = tabUrlState.resolveTargetTab(tabId) || 'tab-overview';
   const params = new URLSearchParams(window.location.search);
   const targetTerrarium = terrariumId || state().activeTerrarium;
+  const currentTab = tabUrlState.resolveTargetTab(params.get('tab'));
+  const targetReportScope = tabId === 'tab-reports'
+    ? reportScope !== undefined
+      ? reportScope
+      : currentTab === 'tab-reports' && params.has('reportScope')
+        ? params.get('reportScope')
+        : targetTerrarium
+    : null;
+  const reportWorkspaceChanged = params.get('terrarium') !== targetTerrarium;
+  if (tabId === 'tab-reports' && (reportWorkspaceChanged || targetReportScope !== state().reportsView?.scopeId)) {
+    call('enterReports', { scopeId: targetReportScope });
+  } else if (tabId !== 'tab-reports' && getActiveTabId() === 'tab-reports' && reportWorkspaceChanged) {
+    call('invalidateReports', { reason: 'scope-change' });
+  }
   syncOverviewLink(date, targetTerrarium);
   const targetSettingsSection = tabId === 'tab-settings' && isValidSettingsSectionId(settingsSection) ? settingsSection : null;
   const targetSettingsSubPage = tabId === 'tab-settings' ? resolveSettingsSubPageId(settingsSubPage, targetSettingsSection) : null;
   const types = tabId === 'tab-timeline' ? state().timelineTypes.join(',') : null;
-  const current = { tab: params.get('tab'), date: params.get('date'), terrarium: params.get('terrarium'), settings: params.get('settings'), section: params.get('section'), types: params.get('types') };
-  const target = { tab: tabId, date, terrarium: targetTerrarium, settings: targetSettingsSubPage, section: targetSettingsSection, types: types ?? undefined };
+  const current = {
+    tab: params.get('tab'), date: params.get('date'), terrarium: params.get('terrarium'),
+    settings: params.get('settings'), section: params.get('section'), types: params.get('types'),
+    reportScope: params.get('reportScope')
+  };
+  const target = {
+    tab: tabId, date, terrarium: targetTerrarium, settings: targetSettingsSubPage,
+    section: targetSettingsSection, types: types ?? undefined, reportScope: targetReportScope
+  };
   current.types ??= undefined;
   if (!tabUrlState.urlStateChanged(current, target)) return;
   const newUrl = tabUrlState.buildSyncedUrl(window.location.pathname, window.location.search, target);
-  const historyState = { date, tab: tabId, terrarium: targetTerrarium, settings: targetSettingsSubPage, section: targetSettingsSection };
+  const historyState = {
+    date, tab: tabId, terrarium: targetTerrarium, settings: targetSettingsSubPage,
+    section: targetSettingsSection,
+    ...(tabId === 'tab-reports' ? { reportScope: targetReportScope } : {})
+  };
   if (replace) history.replaceState(historyState, '', newUrl);
   else history.pushState(historyState, '', newUrl);
+}
+
+function syncReportsScopeToUrl(scopeId) {
+  return syncStateToUrl(state().selectedDate, 'tab-reports', state().activeTerrarium, { reportScope: scopeId });
+}
+
+async function openReports(scopeId) {
+  const appState = state();
+  const currentTab = getActiveTabId();
+  const currentScope = appState.reportsView?.scopeId ?? appState.activeTerrarium;
+  const selectedScope = scopeId === undefined
+    ? currentTab === 'tab-reports' ? currentScope : appState.activeTerrarium
+    : scopeId;
+  if (currentTab === 'tab-reports' && appState.dataReportGenerating && selectedScope !== currentScope) {
+    const proceed = await call('showConfirmDialog', {
+      title: 'Report generation in progress',
+      message: 'Reports generation is in progress. Changing scope will cancel the request. Do you want to continue?',
+      icon: '⚠️'
+    });
+    if (!proceed) return false;
+  }
+  if (currentTab === 'tab-settings' && !await call('confirmDiscardSettingsChanges', { reason: 'switch tabs' })) return false;
+  switchTab('tab-reports', { scopeId: selectedScope });
+  syncStateToUrl(appState.selectedDate, 'tab-reports', appState.activeTerrarium, { reportScope: selectedScope });
+  return true;
 }
 
 function loadStateFromUrl() {
@@ -145,6 +213,9 @@ function loadStateFromUrl() {
   const terrariumParam = params.get('terrarium');
   const settingsParam = params.get('settings');
   const sectionParam = params.get('section');
+  const previousTabId = getActiveTabId();
+  const rawTargetTab = tabUrlState.resolveTargetTab(tabParam);
+  const invalidExplicitTab = Boolean(tabParam && !rawTargetTab);
   setTimelineTypes(activeCtx, tabParam === 'tab-uploads' ? ['upload'] : params.has('types') ? params.get('types').split(',') : ['camera', 'upload', 'note']);
 
   currentState.activeTerrarium = tabUrlState.resolveActiveTerrariumId(terrariumParam, currentState.terrariumsRegistry,
@@ -153,6 +224,9 @@ function loadStateFromUrl() {
   if (previousTerrarium !== currentState.activeTerrarium) {
     invalidateEvidenceViews(activeCtx);
     invalidateSettingsForms();
+    if (!invalidExplicitTab && previousTabId !== 'tab-reports' && rawTargetTab !== 'tab-reports') {
+      call('invalidateReports', { reason: 'scope-change' });
+    }
   }
 
   call('populateSwitcher', currentState.activeTerrarium);
@@ -171,7 +245,6 @@ function loadStateFromUrl() {
     dateInput.value = currentState.selectedDate;
   }
 
-  const rawTargetTab = tabUrlState.resolveTargetTab(tabParam);
   const targetTab = rawTargetTab === 'tab-settings' && !isSettingsTabVisible()
     ? 'tab-overview'
     : rawTargetTab;
@@ -179,14 +252,21 @@ function loadStateFromUrl() {
   if (targetTab) {
     currentState.activeSettingsSection = targetTab === 'tab-settings' && isValidSettingsSectionId(sectionParam) ? sectionParam : null;
     currentState.activeSettingsSubPage = targetTab === 'tab-settings' ? resolveSettingsSubPageId(settingsParam, currentState.activeSettingsSection) : DEFAULT_SETTINGS_SUBPAGE_ID;
-    switchTab(targetTab);
-    if (tabParam && tabParam !== targetTab) syncStateToUrl(currentState.selectedDate, targetTab, currentState.activeTerrarium, { replace: true });
+    const reportScope = targetTab === 'tab-reports'
+      ? params.has('reportScope') ? params.get('reportScope') : currentState.activeTerrarium
+      : null;
+    switchTab(targetTab, targetTab === 'tab-reports' ? { scopeId: reportScope } : undefined);
+    if ((tabParam && tabParam !== targetTab) || (targetTab !== 'tab-reports' && params.has('reportScope'))) {
+      syncStateToUrl(currentState.selectedDate, targetTab, currentState.activeTerrarium, { reportScope, replace: true });
+    }
   }
 }
 
 export {
   getActiveTabId,
+  openReports,
   switchTab,
+  syncReportsScopeToUrl,
   syncStateToUrl,
   loadStateFromUrl
 };
