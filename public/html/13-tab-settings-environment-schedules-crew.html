@@ -1,0 +1,206 @@
+              <!-- Section: Environment Targets -->
+              <div class="settings-section glass-card" id="settings-environment-targets">
+                <h3>🎯 Environment Targets</h3>
+                <p class="section-desc section-desc-spaced">Set keeper-reviewed resident tolerance ranges used for telemetry target bands and derived insights. Temperature inputs follow your preferred display unit and are stored canonically as Celsius.</p>
+                <div class="target-generator-row">
+                  <span id="target-source-status" class="target-source-status" role="status" aria-live="polite">Source: manual</span>
+                </div>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="target-temp-day-min" id="target-temp-day-min-label">Day Temp Min (°C)</label>
+                    <input type="number" step="0.1" id="target-temp-day-min" placeholder="e.g. 22">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-temp-day-max" id="target-temp-day-max-label">Day Temp Max (°C)</label>
+                    <input type="number" step="0.1" id="target-temp-day-max" placeholder="e.g. 28">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-temp-night-min" id="target-temp-night-min-label">Night Temp Min (°C)</label>
+                    <input type="number" step="0.1" id="target-temp-night-min" placeholder="optional">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-temp-night-max" id="target-temp-night-max-label">Night Temp Max (°C)</label>
+                    <input type="number" step="0.1" id="target-temp-night-max" placeholder="optional">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-temp-basking-min" id="target-temp-basking-min-label">Basking Temp Min (°C)</label>
+                    <input type="number" step="0.1" id="target-temp-basking-min" placeholder="optional">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-temp-basking-max" id="target-temp-basking-max-label">Basking Temp Max (°C)</label>
+                    <input type="number" step="0.1" id="target-temp-basking-max" placeholder="optional">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-humidity-min">Day Humidity Min (%)</label>
+                    <input type="number" step="1" min="0" max="100" id="target-humidity-min" placeholder="e.g. 60">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-humidity-max">Day Humidity Max (%)</label>
+                    <input type="number" step="1" min="0" max="100" id="target-humidity-max" placeholder="e.g. 85">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-humidity-night-min">Night Humidity Min (%)</label>
+                    <input type="number" step="1" min="0" max="100" id="target-humidity-night-min" placeholder="optional">
+                  </div>
+                  <div class="form-group">
+                    <label for="target-humidity-night-max">Night Humidity Max (%)</label>
+                    <input type="number" step="1" min="0" max="100" id="target-humidity-night-max" placeholder="optional">
+                  </div>
+                </div>
+              </div>
+              <!-- Section: Lighting Schedules -->
+              <div class="settings-section glass-card" id="settings-lighting-section">
+                <h3>💡 Lighting Schedules</h3>
+                <div class="sub-section">
+                  <h4>Main Lights</h4>
+                  <table class="schedule-table" id="table-main-lights">
+                    <thead>
+                      <tr>
+                        <th>Label</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Max %</th>
+                        <th>Chart Preview</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                  <button type="button" class="btn secondary small" data-schedule-add="table-main-lights">+ Add Timer</button>
+                </div>
+                <div class="sub-section uvb-settings-subsection">
+                  <h4>UVB Bulb Settings</h4>
+                  <div class="form-group uvb-bulb-field">
+                    <label for="uvb-bulb">UVB Bulb Type / Notes</label>
+                    <input type="text" id="uvb-bulb" placeholder="e.g. Bulb type, strength, distance, and fixture notes">
+                  </div>
+                  <div class="form-group uvb-last-changed-field">
+                    <label for="uvb-last-changed">UVB Last Changed</label>
+                    <input type="date" id="uvb-last-changed" class="custom-date-input form-full-width">
+                  </div>
+                  <table class="schedule-table" id="table-uvb-lights">
+                    <thead>
+                      <tr>
+                        <th>Label</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Max %</th>
+                        <th>Chart Preview</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                  <button type="button" class="btn secondary small" data-schedule-add="table-uvb-lights">+ Add Timer</button>
+                </div>
+              </div>
+              <!-- Section: Water Cycles -->
+              <div class="settings-section glass-card" id="settings-water-cycles-section">
+                <h3>💦 Fogger &amp; Misting Schedules</h3>
+                <div class="sub-section">
+                  <h4>Fogger (Humid Fog Cycles)</h4>
+                  <table class="schedule-table" id="table-fogger">
+                    <thead>
+                      <tr>
+                        <th>Label</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Cycle Description</th>
+                        <th>Chart Preview</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                  <button type="button" class="btn secondary small" data-schedule-add="table-fogger">+ Add Fog Cycle</button>
+                </div>
+                <div class="sub-section rain-cycles-subsection">
+                  <h4>Rain / Water Soak Cycles</h4>
+                  <table class="schedule-table" id="table-mist-king">
+                    <thead>
+                      <tr>
+                        <th>Label</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Cycle Description</th>
+                        <th>Chart Preview</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                  <button type="button" class="btn secondary small" data-schedule-add="table-mist-king">+ Add Rain Cycle</button>
+                </div>
+              </div>
+              <!-- Section: Fans & Ventilation -->
+              <div class="settings-section glass-card" id="settings-fans-section">
+                <h3>💨 Fans &amp; Ventilation</h3>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="fan-desc">Fans Setup</label>
+                    <input type="text" id="fan-desc" placeholder="e.g. Fan count, size, placement, and speed notes">
+                  </div>
+                  <div class="form-group full-width">
+                    <label for="fan-airflow">Airflow Direction / Path</label>
+                    <input type="text" id="fan-airflow" placeholder="e.g. Intake, exhaust, circulation path, and airflow goals">
+                  </div>
+                </div>
+                <div class="sub-section fan-schedule-subsection">
+                  <h4>Fan Schedule</h4>
+                  <table class="schedule-table" id="table-ventilation">
+                    <thead>
+                      <tr>
+                        <th>Label</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Venting Description</th>
+                        <th>Max %</th>
+                        <th>Chart Preview</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                  <button type="button" class="btn secondary small" data-schedule-add="table-ventilation">+ Add Venting Cycle</button>
+                </div>
+              </div>
+              <!-- Section: Clean Up Crew -->
+              <div class="settings-section glass-card" id="settings-cleanup-crew-section" data-bioactive-inventory>
+                <h3>🍂 Clean Up Crew</h3>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="cc-springtails">Springtails (one per line)</label>
+                    <textarea id="cc-springtails" rows="3" placeholder="Springtail species or cultures&#10;Population notes"></textarea>
+                  </div>
+                  <div class="form-group">
+                    <label for="cc-isopods">Isopods (one per line)</label>
+                    <textarea id="cc-isopods" rows="3" placeholder="Isopod species&#10;Population notes"></textarea>
+                  </div>
+                  <div class="form-group">
+                    <label for="cc-other">Other Species (one per line)</label>
+                    <textarea id="cc-other" rows="3" placeholder="Other cleanup crew, feeders, or microfauna"></textarea>
+                  </div>
+                </div>
+              </div>
+              <!-- Section: Plant Inventory -->
+              <div class="settings-section glass-card" id="settings-plant-inventory-section" data-bioactive-inventory>
+                <h3>🌿 Plant Inventory</h3>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="plant-bg">Background Plants (one per line)</label>
+                    <textarea id="plant-bg" rows="3" placeholder="Background plants&#10;Mounting or growth notes"></textarea>
+                  </div>
+                  <div class="form-group">
+                    <label for="plant-cork">Cork Mounted Plants (one per line)</label>
+                    <textarea id="plant-cork" rows="3" placeholder="Mounted plants&#10;Attachment or watering notes"></textarea>
+                  </div>
+                  <div class="form-group">
+                    <label for="plant-ground">Ground Level Plants (one per line)</label>
+                    <textarea id="plant-ground" rows="3" placeholder="Ground-level plants&#10;Planting or maintenance notes"></textarea>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-actions settings-actions-wrap">
+                <button type="submit" class="btn primary" id="btn-save-baseline">💾 Save Residents &amp; Care Settings</button>
+              </div>
+            </form>

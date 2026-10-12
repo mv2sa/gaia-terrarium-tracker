@@ -1,0 +1,288 @@
+/* ─── Lightbox Modal ─────────────────────────────────────────────────── */
+.lightbox-modal {
+  display: block;
+  position: fixed;
+  z-index: var(--z-lightbox);
+  padding-top: var(--space-15);
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  background-color: rgba(5, 13, 5, 0.95);
+  backdrop-filter: blur(15px);
+}
+
+.lightbox-modal[hidden] {
+  display: none;
+}
+
+.lightbox-image-shell {
+  position: relative;
+  display: inline-block;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(80vw, 1000px);
+  max-height: 80vh;
+}
+
+.lightbox-content {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(80vw, 1000px);
+  max-height: 80vh;
+  object-fit: contain;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(76, 175, 80, 0.2);
+  box-shadow: 0 0 40px rgba(57, 255, 20, 0.15);
+  animation: zoom var(--duration-base) var(--ease-basic);
+}
+
+.lightbox-image-shell .lightbox-camera-unavailable {
+  width: min(80vw, 720px);
+  min-height: 320px;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 40px rgba(0, 243, 255, 0.12);
+}
+
+/* Neutral placeholder shown while an original decodes, so the previous photo is never visible
+   during the swap. Purely decorative (aria-hidden); the shared failure copy owns the alert. */
+.lightbox-media-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(70vw, 360px);
+  height: min(45vh, 260px);
+}
+
+.lightbox-media-loading[hidden] {
+  display: none;
+}
+
+@keyframes zoom {
+  from { transform: scale(0.9); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.close-lightbox {
+  position: absolute;
+  top: var(--space-5);
+  right: 35px;
+  color: var(--text-primary);
+  font-size: var(--icon-2xl);
+  font-weight: bold;
+  transition: var(--transition);
+  cursor: pointer;
+}
+
+.close-lightbox:hover {
+  color: var(--accent-neon);
+}
+
+.lightbox-caption {
+  margin: auto;
+  display: block;
+  width: 80%;
+  max-width: 1000px;
+  text-align: center;
+  color: var(--text-secondary);
+  padding: var(--space-3-75) 0;
+  font-size: var(--text-base);
+}
+
+/* System dialogs replace browser-native confirm/alert surfaces. */
+.system-dialog-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-system-dialog);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(var(--space-4), 4vw, var(--space-10));
+  background: rgba(3, 8, 4, 0.72);
+  backdrop-filter: blur(10px);
+}
+
+.system-dialog-modal[hidden] {
+  display: none;
+}
+
+.system-dialog-card {
+  width: min(460px, 100%);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-3-5) var(--space-4);
+  padding: clamp(var(--space-4-5), 3vw, var(--space-6-5));
+  border-radius: var(--radius-lg);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+}
+
+.system-dialog-icon {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: rgba(255, 179, 0, 0.14);
+  color: var(--accent-warning);
+  font-size: var(--text-lg);
+}
+
+.system-dialog-card[data-variant="danger"] .system-dialog-icon {
+  background: rgba(255, 23, 68, 0.12);
+  color: var(--accent-danger);
+}
+
+.system-dialog-copy h3 {
+  margin: 0 0 var(--space-1-5);
+  color: var(--text-primary);
+  font-family: var(--font-logo);
+  font-size: var(--text-lg);
+}
+
+.system-dialog-copy p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+/* Evergreen EV-02: optional native-checkbox acknowledgement gate rendered inside the message
+   column (see renderSystemDialogAcknowledge() in components.js). Sits below any structured
+   review sections/message paragraph, never replaces them. */
+.system-dialog-acknowledge {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-3-5);
+  padding: var(--space-2-5);
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 40%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-warning) 10%, transparent);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.system-dialog-acknowledge input[type="checkbox"] {
+  margin-top: var(--space-hairline);
+  flex-shrink: 0;
+}
+
+.system-dialog-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 480px) {
+  .system-dialog-card {
+    grid-template-columns: 1fr;
+  }
+
+  .system-dialog-actions {
+    flex-direction: column-reverse;
+  }
+}
+
+/* ─── Notifications / Toast ──────────────────────────────────────────── */
+.toast-container {
+  position: fixed;
+  bottom: var(--space-5);
+  right: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  z-index: var(--z-toast);
+}
+
+.toast {
+  background: var(--card-bg);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--card-border);
+  padding: var(--space-3-5) var(--space-5);
+  border-radius: var(--radius-md);
+  box-shadow: 0 5px var(--space-3-75) rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  transform: translateX(120%);
+  animation: slideIn var(--duration-base) forwards var(--ease-toast);
+}
+
+@keyframes slideIn {
+  to { transform: translateX(0); }
+}
+
+.toast.success { border-left: 4px solid var(--accent-neon); }
+.toast.error { border-left: 4px solid var(--accent-danger); }
+.toast.info { border-left: 4px solid var(--accent-cyan); }
+
+/* ─── Loading / Spinner ──────────────────────────────────────────────── */
+.loading-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-15) var(--space-5);
+  gap: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(76, 175, 80, 0.1);
+  border-radius: var(--radius-circle);
+  border-top-color: var(--forest-light);
+  animation: spin var(--duration-spinner) var(--ease-basic) infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.empty-state {
+  text-align: center;
+  padding: var(--space-10) var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+}
+
+.empty-state.centered {
+  min-height: 50vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-state h3,
+.error-state h3 {
+  color: var(--text-primary);
+  font-family: var(--font-logo);
+  margin: 0 0 var(--space-2);
+}
+
+.empty-state-icon,
+.error-state-icon {
+  display: block;
+  font-size: var(--icon-lg);
+  margin-bottom: var(--space-2-5);
+}
+
+.error-state {
+  text-align: center;
+  padding: var(--space-10) var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  border: 1px solid rgba(255, 23, 68, 0.22);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 23, 68, 0.055);
+}

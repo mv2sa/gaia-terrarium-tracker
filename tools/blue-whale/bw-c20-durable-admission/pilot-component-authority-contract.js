@@ -1,0 +1,216 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { canonicalJson } = require('./db-projection');
+const { CARE_WEIGHT_WORKFLOWS } = require('./pilot-care-policy');
+
+const CONTRACT_FILES = Object.freeze({
+  projection: ['../../../lib/sensor-authority-dla/spec.json', '../../../lib/sensor-authority-dla/codec.js',
+    '../../../lib/sensor-authority-dla/source-spec.js', 'db-projection.js', 'file-jsonl.js', 'pilot-file-records.js',
+    '../../../lib/backup-export-line-filter.js', '../../../lib/behavior-stats.js', '../../../lib/resident-observation.js'],
+  ledger: ['pilot-ledger.js', 'pilot-ledger-sql.js', 'pilot-file-records.js',
+    'pilot-file-journal.js', 'pilot-file-checkpoints.js'],
+  writers: ['pilot-db-workflows.js', 'pilot-file-obs.js', 'pilot-file-profile.js',
+    '../../../lib/observation-log-store.js', '../../../lib/observation-lock.js',
+    '../../../lib/services/resident-profile-authority.js', '../../../lib/services/sensor-authority.js',
+    '../../../lib/sensor-logical-purpose-domain.js', '../../../lib/sensor-logical-series-domain.js',
+    '../../../lib/sensor-assignment-domain.js', '../../../lib/services/sensor-assignment-machine.js']
+});
+// Care binds only already-written/owned units plus the native care library source
+// dependencies that actually exist. Missing/future integration files are added by
+// the integration owner, not referenced here.
+const CARE_FILES = Object.freeze(['pilot-care-policy.js', 'pilot-care-projection.js', 'pilot-care-wire.js',
+  'pilot-file-records.js', 'pilot-control-wire.js', 'core-file-fold.js',
+  'pilot-file-care-operation.js', 'pilot-care-authority-protocol.js', 'pilot-care-custody.js',
+  'pilot-care-history.js', 'pilot-care-baseline-lock.js', 'pilot-file-care.js', 'pilot-care-native-io.js', 'pilot-file-care-journal.js',
+  'pilot-care-fs-adapter.js', 'pilot-care-worker.js', 'pilot-component-bootstrap-care.js',
+  'pilot-care-fixtures.js', 'pilot-file-terrarium-baseline.js', 'pilot-file-fixtures.js', 'pilot-file-profile-service.js',
+  'pilot-file-cohort.js', 'pilot-file-cohort-serialization.js', 'pilot-component-care-consumers.js',
+  'pilot-component-care-authority-entries.js',
+  'pilot-file-registry.js', 'pilot-file-security.js', 'pilot-file-proof.js',
+  'pilot-context.js', 'pilot-source-allocation.js', 'pilot-component-authority-caps.js',
+  'pilot-component-authority.js',
+  'pilot-component-authority-source.js', 'pilot-component-authority-files.js',
+  'pilot-component-seed.js', 'pilot-component-seed-files.js', 'pilot-component-cut.js',
+  'pilot-component-stage.js', 'pilot-component-verify.js', 'pilot-component-bootstrap.js',
+  'pilot-component-bootstrap-verify.js', 'pilot-component-bootstrap-fold.js',
+  'pilot-component-handoff-validation.js', 'pilot-component-bootstrap-worker.js',
+  'pilot-comparison-bridge.js', 'pilot-control-oracle.js', 'oracle.js', 'pilot-comparison-report.js',
+  '../../../lib/resident-profile-schema.js',
+  '../../../lib/resident-care-anchor.js', '../../../lib/resident-care-storage.js',
+  '../../../lib/resident-weight-ledger.js', '../../../lib/resident-weight-values.js',
+  '../../../lib/resident-weight-storage.js', '../../../lib/resident-weight-snapshot-cache.js',
+  '../../../lib/resident-measurement-core.js', '../../../lib/resident-care-scope.js',
+  '../../../lib/services/resident-weights.js', '../../../lib/services/resident-lifecycle.js',
+  '../../../lib/occupancy-authority.js', '../../../lib/resident-lifecycle.js',
+  '../../../lib/occupancy-persistence.js', '../../../lib/atomic-write.js',
+  '../../../lib/fs-mutation-lock.js', '../../../lib/restore-jobs.js']);
+const REVIEWED_WRITERS = Object.freeze(['assignment-domain', 'assignment-machine', 'sensor-authority', 'test-writer']);
+const BASE_COHORTS = Object.freeze(['observation_append', 'profile_put', 'profile_delete']);
+const CONTINUITY_FILES = Object.freeze(['pilot-file-continuity.js', 'file-continuity.js', 'pilot-control-wire.js',
+  'pilot-component-bootstrap-continuity.js', 'pilot-component-authority-continuity.js',
+  'pilot-component-authority-continuity-bridge.js', 'pilot-file-continuity-operation.js', 'pilot-file-continuity-noops.js',
+  'pilot-component-seed-files.js', 'pilot-component-bootstrap-verify.js', '../../../lib/services/keeper-continuity.js',
+  '../../../lib/keeper-continuity-schema.js', '../../../lib/atomic-write.js', '../../../lib/fs-mutation-lock.js']);
+const BIRTH_FILES = Object.freeze(['pilot-component-authority-birth.js', 'pilot-component-authority-birth-bridge.js',
+  'pilot-file-observation-cadence.js', 'pilot-file-observation-birth.js', 'pilot-component-bootstrap-birth.js',
+  'pilot-file-observation-operation.js', 'pilot-file-obs.js', 'pilot-component-bootstrap-fold.js', 'pilot-control-wire.js',
+  'pilot-file-cohort.js', 'pilot-file-registry.js', 'pilot-component-authority.js', 'pilot-component-authority-caps.js',
+  'pilot-component-authority-source.js', 'pilot-component-seed.js', 'pilot-component-stage.js',
+  'pilot-component-bootstrap.js', 'pilot-component-bootstrap-verify.js', 'pilot-component-handoff-validation.js',
+  'pilot-component-authority-files.js', 'pilot-source-allocation.js',
+  '../../../lib/observation-lock.js', '../../../lib/observation-log-store.js']);
+const RESERVED_FILES = Object.freeze(['pilot-file-continuity-reserved.js', 'pilot-component-authority-reserved.js',
+  'pilot-file-reservation-operation.js', 'pilot-file-cohort.js', 'pilot-context.js', 'pilot-component-authority.js',
+  'pilot-component-authority-caps.js', 'pilot-component-authority-source.js', 'pilot-component-seed.js',
+  'pilot-component-stage.js', 'pilot-component-bootstrap.js', 'pilot-component-handoff-validation.js',
+  'pilot-file-records.js', 'pilot-control-wire.js', 'pilot-component-authority-files.js',
+  'pilot-file-continuity-writer.js', 'pilot-component-authority-recovery.js',
+  'pilot-component-authority-recovery-seal.js', 'pilot-component-recovery-basis.js', 'pilot-recovery-source.js',
+  'pilot-file-continuity-reserved-execution.js', 'pilot-reserved-completion.js', 'pilot-file-observation-cadence.js',
+  'file-journal.js', 'pilot-component-authority-process.js', 'pilot-component-authority-proof.js',
+  'pilot-file-continuity.js', 'pilot-component-authority-continuity.js',
+  'pilot-component-authority-continuity-bridge.js', '../../../lib/services/keeper-continuity.js',
+  '../../../lib/keeper-continuity-schema.js', '../../../lib/atomic-write.js', '../../../lib/fs-mutation-lock.js']);
+const AUTH_FILES = Object.freeze(['pilot-auth-outbox.js', 'pilot-auth-custody.js', 'pilot-auth-factory.js',
+  'pilot-auth-recovery.js', 'pilot-auth-source-binding.js', 'pilot-auth-recovery-authorization.js',
+  'pilot-auth-authority-protocol.js', 'pilot-auth-validation.js', 'pilot-component-authority-instances.js',
+  '../../../lib/owner-authority.js', '../../../lib/owner-authority-schema.js',
+  '../../../lib/local-auth.js', '../../../lib/local-auth-store.js', '../../../lib/reauth-grants.js',
+  '../../../lib/auth-audit.js', '../../../lib/auth-bootstrap.js', '../../../lib/auth-recovery.js',
+  '../../../lib/authorization.js',
+  '../../../lib/auth-v2/credential-cleanup.js', '../../../lib/auth-v2/auth-schema.js',
+  '../../../lib/auth-v2/secure-auth-db.js', '../../../lib/auth-v2/runtime-ownership.js']);
+
+function assertReviewedWriters(writers) {
+  if (!Array.isArray(writers) || !writers.length || !writers.includes('sensor-authority') ||
+      new Set(writers).size !== writers.length || writers.some(writer => !REVIEWED_WRITERS.includes(writer))) {
+    throw Object.assign(new Error('Ledger writers are outside the reviewed fixture envelope'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+}
+
+function computeSourceContractBindings({ continuityEnabled = false, birthEnabled = false, reservedPublication = false, recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false } = {}) {
+  // The first care increment is the base observation/profile cohort plus weight
+  // append only. Any other optional feature combination is rejected explicitly
+  // BEFORE any hash or file effect, never silently disabled.
+  if (careEnabled && (continuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled)) {
+    throw Object.assign(new Error('careEnabled cannot combine with continuity/birth/reserved/recovery/authOutbox'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (authOutboxEnabled && (!reservedPublication || !continuityEnabled)) {
+    throw Object.assign(new Error('authOutboxEnabled requires continuityEnabled and reservedPublication'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (recoveryEnabled && (!reservedPublication || !continuityEnabled)) {
+    throw Object.assign(new Error('recoveryEnabled requires continuityEnabled and reservedPublication'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (reservedPublication && !continuityEnabled) {
+    throw Object.assign(new Error('continuity_reserved_publish requires continuityEnabled'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  const digests = {};
+  let contracts = CONTRACT_FILES;
+  if (continuityEnabled) contracts = { ...contracts, continuity: CONTINUITY_FILES };
+  if (birthEnabled) contracts = { ...contracts, birth: BIRTH_FILES };
+  if (reservedPublication) contracts = { ...contracts, reserved: RESERVED_FILES };
+  if (authOutboxEnabled) contracts = { ...contracts, auth: AUTH_FILES };
+  if (careEnabled) contracts = { ...contracts, care: CARE_FILES };
+  for (const [kind, files] of Object.entries(contracts)) {
+    const hash = crypto.createHash('sha256');
+    hash.update(`bw-c20-source-contract:${kind}:v1\n`);
+    for (const relative of [...new Set(files)]) {
+      const file = path.resolve(__dirname, relative);
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Source contract input is not a repository-owned file');
+      const bytes = fs.readFileSync(file);
+      const record = Buffer.from(canonicalJson({ path: relative, size: bytes.length }), 'utf8');
+      const size = Buffer.alloc(8);
+      size.writeBigUInt64BE(BigInt(record.length));
+      hash.update(size).update(record).update(bytes);
+    }
+    digests[`${kind}ContractDigest`] = hash.digest('hex');
+  }
+
+  let contractVersion = 1;
+  let writerEnvelope = 'native-research-sensor-authority-observation-profile-v1';
+  let enabledCohorts = [...BASE_COHORTS];
+  let careWorkflows = null;
+  if (careEnabled) {
+    contractVersion = 7;
+    writerEnvelope = 'native-research-component-observation-profile-care-v7';
+    enabledCohorts = [...BASE_COHORTS, 'care_append'];
+    careWorkflows = [...CARE_WEIGHT_WORKFLOWS];
+  } else if (authOutboxEnabled) {
+    contractVersion = 6;
+    writerEnvelope = birthEnabled
+      ? 'native-research-component-continuity-birth-auth-outbox-v6'
+      : 'native-research-component-continuity-auth-outbox-v6';
+    enabledCohorts = [...BASE_COHORTS, 'continuity_merge'];
+    if (birthEnabled) enabledCohorts.push('observation_birth');
+    enabledCohorts.push('continuity_reserved_publish');
+    enabledCohorts.push('auth_outbox');
+  } else if (recoveryEnabled) {
+    contractVersion = 5;
+    writerEnvelope = birthEnabled
+      ? 'native-research-component-continuity-birth-reserved-recovery-v5'
+      : 'native-research-component-continuity-reserved-recovery-v5';
+    enabledCohorts = [...BASE_COHORTS, 'continuity_merge'];
+    if (birthEnabled) enabledCohorts.push('observation_birth');
+    enabledCohorts.push('continuity_reserved_publish');
+  } else if (reservedPublication) {
+    contractVersion = 4;
+    writerEnvelope = birthEnabled
+      ? 'native-research-component-continuity-birth-reserved-v4'
+      : 'native-research-component-continuity-reserved-v4';
+    enabledCohorts = [...BASE_COHORTS, 'continuity_merge'];
+    if (birthEnabled) enabledCohorts.push('observation_birth');
+    enabledCohorts.push('continuity_reserved_publish');
+  } else if (birthEnabled) {
+    contractVersion = 3;
+    writerEnvelope = continuityEnabled ? 'native-research-component-continuity-birth-v3' : 'native-research-component-birth-v3';
+    enabledCohorts = continuityEnabled ? [...BASE_COHORTS, 'continuity_merge', 'observation_birth'] : [...BASE_COHORTS, 'observation_birth'];
+  } else if (continuityEnabled) {
+    contractVersion = 2;
+    writerEnvelope = 'native-research-component-continuity-v2';
+    enabledCohorts = [...BASE_COHORTS, 'continuity_merge'];
+  }
+
+  const bindings = {
+    contractVersion,
+    writerEnvelope,
+    enabledCohorts: Object.freeze(enabledCohorts),
+    ...digests
+  };
+  // v1-v6 keep their exact byte-shape: careWorkflows exists only for care v7.
+  if (careWorkflows) bindings.careWorkflows = Object.freeze(careWorkflows);
+  return Object.freeze(bindings);
+}
+
+function assertSourceContractBindings(enrollment) {
+  if (!enrollment || !Array.isArray(enrollment.enabledCohorts)) {
+    throw Object.assign(new Error('Source enrollment lacks the explicit cohort contract'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  const continuityEnabled = Array.isArray(enrollment.enabledCohorts) && enrollment.enabledCohorts.includes('continuity_merge');
+  const birthEnabled = Boolean(Array.isArray(enrollment.enabledCohorts) && enrollment.enabledCohorts.includes('observation_birth'));
+  const reservedPublication = Boolean(Array.isArray(enrollment.enabledCohorts) && enrollment.enabledCohorts.includes('continuity_reserved_publish'));
+  const authOutboxEnabled = enrollment.contractVersion === 6 || Boolean(Array.isArray(enrollment.enabledCohorts) && enrollment.enabledCohorts.includes('auth_outbox'));
+  const recoveryEnabled = enrollment.contractVersion === 5;
+  // Care is inferred from either the version or the cohort, so a missing cohort
+  // (or a stray cohort on an old version) is a contradiction, not silence.
+  const careEnabled = enrollment.contractVersion === 7 || enrollment.enabledCohorts.includes('care_append');
+  if (!careEnabled && enrollment.careWorkflows !== undefined) {
+    throw Object.assign(new Error('Care workflow inventory is present without care enablement'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  const expected = computeSourceContractBindings({ continuityEnabled, birthEnabled, reservedPublication, recoveryEnabled, authOutboxEnabled, careEnabled });
+  if (authOutboxEnabled && (!enrollment.authSource || !enrollment.authSource.initialAllocation ||
+      require('./pilot-component-cut').sha256Hex(canonicalJson(enrollment.authSource)) !== enrollment.authSourceDigest)) {
+    throw Object.assign(new Error('V6 requires signed initial auth allocation custody'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  for (const [key, value] of Object.entries(expected)) {
+    if (canonicalJson(enrollment[key]) !== canonicalJson(value)) {
+      throw Object.assign(new Error(`Source contract mismatch: ${key}`), { code: 'SOURCE_CONTRACT_MISMATCH' });
+    }
+  }
+  return expected;
+}
+
+module.exports = { computeSourceContractBindings, assertSourceContractBindings, assertReviewedWriters };

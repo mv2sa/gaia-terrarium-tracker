@@ -1,0 +1,114 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://terrarium-tracker.local/schemas/resident-evidence-shadow-v1.schema.json",
+  "title": "Privacy-safe prospective resident evidence shadow report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_version",
+    "mode",
+    "status",
+    "privacy",
+    "bounds",
+    "accounting",
+    "target_enclosure_ref",
+    "target",
+    "by_enclosure",
+    "by_capture_type",
+    "gates",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "contract_version": { "const": "resident-evidence-shadow-v1" },
+    "mode": { "const": "read_only_prospective_shadow" },
+    "status": { "enum": ["passed", "blocked"] },
+    "privacy": {
+      "type": "object",
+      "properties": {
+        "aggregate_only": { "const": true },
+        "paths_emitted": { "const": 0 },
+        "names_emitted": { "const": 0 },
+        "raw_notes_emitted": { "const": 0 },
+        "private_evidence_text_emitted": { "const": 0 },
+        "provider_calls_made": { "const": false },
+        "frames_copied": { "const": 0 }
+      },
+      "required": [
+        "aggregate_only",
+        "paths_emitted",
+        "names_emitted",
+        "raw_notes_emitted",
+        "private_evidence_text_emitted",
+        "provider_calls_made",
+        "frames_copied"
+      ],
+      "additionalProperties": false
+    },
+    "bounds": { "type": "object" },
+    "accounting": { "type": "object" },
+    "target_enclosure_ref": {
+      "type": ["string", "null"],
+      "pattern": "^enclosure-[0-9a-f]{24}$"
+    },
+    "target": { "type": "object" },
+    "by_enclosure": {
+      "type": "object",
+      "patternProperties": {
+        "^enclosure-[0-9a-f]{24}$": {
+          "type": "object",
+          "properties": {
+            "all": { "$ref": "#/definitions/metrics" },
+            "fixed_camera": { "$ref": "#/definitions/metrics" },
+            "keeper_upload": { "$ref": "#/definitions/metrics" }
+          },
+          "required": ["all", "fixed_camera", "keeper_upload"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "by_capture_type": {
+      "type": "object",
+      "patternProperties": {
+        "^(fixed_camera|keeper_upload)$": { "$ref": "#/definitions/metrics" }
+      },
+      "additionalProperties": false
+    },
+    "gates": { "type": "object" },
+    "limitations": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "definitions": {
+    "metrics": {
+      "type": "object",
+      "required": [
+        "reviewed",
+        "reviewed_positives",
+        "reviewed_negatives",
+        "confusion",
+        "precision",
+        "recall",
+        "false_positive_rate",
+        "abstention_rate",
+        "positive_abstention_rate",
+        "coverage"
+      ],
+      "properties": {
+        "reviewed": { "type": "integer", "minimum": 0 },
+        "reviewed_positives": { "type": "integer", "minimum": 0 },
+        "reviewed_negatives": { "type": "integer", "minimum": 0 },
+        "confusion": { "type": "object" },
+        "precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "recall": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "false_positive_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "abstention_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "positive_abstention_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "coverage": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

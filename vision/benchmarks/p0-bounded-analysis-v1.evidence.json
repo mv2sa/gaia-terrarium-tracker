@@ -1,0 +1,85 @@
+{
+  "evidence_schema_version": 1,
+  "algorithm_version": "1.1.0",
+  "analysis_profile": {
+    "id": "bounded-inter-area-1920-v1",
+    "max_long_edge": 1920,
+    "resize_interpolation": "INTER_AREA",
+    "opencv_threads": 1
+  },
+  "memory": {
+    "accounting": "external_linux_proc_status_vmhwm_after_analysis_before_reap",
+    "generated_3840x2160_motion_worker_vmhwm_mib": 150.3203,
+    "engineering_target_mib": 192.0,
+    "frozen_gate_mib": 256.0,
+    "target_margin_mib": 41.6797,
+    "gate_margin_mib": 105.6797
+  },
+  "generated_acceptance": {
+    "committed_large_binaries": 0,
+    "resolution": "3840x2160",
+    "cases": [
+      "blur_above_and_below_quality_threshold",
+      "bright_glass_obstruction",
+      "no_change",
+      "camera_shift",
+      "illumination_change",
+      "localized_motion_at_or_above_normalized_contour_threshold",
+      "full_and_partial_framing"
+    ],
+    "result": "passed"
+  },
+  "private_delta_rehearsal": {
+    "paths_names_content_emitted": false,
+    "private_absolute_measurements_emitted": false,
+    "production_data_writes": 0,
+    "independent_holdout_frame_pairs": 2,
+    "camera_resolution_classes": 2,
+    "quality_reason_sets_identical": 2,
+    "motion_statuses_identical": 2,
+    "predeclared_limits": {
+      "global_brightness_abs": 4.0,
+      "global_color_percentage_points": 2.0,
+      "regional_brightness_abs": 8.0,
+      "regional_color_percentage_points": 3.0,
+      "motion_percentage_points": 5.0,
+      "normalized_coordinate_abs": 0.03
+    },
+    "max_abs": {
+      "global_brightness": 3.0626,
+      "global_color_percentage_points": 0.5221,
+      "regional_brightness": 4.9842,
+      "regional_color_percentage_points": 1.3001,
+      "motion_percentage_points": 3.5292,
+      "normalized_coordinate": 0.0042
+    },
+    "within_predeclared_limits": true,
+    "explicitly_reviewed_versioned_distribution_changes": {
+      "focus_laplacian_variance": "classification_preserved_and_adversarial_threshold_test_passed",
+      "texture_score": "measurement_retained_under_new_profile",
+      "regional_edge_density_pct": {
+        "exploratory_limit_percentage_points": 3.0,
+        "holdout_max_abs_percentage_points": 4.9719,
+        "decision": "accepted_only_with_algorithm_profile_bump_and_baseline_rebuild"
+      }
+    }
+  },
+  "production_migration": {
+    "dry_run_status": "ready",
+    "registered_contexts": 4,
+    "eligible_rebuildable_contexts": 2,
+    "profile_specific_evidence_appended": 48,
+    "idempotency_append_count": 0,
+    "rebuilt_contexts": 2,
+    "established_contexts": 2,
+    "measurements_only_ir_contexts": 1,
+    "unobserved_contexts": 1,
+    "observation_files_hashed": 56,
+    "observation_hashes_unchanged": true,
+    "old_profile_evidence_retained_read_only": 48,
+    "old_profile_observations_retained_read_only": 20,
+    "post_migration_audit_status": "ready",
+    "anomaly_detection_enabled": false
+  },
+  "status": "implementation_and_profile_safe_rebuild_accepted_natural_worker_overlap_pending"
+}

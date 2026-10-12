@@ -1,0 +1,291 @@
+/* ─── Typography & Cards ─────────────────────────────────────────────── */
+h1, h2, h3, h4 {
+  font-family: var(--font-logo);
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+
+.glass-card {
+  background: var(--card-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+  transition: var(--transition);
+}
+
+.glass-card:hover {
+  border-color: rgba(76, 175, 80, 0.25);
+  box-shadow: 0 12px 40px 0 rgba(0, 0, 0, 0.4);
+}
+
+/* ─── Header ─────────────────────────────────────────────────────────── */
+.app-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-3-5) var(--space-7);
+  background: rgba(5, 13, 5, 0.6);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(76, 175, 80, 0.1);
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+}
+
+.logo-text {
+  position: relative;
+  margin-left: var(--space-11);
+}
+
+.header-enclosure-row {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+}
+
+.gaia-overview-link {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.gaia-overview-link:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.app-header-brand-link {
+  position: absolute;
+  /* Keep the whole link above adjacent shell padding, but below the enclosure popover. */
+  z-index: var(--z-raised);
+  right: calc(100% + 4px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.app-header-brand-mark {
+  position: absolute;
+  inset: 0;
+  width: 48px;
+  height: 48px;
+}
+
+.logo-text .terrarium-switcher-shell {
+  /* Override the later full padding shorthand; the title itself is the visual anchor. */
+  padding-left: 0 !important;
+}
+
+.terrarium-logo-title {
+  min-width: 0;
+}
+
+#terrarium-logo-name {
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@supports (background-clip: text) {
+  #terrarium-logo-name {
+    background: linear-gradient(to right, var(--text-primary), color-mix(in srgb, var(--forest-light) 70%, var(--text-primary)));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  #terrarium-logo-name { background: none; color: CanvasText; -webkit-text-fill-color: CanvasText; }
+}
+
+.logo-emoji {
+  font-size: var(--text-xl);
+  line-height: 1;
+  filter: drop-shadow(0 0 var(--space-2-5) rgba(57, 255, 20, 0.3));
+  -webkit-text-fill-color: initial;
+}
+
+.logo-text p {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.caretaker-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(3, 8, 4, 0.72);
+  backdrop-filter: blur(var(--glass-blur, 10px));
+  overflow-y: auto;
+}
+
+.caretaker-modal[hidden] {
+  display: none;
+}
+
+.caretaker-modal-card {
+  width: min(420px, 100%);
+  max-height: min(100%, 90vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.caretaker-modal-header,
+.caretaker-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.caretaker-modal-actions {
+  justify-content: flex-end;
+}
+
+.header-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7-5);
+}
+
+.status-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-base);
+  background: rgba(0, 0, 0, 0.25);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(76, 175, 80, 0.1);
+}
+
+.status-indicator {
+  width: var(--space-2-5);
+  height: var(--space-2-5);
+  border-radius: var(--radius-circle);
+  display: inline-block;
+}
+
+.status-indicator.online {
+  background-color: var(--accent-neon);
+  box-shadow: 0 0 10px var(--accent-neon);
+}
+
+.status-indicator.offline {
+  background-color: var(--accent-danger);
+  box-shadow: 0 0 10px var(--accent-danger);
+}
+
+.date-picker-container {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  font-size: var(--text-base);
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.demo-mode-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  background: rgba(77, 208, 225, 0.14);
+  border-bottom: 1px solid rgba(77, 208, 225, 0.35);
+  color: var(--text-primary);
+  backdrop-filter: blur(var(--glass-blur));
+}
+
+@media (max-width: 768px) {
+  .demo-mode-ribbon {
+    flex-wrap: wrap;
+  }
+}
+
+.demo-mode-ribbon[hidden] {
+  display: none;
+}
+
+.demo-mode-ribbon-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.demo-onboarding-callout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid rgba(77, 208, 225, 0.3);
+  border-radius: var(--radius-md);
+  background: rgba(77, 208, 225, 0.08);
+}
+
+.demo-onboarding-callout p {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.demo-onboarding-callout .btn {
+  align-self: flex-start;
+}
+
+.caretaker-modal-title {
+  font-size: var(--text-base);
+  margin: 0;
+  font-family: var(--font-logo);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--text-primary);
+}
+
+.caretaker-note-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: var(--radius-input);
+  padding: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  resize: vertical;
+  font-family: inherit;
+}
+
+.caretaker-save-note {
+  justify-content: center;
+  gap: var(--space-1-5);
+}
+
+.custom-date-input {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--card-border);
+  color: var(--text-primary);
+  padding: var(--space-2) var(--space-3-5);
+  border-radius: var(--radius-md);
+  font-family: var(--font-family);
+  transition: var(--transition);
+}
+
+.custom-date-input:focus {
+  border-color: var(--forest-light);
+  box-shadow: 0 0 8px rgba(76, 175, 80, 0.3);
+}

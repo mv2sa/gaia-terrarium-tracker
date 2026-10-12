@@ -1,0 +1,51 @@
+{
+  "description": "Frozen issue #238 Oracle v4 role-membership acceptance matrix. Consumed by PR2 migration tests. See docs/projects/project-oracle.md (issue #238 phase).",
+  "settingsVersion": 4,
+  "roles": ["vision", "critical_care", "general"],
+  "taskRole": {
+    "vision": "vision",
+    "care_sheet": "critical_care",
+    "diagnostic": "critical_care",
+    "report": "general"
+  },
+  "internalTasks": ["health_check"],
+  "reasoningDefaults": {
+    "comment": "Frozen fresh-install reasoning policy (issue #238): vision and general use low effort when available; critical_care uses medium when available; health_check is internal minimal. Providers without reasoning support ignore this. Migrated user-set taskReasoning overrides are preserved, not overwritten.",
+    "byRole": { "vision": "low", "critical_care": "medium", "general": "low" },
+    "byTask": { "vision": "low", "care_sheet": "medium", "diagnostic": "medium", "report": "low" },
+    "internalHealthCheck": "minimal"
+  },
+  "removedConfigFields": ["analysisMode", "llmMode", "llmTaskRouting"],
+  "credentiallessProviders": ["agy-cli", "copilot-cli"],
+  "reasonTaxonomy": [
+    "settings_unavailable",
+    "oracle_disabled",
+    "safety_acceptance_required",
+    "privacy_consent_required",
+    "reverification_pending",
+    "role_unassigned",
+    "no_verified_provider",
+    "temporarily_limited",
+    "cv_grounding_unavailable",
+    "terminal_stop",
+    "input_unavailable",
+    "demo_simulated"
+  ],
+  "v3MigrationExpectations": {
+    "comment": "Expected roles after v3->v4 migration of tests/fixtures/oracle-migration/v3-current.json. Seeding operates only on providers present in the routing chain before the terminal action: vision role when structurally image-capable AND stored vision status != unsupported; critical_care+general when structurally text-capable AND stored text status != unsupported. Providers absent from routing get []. Verified is NOT required.",
+    "expectedRolesByProvider": {
+      "gemini": ["vision", "critical_care", "general"],
+      "ollama": ["vision"],
+      "agy-cli": ["vision", "critical_care", "general"],
+      "cloudflare": [],
+      "nvidia": [],
+      "github-models": [],
+      "mistral": [],
+      "cerebras": [],
+      "openrouter": [],
+      "copilot-cli": []
+    },
+    "routedProviders": ["gemini", "ollama", "agy-cli"],
+    "preservesRoutingOrder": ["gemini", "ollama", "agy-cli", "skip"]
+  }
+}

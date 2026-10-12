@@ -1,0 +1,96 @@
+{
+  "format": "bw-c20-durable-admission-research-receipt",
+  "version": 1,
+  "captured_at": "2026-10-07T20:34:04.775Z",
+  "status": "FUNCTIONAL_GENERATED_PROOF_VERIFIED",
+  "base_commit": "e26a6b6830a5fe5c22d406262ff23dccc4f6736c",
+  "raw_report_sha256": "8062734d0c9dcbc3ccd0aa383f26ee1d16060cca6e51c30ee219f0ad74580403",
+  "harness_digest": {
+    "algorithm": "sha256",
+    "encoding": "sorted top-level .js names, NUL, file sha256, joined by LF",
+    "file_count": 36,
+    "sha256": "40df00bfbe21aae23dd98d2d0ef586a3463ae1ff2122e0f5e3b50f177e8b7ae2"
+  },
+  "duration_ms": 256014,
+  "authority": {
+    "tables": 47,
+    "active_included": 34,
+    "historical_included_blocked": 7,
+    "dropped_payload_free": 6,
+    "native_triggers_retained": 98,
+    "experimental_guards": 270,
+    "production_writer_instrumentation": "NOT_IMPLEMENTED"
+  },
+  "engines": ["restic 0.19.1", "borg 1.4.5"],
+  "cuts_after_seed": 2,
+  "native_points": 9,
+  "verification": {
+    "both_engines_each_cut": true,
+    "cut_1_after_cut_2_both_engines": true,
+    "namespace": "bwrap, native vendor extraction and artifact-only folding",
+    "source_roots_and_journals_inaccessible": true,
+    "recovery_material": "separately copied; original operational key directory not mounted",
+    "class_a": "41 legacy-framed table roots matched independent source oracle",
+    "class_b": "source equality and preservation; not complete content-hash recomputation or signer authentication",
+    "container_interoperability": "NOT_EVALUATED",
+    "full_verification_scope": "separate from routine capture; selected cut ancestors read for reconstruction",
+    "routine_unread_history_scrub": "NOT_PERFORMED"
+  },
+  "scales": [
+    {
+      "history_scale": 128,
+      "publications": 3,
+      "seed_output_bytes": 185409,
+      "delta_output_bytes_two_cuts": 131070,
+      "accounted_metadata_bytes_including_seed": 313448,
+      "accounted_logical_read_bytes_including_full_oracle": 557916,
+      "oracle_scrub_bytes": 1153472,
+      "measured_engine_trace_count": 12,
+      "calibration_bytes": 42,
+      "terminal_publication_sha256": "f54a384fe6b9101b02576d496410d0abd19f9c29891e773a2fbd7844ed1ed673"
+    },
+    {
+      "history_scale": 512,
+      "publications": 3,
+      "seed_output_bytes": 537561,
+      "delta_output_bytes_two_cuts": 147860,
+      "accounted_metadata_bytes_including_seed": 655778,
+      "accounted_logical_read_bytes_including_full_oracle": 1981710,
+      "oracle_scrub_bytes": 4037552,
+      "measured_engine_trace_count": 12,
+      "calibration_bytes": 42,
+      "terminal_publication_sha256": "3a8512207ec7ea7a1ff1465094f44db370b6d59b9d3f38d882be79af19b7e4a6"
+    },
+    {
+      "history_scale": 2048,
+      "publications": 3,
+      "seed_output_bytes": 1953441,
+      "delta_output_bytes_two_cuts": 215244,
+      "accounted_metadata_bytes_including_seed": 2037895,
+      "accounted_logical_read_bytes_including_full_oracle": 7712232,
+      "oracle_scrub_bytes": 15633576,
+      "measured_engine_trace_count": 12,
+      "calibration_bytes": 42,
+      "terminal_publication_sha256": "28a0b9da3c03baf9de597b81b8501d10b1a08bc1985433f3ac5bb73bafbb1ab0"
+    }
+  ],
+  "accounting": {
+    "trace_status": "COMPLETE for admitted native engine phases",
+    "runtime": "CONTROLLED_CLASSIC_IO: child-only io_uring_setup ENOSYS",
+    "output_bytes_are_not_source_syscall_reads": true,
+    "whole_workflow": "INCOMPLETE",
+    "history_growing_metadata": "manifests, inventories, chains and source-oracle traversal are disclosed",
+    "all_native_writer_costs": "NOT_MEASURED: named partial counters only; growing care/continuity work exists",
+    "routine_capture_syscall_read_bytes": null,
+    "independent_readback_total_bytes": null,
+    "physical_source_io": "NOT_MEASURED",
+    "default_runtime_io": "NOT_MEASURED",
+    "cpu_rss_complete_phase_budget": "NOT_MEASURED",
+    "production_policy_conformance": "NOT_ESTABLISHED"
+  },
+  "focused_acceptance": {"suites": 22, "tests": 163},
+  "capture_time_release_gate": "OWED: exact-tree full local acceptance and hosted merged-SHA closeout recorded separately",
+  "holds": ["production F/I", "engine/format adoption", "interoperability", "fresh-host readiness", "deployment/activation", "retention/GC"],
+  "excluded_evidence": ["private paths", "keys", "raw fixtures", "raw traces", "live data", "hardware operations"],
+  "limitations": ["trusted seed required", "cooperative/enforced generated writer model", "same-UID hostile edits and forged functions out of model", "witness digests do not authenticate complete provenance", "native oracle/extraction relationship uses trusted runner wiring", "SIGKILL is not physical power-loss qualification"]
+}

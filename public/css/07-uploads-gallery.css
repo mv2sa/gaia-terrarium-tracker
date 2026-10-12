@@ -1,0 +1,44 @@
+/* ─── Timeline upload dropzone ───────────────────────────────────────── */
+.upload-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  margin-bottom: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border: var(--space-hairline) dashed var(--card-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--card-bg) 70%, transparent);
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: var(--text-sm);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-basic), background var(--duration-fast) var(--ease-basic), color var(--duration-fast) var(--ease-basic);
+}
+
+.upload-dropzone strong { color: var(--text-primary); font-weight: 600; }
+
+.upload-dropzone-icon { font-size: var(--text-lg); line-height: 1; }
+
+.upload-dropzone:hover,
+.upload-dropzone:focus-visible {
+  border-color: color-mix(in srgb, var(--forest-light) 55%, var(--card-border));
+  color: var(--text-primary);
+}
+
+.upload-dropzone.drag-over {
+  border-color: var(--forest-light);
+  border-style: solid;
+  background: color-mix(in srgb, var(--forest-light) 12%, transparent);
+  color: var(--text-primary);
+}
+
+.upload-dropzone[aria-busy="true"] {
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-dropzone { transition: none; }
+}

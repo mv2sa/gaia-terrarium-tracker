@@ -1,0 +1,238 @@
+'use strict';
+
+// Integration test: the real server with Local Auth enabled enforces Owner/Keeper/Demo
+// authorization after the Arcadia scope policy and before the AI execution gate.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const request = require('supertest');
+const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
+
+afterAll(cleanupTempDirs);
+
+function makeApp() {
+  jest.resetModules();
+  const root = trackTempDir(path.join(os.tmpdir(), 'authz-server-int-'));
+  const notesDir = path.join(root, 'notes');
+  const demoNotesDir = path.join(root, 'demo-notes');
+  const timelapseDir = path.join(root, 'timelapse');
+  const publicDir = path.join(root, 'public');
+  fs.mkdirSync(path.join(notesDir, 'primary'), { recursive: true });
+  fs.mkdirSync(timelapseDir, { recursive: true });
+  fs.mkdirSync(demoNotesDir, { recursive: true });
+  fs.mkdirSync(publicDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(notesDir, 'terrariums.json'),
+    JSON.stringify({
+      default_terrarium: 'primary',
+      terrariums: [{ id: 'primary', name: 'Primary', species: 'Example', theme: 'tropical', has_sensors: false, has_camera: false }]
+    }),
+    'utf8'
+  );
+
+  process.env.LOCAL_AUTH_ENABLED = '1';
+  process.env.NOTES_DIR = notesDir;
+  process.env.DEMO_NOTES_DIR = demoNotesDir;
+  process.env.TIMELAPSE_DIR = timelapseDir;
+  process.env.PUBLIC_DIR = publicDir;
+  process.env.PI_API_URL = 'http://127.0.0.1:1';
+  process.env.TERRARIUM_HELPERS_ONLY = '1';
+
+  return { app: require('../server'), root, notesDir };
+}
+
+async function setupUser(app, root, role = 'admin') {
+  await request(app).get('/api/auth/status');
+  const setupToken = fs.readFileSync(path.join(root, 'notes', 'setup-token.txt'), 'utf8').trim();
+  const setup = await request(app).post('/api/auth/setup').send({
+    setupToken,
+    username: role === 'admin' ? 'Owner' : 'Keeper',
+    email: `${role}@example.com`,
+    password: 'long-enough-password',
+    confirmPassword: 'long-enough-password'
+  });
+  expect(setup.status).toBe(200);
+  return setup.headers['set-cookie'][0];
+}
+
+afterEach(() => {
+  delete process.env.LOCAL_AUTH_ENABLED;
+  delete process.env.NOTES_DIR;
+  delete process.env.DEMO_NOTES_DIR;
+  delete process.env.TIMELAPSE_DIR;
+  delete process.env.PUBLIC_DIR;
+  delete process.env.PI_API_URL;
+  delete process.env.TERRARIUM_HELPERS_ONLY;
+});
+
+describe('authorization server integration', () => {
+  test('environment timing is available in an authenticated demo workspace without real fallback', async () => {
+    const { app, root, notesDir } = makeApp();
+    const cookie = await setupUser(app, root, 'admin');
+    fs.writeFileSync(path.join(notesDir, 'primary', 'enclosure_baseline.json'), JSON.stringify({
+      schedules: { main_lights: [{ start_time: '01:23', end_time: '02:34', name: 'PRIVATE_REAL_SCHEDULE' }] }
+    }));
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(() => { throw new Error('Demo must not call live integrations'); });
+    try {
+      const unknown = await request(app).get('/api/environment-events?terrarium=unknown').set('Cookie', cookie);
+      expect(unknown.status).toBe(404);
+      expect(JSON.stringify(unknown.body)).not.toContain('PRIVATE_REAL_SCHEDULE');
+      const provision = await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-06-18' });
+      expect(provision.status).toBe(201);
+      const response = await request(app).get('/api/environment-events')
+        .query({ terrarium: 'demo-arcadia', format: 'v2', range: '1d', date: '2026-06-18', as_of: '2026-06-19T12:00:00.000Z' })
+        .set('Cookie', cookie);
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      expect(response.body.events).toEqual(expect.any(Array));
+      expect(response.body.events.length).toBeGreaterThan(0);
+      expect(JSON.stringify(response.body)).not.toContain('PRIVATE_REAL_SCHEDULE');
+    } finally { global.fetch = originalFetch; }
+  }, 15000);
+  test('owner can access owner-only and keeper surfaces', async () => {
+    const { app, root } = makeApp();
+    const cookie = await setupUser(app, root, 'admin');
+
+    const config = await request(app).get('/api/config').set('Cookie', cookie);
+    expect(config.status).toBe(200);
+
+    const observations = await request(app).get('/api/observations').set('Cookie', cookie);
+    expect(observations.status).toBe(200);
+    const events = await request(app).get('/api/environment-events?terrarium=primary&date=2026-06-18&range=1d').set('Cookie', cookie);
+    expect(events.status).toBe(200);
+    expect(events.body).toMatchObject({ events: [], source: 'baseline_schedules' });
+    const archive = await request(app).get('/api/archive?terrarium=primary').set('Cookie', cookie);
+    expect(archive.status).toBe(200);
+    const unspecifiedArchive = await request(app).get('/api/archive').set('Cookie', cookie);
+    expect(unspecifiedArchive.status).toBe(400);
+    const unknownArchive = await request(app).get('/api/archive?terrarium=unknown').set('Cookie', cookie);
+    expect(unknownArchive.status).toBe(404);
+
+    const version = await request(app).get('/api/version').set('Cookie', cookie);
+    expect(version.status).toBe(200);
+  });
+
+  test('keeper cannot access owner-only surfaces', async () => {
+    const { app, root } = makeApp();
+    // Create an owner first so setup passes, then manually create a keeper user.
+    const ownerCookie = await setupUser(app, root, 'admin');
+
+    const { createUser, loadState, saveState } = require('../lib/local-auth');
+  const stateFile = path.join(root, 'notes', 'auth', 'local-auth.json');
+  const state = loadState(stateFile);
+  const updated = createUser(state, { username: 'keeper', email: 'keeper@example.com', password: 'long-enough-password' });
+  const keeper = updated.state.users.find(u => u.username === 'keeper');
+  keeper.role = 'keeper';
+  saveState(stateFile, updated.state);
+
+    const login = await request(app).post('/api/auth/login').send({
+      email: 'keeper@example.com',
+      password: 'long-enough-password'
+    });
+    expect(login.status).toBe(200);
+    expect(login.body.user.role).toBe('keeper');
+    const keeperCookie = login.headers['set-cookie'][0];
+
+    const observations = await request(app).get('/api/observations').set('Cookie', keeperCookie);
+    expect(observations.status).toBe(200);
+    const events = await request(app).get('/api/environment-events?terrarium=primary&format=v2&range=1d&as_of=2026-06-19T12:00:00Z').set('Cookie', keeperCookie);
+    expect(events.status).toBe(200);
+    expect(events.body.events).toEqual([]);
+    expect((await request(app).get('/api/environment-events?terrarium=unknown').set('Cookie', keeperCookie)).status).toBe(404);
+
+    const config = await request(app).get('/api/config').set('Cookie', keeperCookie);
+    expect(config.status).toBe(403);
+    expect(config.body.code).toBe('FORBIDDEN');
+
+    const oracle = await request(app).get('/api/oracle/providers').set('Cookie', keeperCookie);
+    expect(oracle.status).toBe(403);
+
+    const backup = await request(app).get('/api/backup/export').set('Cookie', keeperCookie);
+    expect(backup.status).toBe(403);
+    for (const archivePath of ['/api/archive', '/api/archive/download']) {
+      const archive = await request(app).get(`${archivePath}?terrarium=primary`).set('Cookie', keeperCookie);
+      expect(archive.status).toBe(403);
+      expect(archive.body.code).toBe('FORBIDDEN');
+    }
+
+    const sensors = await request(app).get('/api/sensors/scan').set('Cookie', keeperCookie);
+    expect(sensors.status).toBe(403);
+
+    const terrariums = await request(app).post('/api/terrariums').set('Cookie', keeperCookie).send({
+      id: 'new-tank',
+      name: 'New Tank',
+      species: 'Example species'
+    });
+    expect(terrariums.status).toBe(201);
+  });
+
+  test('unauthenticated requests are blocked before authorization for non-public API routes', async () => {
+    const { app } = makeApp();
+    const config = await request(app).get('/api/config');
+    expect(config.status).toBe(401);
+    expect(config.body.code).toBe('AUTH_REQUIRED');
+  });
+
+  test('public API routes remain accessible without authentication', async () => {
+    const { app } = makeApp();
+    const version = await request(app).get('/api/version');
+    expect(version.status).toBe(200);
+
+    const status = await request(app).get('/api/auth/status');
+    expect(status.status).toBe(200);
+  });
+
+  test('demo scope requests are constrained to Arcadia-declared routes', async () => {
+    const { app, root } = makeApp();
+    const cookie = await setupUser(app, root, 'admin');
+
+    const demoStatus = await request(app).get('/api/demo/status').set('Cookie', cookie);
+    expect(demoStatus.status).toBe(200);
+
+    // The central policy separately tests a scoped Demo workspace: this integration check
+    // keeps the real server assertion deterministic and verifies the lifecycle route itself
+    // remains reachable through Local Auth and the authorization gate.
+    const demoFixtures = await request(app).get('/api/demo/fixtures').set('Cookie', cookie);
+    expect(demoFixtures.status).toBe(200);
+  });
+
+  test('unknown API routes fail closed', async () => {
+    const { app, root } = makeApp();
+    const cookie = await setupUser(app, root, 'admin');
+    const unknown = await request(app).get('/api/not-a-real-route').set('Cookie', cookie);
+    expect(unknown.status).toBe(403);
+    expect(unknown.body.code).toBe('AUTHORIZATION_REQUIRED');
+  });
+
+  test('local auth disabled bypasses authorization', async () => {
+    jest.resetModules();
+    const root = trackTempDir(path.join(os.tmpdir(), 'authz-server-noauth-'));
+    const notesDir = path.join(root, 'notes');
+    const timelapseDir = path.join(root, 'timelapse');
+    const publicDir = path.join(root, 'public');
+    fs.mkdirSync(path.join(notesDir, 'primary'), { recursive: true });
+    fs.mkdirSync(timelapseDir, { recursive: true });
+    fs.mkdirSync(publicDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(notesDir, 'terrariums.json'),
+      JSON.stringify({
+        default_terrarium: 'primary',
+        terrariums: [{ id: 'primary', name: 'Primary', species: 'Example', theme: 'tropical', has_sensors: false, has_camera: false }]
+      }),
+      'utf8'
+    );
+
+    process.env.LOCAL_AUTH_ENABLED = '0';
+    process.env.NOTES_DIR = notesDir;
+    process.env.TIMELAPSE_DIR = timelapseDir;
+    process.env.PUBLIC_DIR = publicDir;
+    process.env.PI_API_URL = 'http://127.0.0.1:1';
+    process.env.TERRARIUM_HELPERS_ONLY = '1';
+
+    const app = require('../server');
+    const config = await request(app).get('/api/config');
+    expect(config.status).toBe(200);
+  });
+});

@@ -1,0 +1,4 @@
+adafruit-circuitpython-sht31d
+adafruit-circuitpython-tca9548a
+fastapi
+uvicorn

@@ -1,0 +1,41 @@
+{
+  "activation_requires": [
+    "preflight_approved_candidate",
+    "explicit_candidate_signal_approval",
+    "future_real_data_requirements_satisfied"
+  ],
+  "allowed_geometry": "normalized_xywh_bbox_or_mask",
+  "allowed_labels": [
+    "animal_candidate",
+    "glass_obstruction",
+    "substrate_leaf_litter",
+    "unknown",
+    "vegetation",
+    "water",
+    "wood_decor"
+  ],
+  "approval_gate": {
+    "approved_candidate_ids": [],
+    "approved_candidate_signal_pairs": [],
+    "candidate_decision_required": "passed_preflight",
+    "frozen_criteria_sha256": "78613acfbdcd83c10d2eae64a169f99e6ebb3959294ea05dec3ed4f1f3fce978",
+    "preflight_inventory_sha256": "b3d2e68066fc00fb91d07624663be1ed11136daba2b46c8ecfeb672ec8575472",
+    "signal_approval_required": true,
+    "signals": [
+      "glass_obstruction_quality",
+      "semantic_label_presence"
+    ]
+  },
+  "data_requirements_manifest": "blocked-data-manifest.json",
+  "items": [],
+  "motion_regions": "non_label_evidence_only",
+  "required_references": [
+    "consent_reference",
+    "license_reference",
+    "provenance_reference"
+  ],
+  "review_requirement": "keeper_reviewed",
+  "schema_version": 2,
+  "status": "dormant_zero_approved_candidate_signals",
+  "synthetic_items_allowed": false
+}

@@ -1,0 +1,396 @@
+            <section class="settings-section glass-card" id="data-report-section">
+              <h3>📋 Data Report Download</h3>
+              <p class="section-desc">Download a Markdown summary of this enclosure’s retained records. Nothing is sent to an external service.</p>
+              <p class="section-desc data-report-time-notice">Generation can take 1 to 15 minutes depending on data volume. Keep the page open until generation completes.</p>
+              <div class="form-group">
+                <label for="llm-timeframe">Timeframe</label>
+                <select id="llm-timeframe" class="custom-select" aria-describedby="llm-timeframe-help">
+                  <option value="7">7 days</option>
+                  <option value="30" selected>30 days</option>
+                  <option value="90">90 days</option>
+                  <option value="365">1 year</option>
+                  <option value="custom">Custom date range</option>
+                </select>
+                <small id="llm-timeframe-help" class="section-desc">Uses installation-local calendar dates through download time. The report includes the exact range, timezone, and partial-date details.</small>
+              </div>
+              <div id="data-report-custom-range" class="form-grid" hidden>
+                <div class="form-group">
+                  <label for="data-report-start-date">Start date</label>
+                  <input type="date" id="data-report-start-date" class="custom-date-input">
+                </div>
+                <div class="form-group">
+                  <label for="data-report-end-date">End date</label>
+                  <input type="date" id="data-report-end-date" class="custom-date-input">
+                </div>
+              </div>
+              <fieldset class="data-report-fieldset"><legend>Include sections</legend><div class="form-check-grid data-report-check-grid">
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-targets" checked> Targets</label>
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-schedules" checked> Schedules</label>
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-residents" checked> Residents</label>
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-profiles" checked> Care profiles</label>
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-notes" checked> Notes</label>
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-weights" checked> Weights</label>
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-lengths" checked> Resident lengths</label>
+                <label class="form-check-sm"><input type="checkbox" id="chk-report-sensors" checked> Sensors</label>
+                <label class="form-check-sm" id="lbl-report-plants"><input type="checkbox" id="chk-report-plants" checked> Plants</label>
+                <label class="form-check-sm" id="lbl-report-cleanup-crew"><input type="checkbox" id="chk-report-cleanup-crew" checked> Cleanup crew</label>
+                <label class="form-check-sm" id="lbl-report-substrate"><input type="checkbox" id="chk-report-substrate" checked> Substrate</label>
+              </div></fieldset>
+              <div class="data-report-actions">
+                <button type="button" id="btn-download-llm-context" class="btn secondary">⬇️ Download Data Report (.md)</button>
+                <div id="data-report-progress-container" class="data-report-progress-container" hidden>
+                  <div class="data-report-progress-status">
+                    <span class="data-report-progress-pct" id="data-report-progress-pct">5%</span>
+                    <span class="data-report-progress-elapsed" id="data-report-progress-elapsed">0s elapsed</span>
+                  </div>
+                  <div class="data-report-progress-desc" id="data-report-progress-desc">Preparing report parameters…</div>
+                  <div class="data-report-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="5">
+                    <div class="data-report-progress-fill" id="data-report-progress-fill"></div>
+                  </div>
+                  <p class="data-report-progress-warning" id="data-report-progress-warning">Generation can take 1 to 15 minutes depending on data volume. Keep the page open until generation completes.</p>
+                </div>
+              </div>
+            </section>
+            <section class="settings-section glass-card" id="historical-archive-section">
+              <h3>🗂️ Historical analysis archive</h3>
+              <p class="section-desc">Owner only. Download original historical files for the selected enclosure. These files may contain private records. This is not a backup package.</p>
+              <p id="historical-archive-status" role="status" aria-live="polite" tabindex="-1"></p>
+              <div id="historical-archive-content" aria-busy="false"></div>
+              <nav class="archive-pagination" aria-label="Historical archive pages">
+                <button type="button" id="archive-previous" class="btn secondary" disabled>Previous page</button>
+                <button type="button" id="archive-next" class="btn secondary" disabled>Next page</button>
+                <button type="button" id="archive-retry" class="btn secondary" hidden>Retry</button>
+              </nav>
+            </section>
+            <!-- Data Protection -->
+            <div class="settings-section glass-card" id="data-protection-section">
+              <h3>🗄️ Backup &amp; Restore</h3>
+              <p class="section-desc section-desc-spaced">Take your retained records with you. Choose enclosures and optional history, then download a portable ZIP. Preview any restore before writing.</p>
+              <div id="data-protection-demo-unavailable" class="settings-capability-empty" hidden>
+                <strong>Backup and restore are unavailable in Demo Mode.</strong>
+                <p>Exit Demo Mode before working with real enclosure backups. Arcadia reset restores only this session's synthetic workspace.</p>
+              </div>
+              <div id="data-protection-live-controls">
+                <div class="setup-check-list">
+                  <div id="backup-selective" class="backup-selective" aria-busy="false">
+                    <div class="backup-selection-heading"><h4>Choose your backup</h4><span class="backup-choice-tag">Portable · format 2</span></div>
+                    <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>
+                    <button type="button" id="backup-options-retry" class="btn secondary small" hidden>Retry backup choices</button>
+                    <fieldset id="backup-selection-fields" class="backup-selection-fields" disabled>
+                      <legend class="visually-hidden">Backup selection</legend>
+                      <div class="backup-selection-grid">
+                        <fieldset class="backup-choice-group"><legend>Enclosures &amp; reference zones</legend><div id="backup-enclosures" class="backup-choice-list"></div></fieldset>
+                        <fieldset class="backup-choice-group"><legend>Records to include</legend><div id="backup-categories" class="backup-choice-list"></div></fieldset>
+                      </div>
+                    </fieldset>
+                    <p id="backup-selection-summary" class="backup-selection-summary" role="status" aria-live="polite" aria-atomic="true">Backup choices are unavailable.</p>
+                    <details class="backup-coverage-details">
+                      <summary>What stays outside this archive?</summary>
+                      <p>Auth, accounts, credentials, setup tokens and local consent are never included. This ZIP is not encrypted; anyone with the file can read it.</p>
+                      <p>Raw camera frames, raw videos and generated timelapses are excluded. Keep raw media separately; timelapses can be regenerated from it.</p>
+                      <p>Protected archived-resident profiles and keeper continuity are separate export scopes, not part of this backup. Use the protected export in <a id="backup-protected-profile-link" href="?tab=tab-settings&amp;settings=residents-care">Residents &amp; Care</a> for archived profiles. Keeper continuity requires its separate export.</p>
+                    </details>
+                    <p id="backup-size-limits" class="section-desc backup-size-limits"></p>
+                    <div class="backup-selection-actions"><button type="button" id="btn-download-backup" class="btn primary" aria-describedby="backup-selection-summary" disabled>Create &amp; download backup</button><span class="section-desc">Unencrypted ZIP · source records stay unchanged.</span></div>
+                    <pre id="backup-export-progress" class="restore-preview-output" role="status" aria-live="polite" tabindex="0" hidden></pre>
+                  </div>
+                  <div class="setup-check-row data-protection-row info">
+                    <div>
+                      <strong>Review a restore</strong>
+                      <p>Upload once, review the staged archive, then confirm those exact bytes. Additive restore refuses conflicts; explicit overwrite may replace listed files. Earlier files can remain restored after an interruption.</p>
+                      <label for="restore-archive-file" class="form-label">Backup ZIP</label>
+                      <input type="file" id="restore-archive-file" accept=".zip,application/zip" class="custom-file-input">
+                    </div>
+                    <div class="setup-check-actions restore-actions">
+                      <select id="restore-mode" class="custom-select" aria-label="Restore mode">
+                        <option value="additive">Additive only</option>
+                        <option value="overwrite">Explicit overwrite</option>
+                      </select>
+                      <button type="button" id="btn-restore-dry-run" class="btn secondary small" disabled>Preview archive</button>
+                      <button type="button" id="btn-restore-apply" class="btn danger small" disabled>Apply Restore</button>
+                    </div>
+                  </div>
+                </div>
+                <pre id="restore-preview-output" class="restore-preview-output" aria-live="polite" tabindex="0">No restore preview run yet.</pre>
+                <p id="staged-restore-recovery" class="section-desc" role="status" hidden></p>
+                <div class="restore-audit-actions"><button type="button" id="btn-staged-restore-refresh" class="btn secondary small" hidden>Refresh restore status</button><button type="button" id="btn-staged-restore-cancel" class="btn tertiary small" hidden>Cancel staged restore</button></div>
+                <div id="restore-audit-actions" class="restore-audit-actions" hidden></div>
+                <!-- Evergreen EV-02: a protected resident archive is detected via the existing
+                     upload-once restore job and previewed/applied here instead of the v1 Dry
+                     Run/Apply Restore buttons above (which stay wired to the unchanged v1 sync
+                     endpoints and hide themselves while this panel is active). -->
+                <div id="protected-restore-panel" class="protected-restore-panel" hidden>
+                  <h4>Protected profile restore</h4>
+                  <pre id="protected-restore-summary" class="restore-preview-output" aria-live="polite"></pre>
+                  <p id="protected-restore-recovery" class="protected-restore-recovery" role="status" aria-live="polite" hidden></p>
+                  <div class="setup-check-actions">
+                    <button type="button" id="btn-protected-restore-apply" class="btn danger small">Apply protected restore</button>
+                    <button type="button" id="btn-protected-restore-resume" class="btn danger small" hidden>Resume</button>
+                    <button type="button" id="btn-protected-restore-abort" class="btn danger small" hidden>Abort &amp; roll back</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Support & Diagnostics -->
+            <div class="settings-section glass-card" id="support-diagnostics-section">
+              <h3>🛟 Support &amp; Diagnostics</h3>
+              <p class="section-desc section-desc-spaced">Download a local, redacted diagnostics bundle for troubleshooting. Nothing is uploaded automatically.</p>
+              <div id="support-diagnostics-demo-unavailable" class="settings-capability-empty" hidden>
+                <strong>Support bundles are unavailable in Demo Mode.</strong>
+                <p>Arcadia never includes real paths, logs, photos, observations, or account details in a support export.</p>
+              </div>
+              <div id="support-diagnostics-live-controls">
+                <div class="form-group">
+                  <label for="diagnostics-feedback-note">Optional feedback note</label>
+                  <textarea id="diagnostics-feedback-note" rows="3" placeholder="Optional context for a maintainer. Do not include secrets or emergency animal-health details."></textarea>
+                </div>
+                <div class="settings-actions settings-actions-wrap">
+                  <button type="button" id="btn-download-diagnostics" class="btn secondary">Download Diagnostics Bundle</button>
+                </div>
+                <p class="section-desc support-diagnostics-note">Bundle excludes raw photos, raw observations, auth state, setup tokens, environment secrets, and unredacted logs. Troubleshooting docs live at <code>docs/troubleshooting/README.md</code> in the repo.</p>
+              </div>
+            </div>
+
+            <!-- Account Management (Owner-only): manage Keeper/Demo access, and demote/remove or
+                 restore Owner access, for this household -->
+            <div class="settings-section glass-card" id="account-management-section">
+              <h3>👥 Account Management</h3>
+              <p class="section-desc section-desc-spaced">Manage Keeper and Demo accounts, and hand off or step back from Owner access, for this household. Disabling an account revokes its active sessions immediately; restoring access afterward always needs fresh confirmation. Owner changes need fresh confirmation too, and at least one active Owner must always remain.</p>
+              <div id="account-management-fault" class="sensor-fault-banner" hidden>
+                <strong>Couldn't load accounts.</strong>
+                <span id="account-management-fault-detail"></span>
+                <div class="settings-actions">
+                  <button type="button" id="btn-account-management-retry" class="btn secondary small">Retry</button>
+                </div>
+              </div>
+              <div class="setup-check-row info" id="account-management-loading">
+                <div><strong>Loading accounts…</strong></div>
+              </div>
+              <p id="account-management-empty" class="section-desc" hidden>No other accounts yet. Keeper and Demo accounts you create will show up here so you can manage their access.</p>
+              <div id="account-management-list" class="setup-check-list" hidden></div>
+            </div>
+
+            <!-- Evergreen EV-03A: Promote to Owner is a one-primary-CTA-per-state, three-step
+                 dialog (continuity labels -> password/passkey re-auth -> review & confirm),
+                 lazy-loaded by public/app/features/settings/account-promotion.js only when an
+                 Owner clicks a roster row's Promote to Owner button above. -->
+            <div class="benchmark-modal account-promotion-modal" id="account-promotion-modal" hidden>
+              <div class="benchmark-modal-card glass-card" id="account-promotion-card" role="dialog" aria-modal="true" aria-labelledby="account-promotion-title" tabindex="-1">
+                <div class="benchmark-modal-header">
+                  <div>
+                    <h3 id="account-promotion-title">Promote to Owner</h3>
+                    <p id="account-promotion-step-indicator" class="account-promotion-step-indicator" aria-hidden="true"></p>
+                  </div>
+                  <button type="button" class="btn-close" id="btn-account-promotion-close" aria-label="Close promotion dialog">×</button>
+                </div>
+                <p id="account-promotion-announce" class="visually-hidden" role="status" aria-live="polite"></p>
+                <div class="benchmark-modal-body">
+                  <p id="account-promotion-target-identity" class="account-promotion-identity"></p>
+
+                  <div id="account-promotion-step-labels">
+                    <div class="form-group">
+                      <label for="account-promotion-actor-label" class="form-label">Your display label</label>
+                      <input type="text" id="account-promotion-actor-label" class="form-control" maxlength="160" autocomplete="off">
+                      <p class="section-desc">Shown as your name in this continuity record. Up to 120 bytes.</p>
+                    </div>
+                    <div class="form-group">
+                      <label for="account-promotion-subject-label" class="form-label">New Owner's display label</label>
+                      <input type="text" id="account-promotion-subject-label" class="form-control" maxlength="160" autocomplete="off">
+                      <p class="section-desc">Shown as their name in this continuity record. Up to 120 bytes.</p>
+                    </div>
+                    <p class="section-desc account-promotion-note">These labels become part of a historical continuity record. They don't grant access by themselves.</p>
+                  </div>
+
+                  <div id="account-promotion-step-reauth" hidden>
+                    <p class="section-desc">Confirm it's really you before promoting <strong id="account-promotion-reauth-target"></strong> to Owner.</p>
+                    <p id="account-promotion-reauth-message" class="account-promotion-message" role="alert" hidden></p>
+                    <div class="form-group">
+                      <label for="account-promotion-password" class="form-label">Password</label>
+                      <input type="password" id="account-promotion-password" class="form-control" autocomplete="current-password">
+                    </div>
+                    <div class="account-promotion-reauth-actions">
+                      <button type="button" id="btn-account-promotion-password" class="btn secondary">Confirm with password</button>
+                      <button type="button" id="btn-account-promotion-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
+                    </div>
+                  </div>
+
+                  <div id="account-promotion-step-review" hidden>
+                    <dl class="account-promotion-review">
+                      <div><dt>Account</dt><dd id="account-promotion-review-identity"></dd></div>
+                      <div><dt>Your label</dt><dd id="account-promotion-review-actor-label"></dd></div>
+                      <div><dt>New Owner label</dt><dd id="account-promotion-review-subject-label"></dd></div>
+                      <div><dt>Role change</dt><dd>Keeper &rarr; Owner</dd></div>
+                    </dl>
+                    <p class="section-desc">Existing login credentials, sessions, and passkeys for this account are preserved.</p>
+                    <p id="account-promotion-review-message" class="account-promotion-message" role="alert" hidden></p>
+                  </div>
+                </div>
+                <div class="benchmark-modal-footer account-promotion-actions">
+                  <button type="button" id="btn-account-promotion-cancel" class="btn secondary">Cancel</button>
+                  <button type="button" id="btn-account-promotion-continue" class="btn primary">Continue</button>
+                  <button type="button" id="btn-account-promotion-confirm" class="btn primary" hidden>Confirm promotion</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Evergreen EV-03B: Demote to Keeper / Remove access share one dialog (continuity
+                 labels -> password/passkey re-auth -> review & confirm), mirroring the EV-03A
+                 Promote to Owner dialog above. A `data-action` attribute on the card records
+                 which action is active so account-owner-actions.js can swap copy without two
+                 near-identical dialogs. Lazy-loaded only when an Owner clicks a roster row's
+                 Demote/Remove button. -->
+            <div class="benchmark-modal account-owner-action-modal" id="account-owner-action-modal" hidden>
+              <div class="benchmark-modal-card glass-card" id="account-owner-action-card" role="dialog" aria-modal="true" aria-labelledby="account-owner-action-title" aria-describedby="account-owner-action-target-identity" tabindex="-1">
+                <div class="benchmark-modal-header">
+                  <div>
+                    <h3 id="account-owner-action-title">Demote to Keeper</h3>
+                    <p id="account-owner-action-step-indicator" class="account-promotion-step-indicator" aria-hidden="true"></p>
+                  </div>
+                  <button type="button" class="btn-close" id="btn-account-owner-action-close" aria-label="Close dialog">×</button>
+                </div>
+                <p id="account-owner-action-announce" class="visually-hidden" role="status" aria-live="polite"></p>
+                <div class="benchmark-modal-body">
+                  <p id="account-owner-action-target-identity" class="account-promotion-identity"></p>
+                  <p id="account-owner-action-self-warning" class="account-promotion-message account-owner-action-self-warning" role="alert" hidden></p>
+
+                  <div id="account-owner-action-step-labels">
+                    <div class="form-group">
+                      <label for="account-owner-action-actor-label" class="form-label">Your display label</label>
+                      <input type="text" id="account-owner-action-actor-label" class="form-control" maxlength="160" autocomplete="off">
+                      <p class="section-desc">Shown as your name in this continuity record. Up to 120 bytes.</p>
+                    </div>
+                    <div class="form-group">
+                      <label for="account-owner-action-subject-label" class="form-label">This account's display label</label>
+                      <input type="text" id="account-owner-action-subject-label" class="form-control" maxlength="160" autocomplete="off">
+                      <p class="section-desc">Shown as their name in this continuity record. Up to 120 bytes.</p>
+                    </div>
+                    <p class="section-desc account-promotion-note">These labels become part of a historical continuity record. They don't grant access by themselves.</p>
+                  </div>
+
+                  <div id="account-owner-action-step-reauth" hidden>
+                    <p id="account-owner-action-reauth-intro" class="section-desc">Confirm it's really you before changing <strong id="account-owner-action-reauth-target"></strong>'s access.</p>
+                    <p id="account-owner-action-reauth-message" class="account-promotion-message" role="alert" hidden></p>
+                    <div class="form-group">
+                      <label for="account-owner-action-password" class="form-label">Password</label>
+                      <input type="password" id="account-owner-action-password" class="form-control" autocomplete="current-password">
+                    </div>
+                    <div class="account-promotion-reauth-actions">
+                      <button type="button" id="btn-account-owner-action-password" class="btn secondary">Confirm with password</button>
+                      <button type="button" id="btn-account-owner-action-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
+                    </div>
+                  </div>
+
+                  <div id="account-owner-action-step-review" hidden>
+                    <dl class="account-promotion-review">
+                      <div><dt>Account</dt><dd id="account-owner-action-review-identity"></dd></div>
+                      <div><dt>Your label</dt><dd id="account-owner-action-review-actor-label"></dd></div>
+                      <div><dt>Their label</dt><dd id="account-owner-action-review-subject-label"></dd></div>
+                      <div><dt>Role change</dt><dd id="account-owner-action-review-role-change">Owner &rarr; Keeper</dd></div>
+                    </dl>
+                    <p id="account-owner-action-review-explanation" class="section-desc"></p>
+                    <div class="account-owner-action-self-ack-row" id="account-owner-action-self-ack-row" hidden>
+                      <label class="form-check"><input type="checkbox" id="account-owner-action-self-ack">I understand this ends my own Owner access and signs me out.</label>
+                    </div>
+                    <p id="account-owner-action-review-message" class="account-promotion-message" role="alert" hidden></p>
+                  </div>
+                </div>
+                <div class="benchmark-modal-footer account-promotion-actions">
+                  <button type="button" id="btn-account-owner-action-cancel" class="btn secondary">Cancel</button>
+                  <button type="button" id="btn-account-owner-action-continue" class="btn primary">Continue</button>
+                  <button type="button" id="btn-account-owner-action-confirm" class="btn danger" hidden>Confirm</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Evergreen EV-03B: Restore access for a disabled or removed-tombstone Keeper is a
+                 two-step dialog (password/passkey re-auth -> review & confirm) -- no continuity
+                 labels step, mirroring reenableKeeper()'s simpler direct-transition body. -->
+            <div class="benchmark-modal account-reenable-modal" id="account-reenable-modal" hidden>
+              <div class="benchmark-modal-card glass-card" id="account-reenable-card" role="dialog" aria-modal="true" aria-labelledby="account-reenable-title" aria-describedby="account-reenable-target-identity" tabindex="-1">
+                <div class="benchmark-modal-header">
+                  <div>
+                    <h3 id="account-reenable-title">Restore access</h3>
+                    <p id="account-reenable-step-indicator" class="account-promotion-step-indicator" aria-hidden="true"></p>
+                  </div>
+                  <button type="button" class="btn-close" id="btn-account-reenable-close" aria-label="Close dialog">×</button>
+                </div>
+                <p id="account-reenable-announce" class="visually-hidden" role="status" aria-live="polite"></p>
+                <div class="benchmark-modal-body">
+                  <p id="account-reenable-target-identity" class="account-promotion-identity"></p>
+
+                  <div id="account-reenable-step-reauth">
+                    <p class="section-desc">Confirm it's really you before restoring <strong id="account-reenable-reauth-target"></strong>'s access.</p>
+                    <p id="account-reenable-reauth-message" class="account-promotion-message" role="alert" hidden></p>
+                    <div class="form-group">
+                      <label for="account-reenable-password" class="form-label">Password</label>
+                      <input type="password" id="account-reenable-password" class="form-control" autocomplete="current-password">
+                    </div>
+                    <div class="account-promotion-reauth-actions">
+                      <button type="button" id="btn-account-reenable-password" class="btn secondary">Confirm with password</button>
+                      <button type="button" id="btn-account-reenable-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
+                    </div>
+                  </div>
+
+                  <div id="account-reenable-step-review" hidden>
+                    <dl class="account-promotion-review">
+                      <div><dt>Account</dt><dd id="account-reenable-review-identity"></dd></div>
+                    </dl>
+                    <p class="section-desc">Signing in still needs their password (or a new passkey, if this app supports passkey sign-in). Any sessions or passkeys removed when access was disabled do not come back on their own.</p>
+                    <p id="account-reenable-review-message" class="account-promotion-message" role="alert" hidden></p>
+                  </div>
+                </div>
+                <div class="benchmark-modal-footer account-promotion-actions">
+                  <button type="button" id="btn-account-reenable-cancel" class="btn secondary">Cancel</button>
+                  <button type="button" id="btn-account-reenable-confirm" class="btn primary" hidden>Restore access</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Passkeys (A2-09.3b: enrollment only -- passkey sign-in is a separate, later, owner-gated cutover) -->
+            <div class="settings-section glass-card" id="passkeys-section">
+              <h3>🔑 Passkeys</h3>
+              <p class="section-desc section-desc-spaced">Enroll a passkey (fingerprint, face, device PIN, or security key) tied to your Owner account for this device. Passkey sign-in isn't available yet — this only registers a passkey for later, and your password remains how you log in today.</p>
+              <div id="passkeys-demo-unavailable" class="settings-capability-empty" hidden>
+                <strong>Passkey enrollment is unavailable in Demo Mode.</strong>
+                <p>Exit Demo Mode before enrolling a real passkey. Arcadia never reads or writes real Owner credentials.</p>
+              </div>
+              <div id="passkeys-live-controls">
+                <div class="setup-check-row info" id="passkeys-loading">
+                  <div><strong>Checking passkey availability…</strong></div>
+                </div>
+                <div id="passkeys-empty-container" hidden></div>
+                <div id="passkeys-enroll-panel" hidden>
+                  <div class="settings-actions settings-actions-wrap">
+                    <button type="button" id="btn-passkeys-enroll" class="btn primary small">🔑 Enroll a passkey</button>
+                  </div>
+                  <p id="passkeys-enroll-result" class="section-desc" role="status" aria-live="polite" hidden></p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section: Manage Terrariums (collapsible, last) -->
+            <div class="settings-section glass-card" id="manage-terrariums-section">
+              <h3>🪴 Add / Remove Terrarium</h3>
+              <div id="manage-terrariums-demo-unavailable" class="settings-capability-empty" hidden>
+                <strong>Terrarium management is unavailable in Demo Mode.</strong>
+                <p>Exit Demo Mode before adding, renaming, or removing real enclosures. Arcadia never enters the real registry.</p>
+              </div>
+              <div id="manage-terrariums-live-controls">
+                <div class="add-terrarium-panel">
+                  <h4>➕ Add Terrarium</h4>
+                  <p class="section-desc section-desc-spaced">Launch the guided setup to create a new isolated enclosure. If a terrarium with the same name was removed earlier with its data preserved, its saved data is automatically restored.</p>
+                  <button type="button" id="btn-open-onboarding" class="btn secondary full-width max-control">➕ Add Terrarium</button>
+                </div>
+                <div id="terrarium-remove-panel" class="danger-zone terrarium-remove-panel" hidden>
+                  <h4>🗑️ Remove Terrarium</h4>
+                  <p class="section-desc section-desc-spaced">Remove this terrarium from the switcher. Keep data checked to preserve notes, photos, reports, and settings on disk.</p>
+                  <label class="form-check section-desc-spaced">
+                    <input type="checkbox" id="preserve-terrarium-data" checked>
+                    Preserve terrarium data
+                  </label>
+                  <button type="button" id="btn-remove-terrarium" class="btn danger full-width">Remove Current Terrarium</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>

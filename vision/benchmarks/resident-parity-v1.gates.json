@@ -1,0 +1,47 @@
+{
+  "contract_version": "resident-parity-v1",
+  "frozen_at": "2026-07-13T23:59:00Z",
+  "status": "frozen_before_candidate_fix_evaluation",
+  "rollout_mode": "measurements_only",
+  "selection": {
+    "pipeline": "pre_mind_eye",
+    "validation_use": "threshold_and_calibration_selection_only",
+    "test_use": "one_final_evaluation_after_configuration_freeze",
+    "reviewed_prediction_required": true
+  },
+  "global_test_gates": {
+    "false_positive_count_max": 3,
+    "false_negative_count_max": 1,
+    "precision_min": 0.25,
+    "recall_min": 0.5,
+    "coverage_min": 0.892966,
+    "provider_failure_rate_max": 0,
+    "source_duplicate_rate_max": 0.402194,
+    "prediction_duplicate_rate_max": 0
+  },
+  "per_enclosure_test_gates": {
+    "neutral-enclosure-01": {
+      "false_positive_count_max": 0,
+      "false_negative_count_max": 1,
+      "reviewed_predictions_required": 1
+    },
+    "neutral-enclosure-02": {
+      "false_positive_count_max": 0,
+      "true_positive_count_min": 1,
+      "reviewed_predictions_required": 1
+    },
+    "neutral-enclosure-03": {
+      "false_positive_count_max": 1,
+      "reviewed_predictions_required": 3,
+      "required_improvement": "at_least_66_percent_fewer_false_positives_than_historical"
+    }
+  },
+  "calibration_reporting": {
+    "required": true,
+    "probability_coverage_min_for_claim": 0.9,
+    "brier_score_max_for_calibrated_claim": 0.2,
+    "expected_calibration_error_5_bin_max_for_calibrated_claim": 0.15,
+    "historical_comparison": "not_available"
+  },
+  "non_weakening_rule": "Changing any gate requires a new contract version; resident-parity-v1 is immutable."
+}

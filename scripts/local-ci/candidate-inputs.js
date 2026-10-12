@@ -1,0 +1,106 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+const { resolveGateToolset } = require('./toolchain-inputs');
+
+const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+function git(cwd, args, options = {}) {
+  const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
+  return execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+    cwd, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...options
+  });
+}
+
+function safeRelative(name) {
+  if (!name || path.isAbsolute(name) || name.split('/').some(part => part === '..' || part === '.git')) {
+    throw new Error('Unsafe candidate path.');
+  }
+}
+
+function gateEnvironment(input = process.env) {
+  const env = { CI: '1', TZ: 'Etc/UTC', LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1',
+    PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: '1', npm_config_update_notifier: 'false',
+    npm_config_audit: 'false', npm_config_fund: 'false' };
+  // No live data paths, credentials, NODE_OPTIONS, PYTHONPATH, update switches or
+  // inherited test bypasses. HOME is replaced by private scratch during execution.
+  if (!input.PATH || input.PATH.split(path.delimiter).some(dir => !path.isAbsolute(dir))) {
+    throw new Error('Gate PATH must contain only absolute directories.');
+  }
+  env.PATH = input.PATH;
+  return env;
+}
+
+function sourceIdentity(cwd) {
+  const entries = git(cwd, ['ls-files', '--stage', '-z']).split('\0').filter(Boolean).map(line => {
+    const match = /^(\d+) ([a-f0-9]+) (\d)\t([\s\S]+)$/.exec(line);
+    if (!match || match[3] !== '0' || !['100644', '100755', '120000'].includes(match[1])) {
+      throw new Error('Conflicts and submodules are not supported gate candidates.');
+    }
+    const [, mode, oid, , name] = match;
+    safeRelative(name);
+    const file = path.join(cwd, name);
+    let parent = path.dirname(file);
+    while (parent !== cwd) {
+      if (fs.lstatSync(parent).isSymbolicLink()) throw new Error('Candidate ancestor is a symlink.');
+      parent = path.dirname(parent);
+    }
+    const stat = fs.lstatSync(file);
+    const actualMode = stat.isSymbolicLink() ? '120000' : stat.isFile() ? (stat.mode & 0o111 ? '100755' : '100644') : '';
+    const bytes = stat.isSymbolicLink() ? Buffer.from(fs.readlinkSync(file)) : fs.readFileSync(file);
+    if (stat.isSymbolicLink()) {
+      const target = path.resolve(path.dirname(file), bytes.toString());
+      if (path.isAbsolute(bytes.toString()) || !target.startsWith(cwd + path.sep)) throw new Error('Candidate symlink escapes checkout.');
+    }
+    const blob = crypto.createHash(oid.length === 40 ? 'sha1' : 'sha256')
+      .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    if (actualMode !== mode || blob !== oid) throw new Error('Index and working bytes/modes differ; stage the complete candidate.');
+    return { path: name, mode, oid, sha256: digest(bytes) };
+  });
+  if (git(cwd, ['diff', '--name-only', '--ita-visible-in-index']).trim()) throw new Error('Partial staging or intent-to-add is not allowed.');
+  if (git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) throw new Error('Untracked candidate inputs must be staged or explicitly ignored.');
+  const candidateTree = git(cwd, ['write-tree']).trim();
+  return { candidateTree, sourceDigest: digest(JSON.stringify(entries)), entries };
+}
+
+function captureCandidate({ cwd = process.cwd(), env = process.env, resolveToolset = resolveGateToolset,
+  toolchain, dependencies } = {}) {
+  cwd = fs.realpathSync(cwd);
+  if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) throw new Error('Run the gate from the checkout root.');
+  const source = sourceIdentity(cwd);
+  const head = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+  const comparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
+  let tools;
+  // Compatibility for hook unit-test callbacks only. There is no CLI/env seam
+  // for injected identities, and execution requires the complete toolset API.
+  if (toolchain && dependencies) {
+    const environment = gateEnvironment(env);
+    tools = { toolchainDigest: toolchain(environment).digest, dependencyDigest: dependencies(), environment };
+  } else {
+    try { tools = resolveToolset({ cwd }); } catch (error) {
+      throw new Error(`Controlled gate toolset unavailable: ${error.message}. Prepare explicitly: node scripts/local-ci/toolset-prepare.js --node-distribution /absolute/path/to/pinned-node-archive`);
+    }
+  }
+  const { dependencyDigest, toolchainDigest } = tools;
+  const environment = tools.environment && { ...tools.environment };
+  if (environment) {
+    delete environment.DESIGN_REVIEWED;
+    if (env.DESIGN_REVIEWED === '1') environment.DESIGN_REVIEWED = '1';
+  }
+  if (typeof toolchainDigest !== 'string' || !toolchainDigest || typeof dependencyDigest !== 'string' || !dependencyDigest || !environment) {
+    throw new Error('Gate toolchain and dependency identities are required.');
+  }
+  const policyEntries = source.entries.filter(entry => /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/.test(entry.path));
+  const result = { ...source, comparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
+    dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment, scratchPolicy: 'private-per-run-v1' })) };
+  return { ...result, head, fingerprint: digest(JSON.stringify(result)), environment,
+    execution: tools.execution, dependencyRoot: tools.dependencyRoot, accounting: tools.accounting };
+}
+
+function compareCandidate(first, second) { return first.fingerprint === second.fingerprint; }
+
+module.exports = { captureCandidate, compareCandidate, sourceIdentity, gateEnvironment, git, digest };

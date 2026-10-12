@@ -1,0 +1,43 @@
+const { expect, test } = require('@playwright/test');
+
+async function expectAlignedScreenshot(locator, name) {
+  // Earlier style-guide examples can shift this card by a fraction of a pixel.
+  // Align only its capture origin, not its size or children, to keep crops stable.
+  const original = await locator.evaluate(node => {
+    const original = { position: node.style.position, top: node.style.top };
+    const documentTop = node.getBoundingClientRect().top + window.scrollY;
+    node.style.position = 'relative';
+    node.style.top = `${Math.round(documentTop) - documentTop}px`;
+    node.scrollIntoView({ block: 'start' });
+    return original;
+  });
+  try {
+    await expect(locator).toHaveScreenshot(name, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+  } finally {
+    await locator.evaluate((node, original) => {
+      node.style.position = original.position;
+      node.style.top = original.top;
+    }, original);
+  }
+}
+
+// Focused new baselines only. The examples contain synthetic metadata, never live care records.
+for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], ['320', 320, 760]]) {
+  test(`selective backup normal, unavailable, empty and limit states at ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+    await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
+    await page.goto('/style-guide', { waitUntil: 'networkidle' });
+    await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
+    for (const state of ['normal', 'error', 'empty', 'limit']) {
+      const example = page.locator(`[data-style-guide-backup="${state}"]`);
+      await example.scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
+      expect(await example.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await expectAlignedScreenshot(example, `backup-selective-${state}-${name}.png`);
+    }
+    const normal = page.locator('[data-style-guide-backup="normal"]');
+    await expect(normal).toContainText('Unavailable in this version');
+    await expect(normal.locator('input:checked:disabled')).toHaveCount(1);
+    await expect(page.locator('[data-style-guide-backup="empty"] button')).toBeDisabled();
+  });
+}

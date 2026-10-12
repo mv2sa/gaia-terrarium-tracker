@@ -1,0 +1,3948 @@
+{
+  "format": "gaia-sensor-authority-dla-spec",
+  "version": 10,
+  "tables": {
+    "sensor_activation_authorizations": {
+      "action": "include",
+      "dla_table": "sensor_activation_authorizations",
+      "pk": [
+        "activation_id"
+      ],
+      "orderBy": "activation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "activation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "expires_at": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "artifact": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "artifact_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "signature": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "signing_credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_activation_new_generations": {
+      "action": "include",
+      "dla_table": "sensor_activation_new_generations",
+      "pk": [
+        "activation_id",
+        "terrarium_id",
+        "label"
+      ],
+      "orderBy": "activation_id ASC, terrarium_id ASC, label ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "activation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "fence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_activation_old_watermarks": {
+      "action": "include",
+      "dla_table": "sensor_activation_old_watermarks",
+      "pk": [
+        "activation_id",
+        "producer_id",
+        "generation_id"
+      ],
+      "orderBy": "activation_id ASC, producer_id ASC, generation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "activation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        },
+        "final_sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_activation_transitions": {
+      "action": "include",
+      "dla_table": "sensor_activation_transitions",
+      "pk": [
+        "activation_id"
+      ],
+      "orderBy": "activation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "activation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "authorization_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "final_sample_high_water": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "committed_at": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "receipt": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "receipt_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "signature": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "signing_credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "server_transitioned_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_artifacts": {
+      "action": "include",
+      "dla_table": "sensor_assignment_artifacts",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "authorization_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "authorization_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "authorization_signature": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "authorization_expires_at": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "grant_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "grant_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "grant_signature": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "grant_expires_at": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "signing_credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_closing_watermarks": {
+      "action": "include",
+      "dla_table": "sensor_assignment_closing_watermarks",
+      "pk": [
+        "producer_id",
+        "generation_id"
+      ],
+      "orderBy": "producer_id ASC, generation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "entry_ordinal": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "terrarium": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "fence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "config_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "calibration_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "server_max_sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "final_sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "committed_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_credential_finalizations": {
+      "action": "drop",
+      "dla_table": null,
+      "pk": [
+        "credential_id"
+      ],
+      "orderBy": "credential_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "finalized_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_entries": {
+      "action": "include",
+      "dla_table": "sensor_assignment_entries",
+      "pk": [
+        "operation_id",
+        "ordinal"
+      ],
+      "orderBy": "operation_id ASC, ordinal ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "ordinal": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "kind": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "terrarium": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "old_producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "old_generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "old_fence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "old_purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "old_config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "old_config_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "old_calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "old_calibration_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_fence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_config_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "new_calibration_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_node_maps": {
+      "action": "include",
+      "dla_table": "sensor_assignment_node_maps",
+      "pk": [
+        "node_id"
+      ],
+      "orderBy": "node_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "map_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "map_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "node_version": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "updated_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_operations": {
+      "action": "include",
+      "dla_table": "sensor_assignment_operations",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "desired_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "desired_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "operation_set_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "operation_set_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "blocked_code": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "blocked_from_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "blocked_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "pinned_credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "requested_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "published_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "acknowledged_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "switched_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "committed_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "cancelled_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "state_changed_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_publications": {
+      "action": "include",
+      "dla_table": "sensor_assignment_publications",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "publication_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "publication_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "signature": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "signing_credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "published_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_receipts": {
+      "action": "include",
+      "dla_table": "sensor_assignment_receipts",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "receipt_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "receipt_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "accepted_transport_signer": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "signature": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "accepted_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_request_probes": {
+      "action": "include",
+      "dla_table": "sensor_assignment_request_probes",
+      "pk": [
+        "operation_id",
+        "channel"
+      ],
+      "orderBy": "operation_id ASC, channel ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "channel": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "terrarium": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_request_resets": {
+      "action": "include",
+      "dla_table": "sensor_assignment_request_resets",
+      "pk": [
+        "operation_id",
+        "terrarium",
+        "label"
+      ],
+      "orderBy": "operation_id ASC, terrarium ASC, label ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "terrarium": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        }
+      }
+    },
+    "sensor_assignment_requests": {
+      "action": "include",
+      "dla_table": "sensor_assignment_requests",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "base_version": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "intent": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "history_policy": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "confirm_remove_all": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "request_blob": {
+          "source_type": "BLOB",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "request_hash": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "result": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "result_node_version": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": false,
+          "pk": 0
+        },
+        "transition_operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_scope_reservations": {
+      "action": "include",
+      "dla_table": "sensor_assignment_scope_reservations",
+      "pk": [
+        "terrarium",
+        "label"
+      ],
+      "orderBy": "terrarium ASC, label ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "terrarium": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "reserved_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_assignment_state_events": {
+      "action": "include",
+      "dla_table": "sensor_assignment_state_events",
+      "pk": [
+        "operation_id",
+        "ordinal"
+      ],
+      "orderBy": "operation_id ASC, ordinal ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "ordinal": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "event_type": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "from_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "to_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "blocked_code": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "blocked_from_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "occurred_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_calibration_revisions": {
+      "action": "include",
+      "dla_table": "sensor_calibration_revisions",
+      "pk": [
+        "revision_id"
+      ],
+      "orderBy": "revision_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "payload_json": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "payload_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_config_revisions": {
+      "action": "include",
+      "dla_table": "sensor_config_revisions",
+      "pk": [
+        "revision_id"
+      ],
+      "orderBy": "revision_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "payload_json": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "payload_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_credential_nonces": {
+      "action": "drop",
+      "dla_table": null,
+      "pk": [
+        "credential_id",
+        "nonce"
+      ],
+      "orderBy": "credential_id ASC, nonce ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "nonce": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "expires_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_credential_proofs": {
+      "action": "drop",
+      "dla_table": null,
+      "pk": [
+        "proof_id"
+      ],
+      "orderBy": "proof_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "proof_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "active_credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "pending_credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "challenge": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "expires_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "consumed_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_credential_terrariums": {
+      "action": "drop",
+      "dla_table": null,
+      "pk": [
+        "credential_id",
+        "terrarium_id"
+      ],
+      "orderBy": "credential_id ASC, terrarium_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        }
+      }
+    },
+    "sensor_events": {
+      "action": "include",
+      "dla_table": "sensor_events",
+      "pk": [
+        "producer_id",
+        "generation_id",
+        "sequence"
+      ],
+      "orderBy": "rowid ASC",
+      "source_rowid_column": "event_rowid",
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        },
+        "payload_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "event_type": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "observed_at_utc": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "original_timestamp": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "source_timezone": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "received_at_utc": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "raw_value": {
+          "source_type": "REAL",
+          "action": "codec",
+          "dla_type": "REAL",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "raw_unit": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "calibrated_value": {
+          "source_type": "REAL",
+          "action": "codec",
+          "dla_type": "REAL",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "calibrated_unit": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "heater_state": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "heater_reason": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_gap_markers": {
+      "action": "include",
+      "dla_table": "sensor_gap_markers",
+      "pk": [
+        "producer_id",
+        "generation_id",
+        "sequence"
+      ],
+      "orderBy": "producer_id ASC, generation_id ASC, sequence ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        },
+        "range_end": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "reason": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_generation_revisions": {
+      "action": "include",
+      "dla_table": "sensor_generation_revisions",
+      "pk": [
+        "producer_id",
+        "generation_id"
+      ],
+      "orderBy": "producer_id ASC, generation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_generations": {
+      "action": "include",
+      "dla_table": "sensor_generations",
+      "pk": [
+        "producer_id",
+        "generation_id"
+      ],
+      "orderBy": "producer_id ASC, generation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "fence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "state": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_import_applications": {
+      "action": "include",
+      "dla_table": "sensor_logical_import_applications",
+      "pk": [
+        "document_sha256"
+      ],
+      "orderBy": "document_sha256 ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "document_sha256": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "archive_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "result_blob": {
+          "source_type": "BLOB",
+          "action": "codec",
+          "dla_type": "BLOB",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "result_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "applied_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_intents": {
+      "action": "include",
+      "dla_table": "sensor_logical_intents",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "contract_version": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "intent_blob": {
+          "source_type": "BLOB",
+          "action": "codec",
+          "dla_type": "BLOB",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "intent_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_memberships": {
+      "action": "include",
+      "dla_table": "sensor_logical_memberships",
+      "pk": [
+        "series_id",
+        "producer_id"
+      ],
+      "orderBy": "series_id ASC, producer_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "recorded_label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "reason": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "linked_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_name_events": {
+      "action": "include",
+      "dla_table": "sensor_logical_name_events",
+      "pk": [
+        "event_id"
+      ],
+      "orderBy": "event_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "event_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "prior_name": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "new_name": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "prior_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "new_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "request_sha256": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "entry_sha256": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_name_reservations": {
+      "action": "include",
+      "dla_table": "sensor_logical_name_reservations",
+      "pk": [
+        "terrarium_id",
+        "name"
+      ],
+      "orderBy": "terrarium_id ASC, name ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "name": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "reserved_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_purpose_events": {
+      "action": "include",
+      "dla_table": "sensor_logical_purpose_events",
+      "pk": [
+        "event_id"
+      ],
+      "orderBy": "event_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "event_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "prior_purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "new_purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "prior_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "new_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "request_sha256": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "entry_sha256": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_purpose_requests": {
+      "action": "include",
+      "dla_table": "sensor_logical_purpose_requests",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "base_purpose_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "request_blob": {
+          "source_type": "BLOB",
+          "action": "codec",
+          "dla_type": "BLOB",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "request_sha256": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "result": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "purpose_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_rename_requests": {
+      "action": "include",
+      "dla_table": "sensor_logical_rename_requests",
+      "pk": [
+        "operation_id"
+      ],
+      "orderBy": "operation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "request_sha256": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "result": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "name": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "name_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_logical_series": {
+      "action": "include",
+      "dla_table": "sensor_logical_series",
+      "pk": [
+        "series_id"
+      ],
+      "orderBy": "series_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "series_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "recorded_label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "name": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "name_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "status": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "updated_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "purpose_version": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_migration_allocations": {
+      "action": "include",
+      "dla_table": "sensor_migration_allocations",
+      "pk": [
+        "operation_id",
+        "terrarium_id",
+        "label"
+      ],
+      "orderBy": "operation_id ASC, terrarium_id ASC, label ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "checkpoint_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "source_namespace": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "migration_principal_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "allocation_policy_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "producer_allocation": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "producer_node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "generation_purpose": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "generation_state": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sequence_start": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sequence_end": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sentinel_config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sentinel_config_revision_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "sentinel_calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sentinel_calibration_revision_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "materialized_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_migration_checkpoint_watermarks": {
+      "action": "include",
+      "dla_table": "sensor_migration_checkpoint_watermarks",
+      "pk": [
+        "operation_id",
+        "phase",
+        "producer_id",
+        "generation_id"
+      ],
+      "orderBy": "operation_id ASC, phase ASC, producer_id ASC, generation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 4
+        },
+        "final_sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_migration_checkpoints": {
+      "action": "include",
+      "dla_table": "sensor_migration_checkpoints",
+      "pk": [
+        "operation_id",
+        "phase"
+      ],
+      "orderBy": "rowid ASC",
+      "source_rowid_column": "checkpoint_rowid",
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "parent_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "artifact_role": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "metadata_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "snapshot_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "dry_run_id": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "source_namespace": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "source_timezone": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "dst_policy": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "allocation_policy_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "source_mapping_proof_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "premap_evidence_manifest_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "mapping_manifest_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "expected_ledger_root_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "report_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "sensor_samples_high_water": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sensor_readings_row_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sensor_readings_sorted_key_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "sensor_readings_secondary_row_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sensor_readings_secondary_sorted_key_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "manifest_entry_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "chunk_entry_limit": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        },
+        "activation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "authorization_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "receipt_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": false,
+          "pk": 0
+        },
+        "verification_root_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": false,
+          "pk": 0
+        },
+        "committed_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_migration_chunk_checkpoints": {
+      "action": "include",
+      "dla_table": "sensor_migration_chunk_checkpoints",
+      "pk": [
+        "operation_id",
+        "chunk_ordinal"
+      ],
+      "orderBy": "operation_id ASC, chunk_ordinal ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "checkpoint_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "chunk_ordinal": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "first_manifest_ordinal": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "last_manifest_ordinal": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "first_legacy_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "last_legacy_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "entry_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "legacy_entry_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "mapped_entry_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "inserted_event_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "inserted_lineage_count": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "chunk_root_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "committed_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_migration_lineage": {
+      "action": "include",
+      "dla_table": "sensor_migration_lineage",
+      "pk": [
+        "legacy_id"
+      ],
+      "orderBy": "legacy_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "legacy_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "identity_domain": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "source_namespace": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "source_table": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "primary_key_kind": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "primary_key_bytes": {
+          "source_type": "BLOB",
+          "action": "codec",
+          "dla_type": "BLOB",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "projection_name": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "event_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "payload_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "event_type": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "allocation_terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "allocation_label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "snapshot_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "dry_run_id": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "allocation_policy_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "premap_evidence_manifest_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "mapping_manifest_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "allocation_kind": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "raw_status": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "revision_status": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "imported_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_migration_mapped_baseline": {
+      "action": "include",
+      "dla_table": "sensor_migration_mapped_baseline",
+      "pk": [
+        "operation_id",
+        "legacy_id"
+      ],
+      "orderBy": "operation_id ASC, legacy_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "checkpoint_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "legacy_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "payload_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "event_type": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "action": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "snapshot_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "dry_run_id": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "mapping_manifest_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_migration_premap_exclusions": {
+      "action": "include",
+      "dla_table": "sensor_migration_premap_exclusions",
+      "pk": [
+        "producer_id",
+        "generation_id",
+        "sequence"
+      ],
+      "orderBy": "producer_id ASC, generation_id ASC, sequence ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "sequence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 3
+        },
+        "payload_hash": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "recomputable_content",
+          "notnull": true,
+          "pk": 0
+        },
+        "event_type": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "checkpoint_phase": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "premap_evidence_manifest_sha256": {
+          "source_type": "TEXT",
+          "action": "opaque_digest",
+          "dla_type": "TEXT",
+          "digest_class": "opaque_source",
+          "notnull": true,
+          "pk": 0
+        },
+        "retired_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_node_credentials": {
+      "action": "drop",
+      "dla_table": null,
+      "pk": [
+        "credential_id"
+      ],
+      "orderBy": "credential_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "credential_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "state": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "revoked_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_producers": {
+      "action": "include",
+      "dla_table": "sensor_producers",
+      "pk": [
+        "producer_id"
+      ],
+      "orderBy": "producer_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "created_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_provisioning_acknowledgments": {
+      "action": "include",
+      "dla_table": "sensor_provisioning_acknowledgments",
+      "pk": [
+        "producer_id",
+        "generation_id"
+      ],
+      "orderBy": "producer_id ASC, generation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "fence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "acknowledged_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_staged_acknowledgments": {
+      "action": "include",
+      "dla_table": "sensor_staged_acknowledgments",
+      "pk": [
+        "producer_id",
+        "generation_id"
+      ],
+      "orderBy": "producer_id ASC, generation_id ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "producer_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 1
+        },
+        "generation_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 2
+        },
+        "node_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "terrarium_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "label": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "fence": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "config_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "calibration_revision_id": {
+          "source_type": "TEXT",
+          "action": "codec",
+          "dla_type": "TEXT",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "acknowledged_at_ms": {
+          "source_type": "INTEGER",
+          "action": "codec",
+          "dla_type": "INTEGER",
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        }
+      }
+    },
+    "sensor_writer_coordinator": {
+      "action": "drop",
+      "dla_table": null,
+      "pk": [
+        "singleton"
+      ],
+      "orderBy": "singleton ASC",
+      "source_rowid_column": null,
+      "columns": {
+        "singleton": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 1
+        },
+        "operation_id": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "owner": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "type": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "scope": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "phase": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "started_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "heartbeat_at_ms": {
+          "source_type": "INTEGER",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": true,
+          "pk": 0
+        },
+        "recovery_metadata": {
+          "source_type": "TEXT",
+          "action": "drop",
+          "dla_type": null,
+          "digest_class": "none",
+          "notnull": false,
+          "pk": 0
+        }
+      }
+    }
+  }
+}

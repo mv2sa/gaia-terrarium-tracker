@@ -1,0 +1,54 @@
+:root { --notes-dialog-width: 860px; }
+
+.resident-card-actions { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
+.resident-card-actions .resident-weight-action { grid-column: 1; grid-row: 1; }
+.resident-card-actions .resident-notes-action { grid-column: 1; grid-row: 2; }
+.resident-card-actions .resident-archive { grid-column: 2; grid-row: 2; justify-self: end; }
+.resident-notes-action { display: flex; width: max-content; min-height: var(--touch-target-min); margin-block: var(--space-3); }
+.notes-dialog-card { max-width: var(--notes-dialog-width); }
+.notes-dialog-card .weight-dialog-footer [data-notes-close] { margin-inline-start: auto; }
+.notes-dialog-body h3 { font: 500 var(--text-lg) var(--font-logo); color: var(--forest-light); }
+.notes-add-action { margin-bottom: var(--space-4); }
+.notes-record-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); margin-block: 0 var(--space-4); }
+.notes-list, .notes-revisions { list-style: none; padding: 0; margin: 0; }
+.notes-record, .notes-editor { min-width: 0; margin-block: var(--space-4); padding: var(--space-4); border: var(--space-hairline) solid var(--glass-border); border-radius: var(--radius-md); background: var(--card-bg); }
+.notes-record h4 { font: 500 var(--text-md) var(--font-logo); color: var(--text-primary); }
+.notes-edited { border: var(--space-hairline) solid var(--glass-border); border-radius: var(--radius-pill); padding: var(--space-1) var(--space-2); }
+.notes-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin-block: var(--space-3); }
+.notes-record .evidence-meta { line-height: 1.6; overflow-wrap: anywhere; }
+.notes-versions { margin-block: var(--space-3); }
+.notes-versions summary { cursor: pointer; min-height: var(--touch-target-min); display: flex; align-items: center; gap: var(--space-2); }
+.notes-versions summary::before { content: '▸'; }
+.notes-versions[open] summary::before { content: '▾'; }
+.notes-revision { padding: var(--space-3); margin-block: var(--space-2); border-inline-start: var(--space-0-5) solid var(--accent-info); }
+.notes-editor h3 { color: var(--forest-light); font: 500 var(--text-lg) var(--font-logo); margin-bottom: var(--space-3); }
+.notes-editor fieldset { min-width: 0; border: 0; padding: 0; }
+.notes-editor input, .notes-editor textarea { width: 100%; max-width: 100%; min-height: var(--touch-target-min); }
+.notes-editor .form-group { margin-bottom: var(--space-4); }
+.notes-editor-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+#notes-save-status, #notes-load-status { line-height: 1.6; margin-block: var(--space-3); overflow-wrap: anywhere; }
+.notes-dialog-body [role="alert"] { color: var(--accent-warning); }
+.style-guide-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.style-guide-notes > section { margin: 0; }
+.timeline-note > .btn { min-height: var(--touch-target-min); margin-top: var(--space-3); white-space: normal; }
+.caretaker-modal { backdrop-filter: var(--glass-blur); }
+.caretaker-modal-card .form-group { margin: 0; min-width: 0; }
+.caretaker-modal-card select { width: 100%; max-width: 100%; min-height: var(--touch-target-min); }
+.caretaker-modal-card .caretaker-note-input { min-height: var(--touch-target-min); flex-shrink: 0; }
+.caretaker-modal-card [role="alert"] { color: var(--accent-warning); }
+.caretaker-note-status p { overflow-wrap: anywhere; line-height: 1.6; }
+
+@media (max-width: 600px) {
+  .resident-card-actions { grid-template-columns: minmax(0, 1fr); }
+  .resident-card-actions .resident-archive { grid-column: 1; grid-row: 3; width: 100%; }
+  .notes-record, .notes-editor { padding: var(--space-3); }
+  .notes-editor-actions .btn, .notes-record > .btn { width: 100%; }
+  .notes-dialog-body > [data-notes-add] { width: 100%; }
+  .notes-dialog-card .weight-dialog-footer [data-notes-close] { margin-inline-start: 0; width: 100%; }
+  .style-guide-notes { grid-template-columns: minmax(0, 1fr); }
+  .timeline-note > .btn { width: 100%; }
+}
+
+@media (forced-colors: active) {
+  .notes-record, .notes-editor, .notes-edited { border-color: CanvasText; }
+}

@@ -1,0 +1,231 @@
+import fs from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createSelectiveExportController } from '../../public/app/features/backup-restore/selective-export.js';
+import { coverageLines, exportProgress, selectionSummary, stagedRestoreSummary, validateOptions, validateStagedPreview, limitFailureSummary } from '../../public/app/features/backup-restore/selective-view.js';
+import { authoritySelectionValid, syncAuthorityChoice } from '../../public/app/features/backup-restore/sensor-authority-view.js';
+
+const source = fs.readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
+const options = () => ({ format_version: 2, terrariums: [{ id: 'fern', name: 'Fern enclosure', role: 'animal' }, { id: 'room', name: 'Room Reference', role: 'reference' }], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache', 'sensor_authority'].map(id => ({ id, label: id, mandatory: id === 'core', available: id !== 'sensor_authority', selected_by_default: id !== 'sensor_authority' })), limits: { max_entries: 5000, max_entry_bytes: 52428800, max_total_bytes: 536870912 } });
+const response = (data, ok = true, status = ok ? 200 : 500) => ({ ok, status, json: async () => data });
+const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+let dispose;
+
+function fixture(metadata = options()) {
+  document.body.innerHTML = source;
+  const ctx = { state: { backupAvailabilityKnown: true, terrariumsRegistry: [] } };
+  const ports = { document, window, fetch: vi.fn().mockResolvedValue(response(metadata)), currentRole: vi.fn(() => 'owner'), showToast: vi.fn(), isRestoreActive: vi.fn(() => false), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn() };
+  const controller = createSelectiveExportController(ctx, ports);
+  dispose = controller.bind();
+  return { ctx, ports, controller, button: document.getElementById('btn-download-backup'), status: document.getElementById('backup-options-status') };
+}
+
+afterEach(() => {
+  dispose?.(); dispose = null;
+  vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = '';
+});
+
+describe('selective backup choices and scope', () => {
+  it('requires explicit ports and safely skips surfaces without the new markup', () => {
+    expect(() => createSelectiveExportController({ state: {} }, {})).toThrow('missing required port fetch');
+    expect(createSelectiveExportController({ state: {} }, { document, window, fetch: vi.fn(), currentRole: vi.fn(), showToast: vi.fn(), isRestoreActive: vi.fn(), syncRestore: vi.fn(), navigateProtectedProfile: vi.fn() })).toBeNull();
+  });
+  it('defaults to every registered ID, locks core and marks canonical history unavailable', async () => {
+    const { ports, controller, button } = fixture(); await controller.load();
+    expect(ports.fetch).toHaveBeenCalledWith('/api/backup/export/options', expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }));
+    expect([...controller.model.terrariums]).toEqual(['fern', 'room']);
+    expect(document.querySelector('#backup-category-core')).toHaveProperty('disabled', true);
+    expect(document.querySelector('#backup-category-core')).toHaveProperty('checked', true);
+    expect(document.querySelector('#backup-category-sensor_authority')).toHaveProperty('disabled', true);
+    expect(document.querySelector('#backup-category-sensor_authority')).toHaveProperty('checked', false);
+    expect(document.querySelector('.backup-choice-unavailable').textContent).toContain('not include canonical history');
+    expect(button.disabled).toBe(false);
+    expect(document.getElementById('backup-size-limits').textContent).toContain('512 MB');
+  });
+  it('uses native selection changes with an honest empty state and no background POST', async () => {
+    const { ports, controller, button } = fixture(); await controller.load();
+    document.querySelector('[data-backup-category="uploads"]').click();
+    expect(document.getElementById('backup-selection-summary').textContent).toContain('Not selected: Uploaded photos');
+    document.querySelectorAll('[data-backup-terrarium]').forEach(input => input.click());
+    expect(button.disabled).toBe(true); expect(controller.model.terrariums.size).toBe(0);
+    expect(document.getElementById('backup-selection-summary').textContent).toContain('Select at least one');
+    await controller.start(); expect(ports.fetch).toHaveBeenCalledTimes(1);
+    document.querySelector('[data-backup-terrarium]').click(); expect(button.disabled).toBe(false);
+  });
+  it('uses server availability to offer canonical history, with full-installation and core guidance', async () => {
+    const metadata = options(); metadata.categories.at(-1).available = true;
+    const { controller, button, ports } = fixture(metadata); await controller.load();
+    const authority = document.querySelector('#backup-category-sensor_authority');
+    expect(authority.type).toBe('checkbox'); expect(authority.disabled).toBe(false); expect(authority.checked).toBe(false);
+    expect(authority.closest('label').textContent).toContain('Requires all enclosures and reference zones');
+    expect(authority.closest('label').textContent).toContain('Enclosure records (core)');
+    expect(authority.closest('label').textContent).toContain('Full installation');
+    expect(document.getElementById(authority.getAttribute('aria-describedby')).textContent).toContain('Server-canonical');
+    authority.click(); expect(controller.model.categories.has('sensor_authority')).toBe(true);
+    expect(button.disabled).toBe(false); expect(ports.fetch).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('backup-selection-summary').textContent).toContain('full installation, with core records included');
+    expect(document.getElementById('backup-selection-summary').getAttribute('role')).toBe('status');
+    controller.model.categories.delete('core'); controller.sync();
+    expect(button.disabled).toBe(true); await controller.start(); expect(ports.fetch).toHaveBeenCalledTimes(1);
+  });
+  it('never adds scope or silently drops history when a selected canonical backup becomes partial', async () => {
+    const metadata = options(); metadata.categories.at(-1).available = true;
+    const { controller, button, ports } = fixture(metadata); await controller.load();
+    const authority = document.querySelector('#backup-category-sensor_authority');
+    const room = document.querySelector('[data-backup-terrarium="room"]');
+    authority.click(); room.focus(); room.click();
+    expect(document.activeElement).toBe(room); expect(room.checked).toBe(false);
+    expect([...controller.model.terrariums]).toEqual(['fern']);
+    expect(authority.checked).toBe(true); expect(authority.disabled).toBe(false); expect(button.disabled).toBe(true);
+    const summary = document.getElementById('backup-selection-summary');
+    expect(summary.textContent).toContain('Select every zone or deselect canonical sensor history');
+    expect(summary.classList.contains('backup-selection-empty')).toBe(true);
+    await controller.start(); expect(ports.fetch).toHaveBeenCalledTimes(1);
+    room.click(); expect(button.disabled).toBe(false); expect(authority.checked).toBe(true);
+    room.click(); authority.click();
+    expect(button.disabled).toBe(false); expect(authority.disabled).toBe(true); expect(authority.checked).toBe(false);
+    authority.click(); expect(controller.model.categories.has('sensor_authority')).toBe(false);
+    room.click(); expect(authority.disabled).toBe(false);
+  });
+  it('honours canonical selection defaults only from available metadata and rejects invalid model scope', async () => {
+    const metadata = options(); metadata.categories.at(-1).selected_by_default = true;
+    const { controller } = fixture(metadata); await controller.load();
+    expect(controller.model.categories.has('sensor_authority')).toBe(false);
+    controller.model.categories.add('sensor_authority'); expect(authoritySelectionValid(controller.model)).toBe(false);
+    syncAuthorityChoice(document.createElement('div'), controller.model);
+    metadata.categories.at(-1).available = true; await controller.load();
+    expect(controller.model.categories.has('sensor_authority')).toBe(true);
+    controller.model.terrariums.add('unknown'); expect(authoritySelectionValid(controller.model)).toBe(false);
+    syncAuthorityChoice(document.createElement('div'), controller.model);
+  });
+  it('opens the existing protected-export surface through a draft-aware navigation port', async () => {
+    const { ports, controller } = fixture(); await controller.load();
+    document.getElementById('backup-protected-profile-link').click(); expect(ports.navigateProtectedProfile).toHaveBeenCalledOnce();
+  });
+  it.each(['keeper', 'demo'])('never requests real metadata for the %s role', async role => {
+    const { ports, controller, button } = fixture(); ports.currentRole.mockReturnValue(role);
+    await controller.load(); controller.sync(); expect(ports.fetch).not.toHaveBeenCalled(); expect(button.disabled).toBe(true);
+  });
+  it('does not request metadata before demo availability is known or while demo is active', async () => {
+    const { ctx, ports, controller } = fixture(); ctx.state.backupAvailabilityKnown = false;
+    await controller.load(); ctx.state.backupAvailabilityKnown = true; ctx.state.demoModeActive = true;
+    await controller.load(); expect(ports.fetch).not.toHaveBeenCalled();
+  });
+  it('surfaces malformed metadata and retries without inventing enclosure choices', async () => {
+    const { ports, controller, button, status } = fixture();
+    ports.fetch.mockResolvedValueOnce(response({})); await controller.load();
+    expect(button.disabled).toBe(true); expect(status.textContent).toContain('could not be verified');
+    expect(document.getElementById('backup-options-retry').hidden).toBe(false);
+    document.getElementById('backup-options-retry').click(); await vi.waitFor(() => expect(button.disabled).toBe(false));
+    expect(controller.model.metadata.format_version).toBe(2);
+  });
+  it('keeps empty registry and HTTP failure distinct from a successful nonempty response', async () => {
+    const { ports, controller, status, button } = fixture();
+    ports.fetch.mockResolvedValueOnce(response({}, false)); await controller.load(); expect(status.textContent).toContain('unavailable');
+    ports.fetch.mockResolvedValueOnce(response({ ...options(), terrariums: [] })); await controller.load();
+    expect(status.textContent).toContain('No registered'); expect(button.disabled).toBe(true);
+  });
+  it('fences stale registry, reset, demo and retry completions', async () => {
+    const { ctx, ports, controller } = fixture(); let complete;
+    ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const pending = controller.load(); ctx.state.terrariumsRegistry = []; controller.sync();
+    complete(response(options())); await pending; expect(controller.model.metadata).toBeNull();
+    ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const second = controller.load(); controller.reset(); complete(response(options())); await second; expect(controller.model.metadata).toBeNull();
+    ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const third = controller.load(); ctx.state.demoModeActive = true; controller.sync(); complete(response(options())); await third;
+    expect(controller.model.metadata).toBeNull();
+  });
+  it('owns one listener set and cleans up through the supplied abort signal', async () => {
+    const { ctx, ports, controller } = fixture(); await controller.load();
+    const other = createSelectiveExportController(ctx, ports); const abort = new AbortController(); dispose = other.bind({ signal: abort.signal });
+    await other.load(); const input = document.querySelector('[data-backup-terrarium="fern"]'); input.click();
+    expect(other.model.terrariums.has('fern')).toBe(false); expect(controller.model.terrariums.size).toBe(0);
+    abort.abort(); expect(other.model.metadata).toBeNull(); await other.load(); expect(ports.fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('explicit format-2 export lifecycle', () => {
+  function ready() { return { job_id: 'job-2', status: 'ready', phase: 'ready', selection: { terrariums: ['fern'], categories: ['core'] }, categories: [{ id: 'core', status: 'included' }, { id: 'sensor_authority', status: 'unavailable' }], files: [], exclusions_summary: [{ reason: 'terrarium-not-selected', count: 1 }] }; }
+  function mockDownload(ports) {
+    ports.fetch.mockResolvedValueOnce({ ok: true, blob: async () => new Blob(['synthetic zip']), headers: { get: () => 'attachment; filename="selective.zip"' } });
+    window.URL.createObjectURL = vi.fn(() => 'blob:synthetic'); window.URL.revokeObjectURL = vi.fn();
+    vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  }
+  it('posts exact unique IDs and core, polls to ready and only then downloads', async () => {
+    const { ctx, ports, controller, button } = fixture(); await controller.load();
+    document.querySelector('[data-backup-terrarium="room"]').click();
+    vi.useFakeTimers();
+    ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'queued', phase: 'queued' })).mockResolvedValueOnce(response(ready())); mockDownload(ports);
+    const pending = controller.start(); await flush(); expect(ctx.state.dataProtectionBusy).toBe(true); expect(button.disabled).toBe(true);
+    expect(ports.fetch.mock.calls[1][1].body).toBe(JSON.stringify({ format_version: 2, terrariums: ['fern'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'] }));
+    await vi.advanceTimersByTimeAsync(750); await pending;
+    expect(ports.fetch.mock.calls.map(call => call[0])).toEqual(['/api/backup/export/options', '/api/backup/export/jobs', '/api/backup/export/jobs/job-2', '/api/backup/export/jobs/job-2/download']);
+    expect(document.getElementById('backup-export-progress').textContent).toContain('Download started');
+    expect(document.getElementById('backup-export-progress').textContent).toContain('Canonical sensor history: unavailable');
+    expect(ctx.state.dataProtectionBusy).toBe(false); expect(button.disabled).toBe(false);
+    expect(window.URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic');
+  });
+  it('sends canonical history only with the explicitly visible full-installation selection and core', async () => {
+    const metadata = options(); metadata.categories.at(-1).available = true;
+    const { ports, controller } = fixture(metadata); await controller.load();
+    document.querySelector('#backup-category-sensor_authority').click();
+    ports.fetch.mockResolvedValueOnce(response(ready())); mockDownload(ports);
+    await controller.start();
+    expect(JSON.parse(ports.fetch.mock.calls[1][1].body)).toEqual({ format_version: 2, terrariums: ['fern', 'room'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache', 'sensor_authority'] });
+  });
+  it('attaches to the existing global job without starting a fallback export', async () => {
+    const { ports, controller } = fixture(); await controller.load(); vi.useFakeTimers();
+    ports.fetch.mockResolvedValueOnce(response({ active_job_id: 'job-2' }, false, 409)).mockResolvedValueOnce(response(ready())); mockDownload(ports);
+    const pending = controller.start(); await vi.advanceTimersByTimeAsync(750); await pending;
+    expect(ports.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
+  it.each([['BACKUP_V2_LIMIT_EXCEEDED', 'separate backups'], ['BACKUP_EXPORT_DISK_FULL', 'try creating']])('explains %s without claiming a downloaded archive', async (code, copy) => {
+    const { ctx, ports, controller } = fixture(); await controller.load();
+    ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'failed', error: { code, message: 'Synthetic failure' } }));
+    await controller.start(); expect(document.getElementById('backup-export-progress').textContent).toContain(copy);
+    expect(document.getElementById('backup-export-progress').textContent).not.toContain('Download started'); expect(ctx.state.dataProtectionBusy).toBe(false);
+  });
+  it('handles start failures, missing job id, failed polling and download failure', async () => {
+    const { ports, controller } = fixture(); await controller.load();
+    ports.fetch.mockResolvedValueOnce(response({ error: 'No job' }, false)); await controller.start();
+    expect(document.getElementById('backup-export-progress').textContent).toContain('No job');
+    ports.fetch.mockResolvedValueOnce(response({})); await controller.start(); expect(document.getElementById('backup-export-progress').textContent).toContain('did not return');
+    vi.useFakeTimers(); ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'queued' })).mockResolvedValueOnce(response({ error: 'Refresh failed' }, false));
+    const pending = controller.start(); await vi.advanceTimersByTimeAsync(750); await pending;
+    expect(document.getElementById('backup-export-progress').textContent).toContain('Refresh failed');
+    ports.fetch.mockResolvedValueOnce(response(ready())).mockResolvedValueOnce(response({ error: 'Download failed' }, false)); await controller.start();
+    expect(document.getElementById('backup-export-progress').textContent).toContain('Download failed');
+  });
+  it('stops pending polling and stale downloads after reset without stale success', async () => {
+    const { ctx, ports, controller } = fixture(); await controller.load(); vi.useFakeTimers();
+    ports.fetch.mockResolvedValueOnce(response({ job_id: 'job-2', status: 'queued' }));
+    const pending = controller.start(); await flush(); controller.reset(); await pending;
+    expect(ctx.state.dataProtectionBusy).toBe(false); expect(ports.showToast).not.toHaveBeenCalled();
+    await controller.load(); let complete;
+    ports.fetch.mockResolvedValueOnce(response(ready())).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const second = controller.start(); await flush(); controller.reset(); complete({ ok: true, blob: async () => new Blob(['zip']) }); await second;
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+});
+
+describe('coverage presentation is sourced rather than invented', () => {
+  it.each([null, { ...options(), format_version: 1 }, { ...options(), categories: [] }, { ...options(), limits: {} }, { ...options(), terrariums: [{ id: 'bad' }] }])('rejects incomplete metadata %#', data => expect(() => validateOptions(data)).toThrow());
+  it('shows conditional unclassified copy only for positive backend counts and never leaks paths', () => {
+    expect(coverageLines({ files: [] })).toEqual([]);
+    const lines = coverageLines({ selection: { terrariums: [], categories: ['core'] }, omissions: [{ reason: 'category-not-selected', path: '/private/secret' }], files: [{ candidate_filter: { unclassified: { unparseable: 2, oversize: 0, invalid_utf8: -1 } } }] }).join('\n');
+    expect(lines).toContain('2 rows could not be classified and were kept as-is; they may include pending candidates.');
+    expect(lines).not.toContain('/private'); expect(lines).toContain('category-not-selected: 1');
+    expect(coverageLines({ unclassified_counts: { oversize: 1, invalid_utf8: 2, unparseable: 0 } }).join('\n')).toContain('3 rows could not be classified');
+    expect(exportProgress({ phase: 'hashing', counts: { files_total: 5, files_processed: 2 } })).toContain('2 / 5');
+    expect(selectionSummary({ metadata: options(), terrariums: new Set(['fern']), categories: new Set(['core']) })).toContain('1 unselected zone is excluded');
+    expect(stagedRestoreSummary({ archive_scope: 'selective', selection: { terrariums: ['fern'], categories: ['core'] } })).toContain('no whole-restore rollback');
+    expect(stagedRestoreSummary({ archive_scope: 'keeper_continuity' })).toContain('No accounts');
+    expect(() => validateStagedPreview(null)).toThrow('unavailable');
+    expect(() => validateStagedPreview({ archive_scope: 'keeper_continuity' })).toThrow('could not be verified');
+    expect(() => validateStagedPreview({ archive_scope: 'selective', checksum_verified: true, files: [], terrariums: [] })).toThrow('coverage could not be verified');
+    expect(validateStagedPreview({ checksum_verified: true, files: [], terrariums: [] })).toBeTruthy();
+    const limit = limitFailureSummary({ total_bytes: 536870913, category_totals: { uploads: 52428800, unknown: 1, core: 0 }, terrarium_totals: { fern: 52428800, unknown: 1, room: -1 } }, options());
+    expect(limit).toContain('Selected data: 512 MB'); expect(limit).toContain('Uploaded photos: 50 MB'); expect(limit).toContain('Fern enclosure: 50 MB'); expect(limit).not.toContain('unknown');
+    expect(limitFailureSummary(null, options(), new Set(['core', 'sensor_authority']))).toContain('deselect canonical sensor history before choosing fewer zones');
+  });
+});

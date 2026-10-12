@@ -1,0 +1,137 @@
+{
+  "contract_version": "resident-parity-v1",
+  "evidence_kind": "historical_operational_baseline",
+  "recorded_at": "2026-07-13T23:59:00Z",
+  "rollout_mode": "measurements_only",
+  "source_integrity": {
+    "files_read": 59,
+    "bytes_read": 4379005,
+    "observation_records": 1375,
+    "feedback_records": 52,
+    "malformed_lines": 0,
+    "source_unchanged": true,
+    "provider_calls": 0,
+    "live_writes": 0
+  },
+  "privacy": {
+    "committed_frames": 0,
+    "committed_paths": 0,
+    "committed_names": 0,
+    "committed_raw_notes": 0,
+    "private_manifest_records": 1053,
+    "private_manifest_sha256": "b4e0dc573b404fd776eb8db047adc2b339ec821c7b041c863be6f938af63ca69",
+    "private_manifest_committed": false
+  },
+  "decision_accounting": {
+    "raw_feedback_records": 52,
+    "deduplicated_latest_frame_resident_decisions": 47,
+    "pre_mind_eye_reviewed_decisions": 41,
+    "excluded_post_boundary_or_unknown_decisions": 6
+  },
+  "pipeline_boundary": {
+    "last_pre_mind_eye_git_revision": "12adf00",
+    "mind_eye_integration_revision": "ba3999c",
+    "first_live_algorithm_stamped_frame": "2026-07-13T21:00:29.828Z",
+    "classification": "algorithm_version absent before first stamped frame is historical pre-Mind-Eye; stamped 1.1.0 frames are Mind Eye"
+  },
+  "all_pre_mind_eye": {
+    "frames": 1039,
+    "reviewed": 41,
+    "unreviewed": 998,
+    "true_positive": 14,
+    "false_positive": 26,
+    "false_negative": 1,
+    "true_negative": 0,
+    "precision": 0.35,
+    "recall": 0.933333,
+    "false_positive_rate": 1,
+    "abstention_rate": 0.595765,
+    "coverage": 0.404235,
+    "duplicate_rate": 0.242159,
+    "provider_failure_rate": 0,
+    "provider_attributed_attempts": 17,
+    "calibration": null
+  },
+  "frozen_test": {
+    "frames": 327,
+    "reviewed": 5,
+    "true_positive": 1,
+    "false_positive": 3,
+    "false_negative": 1,
+    "true_negative": 0,
+    "precision": 0.25,
+    "recall": 0.5,
+    "false_positive_rate": 1,
+    "abstention_rate": 0.107034,
+    "coverage": 0.892966,
+    "duplicate_rate": 0.402194,
+    "provider_failure_rate": 0,
+    "provider_attributed_attempts": 11,
+    "calibration": null
+  },
+  "validation_and_test_per_enclosure": {
+    "neutral-enclosure-01": {
+      "reviewed": 2,
+      "true_positive": 1,
+      "false_positive": 0,
+      "false_negative": 1,
+      "precision": 1,
+      "recall": 0.5
+    },
+    "neutral-enclosure-02": {
+      "reviewed": 2,
+      "true_positive": 2,
+      "false_positive": 0,
+      "false_negative": 0,
+      "precision": 1,
+      "recall": 1
+    },
+    "neutral-enclosure-03": {
+      "reviewed": 7,
+      "true_positive": 0,
+      "false_positive": 7,
+      "false_negative": 0,
+      "precision": 0,
+      "recall": null
+    }
+  },
+  "source_breakdown": {
+    "fixed_camera": {
+      "reviewed": 31,
+      "true_positive": 5,
+      "false_positive": 25,
+      "false_negative": 1,
+      "precision": 0.166667,
+      "recall": 0.833333
+    },
+    "keeper_upload": {
+      "reviewed": 10,
+      "true_positive": 9,
+      "false_positive": 1,
+      "false_negative": 0,
+      "precision": 0.9,
+      "recall": 1
+    }
+  },
+  "illumination_breakdown": {
+    "day_reviewed": 41,
+    "night_reviewed": 0,
+    "night_unreviewed": 13
+  },
+  "replay": {
+    "status": "blocked_pending_explicit_private_provider_run",
+    "reason": "Historical provider/model attribution and probability scores are incomplete; this task made no provider calls.",
+    "harness_status": "ready_for_supplied_predictions_only",
+    "same_provider_model_pin_required": true,
+    "historical_operational_baseline_kept_separate": true
+  },
+  "limitations": [
+    "Keeper labels are selective rather than a random sample.",
+    "No systematically reviewed true negatives exist, so false-positive rate is selection-biased.",
+    "Only one missed sighting exists; recall is sparse.",
+    "No reviewed night frames exist.",
+    "Legacy probability scores are absent, so historical calibration is not measurable.",
+    "Legacy provider attribution covers 17 attempts; unattributed outcomes are unknown, not failures.",
+    "Observation-only history cannot count provider failures that produced no observation row."
+  ]
+}

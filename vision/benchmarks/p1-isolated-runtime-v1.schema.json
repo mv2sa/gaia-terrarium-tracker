@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://terrarium-tracker.local/schemas/p1-isolated-runtime-v1.schema.json",
+  "title": "Mind Eye P1 isolated-runtime no-op evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "evidence_schema_version",
+    "cycle_date",
+    "result",
+    "criteria",
+    "preflight_inventory",
+    "preflight_summary",
+    "candidate_barriers",
+    "runtime_construction",
+    "default_classical_image",
+    "semantic_adapter",
+    "fallback_matrix",
+    "optional_acceptance",
+    "evidence_sha256"
+  ],
+  "properties": {
+    "evidence_schema_version": {
+      "const": 1
+    },
+    "cycle_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "result": {
+      "const": "not_applicable_no_approved_candidate"
+    },
+    "criteria": {
+      "$ref": "#/$defs/fileEvidence"
+    },
+    "preflight_inventory": {
+      "$ref": "#/$defs/fileEvidence"
+    },
+    "preflight_summary": {
+      "type": "object"
+    },
+    "candidate_barriers": {
+      "type": "array",
+      "minItems": 1
+    },
+    "runtime_construction": {
+      "type": "object"
+    },
+    "default_classical_image": {
+      "type": "object"
+    },
+    "semantic_adapter": {
+      "type": "object"
+    },
+    "fallback_matrix": {
+      "type": "object"
+    },
+    "optional_acceptance": {
+      "type": "object"
+    },
+    "evidence_sha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "fileEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}

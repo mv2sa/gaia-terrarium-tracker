@@ -1,0 +1,247 @@
+const { test, expect } = require('@playwright/test');
+const path = require('path');
+const { randomUUID } = require('crypto');
+const { startWeightFixture } = require('./ex04-fixture');
+
+let fixture, context, page;
+const terrarium = 'weight-habitat', resident = 'fern', date = '2026-01-03';
+const noteUrl = `/api/resident-notes?terrarium=${terrarium}&resident_id=${resident}`;
+test.beforeEach(async ({ browser }) => {
+  fixture = await startWeightFixture({ sensorMap: true });
+  context = await browser.newContext({ baseURL: fixture.baseURL });
+  await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+  await context.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
+  await context.request.get('/api/auth/status');
+  const password = 'synthetic-composed-password';
+  expect((await context.request.post('/api/auth/setup', { data: { setupToken: await fixture.command('token'), username: 'NotesOwner', email: 'notes-owner@example.test', password, confirmPassword: password } })).status()).toBe(200);
+  page = await context.newPage();
+});
+test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
+
+async function openNotes() {
+  const trigger = page.getByRole('button', { name: 'Notes for Fern', exact: true });
+  await trigger.click(); await expect(page.locator('#notes-add')).toBeEnabled();
+  await expect(page.locator('#notes-title')).toHaveText('Notes: Fern');
+  await expect(page.locator('#notes-editor')).toBeHidden(); await expect(page.locator('#notes-add')).toBeVisible();
+}
+async function saved() {
+  const result = page.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/resident-notes') && response.request().method() === 'POST');
+  await page.locator('#notes-save').click(); const response = await result;
+  expect(response.status(), await response.text()).toBe(201); await expect(page.locator('#notes-save-status')).toHaveText('Note saved.');
+  await expect(page.locator('#notes-editor')).toBeHidden(); await expect(page.locator('#notes-add')).toBeVisible();
+  expect(await page.locator('#resident-notes-modal').evaluate(node => node.contains(document.activeElement))).toBe(true);
+  return response.request().postDataJSON();
+}
+
+test('submission focus survives unchanged, unavailable-history and uncertain responses without overriding a deliberate focus move', async () => {
+  expect((await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date, note: 'Synthetic saved focus note' } })).status()).toBe(201);
+  await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  for (const [status, code] of [[400, 'NOTE_UNCHANGED'], [409, 'NOTE_REVISION_CONFLICT'], [503, 'NOTE_HISTORY_UNAVAILABLE']]) {
+    await openNotes(); await page.locator('[data-notes-edit]').click(); await page.locator('#notes-text').fill('Synthetic focus draft');
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/api/resident-notes**', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await pending; await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ code, error: 'Synthetic request failure' }) });
+    });
+    await page.locator('#notes-save').click();
+    await expect(page.locator('.weight-dialog-footer [data-notes-close]')).toBeFocused();
+    await page.locator('.weight-dialog-header [data-notes-close]').focus(); release();
+    await expect(page.locator('#notes-save-status')).toContainText(status === 400 ? 'No changes to save.' : status === 409 ? "This note's history can't be read right now, so it can't be updated. Your text is kept." : 'Retry sends the exact same note');
+    await expect(page.locator('[data-notes-review]')).toHaveCount(0);
+    await expect(page.locator('.weight-dialog-header [data-notes-close]')).toBeFocused();
+    await page.locator('.weight-dialog-footer [data-notes-close]').click();
+    if (status !== 400) await page.locator('#system-dialog-modal').getByRole('button', { name: 'Discard draft', exact: true }).click();
+    await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
+    await page.unroute('**/api/resident-notes**');
+  }
+});
+
+for (const width of [390, 320]) {
+  test(`unavailable-history Reload preserves the draft, remains blocked until readable, then waits for Save at ${width}`, async () => {
+    await page.setViewportSize({ width, height: width === 320 ? 760 : 844 }); await page.emulateMedia({ reducedMotion: 'reduce' });
+    const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date, note: 'Original keeper note.' } });
+    expect(created.status()).toBe(201); const original = await created.json();
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden(); await openNotes();
+    await page.locator('[data-notes-edit]').click(); const draft = 'Kept keeper draft.\nThe text remains copyable.'; await page.locator('#notes-text').fill(draft);
+    let writes = 0, reads = 0;
+    await page.route('**/api/resident-notes**', async route => {
+      if (route.request().method() === 'POST') {
+        writes++;
+        if (writes === 1) return route.fulfill({ status: 409, json: { code: 'NOTE_REVISION_CONFLICT', error: 'History unavailable' } });
+      } else if (route.request().method() === 'GET') {
+        reads++;
+        if (reads === 1) return route.fulfill({ json: { terrarium_id: terrarium, resident_id: resident, installation_timezone: 'UTC', items: [], unavailable: [{ note_id: original.note_id, date }], skipped_lines: 0 } });
+      }
+      return route.continue();
+    });
+    await page.locator('#notes-save').click();
+    const reload = page.locator('#notes-save-status [data-notes-reload-draft]');
+    await expect(reload).toBeVisible(); await expect(reload).toHaveText('Reload');
+    const message = "This note's history can't be read right now, so it can't be updated. Your text is kept.";
+    await expect(page.locator('#notes-save-status')).toContainText(message); await expect(page.locator('#notes-text')).toHaveAttribute('readonly', ''); await expect(page.locator('#notes-save')).toBeDisabled();
+    expect(reads).toBe(0); expect(writes).toBe(1);
+    expect(await page.locator('#notes-text').evaluate(node => { node.select(); return node.selectionEnd - node.selectionStart; })).toBe(draft.length);
+    await layout(); await reload.focus(); await page.keyboard.press('Enter');
+    await expect(reload).toBeFocused(); await expect(page.locator('#notes-save-status')).toContainText(message);
+    await expect(page.locator('#notes-text')).toHaveValue(draft); await expect(page.locator('#notes-save')).toBeDisabled(); expect(writes).toBe(1);
+    await page.keyboard.press('Enter'); await expect(page.locator('#notes-save')).toBeEnabled(); await expect(page.locator('#notes-text')).toBeFocused();
+    await expect(page.locator('#notes-text')).toHaveValue(draft); await expect(page.locator('#notes-text')).not.toHaveAttribute('readonly', '');
+    await expect(reload).toHaveCount(0); await expect(page.locator('#notes-editor-title')).toHaveText('Edit note'); expect(reads).toBe(2); expect(writes).toBe(1);
+    const payload = await saved(); expect(payload).toEqual({ operation_id: expect.any(String), note: draft }); expect(writes).toBe(2);
+    const history = await (await context.request.get(noteUrl)).json(); expect(history.items[0].note_id).toBe(original.note_id); expect(history.items[0].note).toBe(draft); expect(history.items[0].revisions).toHaveLength(2);
+  });
+}
+
+for (const mode of ['create', 'revise']) {
+  test(`an uncertain ${mode} retries the identical persisted request and returns 200 without a duplicate version`, async () => {
+    if (mode === 'revise') expect((await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date, note: 'Original note' } })).status()).toBe(201);
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await openNotes();
+    if (mode === 'revise') await page.locator('[data-notes-edit]').click();
+    else { await page.locator('#notes-add').click(); await page.locator('#notes-date').fill(date); }
+    await page.locator('#notes-text').fill('An exact synthetic retry note.');
+    const writes = [];
+    await page.route('**/api/resident-notes**', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      writes.push({ url: route.request().url(), body: route.request().postData() });
+      if (writes.length > 1) return route.continue();
+      const committed = await route.fetch(); expect(committed.status(), await committed.text()).toBe(201);
+      await route.abort('failed');
+    });
+    await page.locator('#notes-save').click(); await expect(page.locator('#notes-save')).toHaveText('Retry same note');
+    await expect(page.locator('#notes-text')).toHaveAttribute('readonly', '');
+    const replay = page.waitForResponse(response => response.url().includes('/api/resident-notes') && response.request().method() === 'POST');
+    await page.locator('#notes-save').click(); const response = await replay; expect(response.status(), await response.text()).toBe(200);
+    await expect(page.locator('#notes-save-status')).toHaveText('Note saved.'); expect(writes).toHaveLength(2); expect(writes[1]).toEqual(writes[0]);
+    await expect(page.locator('[data-notes-review]')).toHaveCount(0); await expect(page.locator('#notes-editor-title')).toHaveText('Add note');
+    const history = await (await context.request.get(noteUrl)).json(); expect(history.items).toHaveLength(1);
+    expect(history.items[0].revisions).toHaveLength(mode === 'revise' ? 2 : 1);
+  });
+}
+
+async function layout() {
+  const modal = page.locator('#resident-notes-modal');
+  expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body'), ...node.querySelectorAll('.notes-record, .notes-editor')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
+  const sizes = await modal.locator('button:visible, input:visible, textarea:visible, summary:visible').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+  expect(sizes.every(height => height >= 44)).toBe(true);
+}
+async function capture(state, width, info) {
+  await page.mouse.move(0, 0); await layout();
+  const filename = `lb05-real-${state}-${width}.png`;
+  await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, filename) : info.outputPath(filename), animations: 'disabled' });
+}
+
+async function aboveFooter(modal, selectors) {
+  const geometry = await page.locator(modal).evaluate((node, selectors) => {
+    const box = element => { const rect = element.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom }; };
+    const body = node.querySelector('.weight-dialog-body');
+    return { body: box(body), footer: box(node.querySelector('.weight-dialog-footer')), padding: parseFloat(getComputedStyle(body).paddingBottom),
+      controls: selectors.map(selector => ({ selector, ...box(node.querySelector(selector)) })) };
+  }, selectors);
+  expect(geometry.body.bottom).toBeLessThanOrEqual(geometry.footer.top + 1);
+  expect(geometry.padding).toBeGreaterThanOrEqual(12);
+  for (const control of geometry.controls) {
+    expect(control.top, `${control.selector} is above the scroll viewport`).toBeGreaterThanOrEqual(geometry.body.top);
+    expect(control.bottom, `${control.selector} overlaps the footer`).toBeLessThanOrEqual(geometry.footer.top);
+  }
+  return geometry;
+}
+
+for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
+  test(`notes and weight last controls stay above their footer after scrolling and keyboard focus at ${width}`, async ({}, info) => {
+    await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (let index = 0; index < 3; index++) {
+      const created = await context.request.post(noteUrl, { data: { operation_id: randomUUID(), date,
+        note: `Synthetic keeper record ${index + 1}.\nMoved the cork perch.\nRecorded the new position.\nRetained the earlier keeper context.` } });
+      expect(created.status(), await created.text()).toBe(201);
+    }
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await openNotes(); await page.locator('#notes-add').click(); await page.locator('#notes-date').fill(date); await page.locator('#notes-text').fill('A synthetic reachability note.'); await saved();
+    await expect(page.locator('#notes-add')).toBeFocused();
+    const modal = '#resident-notes-modal', body = page.locator(`${modal} .weight-dialog-body`);
+    await page.locator('#notes-add').focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('#notes-text')).toBeFocused(); await expect(page.locator('#notes-add')).toBeHidden();
+    await page.locator('#notes-save').scrollIntoViewIfNeeded();
+    const scrolled = await aboveFooter(modal, ['#notes-characters', '#notes-save', '[data-notes-cancel]']);
+    expect(scrolled.footer.top - scrolled.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
+    await body.evaluate(node => { node.scrollTop = 0; });
+    await page.locator('#notes-save').focus();
+    await expect(page.locator('#notes-save')).toBeFocused();
+    const focused = await aboveFooter(modal, ['#notes-characters', '#notes-save', '[data-notes-cancel]']);
+    expect(focused.footer.top - focused.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
+    await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, `polish-notes-dialog-reachable-${width}.png`) : info.outputPath(`polish-notes-dialog-reachable-${width}.png`), animations: 'disabled' });
+    await info.attach('notes-scroll-reachability', { body: JSON.stringify({ width, scrolled, focused }), contentType: 'application/json' });
+    await page.locator(`${modal} .weight-dialog-footer button`).click();
+
+    const weightsUrl = `/api/resident-weights?terrarium=${terrarium}&resident_id=${resident}`;
+    const history = await (await context.request.get(weightsUrl)).json();
+    expect((await context.request.post(weightsUrl, { data: { operation_id: randomUUID(), context_epoch: history.context_epoch, source_value: '920.000001', source_unit: 'g', measured_date: date } })).status()).toBe(201);
+    await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click(); await expect(page.locator('#weight-save')).toBeEnabled();
+    await page.locator('#weight-display-unit').selectOption('oz'); await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+    await page.locator('[data-weight-correct]').click(); await page.locator('#weight-recorded-date').selectOption(date); await expect(page.locator('#weight-value')).toHaveValue('920.000001');
+    const weightModal = '#resident-weight-modal', weightBody = page.locator(`${weightModal} .weight-dialog-body`);
+    await weightBody.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    const weightScrolled = await aboveFooter(weightModal, ['#weight-save', '[data-weight-new]']);
+    expect(weightScrolled.footer.top - weightScrolled.controls.at(-1).bottom).toBeGreaterThanOrEqual(12);
+    const weightFocused = [];
+    for (const [selector, steps] of [['#weight-save', 2], ['[data-weight-new]', 1]]) {
+      await weightBody.evaluate(node => { node.scrollTop = 0; }); await page.locator(`${weightModal} .weight-dialog-footer button`).focus();
+      for (let step = 0; step < steps; step++) await page.keyboard.press('Shift+Tab');
+      await expect(page.locator(selector)).toBeFocused();
+      const geometry = await aboveFooter(weightModal, [selector]);
+      expect(geometry.footer.top - geometry.controls[0].bottom).toBeGreaterThanOrEqual(12);
+      weightFocused.push(geometry);
+    }
+    await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, `polish-weights-dialog-reachable-${width}.png`) : info.outputPath(`polish-weights-dialog-reachable-${width}.png`), animations: 'disabled' });
+    await info.attach('weight-scroll-reachability', { body: JSON.stringify({ width, scrolled: weightScrolled, focused: weightFocused }), contentType: 'application/json' });
+  });
+}
+
+for (const [width, height] of [[1280, 900], [390, 844], [320, 760]]) {
+  test(`resident notes add reopen edit versions and general-note isolation at ${width}`, async ({}, info) => {
+    await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    expect((await context.request.post(`/api/caretaker-note?terrarium=${terrarium}`, { data: { date, note: 'General day note stays unchanged.' } })).status()).toBe(200);
+    const general = await (await context.request.get(`/api/caretaker-note?terrarium=${terrarium}&date=${date}`)).json();
+    await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
+    const card = page.locator('#resident-roster .resident-card').first();
+    const order = await card.evaluate(node => { const weight = node.querySelector('[data-resident-weights]'), notes = node.querySelector('[data-resident-notes]'), archive = node.querySelector('.resident-archive'); return { next: weight.nextElementSibling === notes, last: archive.parentElement.lastElementChild === archive, below: notes.getBoundingClientRect().top >= weight.getBoundingClientRect().bottom, archiveBelow: archive.getBoundingClientRect().top >= notes.getBoundingClientRect().top }; });
+    expect(order).toEqual({ next: true, last: true, below: true, archiveBelow: true });
+    await openNotes(); await expect(page.locator('#notes-list')).toContainText('No notes for this resident yet.'); await capture('empty', width, info);
+    const original = '<img onerror="window.notesImageExecuted=true">\nSynthetic keeper text';
+    await page.locator('#notes-add').click(); await expect(page.locator('#notes-add')).toBeHidden(); await expect(page.locator('#notes-text')).toBeFocused();
+    await page.locator('#notes-date').fill(date); await page.locator('#notes-text').fill(original);
+    const created = await saved(); expect(created).toEqual({ operation_id: expect.any(String), date, note: original });
+    await expect(page.locator('#notes-add')).toBeFocused();
+    expect(created.operation_id).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+    await expect(page.locator('.notes-record > .notes-text')).toHaveText(original); await expect(page.locator('#notes-list img')).toHaveCount(0);
+    expect(await page.evaluate(() => window.notesImageExecuted)).toBeUndefined();
+    await page.locator('.weight-dialog-footer [data-notes-close]').click(); await expect(page.locator('#resident-notes-modal')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Notes for Fern', exact: true })).toBeFocused(); await openNotes();
+    await page.locator('[data-notes-edit]').click(); await expect(page.locator('#notes-text')).toHaveValue(original); await expect(page.locator('#notes-date-group')).toBeHidden();
+    await expect(page.locator('#notes-add')).toBeHidden(); await expect(page.locator('#notes-text')).toBeFocused();
+    expect(await page.locator('#notes-editor').evaluate(node => node.getBoundingClientRect().bottom <= document.getElementById('notes-history-title').getBoundingClientRect().top)).toBe(true);
+    await page.locator('[data-notes-cancel]').click(); await expect(page.locator('#notes-editor')).toBeHidden(); await expect(page.locator('[data-notes-edit]')).toBeFocused();
+    await page.locator('[data-notes-edit]').click();
+    await page.locator('#notes-text').fill('Adjusted the cork perch.\nRecorded its new position.'); await capture('editor', width, info);
+    const revised = await saved(); expect(revised).toEqual({ operation_id: expect.any(String), note: 'Adjusted the cork perch.\nRecorded its new position.' });
+    await expect(page.locator('[data-notes-edit]')).toBeFocused();
+    expect(revised.operation_id).not.toBe(created.operation_id); expect(revised).not.toHaveProperty('date');
+    await expect(page.locator('.notes-edited')).toHaveText('Edited'); await page.locator('.notes-versions summary').click();
+    await expect(page.locator('.notes-revision')).toHaveCount(2); await expect(page.locator('.notes-versions')).toContainText(original); await expect(page.locator('.notes-versions')).toContainText('Current version');
+    await capture('versions', width, info); await expect(page.locator('#notes-list img')).toHaveCount(0);
+    const notes = await (await context.request.get(noteUrl)).json(); expect(notes.items).toHaveLength(1); expect(notes.items[0].revisions).toHaveLength(2);
+    expect(await (await context.request.get(`/api/caretaker-note?terrarium=${terrarium}&date=${date}`)).json()).toEqual(general);
+    await page.locator('.weight-dialog-footer [data-notes-close]').click();
+    const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
+    const archive = await context.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: { operation_id: randomUUID(), expected_context_epoch: baseline.data.context_epoch, reason: 'rehomed', departure_date: '2026-01-04' } });
+    expect(archive.status(), await archive.text()).toBe(200); await page.reload(); await openNotes(); await expect(page.locator('#notes-context')).toHaveCount(0);
+    await page.locator('#notes-add').click(); await page.locator('#notes-date').fill(date); await page.locator('#notes-text').fill('An archived resident historical note.'); await saved();
+    expect((await (await context.request.get(noteUrl)).json()).items).toHaveLength(2); await layout();
+    expect(await (await context.request.get(`/api/caretaker-note?terrarium=${terrarium}&date=${date}`)).json()).toEqual(general); expect(errors).toEqual([]);
+  });
+}

@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://terrarium-tracker.local/schemas/p1-candidate-preflight-v1.schema.json",
+  "title": "Mind Eye P1 candidate preflight inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "inventory_schema_version",
+    "research_date",
+    "criteria",
+    "artifact_downloads_performed",
+    "default_image_changed",
+    "sources",
+    "candidates",
+    "summary",
+    "inventory_sha256"
+  ],
+  "properties": {
+    "inventory_schema_version": {
+      "const": 1
+    },
+    "research_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "criteria": {
+      "$ref": "#/$defs/fileEvidence"
+    },
+    "artifact_downloads_performed": {
+      "const": false
+    },
+    "default_image_changed": {
+      "const": false
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/candidate"
+      }
+    },
+    "summary": {
+      "type": "object"
+    },
+    "inventory_sha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "fileEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "url",
+        "claim"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "claim": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate_id",
+        "decision",
+        "source",
+        "artifact",
+        "contract",
+        "taxonomy_mapping",
+        "runtime",
+        "checks",
+        "reject_reasons",
+        "evidence_source_ids"
+      ],
+      "properties": {
+        "candidate_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decision": {
+          "enum": [
+            "passed_preflight",
+            "rejected_preflight"
+          ]
+        },
+        "source": {
+          "type": "object"
+        },
+        "artifact": {
+          "type": "object",
+          "required": [
+            "format",
+            "sha256"
+          ],
+          "properties": {
+            "format": {
+              "const": "onnx"
+            },
+            "sha256": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/sha256"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "contract": {
+          "type": "object"
+        },
+        "taxonomy_mapping": {
+          "type": "object"
+        },
+        "runtime": {
+          "type": "object"
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 13,
+          "maxItems": 13,
+          "items": {
+            "$ref": "#/$defs/check"
+          }
+        },
+        "reject_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence_source_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "check_id",
+        "status",
+        "detail"
+      ],
+      "properties": {
+        "check_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

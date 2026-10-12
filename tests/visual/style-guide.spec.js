@@ -1,0 +1,236 @@
+const fs = require('fs');
+const path = require('path');
+const { expect, test } = require('@playwright/test');
+
+// BW-03's complete selective-backup examples intentionally grow the guide.
+// Settled 1280/390/700px heights: 22,360 / 33,756 / 25,383px. Keep ~10%
+// measured headroom and a finite growth guard; never crop the required examples.
+const captureBounds = { desktop: 24_600, mobile: 37_200, tablet: 28_000 };
+
+async function openStableStyleGuide(page, viewportSize, captureHeight) {
+  await page.setViewportSize(viewportSize);
+  // The visual server exposes /style-guide through a test-only auth bypass. Fulfill the three exact
+  // brand assets from committed public files so that bypass does not need to widen production auth.
+  await page.route('**/assets/brand/gaia-full.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'assets', 'brand', 'gaia-full.svg'))
+  }));
+  await page.route('**/assets/brand/gaia-compact.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'assets', 'brand', 'gaia-compact.svg'))
+  }));
+  await page.route('**/assets/brand/gaia-micro.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'assets', 'brand', 'gaia-micro.svg'))
+  }));
+  await page.route('**/favicon.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'favicon.svg'))
+  }));
+  await page.route('**/favicon-32x32.png', route => route.fulfill({
+    contentType: 'image/png',
+    body: fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'favicon-32x32.png'))
+  }));
+  await page.route('**/favicon-16x16.png', route => route.fulfill({
+    contentType: 'image/png',
+    body: fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'favicon-16x16.png'))
+  }));
+  await page.route('**/favicon.ico', route => route.fulfill({
+    contentType: 'image/x-icon',
+    body: fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'favicon.ico'))
+  }));
+  // networkidle (not domcontentloaded) so images/subresources finish loading before we measure/capture — a late
+  // image load was reflowing the very tall page by a few px between consecutive frames (issue #314).
+  await page.goto('/style-guide', { waitUntil: 'networkidle' });
+  // Fully freeze all motion for a deterministic full-page capture (issue #314): Playwright's animations:'disabled'
+  // does not reliably still the decorative infinite ray/cloud background (transform/opacity/filter) across the very
+  // tall style-guide page, which broke the "two consecutive stable screenshots" check. Hard-stop every animation and
+  // transition and hide text carets so consecutive frames are pixel-identical.
+  await page.addStyleTag({ content: `*, *::before, *::after { animation: none !important; transition: none !important; animation-play-state: paused !important; caret-color: transparent !important; } html, body { width: ${viewportSize.width}px !important; min-width: ${viewportSize.width}px !important; max-width: ${viewportSize.width}px !important; overflow-x: hidden !important; } html { scroll-behavior: auto !important; overflow-y: scroll !important; } html::-webkit-scrollbar, body::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }` });
+  await page.evaluate(async () => {
+    const faces = [
+      ...[300, 400, 500, 600, 700].map(weight => `${weight} 16px Inter`),
+      ...[400, 500, 600, 700, 800].map(weight => `${weight} 16px Outfit`)
+    ];
+    await Promise.allSettled(faces.map(face => document.fonts.load(face)));
+    if (document.fonts?.ready) await document.fonts.ready;
+    // Ensure every image has finished loading so it cannot reflow the layout after we start capturing.
+    await Promise.all(Array.from(document.images).filter(img => !img.complete).map(img => new Promise(resolve => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+    })));
+  });
+  await page.waitForFunction(() => {
+    const height = document.scrollingElement?.scrollHeight || document.documentElement.scrollHeight;
+    window.__styleGuideStableCount = window.__lastStyleGuideHeight === height ? (window.__styleGuideStableCount || 0) + 1 : 0;
+    window.__lastStyleGuideHeight = height;
+    return window.__styleGuideStableCount >= 2;
+  });
+  // Freeze the document to its settled height so Playwright's consecutive fullPage captures are pixel-identical
+  // (issue #314): at some widths a text block sits exactly on a wrap boundary and flips height by one line as the
+  // fullPage scroll toggles the scrollbar. Pinning the measured height + hidden overflow removes that bistability.
+  const settledHeight = await page.evaluate(expectedHeight => {
+    const raw = document.scrollingElement?.scrollHeight || document.documentElement.scrollHeight;
+    if (raw > expectedHeight) throw new Error(`Style guide grew beyond its ${expectedHeight}px capture bound (${raw}px).`);
+    const settledHeight = Math.ceil(raw);
+    for (const el of [document.documentElement, document.body]) {
+      el.style.setProperty('height', `${settledHeight}px`, 'important');
+      el.style.setProperty('max-height', `${settledHeight}px`, 'important');
+      el.style.setProperty('overflow', 'hidden', 'important');
+    }
+    return settledHeight;
+  }, captureHeight);
+  await test.info().attach('style-guide-height', { body: JSON.stringify({ width: viewportSize.width, settledHeight, captureHeight }), contentType: 'application/json' });
+  console.log(`Style-guide measured height at ${viewportSize.width}px: ${settledHeight}px (bound ${captureHeight}px).`);
+  // Measured from the existing baseline source baa5c790 (HTML + generated CSS),
+  // using this same prepared browser/font/freeze procedure and the former EX03
+  // compensation: document Y = 4611.4375 / 7627.015625 / 6145.375 at 1280/390/700.
+  // Feedback adds preceding examples, not chart content. Match the reference's
+  // fractional document origin directly rather than subtracting one preceding
+  // section's height: every preceding section now contributes to the rounding.
+  // Only position changes (<1px); dimensions, content, styles and assertions stay.
+  const baselinePhase = { 1280: 0.4375, 390: 0.015625, 700: 0.375 }[viewportSize.width];
+  expect(baselinePhase, 'Measured baseline phase required for this viewport').toBeDefined();
+  const measurement = await page.locator('[data-style-guide-chart-states]').evaluate((grid, phase) => {
+    const before = grid.getBoundingClientRect();
+    const documentY = before.y + scrollY;
+    // Layout positioning avoids compositor-transform antialiasing changes.
+    grid.style.position = 'relative';
+    grid.style.top = `${phase - (documentY % 1)}px`;
+    const after = grid.getBoundingClientRect();
+    return { beforeY: documentY, afterY: after.y + scrollY, beforeWidth: before.width,
+      afterWidth: after.width, beforeHeight: before.height, afterHeight: after.height };
+  }, baselinePhase);
+  expect(measurement.afterWidth).toBe(measurement.beforeWidth);
+  expect(measurement.afterHeight).toBe(measurement.beforeHeight);
+  expect(measurement.afterY % 1).toBe(baselinePhase);
+  await test.info().attach('chart-clip-origin', { body: JSON.stringify(measurement), contentType: 'application/json' });
+}
+
+async function expectSelectiveBackupGuide(page, name) {
+  const protection = page.getByRole('region', { name: 'Data Protection', exact: true });
+  await expect(protection.locator('[data-style-guide-backup]')).toHaveCount(4);
+  await expect(protection).toContainText('Restore preview');
+  await expect(protection).toContainText('2 rows could not be classified and were kept as-is');
+  // Capture the whole section, including the restore evidence below the four
+  // choice/state examples; top-of-page and chart baselines remain independent.
+  await expect(protection).toHaveScreenshot(`style-guide-data-protection-${name}.png`, {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.005
+  });
+}
+
+test('style guide desktop baseline', async ({ page }) => {
+  await openStableStyleGuide(page, { width: 1280, height: 900 }, captureBounds.desktop);
+  await expect(page.getByRole('heading', { name: 'Gaia Terrarium Tracker Style Guide' })).toBeVisible();
+  const heroMark = page.locator('.style-guide-hero-mark');
+  await expect(heroMark).toHaveAttribute('src', '/assets/brand/gaia-full.svg');
+  await expect(heroMark).toHaveAttribute('width', '160');
+  await expect(heroMark).toHaveAttribute('height', '160');
+  const identity = page.locator('.style-guide-identity');
+  await expect(identity.getByRole('link', { name: 'Gaia — Overview' })).toHaveAttribute('href', '/?tab=tab-overview');
+  await expect(identity.locator('.style-guide-identity-sample')).toHaveCount(3);
+  await expect(identity.locator('img')).toHaveCount(5);
+  await expect(identity.locator('img[src="/assets/brand/gaia-full.svg"]')).toHaveCount(1);
+  await expect(identity.locator('img[src="/assets/brand/gaia-compact.svg"]')).toHaveCount(3);
+  await expect(identity.locator('img[src="/assets/brand/gaia-micro.svg"]')).toHaveCount(1);
+
+  const identityImages = [
+    ['.style-guide-identity-sample-full .style-guide-identity-stage > img', '/assets/brand/gaia-full.svg', 192],
+    ['.style-guide-identity-sample-compact .style-guide-identity-stage > img', '/assets/brand/gaia-compact.svg', 160],
+    ['.style-guide-identity-sizes span:nth-child(1) img', '/assets/brand/gaia-compact.svg', 64],
+    ['.style-guide-identity-sizes span:nth-child(2) img', '/assets/brand/gaia-compact.svg', 48],
+    ['.style-guide-identity-sizes span:nth-child(3) img', '/assets/brand/gaia-micro.svg', 16]
+  ];
+  for (const [selector, src, size] of identityImages) {
+    const image = identity.locator(selector);
+    await expect(image).toHaveAttribute('src', src);
+    await expect(image).toHaveAttribute('width', String(size));
+    await expect(image).toHaveAttribute('height', String(size));
+    await expect(image).toHaveJSProperty('width', size);
+    await expect(image).toHaveJSProperty('height', size);
+    await expect(image).toHaveCSS('width', `${size}px`);
+    await expect(image).toHaveCSS('height', `${size}px`);
+  }
+  const chartStates = page.locator('[data-style-guide-chart-states]');
+  for (const state of ['loading', 'refreshing', 'empty', 'unavailable', 'partial', 'error']) {
+    await expect(chartStates.locator(`[data-chart-state="${state}"]`)).toHaveCount(1);
+  }
+  const chartWorkspaceStatus = page.locator('[data-style-guide-chart-status]');
+  await expect(chartWorkspaceStatus).toHaveAttribute('aria-live', 'polite');
+  await expect(chartWorkspaceStatus).toHaveAttribute('aria-atomic', 'true');
+  await expect(chartStates.getByRole('button', { name: '↻ Retry' })).toHaveClass(/secondary/);
+  await expect(chartStates.locator('[data-chart-state-layer][role="status"], [data-chart-state-layer][aria-live]')).toHaveCount(0);
+  await expect.soft(chartStates).toHaveScreenshot('style-guide-chart-states-desktop.png', {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.005
+  });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page).toHaveScreenshot('style-guide-desktop.png', {
+    fullPage: false,
+    maxDiffPixelRatio: 0.005,
+    animations: 'disabled'
+  });
+  await expectSelectiveBackupGuide(page, 'desktop');
+});
+
+test('style guide mobile baseline', async ({ page }) => {
+  await openStableStyleGuide(page, { width: 390, height: 844 }, captureBounds.mobile);
+  await expect.soft(page.locator('[data-style-guide-chart-states]')).toHaveScreenshot('style-guide-chart-states-mobile.png', {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.005
+  });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page).toHaveScreenshot('style-guide-mobile.png', {
+    fullPage: false,
+    maxDiffPixelRatio: 0.005,
+    animations: 'disabled'
+  });
+  await expectSelectiveBackupGuide(page, 'mobile');
+});
+
+test('style guide tablet baseline', async ({ page }) => {
+  await openStableStyleGuide(page, { width: 700, height: 900 }, captureBounds.tablet);
+  await expect.soft(page.locator('[data-style-guide-chart-states]')).toHaveScreenshot('style-guide-chart-states-tablet.png', {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.005
+  });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(page).toHaveScreenshot('style-guide-tablet.png', {
+    fullPage: false,
+    maxDiffPixelRatio: 0.005,
+    animations: 'disabled'
+  });
+  await expectSelectiveBackupGuide(page, 'tablet');
+});
+
+test('style guide interactive shell components', async ({ page }) => {
+  await openStableStyleGuide(page, { width: 1280, height: 900 }, captureBounds.desktop);
+  const composition = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('[id]')].map(node => node.id);
+    const labels = ['sg-weight-title', 'sg-weight-targets-title', 'sg-length-title', 'sg-notes-title', 'sg-tooltip-title', 'sg-day-notes-title'];
+    const peers = [...document.querySelectorAll('body > section')].map(node => node.getAttribute('aria-labelledby')).filter(label => labels.includes(label));
+    const names = [...document.querySelectorAll('section[aria-label], section[aria-labelledby]')].map(node => node.getAttribute('aria-label') || node.getAttribute('aria-labelledby').split(/\s+/).map(id => document.getElementById(id)?.textContent.trim()).join(' '));
+    return { unnamedSections: document.querySelectorAll('section:not([aria-label]):not([aria-labelledby])').length, duplicateIds: ids.filter((id, index) => ids.indexOf(id) !== index), duplicateSectionNames: names.filter((name, index) => names.indexOf(name) !== index), labels, peers,
+      counts: labels.map(label => document.querySelectorAll(`section[aria-labelledby="${label}"]`).length) };
+  });
+  expect(composition.duplicateIds).toEqual([]);
+  expect(composition.unnamedSections).toBe(0);
+  expect(composition.duplicateSectionNames).toEqual([]);
+  expect(composition.counts).toEqual(composition.labels.map(() => 1));
+  // Every feature is a sibling, never part of another feature's example/grid.
+  expect(composition.peers).toEqual(composition.labels);
+
+  const openModalButton = page.getByRole('button', { name: 'Open reusable modal' });
+  await openModalButton.scrollIntoViewIfNeeded();
+  await openModalButton.click();
+  await expect(page.getByRole('dialog', { name: 'Reusable modal' })).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('#style-guide-modal')).toBeHidden();
+
+  await page.evaluate(() => { window.showConfirmDialog({ title: 'Discard unsaved edits?', message: 'Your saved records remain unchanged.', confirmLabel: 'Discard', cancelLabel: 'Cancel' }); });
+  await expect(page.getByRole('dialog', { name: 'Discard unsaved edits?' })).toBeVisible();
+  await page.locator('#system-dialog-modal').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('#system-dialog-modal')).toBeHidden();
+
+});

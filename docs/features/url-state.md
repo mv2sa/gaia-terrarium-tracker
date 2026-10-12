@@ -1,0 +1,22 @@
+# URL Query Parameter State Contract
+
+Feature-level design and synchronization contract for dashboard URL state, extending [`docs/frontend-architecture.md`](../frontend-architecture.md).
+
+## Synchronization Contract
+
+The frontend dashboard synchronizes its active view state (selected date, active navigation tab, active terrarium enclosure, settings subpage, and section) with the browser's URL query parameters. This allows for deep-linking, refresh persistence, and back/forward browser history navigation.
+
+- **Query Parameters**:
+  - `tab`: The active dashboard tab panel ID (one of `tab-report`, `tab-observations`, `tab-uploads`, `tab-trends`, `tab-settings`).
+  - `date`: The selected date string in `YYYY-MM-DD` format.
+  - `terrarium`: The active terrarium enclosure ID (e.g., `terrarium-a` or `terrarium-b`).
+  - `settings`: The active settings subpage ID when on the settings tab (e.g., `setup-hardware`, `timelapse-capture`, `residents-care`, `environmental-setup`, `bioactive-inventory`, `data-support`).
+  - `section`: The active settings section anchor ID.
+
+- **State Synchronization (`syncStateToUrl`)**:
+  - Automatically invoked on user interactions (switching tabs, selecting dates, or changing terrariums).
+  - Uses `history.pushState` (or `history.replaceState` when requested) to append the query parameters to the URL dynamically without reloading the page.
+
+- **URL Loading (`loadStateFromUrl`)**:
+  - Triggered on page load (`DOMContentLoaded`) and on browser navigation events (`popstate`).
+  - Re-parses the URL search parameters and programmatically switches tabs, updates the active calendar date and switcher dropdown, applies the active theme, and triggers lazy-loaded data fetching.

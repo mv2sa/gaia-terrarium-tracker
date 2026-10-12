@@ -1,0 +1,199 @@
+/* Settings → Sensor Assignment: Technical details disclosure and nested metadata evidence. */
+.sensor-technical-details {
+  min-width: 0;
+  margin-top: var(--space-4);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.sensor-technical-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--chart-legend-min-height);
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-primary);
+  cursor: pointer;
+  list-style: none;
+}
+
+.sensor-technical-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sensor-technical-details > summary:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sensor-technical-details > summary:focus-visible {
+  outline-offset: calc(-1 * var(--space-0-5));
+}
+
+.sensor-technical-summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.sensor-technical-summary-hint {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.sensor-technical-chevron {
+  display: inline-block;
+  transition: transform var(--duration-quick) var(--ease-decelerate);
+}
+
+.sensor-technical-details[open] .sensor-technical-chevron {
+  transform: rotate(90deg);
+}
+
+.sensor-technical-details[open] > summary {
+  border-bottom: var(--space-hairline) solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.sensor-technical-body {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.sensor-technical-section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sensor-technical-section + .sensor-technical-section {
+  padding-top: var(--space-4);
+  border-top: var(--space-hairline) solid var(--glass-border);
+}
+
+.sensor-technical-section-heading,
+.sensor-technical-node-heading {
+  display: grid;
+  gap: var(--space-0-5);
+}
+
+.sensor-technical-section-heading > span,
+.sensor-technical-node-heading > span {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.sensor-technical-section-heading h4,
+.sensor-technical-node-heading h5,
+.sensor-technical-series-list h6 {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.sensor-capability-contract,
+.sensor-technical-node-meta,
+.sensor-technical-series {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.sensor-capability-contract > div,
+.sensor-technical-node-meta > div,
+.sensor-technical-series > div {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.45fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.sensor-technical-body dt {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.sensor-technical-body dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.sensor-technical-body code {
+  color: var(--text-primary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sensor-technical-node-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sensor-technical-node {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--forest-light) 24%, var(--glass-border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--forest-primary) 8%, rgba(255, 255, 255, 0.018));
+}
+
+.sensor-technical-series-list {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-top: var(--space-2);
+  border-top: var(--space-hairline) solid var(--glass-border);
+}
+
+.sensor-technical-series {
+  padding: var(--space-2-5);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-input);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.sensor-technical-empty {
+  color: var(--text-secondary);
+}
+
+@media (max-width: 600px) {
+  .sensor-technical-details > summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-3);
+  }
+
+  .sensor-technical-body {
+    padding: var(--space-2);
+  }
+
+  .sensor-technical-node,
+  .sensor-technical-series {
+    padding: var(--space-2);
+  }
+
+  .sensor-capability-contract > div,
+  .sensor-technical-node-meta > div,
+  .sensor-technical-series > div {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sensor-technical-chevron {
+    transition: none;
+  }
+}

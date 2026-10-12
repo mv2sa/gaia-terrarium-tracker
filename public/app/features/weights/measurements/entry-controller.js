@@ -1,0 +1,209 @@
+import { clearFieldValidity, applyFieldValidity } from '../../../core/form-validation.js';
+import { validWeight, validDate, installationDate } from '../values.js';
+import { renderMeasurementChart, renderMeasurementValues } from './view.js';
+import { createMeasurementDateSelection } from './date-selection.js';
+import { formatDisplayDateTime } from '../../../core/clock-preference.js';
+import { generateLifecycleOperationId } from '../../residents/model.js';
+import { panelDocument } from './definitions.js';
+import { classification, seriesKey, labelError } from '../lengths/values.js';
+import { createLengthSelection } from '../lengths/selection.js';
+import { createMeasurementHistory, measurementRequest } from './history.js';
+
+export function createMeasurementEntry(ctx, panel, definition, scope, shell) {
+  const doc = panelDocument(ctx.deps.document, panel);
+  const el = name => doc.getElementById(`${definition.id}-${name}`);
+  const domAction = name => panel.querySelector(`[data-${definition.id}-${name}]`);
+  const weight = definition.id === 'weight';
+  const view = { items: [], records: [], unit: definition.defaultUnit, timezone: null, context: null, revision: null, next: null, total: 0,
+    generation: 0, epoch: ctx.state.evidenceEpoch || 0, dirty: false, busy: false, ready: false, invalid: false,
+    operation: null, correction: null, conflict: false, capacity: false, chart: null, controllers: new Set(), preferenceDirty: false,
+    scopeTerrarium: scope.terrarium, scopeResident: scope.resident, dateMode: false, dateBusy: false, dateFailed: false,
+    target: null, targetDraft: null, targetDirty: false, targetConflict: false, targetArchived: false, seriesKey: definition.initialSeriesKey || null, series: [] };
+  const current = () => !view.invalid && panel.isConnected && shell.current() && view.epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
+  const url = suffix => `${definition.endpoint}${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
+  const formatTime = (at, zone, dateOnly = false) => (ctx.deps.formatWeightTime || formatDisplayDateTime)(at, zone, dateOnly);
+  const status = (name, message, failed = false) => { const node = el(name); if (!node) return; node.textContent = message; node.hidden = !message; node.setAttribute('role', failed ? 'alert' : 'status'); };
+  const request = (path, options) => measurementRequest({ ctx, view, current, invalidate: shell.invalidate, definition }, path, options);
+  const fieldset = el('entry-fields');
+  const dates = createMeasurementDateSelection({ doc, definition, view, current, request, url, status, availability, discard, resetForm, formatTime });
+  const target = definition.target?.({ doc, view, archived: scope.archived, current, request, url,
+    status: (id, ...args) => status(id.replace(/^weight-/, ''), ...args), availability, redraw }) || { available() {}, sync() {}, reset() {}, clear() {} };
+  const lengths = weight ? null : createLengthSelection({ panel, view, current, load, discard, resetForm, availability });
+  const history = createMeasurementHistory({ ctx, doc, panel, definition, scope, view, current, request, url, el, domAction, status, availability, redraw, resetForm, target, lengths });
+
+  function availability() {
+    if (view.invalid) return;
+    const locked = !view.ready || view.busy || view.dateBusy;
+    fieldset.disabled = locked || view.dateFailed || (view.dateMode && !view.correction) || (!!view.operation && !view.capacity);
+    fieldset.querySelectorAll('input, textarea').forEach(input => { input.readOnly = view.capacity; });
+    fieldset.querySelectorAll('select').forEach(select => { select.disabled = view.capacity; });
+    el('save').disabled = locked || view.dateFailed || (view.dateMode && !view.correction) || view.conflict || view.capacity;
+    el('measured').disabled = !view.ready || view.busy || !!view.operation;
+    el('measured').readOnly = view.dateBusy;
+    el('recorded-date').disabled = locked || !!view.operation;
+    el('save').textContent = view.capacity ? 'Not saved' : view.operation ? `Retry same ${definition.id}` : view.correction ? 'Save correction' : `Save ${definition.id}`;
+    el('display-unit').disabled = locked;
+    domAction('new').hidden = !view.dateMode && !view.operation;
+    domAction('new').textContent = view.operation ? 'Discard submitted entry' : 'Cancel correction';
+    domAction('new').disabled = view.busy || view.dateBusy;
+    domAction('more').disabled = view.busy || !view.ready;
+    domAction('correct').disabled = locked || (!weight && !view.seriesKey);
+    if (!weight) el('series').disabled = locked || !!view.operation;
+    target.available();
+    shell.availability(view.busy || view.dateBusy);
+    shell.status(view.busy ? 'Saving…' : view.dirty || view.preferenceDirty || view.targetDirty ? `Unsaved ${definition.id} changes` : '');
+  }
+  function redraw() {
+    renderMeasurementValues(doc, view, definition);
+    dates.syncRecorded();
+    renderMeasurementChart({ ...ctx, deps: { ...ctx.deps, document: doc } }, view, definition);
+    const partial = view.next !== null;
+    const shown = partial ? `${view.items.length} of ${view.total} dates shown · Partial history. Load more dates or use Edit ${definition.id} to look up any date.` : view.target && !view.items.length ? 'No weights recorded yet.' : '';
+    status('history-status', `${shown}${!weight && view.skipped ? `${shown ? ' ' : ''}${view.skipped} history lines could not be read.` : ''}`);
+    const more = domAction('more'); more.hidden = !partial && doc.activeElement !== more;
+    more.textContent = partial ? 'Load more dates' : 'All dates loaded';
+    availability();
+  }
+  function load(append = false) { return history.load(append); }
+  function resetForm(discardPreference = false) {
+    dates.clear();
+    if (discardPreference) { target.reset(); view.preferenceDirty = false; el('display-unit').value = view.unit; status('preference-status', ''); }
+    view.operation = null; view.correction = null; view.conflict = false; view.capacity = false; view.dirty = false;
+    el('entry-form').reset(); lengths?.resetEntry();
+    el('unit').value = view.unit;
+    el('measured').value = installationDate(new Date(), view.timezone);
+    el('entry-title').textContent = `Record a ${definition.id}`;
+    el('correction-copy').hidden = true;
+    clearFieldValidity(el('measured'));
+    fieldset.querySelectorAll('input, select, textarea').forEach(clearFieldValidity);
+    status('save-status', ''); availability();
+  }
+  function validate() {
+    const errors = [];
+    const invalid = (id, message) => { applyFieldValidity(el(id), message); errors.push(el(id)); };
+    fieldset.querySelectorAll('input, select, textarea').forEach(clearFieldValidity);
+    if (!validWeight(el('value').value)) invalid('value', 'Enter a positive decimal: up to 12 digits and 6 decimal places, without spaces or an exponent.');
+    clearFieldValidity(el('measured'));
+    const date = el('measured').value;
+    if (!validDate(date)) invalid('measured', 'Enter a valid measurement date.');
+    else if (date > installationDate(new Date(), view.timezone)) invalid('measured', 'Measurement date cannot be in the future.');
+    if (!weight) {
+      const type = classification(panel);
+      if (!['svl', 'total', 'other'].includes(type.measurement_type)) invalid('type', 'Choose a measurement type.');
+      if (type.measurement_type === 'other') { el('label').value = type.measurement_label; const error = labelError(type.measurement_label); if (error) invalid('label', error); }
+    }
+    const note = el('note').value;
+    if (new TextEncoder().encode(note).length > 4000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(note)) invalid('note', 'Use plain text up to 4000 UTF-8 bytes without control characters.');
+    errors[0]?.focus();
+    return errors.length ? null : date;
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (!current() || !view.ready || view.busy || view.dateBusy || view.dateFailed || view.conflict || view.capacity || (view.dateMode && !view.correction)) return;
+    try {
+      if (!view.operation) {
+        const date = validate(); if (!date) return;
+        if (weight && view.correction && !dates.matches(date)) { await dates.choose(date); return; }
+        if (!view.correction && !await dates.choose(date, { submission: true, series: weight ? null : seriesKey(classification(panel)) })) return;
+        if (!current()) return;
+        view.operation = { path: url(view.correction ? `/${encodeURIComponent(view.correction)}/corrections` : ''),
+          payload: { operation_id: generateLifecycleOperationId(), context_epoch: view.context, source_value: el('value').value,
+            source_unit: el('unit').value, measured_date: date, note: el('note').value, ...(!weight ? classification(panel) : {}) } };
+      }
+    } catch (error) { if (current()) status('save-status', error.message, true); return; }
+    view.busy = true; view.dirty = true; availability(); status('save-status', `Saving ${definition.id}…`);
+    try {
+      const saved = await request(view.operation.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(view.operation.payload) });
+      if (!current()) return;
+      view.savedRecord = saved.record?.record_id;
+      if (!weight) view.seriesKey = saved.record?.series_key || seriesKey(view.operation.payload);
+      view.busy = false; resetForm(); const refreshed = await load();
+      if (current()) { status('save-status', refreshed ? `${definition.name} saved.` : `${definition.name} saved, but history could not be loaded. Retry loading to see it; do not enter this ${definition.id} again.`, !refreshed); el('entry-title').tabIndex = -1; el('entry-title').focus({ preventScroll: true }); }
+    } catch (error) { if (current()) submissionError(error); }
+    finally { if (current()) { view.busy = false; availability(); } }
+  }
+  function submissionError(error) {
+    const editable = error.status === 400 || error.status === 422 || error.code === `${definition.code}_OUTSIDE_RESIDENCY`;
+    view.conflict = error.status === 409 && !editable;
+    view.capacity = error.status === 413 && error.code === `${definition.code}_LEDGER_CAPACITY`;
+    if (editable) {
+      view.operation = null;
+      const guidance = { [`${definition.code}_FUTURE_DATE`]: 'Measurement date cannot be in the future.', [`${definition.code}_INVALID_DATE`]: 'Enter a valid measurement date.', [`${definition.code}_OUTSIDE_RESIDENCY`]: 'Choose a measurement date within this resident’s recorded occupancy.', LENGTH_LABEL_RESERVED: 'Use the standard measurement type instead of this label.' };
+      status('save-status', `${guidance[error.code] || error.message} ${definition.name} not saved. Edit your entry and save again.`, true);
+      return;
+    }
+    if (view.conflict) domAction('reload').hidden = false;
+    status('save-status', view.capacity ? `${definition.name} not saved: this history has reached its storage limit. Your entry is kept for copying. Existing history and exports remain available. Ask the installation owner to review capacity; do not delete evidence. Sending this same entry again will not resolve the limit.` : view.conflict ? 'This entry conflicts with current history or resident context. Reload history to review; your exact submitted entry is kept and will not be resubmitted automatically.' : `${error.message} Retry sends the exact same entry, without duplicating it.`, true);
+  }
+  async function discard() {
+    return !(view.dirty || view.preferenceDirty || view.targetDirty || view.operation) || await shell.confirm({ title: `Replace unsaved ${definition.id} changes?`, message: view.operation && !view.conflict && !view.capacity ? `This submitted ${definition.id} may already be saved. Discarding removes its exact retry information. Check history before entering it again. Saved measurements and baseline edits stay unchanged.` : `Only these ${definition.id}, unit${weight ? ' and target' : ''} changes will be discarded. Saved measurements and baseline edits stay unchanged.`, confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+  }
+  async function preference() {
+    if (!current() || !view.ready || view.busy || view.dateBusy) return;
+    const unit = el('display-unit').value;
+    if (unit === view.unit && !view.preferenceDirty) return;
+    view.busy = true; availability();
+    try {
+      const data = await request(url('/preference'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unit, context_epoch: view.context }) });
+      if (!current()) return;
+      if (!definition.units.includes(data.preferred_unit) || data.context_epoch !== view.context) throw new Error('The unit response did not match this context. Reload history.');
+      view.unit = data.preferred_unit; view.preferenceDirty = false; redraw();
+      if (!view.dirty && !view.correction) el('unit').value = view.unit;
+      status('preference-status', 'Saved.');
+    } catch (error) { if (current()) { view.preferenceDirty = true; status('preference-status', `${error.message} Reload history if the resident context changed.`, true); } }
+    finally { if (current()) { view.busy = false; availability(); } }
+  }
+  function dispose() {
+    if (view.invalid) return;
+    view.invalid = true; view.disposed = true; view.generation++; view.controllers.forEach(controller => controller.abort());
+    const descendants = [...panel.querySelectorAll('*')];
+    dates.clear();
+    if (view.chart?.data) view.chart.data.datasets = [];
+    view.chart?.destroy(); target.clear();
+    descendants.forEach(node => {
+      if ('value' in node) node.value = '';
+      if ('defaultValue' in node) node.defaultValue = '';
+      node.removeAttribute('value'); node.removeAttribute('href'); node.textContent = '';
+    });
+    fieldset.replaceChildren(); panel.replaceChildren();
+    Object.assign(view, { items: [], records: [], series: [], seriesKey: null, operation: null, correction: null, context: null, revision: null,
+      timezone: null, unit: definition.defaultUnit, next: null, total: 0, skipped: 0, chart: null, dirty: false, savedRecord: null,
+      preferenceDirty: false, target: null, targetDraft: null, targetDirty: false, targetConflict: false, targetArchived: false,
+      ready: false, busy: false, conflict: false, capacity: false, scopeResident: null, scopeTerrarium: null });
+    Object.keys(scope).forEach(key => { delete scope[key]; }); scope = {};
+  }
+  panel.addEventListener('input', event => {
+    if (!current()) return;
+    if (!view.operation && el('entry-form').contains(event.target)) status('save-status', '');
+    if (event.target === el('measured') && (!view.dateMode || !weight)) { view.dirty = true; clearFieldValidity(event.target); availability(); }
+    if (!fieldset.contains(event.target) || view.capacity) return;
+    view.dirty = true; clearFieldValidity(event.target); availability();
+  });
+  el('value').addEventListener('blur', () => { if (current() && el('value').value && !validWeight(el('value').value)) applyFieldValidity(el('value'), 'Enter a positive decimal with up to 6 decimal places.'); });
+  el('measured').addEventListener('change', () => {
+    if (!current()) return;
+    clearFieldValidity(el('measured'));
+    if (weight) dates.choose(el('measured').value);
+    else if (view.dateMode && !view.correction) dates.choose(el('measured').value);
+    else { view.dirty = true; availability(); }
+  });
+  el('recorded-date').addEventListener('change', () => {
+    if (!current()) return;
+    const date = el('recorded-date').value;
+    if (!weight) dates.chooseRecorded(date);
+    else if (date) { el('measured').value = date; dates.choose(date); }
+  });
+  el('display-unit').addEventListener('change', preference);
+  el('entry-form').addEventListener('submit', submit);
+  panel.addEventListener('click', async event => {
+    if (!current()) return;
+    if (event.target.closest(`[data-${definition.id}-more]`)) load(true);
+    if (event.target.closest(`[data-${definition.id}-reload]`)) load();
+    if (event.target.closest(`[data-${definition.id}-correct]`)) dates.open();
+    if (event.target.closest(`[data-${definition.id}-date-retry]`)) dates.choose(el('measured').value);
+    if (event.target.closest(`[data-${definition.id}-new]`) && !view.busy && !view.dateBusy && await discard() && current()) { resetForm(true); el('value').focus(); }
+  });
+  el('context').textContent = `${scope.archived ? 'Archived resident · ' : ''}${weight ? 'Record measurements for this resident only. Historical dates must fall within their recorded occupancy.' : 'Historical dates must fall within recorded occupancy.'}`;
+  load();
+  return { view, dispose, discard, load };
+}

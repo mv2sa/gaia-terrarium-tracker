@@ -1,0 +1,66 @@
+# Project plan index
+
+This is the navigation and status index for durable project plans. The linked tracker remains the
+source of truth for scope, decisions, milestones, dependencies, and completion evidence.
+
+Agents must read this index before starting project planning or execution, then read the canonical
+tracker for the relevant project.
+
+## Projects
+
+<!-- project-index:start -->
+## In progress
+
+| Project | Description | Status | Current | Next | Updated | Canonical tracker |
+| --- | --- | --- | --- | --- | --- | --- |
+| Amora 2.0 | Staged closed-beta readiness for less-technical hobbyists. | Paused | A2-00–A2-11 merged; internal dual-GHCR releases active; passkey/auth staging merged; participant distribution and release stages paused. | Paused awaiting owner authorization for passkey activation, hosted demo deployment (Stage 1), or signed participant release distribution. | 2026-10-02 | [Project Amora 2.0](project-amora-2.md) |
+| Babylon | Local smart-outlet automation, schedule synchronization, and hardware qualification. | Active | Hardware provisioning: compare five-outlet costs and qualify direct-LAN plugs or strips; no control implementation yet. | Select and obtain a region/load-compatible bench candidate; verify local schedules, bounded pulses, and outage recovery. | 2026-10-03 | [Project Babylon](project-babylon.md) |
+| Blue Whale | Scalable backup, storage, and disaster recovery. | Active | BW-C20:F care reviews and native acceptance verified; exact local validation and delivery in progress | Complete care release/merge, then remaining unblocked Foundation adapters; production holds retained | 2026-10-11 | [Project Blue Whale](project-blue-whale.md) |
+| Evergreen | Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename. | Paused | Runtime healthy on 3.12.0/8651781d (format 2) with human v9 branding; Blue Whale app-only deploy complete; quarantine and repo rename holds retained. | Awaiting explicit repository rename and final owner acceptance to close EV-05; release artifact signing owned separately by Amora 2.0. | 2026-10-09 | [Project Evergreen](project-evergreen.md) |
+| Keeper AI | Deterministic reports workspace with bounded optional Gemini review. | Proposed | Core KA-00–KA-06 deterministic reports & bounded Gemini retained; frame-evidence CV branch retired; timelapse stabilization spun out to standalone project. | Awaiting explicit authorization to begin KA-00 contracts, safety copy, structured evidence models, and verification fixtures. | 2026-10-09 | [Project Keeper AI](project-keeper-ai.md) |
+| Mugshot | Uploaded terrarium icon images and branding. | Proposed | Proposed terrarium icon branding; non-blocking optional lane held under current roadmap priorities. | Run MG-00 image dependency spike (sharp/multi-arch) when prioritized and authorized. | 2026-10-02 | [Project Mugshot](project-mugshot.md) |
+| Picasso Yoga | Fluid responsive layout and viewport regression coverage. | Paused | Paused; full-site responsive/accessibility pass deferred until feature UI stabilization. | Resume site-wide fluid layout pass (PY-00) when authorized following UI stabilization. | 2026-10-02 | [Project Picasso Yoga](project-picasso-yoga.md) |
+| Silly Eye | Guided, verified camera ingestion and health. | Paused | Paused; SE-00 research complete; sidecar selection awaits real Reolink hardware bench testing. | Awaiting owner-controlled Reolink FTPS/FTP hardware bench before sidecar selection. | 2026-10-02 | [Project Silly Eye](project-silly-eye.md) |
+| Stargate | Transactional email verification and account recovery. | Paused | SG-01, SG-02a/b, SG-03, SG-04 merged; invited activation dormant behind default-off flag; activation gate paused. | Paused awaiting owner authorization to complete the release gate and enable AUTH_V2_INVITED_ACTIVATION. | 2026-10-02 | [Project Stargate](project-stargate.md) |
+
+## Completed archive
+
+| Project | Description | Updated | Canonical tracker |
+| --- | --- | --- | --- |
+| Amora | Homelab-first launch and operational hardening. | 2026-07-12 | [Project Amora](project-amora.md) |
+| Arcadia | Polished, isolated, deterministic full-dashboard demo and E2E scenario. | 2026-07-13 | [Project Arcadia](project-arcadia.md) |
+| Blue Ribbon | Photo award scoring and ranking hardening. | 2026-07-12 | [Project Blue Ribbon](project-blue-ribbon.md) |
+| Documentation and Licensing | Newcomer-friendly documentation, clearer validation guidance, and GPL-3.0-or-later licensing. | 2026-10-11 | [Project Documentation and Licensing](project-documentation-licensing.md) |
+| Ecdysis | Gaia shedding unnecessary complexity. | 2026-09-22 | [Project Ecdysis](project-ecdysis.md) |
+| Frontend Feature Ownership | Decentralize feature event listeners and establish explicit frozen ports across app controls. | 2026-10-03 | [Project Frontend Feature Ownership](project-frontend-ownership.md) |
+| Gaia Logo Navigation | Reliable loading branding, a larger splash, and guarded header navigation to Overview. | 2026-10-10 | [Project Gaia Logo Navigation](project-gaia-logo-navigation.md) |
+| Iris | Live camera view on the Overview with honest snapshot fallback. | 2026-10-02 | [Project Iris](project-iris.md) |
+| Keeper of Books | Canonical repository documentation migration and cleanup. | 2026-07-12 | [Project Keeper of Books](project-keeper-of-books.md) |
+| Logbook | Resident-linked keeper notes and an optional keeper-set resident weight target. | 2026-10-01 | [Project Logbook](project-logbook.md) |
+| Looking Glass | Fuel-bounded, reference-linked LLM resident identity evaluation. | 2026-08-06 | [Project Looking Glass](project-looking-glass.md) |
+| Mind Eye | Generic, data-safe computer-vision foundation. | 2026-10-02 | [Project Mind Eye](project-mind-eye.md) |
+| Oracle | Provider-agnostic LLM routing and automation. | 2026-09-22 | [Project Oracle](project-oracle.md) |
+| Picasso | Design-system consistency, accessibility, and visual regression. | 2026-10-02 | [Project Picasso](project-picasso.md) |
+| Redline | Accessible, consistent form validation error indication across all forms. | 2026-07-21 | [Project Redline](project-redline.md) |
+| Repository Context | Scoped agent guidance, source navigation, and tracker execution briefs. | 2026-10-11 | [Project Repository Context](project-repository-context.md) |
+| Resident Measurements | Manual, explicitly attributed resident length measurements with series-aware history and export. | 2026-10-09 | [Project Resident Measurements](project-resident-measurements.md) |
+| Roadrunner | Halve uncached local full-gate wall time without weakening any gate. | 2026-10-01 | [Project Roadrunner](project-roadrunner.md) |
+| Sane Tiger | Blocking quality gates and structural regression ratchets. | 2026-07-12 | [Project Sane Tiger](project-sane-tiger.md) |
+| Space Scrap | Lower-cost sensor-controller research and replication guidance. | 2026-07-12 | [Project Space Scrap](project-space-scrap.md) |
+| Telemetry Evidence | Compile historical sensor evidence into downloadable reports. | 2026-09-06 | [Project Telemetry Evidence](project-telemetry-evidence.md) |
+| Timelapse Stabilization | Default-on selective render-stage 2D stabilization for timelapses using existing frame selections. | 2026-10-11 | [Project Timelapse Stabilization](project-timelapse-stabilization.md) |
+<!-- project-index:end -->
+
+## Maintenance contract
+
+- **Starting a project:** create `docs/projects/project-<slug>.md` with the required metadata, then
+  run `npm run update:project-index` and commit both files.
+- **Executing a project:** update metadata and the milestone ledger in every milestone PR, then
+  regenerate the index.
+- **Pausing or closing a project:** update the tracker metadata and regenerate this index before
+  merge, including any remaining follow-up work.
+- **Avoiding drift:** do not edit the generated table manually or copy plans into it.
+- **Keeping context small:** `current` and `next` are index summaries of 160 characters or fewer;
+  retain detailed status, decisions, dependencies, and evidence in the tracker body.
+- **Keeping history useful:** retain completed trackers as durable decision and delivery records;
+  do not remove their index entries.

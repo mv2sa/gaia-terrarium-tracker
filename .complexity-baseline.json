@@ -1,0 +1,4 @@
+{
+  "description": "Grandfathers functions whose OWN length (lines excluding nested functions) already exceeds the 120-line cap enforced by scripts/check-complexity.js (the cap itself is a code constant, not editable here). Ratchet: a listed function may only shrink; a new or grown over-cap NAMED function fails check:complexity. Prune entries as functions are split. Do not add an entry to grandfather new bloat — split the function instead.",
+  "functions": {}
+}

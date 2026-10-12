@@ -1,0 +1,511 @@
+{
+  "comparison_to_64_ms": {
+    "diagnostic_private_production_resolution_no_motion_no_observation_p95_ms": 274.0802,
+    "differences": [
+      "frozen_24x18_instead_of_private_production_resolution",
+      "no_motion",
+      "no_observation_append",
+      "isolated_empty_context_and_state",
+      "not_node_runner_end_to_end"
+    ],
+    "reported_isolated_child_ms": 64.2081,
+    "same_workload": false
+  },
+  "frozen_gate": {
+    "original_fixture_long_edge": 24,
+    "original_scope": "warm_in_process_classical_measure_scene_per_fixture_image",
+    "p95_latency_budget_ms": 250.0,
+    "peak_memory_budget_mib": 256.0,
+    "thresholds_changed": false
+  },
+  "inputs": {
+    "analysis_long_edge_values": [
+      1920
+    ],
+    "isolated_state_and_observations": true,
+    "paths_ids_content_emitted": false,
+    "private_natural_job_frames": 2,
+    "production_mounts_read_only": true,
+    "production_resolution_all": true
+  },
+  "limitations": {
+    "full_fresh_process_samples": 8,
+    "natural_429_ms_remains_authoritative": true,
+    "no_new_full_lifecycle_threshold_invented": true,
+    "p95_method": "nearest_rank; with this bounded sample it is the observed maximum",
+    "private_frames": 2
+  },
+  "node_lifecycle_fresh": {
+    "callback_to_runner_resolve_ms": {
+      "max_ms": 0.7018,
+      "median_ms": 0.6649,
+      "p95_ms": 0.7018,
+      "samples": 2
+    },
+    "child_to_first_stdout_ms": {
+      "max_ms": 348.8655,
+      "median_ms": 329.2934,
+      "p95_ms": 348.8655,
+      "samples": 2
+    },
+    "close_to_callback_ms": {
+      "max_ms": 0,
+      "median_ms": 0.0,
+      "p95_ms": 0,
+      "samples": 2
+    },
+    "end_to_end_ms": {
+      "max_ms": 366.2709,
+      "median_ms": 348.4602,
+      "p95_ms": 366.2709,
+      "samples": 2
+    },
+    "exit_to_close_ms": {
+      "max_ms": 0.1232,
+      "median_ms": 0.1222,
+      "p95_ms": 0.1232,
+      "samples": 2
+    },
+    "first_stdout_to_exit_ms": {
+      "max_ms": 19.1647,
+      "median_ms": 17.4419,
+      "p95_ms": 19.1647,
+      "samples": 2
+    },
+    "pre_spawn_ms": {
+      "max_ms": 0.9614,
+      "median_ms": 0.9581,
+      "p95_ms": 0.9614,
+      "samples": 2
+    },
+    "registry_duration_ms": {
+      "max_ms": 360.9632,
+      "median_ms": 343.166,
+      "p95_ms": 360.9632,
+      "samples": 2
+    },
+    "spawn_sync_ms": {
+      "max_ms": 2.9853,
+      "median_ms": 2.9487,
+      "p95_ms": 2.9853,
+      "samples": 2
+    },
+    "spawn_to_event_ms": {
+      "max_ms": 4.6429,
+      "median_ms": 4.6035,
+      "p95_ms": 4.6429,
+      "samples": 2
+    }
+  },
+  "node_lifecycle_warm": {
+    "callback_to_runner_resolve_ms": {
+      "max_ms": 0.7021,
+      "median_ms": 0.6637,
+      "p95_ms": 0.7021,
+      "samples": 6
+    },
+    "child_to_first_stdout_ms": {
+      "max_ms": 370.2587,
+      "median_ms": 337.2647,
+      "p95_ms": 370.2587,
+      "samples": 6
+    },
+    "close_to_callback_ms": {
+      "max_ms": 0,
+      "median_ms": 0.0,
+      "p95_ms": 0,
+      "samples": 6
+    },
+    "end_to_end_ms": {
+      "max_ms": 389.5928,
+      "median_ms": 355.2129,
+      "p95_ms": 389.5928,
+      "samples": 6
+    },
+    "exit_to_close_ms": {
+      "max_ms": 0.117,
+      "median_ms": 0.1159,
+      "p95_ms": 0.117,
+      "samples": 6
+    },
+    "first_stdout_to_exit_ms": {
+      "max_ms": 17.5943,
+      "median_ms": 16.1434,
+      "p95_ms": 17.5943,
+      "samples": 6
+    },
+    "pre_spawn_ms": {
+      "max_ms": 1.0373,
+      "median_ms": 1.0102,
+      "p95_ms": 1.0373,
+      "samples": 6
+    },
+    "registry_duration_ms": {
+      "max_ms": 384.2498,
+      "median_ms": 349.8463,
+      "p95_ms": 384.2498,
+      "samples": 6
+    },
+    "spawn_sync_ms": {
+      "max_ms": 3.0931,
+      "median_ms": 3.0243,
+      "p95_ms": 3.0931,
+      "samples": 6
+    },
+    "spawn_to_event_ms": {
+      "max_ms": 4.8318,
+      "median_ms": 4.7103,
+      "p95_ms": 4.8318,
+      "samples": 6
+    }
+  },
+  "privacy": {
+    "content_emitted": false,
+    "identifiers_emitted": false,
+    "paths_emitted": false,
+    "semantic_digests_retained": false
+  },
+  "provenance": {
+    "bounded_analysis_evidence_sha256": "900535d5451c14348070c671adf623373247f1dceb7c6a268d0deedea7a0a21f",
+    "deployed_image_digest": "sha256:7560ff0dd54e80f2f30f3a04a13f62d32b5422082a4e3a78be6c4e6780fe7f27",
+    "frozen_config_canonical_sha256": "b0307c444a08d8f3c0907a3ae7a68781b68af38dfb96f86fe74068de986e987f",
+    "frozen_config_file_sha256": "f1673e2adbf6a3be83038684d20139559133f31cfdf28323c4e60aadb1bfd2a4",
+    "measure_scene_source_aggregate_sha256": "31d3c428003ffc3cc7518a2fd78eb820d4fb852b0453d9eb49d18613dff450d2",
+    "natural_window_evidence_sha256": "c5d085dd2b2b98b82b942da77cb4389e22011a9d5c5a1c0f42d515a58f66775f",
+    "natural_window_observer_source_sha256": "384c7dd03ff3a0ceb8ebcc38c17d47f598d11bb7a7ceb0150d2b2cc8f2b2f39f",
+    "natural_window_rerun_required": false,
+    "post_window_activity": "isolated_privacy_safe_profiling_and_postprocessing_only",
+    "runner_source_sha256": "215d655e17b09c8385f903c381f3a9c98f923e9c7a779682cbcce7186239d704",
+    "runtime_or_collection_inputs_changed_since_window": false
+  },
+  "profile_schema_version": 1,
+  "python_stage_fresh": {
+    "analysis_composition": {
+      "max_ms": 0.0762,
+      "median_ms": 0.0723,
+      "p95_ms": 0.0762,
+      "samples": 2
+    },
+    "analysis_total": {
+      "max_ms": 259.9664,
+      "median_ms": 241.4952,
+      "p95_ms": 259.9664,
+      "samples": 2
+    },
+    "argument_parse": {
+      "max_ms": 2.6967,
+      "median_ms": 2.6444,
+      "p95_ms": 2.6967,
+      "samples": 2
+    },
+    "baseline_anomaly_evaluation": {
+      "max_ms": 10.0292,
+      "median_ms": 8.8143,
+      "p95_ms": 10.0292,
+      "samples": 2
+    },
+    "baseline_update": {
+      "max_ms": 8.0723,
+      "median_ms": 6.3617,
+      "p95_ms": 8.0723,
+      "samples": 2
+    },
+    "color_scene": {
+      "max_ms": 77.9922,
+      "median_ms": 71.2276,
+      "p95_ms": 77.9922,
+      "samples": 2
+    },
+    "context": {
+      "max_ms": 3.5097,
+      "median_ms": 3.2127,
+      "p95_ms": 3.5097,
+      "samples": 2
+    },
+    "hypotheses": {
+      "max_ms": 0.0051,
+      "median_ms": 0.0049,
+      "p95_ms": 0.0051,
+      "samples": 2
+    },
+    "image_decode_resize": {
+      "max_ms": 39.7869,
+      "median_ms": 37.2869,
+      "p95_ms": 39.7869,
+      "samples": 2
+    },
+    "interpreter_loader_estimate": {
+      "max_ms": 24.3225,
+      "median_ms": 23.8595,
+      "p95_ms": 24.3225,
+      "samples": 2
+    },
+    "json_serialization": {
+      "max_ms": 0.6324,
+      "median_ms": 0.5898,
+      "p95_ms": 0.6324,
+      "samples": 2
+    },
+    "motion": {
+      "max_ms": 104.9906,
+      "median_ms": 98.1837,
+      "p95_ms": 104.9906,
+      "samples": 2
+    },
+    "observation_persistence": {
+      "max_ms": 2.0981,
+      "median_ms": 2.0607,
+      "p95_ms": 2.0981,
+      "samples": 2
+    },
+    "path_validation": {
+      "max_ms": 0.055,
+      "median_ms": 0.0541,
+      "p95_ms": 0.055,
+      "samples": 2
+    },
+    "process_exit_and_pipe_close": {
+      "max_ms": 25.4562,
+      "median_ms": 22.2521,
+      "p95_ms": 25.4562,
+      "samples": 2
+    },
+    "profile_external_total": {
+      "max_ms": 368.6108,
+      "median_ms": 358.4218,
+      "p95_ms": 368.6108,
+      "samples": 2
+    },
+    "quality": {
+      "max_ms": 16.4869,
+      "median_ms": 16.2539,
+      "p95_ms": 16.4869,
+      "samples": 2
+    },
+    "regions": {
+      "max_ms": 0.0707,
+      "median_ms": 0.0706,
+      "p95_ms": 0.0707,
+      "samples": 2
+    },
+    "runtime_import": {
+      "max_ms": 70.2726,
+      "median_ms": 65.6562,
+      "p95_ms": 70.2726,
+      "samples": 2
+    },
+    "schema_assembly": {
+      "max_ms": 0.0068,
+      "median_ms": 0.0066,
+      "p95_ms": 0.0068,
+      "samples": 2
+    },
+    "state_persistence": {
+      "max_ms": 16.0358,
+      "median_ms": 13.1949,
+      "p95_ms": 16.0358,
+      "samples": 2
+    }
+  },
+  "python_stage_warm": {
+    "analysis_composition": {
+      "max_ms": 0.082,
+      "median_ms": 0.0702,
+      "p95_ms": 0.082,
+      "samples": 6
+    },
+    "analysis_total": {
+      "max_ms": 281.4188,
+      "median_ms": 259.8102,
+      "p95_ms": 281.4188,
+      "samples": 6
+    },
+    "argument_parse": {
+      "max_ms": 2.8112,
+      "median_ms": 2.7073,
+      "p95_ms": 2.8112,
+      "samples": 6
+    },
+    "baseline_anomaly_evaluation": {
+      "max_ms": 9.737,
+      "median_ms": 7.1554,
+      "p95_ms": 9.737,
+      "samples": 6
+    },
+    "baseline_update": {
+      "max_ms": 5.5776,
+      "median_ms": 5.2718,
+      "p95_ms": 5.5776,
+      "samples": 6
+    },
+    "color_scene": {
+      "max_ms": 84.4802,
+      "median_ms": 80.9097,
+      "p95_ms": 84.4802,
+      "samples": 6
+    },
+    "context": {
+      "max_ms": 3.5482,
+      "median_ms": 3.2584,
+      "p95_ms": 3.5482,
+      "samples": 6
+    },
+    "hypotheses": {
+      "max_ms": 0.005,
+      "median_ms": 0.0047,
+      "p95_ms": 0.005,
+      "samples": 6
+    },
+    "image_decode_resize": {
+      "max_ms": 57.0735,
+      "median_ms": 48.7469,
+      "p95_ms": 57.0735,
+      "samples": 6
+    },
+    "interpreter_loader_estimate": {
+      "max_ms": 24.7139,
+      "median_ms": 24.2875,
+      "p95_ms": 24.7139,
+      "samples": 6
+    },
+    "json_serialization": {
+      "max_ms": 0.6722,
+      "median_ms": 0.5837,
+      "p95_ms": 0.6722,
+      "samples": 6
+    },
+    "motion": {
+      "max_ms": 109.6142,
+      "median_ms": 101.0215,
+      "p95_ms": 109.6142,
+      "samples": 6
+    },
+    "observation_persistence": {
+      "max_ms": 2.7899,
+      "median_ms": 2.2059,
+      "p95_ms": 2.7899,
+      "samples": 6
+    },
+    "path_validation": {
+      "max_ms": 0.1561,
+      "median_ms": 0.0558,
+      "p95_ms": 0.1561,
+      "samples": 6
+    },
+    "process_exit_and_pipe_close": {
+      "max_ms": 19.7864,
+      "median_ms": 17.7976,
+      "p95_ms": 19.7864,
+      "samples": 6
+    },
+    "profile_external_total": {
+      "max_ms": 392.3343,
+      "median_ms": 369.8944,
+      "p95_ms": 392.3343,
+      "samples": 6
+    },
+    "quality": {
+      "max_ms": 18.9433,
+      "median_ms": 16.5375,
+      "p95_ms": 18.9433,
+      "samples": 6
+    },
+    "regions": {
+      "max_ms": 0.1084,
+      "median_ms": 0.0728,
+      "p95_ms": 0.1084,
+      "samples": 6
+    },
+    "runtime_import": {
+      "max_ms": 65.9334,
+      "median_ms": 62.6708,
+      "p95_ms": 65.9334,
+      "samples": 6
+    },
+    "schema_assembly": {
+      "max_ms": 0.0081,
+      "median_ms": 0.0064,
+      "p95_ms": 0.0081,
+      "samples": 6
+    },
+    "state_persistence": {
+      "max_ms": 13.2409,
+      "median_ms": 10.65,
+      "p95_ms": 13.2409,
+      "samples": 6
+    }
+  },
+  "recommendation": {
+    "expected_p95_margin_ms": 165.5198,
+    "fix": "Add a registry schema revision that retains wall time only for correlation, records lifecycle durations from Node monotonic time, and accepts privacy-safe Python perf_counter_ns stage durations. Keep worker_lifecycle_ms as an operational diagnostic; apply the unchanged frozen 250 ms gate only to its original measure_scene scope.",
+    "measured_production_resolution_measure_scene_p95_ms": 84.4802,
+    "production_semantics_changed": false,
+    "rollout_condition": "Keep measurements_only until the scoped monotonic marker is implemented, tested, and one unchanged natural window confirms both the scoped frozen gate and separately reported lifecycle health.",
+    "status": "proven_plan",
+    "threshold_changed": false
+  },
+  "registry": {
+    "duration_uses_wall_clock_in_production": true,
+    "excludes_node_pre_spawn": true,
+    "excludes_post_registry_event_persistence": true,
+    "marker_retained_after_completion": true,
+    "natural_evidence_duration_ms": [
+      403,
+      429
+    ],
+    "natural_p95_ms": 429,
+    "per_job_cleanup_exists": false,
+    "profile_used_monotonic_clock": true
+  },
+  "root_cause": {
+    "classification": "comparator_scope_mismatch_not_registry_delay",
+    "detail": "The 429 ms registry value measures almost the complete fresh process lifecycle for a production-resolution natural job. The 64.2081 ms value measures a frozen 24x18 isolated child with motion and observation persistence disabled. The frozen 250 ms gate was defined around warm in-process measure_scene per image, not process startup, imports, full runtime composition, persistence, or exit.",
+    "dominant_analysis_components_p95_ms": {
+      "color_scene": 84.4802,
+      "image_decode_resize": 57.0735,
+      "motion": 109.6142,
+      "quality": 18.9433
+    },
+    "dominant_full_lifecycle_stage": "analysis_total",
+    "dominant_full_lifecycle_stage_p95_ms": 281.4188,
+    "natural_registry_p95_ms": 429,
+    "node_end_to_end_reproduction_p95_ms": 389.5928,
+    "registry_reproduction_p95_ms": 384.2498,
+    "status": "proven"
+  },
+  "runs": {
+    "fresh_samples": 2,
+    "scene_events_count": 0,
+    "semantic_outputs_stable_per_frame": true,
+    "state_persistence_calls": [
+      2
+    ],
+    "warm_page_cache_samples": 6
+  },
+  "runtime": {
+    "algorithm_version": "1.1.0",
+    "analysis_profile": "bounded-inter-area-1920-v1",
+    "fresh_process_per_node_run": true,
+    "same_deployed_image": true
+  },
+  "safe_probes": {
+    "bytecode_change_recommended": false,
+    "diagnostic_no_motion_no_observation_total": {
+      "max_ms": 274.0802,
+      "median_ms": 257.5859,
+      "p95_ms": 274.0802,
+      "samples": 2
+    },
+    "diagnostic_only_not_recommended": true,
+    "duplicate_compute_candidate": "quality and color independently derive grayscale/HSV/Laplacian values; consolidation requires output-equivalence tests",
+    "duplicate_decode_present": false,
+    "image_change_recommended": false,
+    "lazy_import_expected_savings_ms": 0,
+    "lazy_import_reason": "all classical modules are required for every natural fixed-camera job",
+    "persistent_worker_production_safe": false,
+    "persistent_worker_reason": "runner has concurrent API and automation callers and no single serialized worker protocol; process isolation is part of current failure containment",
+    "python_no_site_imports_available": false,
+    "python_no_site_safe": false
+  },
+  "status": "root_cause_proven"
+}

@@ -1,0 +1,300 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bindOverview, loadOverview } from '../../public/app/features/overview/index.js';
+import { startOverviewLivePoll, stopOverviewLivePoll } from '../../public/app/features/overview/live-poll.js';
+import * as tabUrlController from '../../public/app/features/core/tab-url-controller.js';
+import { deferred, enclosure, evidenceFixture, response, stamp } from './evidence-fixture.js';
+
+describe('P1 Issue #747: Live probe readings frontend suite', () => {
+  let ctx;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    ctx = evidenceFixture();
+    // Load navigation banner + overview tab + timeline tab (after evidenceFixture which overwrites body)
+    document.body.innerHTML =
+      readFileSync('public/html/04-banners-sidebar-nav.html', 'utf8') +
+      readFileSync('public/html/06-tab-report.html', 'utf8') +
+      readFileSync('public/html/07-tab-observations-uploads.html', 'utf8');
+
+    tabUrlController.init(ctx);
+    ctx.deps.loadOverview = () => loadOverview(ctx);
+    ctx.actions.startOverviewLivePoll = () => startOverviewLivePoll(ctx);
+    ctx.actions.stopOverviewLivePoll = () => stopOverviewLivePoll();
+  });
+
+  afterEach(() => {
+    stopOverviewLivePoll();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const page = (items, next_cursor = null) => ({
+    scope: 'installation',
+    checked_at: stamp,
+    timezone: 'UTC',
+    items,
+    next_cursor
+  });
+
+  const overviewFetchCalls = () =>
+    ctx.deps.fetch.mock.calls.filter(c => String(c[0]).includes('/api/overview'));
+
+  describe('status copy rendering for all four live_basis states', () => {
+    it.each([
+      ['live', 'Live probe · Jul 10, 12:00 PM UTC'],
+      ['cycling', 'Sensor cycling · last reading Jul 10, 12:00 PM UTC'],
+      ['logged', 'Last probe reading · Jul 10, 12:00 PM UTC'],
+      ['offline', 'Sensors offline · last reading Jul 10, 12:00 PM UTC']
+    ])('renders %s status copy correctly: "%s"', async (liveBasis, expectedText) => {
+      const item = enclosure('test-enclosure');
+      item.sensors.live_basis = liveBasis;
+      item.sensors.probes[0].observed_at = '2026-07-10T12:00:00Z';
+      item.sensors.probes[0].live_basis = liveBasis;
+
+      ctx.deps.fetch.mockResolvedValue(response(page([item])));
+      await loadOverview(ctx);
+
+      const probeEl = document.querySelector('.overview-probe');
+      expect(probeEl).not.toBeNull();
+      expect(probeEl.querySelector('.overview-readings')).not.toBeNull();
+      const meta = probeEl.querySelector('p.evidence-meta');
+      expect(meta.textContent).toBe(expectedText);
+    });
+
+    it('renders offline with invalid/missing timestamp correctly', async () => {
+      const item = enclosure('test-enclosure');
+      item.sensors.live_basis = 'offline';
+      item.sensors.probes[0].observed_at = null;
+      item.sensors.probes[0].live_basis = 'offline';
+
+      ctx.deps.fetch.mockResolvedValue(response(page([item])));
+      await loadOverview(ctx);
+
+      const probeEl = document.querySelector('.overview-probe');
+      const meta = probeEl.querySelector('p.evidence-meta');
+      expect(meta.textContent).toBe('Sensors offline · last reading Time not recorded');
+    });
+
+    it('renders status copy in mean mode when configured', async () => {
+      const item = enclosure('mean-enclosure');
+      item.sensors.live_basis = 'live';
+      item.sensors.observed_at = '2026-07-10T12:00:00Z';
+      item.sensors.overview = {
+        mode: 'mean',
+        status: 'available',
+        mean: {
+          temperature_c: 24.5,
+          humidity_pct: 65,
+          temperature: { count: 2, expected: 2, min: 24, max: 25 },
+          humidity: { count: 2, expected: 2, min: 60, max: 70 }
+        }
+      };
+
+      ctx.deps.fetch.mockResolvedValue(response(page([item])));
+      await loadOverview(ctx);
+
+      const section = document.querySelector('.overview-sensors');
+      expect(section.textContent).toContain('Live probe · Jul 10, 12:00 PM UTC');
+      expect(section.querySelector('.overview-mean-metric')).not.toBeNull();
+    });
+  });
+
+  describe('60-second live polling timer start and stop', () => {
+    it('starts polling on 60-second intervals and stops when requested', async () => {
+      const item = enclosure();
+      ctx.deps.fetch.mockResolvedValue(response(page([item])));
+
+      // Initial load
+      await loadOverview(ctx);
+      expect(overviewFetchCalls()).toHaveLength(1);
+
+      // Start poll
+      startOverviewLivePoll(ctx, { intervalMs: 60000 });
+
+      // Advance 59s: no new fetch yet
+      await vi.advanceTimersByTimeAsync(59000);
+      expect(overviewFetchCalls()).toHaveLength(1);
+
+      // Advance 1s (total 60s): background poll fires
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(overviewFetchCalls()).toHaveLength(2);
+
+      // Stop polling
+      stopOverviewLivePoll();
+
+      // Advance another 120s: no further fetches
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(overviewFetchCalls()).toHaveLength(2);
+    });
+
+    it('wires startOverviewLivePoll from bindOverview when overview tab is active', async () => {
+      ctx.deps.fetch.mockResolvedValue(response(page([enclosure()])));
+      bindOverview(ctx);
+
+      // Advance 60s: poll timer scheduled from bindOverview should fire
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(overviewFetchCalls()).toHaveLength(1);
+    });
+  });
+
+  describe('tab switch and visibility pause / resume', () => {
+    it('stops polling when leaving the Overview tab and restarts when returning', async () => {
+      const item = enclosure();
+      ctx.deps.fetch.mockResolvedValue(response(page([item])));
+
+      await loadOverview(ctx);
+      startOverviewLivePoll(ctx, { intervalMs: 60000 });
+
+      expect(overviewFetchCalls()).toHaveLength(1);
+
+      // Switch to Timeline tab
+      tabUrlController.switchTab('tab-timeline');
+
+      // Advance 120s: no overview fetch should happen while on timeline tab
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(overviewFetchCalls()).toHaveLength(1);
+
+      // Switch back to Overview tab
+      tabUrlController.switchTab('tab-overview');
+
+      // 60s later on overview tab: poll fires
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(overviewFetchCalls()).toHaveLength(3); // switchTab loads overview + 60s poll loads overview
+    });
+
+    it('pauses when document is not visible and resumes immediately on foreground', async () => {
+      const item = enclosure();
+      ctx.deps.fetch.mockResolvedValue(response(page([item])));
+
+      await loadOverview(ctx);
+      startOverviewLivePoll(ctx, { intervalMs: 60000 });
+      expect(overviewFetchCalls()).toHaveLength(1);
+
+      // Simulate document becoming hidden
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      // Advance 180s in background: timer should not trigger fetches while hidden
+      await vi.advanceTimersByTimeAsync(180000);
+      expect(overviewFetchCalls()).toHaveLength(1);
+
+      // Return to foreground
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      // Resumed on foreground: immediately triggers a fetch
+      await vi.waitFor(() => expect(overviewFetchCalls()).toHaveLength(2));
+
+      // Continues periodic polling
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(overviewFetchCalls()).toHaveLength(3);
+    });
+
+    it('pauses periodic poll when user is idle per idle-return integration', async () => {
+      const item = enclosure();
+      ctx.deps.fetch.mockResolvedValue(response(page([item])));
+
+      let isIdle = true;
+      startOverviewLivePoll(ctx, { intervalMs: 60000, isIdle: () => isIdle });
+
+      // Advance 60s while idle: no fetch driven
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(overviewFetchCalls()).toHaveLength(0);
+
+      // User becomes active
+      isIdle = false;
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(overviewFetchCalls()).toHaveLength(1);
+    });
+  });
+
+  describe('generation guard: late responses ignored', () => {
+    it('discards late background response when newer load has already rendered', async () => {
+      const slowDef = deferred();
+      const fastDef = deferred();
+
+      // Call 1 (slow response from earlier poll)
+      ctx.deps.fetch.mockReturnValueOnce(slowDef.promise);
+      const slowLoad = loadOverview(ctx, { background: true });
+
+      // Call 2 (user refresh or newer foreground render)
+      ctx.deps.fetch.mockReturnValueOnce(fastDef.promise);
+      const fastLoad = loadOverview(ctx);
+
+      const fastItem = enclosure('fast-enclosure');
+      fastItem.terrarium.name = 'Fresh Generation Enclosure';
+      fastDef.resolve(response(page([fastItem])));
+      await fastLoad;
+
+      expect(document.querySelector('.overview-card h3').textContent).toBe('Fresh Generation Enclosure');
+
+      // Now earlier Call 1 finally resolves
+      const slowItem = enclosure('stale-enclosure');
+      slowItem.terrarium.name = 'Old Generation Enclosure';
+      slowDef.resolve(response(page([slowItem])));
+      await slowLoad;
+
+      // Late response MUST NOT overwrite newer render!
+      expect(document.querySelector('.overview-card h3').textContent).toBe('Fresh Generation Enclosure');
+      expect(document.querySelector('[data-enclosure="stale-enclosure"]')).toBeNull();
+    });
+  });
+
+  describe('aria-live="polite" announcements on change only without stealing focus', () => {
+    it('does not announce when sensor readings/status are identical, announces when changed, without stealing focus', async () => {
+      const statusEl = document.getElementById('overview-status');
+      expect(statusEl.getAttribute('aria-live')).toBe('polite');
+
+      const initialItem = enclosure('habitat-1');
+      initialItem.sensors.live_basis = 'live';
+      initialItem.sensors.probes[0].temperature_c = 28;
+
+      ctx.deps.fetch.mockResolvedValue(response(page([initialItem])));
+
+      // Initial load
+      await loadOverview(ctx);
+      expect(statusEl.textContent).toBe('Enclosures loaded.');
+
+      // Focus heading
+      const heading = document.getElementById('tab-overview-heading');
+      heading.focus();
+      expect(document.activeElement).toBe(heading);
+
+      // Poll tick 1: identical data
+      ctx.deps.fetch.mockResolvedValue(response(page([initialItem])));
+      await loadOverview(ctx, { background: true });
+
+      // Status text should NOT change; focus must NOT be stolen
+      expect(statusEl.textContent).toBe('Enclosures loaded.');
+      expect(document.activeElement).toBe(heading);
+
+      // Poll tick 2: temperature changed from 28 to 29
+      const updatedItem = enclosure('habitat-1');
+      updatedItem.sensors.live_basis = 'live';
+      updatedItem.sensors.probes[0].temperature_c = 29;
+
+      ctx.deps.fetch.mockResolvedValue(response(page([updatedItem])));
+      await loadOverview(ctx, { background: true });
+
+      // Status text SHOULD announce update
+      expect(statusEl.textContent).toBe('Sensor readings updated.');
+      // Focus must STILL not be stolen
+      expect(document.activeElement).toBe(heading);
+
+      // Poll tick 3: live_basis changed from live to cycling
+      const cyclingItem = enclosure('habitat-1');
+      cyclingItem.sensors.live_basis = 'cycling';
+      cyclingItem.sensors.probes[0].temperature_c = 29;
+
+      ctx.deps.fetch.mockResolvedValue(response(page([cyclingItem])));
+      await loadOverview(ctx, { background: true });
+
+      expect(statusEl.textContent).toBe('Sensor readings updated.');
+      expect(document.activeElement).toBe(heading);
+    });
+  });
+});

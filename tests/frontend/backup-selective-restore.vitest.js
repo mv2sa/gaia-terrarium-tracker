@@ -1,0 +1,231 @@
+import fs from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createStagedRestoreController } from '../../public/app/features/backup-restore/staged-restore.js';
+
+const source = fs.readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
+const hash = 'a'.repeat(64);
+const preview = { archive_scope: 'selective', checksum_verified: true, selection: { terrariums: ['fern'], categories: ['core'] }, categories: [{ id: 'core', status: 'included' }], files: [{ path: 'notes/fern/config.json', action: 'write' }], terrariums: [{ id: 'fern', name: 'Fern enclosure', action: 'create' }] };
+const job = (extra = {}) => ({ id: 'restore-2', sha256: hash, status: 'previewed', ...extra });
+const dormantPreview = () => ({ ...preview, selection: { terrariums: ['fern', 'room'], categories: ['core', 'sensor_authority'] },
+  categories: [{ id: 'core', status: 'included' }, { id: 'sensor_authority', status: 'included' }],
+  sensor_authority: { status: 'dormant', dla_root: 'b'.repeat(64), historical_sensor_events_count: 12345, logical_series_count: 8,
+    notice: 'dormant — requires offline Owner recovery tooling', activation_action: null } });
+const response = (data, ok = true) => ({ ok, json: async () => data });
+const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+let dispose;
+function fixture() {
+  document.body.innerHTML = source;
+  const ctx = { state: { backupAvailabilityKnown: true } };
+  const ports = { document, window, fetch: vi.fn(), currentRole: vi.fn(() => 'owner'), showToast: vi.fn(), showConfirmDialog: vi.fn().mockResolvedValue(true), anySettingsFormDirty: vi.fn(() => false), confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true), onApplied: vi.fn(), adoptProtectedJob: vi.fn(), isProtectedActive: vi.fn(() => false), syncExport: vi.fn() };
+  const controller = createStagedRestoreController(ctx, ports);
+  dispose = controller.bind();
+  const input = document.getElementById('restore-archive-file');
+  const file = new File(['synthetic zip'], 'synthetic.zip');
+  Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  controller.sync();
+  return { ctx, ports, controller, input, file, output: document.getElementById('restore-preview-output'), apply: document.getElementById('btn-restore-apply') };
+}
+async function stage(f, stagedPreview = preview) {
+  f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'uploaded' }))).mockResolvedValueOnce(response(job({ preview: stagedPreview })));
+  await f.controller.preview();
+}
+afterEach(() => { dispose?.(); dispose = null; window.localStorage.clear(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
+
+describe('upload-once staged restore', () => {
+  it('uploads once, verifies the same id/hash, requires preview and sends explicit SHA-confirmed mode', async () => {
+    const f = fixture(); expect(f.apply.disabled).toBe(true);
+    await stage(f); expect(f.ctx.state.dataProtectionBusy).toBe(false); expect(f.apply.disabled).toBe(false);
+    expect(f.ports.fetch.mock.calls[0][1].body).toBeInstanceOf(FormData);
+    expect(f.ports.fetch.mock.calls[0][1].body.get('archive').name).toBe('synthetic.zip');
+    expect(f.output.textContent).toContain('Selective backup · format 2');
+    expect(f.output.textContent).toContain('Checksum verification: passed');
+    f.ports.fetch.mockResolvedValueOnce(response({ files_written: ['notes/fern/config.json'], preview })); await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenLastCalledWith('/api/backup/restore/jobs/restore-2/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sha256: hash, mode: 'additive' }) });
+    expect(f.ports.fetch.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toHaveLength(1);
+    expect(f.ports.onApplied).toHaveBeenCalledOnce(); expect(f.output.textContent).toContain('1 file(s) written');
+    expect(window.localStorage.length).toBe(0);
+  });
+  it('leads with accessible dormant counts and never offers browser activation or exposes the recovery root', async () => {
+    const f = fixture(); const stagedPreview = dormantPreview(); await stage(f, stagedPreview);
+    expect(f.output.getAttribute('aria-live')).toBe('polite'); expect(f.output.tabIndex).toBe(0);
+    expect(f.output.textContent.startsWith('Canonical sensor history · dormant copy')).toBe(true);
+    expect(f.output.textContent).toContain('Historical sensor events: 12,345. Logical series: 8.');
+    expect(f.output.textContent).toContain('Restores a separate dormant copy');
+    expect(f.output.textContent).toContain('does not overwrite or activate live sensor history');
+    expect(f.output.textContent).toContain('Offline Owner recovery tooling is required to inspect, re-pair and activate it');
+    expect(f.output.textContent).not.toContain(stagedPreview.sensor_authority.dla_root);
+    expect([...document.querySelectorAll('button, a')].some(element => /activate|cut.?over/i.test(element.textContent))).toBe(false);
+    document.getElementById('restore-mode').value = 'overwrite';
+    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [], preview: stagedPreview })); await f.controller.apply();
+    expect(f.ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('does not overwrite or activate live sensor history') }));
+    expect(f.ports.showConfirmDialog.mock.calls[0][0]).toMatchObject({ scrollable: true, reviewLabel: 'Restore confirmation details' });
+    expect(f.ports.showConfirmDialog.mock.calls[0][0].message).toContain(hash);
+    expect(f.ports.fetch).toHaveBeenLastCalledWith('/api/backup/restore/jobs/restore-2/apply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sha256: hash, mode: 'overwrite' }) });
+    expect(f.ports.fetch.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toHaveLength(1);
+  });
+  it.each([null, { status: 'active' }, { historical_sensor_events_count: -1 }, { logical_series_count: '8' }, { activation_action: '/activate' }])('refuses an incomplete or non-dormant sensor summary %#', async changes => {
+    const f = fixture(); const stagedPreview = dormantPreview();
+    stagedPreview.sensor_authority = changes === null ? null : { ...stagedPreview.sensor_authority, ...changes };
+    await stage(f, stagedPreview);
+    expect(f.output.textContent).toContain('Dormant sensor history preview could not be verified'); expect(f.apply.disabled).toBe(true);
+    await f.controller.apply(); expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+  });
+  it('requires a dormant summary for selected canonical history, but allows an honestly empty dormant copy', async () => {
+    const f = fixture(); const stagedPreview = dormantPreview(); delete stagedPreview.sensor_authority;
+    await stage(f, stagedPreview); expect(f.apply.disabled).toBe(true);
+    f.controller.reset();
+    stagedPreview.sensor_authority = { ...dormantPreview().sensor_authority, historical_sensor_events_count: 0, logical_series_count: 0 };
+    await stage(f, stagedPreview); expect(f.output.textContent).toContain('Historical sensor events: 0. Logical series: 0.'); expect(f.apply.disabled).toBe(false);
+  });
+  it('names explicit overwrite and leaves settings drafts untouched after cancellation', async () => {
+    const f = fixture(); await stage(f); document.getElementById('restore-mode').value = 'overwrite';
+    f.ports.showConfirmDialog.mockResolvedValueOnce(false); await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+    expect(f.ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Explicit overwrite') }));
+    f.ports.anySettingsFormDirty.mockReturnValue(true); f.ports.confirmDiscardSettingsChanges.mockResolvedValueOnce(false); await f.controller.apply();
+    expect(f.ports.fetch).toHaveBeenCalledTimes(2); expect(f.ports.onApplied).not.toHaveBeenCalled();
+  });
+  it('fences a mode change during confirmation and a reset during dirty confirmation', async () => {
+    const f = fixture(); await stage(f); let confirm;
+    f.ports.showConfirmDialog.mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }));
+    const pending = f.controller.apply(); document.getElementById('restore-mode').value = 'overwrite'; confirm(true); await pending; expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+    f.ports.anySettingsFormDirty.mockReturnValue(true); f.ports.confirmDiscardSettingsChanges.mockImplementationOnce(() => new Promise(resolve => { confirm = resolve; }));
+    const second = f.controller.apply(); await flush(); f.controller.reset(); confirm(true); await second; expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+  });
+  it('adopts a protected job without a second upload or changing protected UI ownership', async () => {
+    const f = fixture(); const protectedJob = job({ preview: { archive_scope: 'protected_resident_profile' } });
+    f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(protectedJob)); await f.controller.preview();
+    expect(f.ports.adoptProtectedJob).toHaveBeenCalledWith(protectedJob); expect(f.ports.fetch).toHaveBeenCalledTimes(2); expect(f.controller.active()).toBe(false);
+  });
+  it('keeps keeper continuity additive and distinct from enclosure restores', async () => {
+    const f = fixture(); f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ preview: { archive_scope: 'keeper_continuity', event_count: 2, additions: 1, no_ops: 1, conflicting_ids: [] } })));
+    document.getElementById('restore-mode').value = 'overwrite'; await f.controller.preview();
+    expect(document.getElementById('restore-mode').value).toBe('additive'); expect(document.getElementById('restore-mode').disabled).toBe(true);
+    expect(f.output.textContent).toContain('No accounts, access, roles');
+    f.ports.fetch.mockResolvedValueOnce(response({ archive_scope: 'keeper_continuity', additions: 1, no_ops: 1 })); await f.controller.apply();
+    expect(f.output.textContent).toContain('Accounts and access stay unchanged');
+  });
+  it.each(['keeper', 'demo'])('refuses staged requests for %s', async role => {
+    const f = fixture(); f.ports.currentRole.mockReturnValue(role); await f.controller.preview(); await f.controller.recover();
+    expect(f.ports.fetch).not.toHaveBeenCalled(); expect(f.apply.disabled).toBe(true);
+  });
+  it('refuses real requests in demo, unknown availability, during export and active protected jobs', async () => {
+    const f = fixture(); f.ctx.state.demoModeActive = true; await f.controller.preview(); f.ctx.state.demoModeActive = false;
+    f.ctx.state.backupAvailabilityKnown = false; await f.controller.preview(); f.ctx.state.backupAvailabilityKnown = true;
+    f.ctx.state.dataProtectionBusy = true; await f.controller.preview(); f.ctx.state.dataProtectionBusy = false;
+    f.ports.isProtectedActive.mockReturnValue(true); await f.controller.preview(); expect(f.ports.fetch).not.toHaveBeenCalled();
+  });
+  it('keeps malformed or mismatched staged metadata from authorizing apply', async () => {
+    const f = fixture(); f.ports.fetch.mockResolvedValueOnce(response({ id: 'bad' })); await f.controller.preview();
+    expect(f.output.textContent).toContain('could not be verified'); expect(f.apply.disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ sha256: 'b'.repeat(64), preview }))); await f.controller.preview();
+    expect(f.output.textContent).toContain('does not match'); expect(f.apply.disabled).toBe(true);
+  });
+  it('keeps incomplete checksum verification unavailable instead of enabling apply', async () => {
+    const f = fixture(); f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ preview: { ...preview, checksum_verified: false } }))); await f.controller.preview();
+    expect(f.output.textContent).toContain('verification is incomplete'); expect(f.apply.disabled).toBe(true);
+  });
+  it('requires a fresh review after a context epoch change and clears busy after an apply reload', async () => {
+    const f = fixture(); await stage(f); f.ctx.state.evidenceEpoch = 1; f.controller.sync();
+    expect(f.apply.disabled).toBe(true); await f.controller.apply(); expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+    expect(document.getElementById('staged-restore-recovery').textContent).toContain('context changed');
+    f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ preview }))); await f.controller.refresh();
+    f.ports.onApplied.mockImplementationOnce(() => { f.ctx.state.evidenceEpoch = 2; });
+    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] })); await f.controller.apply();
+    expect(f.ctx.state.dataProtectionBusy).toBe(false);
+  });
+  it('fences stale upload, preview and apply completions at reset boundaries', async () => {
+    const f = fixture(); let complete;
+    f.ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const pending = f.controller.preview(); f.controller.reset(); complete(response(job())); await pending;
+    expect(f.controller.model.job).toBeNull(); expect(f.ctx.state.dataProtectionBusy).toBe(false);
+    f.ports.fetch.mockResolvedValueOnce(response(job())).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const second = f.controller.preview(); await flush(); f.controller.reset(); complete(response(job({ preview }))); await second;
+    expect(f.controller.model.preview).toBeNull();
+    await stage(f); f.ports.fetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const third = f.controller.apply(); await flush(); f.controller.reset(); complete(response({ files_written: ['synthetic'] })); await third;
+    expect(f.ports.onApplied).not.toHaveBeenCalled();
+  });
+  it('clears old preview on file selection, but refuses abandoning an active staged job', async () => {
+    const f = fixture(); f.input.dispatchEvent(new Event('change')); expect(f.output.textContent).toContain('Preview the selected');
+    await stage(f); f.input.dispatchEvent(new Event('change')); expect(f.ports.showToast).toHaveBeenCalledWith(expect.stringContaining('Finish or cancel'), 'error');
+    expect(f.controller.active()).toBe(true); expect(f.apply.disabled).toBe(false);
+  });
+});
+
+describe('restore recovery and failure', () => {
+  it('persists only the id/hash and recovers preview through the real status and preview ports', async () => {
+    const f = fixture(); await stage(f);
+    const saved = JSON.parse(window.localStorage.getItem('terrarium_selective_restore_job_v2'));
+    expect(saved).toEqual({ id: 'restore-2', sha256: hash });
+    f.controller.reset(); f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ preview }))); await f.controller.recover();
+    expect(f.controller.model.preview).toEqual(preview); expect(f.apply.disabled).toBe(false);
+  });
+  it.each(['applying', 'aborting', 'applied', 'aborted'])('does not offer a duplicate apply for recovered %s', async status => {
+    const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response(job({ status }))); await f.controller.refresh();
+    expect(f.apply.disabled).toBe(true); expect(f.ports.fetch).toHaveBeenCalledTimes(3);
+    expect(f.controller.active()).toBe(!['applied', 'aborted'].includes(status));
+  });
+  it('offers explicit resume with original mode and honest partial-write copy', async () => {
+    const f = fixture(); await stage(f);
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'interrupted', mode: 'overwrite' }))).mockResolvedValueOnce(response(job({ preview, status: 'interrupted' }))); await f.controller.refresh();
+    expect(f.apply.textContent).toBe('Resume restore'); expect(f.output.textContent).toContain('without rolling back');
+    expect(document.getElementById('restore-mode').value).toBe('overwrite'); expect(document.getElementById('restore-mode').disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [] })); await f.controller.apply(); expect(f.ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Resume this restore?' }));
+  });
+  it('retains dormant notice and SHA-bound Resume after an interrupted sensor restore without re-uploading', async () => {
+    const f = fixture(); const stagedPreview = dormantPreview(); await stage(f, stagedPreview);
+    f.ports.fetch.mockResolvedValueOnce(response(job({ status: 'interrupted', mode: 'overwrite' })))
+      .mockResolvedValueOnce(response(job({ preview: stagedPreview, status: 'interrupted' }))); await f.controller.refresh();
+    expect(f.apply.textContent).toBe('Resume restore'); expect(f.apply.disabled).toBe(false);
+    expect(f.output.textContent).toContain('Canonical sensor history · dormant copy');
+    expect(f.output.textContent).toContain('without rolling back');
+    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [], preview: stagedPreview })); await f.controller.apply();
+    expect(f.ports.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Resume this restore?' }));
+    expect(JSON.parse(f.ports.fetch.mock.calls.at(-1)[1].body)).toEqual({ sha256: hash, mode: 'overwrite' });
+    expect(f.ports.fetch.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toHaveLength(1);
+  });
+  it('keeps dormant counts and Finish available when terminal persistence is pending', async () => {
+    const f = fixture(); const stagedPreview = dormantPreview(); await stage(f, stagedPreview);
+    f.ports.fetch.mockResolvedValueOnce(response({ persistence_warning: { code: 'RESTORE_APPLY_PERSIST_FAILED' } })); await f.controller.apply();
+    expect(f.apply.textContent).toBe('Finish restore'); expect(f.apply.disabled).toBe(false);
+    expect(f.output.textContent).toContain('Historical sensor events: 12,345. Logical series: 8.');
+    expect(f.output.textContent).toContain('Care entries remain paused');
+    f.ports.fetch.mockResolvedValueOnce(response({ files_written: [], preview: stagedPreview })); await f.controller.apply();
+    expect(f.ports.showConfirmDialog).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Finish this restore?', message: expect.stringContaining('does not overwrite or activate live sensor history') }));
+    expect(JSON.parse(f.ports.fetch.mock.calls.at(-1)[1].body)).toEqual({ sha256: hash, mode: 'additive' });
+    expect(f.ports.fetch.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toHaveLength(1);
+  });
+  it('preserves a failed apply as a recovery state, with retry and no fabricated success', async () => {
+    const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response({ error: 'Disk full', code: 'RESTORE_DISK_FULL' }, false)); await f.controller.apply();
+    expect(f.output.textContent).toContain('Earlier files may already'); expect(f.apply.disabled).toBe(true); expect(f.ports.onApplied).not.toHaveBeenCalled();
+    f.ports.fetch.mockResolvedValueOnce(response({ error: 'Status offline' }, false)); await f.controller.refresh(); expect(f.output.textContent).toContain('Refresh status to retry');
+  });
+  it('rejects a mismatched recovery hash and failed preview response', async () => {
+    const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response(job({ sha256: 'b'.repeat(64) }))); await f.controller.refresh();
+    expect(f.output.textContent).toContain('no longer matches'); expect(f.apply.disabled).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ sha256: 'c'.repeat(64), preview }))); await f.controller.refresh();
+    expect(f.output.textContent).toContain('could not be verified');
+  });
+  it('clears an authoritatively expired job instead of trapping the next upload', async () => {
+    const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response({ code: 'RESTORE_JOB_NOT_FOUND', error: 'Gone' }, false)); await f.controller.refresh();
+    expect(f.controller.active()).toBe(false); expect(f.output.textContent).toContain('expired'); expect(window.localStorage.length).toBe(0);
+  });
+  it('makes cancellation explicit, does not pretend to roll back, and permits a new selection', async () => {
+    const f = fixture(); await stage(f); f.ports.showConfirmDialog.mockResolvedValueOnce(false); await f.controller.cancel(); expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'aborted' })); await f.controller.cancel();
+    expect(f.output.textContent).toContain('Already-restored files remain'); expect(f.controller.active()).toBe(false); expect(window.localStorage.length).toBe(0);
+  });
+  it('retains recovery on cancellation error and incomplete cancellation', async () => {
+    const f = fixture(); await stage(f); f.ports.fetch.mockResolvedValueOnce(response({ error: 'Locked' }, false)); await f.controller.cancel();
+    expect(f.output.textContent).toContain('Locked'); expect(f.controller.active()).toBe(true);
+    f.ports.fetch.mockResolvedValueOnce(response({ status: 'interrupted' })); await f.controller.cancel(); expect(f.output.textContent).toContain('Cancellation is not complete');
+  });
+  it('ignores corrupt browser pointers and rebinds one listener set with abort cleanup', async () => {
+    const f = fixture(); window.localStorage.setItem('terrarium_selective_restore_job_v2', '{bad'); await f.controller.recover(); expect(f.ports.fetch).not.toHaveBeenCalled();
+    const second = createStagedRestoreController(f.ctx, f.ports); const abort = new AbortController(); dispose = second.bind({ signal: abort.signal });
+    f.ports.fetch.mockResolvedValueOnce(response(job())).mockResolvedValueOnce(response(job({ preview }))); document.getElementById('btn-restore-dry-run').click();
+    await vi.waitFor(() => expect(second.model.preview).toEqual(preview)); expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+    abort.abort(); expect(second.model.job).toBeNull(); await second.preview(); expect(f.ports.fetch).toHaveBeenCalledTimes(2);
+  });
+});

@@ -1,0 +1,576 @@
+{
+  "benchmark_schema_version": 1,
+  "candidate_results": [
+    {
+      "artifact": {
+        "available": false,
+        "checksum": null,
+        "checksum_status": "not_available",
+        "license_status": "unverified"
+      },
+      "candidate_id": "torchvision-deeplabv3-mobilenet-v3-large",
+      "decision": "rejected_preflight",
+      "dependencies": {
+        "default_dependency_impact": "Rejected: PyTorch/Torchvision are not added to vision/requirements.txt or the default image.",
+        "packages": [
+          "torch",
+          "torchvision"
+        ],
+        "runtime_status": "not_available"
+      },
+      "failed_gates": [
+        "artifact_license_not_approved",
+        "artifact_checksum_not_verified",
+        "artifact_not_available",
+        "runtime_dependencies_not_available"
+      ],
+      "signals": {
+        "glass_obstruction_quality": {
+          "calibration": null,
+          "false_alert_rate": null,
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": false
+          },
+          "precision": null,
+          "recall": null,
+          "status": "not_run_preflight_rejected"
+        },
+        "semantic_label_presence": {
+          "calibration": null,
+          "false_alert_rate": null,
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": true
+          },
+          "precision": null,
+          "recall": null,
+          "status": "not_run_preflight_rejected"
+        }
+      },
+      "source": {
+        "license_spdx": "BSD-3-Clause",
+        "license_status": "approved",
+        "revision": "v0.24.1",
+        "taxonomy_mapping": "No approved mapping from source classes to Mind Eye's generic taxonomy.",
+        "url": "https://github.com/pytorch/vision"
+      }
+    }
+  ],
+  "classical_baseline": {
+    "fixture_results": [
+      {
+        "conditions": [
+          "stable"
+        ],
+        "expected_labels": [
+          "vegetation"
+        ],
+        "fixture_id": "fixture-a-001",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 97.912,
+          "brightness_stddev": 24.6334,
+          "edge_density_pct": 21.2963,
+          "focus_laplacian_variance": 5315.6848,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 0.0,
+          "scene_green_pct": 88.4259,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 40.4606,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "train"
+      },
+      {
+        "conditions": [
+          "stable"
+        ],
+        "expected_labels": [
+          "wood_decor"
+        ],
+        "fixture_id": "fixture-a-002",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 86.9676,
+          "brightness_stddev": 31.7706,
+          "edge_density_pct": 19.4444,
+          "focus_laplacian_variance": 6974.4352,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 89.3519,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 43.8704,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "train"
+      },
+      {
+        "conditions": [
+          "stable"
+        ],
+        "expected_labels": [
+          "substrate_leaf_litter"
+        ],
+        "fixture_id": "fixture-a-003",
+        "framing": "partial",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 91.6528,
+          "brightness_stddev": 26.3672,
+          "edge_density_pct": 17.5926,
+          "focus_laplacian_variance": 4767.2685,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 90.2778,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 90.2778,
+          "texture_score": 34.6111,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution",
+            "incompatible_framing",
+            "incomparable_context"
+          ]
+        },
+        "split": "train"
+      },
+      {
+        "conditions": [
+          "stable"
+        ],
+        "expected_labels": [
+          "unknown"
+        ],
+        "fixture_id": "fixture-a-004",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 45.5046,
+          "brightness_stddev": 56.365,
+          "edge_density_pct": 15.7407,
+          "focus_laplacian_variance": 21633.8796,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 0.0,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 70.0185,
+          "underexposed_pixel_pct": 91.2037
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "train"
+      },
+      {
+        "conditions": [
+          "stable"
+        ],
+        "expected_labels": [
+          "substrate_leaf_litter"
+        ],
+        "fixture_id": "fixture-b-001",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 87.4769,
+          "brightness_stddev": 25.5812,
+          "edge_density_pct": 13.8889,
+          "focus_laplacian_variance": 4428.9352,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 92.1296,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 29.9074,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "validation"
+      },
+      {
+        "conditions": [
+          "lighting_transition"
+        ],
+        "expected_labels": [
+          "unknown"
+        ],
+        "fixture_id": "fixture-b-002",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 126.2917,
+          "brightness_stddev": 0.8888,
+          "edge_density_pct": 0.0,
+          "focus_laplacian_variance": 5.0802,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 90.2778,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 90.2778,
+          "texture_score": 1.0833,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution",
+            "out_of_focus",
+            "lighting_transition"
+          ]
+        },
+        "split": "validation"
+      },
+      {
+        "conditions": [
+          "fog"
+        ],
+        "expected_labels": [
+          "glass_obstruction"
+        ],
+        "fixture_id": "fixture-b-003",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 164.1713,
+          "brightness_stddev": 25.2085,
+          "edge_density_pct": 15.7407,
+          "focus_laplacian_variance": 4818.8375,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 0.0,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 33.169,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "validation"
+      },
+      {
+        "conditions": [
+          "blur"
+        ],
+        "expected_labels": [
+          "wood_decor"
+        ],
+        "fixture_id": "fixture-b-004",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 101.7546,
+          "brightness_stddev": 21.4342,
+          "edge_density_pct": 18.75,
+          "focus_laplacian_variance": 3021.8919,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 88.4259,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 29.0023,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "validation"
+      },
+      {
+        "conditions": [
+          "reflection"
+        ],
+        "expected_labels": [
+          "water"
+        ],
+        "fixture_id": "fixture-c-001",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 116.875,
+          "brightness_stddev": 8.3282,
+          "edge_density_pct": 8.7963,
+          "focus_laplacian_variance": 529.4844,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 10.6481,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 12.125,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "test"
+      },
+      {
+        "conditions": [
+          "occlusion"
+        ],
+        "expected_labels": [
+          "unknown"
+        ],
+        "fixture_id": "fixture-c-002",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 69.9028,
+          "brightness_stddev": 42.3652,
+          "edge_density_pct": 17.5926,
+          "focus_laplacian_variance": 12307.2685,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 0.0,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 55.6111,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution",
+            "ir_like_presentation"
+          ]
+        },
+        "split": "test"
+      },
+      {
+        "conditions": [
+          "stable"
+        ],
+        "expected_labels": [
+          "vegetation"
+        ],
+        "fixture_id": "fixture-c-003",
+        "framing": "partial",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 96.5972,
+          "brightness_stddev": 21.2431,
+          "edge_density_pct": 15.7407,
+          "focus_laplacian_variance": 3072.9167,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 0.0,
+          "scene_green_pct": 91.2037,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 26.3889,
+          "underexposed_pixel_pct": 0.0
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution",
+            "incompatible_framing",
+            "incomparable_context"
+          ]
+        },
+        "split": "test"
+      },
+      {
+        "conditions": [
+          "stable"
+        ],
+        "expected_labels": [
+          "unknown"
+        ],
+        "fixture_id": "fixture-c-004",
+        "framing": "full_frame",
+        "measurement_status": "measured",
+        "measurements": {
+          "brightness_mean": 46.8287,
+          "brightness_stddev": 63.2328,
+          "edge_density_pct": 16.6667,
+          "focus_laplacian_variance": 25853.9861,
+          "overexposed_pixel_pct": 0.0,
+          "scene_brown_pct": 0.0,
+          "scene_green_pct": 0.0,
+          "scene_yellow_pct": 0.0,
+          "texture_score": 80.6713,
+          "underexposed_pixel_pct": 89.3519
+        },
+        "quality": {
+          "qualified_for_baseline": false,
+          "reasons": [
+            "insufficient_resolution"
+          ]
+        },
+        "split": "test"
+      }
+    ],
+    "signals": {
+      "quality_qualification": {
+        "calibration": null,
+        "false_alert_rate": null,
+        "precision": null,
+        "qualified_frame_count": 0,
+        "reason": "quality qualification is a baseline eligibility gate, not a label classifier",
+        "recall": null
+      },
+      "scene_color_measurements": {
+        "calibration": null,
+        "false_alert_rate": null,
+        "measurement_coverage": 1.0,
+        "precision": null,
+        "reason": "classical baseline emits measurements, not semantic labels",
+        "recall": null
+      }
+    },
+    "split_summaries": {
+      "test": {
+        "expected_label_count": 4,
+        "fixture_count": 4,
+        "partial_shot_count": 1,
+        "quality_qualified_count": 0,
+        "unknown_reference_count": 2
+      },
+      "train": {
+        "expected_label_count": 4,
+        "fixture_count": 4,
+        "partial_shot_count": 1,
+        "quality_qualified_count": 0,
+        "unknown_reference_count": 1
+      },
+      "validation": {
+        "expected_label_count": 4,
+        "fixture_count": 4,
+        "partial_shot_count": 0,
+        "quality_qualified_count": 0,
+        "unknown_reference_count": 1
+      }
+    }
+  },
+  "failure_behavior": {
+    "corrupt_model": {
+      "evidence": "vision/tests/test_semantic_model.py::test_model_and_image_validation_fail_closed",
+      "expected_adapter_status": "corrupt_model",
+      "expected_fallback": "classical"
+    },
+    "missing_model": {
+      "evidence": "vision/tests/test_semantic_model.py::test_model_and_image_validation_fail_closed",
+      "expected_adapter_status": "missing_model",
+      "expected_fallback": "classical"
+    },
+    "slow_model": {
+      "evidence": "vision/tests/test_semantic_model.py::test_runner_failures_timeout_clock_and_invalid_output_fail_closed",
+      "expected_adapter_status": "timeout",
+      "expected_fallback": "classical"
+    },
+    "unknown_output": {
+      "evidence": "vision/tests/test_semantic_model.py::test_runner_failures_timeout_clock_and_invalid_output_fail_closed",
+      "expected_adapter_status": "invalid_output",
+      "expected_fallback": "classical"
+    }
+  },
+  "fixture_pack": "../fixtures/mind-eye-neutral",
+  "fixture_validation": {
+    "fixture_count": 12,
+    "splits": {
+      "strategy": "grouped-contiguous-v1",
+      "units": [
+        {
+          "camera_id": "camera-1",
+          "enclosure_id": "enclosure-a",
+          "fixture_ids": [
+            "fixture-a-001",
+            "fixture-a-002",
+            "fixture-a-003",
+            "fixture-a-004"
+          ],
+          "sequence_end": 4,
+          "sequence_start": 1,
+          "split": "train"
+        },
+        {
+          "camera_id": "camera-1",
+          "enclosure_id": "enclosure-b",
+          "fixture_ids": [
+            "fixture-b-001",
+            "fixture-b-002",
+            "fixture-b-003",
+            "fixture-b-004"
+          ],
+          "sequence_end": 4,
+          "sequence_start": 1,
+          "split": "validation"
+        },
+        {
+          "camera_id": "camera-2",
+          "enclosure_id": "enclosure-b",
+          "fixture_ids": [
+            "fixture-c-001",
+            "fixture-c-002",
+            "fixture-c-003",
+            "fixture-c-004"
+          ],
+          "sequence_end": 4,
+          "sequence_start": 1,
+          "split": "test"
+        }
+      ]
+    },
+    "total_bytes": 10930
+  },
+  "methodology": {
+    "calibration": "Use held-out confidence bins only when a candidate emits calibrated scores; report expected calibration error and bin counts.",
+    "classical_baseline": "vision.color_features.measure_scene plus vision.image_quality.assess_image_quality",
+    "fixture_order": "fixture_id ascending",
+    "held_out_split_strategy": "grouped-contiguous-v1; validation and test remain enclosure/camera/time holdouts",
+    "latency": "On the deployment host, run a warmed model-only child process for each fixture, use time.perf_counter_ns around runner invocation, report median and p95 milliseconds, and do not overlap capture jobs.",
+    "partial_shot": "Report the two committed partial-frame fixtures separately and never allow them to update the full-frame classical baseline.",
+    "peak_memory": "On the deployment host, sample the child process /proc/<pid>/status VmHWM after each isolated run; report the maximum MiB and include model load plus inference.",
+    "training": "No training runs in CI. This configuration runs deterministic measurement-only evidence over committed fixtures."
+  },
+  "run": {
+    "opencv_threads": 1,
+    "pythonhashseed": "0",
+    "seed": 20260712
+  }
+}

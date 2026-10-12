@@ -1,0 +1,466 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appState } from '../../public/app/app-state.js';
+import {
+  demoAssetImageUrl,
+  init,
+  refreshDemoModeRibbon,
+  resetDemoMode,
+  startDemoModeFromOnboarding,
+  autoEnterDemoSandboxForDemoRole,
+  exitDemoMode
+} from '../../public/app/features/backup-restore/index.js';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.innerHTML = '';
+  appState.auth = { role: null };
+});
+
+describe('backup/restore demo-mode feature seam', () => {
+  it('provisions demo mode and refreshes dashboard actions through registered seams', async () => {
+    document.body.innerHTML = `
+      <button id="btn-start-demo-mode">🧪 Explore Demo</button>
+      <div id="demo-mode-ribbon" hidden></div>
+      <input id="date-select">
+    `;
+    const state = {
+      onboardingInitial: true,
+      demoModeActive: false,
+      demoTerrariumId: null,
+      selectedDate: '2026-07-10',
+      activeTerrarium: 'gaia'
+    };
+    const actions = {
+      closeOnboarding: vi.fn(),
+      fetchTerrariums: vi.fn(() => {
+        state.activeTerrarium = 'demo-arcadia';
+        return Promise.resolve({ needsSetup: false });
+      }),
+      applyTerrariumSettings: vi.fn(),
+      fetchConfig: vi.fn(() => Promise.resolve()),
+      fetchData: vi.fn(() => Promise.resolve()),
+      fetchLastSighting: vi.fn(),
+      fetchAvailableReports: vi.fn(),
+      fetchUnconfirmedSightings: vi.fn(),
+      loadOnboardingChecklist: vi.fn(),
+      syncStateToUrl: vi.fn(),
+      getActiveTabId: vi.fn(() => 'tab-report'),
+      showToast: vi.fn(),
+      setOnboardingError: vi.fn()
+    };
+    init({ state, deps: { document, window }, actions });
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ enabled: true, authenticated: true })
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          provisioned: true,
+          terrariumId: 'demo-arcadia',
+          anchorDate: '2026-07-12'
+        })
+      }));
+
+    await startDemoModeFromOnboarding();
+
+    expect(fetch).toHaveBeenCalledWith('/api/demo/provision', { method: 'POST' });
+    expect(state.onboardingInitial).toBe(false);
+    expect(state.demoModeActive).toBe(true);
+    expect(state.demoTerrariumId).toBe('demo-arcadia');
+    expect(state.selectedDate).toBe('2026-07-12');
+    expect(document.getElementById('demo-mode-ribbon').hidden).toBe(false);
+    expect(document.getElementById('date-select').value).toBe('2026-07-12');
+    expect(actions.fetchTerrariums).toHaveBeenCalled();
+    expect(actions.fetchData).toHaveBeenCalled();
+    expect(actions.fetchLastSighting).not.toHaveBeenCalled();
+    expect(actions.syncStateToUrl).toHaveBeenCalledWith('2026-07-12', 'tab-report', 'demo-arcadia');
+    expect(actions.showToast).toHaveBeenCalledWith(expect.stringContaining('Demo workspace is ready'), 'success');
+  });
+
+  it('keeps the launcher disabled when Local Auth authentication fails', async () => {
+    document.body.innerHTML = `
+      <button id="btn-start-demo-mode">🧪 Explore Demo</button>
+      <p id="demo-launcher-status"></p>
+    `;
+    const actions = { setOnboardingError: vi.fn() };
+    init({
+      state: { demoModeActive: false },
+      deps: { document, window },
+      actions
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ enabled: false, authenticated: false })
+    }));
+
+    await startDemoModeFromOnboarding();
+
+    const button = document.getElementById('btn-start-demo-mode');
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.dataset.demoLauncherAvailable).toBe('false');
+    expect(document.getElementById('demo-launcher-status').textContent)
+      .toContain('requires Local Auth');
+    expect(actions.setOnboardingError).toHaveBeenCalledWith(
+      'Arcadia requires Local Auth and an authenticated session.'
+    );
+  });
+
+  it('auto-enters demo sandbox for demo role with an unprovisioned session', async () => {
+    document.body.innerHTML = `
+      <div id="demo-mode-ribbon" hidden></div>
+      <input id="date-select">
+    `;
+    appState.auth = { role: 'demo' };
+    const state = {
+      demoModeActive: false,
+      demoTerrariumId: null,
+      selectedDate: '2026-07-10',
+      activeTerrarium: null
+    };
+    const actions = {
+      fetchTerrariums: vi.fn(() => {
+        state.activeTerrarium = 'demo-arcadia';
+        return Promise.resolve({ needsSetup: false });
+      }),
+      applyTerrariumSettings: vi.fn(),
+      fetchConfig: vi.fn(() => Promise.resolve()),
+      fetchData: vi.fn(() => Promise.resolve()),
+      fetchLastSighting: vi.fn(),
+      fetchAvailableReports: vi.fn(),
+      fetchUnconfirmedSightings: vi.fn(),
+      loadOnboardingChecklist: vi.fn(),
+      syncStateToUrl: vi.fn(),
+      getActiveTabId: vi.fn(() => 'tab-report'),
+      showToast: vi.fn()
+    };
+    init({ state, deps: { document, window }, actions });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        provisioned: true,
+        terrariumId: 'demo-arcadia',
+        anchorDate: '2026-07-12'
+      })
+    }));
+
+    await autoEnterDemoSandboxForDemoRole();
+
+    expect(fetch).toHaveBeenCalledWith('/api/demo/provision', { method: 'POST' });
+    expect(state.demoModeActive).toBe(true);
+    expect(state.demoTerrariumId).toBe('demo-arcadia');
+    expect(state.selectedDate).toBe('2026-07-12');
+    expect(document.getElementById('demo-mode-ribbon').hidden).toBe(false);
+    expect(document.getElementById('date-select').value).toBe('2026-07-12');
+    expect(actions.fetchTerrariums).toHaveBeenCalled();
+    expect(actions.fetchData).toHaveBeenCalled();
+    expect(actions.fetchLastSighting).not.toHaveBeenCalled();
+    expect(actions.syncStateToUrl).toHaveBeenCalledWith('2026-07-12', 'tab-report', 'demo-arcadia');
+  });
+
+  it('does not re-provision for demo role when demo mode is already active', async () => {
+    appState.auth = { role: 'demo' };
+    const state = { demoModeActive: true };
+    init({ state, deps: { document, window }, actions: {} });
+    vi.stubGlobal('fetch', vi.fn());
+
+    await autoEnterDemoSandboxForDemoRole();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-enter demo sandbox for owner role', async () => {
+    appState.auth = { role: 'owner' };
+    const state = { demoModeActive: false };
+    init({ state, deps: { document, window }, actions: {} });
+    vi.stubGlobal('fetch', vi.fn());
+
+    await autoEnterDemoSandboxForDemoRole();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-enter demo sandbox for keeper role', async () => {
+    appState.auth = { role: 'keeper' };
+    const state = { demoModeActive: false };
+    init({ state, deps: { document, window }, actions: {} });
+    vi.stubGlobal('fetch', vi.fn());
+
+    await autoEnterDemoSandboxForDemoRole();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a toast without crashing when demo auto-provision fails', async () => {
+    appState.auth = { role: 'demo' };
+    const state = { demoModeActive: false };
+    const actions = { showToast: vi.fn() };
+    init({ state, deps: { document, window }, actions });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: 'Demo provisioning unavailable.' })
+    }));
+
+    await autoEnterDemoSandboxForDemoRole();
+
+    expect(fetch).toHaveBeenCalledWith('/api/demo/provision', { method: 'POST' });
+    expect(state.demoModeActive).not.toBe(true);
+    expect(actions.showToast).toHaveBeenCalledWith('Demo provisioning unavailable.', 'error');
+  });
+
+  it('does not request demo status without authenticated Local Auth and resolves committed assets', async () => {
+    document.body.innerHTML = `
+      <button id="btn-start-demo-mode" title="stale title">Explore Demo</button>
+      <p id="demo-launcher-status"></p>
+      <div id="demo-mode-ribbon"></div>
+    `;
+    const state = { demoModeActive: true };
+    init({ state, deps: { document, window }, actions: {} });
+    window.localStorage.setItem('terrarium-demo-active', '1');
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({ enabled: false, authenticated: false })
+    })));
+
+    await refreshDemoModeRibbon();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('/api/auth/status');
+    expect(state.demoModeActive).toBe(false);
+    expect(document.getElementById('demo-mode-ribbon').hidden).toBe(true);
+    expect(document.getElementById('btn-start-demo-mode')).toHaveProperty('disabled', true);
+    expect(document.getElementById('btn-start-demo-mode').getAttribute('aria-describedby'))
+      .toBe('demo-launcher-status');
+    expect(document.getElementById('btn-start-demo-mode').hasAttribute('title')).toBe(false);
+    expect(document.getElementById('demo-launcher-status').textContent)
+      .toContain('requires Local Auth');
+    expect(demoAssetImageUrl('demo://assets/arcadia-overview-night'))
+      .toBe('/api/images/timelapse/demo-asset/arcadia-overview-night');
+    expect(demoAssetImageUrl('not-a-demo-asset')).toBe('');
+  });
+
+  it('replaces every real global control surface with accessible Demo Mode explanations', async () => {
+    document.body.innerHTML = `
+      <div id="demo-mode-ribbon" hidden></div>
+      <div id="diagnostics-live-actions"></div>
+      <div id="diagnostics-live-content"></div>
+      <div id="diagnostics-demo-unavailable" hidden></div>
+      <div id="data-protection-live-controls"></div>
+      <div id="data-protection-demo-unavailable" hidden></div>
+      <div id="support-diagnostics-live-controls"></div>
+      <div id="support-diagnostics-demo-unavailable" hidden></div>
+      <div id="manage-terrariums-live-controls"></div>
+      <div id="manage-terrariums-demo-unavailable" hidden></div>
+    `;
+    const state = { demoModeActive: false };
+    init({ state, deps: { document, window }, actions: {} });
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ enabled: true, authenticated: true })
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ provisioned: true })
+      }));
+
+    await refreshDemoModeRibbon();
+
+    expect(state.demoModeActive).toBe(true);
+    for (const id of [
+      'diagnostics-live-actions',
+      'diagnostics-live-content',
+      'data-protection-live-controls',
+      'support-diagnostics-live-controls',
+      'manage-terrariums-live-controls'
+    ]) {
+      expect(document.getElementById(id).hidden).toBe(true);
+    }
+    for (const id of [
+      'diagnostics-demo-unavailable',
+      'data-protection-demo-unavailable',
+      'support-diagnostics-demo-unavailable',
+      'manage-terrariums-demo-unavailable'
+    ]) {
+      expect(document.getElementById(id).hidden).toBe(false);
+    }
+  });
+
+  it('rejects expired Demo status and clears stale Demo content before registry loading', async () => {
+    document.body.innerHTML = `
+      <button id="btn-start-demo-mode">Explore Demo</button>
+      <div id="demo-mode-ribbon"></div>
+    `;
+    const state = {
+      demoModeActive: true,
+      demoTerrariumId: 'demo-arcadia',
+      currentObservations: [{ demo: true }],
+      currentReport: { demo: true },
+      trendCharts: {}
+    };
+    const actions = { invalidateSettingsForms: vi.fn() };
+    init({ state, deps: { document, window }, actions });
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ enabled: true, authenticated: true })
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          provisioned: true,
+          terrariumId: 'demo-arcadia',
+          expired: true,
+          oversized: false
+        })
+      }));
+
+    await refreshDemoModeRibbon();
+
+    expect(state.demoModeActive).toBe(false);
+    expect(state.demoTerrariumId).toBeNull();
+    expect(state.currentObservations).toEqual([]);
+    expect(state.currentUploads).toEqual([]);
+    expect(document.getElementById('demo-mode-ribbon').hidden).toBe(true);
+  });
+
+  it('confirms and restores the pristine scenario through the authenticated reset lifecycle', async () => {
+    document.body.innerHTML = `
+      <button id="btn-reset-demo-mode">Reset Demo</button>
+      <input id="date-select">
+    `;
+    const state = {
+      demoModeActive: true,
+      selectedDate: '2026-07-10',
+      activeTerrarium: 'demo-arcadia'
+    };
+    const actions = {
+      showConfirmDialog: vi.fn().mockResolvedValue(true),
+      readJsonResponse: vi.fn(async resp => resp.json()),
+      fetchTerrariums: vi.fn().mockResolvedValue({ needsSetup: false }),
+      applyTerrariumSettings: vi.fn(),
+      fetchConfig: vi.fn().mockResolvedValue(),
+      fetchData: vi.fn().mockResolvedValue(),
+      fetchLastSighting: vi.fn(),
+      fetchAvailableReports: vi.fn(),
+      fetchUnconfirmedSightings: vi.fn(),
+      loadOnboardingChecklist: vi.fn(),
+      syncStateToUrl: vi.fn(),
+      getActiveTabId: vi.fn(() => 'tab-report'),
+      showToast: vi.fn()
+    };
+    init({ state, deps: { document, window }, actions });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ anchorDate: '2026-07-12' })
+    }));
+
+    await resetDemoMode();
+
+    expect(actions.showConfirmDialog).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Reset Arcadia demo?',
+      confirmLabel: 'Reset Demo'
+    }));
+    expect(fetch).toHaveBeenCalledWith('/api/demo/reset', { method: 'POST' });
+    expect(state.selectedDate).toBe('2026-07-12');
+    expect(document.getElementById('date-select').value).toBe('2026-07-12');
+    expect(actions.fetchData).toHaveBeenCalled();
+    expect(actions.syncStateToUrl).toHaveBeenCalledWith('2026-07-12', 'tab-report', 'demo-arcadia');
+    expect(document.getElementById('btn-reset-demo-mode')).toHaveProperty('disabled', false);
+  });
+
+  it('keeps current Demo state and reports an error when reset returns a failed HTTP response', async () => {
+    document.body.innerHTML = `
+      <button id="btn-reset-demo-mode">Reset Demo</button>
+      <div id="demo-mode-ribbon"></div>
+      <input id="date-select" value="2026-07-10">
+    `;
+    const state = {
+      demoModeActive: true,
+      demoTerrariumId: 'demo-arcadia',
+      selectedDate: '2026-07-10',
+      activeTerrarium: 'demo-arcadia'
+    };
+    const actions = {
+      showConfirmDialog: vi.fn().mockResolvedValue(true),
+      readJsonResponse: vi.fn(async resp => resp.json()),
+      fetchTerrariums: vi.fn(),
+      fetchData: vi.fn(),
+      syncStateToUrl: vi.fn(),
+      showToast: vi.fn()
+    };
+    init({ state, deps: { document, window }, actions });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'Reset failed safely.' })
+    }));
+
+    await resetDemoMode();
+
+    expect(state.selectedDate).toBe('2026-07-10');
+    expect(state.demoTerrariumId).toBe('demo-arcadia');
+    expect(actions.fetchTerrariums).not.toHaveBeenCalled();
+    expect(actions.fetchData).not.toHaveBeenCalled();
+    expect(actions.syncStateToUrl).not.toHaveBeenCalled();
+    expect(actions.showToast).toHaveBeenCalledWith('Reset failed safely.', 'error');
+    expect(actions.showToast).not.toHaveBeenCalledWith(
+      'Arcadia was restored to its pristine synthetic scenario.',
+      'success'
+    );
+  });
+
+  it('clears Demo caches and restores the real enclosure when exiting', async () => {
+    document.body.innerHTML = `
+      <div id="demo-mode-ribbon"></div>
+      <input id="date-select">
+    `;
+    const destroy = vi.fn();
+    const state = {
+      demoModeActive: true,
+      demoTerrariumId: 'demo-arcadia',
+      selectedDate: '2026-07-12',
+      activeTerrarium: 'demo-arcadia',
+      currentObservations: [{ demo: true }],
+      currentReport: { demo: true },
+      trendCharts: { humidity: { destroy } }
+    };
+    const actions = {
+      fetchTerrariums: vi.fn(async () => {
+        state.activeTerrarium = 'gaia';
+        return { needsSetup: false };
+      }),
+      applyTerrariumSettings: vi.fn(),
+      fetchConfig: vi.fn(),
+      fetchData: vi.fn(),
+      fetchLastSighting: vi.fn(),
+      fetchAvailableReports: vi.fn(),
+      fetchUnconfirmedSightings: vi.fn(),
+      loadOnboardingChecklist: vi.fn(),
+      getActiveTabId: vi.fn(() => 'tab-report'),
+      syncStateToUrl: vi.fn(),
+      showToast: vi.fn(),
+      invalidateSettingsForms: vi.fn()
+    };
+    init({ state, deps: { document, window }, actions });
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ deleted: true }) })));
+
+    await exitDemoMode();
+
+    expect(state.demoModeActive).toBe(false);
+    expect(state.demoTerrariumId).toBeNull();
+    expect(state.currentObservations).toEqual([]);
+    expect(state.currentUploads).toEqual([]);
+    expect(destroy).toHaveBeenCalled();
+    expect(actions.fetchData).toHaveBeenCalled();
+    expect(actions.syncStateToUrl).toHaveBeenCalledWith(
+      '2026-07-12',
+      'tab-report',
+      'gaia',
+      { replace: true }
+    );
+  });
+});

@@ -1,0 +1,14 @@
+{
+  "geometry": "normalized_xywh",
+  "labels": [
+    "animal_candidate",
+    "glass_obstruction",
+    "substrate_leaf_litter",
+    "unknown",
+    "vegetation",
+    "water",
+    "wood_decor"
+  ],
+  "review_status": "keeper_reviewed_required",
+  "schema_version": 1
+}

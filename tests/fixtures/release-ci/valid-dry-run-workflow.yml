@@ -1,0 +1,47 @@
+# Fixture: valid dry-run release workflow.
+# This is a committed test fixture, not a real workflow.
+
+name: Release Dry Run (fixture)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to validate"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Validate ledger reservation
+        run: |
+          node -e "
+            const { isVersionReserved } = require('./lib/services/release-ledger');
+          "
+
+      - name: Dry-run multi-arch build
+        run: |
+          set -euo pipefail
+          DRY_RUN_OUTPUT="$(mktemp -d)"
+          trap 'rm -rf "${DRY_RUN_OUTPUT}"' EXIT
+          docker buildx build \
+            --target "runtime" \
+            --platform "linux/amd64,linux/arm64" \
+            --output "type=oci,dest=${DRY_RUN_OUTPUT}/image.tar" \
+            --tag "ghcr.io/mv2sa/terrarium-tracker:${{ inputs.version }}" \
+            --build-arg "IMAGE_REVISION=${{ github.sha }}" \
+            --build-arg "IMAGE_VERSION=${{ inputs.version }}" \
+            --attest type=sbom \
+            --attest type=provenance,mode=max \
+            .

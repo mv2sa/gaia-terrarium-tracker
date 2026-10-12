@@ -1,0 +1,237 @@
+{
+  "aggregate_delta_safety": {
+    "bounded_motion": {
+      "behavior_drift_detected": true,
+      "categories_exact": false
+    },
+    "bounded_working_raster_scene": {
+      "behavior_drift_detected": true,
+      "exact_pct": 0.0
+    },
+    "exact_full_resolution_motion_reductions": {
+      "camera_classes": 2,
+      "categories_exact": true,
+      "max_abs": 0.0,
+      "mean_abs": 0.0,
+      "min_exact_pct": 100.0
+    },
+    "exact_full_resolution_quality_reductions": {
+      "camera_classes": 2,
+      "max_abs": 0.0,
+      "mean_abs": 0.0,
+      "min_exact_pct": 100.0
+    },
+    "exact_full_resolution_scene_reductions": {
+      "camera_classes": 2,
+      "max_abs": 0.0,
+      "mean_abs": 0.0,
+      "min_exact_pct": 100.0
+    },
+    "neutral_640x480": {
+      "bounded": {
+        "exact_pct": 100.0,
+        "max_abs": 0.0,
+        "mean_abs": 0.0,
+        "values": 100
+      },
+      "bounded_motion": {
+        "categories_exact": true,
+        "exact_pct": 100.0,
+        "max_abs": 0.0,
+        "mean_abs": 0.0,
+        "values": 18
+      },
+      "grayscale_first_quality": {
+        "exact_pct": 50.0,
+        "max_abs": 1.0,
+        "mean_abs": 0.257,
+        "values": 4
+      },
+      "histogram": {
+        "exact_pct": 100.0,
+        "max_abs": 0.0,
+        "mean_abs": 0.0,
+        "values": 100
+      },
+      "optimized": {
+        "exact_pct": 100.0,
+        "max_abs": 0.0,
+        "mean_abs": 0.0,
+        "values": 100
+      },
+      "optimized_motion": {
+        "categories_exact": true,
+        "exact_pct": 100.0,
+        "max_abs": 0.0,
+        "mean_abs": 0.0,
+        "values": 18
+      },
+      "optimized_quality": {
+        "exact_pct": 100.0,
+        "max_abs": 0.0,
+        "mean_abs": 0.0,
+        "values": 4
+      },
+      "stride": {
+        "exact_pct": 100.0,
+        "max_abs": 0.0,
+        "mean_abs": 0.0,
+        "values": 100
+      }
+    },
+    "private_resolution_class": "3840x2160"
+  },
+  "allocation_evidence": {
+    "color_stddev_vmhwm_mib": {
+      "max": 379.2422,
+      "min": 369.9531
+    },
+    "interpretation": "Full-frame float64 reductions and motion scratch arrays set high water; freed arrays remain in allocator arenas. OpenCV threads amplify but do not explain the live-array peaks.",
+    "opencv_threads_after_cv_stages": 8,
+    "quality_var_vmhwm_mib": {
+      "max": 261.5039,
+      "min": 261.4883
+    },
+    "zero_live_arrays_after_gc_rss_mib": {
+      "max": 252.9531,
+      "min": 243.4492
+    },
+    "zero_live_arrays_after_malloc_trim_rss_mib": {
+      "max": 65.5625,
+      "min": 65.5156
+    }
+  },
+  "array_sizes_mib": {
+    "bgr_or_rgb_uint8": 23.7305,
+    "gray_mask_or_edge_uint8": 7.9102,
+    "single_channel_float32": 31.6406,
+    "single_channel_float64": 63.2812
+  },
+  "natural_cli_vmhwm_mib": {
+    "frozen_gate": 256.0,
+    "historical_correlated_worker": 426.832,
+    "motion": {
+      "max": 455.4453,
+      "min": 446.6016
+    },
+    "no_motion": {
+      "max": 374.4453,
+      "min": 365.6445
+    }
+  },
+  "option_vmhwm_mib": {
+    "natural_motion_bounded_1920": {
+      "max": 157.7422,
+      "min": 155.6172
+    },
+    "natural_motion_decode_cache": {
+      "max": 455.5156,
+      "min": 446.6172
+    },
+    "natural_motion_histogram": {
+      "max": 436.3828,
+      "min": 427.7188
+    },
+    "natural_motion_hybrid_bounded_threads1": {
+      "max": 199.5625,
+      "min": 199.5039
+    },
+    "natural_motion_release_between": {
+      "max": 374.1992,
+      "min": 365.6328
+    },
+    "natural_motion_stride": {
+      "max": 156.5703,
+      "min": 154.5039
+    },
+    "natural_motion_threads1": {
+      "max": 360.1836,
+      "min": 360.0625
+    },
+    "optimized_threads1": {
+      "max": 191.2148,
+      "min": 191.2148
+    }
+  },
+  "privacy": {
+    "paths_names_content_emitted": false,
+    "private_absolute_metrics_emitted": false,
+    "private_frames_used_locally": true,
+    "production_data_writes": 0
+  },
+  "profile_schema_version": 1,
+  "recommendation": {
+    "engineering_target_vmhwm_mib": 192.0,
+    "minimum_gate_margin_mib": 64.0,
+    "preferred_design": "Decode once, process exact scalar scene/quality reductions with bounded scratch and one OpenCV thread, and bound motion registration/measurement to a versioned 1920-pixel-long-edge working raster. Rebuild disposable baselines under a new algorithm version before rollout.",
+    "production_edit_applied": false,
+    "proven_bounded_full_cli_max_mib": 157.7422,
+    "proven_bounded_margin_mib": 98.2578,
+    "reason_not_drop_in": "The bounded raster changed private full-resolution numeric outputs and motion categories; it is viable for memory but requires versioned acceptance tests and baseline relearning.",
+    "unchanged_gate_mib": 256.0
+  },
+  "root_cause": {
+    "baseline_anomaly_serialization_increment_mib": 0.0,
+    "classification": "resolution_scaled_live_arrays_plus_allocator_retention",
+    "operations": [
+      "cv2.Laplacian(..., CV_64F) followed by ndarray.var",
+      "numpy.std(gray)",
+      "numpy.abs(float64_laplacian)",
+      "cv2.phaseCorrelate float32 conversion and DFT scratch",
+      "motion normalization float32 expressions",
+      "repeated full-resolution cv2.imread and color conversions"
+    ],
+    "status": "proven"
+  },
+  "stage_vmhwm_mib": {
+    "baseline_anomaly": {
+      "max": 455.6211,
+      "min": 446.7227
+    },
+    "color_regions": {
+      "max": 374.3359,
+      "min": 365.5859
+    },
+    "context_observed_illumination": {
+      "max": 70.4062,
+      "min": 69.918,
+      "note": "Natural current day frames resolved illumination from schedule; the direct observed-illumination fallback was separately exercised."
+    },
+    "decode_1": {
+      "max": 119.2305,
+      "min": 118.8047
+    },
+    "imports": {
+      "max": 66.6562,
+      "min": 66.6133
+    },
+    "motion": {
+      "max": 455.6211,
+      "min": 446.7227
+    },
+    "observed_illumination_direct_probe": {
+      "max": 118.6016,
+      "min": 118.5859
+    },
+    "quality": {
+      "max": 253.7383,
+      "min": 253.5742
+    },
+    "runtime_serialization": {
+      "max": 455.6211,
+      "min": 446.7227
+    }
+  },
+  "status": "root_cause_proven_viable_reduction_proven_production_change_not_applied",
+  "workload": {
+    "day_camera_count": 2,
+    "day_camera_dimensions_differed": false,
+    "entrypoint": "vision.cli",
+    "explicit_isolated_terrarium_and_state": true,
+    "mode": "measurements_only",
+    "motion_and_no_motion_profiled": true,
+    "resolution_classes": [
+      "3840x2160"
+    ]
+  }
+}

@@ -1,0 +1,277 @@
+{
+  "config_version": 1,
+  "evaluation_window": {
+    "id": "me09-neutral-shadow-v1",
+    "locked_before_final_run": true,
+    "source": "bounded neutral-id fixtures",
+    "window_end": "2026-07-03T23:59:59+00:00",
+    "window_start": "2026-07-01T00:00:00+00:00"
+  },
+  "frozen_settings": {
+    "algorithm_version": "1.0.0",
+    "color_change_percentage_points_strictly_greater_than": 20.0,
+    "consecutive_comparable_frames": 3,
+    "learning_min_days": 3,
+    "learning_min_samples": 24,
+    "max_retained_samples": 120,
+    "practical_floors": {
+      "brightness_mean": 5.0,
+      "brightness_stddev": 2.0,
+      "edge_density_pct": 1.0,
+      "focus_laplacian_variance": 5.0,
+      "overexposed_pixel_pct": 2.0,
+      "scene_brown_pct": 2.0,
+      "scene_green_pct": 2.0,
+      "scene_yellow_pct": 2.0,
+      "texture_score": 2.0,
+      "underexposed_pixel_pct": 2.0
+    },
+    "robust_deviation_threshold": 3.5,
+    "rolling_horizon_days": 90,
+    "schema_version": 2,
+    "stale_after_days": 21
+  },
+  "host_budget": {
+    "p95_latency_ms": 250.0,
+    "peak_memory_mib": 256.0,
+    "single_worker_only": true
+  },
+  "legacy_comparator": {
+    "brown_warning_pct": 5.0,
+    "green_min_pct": 30.0
+  },
+  "fixtures": [
+    {
+      "baseline": {
+        "scene_brown_pct": 19.0,
+        "scene_green_pct": 8.0
+      },
+      "expected": {
+        "legacy_alert_frames": 2,
+        "p0_anomaly_frames": 0,
+        "p0_events": 0,
+        "p0_suppressed": false
+      },
+      "frames": [
+        {
+          "measurements": {
+            "scene_brown_pct": 19.0,
+            "scene_green_pct": 8.0
+          }
+        },
+        {
+          "measurements": {
+            "scene_brown_pct": 19.0,
+            "scene_green_pct": 8.0
+          }
+        }
+      ],
+      "id": "neutral-stable-a",
+      "kind": "stable"
+    },
+    {
+      "baseline": {
+        "scene_brown_pct": 6.0,
+        "scene_green_pct": 31.0
+      },
+      "expected": {
+        "legacy_alert_frames": 2,
+        "p0_anomaly_frames": 0,
+        "p0_events": 0,
+        "p0_suppressed": false
+      },
+      "frames": [
+        {
+          "measurements": {
+            "scene_brown_pct": 6.0,
+            "scene_green_pct": 31.0
+          }
+        },
+        {
+          "measurements": {
+            "scene_brown_pct": 6.0,
+            "scene_green_pct": 31.0
+          }
+        }
+      ],
+      "id": "neutral-stable-b",
+      "kind": "stable"
+    },
+    {
+      "baseline": {
+        "scene_brown_pct": 1.0,
+        "scene_green_pct": 10.0
+      },
+      "expected": {
+        "legacy_alert_frames": 0,
+        "p0_anomaly_frames": 1,
+        "p0_events": 1,
+        "p0_suppressed": false
+      },
+      "frames": [
+        {
+          "measurements": {
+            "scene_brown_pct": 1.0,
+            "scene_green_pct": 31.0
+          }
+        },
+        {
+          "measurements": {
+            "scene_brown_pct": 1.0,
+            "scene_green_pct": 31.0
+          }
+        },
+        {
+          "measurements": {
+            "scene_brown_pct": 1.0,
+            "scene_green_pct": 31.0
+          }
+        }
+      ],
+      "id": "persistent-neutral-shift",
+      "kind": "labeled_anomaly"
+    },
+    {
+      "baseline": {
+        "scene_brown_pct": 1.0,
+        "scene_green_pct": 10.0
+      },
+      "expected": {
+        "legacy_alert_frames": 1,
+        "p0_anomaly_frames": 0,
+        "p0_events": 0,
+        "p0_suppressed": false
+      },
+      "frames": [
+        {
+          "context": {
+            "capture_type": "keeper_upload",
+            "comparable_for_fixed_camera_baseline": false,
+            "framing": "partial"
+          },
+          "measurements": {
+            "scene_brown_pct": 12.0,
+            "scene_green_pct": 5.0
+          },
+          "quality": {
+            "qualified_for_baseline": false,
+            "reasons": [
+              "non_fixed_camera_source",
+              "incompatible_framing"
+            ]
+          }
+        }
+      ],
+      "id": "upload-partial-excluded",
+      "kind": "contamination"
+    },
+    {
+      "baseline": {
+        "scene_brown_pct": 1.0,
+        "scene_green_pct": 10.0
+      },
+      "expected": {
+        "legacy_alert_frames": 1,
+        "p0_anomaly_frames": 0,
+        "p0_events": 0,
+        "p0_suppressed": false
+      },
+      "frames": [
+        {
+          "measurements": {
+            "scene_brown_pct": 12.0,
+            "scene_green_pct": 5.0
+          },
+          "quality": {
+            "qualified_for_baseline": false,
+            "reasons": [
+              "out_of_focus",
+              "heavy_glass_obstruction"
+            ]
+          }
+        }
+      ],
+      "id": "bad-image-excluded",
+      "kind": "contamination"
+    },
+    {
+      "baseline": {
+        "scene_brown_pct": 1.0,
+        "scene_green_pct": 10.0
+      },
+      "expected": {
+        "legacy_alert_frames": 1,
+        "p0_anomaly_frames": 0,
+        "p0_events": 0,
+        "p0_suppressed": false
+      },
+      "frames": [
+        {
+          "context": {
+            "illumination_regime": "transition"
+          },
+          "measurements": {
+            "scene_brown_pct": 12.0,
+            "scene_green_pct": 5.0
+          },
+          "quality": {
+            "qualified_for_baseline": false,
+            "reasons": [
+              "lighting_transition"
+            ]
+          }
+        }
+      ],
+      "id": "lighting-transition-excluded",
+      "kind": "contamination"
+    },
+    {
+      "baseline": {
+        "scene_brown_pct": 1.0,
+        "scene_green_pct": 10.0
+      },
+      "expected": {
+        "legacy_alert_frames": 1,
+        "p0_anomaly_frames": 0,
+        "p0_events": 0,
+        "p0_suppressed": false
+      },
+      "frames": [
+        {
+          "context": {
+            "camera_changed": true
+          },
+          "measurements": {
+            "scene_brown_pct": 12.0,
+            "scene_green_pct": 5.0
+          }
+        }
+      ],
+      "id": "camera-change-excluded",
+      "kind": "contamination"
+    },
+    {
+      "baseline": {
+        "scene_brown_pct": 1.0,
+        "scene_green_pct": 10.0
+      },
+      "baseline_status": "learning",
+      "expected": {
+        "legacy_alert_frames": 0,
+        "p0_anomaly_frames": 0,
+        "p0_events": 0,
+        "p0_suppressed": true
+      },
+      "frames": [
+        {
+          "measurements": {
+            "scene_brown_pct": 1.0,
+            "scene_green_pct": 31.0
+          }
+        }
+      ],
+      "id": "learning-suppression",
+      "kind": "learning"
+    }
+  ]
+}

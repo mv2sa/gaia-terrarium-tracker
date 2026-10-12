@@ -1,0 +1,34 @@
+# Camera history and keeper uploads
+
+Timeline is the single view for camera history and keeper uploads. The later
+[Overview and Timeline contract](overview-timeline.md#ui-design-and-interaction) supersedes the
+retired separate **Camera & Notes** and **Uploads** views: legacy `tab-observations` links alias
+Timeline, and `tab-uploads` links alias Timeline with only Uploads selected.
+
+- Camera, Uploads and Notes are independent native source toggles with `aria-pressed`, initially on.
+  No selected source shows a choose-source explanation, not a false empty-history claim.
+- **Camera** entries render raw camera projections and their source times. Historical inference
+  fields are never rendered. Missing timestamps remain visible as **Needs timestamp review**.
+- **Uploads** entries render the original keeper photo and capture time (upload time when
+  unavailable). `GET /api/uploads` returns an array of `{filename,url,taken_at,uploaded_at}`, and
+  `POST /api/upload` retains its multipart photo contract. There is no queued analysis, provider
+  polling, award, sighting, edit-analysis, reanalysis, or report-photo action.
+- **Notes** entries render caretaker notes through the existing scoped endpoint, without checkboxes
+  or report compilation.
+- Only thumbnail URLs appear as image sources. A missing or failed derivative shows an explicit
+  preview-unavailable state; the image is still a keyboard-accessible button that opens the original
+  in the shared focus-managed lightbox. Entries use existing glass cards, responsive image layouts,
+  lazy images, and loading/empty/retry states.
+- The Timeline tab's `.upload-dropzone` is the single upload affordance. Tapping or clicking it, or
+  pressing Enter/Space, opens the file picker; dropping image files uploads them through the same
+  batch path. While a batch uploads the dropzone shows progress and `aria-busy="true"` and ignores
+  duplicate activation. Non-image files are skipped with a clear message, and dropped batches capture
+  the enclosure before the first request exactly like picked batches.
+- Upload batches capture their enclosure before the first request. A switch cannot redirect later
+  files to a different enclosure. Late reads cannot replace the current enclosure’s gallery.
+- Upload gallery paging remains 24 photos at a time. Showing more moves focus to the first newly
+  revealed photo, preserving a keyboard path through the gallery.
+
+Original files and historical records stay untouched by frontend retirement. Original historical
+analysis downloads are a separate Owner-only Settings archive, described in
+[`retained-frontend.md`](retained-frontend.md).

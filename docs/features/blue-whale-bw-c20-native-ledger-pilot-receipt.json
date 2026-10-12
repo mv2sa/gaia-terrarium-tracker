@@ -1,0 +1,1750 @@
+{
+  "format": "bw-c20-native-ledger-pilot-receipt",
+  "version": 1,
+  "generatedAt": "2026-10-09T14:48:50.158Z",
+  "status": "PILOT_RESEARCH_EVIDENCE_CAPTURED",
+  "cliInvocation": {
+    "command": "node tools/blue-whale/bw-c20-durable-admission/run.js --component-comparison --execute --scratch-root <freshprivate> --tools-dir <verified> --scales 128,512,2048 --cuts 2 --engines restic,borg --trace-mode classic",
+    "exitCode": 0,
+    "nonInjected": true
+  },
+  "sourceProvenance": {
+    "sourceDigest": "9dfc89ef3271551d898e00931642468d167c7ddcbe1cbd07d2211b7aea9da7b1",
+    "fileCount": 559,
+    "algorithm": "sha256-root-relative-v2+scope",
+    "descriptiveBaseHead": "df65aca72a7022a15d8bc867dfd8664151309145",
+    "codeTreeDirty": true,
+    "codeTreeDigestAuthoritative": true,
+    "codeUnchanged": true,
+    "prePostClosureEqual": true,
+    "manifestPathList": []
+  },
+  "rawArtifactHashes": {
+    "componentComparisonRawSha256": "b504b273a2ea3fc7b438ce6808607b96bbd51375d9e384ae022a29aa075fa26e",
+    "preSourceManifestSha256": "ffd8fae81054d3750b11815ae02d92f951bfdb33a6d637b628e0f553e7bb5164",
+    "pairedCostReceiptSha256": "41ff25d46ccd291918f79f2dc92a2af6c43881ce300aee6fc2ed0bb878391d42",
+    "costPreProvenanceSha256": "4f56b1d6e4319ee3299e8ca5686a63f53ad355727cc8999a53c12a39ffbffcdd",
+    "costPostProvenanceSha256": "4f56b1d6e4319ee3299e8ca5686a63f53ad355727cc8999a53c12a39ffbffcdd"
+  },
+  "scopes": {
+    "canonicalTablesCount": 47,
+    "activeIncludedTablesCount": 34,
+    "historicalMutationBlockedTablesCount": 7,
+    "droppedTableNamesOnlyCount": 6,
+    "projectedTypedTablesCount": 41,
+    "originalV10TriggersUnchanged": 98,
+    "schemaVersion": "tools-research-v11-variant",
+    "productionOpenerRejectsV11": true,
+    "productionAdoption": "NONE: tools research variant only; no production adoption",
+    "namedDiCohorts": {
+      "ingestGaps": "qualified in focused tests; runner exercises ingest",
+      "purpose": "qualified in focused tests and runner",
+      "rename": "qualified in focused tests",
+      "assignment": "qualified in focused tests"
+    },
+    "dispositionDistinctions": {
+      "structural": "47 authority tables (34 active + 7 historical blocked + 6 dropped names)",
+      "exercisedByRunner": "ingest, purpose, observations append, profile put (profile delete exercised in control C2)",
+      "supportedResearchCohort": "observation append and normal resident-profile put/delete under native locks",
+      "nativeAdmission": "BLOCKED"
+    }
+  },
+  "componentReconstruction": {
+    "comparisonType": "COMPONENT_LEGACY_CONTROL_COMPARISON",
+    "status": "COMPLETED",
+    "candidateEngines": {
+      "restic": {
+        "version": "0.19.1",
+        "sha256": "20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639",
+        "retained": true,
+        "performanceRanking": "NOT_RANKED"
+      },
+      "borg": {
+        "version": "1.4.5",
+        "sha256": "1410e28609be3080d0e3ab27a78f5c586a29fd0c75c2aa6415fcde1293bcd923",
+        "retained": true,
+        "performanceRanking": "NOT_RANKED"
+      }
+    },
+    "isolation": {
+      "namespaceType": "bwrap",
+      "sourceDenied": true,
+      "pathsCheckedCount": 6,
+      "allDeniedInChild": true
+    },
+    "cuts": {
+      "C1": {
+        "ordinal": 1,
+        "tablesChecked": 41,
+        "filesChecked": 7,
+        "classAMatched": true,
+        "classBMatched": true,
+        "restic": {
+          "appNativeId": "87cd58a27896f07e99227c6843103aada92d0310e93456c0ba33ce3f190765d8",
+          "mediaNativeId": "b46e9dc308d4ee722f7201842af18412a589bbc19df9de141c10609a9abc71c8",
+          "readbackSha256": "22fb4b2c369be39d04806a0c6a344323d307e04756dbd92f1fed32d32b7d30c6",
+          "childReconstructionBytesWritten": 88716,
+          "childReconstructionVerificationDigest": "c7f8e80d822156ea58824f9115a5fd7b7d8108c4129f51968fd2e1b158c6f399",
+          "matched": true,
+          "sourceDenied": true
+        },
+        "borg": {
+          "appNativeId": "501f2ef343b7bec611c58de4ceb054d2f0d7de2407251313f6fa1d63fdcfeaf6",
+          "mediaNativeId": "1e62d8aa16024aee27cc7cc8a80bf8a9b19e1029b36d863a144f5e6492489222",
+          "readbackSha256": "22fb4b2c369be39d04806a0c6a344323d307e04756dbd92f1fed32d32b7d30c6",
+          "childReconstructionBytesWritten": 88716,
+          "childReconstructionVerificationDigest": "c7f8e80d822156ea58824f9115a5fd7b7d8108c4129f51968fd2e1b158c6f399",
+          "matched": true,
+          "sourceDenied": true
+        }
+      },
+      "C2": {
+        "ordinal": 2,
+        "tablesChecked": 41,
+        "filesChecked": 6,
+        "profileDeleted": "resident-forest-1-archived.json",
+        "classAMatched": true,
+        "classBMatched": true,
+        "restic": {
+          "appNativeId": "638e54e9f9d55035f209e4b57e04f938d74b1b0d746e703a9831bc8c65f27dd5",
+          "mediaNativeId": "5999c18845751bf0f413bb47367e69ccad7f7b7846ef92b176325b534f6f7070",
+          "readbackSha256": "75c90fa5a5e7b46a94aacc2dfa54e64b59e9116631570635549261f7cbce62cb",
+          "childReconstructionBytesWritten": 106422,
+          "childReconstructionVerificationDigest": "e60ca8d3585941a709fc6b049c3b5d17f9ba34828702271d7bca40204a630606",
+          "matched": true,
+          "sourceDenied": true
+        },
+        "borg": {
+          "appNativeId": "1ce8fb4c95f2a5167d2b1e5aa066c06c56ad4df570e8e804736f0423841c5461",
+          "mediaNativeId": "1f916b61ecdfbb62702b29327b2c044ef011282808ba86063f4eef6c4efb9f58",
+          "readbackSha256": "75c90fa5a5e7b46a94aacc2dfa54e64b59e9116631570635549261f7cbce62cb",
+          "childReconstructionBytesWritten": 106422,
+          "childReconstructionVerificationDigest": "e60ca8d3585941a709fc6b049c3b5d17f9ba34828702271d7bca40204a630606",
+          "matched": true,
+          "sourceDenied": true
+        }
+      },
+      "C1_after_C2": {
+        "ordinal": 1,
+        "originalSealSha256": "ade4dd80bc85ebece16a0bc775b6a34ed37e55053953ebbc14629af7496cef1c",
+        "reconstructedFromOriginalArchiveIds": true,
+        "tablesChecked": 41,
+        "filesChecked": 7,
+        "restic": {
+          "appNativeId": "87cd58a27896f07e99227c6843103aada92d0310e93456c0ba33ce3f190765d8",
+          "mediaNativeId": "b46e9dc308d4ee722f7201842af18412a589bbc19df9de141c10609a9abc71c8",
+          "matched": true,
+          "sourceDenied": true
+        },
+        "borg": {
+          "appNativeId": "501f2ef343b7bec611c58de4ceb054d2f0d7de2407251313f6fa1d63fdcfeaf6",
+          "mediaNativeId": "1e62d8aa16024aee27cc7cc8a80bf8a9b19e1029b36d863a144f5e6492489222",
+          "matched": true,
+          "sourceDenied": true
+        }
+      }
+    },
+    "independentOracleId": "oracle-bb96580562230881a00500c6df73cbc3bf2857d7b888cff2310602a53eab4fa4",
+    "mediaEntityT": "CONTROL MEDIA artifact only (empty private incarnation marker inc-t-pilot-1); NOT source T entity; source private .bw-research-incarnation excluded from portable content and separate from control-media sentinel",
+    "componentC3Idle": "Unchanged cursors (authority seq 4, files seq 5) and null fragments; metadata only",
+    "baseHydration": "Fresh positive component base hydrate UNQUALIFIED pending trusted handoff; separate fresh native writer continuity",
+    "sourceCursorBinding": {
+      "sequence": "4",
+      "digest": "444d61de589cfe18cff7af55aa62c3da6057fc0988cc498935eaf0db4c1e5e61",
+      "incarnation": "9ea330a8-de48-4d4f-a5dd-3ef1e286984e"
+    },
+    "derivedFileCursorBinding": {
+      "sequence": "12",
+      "digest": "ec7cd703d318cbe9e4fddba38c88bc0474406fb917a582152ba9636d3065d621"
+    },
+    "componentCutSha256": "0df009e48ff44eb357629dcb2c83f98a8248b8dcde21c618d9ba49ef6434991e",
+    "controlManifestSha256": "7eefd4cac17a29cc47ce097ad080b827532b12f793a45592897a28cddd913d11",
+    "nativeAdmission": {
+      "status": "BLOCKED",
+      "reason": "UNMET_HELD: Control comparison establishes legacy fold/oracle/transport equivalence only; not routine native candidate admission",
+      "fullPointAdmission": false,
+      "nativeBlocked": true,
+      "currentNativeRoots": "BLOCKED"
+    },
+    "productionHolds": [
+      "production F/I",
+      "live migration",
+      "archive activation",
+      "engine-format choice",
+      "power loss durability",
+      "machine authentication",
+      "RTO guarantees",
+      "hardware actuation",
+      "scheduling",
+      "GC",
+      "deployment"
+    ]
+  },
+  "pairedCosts": {
+    "scales": [
+      128,
+      512,
+      2048
+    ],
+    "processConditions": [
+      "fresh",
+      "reused"
+    ],
+    "totalCells": 6,
+    "matchedVariantStreams": 12,
+    "workloadProtocol": {
+      "step1Warmup": "Charged separately; records startup, initial fold, warmup write and state digest",
+      "step2MeasuredDelta": "Fixed 32 event ingest + Purpose + obs append + profile PUT only (profile delete exercised in control C2)",
+      "processSeparation": "Fresh uses 3 distinct worker processes (warmup, delta, idle); reused executes all phases in a single process",
+      "stateParity": "Full 41 typed tables and named N/R state identical before and after across bare and coupled variants",
+      "publicIntentBytesMeaning": "Request INPUT size (16,587 bytes for 128/512; 16,619 bytes for 2048); NOT encoder work or physical writes",
+      "ackScan": "Native ingest ACK-history scan included in measured native write",
+      "hashedBytesMeaning": "JavaScript memory hash accounting (1,497,848 / 1,497,947 bytes); not SQLite/HMAC complete",
+      "calibration": "Actual 42 bytes observed in probe.trace in every cell and worker envelope"
+    },
+    "summary": {
+      "totalCells": 6,
+      "qualifyingCells": 0,
+      "observedMatchedWritePairs": 6,
+      "qualificationScope": "Local matched write-window observations only; syscall I/O is not qualified by this receipt",
+      "scalesEvaluated": [
+        128,
+        512,
+        2048
+      ],
+      "processConditionsEvaluated": [
+        "fresh",
+        "reused"
+      ]
+    },
+    "curationStatement": "Actual per-cell CLASSIC_TRACED_COMPLETE controlled local observations; NOT whole-workflow, production, or performance qualification",
+    "cells": [
+      {
+        "cellId": "128-fresh",
+        "scale": 128,
+        "processCondition": "fresh",
+        "status": "OBSERVED_MATCHED_WRITE_PAIR",
+        "ioQualification": "CLASSIC_TRACED_COMPLETE",
+        "traceMode": "classic",
+        "publicSeedDigest": "f9f220f47ff1139d6a5940b4e2576e13f5dd7a1d3e759a6223caecd827d2722a",
+        "lifecycle": {
+          "bare": {
+            "processCondition": "fresh",
+            "processRelationship": "distinct_processes",
+            "distinctPids": true,
+            "samePid": false
+          },
+          "coupled": {
+            "processCondition": "fresh",
+            "processRelationship": "distinct_processes",
+            "distinctPids": true,
+            "samePid": false
+          }
+        },
+        "parentSetup": {
+          "wallMs": 239.797199,
+          "userCpuMs": 163.733,
+          "systemCpuMs": 6.945,
+          "logical": {
+            "seedAndFixturePreparation": true,
+            "includesFullSourceOracleDigest": true
+          },
+          "syscall": "UNKNOWN",
+          "note": "Parent-side seed/setup construction and source oracle are LOGICAL counters; parent is not root-traced so syscall bytes are UNKNOWN, never zero"
+        },
+        "writerWorkflow": {
+          "toolSideWorkloadPreparation": true,
+          "maxSequenceAdvancePerDelta": 32,
+          "acknowledgementScanSeparate": false,
+          "acknowledgementScanIncludedInNativeWrite": true,
+          "measuredWriteIsSecondDelta": true,
+          "warmupChargedSeparately": true,
+          "note": "Native ingest includes its ACK-history scan; writer-window costs include that scan. Setup and warm-up are separately disclosed."
+        },
+        "signedDelta": {
+          "wallDurationMs": 121.39180900000001,
+          "rootCpuMs": 65.743,
+          "userCpuMs": 50.388,
+          "systemCpuMs": 15.355,
+          "logicalBytes": 0,
+          "logicalHashedBytes": 1497848,
+          "sourceReadsBytes": 827,
+          "sourceWritesBytes": 0,
+          "witnessReadsBytes": null,
+          "witnessWritesBytes": null,
+          "sharedAuthorityDbReadsBytes": 7738,
+          "sharedAuthorityDbWritesBytes": 70040,
+          "stagingWritesBytes": null,
+          "clamped": false,
+          "memoryObservation": {
+            "bareCumulativeMaxRssKb": 83048,
+            "coupledCumulativeMaxRssKb": 95344,
+            "note": "Cumulative maxRSS reported per Linux kernel rusage contract; no allocation subtraction or artificial delta"
+          }
+        },
+        "bare": {
+          "variant": "bare",
+          "cumulativeMaxRssKb": 83048,
+          "writeWindow": {
+            "wallDurationMs": 51.748914,
+            "userCpuMs": 13.161,
+            "systemCpuMs": 0.083,
+            "rootCpuMs": 13.244,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18706,
+            "syscallSourceReadsBytes": 1703,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 107152,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 49.743172,
+            "rootCpuMs": 44.887
+          },
+          "witnessRead": null,
+          "warmupWindow": {
+            "wallDurationMs": 55.542381,
+            "userCpuMs": 9.612,
+            "systemCpuMs": 4.033,
+            "rootCpuMs": 13.645,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18746,
+            "syscallSourceReadsBytes": 1747,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 107152,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 0.055965,
+            "userCpuMs": 0.026,
+            "systemCpuMs": 0.004,
+            "rootCpuMs": 0.03,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 0,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "coupled": {
+          "variant": "coupled",
+          "cumulativeMaxRssKb": 95344,
+          "writeWindow": {
+            "wallDurationMs": 173.140723,
+            "userCpuMs": 63.549,
+            "systemCpuMs": 15.438,
+            "rootCpuMs": 78.987,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516554,
+            "syscallSourceReadsBytes": 2530,
+            "syscallWitnessReadsBytes": 760,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 8403,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 177192,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 120.832531,
+            "rootCpuMs": 86.57199999999999
+          },
+          "witnessRead": {
+            "durationMs": 12.373769,
+            "logicalBytes": 26018
+          },
+          "warmupWindow": {
+            "wallDurationMs": 186.120802,
+            "userCpuMs": 67.624,
+            "systemCpuMs": 14.408,
+            "rootCpuMs": 82.032,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516614,
+            "syscallSourceReadsBytes": 2618,
+            "syscallWitnessReadsBytes": 626,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 7817,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 168952,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 10.988658,
+            "userCpuMs": 9.45,
+            "systemCpuMs": 1.051,
+            "rootCpuMs": 10.501,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 726704,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": 0,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "artifactDigests": {
+          "bare": {
+            "warmup": {
+              "traceLog": "7d378ddc62f888da749c7c71752cffe69064c3f2e1c155de828327968f579316",
+              "timeLog": "7ef29974e5dd40ed0a0802683e190398a6dae7ee85dddee333d0d0102150020b",
+              "calibrationProbe": "d9957ae62e6ad846ea829755d22b556ed6f833fd8270049a578811f2713e41d4",
+              "workerOutput": "d01d1bc486fdc0002454576319ef396a18733747e4b39f405eeeeb1a0730ad8c",
+              "workerConfig": "77ca137bc850168dbf0e6222fc0a136402290b97c2f3efefeff88ee44eee2e7a",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "e76c0a462ca79f1f2cd59c1a7fdb7fc78cc045c7b77b1db5897726b4a0184c54",
+              "wholeProcessMaxRssKb": 83516
+            },
+            "write": {
+              "traceLog": "2d871e6b0eac2151b2eb0d51d74079f5963b34fdbdf5f7824ab0b4d000889211",
+              "timeLog": "1ed5c1877dfb392cc445730d04c8626ccbf5a3b860f3245da1c38754c3242842",
+              "calibrationProbe": "d9957ae62e6ad846ea829755d22b556ed6f833fd8270049a578811f2713e41d4",
+              "workerOutput": "deba7d8a4d3550c71268ebaef43f2864a41d79ff34f02fbd7658da8e819f200e",
+              "workerConfig": "8bc22e7fb4c7648cb37ff25676a3db429e7c9711b86c61ce8a04b25b759af6eb",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "d68e8b526acac6829614ac2f9da7baeb13a711dba806ac5831f7d44036af4c82",
+              "wholeProcessMaxRssKb": 83048
+            },
+            "idle": {
+              "traceLog": "8a19cc66a8dbdbb6cf620c16016fa209039e7ec71146e809513b05d409914076",
+              "timeLog": "0ed18ecfaed5480e0df1db79621c3f4d3cf7b4f8e888fff4c2eeb7726585df90",
+              "calibrationProbe": "d9957ae62e6ad846ea829755d22b556ed6f833fd8270049a578811f2713e41d4",
+              "workerOutput": "ff339dcbf20c95857567f82ccab7e136b01a29905341cd416e44885ab1d31b3d",
+              "workerConfig": "50c4cb7d351f8e836858d1d747ad7a63346c3e5a9b5cc4bd76be1af1a4b8b45f",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "8bd1db0fb916cc50df6af226b34ae69e3886bfef1e80225aa3001e927afb2136",
+              "wholeProcessMaxRssKb": 77028
+            }
+          },
+          "coupled": {
+            "warmup": {
+              "traceLog": "408c6259cd21da6f0b73ce65af07e65bddef2da281a161ff40c90b723c1734c8",
+              "timeLog": "b1e7c0ecc03f8cab73fb7b16b98f2b1ac77f6eaa29ca9d3fd6e32e88e90fbf3b",
+              "calibrationProbe": "d9957ae62e6ad846ea829755d22b556ed6f833fd8270049a578811f2713e41d4",
+              "workerOutput": "23f46f249a626e346f7769c2a4d847e9d55083806de691cba6621283be8cb3dc",
+              "workerConfig": "042303e1e7a303a89595912e1dc1a3767512cfeddf9f3f09680831195e815331",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "221c0b187c92ec3b4585d7711d99664dc33b64ea8540af6fa2cb819c45db43db",
+              "wholeProcessMaxRssKb": 95016
+            },
+            "write": {
+              "traceLog": "a5606e04ea0244b5fd25958a0c00b1f133840de7c8eb51bfdb033432d8503a8e",
+              "timeLog": "0b3cd38eea413e9f2002384442e6dd375a722e7904c90df92d1c614d012f0a40",
+              "calibrationProbe": "d9957ae62e6ad846ea829755d22b556ed6f833fd8270049a578811f2713e41d4",
+              "workerOutput": "47026162f2e18e5fc6c7bc3c80243c29217d4bfddae3b0e0b5c0c3bcb6d53ec1",
+              "workerConfig": "0afead5c2b245ae0c5fa032c42a5833958fe020b1c5ead6742301362b02d5b2d",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "d3aec270fb2c5da46b2b559cb74ea751af20d562488ccca1274b37a05d19f3f1",
+              "wholeProcessMaxRssKb": 95344
+            },
+            "idle": {
+              "traceLog": "7a53dcd1f3cd2ab941fa7e24dc3ee3311635bcc9619961f05abdbc497c859c4d",
+              "timeLog": "b967edf01d4a64d8044a23448d396ac7c429a0814ebae6164d87d574e071d8bd",
+              "calibrationProbe": "d9957ae62e6ad846ea829755d22b556ed6f833fd8270049a578811f2713e41d4",
+              "workerOutput": "75fe3a3835852926ff7a09ac2c0841a2a64a90e19fa2600d2f61a202c8056a75",
+              "workerConfig": "b786a7bff319797cc206758e2f5badffa5a867b8014628048b12bf4895f5e80e",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "983100bd3c040fec28f7dcdbdd1574c41ef192bfc5f5adde7148cae97fc24bcd",
+              "wholeProcessMaxRssKb": 87424
+            }
+          }
+        }
+      },
+      {
+        "cellId": "128-reused",
+        "scale": 128,
+        "processCondition": "reused",
+        "status": "OBSERVED_MATCHED_WRITE_PAIR",
+        "ioQualification": "CLASSIC_TRACED_COMPLETE",
+        "traceMode": "classic",
+        "publicSeedDigest": "f9f220f47ff1139d6a5940b4e2576e13f5dd7a1d3e759a6223caecd827d2722a",
+        "lifecycle": {
+          "bare": {
+            "processCondition": "reused",
+            "processRelationship": "single_reused_process",
+            "distinctPids": false,
+            "samePid": true
+          },
+          "coupled": {
+            "processCondition": "reused",
+            "processRelationship": "single_reused_process",
+            "distinctPids": false,
+            "samePid": true
+          }
+        },
+        "parentSetup": {
+          "wallMs": 197.605187,
+          "userCpuMs": 141.128,
+          "systemCpuMs": 9.212,
+          "logical": {
+            "seedAndFixturePreparation": true,
+            "includesFullSourceOracleDigest": true
+          },
+          "syscall": "UNKNOWN",
+          "note": "Parent-side seed/setup construction and source oracle are LOGICAL counters; parent is not root-traced so syscall bytes are UNKNOWN, never zero"
+        },
+        "writerWorkflow": {
+          "toolSideWorkloadPreparation": true,
+          "maxSequenceAdvancePerDelta": 32,
+          "acknowledgementScanSeparate": false,
+          "acknowledgementScanIncludedInNativeWrite": true,
+          "measuredWriteIsSecondDelta": true,
+          "warmupChargedSeparately": true,
+          "note": "Native ingest includes its ACK-history scan; writer-window costs include that scan. Setup and warm-up are separately disclosed."
+        },
+        "signedDelta": {
+          "wallDurationMs": 111.55902999999999,
+          "rootCpuMs": 50.925000000000004,
+          "userCpuMs": 42.249,
+          "systemCpuMs": 8.676,
+          "logicalBytes": 0,
+          "logicalHashedBytes": 1497848,
+          "sourceReadsBytes": 827,
+          "sourceWritesBytes": 0,
+          "witnessReadsBytes": null,
+          "witnessWritesBytes": null,
+          "sharedAuthorityDbReadsBytes": 7738,
+          "sharedAuthorityDbWritesBytes": 70040,
+          "stagingWritesBytes": null,
+          "clamped": false,
+          "memoryObservation": {
+            "bareCumulativeMaxRssKb": 84672,
+            "coupledCumulativeMaxRssKb": 100632,
+            "note": "Cumulative maxRSS reported per Linux kernel rusage contract; no allocation subtraction or artificial delta"
+          }
+        },
+        "bare": {
+          "variant": "bare",
+          "cumulativeMaxRssKb": 84672,
+          "writeWindow": {
+            "wallDurationMs": 24.847585,
+            "userCpuMs": 7.631,
+            "systemCpuMs": 1.109,
+            "rootCpuMs": 8.74,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18706,
+            "syscallSourceReadsBytes": 1703,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 107120,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 44.77275,
+            "rootCpuMs": 40.471999999999994
+          },
+          "witnessRead": null,
+          "warmupWindow": {
+            "wallDurationMs": 47.344123,
+            "userCpuMs": 10.789,
+            "systemCpuMs": 1.828,
+            "rootCpuMs": 12.616999999999999,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18746,
+            "syscallSourceReadsBytes": 1747,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 107152,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 0.084287,
+            "userCpuMs": 0.065,
+            "systemCpuMs": 0.01,
+            "rootCpuMs": 0.075,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 0,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "coupled": {
+          "variant": "coupled",
+          "cumulativeMaxRssKb": 100632,
+          "writeWindow": {
+            "wallDurationMs": 136.406615,
+            "userCpuMs": 49.88,
+            "systemCpuMs": 9.785,
+            "rootCpuMs": 59.665000000000006,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516554,
+            "syscallSourceReadsBytes": 2530,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 8133,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 177160,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 122.070657,
+            "rootCpuMs": 84.576
+          },
+          "witnessRead": {
+            "durationMs": 11.669264,
+            "logicalBytes": 26018
+          },
+          "warmupWindow": {
+            "wallDurationMs": 169.489232,
+            "userCpuMs": 60.115,
+            "systemCpuMs": 24.436,
+            "rootCpuMs": 84.551,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516614,
+            "syscallSourceReadsBytes": 2618,
+            "syscallWitnessReadsBytes": 626,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 7817,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 168952,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 9.803976,
+            "userCpuMs": 13.901,
+            "systemCpuMs": 1.612,
+            "rootCpuMs": 15.513,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 726704,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": 0,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "artifactDigests": {
+          "bare": {
+            "warmup": {
+              "traceLog": "46a56e546dd4ebfee0e3e75d9257ea3380da132e36fd5999ebb601387da68c99",
+              "timeLog": "e2df6c0070d25f22215f1873e06aeab6e73bed63ece933f3c957a03031c94391",
+              "calibrationProbe": "a72bb77396f400b87fefd58e6cb6ed1687ac422cb670abec84d65bdb5d1f14f0",
+              "workerOutput": "3a29fee2a49fe6975f40ffef1af0b49bc55728e3baa6511aa8e195ad0895da3f",
+              "workerConfig": "e77abafddb1ed7ea5a497ffc020de8bc19fa6eb0bb165263273a84e8593bb104",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "cabf757fa0dc0a469ebd32828395f610bf94351db419221acfe55ae81038db09",
+              "wholeProcessMaxRssKb": 84672
+            },
+            "write": {
+              "traceLog": "46a56e546dd4ebfee0e3e75d9257ea3380da132e36fd5999ebb601387da68c99",
+              "timeLog": "e2df6c0070d25f22215f1873e06aeab6e73bed63ece933f3c957a03031c94391",
+              "calibrationProbe": "a72bb77396f400b87fefd58e6cb6ed1687ac422cb670abec84d65bdb5d1f14f0",
+              "workerOutput": "3a29fee2a49fe6975f40ffef1af0b49bc55728e3baa6511aa8e195ad0895da3f",
+              "workerConfig": "e77abafddb1ed7ea5a497ffc020de8bc19fa6eb0bb165263273a84e8593bb104",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "cabf757fa0dc0a469ebd32828395f610bf94351db419221acfe55ae81038db09",
+              "wholeProcessMaxRssKb": 84672
+            },
+            "idle": {
+              "traceLog": "46a56e546dd4ebfee0e3e75d9257ea3380da132e36fd5999ebb601387da68c99",
+              "timeLog": "e2df6c0070d25f22215f1873e06aeab6e73bed63ece933f3c957a03031c94391",
+              "calibrationProbe": "a72bb77396f400b87fefd58e6cb6ed1687ac422cb670abec84d65bdb5d1f14f0",
+              "workerOutput": "3a29fee2a49fe6975f40ffef1af0b49bc55728e3baa6511aa8e195ad0895da3f",
+              "workerConfig": "e77abafddb1ed7ea5a497ffc020de8bc19fa6eb0bb165263273a84e8593bb104",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "cabf757fa0dc0a469ebd32828395f610bf94351db419221acfe55ae81038db09",
+              "wholeProcessMaxRssKb": 84672
+            }
+          },
+          "coupled": {
+            "warmup": {
+              "traceLog": "6335c75dc20d84073eca2e663a95a4cf943385dbadadc5a852bedd73c2105551",
+              "timeLog": "ef06499c0d27e2b77c7cc094e0ad447b12e214685ac3a167d770e395311aa7ba",
+              "calibrationProbe": "a72bb77396f400b87fefd58e6cb6ed1687ac422cb670abec84d65bdb5d1f14f0",
+              "workerOutput": "f6da3b85e3bdbccd7b8f6d426616fb38043e5540f642d59c8a3b0d1db2e220c6",
+              "workerConfig": "b3fae1726391438acf8f2d7989c16d7cd3108e02ede1cd89db1337007e66ae26",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "dcc82b0d804a98654e43e9bec9d0e7714bbceba85d4c274ec9aeaf734c2bcc1e",
+              "wholeProcessMaxRssKb": 100632
+            },
+            "write": {
+              "traceLog": "6335c75dc20d84073eca2e663a95a4cf943385dbadadc5a852bedd73c2105551",
+              "timeLog": "ef06499c0d27e2b77c7cc094e0ad447b12e214685ac3a167d770e395311aa7ba",
+              "calibrationProbe": "a72bb77396f400b87fefd58e6cb6ed1687ac422cb670abec84d65bdb5d1f14f0",
+              "workerOutput": "f6da3b85e3bdbccd7b8f6d426616fb38043e5540f642d59c8a3b0d1db2e220c6",
+              "workerConfig": "b3fae1726391438acf8f2d7989c16d7cd3108e02ede1cd89db1337007e66ae26",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "dcc82b0d804a98654e43e9bec9d0e7714bbceba85d4c274ec9aeaf734c2bcc1e",
+              "wholeProcessMaxRssKb": 100632
+            },
+            "idle": {
+              "traceLog": "6335c75dc20d84073eca2e663a95a4cf943385dbadadc5a852bedd73c2105551",
+              "timeLog": "ef06499c0d27e2b77c7cc094e0ad447b12e214685ac3a167d770e395311aa7ba",
+              "calibrationProbe": "a72bb77396f400b87fefd58e6cb6ed1687ac422cb670abec84d65bdb5d1f14f0",
+              "workerOutput": "f6da3b85e3bdbccd7b8f6d426616fb38043e5540f642d59c8a3b0d1db2e220c6",
+              "workerConfig": "b3fae1726391438acf8f2d7989c16d7cd3108e02ede1cd89db1337007e66ae26",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "dcc82b0d804a98654e43e9bec9d0e7714bbceba85d4c274ec9aeaf734c2bcc1e",
+              "wholeProcessMaxRssKb": 100632
+            }
+          }
+        }
+      },
+      {
+        "cellId": "512-fresh",
+        "scale": 512,
+        "processCondition": "fresh",
+        "status": "OBSERVED_MATCHED_WRITE_PAIR",
+        "ioQualification": "CLASSIC_TRACED_COMPLETE",
+        "traceMode": "classic",
+        "publicSeedDigest": "c38a0cc05ac002c75f551313d64efa9adc8b5fd8cb3df6fd7490ecc17242af5c",
+        "lifecycle": {
+          "bare": {
+            "processCondition": "fresh",
+            "processRelationship": "distinct_processes",
+            "distinctPids": true,
+            "samePid": false
+          },
+          "coupled": {
+            "processCondition": "fresh",
+            "processRelationship": "distinct_processes",
+            "distinctPids": true,
+            "samePid": false
+          }
+        },
+        "parentSetup": {
+          "wallMs": 262.536933,
+          "userCpuMs": 212.052,
+          "systemCpuMs": 13.009,
+          "logical": {
+            "seedAndFixturePreparation": true,
+            "includesFullSourceOracleDigest": true
+          },
+          "syscall": "UNKNOWN",
+          "note": "Parent-side seed/setup construction and source oracle are LOGICAL counters; parent is not root-traced so syscall bytes are UNKNOWN, never zero"
+        },
+        "writerWorkflow": {
+          "toolSideWorkloadPreparation": true,
+          "maxSequenceAdvancePerDelta": 32,
+          "acknowledgementScanSeparate": false,
+          "acknowledgementScanIncludedInNativeWrite": true,
+          "measuredWriteIsSecondDelta": true,
+          "warmupChargedSeparately": true,
+          "note": "Native ingest includes its ACK-history scan; writer-window costs include that scan. Setup and warm-up are separately disclosed."
+        },
+        "signedDelta": {
+          "wallDurationMs": 108.77968,
+          "rootCpuMs": 64.198,
+          "userCpuMs": 53.157999999999994,
+          "systemCpuMs": 11.04,
+          "logicalBytes": 0,
+          "logicalHashedBytes": 1497848,
+          "sourceReadsBytes": 827,
+          "sourceWritesBytes": 0,
+          "witnessReadsBytes": null,
+          "witnessWritesBytes": null,
+          "sharedAuthorityDbReadsBytes": 7738,
+          "sharedAuthorityDbWritesBytes": 70040,
+          "stagingWritesBytes": null,
+          "clamped": false,
+          "memoryObservation": {
+            "bareCumulativeMaxRssKb": 95888,
+            "coupledCumulativeMaxRssKb": 101320,
+            "note": "Cumulative maxRSS reported per Linux kernel rusage contract; no allocation subtraction or artificial delta"
+          }
+        },
+        "bare": {
+          "variant": "bare",
+          "cumulativeMaxRssKb": 95888,
+          "writeWindow": {
+            "wallDurationMs": 41.090783,
+            "userCpuMs": 12.362,
+            "systemCpuMs": 1.701,
+            "rootCpuMs": 14.063,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18706,
+            "syscallSourceReadsBytes": 1703,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 115392,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 73.9837,
+            "rootCpuMs": 89.251
+          },
+          "witnessRead": null,
+          "warmupWindow": {
+            "wallDurationMs": 37.831685,
+            "userCpuMs": 10.159,
+            "systemCpuMs": 4.672,
+            "rootCpuMs": 14.831,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18746,
+            "syscallSourceReadsBytes": 1747,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 98912,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 0.041886,
+            "userCpuMs": 0.026,
+            "systemCpuMs": 0.004,
+            "rootCpuMs": 0.03,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 0,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "coupled": {
+          "variant": "coupled",
+          "cumulativeMaxRssKb": 101320,
+          "writeWindow": {
+            "wallDurationMs": 149.870463,
+            "userCpuMs": 65.52,
+            "systemCpuMs": 12.741,
+            "rootCpuMs": 78.261,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516554,
+            "syscallSourceReadsBytes": 2530,
+            "syscallWitnessReadsBytes": 760,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 8403,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 185432,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 141.978076,
+            "rootCpuMs": 130.25
+          },
+          "witnessRead": {
+            "durationMs": 12.938917,
+            "logicalBytes": 26018
+          },
+          "warmupWindow": {
+            "wallDurationMs": 151.218595,
+            "userCpuMs": 70.112,
+            "systemCpuMs": 6.663,
+            "rootCpuMs": 76.77499999999999,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516614,
+            "syscallSourceReadsBytes": 2618,
+            "syscallWitnessReadsBytes": 626,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 7817,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 160712,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 10.460169,
+            "userCpuMs": 8.255,
+            "systemCpuMs": 1.799,
+            "rootCpuMs": 10.054,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 726704,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": 0,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "artifactDigests": {
+          "bare": {
+            "warmup": {
+              "traceLog": "d849ff9523d700802059ccbd99c8cad8fa722e50b2060573bfe6f39ed256e9af",
+              "timeLog": "af17f6f56f0394d5181c01f2773cab20ed1c03ed15bccf6c5089fc69c731f65f",
+              "calibrationProbe": "538986a9a4af33dd1568f2788a2cbd9dd4a7049dcbc50d05555c49aef59705e1",
+              "workerOutput": "4ad321290eb45bdddaf6fe2a9609dda2eabee0549a77ab9fa1be056a5e242a2c",
+              "workerConfig": "85c775aaabe452abcbbb7764bc5d01205aa3f9732a1ec00cc040e2d790f1b817",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "b0a332fde95286d6a28a204a718bf00eddd31fc854709b531fb019bcd4e4b7aa",
+              "wholeProcessMaxRssKb": 96136
+            },
+            "write": {
+              "traceLog": "673ee6daa1b3692300582bc4cd09870dbf3866529e22f8b98e29900839b81c7e",
+              "timeLog": "c8d7f38a6e53b8c4070faa2794a770e82cc0aadab2f062dc123db263bd0df0a4",
+              "calibrationProbe": "538986a9a4af33dd1568f2788a2cbd9dd4a7049dcbc50d05555c49aef59705e1",
+              "workerOutput": "0c9e88fa36c7635a05a0f47ddb60094bbc5fe56e429e167ee945436342f63468",
+              "workerConfig": "a39c30e71703c5e40a33b334ddebb39d12bd2d4aad825eba24192cb596fda52a",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "c1a7829ce29b4c1ea672ea9cc6f7cfbaedbac2e5258dd49af000cc6a47ea978d",
+              "wholeProcessMaxRssKb": 95888
+            },
+            "idle": {
+              "traceLog": "36a78243d56f61952d815bbad78a3485a4893ee8a4fc26f4c69c73a7b0fec1aa",
+              "timeLog": "0033dff708aadc5d258d349d5456c64d9cb83c55d306afedd6286891bc6a7349",
+              "calibrationProbe": "538986a9a4af33dd1568f2788a2cbd9dd4a7049dcbc50d05555c49aef59705e1",
+              "workerOutput": "dec8d36f191c28919c4956d85099b7a023815f7c7db38ea1b22962f732bf37ee",
+              "workerConfig": "aa0d168f019205f05cca508484c4e3d308c8ee0c2ec2b9fe48ea8410f92fe109",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "f47a437e8d41196f8acb9305c4fea444db289c3bc28076210beb63bcff50f6a6",
+              "wholeProcessMaxRssKb": 87528
+            }
+          },
+          "coupled": {
+            "warmup": {
+              "traceLog": "5f322dfcf0de366963af9ec4a16924845c039fdd7c0f3972542d2ccaabd20b7e",
+              "timeLog": "b9728ab240370144a5958b276d6946c7f34c06e5cff7a819800eec791696062b",
+              "calibrationProbe": "538986a9a4af33dd1568f2788a2cbd9dd4a7049dcbc50d05555c49aef59705e1",
+              "workerOutput": "73c0369abd21575cd16e81551a4ee1d9ad3c085995f1b5011dca53494a40aced",
+              "workerConfig": "d2846dbffea1a6d9d3461c3d80a37f9795d159fac4a595b5f3e80e45e84cd875",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a3df98e9f2810c4add62c7aed87528ea011945587ed3548d76e00bc05c561aa8",
+              "wholeProcessMaxRssKb": 99520
+            },
+            "write": {
+              "traceLog": "39e7e02a268f70d4833889771089bc2d702ea8a7d6d0f52a4ac379d6370f2436",
+              "timeLog": "dfa796916e0be465031c6dea8f5bef28ebf1a4ee03d8124fd886e494aa74dfe9",
+              "calibrationProbe": "538986a9a4af33dd1568f2788a2cbd9dd4a7049dcbc50d05555c49aef59705e1",
+              "workerOutput": "ab3c416e1b47e2fdd166331f7eb7fef27bd66b3f0a32c8bad3cac69315ac35ca",
+              "workerConfig": "e961c5a59a94ac7359457e802574393676b9a405ca6eacea16f293c6e1f067a5",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "79e901a18a36faf3b479c6a9cf3f059915148bc6d69f192c17de138bd8fd9b00",
+              "wholeProcessMaxRssKb": 101320
+            },
+            "idle": {
+              "traceLog": "55853e896b3f03a2c9062cc482efbf6fbf9a47d307e28cd24ffcccf32adb6032",
+              "timeLog": "f96eb54e4f9b0beb5f9384cfe87d464b14a58dec8fc60567eb8d2c2d8b068708",
+              "calibrationProbe": "538986a9a4af33dd1568f2788a2cbd9dd4a7049dcbc50d05555c49aef59705e1",
+              "workerOutput": "fa44339c796f67fbbd2a3836c989052d7ecdc046ba37a3ebe3b23ec5b9822c77",
+              "workerConfig": "4541b7e8b272c41cd721a5fd8a0a5b76112f075a18e4956e23408d92a14eb349",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a3287f8cf6226aa3477e65058de4f00939902c6bb4013f87961f56327c33c58b",
+              "wholeProcessMaxRssKb": 91804
+            }
+          }
+        }
+      },
+      {
+        "cellId": "512-reused",
+        "scale": 512,
+        "processCondition": "reused",
+        "status": "OBSERVED_MATCHED_WRITE_PAIR",
+        "ioQualification": "CLASSIC_TRACED_COMPLETE",
+        "traceMode": "classic",
+        "publicSeedDigest": "c38a0cc05ac002c75f551313d64efa9adc8b5fd8cb3df6fd7490ecc17242af5c",
+        "lifecycle": {
+          "bare": {
+            "processCondition": "reused",
+            "processRelationship": "single_reused_process",
+            "distinctPids": false,
+            "samePid": true
+          },
+          "coupled": {
+            "processCondition": "reused",
+            "processRelationship": "single_reused_process",
+            "distinctPids": false,
+            "samePid": true
+          }
+        },
+        "parentSetup": {
+          "wallMs": 273.341927,
+          "userCpuMs": 216.936,
+          "systemCpuMs": 8.762,
+          "logical": {
+            "seedAndFixturePreparation": true,
+            "includesFullSourceOracleDigest": true
+          },
+          "syscall": "UNKNOWN",
+          "note": "Parent-side seed/setup construction and source oracle are LOGICAL counters; parent is not root-traced so syscall bytes are UNKNOWN, never zero"
+        },
+        "writerWorkflow": {
+          "toolSideWorkloadPreparation": true,
+          "maxSequenceAdvancePerDelta": 32,
+          "acknowledgementScanSeparate": false,
+          "acknowledgementScanIncludedInNativeWrite": true,
+          "measuredWriteIsSecondDelta": true,
+          "warmupChargedSeparately": true,
+          "note": "Native ingest includes its ACK-history scan; writer-window costs include that scan. Setup and warm-up are separately disclosed."
+        },
+        "signedDelta": {
+          "wallDurationMs": 118.711971,
+          "rootCpuMs": 50.609,
+          "userCpuMs": 40.854000000000006,
+          "systemCpuMs": 9.754999999999999,
+          "logicalBytes": 0,
+          "logicalHashedBytes": 1497848,
+          "sourceReadsBytes": 827,
+          "sourceWritesBytes": 0,
+          "witnessReadsBytes": null,
+          "witnessWritesBytes": null,
+          "sharedAuthorityDbReadsBytes": 7738,
+          "sharedAuthorityDbWritesBytes": 70040,
+          "stagingWritesBytes": null,
+          "clamped": false,
+          "memoryObservation": {
+            "bareCumulativeMaxRssKb": 100668,
+            "coupledCumulativeMaxRssKb": 122188,
+            "note": "Cumulative maxRSS reported per Linux kernel rusage contract; no allocation subtraction or artificial delta"
+          }
+        },
+        "bare": {
+          "variant": "bare",
+          "cumulativeMaxRssKb": 100668,
+          "writeWindow": {
+            "wallDurationMs": 27.783567,
+            "userCpuMs": 5.422,
+            "systemCpuMs": 3.944,
+            "rootCpuMs": 9.366,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18706,
+            "syscallSourceReadsBytes": 1703,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 115360,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 71.8175,
+            "rootCpuMs": 87.27
+          },
+          "witnessRead": null,
+          "warmupWindow": {
+            "wallDurationMs": 41.449174,
+            "userCpuMs": 8.619,
+            "systemCpuMs": 6.236,
+            "rootCpuMs": 14.855,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 18746,
+            "syscallSourceReadsBytes": 1747,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 98912,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 0.086263,
+            "userCpuMs": 0.06,
+            "systemCpuMs": 0.012,
+            "rootCpuMs": 0.072,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 0,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "coupled": {
+          "variant": "coupled",
+          "cumulativeMaxRssKb": 122188,
+          "writeWindow": {
+            "wallDurationMs": 146.495538,
+            "userCpuMs": 46.276,
+            "systemCpuMs": 13.699,
+            "rootCpuMs": 59.975,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516554,
+            "syscallSourceReadsBytes": 2530,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 8133,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 185400,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 147.274366,
+            "rootCpuMs": 133.195
+          },
+          "witnessRead": {
+            "durationMs": 11.606087,
+            "logicalBytes": 26018
+          },
+          "warmupWindow": {
+            "wallDurationMs": 166.555915,
+            "userCpuMs": 68.632,
+            "systemCpuMs": 8.179,
+            "rootCpuMs": 76.811,
+            "logicalBytes": 16587,
+            "logicalHashedBytes": 1516614,
+            "syscallSourceReadsBytes": 2618,
+            "syscallWitnessReadsBytes": 626,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 7817,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 160712,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 10.466262,
+            "userCpuMs": 17.697,
+            "systemCpuMs": 1.941,
+            "rootCpuMs": 19.637999999999998,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 726704,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": 0,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "artifactDigests": {
+          "bare": {
+            "warmup": {
+              "traceLog": "ae5fe8bccc52b459252ab757455380aeb2795a86b172788a9e9197b18a524796",
+              "timeLog": "3af989fa32357c174cf8e6b932835b2561ae65bca280b191cc0dbab3f992f629",
+              "calibrationProbe": "0b78f3b261c8232fb92a4c5933edbd19627f9ab8245f751b8d58dd7022ea0dd7",
+              "workerOutput": "80903118f0fa9c13eb64aae2eedc284d8bfac13bff632776d0e7312a8c638f71",
+              "workerConfig": "0bcf2bad69ac3acd32e1046280761b45ca56ac1422ff4e9eb39f7bcd1b8b5713",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a8450b9fa4ad1659100872bb23ed534a2caf0edac48da9ceca17ec72ecd92e0e",
+              "wholeProcessMaxRssKb": 100940
+            },
+            "write": {
+              "traceLog": "ae5fe8bccc52b459252ab757455380aeb2795a86b172788a9e9197b18a524796",
+              "timeLog": "3af989fa32357c174cf8e6b932835b2561ae65bca280b191cc0dbab3f992f629",
+              "calibrationProbe": "0b78f3b261c8232fb92a4c5933edbd19627f9ab8245f751b8d58dd7022ea0dd7",
+              "workerOutput": "80903118f0fa9c13eb64aae2eedc284d8bfac13bff632776d0e7312a8c638f71",
+              "workerConfig": "0bcf2bad69ac3acd32e1046280761b45ca56ac1422ff4e9eb39f7bcd1b8b5713",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a8450b9fa4ad1659100872bb23ed534a2caf0edac48da9ceca17ec72ecd92e0e",
+              "wholeProcessMaxRssKb": 100940
+            },
+            "idle": {
+              "traceLog": "ae5fe8bccc52b459252ab757455380aeb2795a86b172788a9e9197b18a524796",
+              "timeLog": "3af989fa32357c174cf8e6b932835b2561ae65bca280b191cc0dbab3f992f629",
+              "calibrationProbe": "0b78f3b261c8232fb92a4c5933edbd19627f9ab8245f751b8d58dd7022ea0dd7",
+              "workerOutput": "80903118f0fa9c13eb64aae2eedc284d8bfac13bff632776d0e7312a8c638f71",
+              "workerConfig": "0bcf2bad69ac3acd32e1046280761b45ca56ac1422ff4e9eb39f7bcd1b8b5713",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a8450b9fa4ad1659100872bb23ed534a2caf0edac48da9ceca17ec72ecd92e0e",
+              "wholeProcessMaxRssKb": 100940
+            }
+          },
+          "coupled": {
+            "warmup": {
+              "traceLog": "1f3c489f68ec485a31823547eb9a0b6d70bd63096f7a9eb431a076e9bf93fc74",
+              "timeLog": "14d5e0a6ce0a2cc333a564c92f68ad716cb661f095f45e40f7bf7f5ec64c8614",
+              "calibrationProbe": "0b78f3b261c8232fb92a4c5933edbd19627f9ab8245f751b8d58dd7022ea0dd7",
+              "workerOutput": "d6b748abe2adf052da0260079360e3b2bc7ad1d0bda2a3190512219a9451b9ef",
+              "workerConfig": "de36993fb71d30912eaf64fc519532ba2648547f499061caa3a560c4bf43cf3e",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a3b37773a21c9a56f0225398f736542072b6b592ab8aff189480b66299a085f5",
+              "wholeProcessMaxRssKb": 122188
+            },
+            "write": {
+              "traceLog": "1f3c489f68ec485a31823547eb9a0b6d70bd63096f7a9eb431a076e9bf93fc74",
+              "timeLog": "14d5e0a6ce0a2cc333a564c92f68ad716cb661f095f45e40f7bf7f5ec64c8614",
+              "calibrationProbe": "0b78f3b261c8232fb92a4c5933edbd19627f9ab8245f751b8d58dd7022ea0dd7",
+              "workerOutput": "d6b748abe2adf052da0260079360e3b2bc7ad1d0bda2a3190512219a9451b9ef",
+              "workerConfig": "de36993fb71d30912eaf64fc519532ba2648547f499061caa3a560c4bf43cf3e",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a3b37773a21c9a56f0225398f736542072b6b592ab8aff189480b66299a085f5",
+              "wholeProcessMaxRssKb": 122188
+            },
+            "idle": {
+              "traceLog": "1f3c489f68ec485a31823547eb9a0b6d70bd63096f7a9eb431a076e9bf93fc74",
+              "timeLog": "14d5e0a6ce0a2cc333a564c92f68ad716cb661f095f45e40f7bf7f5ec64c8614",
+              "calibrationProbe": "0b78f3b261c8232fb92a4c5933edbd19627f9ab8245f751b8d58dd7022ea0dd7",
+              "workerOutput": "d6b748abe2adf052da0260079360e3b2bc7ad1d0bda2a3190512219a9451b9ef",
+              "workerConfig": "de36993fb71d30912eaf64fc519532ba2648547f499061caa3a560c4bf43cf3e",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "a3b37773a21c9a56f0225398f736542072b6b592ab8aff189480b66299a085f5",
+              "wholeProcessMaxRssKb": 122188
+            }
+          }
+        }
+      },
+      {
+        "cellId": "2048-fresh",
+        "scale": 2048,
+        "processCondition": "fresh",
+        "status": "OBSERVED_MATCHED_WRITE_PAIR",
+        "ioQualification": "CLASSIC_TRACED_COMPLETE",
+        "traceMode": "classic",
+        "publicSeedDigest": "7ab49001febf94b32c188ba11365787bc2442b6bcc037e153da0e91724d95360",
+        "lifecycle": {
+          "bare": {
+            "processCondition": "fresh",
+            "processRelationship": "distinct_processes",
+            "distinctPids": true,
+            "samePid": false
+          },
+          "coupled": {
+            "processCondition": "fresh",
+            "processRelationship": "distinct_processes",
+            "distinctPids": true,
+            "samePid": false
+          }
+        },
+        "parentSetup": {
+          "wallMs": 558.547466,
+          "userCpuMs": 554.819,
+          "systemCpuMs": 34.736,
+          "logical": {
+            "seedAndFixturePreparation": true,
+            "includesFullSourceOracleDigest": true
+          },
+          "syscall": "UNKNOWN",
+          "note": "Parent-side seed/setup construction and source oracle are LOGICAL counters; parent is not root-traced so syscall bytes are UNKNOWN, never zero"
+        },
+        "writerWorkflow": {
+          "toolSideWorkloadPreparation": true,
+          "maxSequenceAdvancePerDelta": 32,
+          "acknowledgementScanSeparate": false,
+          "acknowledgementScanIncludedInNativeWrite": true,
+          "measuredWriteIsSecondDelta": true,
+          "warmupChargedSeparately": true,
+          "note": "Native ingest includes its ACK-history scan; writer-window costs include that scan. Setup and warm-up are separately disclosed."
+        },
+        "signedDelta": {
+          "wallDurationMs": 117.819782,
+          "rootCpuMs": 59.30200000000001,
+          "userCpuMs": 52.87800000000001,
+          "systemCpuMs": 6.424,
+          "logicalBytes": 0,
+          "logicalHashedBytes": 1497947,
+          "sourceReadsBytes": 827,
+          "sourceWritesBytes": 0,
+          "witnessReadsBytes": null,
+          "witnessWritesBytes": null,
+          "sharedAuthorityDbReadsBytes": 7738,
+          "sharedAuthorityDbWritesBytes": 70040,
+          "stagingWritesBytes": null,
+          "clamped": false,
+          "memoryObservation": {
+            "bareCumulativeMaxRssKb": 123124,
+            "coupledCumulativeMaxRssKb": 129096,
+            "note": "Cumulative maxRSS reported per Linux kernel rusage contract; no allocation subtraction or artificial delta"
+          }
+        },
+        "bare": {
+          "variant": "bare",
+          "cumulativeMaxRssKb": 123124,
+          "writeWindow": {
+            "wallDurationMs": 36.171709,
+            "userCpuMs": 14.504,
+            "systemCpuMs": 2.742,
+            "rootCpuMs": 17.246,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 18738,
+            "syscallSourceReadsBytes": 1703,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 115392,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 157.404445,
+            "rootCpuMs": 187.55599999999998
+          },
+          "witnessRead": null,
+          "warmupWindow": {
+            "wallDurationMs": 40.754644,
+            "userCpuMs": 11.866,
+            "systemCpuMs": 2.417,
+            "rootCpuMs": 14.283,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 18778,
+            "syscallSourceReadsBytes": 1747,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 103032,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 0.048272,
+            "userCpuMs": 0.033,
+            "systemCpuMs": 0.005,
+            "rootCpuMs": 0.038,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 0,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "coupled": {
+          "variant": "coupled",
+          "cumulativeMaxRssKb": 129096,
+          "writeWindow": {
+            "wallDurationMs": 153.991491,
+            "userCpuMs": 67.382,
+            "systemCpuMs": 9.166,
+            "rootCpuMs": 76.548,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 1516685,
+            "syscallSourceReadsBytes": 2530,
+            "syscallWitnessReadsBytes": 765,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 8436,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 185432,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 224.818233,
+            "rootCpuMs": 224.66
+          },
+          "witnessRead": {
+            "durationMs": 12.507064,
+            "logicalBytes": 26085
+          },
+          "warmupWindow": {
+            "wallDurationMs": 148.419055,
+            "userCpuMs": 60.534,
+            "systemCpuMs": 16.614,
+            "rootCpuMs": 77.148,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 1516745,
+            "syscallSourceReadsBytes": 2618,
+            "syscallWitnessReadsBytes": 629,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 7842,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 164832,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 10.296473,
+            "userCpuMs": 9.603,
+            "systemCpuMs": 0.236,
+            "rootCpuMs": 9.839,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 726704,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": 0,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "artifactDigests": {
+          "bare": {
+            "warmup": {
+              "traceLog": "9e148a7b4dca97a26b91378ff9526c72c28f34497df02eeb6d28c3aa59a51ab8",
+              "timeLog": "3c8f9198ba8c5f2685ec88d28ba1b9d321bad40eb09443b597a5253375704c8e",
+              "calibrationProbe": "6824b14e07be810df69bf7e286ba4068cd517d3aec07ceb8aeade1cc42b11c69",
+              "workerOutput": "c26326186a3a1dd5fdc02ab88c47a9e0491e0ce0c83099d332fe4cdd7efc6ae3",
+              "workerConfig": "a54c86bca2435aa9c694a51192c68fd0dd1a73968c1ff701b166d5bf950f53b1",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "687e76f8451ec2108b62ef777cfe816578c9d61a03a14cdfe5b56b43627770b2",
+              "wholeProcessMaxRssKb": 122760
+            },
+            "write": {
+              "traceLog": "597cb11d075a659fe7fe12641ca32ebbd2de54ecd8da4ee8dbfad1fcabe785b9",
+              "timeLog": "23138b1f3bde7f555e5c60745120677f51cfed40b540ac0577f5cdb042cf2e02",
+              "calibrationProbe": "6824b14e07be810df69bf7e286ba4068cd517d3aec07ceb8aeade1cc42b11c69",
+              "workerOutput": "18d2ef52d0d83eee7e9a80c4d99c2b290d882a74ecdbfc0d94d0dd03c9355efb",
+              "workerConfig": "f91e55d71b1dfa851322750860ba1800fcf78a46667702ff10b870a95fed4594",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "284f299e4b6fe8ff59036a237a49922b3e7a3ab0451f9cc7669407309661c4d3",
+              "wholeProcessMaxRssKb": 124148
+            },
+            "idle": {
+              "traceLog": "a1b4bd7eca21e1aa906fd24c9273891ae46b8a91c49ad744c9692f37b15a7bc0",
+              "timeLog": "9053b58186182bee9d2ef624367ff07787f74af6eaef8a05f9e12d8f2b3b6a1b",
+              "calibrationProbe": "6824b14e07be810df69bf7e286ba4068cd517d3aec07ceb8aeade1cc42b11c69",
+              "workerOutput": "bf559555d0b317b62ff624abef2c1bbe4931840f7e8274f49426e8b76e63d3e3",
+              "workerConfig": "0a4acd2ce3bef8d1d3836c40787c2a0373891592361e83b8f42065ceb4d91d86",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "7c807b678954125f09d9602bbe7e569900853dee1b65800135a11178bd5526d2",
+              "wholeProcessMaxRssKb": 117304
+            }
+          },
+          "coupled": {
+            "warmup": {
+              "traceLog": "ce447b40aa1f59271069fdff6d0e72f9a0fe2cd3c005aa40507c4539cd847e02",
+              "timeLog": "b3989305cb1238beddf7bcba0fbc48ed6000e4b98349c6ca2ec515038e9e066c",
+              "calibrationProbe": "6824b14e07be810df69bf7e286ba4068cd517d3aec07ceb8aeade1cc42b11c69",
+              "workerOutput": "7c70eacb8db5031a89a8748d10469705bd28ad9f322270904ea7a24ea562997b",
+              "workerConfig": "cee9b90510fdf7a833fc69168ed1d84782d7c54c3900b314f467f74aa34e38fd",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "4ceb8fc563009f7d708b141eca6ac0226b396cb32bb6331538a6f16e382e6954",
+              "wholeProcessMaxRssKb": 128588
+            },
+            "write": {
+              "traceLog": "bcd6dad343cf58e8f892233f5f1a3f8f0d2d420f5ec084c6622856f83548a655",
+              "timeLog": "8a47a47ffff3ae57efd0a38f40fffdcfc8ba855b7f9e09359fc63c4824ca2cdd",
+              "calibrationProbe": "6824b14e07be810df69bf7e286ba4068cd517d3aec07ceb8aeade1cc42b11c69",
+              "workerOutput": "1a141af6d41dd01b1090793988b37e109b3251361b9c1e5648fbcd4c675d2d25",
+              "workerConfig": "4f52f7b3371a96f12b6e4065d86298f86b37d9acf45b7c0a5be27d2406002f3f",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "e9f76394997e44060e3dc0a611e15af647f2c59b42a54c8ed15412deaec7e99e",
+              "wholeProcessMaxRssKb": 129096
+            },
+            "idle": {
+              "traceLog": "1c6e3cedb79c7c617601401689d6e0bc5805747e4cf93a621511294bc57b6700",
+              "timeLog": "66a92fe77cfef52b8977c6256d40ba1bd43c720f71a1a68c8172892644a8ab15",
+              "calibrationProbe": "6824b14e07be810df69bf7e286ba4068cd517d3aec07ceb8aeade1cc42b11c69",
+              "workerOutput": "ed8939f4ab1f4400fe72db1ac895de4ab379ff656eb47caa7646d73249b0d5da",
+              "workerConfig": "c96364ccaf49fb57120972fa52107839e94926195e9daec3060774eaa216ca20",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "01db9f0902af6f1672a2fcdcf7cc429e51c753991ca19253ae10728d8bb3882d",
+              "wholeProcessMaxRssKb": 121044
+            }
+          }
+        }
+      },
+      {
+        "cellId": "2048-reused",
+        "scale": 2048,
+        "processCondition": "reused",
+        "status": "OBSERVED_MATCHED_WRITE_PAIR",
+        "ioQualification": "CLASSIC_TRACED_COMPLETE",
+        "traceMode": "classic",
+        "publicSeedDigest": "7ab49001febf94b32c188ba11365787bc2442b6bcc037e153da0e91724d95360",
+        "lifecycle": {
+          "bare": {
+            "processCondition": "reused",
+            "processRelationship": "single_reused_process",
+            "distinctPids": false,
+            "samePid": true
+          },
+          "coupled": {
+            "processCondition": "reused",
+            "processRelationship": "single_reused_process",
+            "distinctPids": false,
+            "samePid": true
+          }
+        },
+        "parentSetup": {
+          "wallMs": 558.582036,
+          "userCpuMs": 548.439,
+          "systemCpuMs": 30.028,
+          "logical": {
+            "seedAndFixturePreparation": true,
+            "includesFullSourceOracleDigest": true
+          },
+          "syscall": "UNKNOWN",
+          "note": "Parent-side seed/setup construction and source oracle are LOGICAL counters; parent is not root-traced so syscall bytes are UNKNOWN, never zero"
+        },
+        "writerWorkflow": {
+          "toolSideWorkloadPreparation": true,
+          "maxSequenceAdvancePerDelta": 32,
+          "acknowledgementScanSeparate": false,
+          "acknowledgementScanIncludedInNativeWrite": true,
+          "measuredWriteIsSecondDelta": true,
+          "warmupChargedSeparately": true,
+          "note": "Native ingest includes its ACK-history scan; writer-window costs include that scan. Setup and warm-up are separately disclosed."
+        },
+        "signedDelta": {
+          "wallDurationMs": 104.64507700000001,
+          "rootCpuMs": 48.364999999999995,
+          "userCpuMs": 43.985,
+          "systemCpuMs": 4.38,
+          "logicalBytes": 0,
+          "logicalHashedBytes": 1497947,
+          "sourceReadsBytes": 827,
+          "sourceWritesBytes": 0,
+          "witnessReadsBytes": null,
+          "witnessWritesBytes": null,
+          "sharedAuthorityDbReadsBytes": 7738,
+          "sharedAuthorityDbWritesBytes": 70040,
+          "stagingWritesBytes": null,
+          "clamped": false,
+          "memoryObservation": {
+            "bareCumulativeMaxRssKb": 136284,
+            "coupledCumulativeMaxRssKb": 143752,
+            "note": "Cumulative maxRSS reported per Linux kernel rusage contract; no allocation subtraction or artificial delta"
+          }
+        },
+        "bare": {
+          "variant": "bare",
+          "cumulativeMaxRssKb": 136284,
+          "writeWindow": {
+            "wallDurationMs": 26.347579,
+            "userCpuMs": 6.957,
+            "systemCpuMs": 2.984,
+            "rootCpuMs": 9.940999999999999,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 18738,
+            "syscallSourceReadsBytes": 1703,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 115360,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 152.769675,
+            "rootCpuMs": 179.016
+          },
+          "witnessRead": null,
+          "warmupWindow": {
+            "wallDurationMs": 42.690598,
+            "userCpuMs": 10.958,
+            "systemCpuMs": 2.476,
+            "rootCpuMs": 13.434000000000001,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 18778,
+            "syscallSourceReadsBytes": 1747,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 103032,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 0.088399,
+            "userCpuMs": 0.071,
+            "systemCpuMs": 0.009,
+            "rootCpuMs": 0.07999999999999999,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 0,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": null,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": null,
+            "syscallSharedAuthorityDbReadsBytes": 0,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "coupled": {
+          "variant": "coupled",
+          "cumulativeMaxRssKb": 143752,
+          "writeWindow": {
+            "wallDurationMs": 130.992656,
+            "userCpuMs": 50.942,
+            "systemCpuMs": 7.364,
+            "rootCpuMs": 58.306,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 1516685,
+            "syscallSourceReadsBytes": 2530,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 8166,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 185400,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "startupHealth": {
+            "durationMs": 225.461089,
+            "rootCpuMs": 226.661
+          },
+          "witnessRead": {
+            "durationMs": 11.662752,
+            "logicalBytes": 26085
+          },
+          "warmupWindow": {
+            "wallDurationMs": 157.432282,
+            "userCpuMs": 67.919,
+            "systemCpuMs": 11.258,
+            "rootCpuMs": 79.17699999999999,
+            "logicalBytes": 16619,
+            "logicalHashedBytes": 1516745,
+            "syscallSourceReadsBytes": 2618,
+            "syscallWitnessReadsBytes": 629,
+            "syscallSourceWritesBytes": 771,
+            "syscallWitnessWritesBytes": 7842,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 164832,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          },
+          "idleWindow": {
+            "wallDurationMs": 10.483513,
+            "userCpuMs": 16.283,
+            "systemCpuMs": 0,
+            "rootCpuMs": 16.283,
+            "logicalBytes": 0,
+            "logicalHashedBytes": 726704,
+            "syscallSourceReadsBytes": 0,
+            "syscallWitnessReadsBytes": 0,
+            "syscallSourceWritesBytes": 0,
+            "syscallWitnessWritesBytes": 0,
+            "syscallSharedAuthorityDbReadsBytes": 7738,
+            "syscallSharedAuthorityDbWritesBytes": 0,
+            "syscallStagingWritesBytes": null,
+            "syscallStatus": "COMPLETE"
+          }
+        },
+        "artifactDigests": {
+          "bare": {
+            "warmup": {
+              "traceLog": "22904522e2994da03d19bc8161238dab9e514bcc091c1f659f270ab1a3c7fea1",
+              "timeLog": "bcface1d3a2db6c573c0bade8a317f013f15338aa4225308404d3a77ee74de20",
+              "calibrationProbe": "7e6004c86dfc7c78d559fffb3964eeac6b595e97f64f6c394595989b50ca0b1b",
+              "workerOutput": "ee2d28a39eb858b76add29e03bc41b3020ad6f4e3d99171c557b910949b77c93",
+              "workerConfig": "5359daf0370b8e9c571869d820c0e1a2e5232d1220b9bb91b83e52704ad00232",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "2fff6958343bb76021933dc528f16790f041274d72c32053bf1ea6ead4730c8a",
+              "wholeProcessMaxRssKb": 136284
+            },
+            "write": {
+              "traceLog": "22904522e2994da03d19bc8161238dab9e514bcc091c1f659f270ab1a3c7fea1",
+              "timeLog": "bcface1d3a2db6c573c0bade8a317f013f15338aa4225308404d3a77ee74de20",
+              "calibrationProbe": "7e6004c86dfc7c78d559fffb3964eeac6b595e97f64f6c394595989b50ca0b1b",
+              "workerOutput": "ee2d28a39eb858b76add29e03bc41b3020ad6f4e3d99171c557b910949b77c93",
+              "workerConfig": "5359daf0370b8e9c571869d820c0e1a2e5232d1220b9bb91b83e52704ad00232",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "2fff6958343bb76021933dc528f16790f041274d72c32053bf1ea6ead4730c8a",
+              "wholeProcessMaxRssKb": 136284
+            },
+            "idle": {
+              "traceLog": "22904522e2994da03d19bc8161238dab9e514bcc091c1f659f270ab1a3c7fea1",
+              "timeLog": "bcface1d3a2db6c573c0bade8a317f013f15338aa4225308404d3a77ee74de20",
+              "calibrationProbe": "7e6004c86dfc7c78d559fffb3964eeac6b595e97f64f6c394595989b50ca0b1b",
+              "workerOutput": "ee2d28a39eb858b76add29e03bc41b3020ad6f4e3d99171c557b910949b77c93",
+              "workerConfig": "5359daf0370b8e9c571869d820c0e1a2e5232d1220b9bb91b83e52704ad00232",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "2fff6958343bb76021933dc528f16790f041274d72c32053bf1ea6ead4730c8a",
+              "wholeProcessMaxRssKb": 136284
+            }
+          },
+          "coupled": {
+            "warmup": {
+              "traceLog": "46291c0520e625ca801214c0f3c9de1a8113974a7c8ff0af988d5ba4c566b315",
+              "timeLog": "fd0aaf518a9fa7f013cac46a7f74817683fbf40541daceb89997dd5c45012a0b",
+              "calibrationProbe": "7e6004c86dfc7c78d559fffb3964eeac6b595e97f64f6c394595989b50ca0b1b",
+              "workerOutput": "99b9a18f2e93d02293cf986d6fe5360f5214ed1410e97e2b601bc8bf4f428387",
+              "workerConfig": "efbebfcd1425cd5e2f84d32388023717cb47c3aba053ad5a38791c10187cdcb3",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "b74df8f46106c5a50171812a44a663fe627b737b43833b3b27feaf61fd406fdd",
+              "wholeProcessMaxRssKb": 143752
+            },
+            "write": {
+              "traceLog": "46291c0520e625ca801214c0f3c9de1a8113974a7c8ff0af988d5ba4c566b315",
+              "timeLog": "fd0aaf518a9fa7f013cac46a7f74817683fbf40541daceb89997dd5c45012a0b",
+              "calibrationProbe": "7e6004c86dfc7c78d559fffb3964eeac6b595e97f64f6c394595989b50ca0b1b",
+              "workerOutput": "99b9a18f2e93d02293cf986d6fe5360f5214ed1410e97e2b601bc8bf4f428387",
+              "workerConfig": "efbebfcd1425cd5e2f84d32388023717cb47c3aba053ad5a38791c10187cdcb3",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "b74df8f46106c5a50171812a44a663fe627b737b43833b3b27feaf61fd406fdd",
+              "wholeProcessMaxRssKb": 143752
+            },
+            "idle": {
+              "traceLog": "46291c0520e625ca801214c0f3c9de1a8113974a7c8ff0af988d5ba4c566b315",
+              "timeLog": "fd0aaf518a9fa7f013cac46a7f74817683fbf40541daceb89997dd5c45012a0b",
+              "calibrationProbe": "7e6004c86dfc7c78d559fffb3964eeac6b595e97f64f6c394595989b50ca0b1b",
+              "workerOutput": "99b9a18f2e93d02293cf986d6fe5360f5214ed1410e97e2b601bc8bf4f428387",
+              "workerConfig": "efbebfcd1425cd5e2f84d32388023717cb47c3aba053ad5a38791c10187cdcb3",
+              "analyzerSource": "ba5dc44e63c4f6b8cc601af3914b6510e096b5789f8c6940fa0f646cdf29ed5c",
+              "rawMeasurement": "b74df8f46106c5a50171812a44a663fe627b737b43833b3b27feaf61fd406fdd",
+              "wholeProcessMaxRssKb": 143752
+            }
+          }
+        }
+      }
+    ],
+    "artifactAudit": {
+      "totalWindowArtifactReferences": 180,
+      "uniquePhysicalHashes": 102,
+      "uniqueWorkerFileHashes": 96,
+      "uniqueCalibrationHashes": 6
+    },
+    "limitations": {
+      "physicalSourceIo": "NOT_MEASURED",
+      "defaultRuntimeIo": "NOT_MEASURED",
+      "namespaceChildCPURSS": "NOT_MEASURED",
+      "parentSetupSyscalls": "UNKNOWN",
+      "wholeWorkflow": "INCOMPLETE",
+      "resourceCeilings": "UNCLAIMED",
+      "asymptoticGuarantees": "UNCLAIMED",
+      "engineRankings": "NOT_RANKED",
+      "nodeExecutionMeterLimitation": "JS_ONLY_NOT_SQLITE_HMAC_COMPLETE"
+    }
+  },
+  "phaseEvidenceSummary": {
+    "totalPhases": 21,
+    "allPhasesComplete": true,
+    "phases": [
+      "control-full-history-hash",
+      "legacy-view-materialization",
+      "control-full-history-hash",
+      "legacy-view-materialization",
+      "control-full-history-hash",
+      "transport-readback",
+      "source-oracle-materialization",
+      "namespace-setup-extract-fold",
+      "legacy-oracle-compare",
+      "namespace-setup-extract-fold",
+      "legacy-oracle-compare",
+      "transport-readback",
+      "source-oracle-materialization",
+      "namespace-setup-extract-fold",
+      "legacy-oracle-compare",
+      "namespace-setup-extract-fold",
+      "legacy-oracle-compare",
+      "namespace-setup-extract-fold",
+      "legacy-oracle-compare",
+      "namespace-setup-extract-fold",
+      "legacy-oracle-compare"
+    ]
+  }
+}

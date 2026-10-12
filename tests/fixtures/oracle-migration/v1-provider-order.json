@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "enabled": true,
+  "providerOrder": ["gemini", "legacy-cli", "none"],
+  "providers": {
+    "gemini": { "enabled": true, "model": "gemini-flash-latest", "key": "legacy-key" },
+    "legacy-cli": { "enabled": true, "model": "agy-gemini-3.5-flash-high" }
+  }
+}

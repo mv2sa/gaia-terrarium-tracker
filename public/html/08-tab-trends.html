@@ -1,0 +1,100 @@
+        <div class="tab-pane" id="tab-trends">
+          <div class="trends-container">
+            <div class="chart-range-strip" role="group" aria-label="Trend date range">
+              <button type="button" class="chart-range-chip active" data-trend-range="1d" aria-pressed="true">24h</button>
+              <button type="button" class="chart-range-chip" data-trend-range="7d" aria-pressed="false">7d</button>
+              <button type="button" class="chart-range-chip" data-trend-range="30d" aria-pressed="false">30d</button>
+              <button type="button" class="chart-range-chip" data-trend-range="90d" aria-pressed="false">90d</button>
+              <button type="button" class="chart-range-chip" data-trend-range="1y" aria-pressed="false">1y</button>
+              <button type="button" class="chart-range-chip" data-trend-range="2y" aria-pressed="false">2y</button>
+            </div>
+            <div class="trends-toolbar" role="group" aria-label="Trend display controls">
+              <label class="trend-overlay-toggle trend-comparison-control">
+                <span>Compare</span>
+                <select id="trend-comparison-select" class="custom-select compact-select" aria-label="Compare Trends with previous period">
+                  <option value="none" selected>None</option>
+                  <option value="previous_day">Previous day</option>
+                  <option value="previous_week">Previous week</option>
+                  <option value="previous_month">Previous month</option>
+                  <option value="previous_3_months">3 months ago</option>
+                  <option value="previous_6_months">6 months ago</option>
+                  <option value="previous_year">1 year ago</option>
+                  <option value="previous_2_years">2 years ago</option>
+                </select>
+              </label>
+              <label class="trend-overlay-toggle"><input type="checkbox" id="trend-overlay-targets" class="switch-input" role="switch" checked><span>Target bands</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="trend-overlay-toggle"><input type="checkbox" id="trend-overlay-schedules" class="switch-input" role="switch"><span>24h environmental events</span><span class="switch-state" aria-hidden="true"></span></label>
+            </div>
+            <p id="trends-workspace-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-trends-workspace-status></p>
+            <section class="glass-card sensor-trends-card" id="sensor-trends-card" data-domain="sensor" aria-busy="true" aria-labelledby="sensor-trends-heading">
+              <div class="sensor-trends-header">
+                <div>
+                  <h3 id="sensor-trends-heading">🌡️ Sensor Telemetry Trends</h3>
+                  <p class="section-desc">Server-aggregated sensor history with heater-cycle and fault readings excluded.</p>
+                </div>
+                <span class="sensor-trends-meta" id="sensor-trends-meta"></span>
+              </div>
+              <div id="sensor-trends-state" class="sensor-trends-state" data-domain-notes></div>
+              <div class="sensor-trends-grid" id="sensor-trends-grid">
+                <article class="trend-chart-card sensor-chart-card" data-chart-key="sensorTemp" data-chart-outcome="loading" aria-labelledby="chart-heading-sensor-temp">
+                  <h3 id="chart-heading-sensor-temp">Temperature</h3>
+                  <p class="chart-card-meta" id="chart-meta-sensor-temp">Probe and enclosure averages.</p>
+                  <div class="chart-series-slot" data-chart-slot="series-controls"></div>
+                  <div class="chart-wrapper">
+                    <canvas id="chart-sensor-temp" aria-hidden="true"></canvas>
+                    <div class="chart-plot-state" id="chart-state-sensor-temp" data-chart-state-layer data-chart-state="loading">
+                      <div class="chart-plot-state-body"><span class="chart-state-spinner" aria-hidden="true"></span><span class="chart-plot-state-message">Loading Temperature…</span></div>
+                    </div>
+                  </div>
+                  <div class="chart-timeline-slot" data-chart-slot="timeline"></div>
+                  <div class="chart-note-slot" data-chart-slot="notes"></div>
+                  <p class="chart-text-summary" id="chart-summary-sensor-temp" data-chart-slot="summary"></p>
+                </article>
+                <article class="trend-chart-card sensor-chart-card" data-chart-key="sensorHumidity" data-chart-outcome="loading" aria-labelledby="chart-heading-sensor-humidity">
+                  <h3 id="chart-heading-sensor-humidity">Humidity</h3>
+                  <p class="chart-card-meta" id="chart-meta-sensor-humidity">Probe and enclosure averages.</p>
+                  <div class="chart-series-slot" data-chart-slot="series-controls"></div>
+                  <div class="chart-wrapper">
+                    <canvas id="chart-sensor-humidity" aria-hidden="true"></canvas>
+                    <div class="chart-plot-state" id="chart-state-sensor-humidity" data-chart-state-layer data-chart-state="loading">
+                      <div class="chart-plot-state-body"><span class="chart-state-spinner" aria-hidden="true"></span><span class="chart-plot-state-message">Loading Humidity…</span></div>
+                    </div>
+                  </div>
+                  <div class="chart-timeline-slot" data-chart-slot="timeline"></div>
+                  <div class="chart-note-slot" data-chart-slot="notes"></div>
+                  <p class="chart-text-summary" id="chart-summary-sensor-humidity" data-chart-slot="summary"></p>
+                </article>
+                <article class="trend-chart-card sensor-chart-card" data-chart-key="sensorGradient" data-chart-outcome="loading" aria-labelledby="chart-heading-sensor-gradient">
+                  <h3 id="chart-heading-sensor-gradient">Gradient &amp; Spread</h3>
+                  <p class="chart-card-meta" id="chart-meta-sensor-gradient">Co-temporal vertical temperature gradient and humidity spread.</p>
+                  <div class="chart-series-slot" data-chart-slot="series-controls"></div>
+                  <div class="chart-wrapper">
+                    <canvas id="chart-sensor-gradient" aria-hidden="true"></canvas>
+                    <div class="chart-plot-state" id="chart-state-sensor-gradient" data-chart-state-layer data-chart-state="loading">
+                      <div class="chart-plot-state-body"><span class="chart-state-spinner" aria-hidden="true"></span><span class="chart-plot-state-message">Loading Gradient &amp; Spread…</span></div>
+                    </div>
+                  </div>
+                  <div class="chart-timeline-slot" data-chart-slot="timeline"></div>
+                  <div class="chart-note-slot" data-chart-slot="notes"></div>
+                  <p class="chart-text-summary" id="chart-summary-sensor-gradient" data-chart-slot="summary"></p>
+                </article>
+                <article class="trend-chart-card sensor-chart-card" id="sensor-delta-card" data-chart-key="sensorDelta" data-chart-outcome="loading" aria-labelledby="chart-heading-sensor-delta">
+                  <h3 id="chart-heading-sensor-delta">Room Reference Delta</h3>
+                  <p class="chart-card-meta" id="chart-meta-sensor-delta">Enclosure average compared with ambient room reference.</p>
+                  <div class="chart-series-slot" data-chart-slot="series-controls"></div>
+                  <div class="chart-wrapper">
+                    <canvas id="chart-sensor-delta" aria-hidden="true"></canvas>
+                    <div class="chart-plot-state" id="chart-state-sensor-delta" data-chart-state-layer data-chart-state="loading">
+                      <div class="chart-plot-state-body"><span class="chart-state-spinner" aria-hidden="true"></span><span class="chart-plot-state-message">Loading Room Reference Delta…</span></div>
+                    </div>
+                  </div>
+                  <div class="chart-timeline-slot" data-chart-slot="timeline"></div>
+                  <div class="chart-note-slot" data-chart-slot="notes"></div>
+                  <p class="chart-text-summary" id="chart-summary-sensor-delta" data-chart-slot="summary"></p>
+                </article>
+                <div id="sensor-insights-grid" class="sensor-insights-grid" data-domain-summary></div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <!-- Tab: Enclosure Settings -->

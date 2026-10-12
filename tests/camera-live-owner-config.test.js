@@ -1,0 +1,591 @@
+'use strict';
+
+const express = require('express');
+const request = require('supertest');
+const { createCameraLiveRouter } = require('../routes/camera-live');
+
+const VALID_JPEG = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46]);
+const VALID_HEX64 = '112233445566778899aabbccddeeff00112233445566778899aabbccddeeff00';
+
+function createApp(depsOverrides = {}) {
+  const app = express();
+  app.use(express.json());
+  const logger = {
+    error: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn()
+  };
+
+  const defaultConfigs = {
+    gaia: {
+      host: '192.168.1.50',
+      port: 443,
+      channel: 0,
+      pinnedFingerprint: VALID_HEX64,
+      username: 'admin',
+      password: 'secure-camera-password-xyz',
+      configured: true
+    }
+  };
+
+  const defaultCreateClient = jest.fn(config => ({
+    config,
+    stopped: false,
+    stopReason: null,
+    getSnapshot: jest.fn(async () => VALID_JPEG)
+  }));
+
+  const defaultTlsConnect = jest.fn(async () => ({
+    fingerprint256: VALID_HEX64
+  }));
+
+  const router = createCameraLiveRouter({
+    readConfig: jest.fn(async id => (defaultConfigs[id] ? { ...defaultConfigs[id] } : null)),
+    writeConfig: jest.fn(async opts => {
+      defaultConfigs[opts.terrariumId] = { ...opts, configured: true };
+      return { terrariumId: opts.terrariumId, config: opts };
+    }),
+    deleteConfig: jest.fn(async id => {
+      const deleted = Boolean(defaultConfigs[id]);
+      delete defaultConfigs[id];
+      return { terrariumId: id, deleted };
+    }),
+    createClient: defaultCreateClient,
+    tlsConnect: defaultTlsConnect,
+    logger,
+    ...depsOverrides
+  });
+
+  app.use(router);
+  return { app, logger, defaultCreateClient, defaultConfigs, defaultTlsConnect };
+}
+
+describe('GET /api/cameras/:terrariumId/config (OWNER)', () => {
+  test('returns configured: false and empty defaults when camera is not configured', async () => {
+    const { app } = createApp();
+    const res = await request(app).get('/api/cameras/unconfigured/config');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      configured: false,
+      host: '',
+      port: 443,
+      channel: 0,
+      pinnedFingerprint: '',
+      snapshotQuality: '720p',
+      username: '',
+      hasPassword: false
+    });
+  });
+
+  test('returns non-secret configuration view and never exposes the password', async () => {
+    const { app } = createApp();
+    const res = await request(app).get('/api/cameras/gaia/config');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({
+      configured: true,
+      host: '192.168.1.50',
+      port: 443,
+      channel: 0,
+      pinnedFingerprint: VALID_HEX64,
+      snapshotQuality: '720p',
+      username: 'admin',
+      hasPassword: true
+    });
+    expect(res.body).not.toHaveProperty('password');
+    expect(JSON.stringify(res.body)).not.toContain('secure-camera-password-xyz');
+  });
+
+  test('maps storage/read errors to 503 CAMERA_CONFIG_UNAVAILABLE when code is absent', async () => {
+    const { app } = createApp({
+      readConfig: jest.fn(async () => {
+        throw new Error('EIO read failed');
+      })
+    });
+    const res = await request(app).get('/api/cameras/gaia/config');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
+  });
+
+  test('maps storage/read errors with explicit code or unmapped code to status', async () => {
+    const { app } = createApp({
+      readConfig: jest.fn(async () => {
+        const err = new Error('Insecure file mode');
+        err.code = 'CAMERA_CREDENTIAL_STORAGE_INSECURE';
+        throw err;
+      })
+    });
+    const res = await request(app).get('/api/cameras/gaia/config');
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ code: 'CAMERA_CREDENTIAL_STORAGE_INSECURE', status: 'unavailable' });
+
+    // With unmapped error code falling back to 503
+    const appUnmapped = express();
+    appUnmapped.use(createCameraLiveRouter({
+      readConfig: async () => {
+        const err = new Error('Unmapped storage err');
+        err.code = 'SOME_UNMAPPED_ERROR';
+        throw err;
+      },
+      logger: { error: jest.fn() }
+    }));
+    const resUnmapped = await request(appUnmapped).get('/api/cameras/gaia/config');
+    expect(resUnmapped.status).toBe(503);
+    expect(resUnmapped.body).toEqual({ code: 'SOME_UNMAPPED_ERROR', status: 'unavailable' });
+  });
+});
+
+describe('PUT /api/cameras/:terrariumId/config (OWNER)', () => {
+  test('writes full configuration and returns non-secret view with hasPassword: true', async () => {
+    const { app } = createApp();
+    const res = await request(app)
+      .put('/api/cameras/woodland/config')
+      .send({
+        host: '192.168.1.60',
+        port: 8443,
+        channel: 1,
+        username: 'operator',
+        password: 'new-camera-password-123',
+        pinnedFingerprint: '11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00'
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({
+      configured: true,
+      host: '192.168.1.60',
+      port: 8443,
+      channel: 1,
+      username: 'operator',
+      pinnedFingerprint: VALID_HEX64,
+      snapshotQuality: '720p',
+      hasPassword: true
+    });
+    expect(res.body).not.toHaveProperty('password');
+  });
+
+  test('preserves existing stored password and pin when omitted in credential-only PUT', async () => {
+    const { app, defaultConfigs } = createApp();
+    const res = await request(app)
+      .put('/api/cameras/gaia/config')
+      .send({
+        host: '192.168.1.50',
+        port: 443,
+        channel: 0,
+        username: 'admin-renamed'
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body.hasPassword).toBe(true);
+    expect(res.body.username).toBe('admin-renamed');
+    expect(res.body.pinnedFingerprint).toBe(VALID_HEX64);
+    expect(defaultConfigs.gaia.password).toBe('secure-camera-password-xyz');
+    expect(defaultConfigs.gaia.pinnedFingerprint).toBe(VALID_HEX64);
+  });
+
+  test('explicit empty string pinnedFingerprint with unchanged host and port clears stored pin', async () => {
+    const { app, defaultConfigs } = createApp();
+    const res = await request(app)
+      .put('/api/cameras/gaia/config')
+      .send({
+        host: '192.168.1.50',
+        port: 443,
+        channel: 0,
+        username: 'admin',
+        pinnedFingerprint: ''
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body.pinnedFingerprint).toBe('');
+    expect(defaultConfigs.gaia.pinnedFingerprint).toBe('');
+  });
+
+  test('forces pinnedFingerprint to empty string when host or port differs from stored config', async () => {
+    const { app, defaultConfigs } = createApp();
+
+    // 1. Host differs: 192.168.1.50 -> 192.168.1.99
+    const resHostChanged = await request(app)
+      .put('/api/cameras/gaia/config')
+      .send({
+        host: '192.168.1.99',
+        port: 443,
+        channel: 0,
+        username: 'admin',
+        password: 'pwd',
+        pinnedFingerprint: VALID_HEX64
+      });
+    expect(resHostChanged.status).toBe(200);
+    expect(resHostChanged.headers['cache-control']).toBe('no-store');
+    expect(resHostChanged.body.pinnedFingerprint).toBe('');
+    expect(defaultConfigs.gaia.pinnedFingerprint).toBe('');
+
+    // 2. Port differs: 443 -> 8443
+    const resPortChanged = await request(app)
+      .put('/api/cameras/gaia/config')
+      .send({
+        host: '192.168.1.50',
+        port: 8443,
+        channel: 0,
+        username: 'admin',
+        password: 'pwd',
+        pinnedFingerprint: VALID_HEX64
+      });
+    expect(resPortChanged.status).toBe(200);
+    expect(resPortChanged.headers['cache-control']).toBe('no-store');
+    expect(resPortChanged.body.pinnedFingerprint).toBe('');
+    expect(defaultConfigs.gaia.pinnedFingerprint).toBe('');
+  });
+
+  test('rejects with 400 when password is omitted on new configuration (no stored password)', async () => {
+    const { app } = createApp();
+    const res = await request(app)
+      .put('/api/cameras/new-enclosure/config')
+      .send({
+        host: '192.168.1.60',
+        username: 'admin'
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: expect.any(String),
+      code: 'CAMERA_CONFIG_INVALID'
+    });
+  });
+
+  test('handles omitted body, omitted username, and null defaults in PUT', async () => {
+    const app = express();
+    // Intentionally no express.json() so req.body is undefined
+    app.use(createCameraLiveRouter({
+      readConfig: async () => null,
+      logger: { error: jest.fn() }
+    }));
+
+    // Missing body completely (req.body is undefined)
+    const resNoBody = await request(app).put('/api/cameras/t1/config');
+    expect(resNoBody.status).toBe(400);
+    expect(resNoBody.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    // Missing username in body (with parsed JSON)
+    const { app: jsonApp } = createApp();
+    const resNoUser = await request(jsonApp).put('/api/cameras/t1/config').send({
+      host: '192.168.1.50',
+      password: 'pwd'
+    });
+    expect(resNoUser.status).toBe(400);
+    expect(resNoUser.body.code).toBe('CAMERA_CONFIG_INVALID');
+  });
+
+  test('defaults port and channel when set to null in PUT', async () => {
+    const { app } = createApp();
+    const res = await request(app).put('/api/cameras/gaia/config').send({
+      host: '192.168.1.50',
+      port: null,
+      channel: null,
+      username: 'admin',
+      password: 'pwd'
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.port).toBe(443);
+    expect(res.body.channel).toBe(0);
+  });
+
+  test('handles readConfig error or missing password in existing record when password omitted in PUT', async () => {
+    const { app } = createApp({
+      readConfig: jest.fn(async () => {
+        throw new Error('read failed');
+      })
+    });
+    const res = await request(app).put('/api/cameras/gaia/config').send({
+      host: '192.168.1.50',
+      username: 'admin'
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const appEmptyPass = express();
+    appEmptyPass.use(express.json());
+    appEmptyPass.use(createCameraLiveRouter({
+      readConfig: async () => ({ host: '192.168.1.50', password: '' }),
+      logger: { error: jest.fn() }
+    }));
+    const resEmptyPass = await request(appEmptyPass).put('/api/cameras/gaia/config').send({
+      host: '192.168.1.50',
+      username: 'admin'
+    });
+    expect(resEmptyPass.status).toBe(400);
+    expect(resEmptyPass.body.code).toBe('CAMERA_CONFIG_INVALID');
+  });
+
+  test('rejects invalid inputs with 400 CAMERA_CONFIG_INVALID', async () => {
+    const { app } = createApp();
+
+    const res1 = await request(app).put('/api/cameras/t1/config').send({ host: '', username: 'u', password: 'p' });
+    expect(res1.status).toBe(400);
+    expect(res1.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res2 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', port: 70000, username: 'u', password: 'p' });
+    expect(res2.status).toBe(400);
+    expect(res2.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res3 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', channel: -1, username: 'u', password: 'p' });
+    expect(res3.status).toBe(400);
+    expect(res3.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res4 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: '', password: 'p' });
+    expect(res4.status).toBe(400);
+    expect(res4.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res5 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p\0bad' });
+    expect(res5.status).toBe(400);
+    expect(res5.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res6 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 'invalid-hex' });
+    expect(res6.status).toBe(400);
+    expect(res6.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res7 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', pinnedFingerprint: 12345 });
+    expect(res7.status).toBe(400);
+    expect(res7.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res8 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: '480p' });
+    expect(res8.status).toBe(400);
+    expect(res8.body.code).toBe('CAMERA_CONFIG_INVALID');
+
+    const res9 = await request(app).put('/api/cameras/t1/config').send({ host: '192.168.1.1', username: 'u', password: 'p', snapshotQuality: 1080 });
+    expect(res9.status).toBe(400);
+    expect(res9.body.code).toBe('CAMERA_CONFIG_INVALID');
+  });
+
+  test('writes explicit snapshotQuality and preserves existing snapshotQuality when omitted in update', async () => {
+    const { app, defaultConfigs } = createApp();
+
+    // Write with explicit 1080p
+    const res1080 = await request(app)
+      .put('/api/cameras/gaia/config')
+      .send({
+        host: '192.168.1.50',
+        port: 443,
+        channel: 0,
+        username: 'admin',
+        password: 'secure-camera-password-xyz',
+        snapshotQuality: '1080p'
+      });
+    expect(res1080.status).toBe(200);
+    expect(res1080.body.snapshotQuality).toBe('1080p');
+    expect(defaultConfigs.gaia.snapshotQuality).toBe('1080p');
+
+    // GET returns configured 1080p
+    const getRes = await request(app).get('/api/cameras/gaia/config');
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.snapshotQuality).toBe('1080p');
+
+    // PUT omitting snapshotQuality preserves existing 1080p
+    const resPreserved = await request(app)
+      .put('/api/cameras/gaia/config')
+      .send({
+        host: '192.168.1.50',
+        port: 443,
+        channel: 0,
+        username: 'admin'
+      });
+    expect(resPreserved.status).toBe(200);
+    expect(resPreserved.body.snapshotQuality).toBe('1080p');
+    expect(defaultConfigs.gaia.snapshotQuality).toBe('1080p');
+
+    // Write with 4k
+    const res4k = await request(app)
+      .put('/api/cameras/gaia/config')
+      .send({
+        host: '192.168.1.50',
+        port: 443,
+        channel: 0,
+        username: 'admin',
+        snapshotQuality: '4k'
+      });
+    expect(res4k.status).toBe(200);
+    expect(res4k.body.snapshotQuality).toBe('4k');
+    expect(defaultConfigs.gaia.snapshotQuality).toBe('4k');
+  });
+
+  test('maps write failure without code to 400 CAMERA_CONFIG_INVALID', async () => {
+    const { app } = createApp({
+      writeConfig: jest.fn(async () => {
+        throw new Error('Generic write error');
+      })
+    });
+    const res = await request(app).put('/api/cameras/gaia/config').send({
+      host: '192.168.1.50',
+      username: 'u',
+      password: 'p'
+    });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_INVALID', status: 'unavailable' });
+  });
+
+  test('maps storage failure to 502 CAMERA_CREDENTIAL_STORAGE_INSECURE', async () => {
+    const { app } = createApp({
+      writeConfig: jest.fn(async () => {
+        const err = new Error('Insecure permissions');
+        err.code = 'CAMERA_CREDENTIAL_STORAGE_INSECURE';
+        throw err;
+      })
+    });
+
+    const res = await request(app).put('/api/cameras/gaia/config').send({
+      host: '192.168.1.50',
+      username: 'u',
+      password: 'p'
+    });
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ code: 'CAMERA_CREDENTIAL_STORAGE_INSECURE', status: 'unavailable' });
+  });
+});
+
+describe('DELETE /api/cameras/:terrariumId/config (OWNER)', () => {
+  test('clears record and is idempotent', async () => {
+    const { app } = createApp();
+
+    const res1 = await request(app).delete('/api/cameras/gaia/config');
+    expect(res1.status).toBe(200);
+    expect(res1.headers['cache-control']).toBe('no-store');
+    expect(res1.body).toEqual({ ok: true, deleted: true });
+
+    const res2 = await request(app).delete('/api/cameras/gaia/config');
+    expect(res2.status).toBe(200);
+    expect(res2.body).toEqual({ ok: true, deleted: false });
+  });
+
+  test('maps storage failure with code to 502', async () => {
+    const { app } = createApp({
+      deleteConfig: jest.fn(async () => {
+        const err = new Error('Delete failed');
+        err.code = 'CAMERA_CONFIG_UNAVAILABLE';
+        throw err;
+      })
+    });
+
+    const res = await request(app).delete('/api/cameras/gaia/config');
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
+  });
+
+  test('maps storage failure without code to 502 CAMERA_CONFIG_UNAVAILABLE', async () => {
+    const { app } = createApp({
+      deleteConfig: jest.fn(async () => {
+        throw new Error('Delete failed uncoded');
+      })
+    });
+
+    const res = await request(app).delete('/api/cameras/gaia/config');
+    expect(res.status).toBe(502);
+    expect(res.body).toEqual({ code: 'CAMERA_CONFIG_UNAVAILABLE', status: 'unavailable' });
+  });
+});
+
+describe('Fallback wiring and router defaults', () => {
+  test('router with empty deps returns defaults and handles unconfigured operations cleanly', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use(createCameraLiveRouter());
+
+    const getRes = await request(app).get('/api/cameras/t1/config');
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.configured).toBe(false);
+
+    const delRes = await request(app).delete('/api/cameras/t1/config');
+    expect(delRes.status).toBe(200);
+    expect(delRes.body).toEqual({ ok: true, deleted: false });
+
+    const putRes = await request(app).put('/api/cameras/t1/config').send({
+      host: '192.168.1.50',
+      username: 'u',
+      password: 'p'
+    });
+    expect(putRes.status).toBe(200);
+  });
+
+  test('router with authDir uses store methods for live config', async () => {
+    const os = require('os');
+    const path = require('path');
+    const fs = require('fs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'router-authdir-test-'));
+    const authDir = path.join(root, 'auth');
+    fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
+
+    try {
+      const app = express();
+      app.use(express.json());
+      app.use(createCameraLiveRouter({ authDir }));
+
+      const putRes = await request(app).put('/api/cameras/t1/config').send({
+        host: '192.168.1.50',
+        username: 'admin',
+        password: 'pass',
+        pinnedFingerprint: VALID_HEX64
+      });
+      expect(putRes.status).toBe(200);
+      expect(putRes.body.configured).toBe(true);
+
+      const getRes = await request(app).get('/api/cameras/t1/config');
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.configured).toBe(true);
+      expect(getRes.body.host).toBe('192.168.1.50');
+
+      const delRes = await request(app).delete('/api/cameras/t1/config');
+      expect(delRes.status).toBe(200);
+      expect(delRes.body.deleted).toBe(true);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Keeper terrarium PATCH protection (field whitelist)', () => {
+  test('confirm Keeper PATCH /api/terrariums/:id cannot set or mutate live-camera fields', () => {
+    const { createTerrariumsService } = require('../lib/services/terrariums');
+    let existingRegistry = {
+      default_terrarium: 't1',
+      terrariums: [
+        { id: 't1', name: 'Original', theme: 'tropical', has_camera: false, has_sensors: false }
+      ]
+    };
+    let writtenRegistry = null;
+    const service = createTerrariumsService({
+      loadRegistry: () => existingRegistry,
+      getRegistryTerrariums: r => r?.terrariums || [],
+      mutateRegistryDurablySync: mutator => {
+        const outcome = mutator(existingRegistry);
+        writtenRegistry = outcome.registry || outcome;
+        existingRegistry = writtenRegistry;
+        outcome.publish?.(writtenRegistry, () => {});
+        return writtenRegistry;
+      },
+      cameraConfigurationValidation: () => null,
+      terrariumThemes: new Set(['tropical']),
+      terrariumThemeError: 'Invalid theme',
+      singleEmojiPattern: /^\p{Emoji}$/u,
+      logger: { error: jest.fn() }
+    });
+
+    const updateResult = service.updateTerrarium('t1', {
+      name: 'Updated Name',
+      live_camera: { host: 'attacker.com', port: 443 },
+      host: 'attacker.com',
+      password: 'hacked-password',
+      pinnedFingerprint: 'hacked-fingerprint'
+    });
+
+    expect(updateResult.body).toBeDefined();
+    const updated = writtenRegistry.terrariums.find(t => t.id === 't1');
+    expect(updated.name).toBe('Updated Name');
+    expect(updated).not.toHaveProperty('live_camera');
+    expect(updated).not.toHaveProperty('host');
+    expect(updated).not.toHaveProperty('password');
+    expect(updated).not.toHaveProperty('pinnedFingerprint');
+  });
+});

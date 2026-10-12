@@ -1,0 +1,779 @@
+/* ─── Tab Content: Enclosure Settings ────────────────────────────────── */
+#settings-bioactive-section .form-check,
+[data-style-guide-bioactive] .form-check {
+  min-height: var(--touch-target-min);
+  font-size: var(--text-base);
+}
+
+/* Bioactive inventory uses the same card/disclosure/form primitives in Settings and examples. */
+[data-bioactive-inventory] .settings-section-toggle,
+[data-bioactive-inventory] input[type="text"],
+[data-bioactive-inventory] textarea {
+  min-height: var(--touch-target-min);
+}
+
+[data-style-guide-bioactive] {
+  width: 100%;
+  max-width: 900px;
+  gap: 0;
+  margin-inline: auto;
+  padding: 0;
+}
+
+[data-style-guide-bioactive] .btn { white-space: normal; }
+
+.inventory-retained-records {
+  min-width: 0;
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.inventory-retained-records strong { color: var(--text-primary); }
+.inventory-retained-records p { margin: var(--space-2) 0; }
+.inventory-retained-records dl, .inventory-retained-records ol { margin: var(--space-2) 0; }
+.inventory-retained-records dt { color: var(--text-primary); font-weight: 600; }
+.inventory-retained-records dd { margin: 0 0 var(--space-2) var(--space-3); }
+.inventory-retained-records ol { padding-left: var(--space-4); }
+
+.archive-catalogue {
+  list-style: none;
+  margin: var(--space-2) 0;
+  padding: 0;
+}
+.archive-catalogue li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--card-border);
+}
+.archive-catalogue li > div { min-width: 0; overflow-wrap: anywhere; }
+.archive-catalogue .section-desc { display: block; }
+.archive-pagination { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.settings-container {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: var(--space-2-5) 0;
+}
+
+.settings-header {
+  margin-bottom: 25px;
+}
+
+.settings-header h2 {
+  font-size: var(--text-xl);
+  color: var(--text-primary);
+  margin: 0 0 var(--space-1-5) 0;
+}
+
+.settings-header p {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.settings-subpage-shell {
+  margin-bottom: var(--space-5);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--card-bg) 82%, rgba(0, 0, 0, 0.45));
+  backdrop-filter: var(--glass-blur);
+}
+
+.settings-subpage-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.settings-subpage-heading {
+  color: var(--forest-light);
+  font-family: var(--font-logo);
+  font-size: var(--text-base);
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
+
+.settings-subpage-chip {
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: var(--font-family);
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+  transition: var(--transition);
+}
+
+.settings-subpage-chip:hover,
+.settings-subpage-chip[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--accent-neon) 42%, var(--glass-border));
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-neon) 10%, transparent);
+}
+
+.settings-dirty-status {
+  margin: var(--space-2-5) 0 0;
+  color: var(--accent-warning);
+  font-size: var(--text-sm);
+}
+
+.settings-subpage-panel {
+  min-width: 0;
+}
+
+.settings-capability-empty {
+  border: var(--space-hairline) solid rgba(138, 180, 248, 0.22);
+  border-radius: var(--radius-lg);
+  background: rgba(138, 180, 248, 0.06);
+  color: var(--text-secondary);
+  margin-bottom: var(--space-6);
+  padding: var(--space-5);
+}
+
+.settings-capability-empty strong {
+  color: var(--text-primary);
+  display: block;
+  margin-bottom: var(--space-1-5);
+}
+
+.settings-baseline-actions {
+  padding: var(--space-3) 0;
+  border: none;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.settings-section {
+  padding: var(--space-6);
+  margin-bottom: 24px;
+  border-radius: var(--radius-lg);
+}
+
+.settings-section h3 {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--accent-cyan);
+  margin: 0;
+}
+
+/* The Settings section-heading cyan above is a card-level heading convention (DESIGN.md accent
+   semantics), not a general "any h3 inside Settings" rule. A reusable empty/error-state component
+   (e.g. the resident roster's "No active residents" / error-state heading) may render its own h3
+   nested arbitrarily deep inside a settings-section without being that card's heading, so it must
+   stay the shared neutral --text-primary the component already uses everywhere else instead of
+   inheriting the Settings-only cyan by cascade accident. */
+.settings-section .empty-state h3,
+.settings-section .error-state h3 {
+  color: var(--text-primary);
+}
+
+.settings-section-toggle {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: transparent;
+  color: var(--accent-cyan);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+  padding: 0 0 var(--space-2-5);
+  text-align: left;
+  transition: var(--transition);
+}
+
+.settings-section-toggle:hover {
+  color: var(--text-primary);
+}
+
+.settings-section-title {
+  font-family: var(--font-logo);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.settings-section.collapsed .settings-section-toggle {
+  border-bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.settings-section.collapsed .settings-section-content {
+  display: none;
+}
+
+.dashboard-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(280px, 1fr));
+  gap: var(--space-7-5);
+}
+
+.dashboard-settings-pane {
+  min-width: 0;
+  max-width: 480px;
+}
+
+.dashboard-settings-pane h4 {
+  margin: 0 0 var(--space-3-75);
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.danger-zone {
+  border: 1px solid rgba(255, 23, 68, 0.24);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 23, 68, 0.055);
+  padding: var(--space-3-5);
+}
+
+.danger-zone h4 {
+  color: #ff8a80;
+}
+
+/* The danger-zone no longer recolors its buttons: `.btn.danger` carries the one shared danger
+   palette (docs/features/buttons.md), and neutral roles keep their own color. */
+
+.branding-config-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3-75);
+}
+.dashboard-settings-pane > #config-form,
+.dashboard-settings-pane > #live-monitor-mode-form,
+.dashboard-settings-pane > #overview-reading-form {
+  border-top: 1px solid var(--card-border);
+  margin-top: var(--space-5);
+  padding-top: var(--space-5);
+}
+
+.timelapse-controls-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.timelapse-controls-panel > div:first-child { display: grid; gap: var(--space-4); min-width: 0; }
+.timelapse-intro { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.5; margin: 0; }
+.timelapse-source-field,
+.timelapse-output-field { display: grid; gap: var(--space-2); min-width: 0; }
+.timelapse-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  cursor: pointer;
+}
+.timelapse-toggle-copy { display: grid; gap: var(--space-1); min-width: 0; }
+.timelapse-toggle-copy strong { font-size: var(--text-sm); color: var(--text-primary); }
+.timelapse-toggle-copy small,
+.timelapse-range > small { color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; }
+.timelapse-toggle-row .switch-control { flex-shrink: 0; }
+.timelapse-range { border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: var(--space-4); }
+.timelapse-range summary { cursor: pointer; color: var(--text-primary); font-size: var(--text-sm); min-height: var(--touch-target-min); }
+.timelapse-range-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-bottom: var(--space-3); }
+.timelapse-range-grid label { display: grid; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); min-width: 0; }
+.timelapse-range-grid input,
+.timelapse-controls-panel select { min-width: 0; width: 100%; min-height: var(--touch-target-min); }
+.timelapse-range-grid input { background: rgba(0, 0, 0, 0.25); border: 1px solid var(--card-border); border-radius: var(--radius-input); padding: var(--space-2); color: var(--text-primary); font: inherit; }
+.timelapse-actions-stack { display: grid; gap: var(--space-4); min-width: 0; }
+.timelapse-actions-stack > .btn { white-space: normal; text-align: center; }
+.timelapse-player-card { display: grid; gap: var(--space-3); min-width: 0; }
+.timelapse-player-shell { aspect-ratio: 16 / 9; background: #050d05; border: 1px solid var(--card-border); border-radius: var(--radius-md); overflow: hidden; }
+.timelapse-player { display: block; width: 100%; height: 100%; }
+.timelapse-player-details { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.timelapse-player-details > div:first-child { display: grid; gap: var(--space-1); }
+.timelapse-player-details span { color: var(--text-secondary); font-size: var(--text-xs); }
+.timelapse-player-actions,
+.timelapse-speed-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.timelapse-player-actions > * { flex: 1; }
+/* Segmented speed control: a compact chip group, not a `.btn`. It shares the small tier's
+   text scale and the chart chip's pill radius so the player controls read as one family. */
+.timelapse-speed-btn {
+  min-height: var(--control-height-small);
+  min-width: var(--control-height-small);
+  padding: 0 var(--space-2-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-family: var(--font-logo);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: var(--line-height-button);
+  cursor: pointer;
+  transition: var(--transition);
+}
+.timelapse-speed-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+.timelapse-speed-btn.active {
+  border-color: color-mix(in srgb, var(--forest-light) 62%, transparent);
+  background: color-mix(in srgb, var(--forest-light) 24%, transparent);
+  color: var(--text-primary);
+}
+@media (pointer: coarse), (max-width: 768px), (max-height: 540px) {
+  .timelapse-speed-btn {
+    min-height: var(--touch-target-min);
+    min-width: var(--touch-target-min);
+  }
+}
+.timelapse-threshold-controls { display: grid; gap: var(--space-3); padding: var(--space-3); background: rgba(0, 0, 0, 0.15); border: 1px solid var(--card-border); border-radius: var(--radius-md); }
+.timelapse-slider-row { display: grid; gap: var(--space-1); }
+.timelapse-filter-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.timelapse-filter-name { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); cursor: pointer; }
+.timelapse-slider-row > label { font-size: var(--text-xs); color: var(--text-primary); display: flex; justify-content: space-between; align-items: baseline; }
+.timelapse-slider-val { font-weight: 600; color: var(--forest-light); font-variant-numeric: tabular-nums; }
+.timelapse-slider-row small { font-size: var(--text-xs); color: var(--text-secondary); line-height: 1.4; }
+.custom-range { width: 100%; accent-color: var(--forest-light); cursor: pointer; min-height: 28px; }
+.custom-range:disabled { cursor: not-allowed; opacity: 0.5; }
+.timelapse-saved-videos-row { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.timelapse-video-select-group { display: flex; gap: var(--space-2); align-items: center; width: 100%; }
+.timelapse-video-select-group select { flex: 1; min-width: 0; width: auto; }
+.timelapse-video-select-group .btn { width: auto; flex-shrink: 0; white-space: nowrap; }
+.timelapse-render-status { display: inline-flex; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .timelapse-range-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.sub-section h4 {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 var(--space-3) 0;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4-5);
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.form-group.full-width {
+  grid-column: span 3;
+}
+
+.form-group label {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.form-stack,
+.form-stack-sm {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-stack {
+  gap: var(--space-3-75);
+}
+
+.form-stack-sm {
+  gap: var(--space-1-5);
+}
+
+.form-field,
+.form-field-sm {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-field {
+  gap: var(--space-2);
+}
+
+.form-field-sm {
+  gap: var(--space-1);
+}
+
+.form-field.flush {
+  margin: 0;
+}
+
+.form-field.tight {
+  margin-bottom: var(--space-2);
+}
+
+.form-label,
+.form-label-sm {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.form-label {
+  font-size: var(--text-sm);
+}
+
+.form-label-sm {
+  font-size: var(--text-xs);
+}
+
+.form-label.block,
+.form-label-sm.block {
+  display: block;
+  margin-bottom: var(--space-1-5);
+}
+
+.form-control,
+.form-control-sm {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-input);
+  color: var(--text-primary);
+  font-family: inherit;
+}
+
+.form-control {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.form-control-sm {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.form-control.tall {
+  min-height: 120px;
+  resize: vertical;
+}
+
+.form-control.compact-area,
+.form-control-sm.compact-area {
+  min-height: 50px;
+  resize: vertical;
+}
+
+.custom-select.form-control-sm {
+  height: 30px;
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.form-control.narrow {
+  max-width: 320px;
+}
+
+/* Project Iris IR-07: the live-camera card's action row. One primary Save; Test connection sits
+   with it as a secondary action and the destructive Remove is separated to the trailing edge so it
+   is never mistaken for part of the primary flow. Every action shares one height. */
+.live-camera-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.live-camera-actions .btn {
+  min-height: var(--touch-target-min);
+}
+.live-camera-actions .live-camera-remove {
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .live-camera-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-camera-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .live-camera-actions .live-camera-remove {
+    margin-left: 0;
+  }
+}
+
+.form-check,
+.form-check-sm {
+  display: flex;
+  align-items: center;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.form-check {
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.form-check-sm {
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+
+/* FINDING-008: Settings chips, range sliders, and checkbox rows keep their
+   compact desktop density but meet the 44px touch minimum on touch-class
+   viewports (narrow width, short landscape height, or a coarse pointer). */
+@media (pointer: coarse), (max-width: 768px), (max-height: 540px) {
+  .settings-subpage-chip,
+  .custom-range,
+  .form-check,
+  .form-check-sm {
+    min-height: var(--touch-target-min);
+  }
+}
+
+.form-check-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  margin: var(--space-1-25) 0;
+}
+
+.form-check-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2) var(--space-3);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+}
+
+.data-report-fieldset {
+  border: none;
+  padding: 0;
+  margin: var(--space-4) 0 var(--space-3);
+}
+
+.data-report-fieldset legend {
+  margin-bottom: var(--space-2-5);
+  font-weight: 500;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.data-report-actions {
+  margin-top: var(--space-4);
+}
+
+.data-report-progress-container {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-surface-glass);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius-md);
+}
+
+.overview-report-modal-footer {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.overview-report-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.data-report-progress-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--text-xs);
+}
+
+.data-report-progress-pct {
+  font-weight: 600;
+  color: var(--color-primary-light, #34d399);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-report-progress-elapsed {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-report-progress-desc {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.data-report-progress-bar {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.data-report-progress-fill {
+  width: 0;
+  height: 100%;
+  background: var(--forest-light);
+  border-radius: var(--radius-full);
+  transition: width 0.3s ease;
+}
+
+.data-report-progress-warning {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--line-height-normal);
+}
+
+#timelapse-progress-container {
+  overflow: hidden;
+}
+
+/* The timelapse cancel button is a full-bleed footer inside its progress card so it matches the
+   action stack buttons (Generate / FFmpeg list). The negative inline/bottom margins equal the
+   card's padding, lining the button up with the card's outer edges; the shared
+   .data-report-progress-container used by Data Report and the Overview modal is untouched. */
+.timelapse-cancel-action {
+  display: flex;
+  justify-content: flex-end;
+  margin: var(--space-3) calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
+}
+
+.timelapse-cancel-action .btn {
+  width: 100%;
+}
+
+.form-check-span-2 {
+  grid-column: span 2;
+}
+
+.form-inline-status {
+  margin-left: var(--space-2-5);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.form-full-width {
+  width: 100%;
+}
+
+.form-group input[type="text"],
+.form-group input[type="date"],
+.form-group input[type="number"],
+.form-group textarea,
+.form-group .custom-select {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-input);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  transition: border-color var(--duration-fast) var(--ease-basic), box-shadow var(--duration-fast) var(--ease-basic);
+  width: 100%;
+}
+
+.form-group input[type="text"]:focus,
+.form-group input[type="date"]:focus,
+.form-group input[type="number"]:focus,
+.form-group textarea:focus,
+.form-group .custom-select:focus {
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-cyan) 15%, transparent);
+}
+
+/* PB-02c follow-up: single-line Settings form controls truncate over-long values with an
+   ellipsis instead of hard-clipping mid-word. Scoped to input/select elements only, so
+   textareas and multi-line description fields (which share the `.form-group textarea` rule and
+   the `.form-control.tall`/`.compact-area` variants) keep wrapping. A focused input still
+   scrolls to the caret, so the full value stays editable. */
+.form-group input[type="text"],
+.form-group input[type="date"],
+.form-group input[type="number"],
+.custom-select,
+input.form-control,
+input.form-control-sm,
+select.form-control,
+select.form-control-sm {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.settings-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.support-diagnostics-note {
+  margin-top: var(--space-3);
+}
+
+.add-terrarium-panel {
+  border: 1px solid rgba(76, 175, 80, 0.22);
+  border-radius: 12px;
+  background: rgba(76, 175, 80, 0.05);
+  padding: var(--space-3-5);
+}
+
+.add-terrarium-panel h4 {
+  color: var(--forest-light);
+  margin: 0 0 var(--space-2-5);
+}
+
+.sensor-assignment-actions {
+  display: flex;
+  margin-top: var(--space-3-5);
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+
+.terrarium-remove-panel {
+  margin-top: var(--space-4-5);
+  max-width: 420px;
+}
+
+/* Project Redline — shared accessible form-validation indication (issue #286).
+   The form-validation utility (public/app/core/form-validation.js) adds `.field-invalid`
+   + aria-invalid="true" to a failing control and renders an inline `.field-error` message.
+   The danger indication uses `!important` (like `.hidden`) so it wins over per-field focus
+   and border rules; keyboard focus stays visible via a layered focus ring. */
+.field-invalid {
+  border-color: var(--accent-danger) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-danger) 30%, transparent) !important;
+}
+
+.field-invalid:focus-visible {
+  outline: 2px solid var(--accent-danger);
+  outline-offset: 2px;
+}
+
+.field-error {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--accent-danger);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}

@@ -1,0 +1,415 @@
+.resident-card textarea { line-height: 1.5; }
+.care-profile-usage {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--glass-border);
+}
+.care-profile-usage p { margin: 0; }
+.care-profile-usage ul { display: grid; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
+.care-profile-usage li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.care-profile-usage li > span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+/* Care-profile detach/delete/refresh actions stay at the 44px touch target on desktop even though
+   they are authored as small buttons; `.care-profile-usage .btn` outranks the small-tier rule. */
+.care-profile-usage .btn { min-height: var(--touch-target-min); justify-self: start; white-space: normal; }
+.care-profile-resident-state { color: var(--text-secondary); font-size: var(--text-sm); }
+.care-profile-action-status { display: grid; gap: var(--space-3); color: var(--accent-danger); }
+.care-profile-action-status:empty { display: none; }
+.resident-card input::placeholder,
+.resident-card textarea::placeholder { color: var(--text-placeholder); opacity: 1; }
+.resident-care-overrides {
+  grid-column: 1 / -1;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.resident-care-overrides legend { color: var(--text-secondary); margin-bottom: var(--space-3); font-size: var(--text-sm); }
+.resident-roster-header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  align-items: flex-start;
+  margin-bottom: var(--space-4);
+}
+
+.resident-roster-header h3 {
+  margin-bottom: var(--space-2);
+}
+
+.resident-roster {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.resident-card {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.035);
+  padding: var(--space-4);
+}
+
+.resident-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.resident-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.resident-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
+.resident-card-actions .btn {
+  min-height: var(--touch-target-min);
+  margin-block: 0;
+}
+
+.resident-card-actions .resident-archive {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 600px) {
+  .resident-card-actions {
+    flex-direction: column;
+  }
+
+  .resident-card-actions .btn {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+}
+
+.resident-roster-status {
+  margin-top: var(--space-3);
+}
+
+.care-profiles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.care-profile-card {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.035);
+  padding: var(--space-4);
+}
+
+.care-profile-card h4 {
+  color: var(--text-primary);
+  margin: 0 0 var(--space-3);
+}
+
+.care-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+
+.care-profile-provenance:not(:empty) {
+  margin-top: var(--space-2);
+}
+
+.target-generation-provenance:not(:empty) {
+  display: inline-flex;
+  margin-left: var(--space-2);
+}
+
+.care-profile-add-action {
+  margin-bottom: var(--space-3);
+}
+
+.schedule-table {
+  /* PB-02c: every data-entry control in a schedule row shares one height. Native
+     `type="time"` inputs carry a taller intrinsic content box than text/number inputs, so an
+     unset height left Start/End ~4px taller than the Label. This token mirrors the `.btn.small`
+     delete action in the same row (36px on fine pointers, 44px on touch-class viewports), so the
+     whole row lines up without shrinking any touch target below --touch-target-min. */
+  --schedule-control-height: var(--control-height-small);
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+  table-layout: fixed;
+}
+
+.schedule-table th {
+  text-align: left;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-weight: 500;
+  padding: var(--space-1-5) var(--space-2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  overflow-wrap: anywhere;
+}
+
+.schedule-table td {
+  padding: var(--space-1-5) var(--space-2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.schedule-table input[type="text"],
+.schedule-table input[type="time"],
+.schedule-table input[type="number"],
+.schedule-table select {
+  width: 100%;
+  max-width: 100%;
+  height: var(--schedule-control-height);
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1-5) var(--space-2-5);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  /* Long label/description values truncate with an ellipsis instead of clipping mid-word. A
+     focused input still scrolls to the caret, so the full value stays editable. */
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Touch-class viewports raise the shared row height (and the delete action) to the 44px
+   touch minimum; keep this media query aligned with the `.btn.small` tier. */
+@media (pointer: coarse), (max-width: 768px), (max-height: 540px) {
+  .schedule-table {
+    --schedule-control-height: var(--touch-target-min);
+  }
+}
+
+.schedule-table input[type="text"]:focus,
+.schedule-table input[type="time"]:focus,
+.schedule-table input[type="number"]:focus,
+.schedule-table select:focus {
+  border-color: var(--accent-cyan);
+}
+
+.schedule-preview {
+  display: block;
+  max-width: 100%;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.schedule-preview.valid {
+  color: var(--forest-light);
+}
+
+.schedule-preview.warning {
+  color: var(--accent-warning);
+}
+
+.uvb-settings-subsection,
+.rain-cycles-subsection {
+  margin-top: var(--space-6-25);
+}
+
+.uvb-bulb-field,
+.uvb-last-changed-field {
+  margin-bottom: var(--space-3);
+}
+
+.fan-schedule-subsection {
+  margin-top: var(--space-3-75);
+}
+
+@media (max-width: 900px) {
+  .sub-section {
+    overflow-x: auto;
+  }
+
+  .schedule-table {
+    min-width: 860px;
+  }
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 30px;
+  padding-bottom: 40px;
+}
+
+.settings-actions-tight {
+  margin-top: var(--space-3-5);
+}
+
+.settings-actions-wrap {
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+
+#btn-save-baseline {
+  padding: var(--space-2-5) var(--space-6);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .dashboard-settings-grid {
+    grid-template-columns: 1fr;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .form-group.full-width {
+    grid-column: span 1;
+  }
+}
+
+/* Evergreen EV-01B: archive/reactivate/create/succession lifecycle UX. */
+
+.resident-roster-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+
+.resident-primary-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--accent-cyan);
+  font-weight: 600;
+}
+
+.resident-roster-archived-section {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.resident-roster-archived-section h4 {
+  color: var(--forest-light);
+  margin-bottom: var(--space-1);
+}
+
+.resident-roster-archived {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.resident-card-archived {
+  opacity: 0.85;
+}
+
+.resident-card-archived .resident-card-header {
+  margin-bottom: 0;
+}
+
+.resident-archived-species {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+/* Shared lifecycle action modal (archive/reactivate/create/succession bodies swap inside it).
+   Mirrors the `.caretaker-modal` shell in public/css/03-cards-header.css so every full-screen
+   glass modal in the app shares one visual language, but stays a wider card for structured form
+   fields instead of a checklist. */
+.lifecycle-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(3, 8, 4, 0.72);
+  backdrop-filter: blur(10px);
+}
+
+.lifecycle-modal[hidden] {
+  display: none;
+}
+
+.lifecycle-modal-card {
+  width: min(480px, 100%);
+  max-height: 90vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3-5);
+  padding: var(--space-5);
+}
+
+.lifecycle-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.lifecycle-modal-title {
+  margin: 0;
+}
+
+.lifecycle-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+}
+
+.lifecycle-modal-error {
+  color: var(--accent-danger);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+
+.lifecycle-modal-error[hidden] {
+  display: none;
+}
+
+.lifecycle-modal-warning {
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-warning) 14%, transparent);
+  border-radius: var(--radius-md);
+  padding: var(--space-3-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lifecycle-modal-warning strong {
+  color: var(--accent-warning);
+}
+
+.lifecycle-modal-warning p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.lifecycle-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}

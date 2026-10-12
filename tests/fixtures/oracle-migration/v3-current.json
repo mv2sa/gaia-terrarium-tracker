@@ -1,0 +1,600 @@
+{
+  "version": 3,
+  "enabled": true,
+  "strategy": "strict_fallback",
+  "routing": [
+    {
+      "kind": "provider",
+      "id": "gemini"
+    },
+    {
+      "kind": "provider",
+      "id": "ollama"
+    },
+    {
+      "kind": "provider",
+      "id": "agy-cli"
+    },
+    {
+      "kind": "skip"
+    }
+  ],
+  "providers": {
+    "gemini": {
+      "enabled": true,
+      "model": "gemini-flash-latest",
+      "effort": null,
+      "accountId": null,
+      "endpoint": null,
+      "key": "test-key",
+      "keyUpdatedAt": null,
+      "keyRevision": 3,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": 50,
+          "minIntervalMs": 60000
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": 20,
+            "minIntervalMs": 300000
+          },
+          "care_sheet": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "diagnostic": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "report": {
+            "dailyCap": 5,
+            "minIntervalMs": 1800000
+          },
+          "health_check": {
+            "dailyCap": 24,
+            "minIntervalMs": 300000
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "5d0c5681639d55055a9b078073bbb75a63124b5de8f07ad6564eae616d545192",
+        "text": {
+          "status": "verified",
+          "checkedAt": "2026-07-18T14:54:26.706Z",
+          "errorCode": null
+        },
+        "vision": {
+          "status": "verified",
+          "checkedAt": "2026-07-18T14:54:26.707Z",
+          "errorCode": null
+        }
+      }
+    },
+    "cloudflare": {
+      "enabled": true,
+      "model": "@cf/google/gemma-4-26b-a4b-it",
+      "effort": null,
+      "accountId": null,
+      "endpoint": null,
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": 50,
+          "minIntervalMs": 60000
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": 20,
+            "minIntervalMs": 300000
+          },
+          "care_sheet": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "diagnostic": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "report": {
+            "dailyCap": 5,
+            "minIntervalMs": 1800000
+          },
+          "health_check": {
+            "dailyCap": 24,
+            "minIntervalMs": 300000
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "f0083da6ba42c663497ce58d7b7e47031dcc45cb73afacf7b8c3871379c8d2ff",
+        "text": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "nvidia": {
+      "enabled": true,
+      "model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "effort": null,
+      "accountId": null,
+      "endpoint": null,
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": 50,
+          "minIntervalMs": 60000
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": 20,
+            "minIntervalMs": 300000
+          },
+          "care_sheet": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "diagnostic": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "report": {
+            "dailyCap": 5,
+            "minIntervalMs": 1800000
+          },
+          "health_check": {
+            "dailyCap": 24,
+            "minIntervalMs": 300000
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "53627f17ff558737a71aa29032ec5a451b5cfa6df6fb84150d226ce4a4cb85ab",
+        "text": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "github-models": {
+      "enabled": true,
+      "model": "openai/gpt-5-mini",
+      "effort": null,
+      "accountId": null,
+      "endpoint": null,
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": 50,
+          "minIntervalMs": 60000
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": 20,
+            "minIntervalMs": 300000
+          },
+          "care_sheet": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "diagnostic": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "report": {
+            "dailyCap": 5,
+            "minIntervalMs": 1800000
+          },
+          "health_check": {
+            "dailyCap": 24,
+            "minIntervalMs": 300000
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "de8394f20c7f23abd2440015c718f13102dda679649816c196a0df60d9c8b721",
+        "text": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "mistral": {
+      "enabled": true,
+      "model": "mistral-small-latest",
+      "effort": null,
+      "accountId": null,
+      "endpoint": null,
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": 50,
+          "minIntervalMs": 60000
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": 20,
+            "minIntervalMs": 300000
+          },
+          "care_sheet": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "diagnostic": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "report": {
+            "dailyCap": 5,
+            "minIntervalMs": 1800000
+          },
+          "health_check": {
+            "dailyCap": 24,
+            "minIntervalMs": 300000
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "44c22600f88da160a32ba45649bbc4434baf5c0f0558e7c4e6776b69c1f0a4e8",
+        "text": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "cerebras": {
+      "enabled": true,
+      "model": "gemma-4-31b",
+      "effort": null,
+      "accountId": null,
+      "endpoint": null,
+      "key": "test-key",
+      "keyUpdatedAt": null,
+      "keyRevision": 1,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": 50,
+          "minIntervalMs": 60000
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": 20,
+            "minIntervalMs": 300000
+          },
+          "care_sheet": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "diagnostic": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "report": {
+            "dailyCap": 5,
+            "minIntervalMs": 1800000
+          },
+          "health_check": {
+            "dailyCap": 24,
+            "minIntervalMs": 300000
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "e6afb5440251f9e0ffb508f9b4085709945dd3f9f9e6d3cf7f4de4f225359b15",
+        "text": {
+          "status": "reverification_pending",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "reverification_pending",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "openrouter": {
+      "enabled": false,
+      "model": "",
+      "effort": null,
+      "accountId": null,
+      "endpoint": null,
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": 50,
+          "minIntervalMs": 60000
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": 20,
+            "minIntervalMs": 300000
+          },
+          "care_sheet": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "diagnostic": {
+            "dailyCap": 10,
+            "minIntervalMs": 900000
+          },
+          "report": {
+            "dailyCap": 5,
+            "minIntervalMs": 1800000
+          },
+          "health_check": {
+            "dailyCap": 24,
+            "minIntervalMs": 300000
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "7ea12394f020a541b5e3cd6d133681f45f4a39223baeb82cc93aca0a971e1856",
+        "text": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "agy-cli": {
+      "enabled": true,
+      "model": "agy-gemini-3.5-flash-high",
+      "effort": "high",
+      "accountId": null,
+      "endpoint": null,
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": null,
+          "minIntervalMs": 0
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "care_sheet": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "diagnostic": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "report": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "health_check": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "729dde4ad9e6a64b210fe0d5c534771cad6fc7319a599044a768dba38b4bd438",
+        "text": {
+          "status": "verified",
+          "checkedAt": "2026-07-18T14:54:26.708Z",
+          "errorCode": null
+        },
+        "vision": {
+          "status": "reverification_pending",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "copilot-cli": {
+      "enabled": false,
+      "model": "gpt-5.5",
+      "effort": "high",
+      "accountId": null,
+      "endpoint": null,
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": null,
+          "minIntervalMs": 0
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "care_sheet": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "diagnostic": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "report": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "health_check": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "7288c6e804472e5c13524c237dbbb3c6d5f84a4ed2336906a717d7e23f6798f2",
+        "text": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "unknown",
+          "checkedAt": null,
+          "errorCode": null
+        }
+      }
+    },
+    "ollama": {
+      "enabled": true,
+      "model": "qwen2.5vl:7b",
+      "effort": null,
+      "accountId": null,
+      "endpoint": "http://100.64.0.10:11434",
+      "key": "",
+      "keyUpdatedAt": null,
+      "keyRevision": 0,
+      "lastStatus": null,
+      "budgets": {
+        "default": {
+          "dailyCap": null,
+          "minIntervalMs": 0
+        },
+        "tasks": {
+          "vision": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "care_sheet": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "diagnostic": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "report": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          },
+          "health_check": {
+            "dailyCap": null,
+            "minIntervalMs": 0
+          }
+        }
+      },
+      "capabilities": {
+        "configurationSignature": "1973acdd562b46dc60b28aea7e48f8a82fd82f3ab2345fac709f9be501030ba1",
+        "text": {
+          "status": "unsupported",
+          "checkedAt": null,
+          "errorCode": null
+        },
+        "vision": {
+          "status": "verified",
+          "checkedAt": "2026-07-18T14:54:26.708Z",
+          "errorCode": null
+        }
+      }
+    }
+  },
+  "taskReasoning": {
+    "vision": "low",
+    "care_sheet": "low",
+    "diagnostic": "high",
+    "report": "low",
+    "health_check": "minimal"
+  },
+  "productBudgets": {
+    "globalDailyApiCap": 20,
+    "timelineBatching": {
+      "enabled": false,
+      "maxImages": 3
+    },
+    "policies": {
+      "timeline_vision": {
+        "dailyCap": 4,
+        "scope": "terrarium"
+      },
+      "timeline_anomaly_reserve": {
+        "dailyCap": 2,
+        "scope": "global"
+      },
+      "manual_vision": {
+        "dailyCap": 4,
+        "scope": "terrarium"
+      },
+      "reference_vision": {
+        "dailyCap": 4,
+        "scope": "global"
+      },
+      "award_vision": {
+        "dailyCap": 4,
+        "scope": "global"
+      },
+      "report_enrichment": {
+        "dailyCap": 4,
+        "scope": "global"
+      },
+      "diagnostic_enrichment": {
+        "dailyCap": 2,
+        "scope": "global"
+      },
+      "benchmark": {
+        "dailyCap": 20,
+        "scope": "global"
+      },
+      "health_check": {
+        "dailyCap": 24,
+        "scope": "global"
+      }
+    }
+  },
+  "capabilityTestAllowance": {
+    "dailyCap": null
+  },
+  "skipWarningPasses": 4
+}

@@ -1,0 +1,52 @@
+'use strict';
+
+const express = require('express');
+const path = require('path');
+const { createStaticService } = require('../lib/services/static');
+const { demoTimelapseClipReference } = require('../lib/arcadia/demo-timelapse');
+const { resolveDemoAsset } = require('../lib/arcadia/asset-resolver');
+
+function sendAppShellFile(res, filePath, setAppShellNoCacheHeaders, sendFile = (res, file) => res.sendFile(file)) {
+  setAppShellNoCacheHeaders(res, filePath);
+  return sendFile(res, filePath);
+}
+
+function createStaticRouter(deps) {
+  const {
+    publicDir,
+    setAppShellNoCacheHeaders,
+    isDemoTerrariumId,
+    service = createStaticService(deps)
+  } = deps;
+  const router = (deps.createRouter || express.Router)();
+  const sendFile = deps.sendFile || ((res, file) => res.sendFile(file));
+
+  router.get('/timelapse.mp4', (req, res) => {
+    if (isDemoTerrariumId && isDemoTerrariumId(req.tPaths?.terrariumId)) {
+      // Never call service.timelapseVideoPath()/ffmpeg output lookup for a demo-scoped request:
+      // serve the single committed, hash-verified demo clip asset directly.
+      const asset = resolveDemoAsset(demoTimelapseClipReference());
+      if (!asset.ok) return res.status(404).send('Timelapse video not generated yet.');
+      res.setHeader('Content-Type', asset.mimeType);
+      return res.send(asset.buffer);
+    }
+    const videoPath = service.timelapseVideoPath(req.tPaths.terrariumId);
+    if (videoPath) return sendFile(res, videoPath);
+    return res.status(404).send('Timelapse video not generated yet.');
+  });
+
+  router.use(deps.createStatic ? deps.createStatic({ root: publicDir, setHeaders: setAppShellNoCacheHeaders })
+    : express.static(publicDir, { setHeaders: setAppShellNoCacheHeaders }));
+
+  router.get('/style-guide', (req, res) => {
+    return sendAppShellFile(res, path.join(publicDir, 'style-guide.html'), setAppShellNoCacheHeaders, sendFile);
+  });
+
+  router.get('*', (req, res) => {
+    return sendAppShellFile(res, path.join(publicDir, 'index.html'), setAppShellNoCacheHeaders, sendFile);
+  });
+
+  return router;
+}
+
+module.exports = { createStaticRouter, sendAppShellFile };

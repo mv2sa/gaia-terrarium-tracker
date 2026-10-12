@@ -1,0 +1,167 @@
+{
+  "image": "frame-current.jpg",
+  "image_time": "<image-time>",
+  "image_size": "120x90",
+  "color": {
+    "green_pct": 33.7,
+    "yellow_pct": 16.7,
+    "brown_pct": 23.0,
+    "dark_pct": 0.0,
+    "white_pct": 16.7,
+    "zones": {
+      "canopy": {
+        "green_pct": 33.3,
+        "yellow_pct": 33.3,
+        "brown_pct": 31.4
+      },
+      "mid_story": {
+        "green_pct": 34.6,
+        "yellow_pct": 22.2,
+        "brown_pct": 7.9
+      },
+      "ground": {
+        "green_pct": 33.3,
+        "yellow_pct": 0.1,
+        "brown_pct": 28.1
+      },
+      "left_side": {
+        "green_pct": 100.0,
+        "yellow_pct": 0.0,
+        "brown_pct": 0.0
+      },
+      "center": {
+        "green_pct": 2.4,
+        "yellow_pct": 0.1,
+        "brown_pct": 66.3
+      },
+      "right_side": {
+        "green_pct": 1.1,
+        "yellow_pct": 50.0,
+        "brown_pct": 1.1
+      }
+    }
+  },
+  "zones": {
+    "canopy": {
+      "mean": 113.8,
+      "std": 25.9,
+      "min": 84,
+      "max": 149
+    },
+    "mid_story": {
+      "mean": 134.6,
+      "std": 43.7,
+      "min": 85,
+      "max": 246
+    },
+    "ground": {
+      "mean": 147.1,
+      "std": 69.8,
+      "min": 84,
+      "max": 245
+    },
+    "left_side": {
+      "mean": 102.0,
+      "std": 0.0,
+      "min": 102,
+      "max": 102
+    },
+    "center": {
+      "mean": 101.1,
+      "std": 18.9,
+      "min": 84,
+      "max": 133
+    },
+    "right_side": {
+      "mean": 197.0,
+      "std": 48.0,
+      "min": 149,
+      "max": 246
+    }
+  },
+  "sharpness": {
+    "score": 354.0,
+    "status": "sharp"
+  },
+  "motion": {
+    "movement_detected": true,
+    "change_pct": 11.06,
+    "regions": 1,
+    "largest_region_px": 1195,
+    "active_zone": "mid_story, center",
+    "centroid": [
+      0.5,
+      0.467
+    ],
+    "bbox": {
+      "x": 0.3667,
+      "y": 0.2667,
+      "w": 0.2833,
+      "h": 0.4222
+    },
+    "boxes": [
+      {
+        "bbox": {
+          "x": 0.3667,
+          "y": 0.2667,
+          "w": 0.2833,
+          "h": 0.4222
+        },
+        "centroid": [
+          0.5,
+          0.4667
+        ],
+        "area_px": 1195,
+        "area_pct": 11.0648
+      }
+    ],
+    "global_change_suspected": false
+  },
+  "vision_regions": [
+    {
+      "type": "motion",
+      "source": "opencv-frame-diff",
+      "label": "Motion",
+      "bbox": {
+        "x": 0.3667,
+        "y": 0.2667,
+        "w": 0.2833,
+        "h": 0.4222
+      },
+      "centroid": [
+        0.5,
+        0.4667
+      ],
+      "confidence": 0.65,
+      "area_pct": 11.0648
+    }
+  ],
+  "edges": {
+    "edge_density_pct": 0.1,
+    "texture_score": 3.0
+  },
+  "condensation": {
+    "fog_pct": 16.7,
+    "top_condensation_pct": 0.0,
+    "status": "heavy_condensation"
+  },
+  "observation": {
+    "timestamp": "<time>",
+    "datetime": "<image-time>",
+    "positives": [
+      "plant canopy looks healthy (34% green coverage)"
+    ],
+    "observations": [
+      "even light distribution — canopy 114 vs ground 147",
+      "movement detected (11.1% of frame, 1 regions) — Abronia or CUC activity",
+      "right side brighter than left — unusual, check lighting",
+      "overexposed areas (16.7%) — possible light intensity peak"
+    ],
+    "concerns": [
+      "yellowing detected (16.7%) — check for chlorosis, overwatering, or nutrient deficiency",
+      "browning detected (23.0%) — possible dead tissue or excessive dry-out between misting",
+      "heavy condensation (16.7% of frame) — ventilation may need adjustment"
+    ],
+    "summary": "⚠️ yellowing detected (16.7%) — check for chlorosis, overwatering, or nutrient deficiency; browning detected (23.0%) — possible dead tissue or excessive dry-out between misting | ✅ plant canopy looks healthy (34% green coverage)"
+  }
+}

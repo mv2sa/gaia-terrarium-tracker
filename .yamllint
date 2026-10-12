@@ -1,0 +1,17 @@
+# yamllint config (Project Sane Tiger — config/docs linters, warn-first).
+# Lints the repo's own YAML (.github/workflows, docker-compose.yml). Starts from the default
+# ruleset with the two universally-noisy rules relaxed; tune further once we've judged the output.
+extends: default
+
+rules:
+  # Line length on YAML is almost always noise (long run: commands, URLs).
+  line-length: disable
+  # Our workflow/compose files intentionally omit the leading `---` document marker.
+  document-start: disable
+  # Comments frequently sit flush after code (e.g. `key: val # note`); don't nitpick spacing.
+  comments:
+    min-spaces-from-content: 1
+  # `on:` is a required GitHub Actions workflow key, but YAML parses bare `on` as boolean true.
+  # Skip truthy-checking of KEYS (the universal GHA false positive) while still checking values.
+  truthy:
+    check-keys: false

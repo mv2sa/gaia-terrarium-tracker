@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220" role="img" aria-label="Synthetic resident head reference photo">
+  <rect width="220" height="220" fill="#132817"/>
+  <ellipse cx="112" cy="106" rx="54" ry="38" fill="#69b85a"/>
+  <circle cx="78" cy="96" r="8" fill="#f2f2c9"/>
+  <circle cx="79" cy="96" r="3" fill="#101010"/>
+  <path d="M108 98 C125 86 142 84 158 96" stroke="#245b2b" stroke-width="6" fill="none"/>
+  <text x="15" y="205" fill="#d7ffd9" font-size="11">Synthetic clear head reference</text>
+</svg>

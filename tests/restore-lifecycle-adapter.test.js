@@ -1,0 +1,177 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createRestoreLifecycleAdapter } = require('../lib/restore-lifecycle-adapter');
+
+const roots = [];
+afterAll(() => { roots.splice(0).forEach(root => fs.rmSync(root, { recursive: true, force: true })); });
+
+function fixture(registry = { terrariums: [{ id: 'alpha', role: 'animal' }, { id: 'ref', role: 'reference' }] }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-lifecycle-')); roots.push(root);
+  const registryFile = path.join(root, 'terrariums.json'); fs.writeFileSync(registryFile, JSON.stringify(registry));
+  const paths = id => ({ baselineJsonFile: path.join(root, id, 'enclosure_baseline.json'), baselineFile: path.join(root, id, 'enclosure_baseline.txt') });
+  return { root, paths, load: () => JSON.parse(fs.readFileSync(registryFile, 'utf8')), registryFile };
+}
+function make(f, extra = {}) {
+  const lifecycleService = extra.lifecycleService || {
+    assertRepairClearLocked: jest.fn(),
+    completeRestoreLocked: jest.fn(async (tPaths, epoch, options) => {
+      const authority = JSON.parse(fs.readFileSync(tPaths.baselineJsonFile, 'utf8'));
+      if (authority.context_epoch !== epoch) throw Object.assign(new Error('epoch mismatch'), { code: 'LIFECYCLE_EPOCH_CONFLICT' });
+      const markdown = `# ${authority.residents?.[0]?.name || 'empty'}\n`;
+      fs.writeFileSync(tPaths.baselineFile, markdown);
+      if (options.repairRegistry) {
+        const registry = f.load();
+        const primary = authority.residents?.find(item => item.id === authority.primary_resident_id);
+        registry.terrariums = registry.terrariums.map(item => {
+          if (item.id !== tPaths.baselineJsonFile.split(path.sep).at(-2)) return item;
+          const next = { ...item };
+          if (primary) { next.resident = primary.name; next.species = primary.species; }
+          else { delete next.resident; delete next.species; }
+          return next;
+        });
+        fs.writeFileSync(f.registryFile, JSON.stringify(registry));
+      }
+      const primary = authority.residents?.find(item => item.id === authority.primary_resident_id);
+      return { restored: true, registry_alias: primary ? { name: primary.name, species: primary.species } : null };
+    })
+  };
+  return createRestoreLifecycleAdapter({
+    fs, getTerrariumPaths: f.paths, loadRegistry: ({ strict }) => { expect(strict).toBe(true); return f.load(); },
+    getRegistryTerrariums: registry => registry.terrariums || [], lifecycleService,
+    mutateRegistryDurably: async fn => { const next = fn(f.load()); fs.writeFileSync(f.registryFile, JSON.stringify(next.registry)); },
+    generateBaselineMarkdown: authority => `# ${authority.residents?.[0]?.name || 'empty'}\n`, ...extra, lifecycleService
+  });
+}
+function writeAuthority(f, id = 'alpha', epoch = 'epoch-new') {
+  const p = f.paths(id); fs.mkdirSync(path.dirname(p.baselineJsonFile), { recursive: true });
+  fs.writeFileSync(p.baselineJsonFile, JSON.stringify({ residents: [{ id: 'r1', name: 'Fern', species: 'gecko' }], primary_resident_id: 'r1', context_epoch: epoch }));
+  return p;
+}
+
+test('preflight deduplicates IDs, skips references, locks before asserting, and reports checked input', async () => {
+  const f = fixture(); const order = []; const lifecycle = { assertRepairClearLocked: jest.fn(() => order.push('assert')) };
+  const adapter = make(f, { lifecycleService: lifecycle, lock: async (_file, cb) => { order.push('lock'); return cb(); } });
+  await expect(adapter.preflightRestore({ terrariumIds: ['alpha', 'alpha', 'ref', 'missing'] })).resolves.toEqual({ checked: 4 });
+  expect(order).toEqual(['lock', 'assert']); expect(lifecycle.assertRepairClearLocked).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['busy lock', async f => { const e = Object.assign(new Error('busy'), { code: 'LIFECYCLE_LOCK_BUSY' }); return make(f, { lock: async () => { throw e; } }); }, 'LIFECYCLE_LOCK_BUSY'],
+  ['pending repair', async f => make(f, { lifecycleService: { assertRepairClearLocked: () => { throw Object.assign(new Error('pending'), { code: 'LIFECYCLE_REPAIR_PENDING' }); } } }), 'LIFECYCLE_REPAIR_PENDING']
+])('%s is surfaced without writes', async (_name, build, code) => {
+  const f = fixture(); const adapter = await build(f); await expect(adapter.preflightRestore({ terrariumIds: ['alpha'] })).rejects.toMatchObject({ code });
+  expect(fs.existsSync(f.paths('alpha').baselineJsonFile)).toBe(false);
+});
+
+test('apply delegates strict replay and journal supersession to the coordinator while holding the lock', async () => {
+  const f = fixture(); writeAuthority(f); const order = [];
+  const lifecycleService = {
+    assertRepairClearLocked: jest.fn(() => order.push('assert')),
+    completeRestoreLocked: jest.fn(async (_paths, epoch) => { order.push(`complete:${epoch}`); return { registry_alias: null }; })
+  };
+  const adapter = make(f, { lifecycleService, lock: async (_file, callback) => { order.push('lock'); const result = await callback(); order.push('unlock'); return result; } });
+  await adapter.applyRestore({ terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' } });
+  expect(order).toEqual(['lock', 'assert', 'complete:epoch-new', 'unlock']);
+});
+
+test('apply returns alias intents for the single later registry transaction and does not publish directly', async () => {
+  const f = fixture(); writeAuthority(f);
+  const adapter = make(f); const result = await adapter.applyRestore({ terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' } });
+  expect(fs.readFileSync(f.paths('alpha').baselineFile, 'utf8')).toBe('# Fern\n');
+  expect(result.aliasIntents).toEqual({ alpha: { name: 'Fern', species: 'gecko' } });
+  expect(f.load().terrariums[0]).toEqual({ id: 'alpha', role: 'animal' });
+  const missing = fixture({ terrariums: [] }); writeAuthority(missing);
+  const missingResult = await make(missing).applyRestore({ terrariumIds: ['alpha'], incomingTerrariums: [{ id: 'alpha', role: 'animal' }], restoredEpochs: { alpha: 'epoch-new' } });
+  expect(missingResult.aliasIntents).toEqual({ alpha: { name: 'Fern', species: 'gecko' } });
+  expect(missing.load().terrariums).toEqual([]);
+});
+
+test('apply has no epoch work for legacy restores and surfaces coordinator failures', async () => {
+  const f = fixture(); const adapter = make(f); await expect(adapter.applyRestore({ terrariumIds: ['alpha'], restoredEpochs: {} })).resolves.toEqual({ checked: 0 });
+  writeAuthority(f);
+  const corrupt = make(f, { lifecycleService: { assertRepairClearLocked: jest.fn(), completeRestoreLocked: jest.fn(async () => { throw Object.assign(new Error('corrupt'), { code: 'LIFECYCLE_DURABLE_STATE_CORRUPT' }); }) } });
+  await expect(corrupt.applyRestore({ terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' } })).rejects.toMatchObject({ code: 'LIFECYCLE_DURABLE_STATE_CORRUPT' });
+  expect(() => f.paths('../escape')).not.toThrow();
+});
+
+function adapterPlanCase({ current, expected, target, targetRegistry = undefined }) {
+  const f = fixture(current);
+  const prepare = jest.fn();
+  const adapter = make(f, { lifecycleService: { assertRepairClearLocked: jest.fn(), prepareRestoreRepairLocked: prepare } });
+  const descriptor = registry => Object.prototype.hasOwnProperty.call(registry, 'default_terrarium')
+    ? { exists: true, value: registry.default_terrarium } : { exists: false };
+  const plan = { repairIds: ['alpha'], expected: { alpha: expected }, target: { alpha: target }, publication: { completed: false },
+    topLevel: { default_terrarium: descriptor(current), target: { default_terrarium: descriptor(targetRegistry || {}) } } };
+  if (targetRegistry !== undefined) plan.targetRegistry = targetRegistry;
+  return { adapter, f, prepare, plan };
+}
+
+test('adapter rejects expected-absent registry creation already present before lifecycle journaling', async () => {
+  const target = { id: 'alpha', role: 'animal' };
+  const { adapter, prepare, plan } = adapterPlanCase({ current: { terrariums: [target] }, expected: null, target, targetRegistry: { terrariums: [target] } });
+  await expect(adapter.prepareRestore({ terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' }, incomingTerrariums: [{ id: 'alpha' }], preparedPlan: { entries: { 'notes/alpha/enclosure_baseline.json': { buffer: Buffer.from(JSON.stringify({ residents: [], primary_resident_id: null })) } } }, registryPlan: plan })).rejects.toMatchObject({ code: 'REGISTRY_CAS_MISMATCH' });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test('adapter rejects non-alias metadata drift in an existing registry preimage before journaling', async () => {
+  const expected = { id: 'alpha', role: 'animal', name: 'Expected' };
+  const current = { ...expected, name: 'Concurrent' };
+  const target = { ...expected, resident: 'Fern', species: 'gecko' };
+  const { adapter, prepare, plan } = adapterPlanCase({ current: { terrariums: [current] }, expected, target, targetRegistry: { terrariums: [target] } });
+  await expect(adapter.prepareRestore({ terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' }, incomingTerrariums: [{ id: 'alpha' }], preparedPlan: { entries: { 'notes/alpha/enclosure_baseline.json': { buffer: Buffer.from(JSON.stringify({ residents: [], primary_resident_id: null })) } } }, registryPlan: plan })).rejects.toMatchObject({ code: 'REGISTRY_CAS_MISMATCH' });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test('adapter rejects a registry plan without targetRegistry instead of synthesizing one', async () => {
+  const target = { id: 'alpha', role: 'animal' };
+  const { adapter, prepare, plan } = adapterPlanCase({ current: { terrariums: [] }, expected: null, target });
+  await expect(adapter.prepareRestore({ terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' }, incomingTerrariums: [{ id: 'alpha' }], preparedPlan: { entries: { 'notes/alpha/enclosure_baseline.json': { buffer: Buffer.from(JSON.stringify({ residents: [], primary_resident_id: null })) } } }, registryPlan: plan })).rejects.toMatchObject({ code: 'LIFECYCLE_REPAIR_PENDING' });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test('adapter rejects a target entry that differs from targetRegistry beyond aliases', async () => {
+  const expected = { id: 'alpha', role: 'animal' };
+  const target = { id: 'alpha', role: 'animal', name: 'Target' };
+  const mismatchedTargetRegistry = { terrariums: [{ id: 'alpha', role: 'animal', name: 'Different' }] };
+  const { adapter, prepare, plan } = adapterPlanCase({ current: { terrariums: [expected] }, expected, target, targetRegistry: mismatchedTargetRegistry });
+  await expect(adapter.prepareRestore({ terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' }, incomingTerrariums: [{ id: 'alpha' }], preparedPlan: { entries: { 'notes/alpha/enclosure_baseline.json': { buffer: Buffer.from(JSON.stringify({ residents: [], primary_resident_id: null })) } } }, registryPlan: plan })).rejects.toMatchObject({ code: 'LIFECYCLE_REPAIR_PENDING' });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test('adapter rejects live default drift before lifecycle journaling', async () => {
+  const expected = { id: 'alpha', role: 'animal' };
+  const target = { ...expected, resident: 'Fern', species: 'plant' };
+  const { adapter, prepare, plan } = adapterPlanCase({
+    current: { default_terrarium: 'concurrent', terrariums: [expected] },
+    expected,
+    target,
+    targetRegistry: { default_terrarium: 'alpha', terrariums: [target] }
+  });
+  plan.topLevel.default_terrarium = { exists: true, value: 'expected' };
+  await expect(adapter.prepareRestore({
+    terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' }, incomingTerrariums: [{ id: 'alpha' }],
+    preparedPlan: { entries: { 'notes/alpha/enclosure_baseline.json': { buffer: Buffer.from(JSON.stringify({ residents: [], primary_resident_id: null })) } } },
+    registryPlan: plan
+  })).rejects.toMatchObject({ code: 'REGISTRY_CAS_MISMATCH' });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+test('adapter accepts an exact live default before lifecycle journaling', async () => {
+  const expected = { id: 'alpha', role: 'animal' };
+  const target = { ...expected, resident: 'Fern', species: 'plant' };
+  const { adapter, prepare, plan } = adapterPlanCase({
+    current: { default_terrarium: 'alpha', terrariums: [expected] },
+    expected,
+    target,
+    targetRegistry: { default_terrarium: 'alpha', terrariums: [target] }
+  });
+  await expect(adapter.prepareRestore({
+    terrariumIds: ['alpha'], restoredEpochs: { alpha: 'epoch-new' }, incomingTerrariums: [{ id: 'alpha' }],
+    preparedPlan: { entries: { 'notes/alpha/enclosure_baseline.json': { buffer: Buffer.from(JSON.stringify({ residents: [], primary_resident_id: null })) } } },
+    registryPlan: plan
+  })).resolves.toEqual({ prepared: true });
+  expect(prepare).toHaveBeenCalled();
+});

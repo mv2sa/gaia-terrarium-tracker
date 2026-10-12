@@ -1,0 +1,38 @@
+{
+  "tone-a.png": {
+    "brightness_mean": 111.8333,
+    "brightness_stddev": 82.7152,
+    "edge_density_pct": 27.7778,
+    "focus_laplacian_variance": 276758.0,
+    "overexposed_pixel_pct": 16.6667,
+    "scene_brown_pct": 16.6667,
+    "scene_green_pct": 16.6667,
+    "scene_yellow_pct": 16.6667,
+    "texture_score": 436.6667,
+    "underexposed_pixel_pct": 16.6667
+  },
+  "tone-b.png": {
+    "brightness_mean": 104.2778,
+    "brightness_stddev": 55.8468,
+    "edge_density_pct": 33.3333,
+    "focus_laplacian_variance": 58495.2431,
+    "overexposed_pixel_pct": 5.5556,
+    "scene_brown_pct": 50.0,
+    "scene_green_pct": 16.6667,
+    "scene_yellow_pct": 16.6667,
+    "texture_score": 126.0278,
+    "underexposed_pixel_pct": 5.5556
+  },
+  "tone-c.png": {
+    "brightness_mean": 80.0,
+    "brightness_stddev": 0.0,
+    "edge_density_pct": 0.0,
+    "focus_laplacian_variance": 0.0,
+    "overexposed_pixel_pct": 0.0,
+    "scene_brown_pct": 0.0,
+    "scene_green_pct": 0.0,
+    "scene_yellow_pct": 0.0,
+    "texture_score": 0.0,
+    "underexposed_pixel_pct": 0.0
+  }
+}

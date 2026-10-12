@@ -1,0 +1,161 @@
+{
+  "format": "gaia-bw-c20-synthetic-evaluation-receipt-v1",
+  "fixture_procedure_status": "PASS",
+  "policy_conformance": "NOT_DEMONSTRATED: delta total includes full validation and growing-table rewrites",
+  "started_at": "2026-10-07T02:26:21.241Z",
+  "completed_at": "2026-10-07T02:28:49.154Z",
+  "raw_report_sha256": "be7a4eda8fa196694a57fcb6d844c93281c4db7a793bcf9cfe8b14e0dd56018b",
+  "harness_files_sha256": "eb1b6b72936f0e64ff2173c579b81ac1f716bd4669f3b12b41e548e9d2016a1a",
+  "calibration_returned_bytes": 42,
+  "cache_condition": "WARM / UNCLEARED CACHE (no drop_caches / no kernel cache flush)",
+  "tools": {
+    "restic": {
+      "verified": true,
+      "path": "[REDACTED_PATH]/restic",
+      "sha256": "20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639",
+      "versionOutput": "restic 0.19.1 compiled with go1.26.4 on linux/amd64"
+    },
+    "borg": {
+      "verified": true,
+      "path": "[REDACTED_PATH]/borg",
+      "sha256": "1410e28609be3080d0e3ab27a78f5c586a29fd0c75c2aa6415fcde1293bcd923",
+      "versionOutput": "borg 1.4.5"
+    }
+  },
+  "limitations": {
+    "production_engine_selected": "NOT_EVALUATED",
+    "production_wire_format_selected": "NOT_EVALUATED",
+    "production_all_47_writers_witness_proven": "NOT_EVALUATED",
+    "global_change_cursor_proven": "NOT_EVALUATED",
+    "c04_bootstrap_readiness_proven": "NOT_EVALUATED",
+    "hardware_jpeg_year_qualified": "NOT_EVALUATED",
+    "rto_selected": "NOT_EVALUATED",
+    "witness_adapter_type": "fixture-supplied-witness (NOT production implementation)",
+    "source_int64_rowid_above_safe_integer": "EVALUATED: generated committed event rowids exceed 2^53",
+    "source_blob_edge_and_text_bom_and_negative_zero": "NOT_EVALUATED in V10 domain rows; independent cell encoder unit vectors are separate evidence",
+    "source_validation_cost": "FULL: current validateSourceInventory calls V10 integrity and foreign-key checks; delta total includes this non-incremental work",
+    "zip_control_scope": "Compression of an already-positive-projected application/sensor tree, not the complete selective-v2 exporter",
+    "borg_cache_representativeness": "NOT_REPRESENTATIVE: fixture copies share newest/coarse timestamps; Borg deliberately excludes newest-timestamp files from its cache. First no-change/small-change reads are fixture-specific, not an engine ranking.",
+    "borg_steady_state_cache_efficacy": "NOT_EVALUATED: no normalized timestamp or separate steady-state workload qualification",
+    "wrong_passphrase_scope": "App-repository list/snapshots only (correct-key control vs bad-key exact auth error). Neither restore nor media repository tested; memory wiping and cross-repo key rejection NOT_EVALUATED.",
+    "corrupted_base_scope": "Byte flip at offset 0 tests segment header integrity (Borg) or pack file header/data integrity (Restic); interior payload corruption NOT_EVALUATED.",
+    "process_kill_lock_scope": "Stale locks explicitly broken/unlocked on owned disposable copy before integrity check and prior ID equality verification; locks not automatically released cleanly on restart."
+  },
+  "fixed_delta_sensor_rows": 32,
+  "rows": [
+    {
+      "scale": 128,
+      "engine": "restic",
+      "nochange_app_read_bytes": 0,
+      "nochange_media_read_bytes": 0,
+      "delta_source_read_bytes": 886173,
+      "delta_staging_write_bytes": 88079,
+      "delta_engine_app_read_bytes": 151906,
+      "delta_max_rss_kib": 78152,
+      "nochange_full_dla_source_read_bytes": 791355,
+      "nochange_full_dla_staging_write_bytes": 5774106,
+      "nochange_full_dla_hash_bytes": 519122,
+      "nochange_projected_zip_read_bytes": 201385,
+      "matched_fixture_files": 49
+    },
+    {
+      "scale": 128,
+      "engine": "borg",
+      "nochange_app_read_bytes": 200568,
+      "nochange_media_read_bytes": 238,
+      "delta_source_read_bytes": 886173,
+      "delta_staging_write_bytes": 88061,
+      "delta_engine_app_read_bytes": 219815,
+      "delta_max_rss_kib": 77452,
+      "nochange_full_dla_source_read_bytes": 791355,
+      "nochange_full_dla_staging_write_bytes": 5774106,
+      "nochange_full_dla_hash_bytes": 519122,
+      "nochange_projected_zip_read_bytes": 201385,
+      "matched_fixture_files": 49
+    },
+    {
+      "scale": 512,
+      "engine": "restic",
+      "nochange_app_read_bytes": 0,
+      "nochange_media_read_bytes": 0,
+      "delta_source_read_bytes": 1331381,
+      "delta_staging_write_bytes": 288161,
+      "delta_engine_app_read_bytes": 550084,
+      "delta_max_rss_kib": 79360,
+      "nochange_full_dla_source_read_bytes": 975675,
+      "nochange_full_dla_staging_write_bytes": 6320367,
+      "nochange_full_dla_hash_bytes": 1821225,
+      "nochange_projected_zip_read_bytes": 798065,
+      "matched_fixture_files": 51
+    },
+    {
+      "scale": 512,
+      "engine": "borg",
+      "nochange_app_read_bytes": 531275,
+      "nochange_media_read_bytes": 476,
+      "delta_source_read_bytes": 1331381,
+      "delta_staging_write_bytes": 288143,
+      "delta_engine_app_read_bytes": 814514,
+      "delta_max_rss_kib": 79428,
+      "nochange_full_dla_source_read_bytes": 975675,
+      "nochange_full_dla_staging_write_bytes": 6320367,
+      "nochange_full_dla_hash_bytes": 1821225,
+      "nochange_projected_zip_read_bytes": 798065,
+      "matched_fixture_files": 51
+    },
+    {
+      "scale": 2048,
+      "engine": "restic",
+      "nochange_app_read_bytes": 0,
+      "nochange_media_read_bytes": 0,
+      "delta_source_read_bytes": 3114165,
+      "delta_staging_write_bytes": 1089995,
+      "delta_engine_app_read_bytes": 2145257,
+      "delta_max_rss_kib": 85848,
+      "nochange_full_dla_source_read_bytes": 1729339,
+      "nochange_full_dla_staging_write_bytes": 8539129,
+      "nochange_full_dla_hash_bytes": 7034575,
+      "nochange_projected_zip_read_bytes": 3193152,
+      "matched_fixture_files": 55
+    },
+    {
+      "scale": 2048,
+      "engine": "borg",
+      "nochange_app_read_bytes": 2133570,
+      "nochange_media_read_bytes": 952,
+      "delta_source_read_bytes": 3114165,
+      "delta_staging_write_bytes": 1089976,
+      "delta_engine_app_read_bytes": 3210190,
+      "delta_max_rss_kib": 85884,
+      "nochange_full_dla_source_read_bytes": 1729339,
+      "nochange_full_dla_staging_write_bytes": 8539129,
+      "nochange_full_dla_hash_bytes": 7034575,
+      "nochange_projected_zip_read_bytes": 3193152,
+      "matched_fixture_files": 55
+    }
+  ],
+  "targeted_fault_drills": {
+    "total_outcomes_verified": 18,
+    "fault_types_count": 3,
+    "engines_count": 2,
+    "scales_count": 3,
+    "formula": "3 fault types * 2 engines * 3 scales = 18 targeted outcomes",
+    "fault_types": [
+      {
+        "type": "corruptedBase",
+        "description": "Corrupt one byte at offset 0 (testing segment-header integrity on Borg, pack file on Restic); verify graph failure without source corruption",
+        "verified_all_scales_and_engines": true
+      },
+      {
+        "type": "wrongPassphrase",
+        "description": "Application repository list/snapshots with invalid passphrase; verify exact authentication error (media repo and restore not tested; memory wiping NOT_EVALUATED)",
+        "verified_all_scales_and_engines": true
+      },
+      {
+        "type": "killedProcess",
+        "description": "Active backup process SIGKILL under observed lock; verify stale lock unblocked on owned disposable copy and prior snapshot IDs preserved",
+        "verified_all_scales_and_engines": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "audit_schema_version": 2,
+  "candidate_gate": {
+    "approved_candidate_ids": [],
+    "approved_candidate_signal_pairs": [],
+    "candidate_count": 3,
+    "decision": "no_candidate_passed_preflight",
+    "frozen_criteria_sha256": "78613acfbdcd83c10d2eae64a169f99e6ebb3959294ea05dec3ed4f1f3fce978",
+    "inventory_sha256": "b3d2e68066fc00fb91d07624663be1ed11136daba2b46c8ecfeb672ec8575472",
+    "passed_preflight": 0
+  },
+  "cycle_deliverable_status": "complete",
+  "frozen_evaluation_status": "blocked",
+  "future_real_data_gate": {
+    "manifest_sha256": "cfd7a3824ef358e42ea03bb7c94f60c46e2c06dfb8c4f71198f4b284ae1ffbfa",
+    "requirements_recorded": true,
+    "status": "blocked_pending_candidate_signal_approval_and_real_labels"
+  },
+  "intake": {
+    "item_count": 0,
+    "status": "dormant_zero_approved_candidate_signals",
+    "synthetic_items_allowed": false
+  },
+  "privacy": {
+    "operational_source_frames_committed": false,
+    "real_consent_or_review_claimed": false,
+    "synthetic_non_adoption_distinction": "validated"
+  },
+  "representative_fixture_pack": {
+    "adoption_evidence": "blocked_pending_real_consent_and_keeper_review",
+    "adoption_gate_eligible_label_count": 0,
+    "dataset_id": "mind-eye-p1-readiness-generated-pack",
+    "fixture_count": 12,
+    "glass_obstruction_signal_coverage": "complete_synthetic_reference",
+    "motion_regions": "non_label_evidence_only",
+    "representative_resolution": [
+      640,
+      480
+    ],
+    "semantic_signal_coverage": "complete_synthetic_reference",
+    "total_bytes": 99859
+  }
+}

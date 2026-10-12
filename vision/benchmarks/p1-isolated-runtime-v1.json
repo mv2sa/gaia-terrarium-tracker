@@ -1,0 +1,116 @@
+{
+  "evidence_schema_version": 1,
+  "cycle_date": "2026-07-13",
+  "result": "not_applicable_no_approved_candidate",
+  "criteria": {
+    "path": "vision/benchmarks/p1-candidate-criteria-v1.json",
+    "sha256": "78613acfbdcd83c10d2eae64a169f99e6ebb3959294ea05dec3ed4f1f3fce978"
+  },
+  "preflight_inventory": {
+    "path": "vision/benchmarks/p1-candidate-preflight-v1.json",
+    "sha256": "94a1bf74e609062ea3ff29a9da6c915ff3a0a6a7adced49fed802e6f4d9fdd2b"
+  },
+  "preflight_summary": {
+    "candidate_count": 3,
+    "passed_preflight": 0,
+    "rejected_preflight": 3,
+    "adopted_candidates": 0,
+    "decision": "no_candidate_passed_preflight"
+  },
+  "candidate_barriers": [
+    {
+      "candidate_id": "nvidia-segformer-b0-ade20k-onnx",
+      "preflight_decision": "rejected_preflight",
+      "reject_reasons": [
+        "arm64_runtime",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "source_license",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "result": "not_applicable_no_approved_candidate",
+      "packaging_eligible": false
+    },
+    {
+      "candidate_id": "qualcomm-deeplabv3-plus-mobilenet-v0573-onnx",
+      "preflight_decision": "rejected_preflight",
+      "reject_reasons": [
+        "arm64_runtime",
+        "checksum",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "result": "not_applicable_no_approved_candidate",
+      "packaging_eligible": false
+    },
+    {
+      "candidate_id": "kalray-deeplabv3plus-mobilenetv2-voc2012-onnx",
+      "preflight_decision": "rejected_preflight",
+      "reject_reasons": [
+        "arm64_runtime",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "result": "not_applicable_no_approved_candidate",
+      "packaging_eligible": false
+    }
+  ],
+  "runtime_construction": {
+    "attempted": false,
+    "result": "not_applicable_no_approved_candidate",
+    "reason": "No candidate passed the frozen preflight; packaging and inference are barred.",
+    "optional_runtime_dependencies_installed": [],
+    "optional_runtime_packages_built": [],
+    "weights_downloaded": []
+  },
+  "default_classical_image": {
+    "result": "classical_image_unchanged",
+    "dockerfile": {
+      "path": "Dockerfile",
+      "sha256": "b8b57dfc877ec6a0c21f87a852ab6eb7146a5dea8d5bbda3b729ac1b060b1955"
+    },
+    "vision_requirements": {
+      "path": "vision/requirements.txt",
+      "sha256": "d04bc036fd546859d75e0537368e7c573a572515f7dff6c2e7936f1e0419e198"
+    }
+  },
+  "semantic_adapter": {
+    "default_config": {
+      "enabled": false
+    },
+    "default_result": {
+      "status": "disabled",
+      "fallback_to_classical": true,
+      "model_used": false,
+      "labels": [],
+      "regions": [],
+      "latency_seconds": null
+    }
+  },
+  "fallback_matrix": {
+    "corrupt_model": "classical",
+    "invalid_output": "classical",
+    "missing_model": "classical",
+    "slow_model": "classical"
+  },
+  "optional_acceptance": {
+    "accepted_artifacts": [],
+    "accepted_candidates": [],
+    "accepted_configurations": []
+  },
+  "evidence_sha256": "16841b54af55b6a3682066723f88761d58708b36cb4601c0be6cb29626c9e788"
+}

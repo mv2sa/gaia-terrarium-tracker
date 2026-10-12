@@ -1,0 +1,166 @@
+# Timelapse media quality and the isolated quality cache — EX-09 contract
+
+Records the deterministic timelapse image-quality contract delivered by Ecdysis
+[EX-09](../projects/project-ecdysis.md) and the disposable cache that accelerates it. The
+[EX-09 feasibility record](../projects/ecdysis-ex09-feasibility.md) owns the keep/remove verdicts;
+this file owns the retained behavior and the isolation boundary.
+
+## Retained measurements
+
+One bounded analysis raster per frame (`bounded-inter-area-1920-v1`, `INTER_AREA`, long edge
+1920, one OpenCV thread) yields six deterministic measurements plus one raw decision:
+
+| Measurement | Definition | Range |
+| --- | --- | --- |
+| `focus_score` | `cv2.Laplacian(gray, CV_64F).var()`, rounded to 4 decimals | `>= 0` |
+| `detail_score` | `mean(abs(cv2.Laplacian(gray, CV_64F)))`, rounded to 4 decimals | `>= 0` |
+| `saturation_mean` | `mean(HSV saturation channel)`, rounded to 4 decimals | `0..255` |
+| `brightness_mean` | `gray.mean()`, rounded to 4 decimals | `0..255` |
+| `underexposed_pixel_pct` | `mean(gray < 40) * 100`, rounded to 4 decimals | `0..100` |
+| `condensation_pct` | `min(100.0, max(whole, bottom_third * 1.8, corners * 2.5))`, rounded to 4 decimals | `0..100` |
+| `out_of_focus` | raw unrounded focus `< 25.0` (never derived from the rounded metric) | boolean |
+
+`detail_score` is the global edge energy of the canonical raster and is the **clarity/crispness
+ranking metric**. It is also the fog signal: diffuse glass fog scatters light and removes
+high-frequency detail. Measured archive separation: fogged frames `1.6–6.1`, clear frames
+`10.7–59`.
+
+`saturation_mean` detects monochrome IR/night-vision frames (`0–1` versus `46–78` for color).
+`brightness_mean` detects genuinely dark frames and is immune to the fog inversion that made the
+retired `underexposed_pixel_pct` darkness gate select fog.
+
+`condensation_pct` measures saturated specular highlights with regional pooling for localized mist
+droplets and lower-corner glass fogging. It is retained as a **measurement only and is not used for
+frame exclusion**: it is blind to diffuse fog (fogged frames read `~0.04%` while clear frames read
+`~3%`).
+
+Frames that cannot be decoded or that change while measured report `unavailable` with a bounded
+reason (`file_unavailable`, `file_changed`, `decode_unavailable`) and `metrics: null`. A frame is
+never reported as measured from a partially read file.
+
+## Selection contract
+
+Selection behaves differently per mode.
+
+### Daily Best — automatic, zero configuration
+
+Daily Best has no quality-filter controls. Each date's frames are reduced to the day's daylight set
+(`saturation_mean >= 8`) and then to the qualifying frames using fixed, validated internal
+constants:
+
+- IR / night-vision: `saturation_mean < 8` excluded.
+- Fog: `detail_score < max(7.5, 0.45 * dayMaxDetail)` excluded — the absolute floor removes heavy
+  fog and the relative guard removes medium haze.
+- Dark: `brightness_mean < 30` excluded.
+
+The selector returns the **crispest frame** — highest `detail_score`, then `focus_score`, then path.
+There is no time-of-day preference. A date with no qualifying frame is **skipped** rather than filled
+with a fogged frame; skipped frames increment `excluded_quality`. The score alone cannot detect fog
+on a fully fogged day (every frame scores low), so the absolute floor is what makes such a day skip
+instead of showing its least-fogged frame.
+
+### All Photos — per-filter switches and sensitivity sliders
+
+All Photos exposes one switch and one sensitivity slider per filter. A filter's switch makes it
+explicitly enabled or disabled; a disabled filter's slider is disabled and its gate is skipped. All
+three default to enabled. When every filter is disabled, no quality scan runs and every frame is
+included.
+
+Sensitivity sliders (0–100%) map to exclusion thresholds where higher sensitivity demands strictly
+higher quality:
+
+- **Blur:** 0% focus floor 0; 35% default 120; 100% focus floor 400.
+- **Darkness:** 0% brightness floor 0; 35% default 30; 100% brightness floor 90.
+- **Condensation / fog:** 0% detail floor 5.0; 25% default 8.0; 100% detail floor 10.5.
+
+A frame is excluded when any enabled gate holds:
+
+- `saturation_mean < 8` — monochrome IR/night-vision washout (always applied whenever a scan runs).
+- `brightness_mean < darkFloor` — genuinely dark frame (darkness filter enabled).
+- `detail_score < fogThreshold` — diffuse glass fog, mist, or obstruction (condensation filter
+  enabled).
+- `out_of_focus` or `focus_score < blurThreshold` — out of focus (blur filter enabled).
+
+Excluded frames increment the reported `excluded_quality` count; the remainder are included in order.
+
+### Cinematic cross-fade
+
+When `crossfade` is enabled (available in both Daily Best and All Photos):
+
+- `buildFfmpegConcatList` splits each photo into a 70% hold interval (static crisp frame) and a
+  30% transition interval.
+- FFmpeg encodes with `minterpolate=fps=30:mi_mode=blend:scd=none`, producing smooth linear alpha
+  dissolves between consecutive frames without requiring complex multi-input filter graphs or
+  temporary intermediate files.
+
+## Stabilization UI contract
+
+**Stabilize timelapse** is a native checked `.switch-input` with `role="switch"` and the shared
+On/Off `.switch-state`. It sits beside cross-fade in Timelapse & Capture, visible in both Daily Best
+and All Photos, outside the quality-filter block. Its persistent helper reads: “Align small framing
+shifts. Uses original framing when alignment is unavailable.” Preserve the existing forest tokens,
+44px row targets, visible keyboard focus, and Generate as the sole primary action.
+
+- Each render sends the root JSON field `stabilize: boolean` to `POST /api/timelapse/render`.
+  Checked and absent controls both mean `true`. All render inputs, including this switch, are
+  disabled with the existing panel `aria-busy` while a request/render is active.
+- The browser remembers the choice at `gaia:timelapse-stabilize:<explicit active ID>`, defaulting
+  on unless the stored value is exactly `false`. Missing IDs never use a default enclosure key;
+  arbitrary explicit IDs retain their own keys. Blocked/corrupt storage does not force the switch
+  off, and a blocked write retains the choice for this browser session. Storage events synchronize
+  idle tabs; updates received during rendering are cached and applied to the switch on unlock.
+  Mount/enclosure changes restore only that enclosure's choice; idle status polls never
+  overwrite a current choice with server settings. This is not global server configuration and does
+  not enter registry, baseline, or backup state. The immediately saved preference uses
+  `data-dirty-ignore="true"`; other timelapse drafts and the active-render unload guard stay intact.
+- The optional `stabilization` result is separate from the switch: `off` says “Stabilization off”;
+  `pending` says “Aligning frames…” only while the job is rendering; `aligned` says “Stabilized”,
+  followed only by valid measured nonnegative integer `alignedFrames` and finite `retainedArea` in
+  `0..1` (rounded to a percentage). Exception: an exact `alignedFrames: 0` means no correction was
+  applied and says “Original framing kept · no framing shift detected”, never “Stabilized”. This
+  describes the detected framing result, not a physical camera-stability guarantee.
+  `bypassed` says “Original framing used · alignment unavailable”. Allowlisted reasons may explain
+  unsupported frames, excessive crop, a busy worker, or timeout in ordinary English; unknown machine
+  codes are never printed. Public reason codes are `unsupported_frames`, `crop_budget_exceeded`,
+  `runner_busy`, and `timed_out`. Unknown result statuses say “Stabilization result unavailable”. Missing
+  results make no enabled/success claim and never reset the switch.
+- Result text replaces the previous poll's text, retaining last-generated metadata and quality counts
+  without duplication. Active jobs do not show an earlier aligned/bypassed result. Failed/cancelled
+  renders, including `status: idle` with `action: Generation cancelled.`, do not show stale alignment
+  results. Cancel remains available after scope changes; an unavailable status restores Generate
+  unless the current enclosure has no camera. Older polls,
+  enclosure responses, and aborted/replaced bindings cannot repaint a newer render state.
+- Stabilization does not promise improvement, physical stability, or animal welfare. The real-scene
+  pilot used original framing; default-on means attempt alignment with honest fallback, not always
+  improve. Original photos and baseline evidence stay read-only.
+- The manual FFmpeg file list keeps the ordinary source-photo API and explicitly says: “The file
+  list uses original photos. Stabilization applies only to generated videos.” It does not claim to
+  download aligned derived frames.
+
+## Isolated media quality cache and progress telemetry
+
+The cache is a **disposable, isolated media sidecar**. It exists to stop re-decoding the same
+frame on every render, and it is the only place deterministic quality metrics are persisted.
+
+- **Never keeper history.** Metrics are never appended to `*-observations.jsonl`, never enter a
+  Data Report or medical export, and never rewrite original media.
+- **Keying.** Rows are keyed `(terrarium_id, photo_path)` and validated against the frame's
+  `dev:ino:size:mtimeMs:ctimeMs` identity plus the quality `profile_id`
+  (`bounded-inter-area-1920-v4`). Any mismatch is a miss.
+- **Location.** Container-local scratch by default (`TMPDIR/gaia-media-quality-cache`) like the
+  timelapse staging root and the overview/timeline caches. `MEDIA_QUALITY_CACHE_DIR` may point at a
+  dedicated persistent mount that stays separate from `NOTES_DIR` and every authority store.
+- **Safety.** The root must be an absolute, resolved, private (no group/other bits), non-symlinked
+  directory, and the database must be a regular file pre-created with `0600` mode (`O_NOFOLLOW`);
+  otherwise construction fails closed rather than writing metrics into an untrusted location. An
+  existing database is upgraded in place: missing metric columns are added with an idempotent
+  `ALTER TABLE` before any read or write.
+- **Laziness & Telemetry.** Lookups happen only when a timelapse is prepared. Cache hits are emitted
+  without spawning the Python worker; misses are measured by the worker and written back in one
+  atomic transaction after a successful, non-aborted pass. Progress telemetry reflects the exact
+  cached proportion immediately, advancing smoothly as remaining uncached frames scan.
+- **Bounded retention.** The cache automatically prunes entries older than 2 years (730 days) on
+  every batch write transaction and expires them on read, preventing monotonic SQLite table growth
+  regardless of whether the cache is ephemeral in scratch or mounted persistently.
+- **Failure is bounded.** The cache is optional. A missing cache leaves the previously recorded
+  frame-selection behavior intact; losing the database only costs re-measurement.

@@ -1,0 +1,440 @@
+'use strict';
+
+const {
+  DEFAULT_DEVELOPMENT_IMAGE,
+  INTERNAL_IMAGE_RE,
+  OFFLINE_IMAGE_RE,
+  DEVELOPMENT_IMAGE_RE,
+  QUARANTINED_RELEASE_2_1_0_DIGESTS,
+  QUARANTINED_RELEASE_2_1_0_ERROR,
+  QUARANTINED_INTERNAL_RELEASES,
+  isQuarantinedInternalImage,
+  imageModeConfig,
+  expectedModePolicy,
+  parseEnvValue,
+  parseArgs,
+  run,
+  validateComposeFiles,
+  validateInternalComposeFiles,
+  validateInternalRuntimePolicy,
+  validatePiApiUrl,
+  validateImagePolicy,
+  validateVersionHealthcheck,
+  validateResidentProfileHostBase
+} = require('../scripts/check-compose-env');
+const {
+  OLD_IMAGE_REPOSITORY,
+  GAIA_IMAGE_REPOSITORY
+} = require('../lib/image-repository-policy');
+
+function developmentComposeConfig(overrides = {}) {
+  return {
+    services: {
+      app: {
+        image: DEFAULT_DEVELOPMENT_IMAGE,
+        pull_policy: 'build',
+        build: { target: 'development' },
+        user: '0:0',
+        environment: {},
+        healthcheck: {
+          test: ['CMD', 'node', '-e', 'const p=process.env.PORT||3003;get(`http://127.0.0.1:${p}/api/version`)']
+        },
+        ...overrides
+      }
+    }
+  };
+}
+
+describe('Compose environment preflight', () => {
+  test('parses plain and quoted environment values', () => {
+    expect(parseEnvValue('PI_API_URL=http://pi:8080\n', 'PI_API_URL')).toBe('http://pi:8080');
+    expect(parseEnvValue('PI_API_URL="http://pi:8080"\n', 'PI_API_URL')).toBe('http://pi:8080');
+    expect(parseEnvValue("PI_API_URL='http://pi:8080'\n", 'PI_API_URL')).toBe('http://pi:8080');
+    expect(parseEnvValue('export PI_API_URL=http://pi:8080\n', 'PI_API_URL')).toBe('http://pi:8080');
+    expect(parseEnvValue('PI_API_URL=\nPI_API_URL=http://pi:8080\n', 'PI_API_URL'))
+      .toBe('http://pi:8080');
+    expect(parseEnvValue('PORT=3003\n', 'PI_API_URL')).toBe('');
+  });
+
+  test('allows intentional sensorless mode', () => {
+    expect(() => validatePiApiUrl('', { services: { app: { environment: {} } } })).not.toThrow();
+  });
+
+  test('rejects a missing or changed rendered Pi URL without exposing either value', () => {
+    expect(() => validatePiApiUrl('http://private-pi:8080', {
+      services: { app: { environment: {} } }
+    })).toThrow('app container environment omits it');
+    expect(() => validatePiApiUrl('http://private-pi:8080', {
+      services: { app: { environment: { PI_API_URL: 'http://wrong-pi:8080' } } }
+    })).toThrow('differs from the value configured in .env');
+  });
+
+  test('normalizes development image defaults from a legacy env file', () => {
+    expect(imageModeConfig('PI_API_URL=\n')).toEqual({
+      mode: 'development',
+      image: DEFAULT_DEVELOPMENT_IMAGE,
+      pullPolicy: 'build',
+      buildTarget: 'development',
+      uid: '0',
+      gid: '0'
+    });
+  });
+
+  test.each([
+    [
+      'development',
+      'TERRARIUM_IMAGE_MODE=development\nTERRARIUM_IMAGE_REF=terrarium-tracker-dev:feature\nTERRARIUM_PULL_POLICY=build\nTERRARIUM_BUILD_TARGET=development\nTERRARIUM_UID=0\nTERRARIUM_GID=0\n',
+      developmentComposeConfig({ image: 'terrarium-tracker-dev:feature' })
+    ],
+    [
+      'internal',
+      `TERRARIUM_IMAGE_MODE=internal\nTERRARIUM_IMAGE_REF=ghcr.io/mv2sa/terrarium-tracker@sha256:${'a'.repeat(64)}\nTERRARIUM_PULL_POLICY=always\nTERRARIUM_BUILD_TARGET=runtime\nTERRARIUM_UID=10001\nTERRARIUM_GID=10001\n`,
+      developmentComposeConfig({
+        image: `ghcr.io/mv2sa/terrarium-tracker@sha256:${'a'.repeat(64)}`,
+        pull_policy: 'always',
+        build: { target: 'runtime' },
+        user: '10001:10001'
+      })
+    ],
+    [
+      'internal (gaia)',
+      `TERRARIUM_IMAGE_MODE=internal\nTERRARIUM_IMAGE_REF=${GAIA_IMAGE_REPOSITORY}@sha256:${'b'.repeat(64)}\nTERRARIUM_PULL_POLICY=always\nTERRARIUM_BUILD_TARGET=runtime\nTERRARIUM_UID=10001\nTERRARIUM_GID=10001\n`,
+      developmentComposeConfig({
+        image: `${GAIA_IMAGE_REPOSITORY}@sha256:${'b'.repeat(64)}`,
+        pull_policy: 'always',
+        build: { target: 'runtime' },
+        user: '10001:10001'
+      })
+    ],
+    [
+      'offline',
+      'TERRARIUM_IMAGE_MODE=offline\nTERRARIUM_IMAGE_REF=terrarium-tracker-beta:2.1.0-beta.1-arm64\nTERRARIUM_PULL_POLICY=never\nTERRARIUM_BUILD_TARGET=runtime\nTERRARIUM_UID=10001\nTERRARIUM_GID=10001\n',
+      developmentComposeConfig({
+        image: 'terrarium-tracker-beta:2.1.0-beta.1-arm64',
+        pull_policy: 'never',
+        build: { target: 'runtime' },
+        user: '10001:10001'
+      })
+    ]
+  ])('accepts fail-closed %s image policy', (mode, envContent, composeConfig) => {
+    const expectedMode = mode.startsWith('internal') ? 'internal' : mode;
+    expect(validateImagePolicy(envContent, composeConfig)).toBe(expectedMode);
+  });
+
+  test('accepts a development container running as the configured non-root host user', () => {
+    const env = 'TERRARIUM_IMAGE_MODE=development\nTERRARIUM_UID=1000\nTERRARIUM_GID=1000\n';
+    expect(validateImagePolicy(env, developmentComposeConfig({ user: '1000:1000' }))).toBe('development');
+  });
+
+  test('rejects a development user that is not a numeric uid:gid', () => {
+    const env = 'TERRARIUM_IMAGE_MODE=development\nTERRARIUM_UID=notnumeric\nTERRARIUM_GID=0\n';
+    expect(() => validateImagePolicy(env, developmentComposeConfig({ user: 'notnumeric:0' })))
+      .toThrow('must be a numeric uid:gid');
+  });
+
+  test('rejects a development user whose rendered value disagrees with .env', () => {
+    const env = 'TERRARIUM_IMAGE_MODE=development\nTERRARIUM_UID=1000\nTERRARIUM_GID=1000\n';
+    expect(() => validateImagePolicy(env, developmentComposeConfig({ user: '0:0' })))
+      .toThrow('container user is not allowed');
+  });
+
+  test('rejects unknown modes and mutable or mismatched image policy fields', () => {
+    expect(() => expectedModePolicy('unknown')).toThrow('must be development, internal, or offline');
+    expect(() => validateImagePolicy(
+      'TERRARIUM_IMAGE_MODE=internal\nTERRARIUM_IMAGE_REF=ghcr.io/mv2sa/terrarium-tracker:latest\n',
+      developmentComposeConfig()
+    )).toThrow('immutable allowlist');
+    expect(() => validateImagePolicy('', developmentComposeConfig({ image: 'other:tag' })))
+      .toThrow('rendered image reference differs');
+    expect(() => validateImagePolicy(
+      'TERRARIUM_PULL_POLICY=never\n',
+      developmentComposeConfig()
+    )).toThrow('pull policy');
+    expect(() => validateImagePolicy('', developmentComposeConfig({ pull_policy: 'never' })))
+      .toThrow('pull policy');
+    expect(() => validateImagePolicy(
+      'TERRARIUM_BUILD_TARGET=runtime\n',
+      developmentComposeConfig()
+    )).toThrow('build target');
+    expect(() => validateImagePolicy('', developmentComposeConfig({ build: null })))
+      .toThrow('build target');
+    expect(() => validateImagePolicy(
+      'TERRARIUM_UID=10001\n',
+      developmentComposeConfig()
+    )).toThrow('container user');
+    expect(() => validateImagePolicy('', developmentComposeConfig({ user: '' })))
+      .toThrow('container user');
+  });
+
+  describe('INTERNAL_IMAGE_RE allowlist', () => {
+    const validDigest = 'abcdef0123456789'.repeat(4);
+
+    test('accepts valid digest-addressed references for old and gaia repositories', () => {
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}@sha256:${validDigest}`)).toBe(true);
+      expect(INTERNAL_IMAGE_RE.test(`${GAIA_IMAGE_REPOSITORY}@sha256:${validDigest}`)).toBe(true);
+    });
+
+    test('rejects uppercase hex in digest', () => {
+      const upperDigest = 'ABCDEF0123456789'.repeat(4);
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}@sha256:${upperDigest}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${GAIA_IMAGE_REPOSITORY}@sha256:${upperDigest}`)).toBe(false);
+    });
+
+    test('rejects malformed digests with non-hex, short, or long digests', () => {
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}@sha256:${'a'.repeat(63)}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}@sha256:${'a'.repeat(65)}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}@sha256:${'g'.repeat(64)}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}@sha512:${'a'.repeat(64)}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${GAIA_IMAGE_REPOSITORY}@sha256:${'a'.repeat(63)}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${GAIA_IMAGE_REPOSITORY}@sha256:${'a'.repeat(65)}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${GAIA_IMAGE_REPOSITORY}@sha256:${'z'.repeat(64)}`)).toBe(false);
+    });
+
+    test('rejects tags on both repositories', () => {
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}:latest`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${OLD_IMAGE_REPOSITORY}:1.0.0`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${GAIA_IMAGE_REPOSITORY}:latest`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`${GAIA_IMAGE_REPOSITORY}:1.0.0`)).toBe(false);
+    });
+
+    test('rejects alternate registries, owners, and repositories', () => {
+      expect(INTERNAL_IMAGE_RE.test(OLD_IMAGE_REPOSITORY.replace('ghcr.io', 'docker.io') + `@sha256:${validDigest}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(OLD_IMAGE_REPOSITORY.replace('mv2sa', 'otherowner') + `@sha256:${validDigest}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`ghcr.io/mv2sa/unrecognized-app@sha256:${validDigest}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`docker.io/mv2sa/gaia-terrarium-tracker@sha256:${validDigest}`)).toBe(false);
+      expect(INTERNAL_IMAGE_RE.test(`ghcr.io/otherowner/gaia-terrarium-tracker@sha256:${validDigest}`)).toBe(false);
+    });
+  });
+
+  describe('immutable release quarantine', () => {
+    const internalEnv = image => `TERRARIUM_IMAGE_MODE=internal\nTERRARIUM_IMAGE_REF=${image}\nTERRARIUM_PULL_POLICY=always\nTERRARIUM_BUILD_TARGET=runtime\nTERRARIUM_UID=10001\nTERRARIUM_GID=10001\n`;
+    const internalComposeConfig = image => developmentComposeConfig({
+      image,
+      pull_policy: 'always',
+      build: { target: 'runtime' },
+      user: '10001:10001'
+    });
+
+    test.each([
+      ...['ghcr.io/mv2sa/terrarium-tracker', 'ghcr.io/mv2sa/gaia-terrarium-tracker']
+        .flatMap(repository => Object.entries(QUARANTINED_INTERNAL_RELEASES)
+          .flatMap(([version, entry]) => entry.digests.map(digest => [repository, version, digest])))
+    ])('rejects quarantined %s release %s digest %s', (repository, version, digest) => {
+      const image = `${repository}@sha256:${digest}`;
+      expect(isQuarantinedInternalImage(image)).toBe(true);
+      expect(() => validateImagePolicy(internalEnv(image), internalComposeConfig(image)))
+        .toThrow(`release ${version} is quarantined`);
+    });
+
+    test('keeps the historical 2.1.0 exact error contract', () => {
+      const image = `ghcr.io/mv2sa/terrarium-tracker@sha256:${QUARANTINED_RELEASE_2_1_0_DIGESTS[0]}`;
+      expect(() => validateImagePolicy(internalEnv(image), internalComposeConfig(image)))
+        .toThrow(QUARANTINED_RELEASE_2_1_0_ERROR);
+    });
+
+    test('accepts near-miss and other valid internal digests', () => {
+      const nearMiss = `${QUARANTINED_RELEASE_2_1_0_DIGESTS[0].slice(0, -1)}0`;
+      for (const repository of ['ghcr.io/mv2sa/terrarium-tracker', 'ghcr.io/mv2sa/gaia-terrarium-tracker']) {
+        for (const digest of [nearMiss, 'abcdef0123456789'.repeat(4)]) {
+          const image = `${repository}@sha256:${digest}`;
+          expect(isQuarantinedInternalImage(image)).toBe(false);
+          expect(validateImagePolicy(internalEnv(image), internalComposeConfig(image))).toBe('internal');
+        }
+      }
+    });
+
+    test('does not classify malformed or non-internal references as quarantined', () => {
+      expect(isQuarantinedInternalImage('ghcr.io/mv2sa/terrarium-tracker@sha256:short')).toBe(false);
+      expect(isQuarantinedInternalImage(
+        `ghcr.io/mv2sa/terrarium-tracker:latest@sha256:${QUARANTINED_RELEASE_2_1_0_DIGESTS[0]}`
+      )).toBe(false);
+      expect(isQuarantinedInternalImage(`terrarium-tracker-beta:2.1.0-arm64@sha256:${QUARANTINED_RELEASE_2_1_0_DIGESTS[0]}`)).toBe(false);
+    });
+  });
+
+  test('requires the version healthcheck with runtime PORT interpolation intact', () => {
+    expect(() => validateVersionHealthcheck(developmentComposeConfig())).not.toThrow();
+    expect(() => validateVersionHealthcheck({ services: { app: {} } }))
+      .toThrow('must probe /api/version');
+    expect(() => validateVersionHealthcheck(developmentComposeConfig({
+      healthcheck: { test: ['CMD', 'node', '-e', 'get(`/api/version`)'] }
+    }))).toThrow('configured PORT');
+  });
+
+  test('renders Compose and accepts a matching configured Pi URL', () => {
+    const execFile = jest.fn(() => JSON.stringify({
+      ...developmentComposeConfig({
+        environment: { PI_API_URL: 'http://pi:8080' }
+      })
+    }));
+    const logger = { log: jest.fn() };
+
+    run({
+      cwd: '/repo',
+      existsSync: () => true,
+      readFileSync: () => 'PI_API_URL=http://pi:8080\n',
+      execFile,
+      logger
+    });
+
+    expect(execFile).toHaveBeenCalledWith(
+      'docker',
+      ['compose', 'config', '--format', 'json'],
+      { cwd: '/repo', encoding: 'utf8' }
+    );
+    expect(logger.log).toHaveBeenCalledWith(
+      'Compose sensor preflight passed: PI_API_URL is present and matches .env.'
+    );
+    expect(logger.log).toHaveBeenCalledWith(
+      'Compose image preflight passed: development mode is fail-closed.'
+    );
+  });
+
+  test('parses explicit compose files and rejects malformed arguments', () => {
+    expect(parseArgs(['--compose-file', 'docker-compose.yml', '--compose-file', 'docker-compose.internal.yml']))
+      .toEqual(['docker-compose.yml', 'docker-compose.internal.yml']);
+    expect(() => parseArgs(['--other'])).toThrow('Usage:');
+    expect(() => parseArgs(['--compose-file'])).toThrow('Usage:');
+  });
+
+  test('validates safe unique compose files inside the checkout', () => {
+    const fileStat = { isSymbolicLink: () => false, isFile: () => true };
+    const realpathSync = value => value;
+    expect(validateComposeFiles({
+      cwd: '/repo', composeFiles: ['docker-compose.yml'], lstatSync: () => fileStat, realpathSync
+    })).toEqual(['/repo/docker-compose.yml']);
+    expect(() => validateComposeFiles({
+      cwd: '/repo', composeFiles: ['docker-compose.yml', './docker-compose.yml'],
+      lstatSync: () => fileStat, realpathSync
+    })).toThrow('duplicates');
+    expect(() => validateComposeFiles({
+      cwd: '/repo', composeFiles: ['../outside.yml'], lstatSync: () => fileStat, realpathSync
+    })).toThrow('inside the canonical checkout');
+    expect(() => validateComposeFiles({
+      cwd: '/repo', composeFiles: ['docker-compose.yml'],
+      lstatSync: () => ({ isSymbolicLink: () => true, isFile: () => true }), realpathSync
+    })).toThrow('non-symlink');
+  });
+
+  test('requires the exact internal compose set in order', () => {
+    expect(() => validateInternalComposeFiles('/repo', 'development', [])).not.toThrow();
+    expect(() => validateInternalComposeFiles('/repo', 'internal', [
+      '/repo/docker-compose.yml', '/repo/docker-compose.internal.yml'
+    ])).not.toThrow();
+    expect(() => validateInternalComposeFiles('/repo', 'internal', [
+      '/repo/docker-compose.internal.yml', '/repo/docker-compose.yml'
+    ])).toThrow('requires exactly');
+  });
+
+  test('validates retained internal mounts, disabled local CLIs, port, MTU, and writable scratch', () => {
+    const targets = [
+      '/data/notes', '/data/resident-profile-authority', '/data/demo-notes', '/data/timelapse',
+      '/app/public/timelapse', '/data/sensor-authority',
+      '/data/backup-export-staging', '/data/backup-restore-staging',
+      '/data/evergreen-installation-state'
+    ];
+    const config = developmentComposeConfig({
+      environment: { AGY_CLI_PATH: '', COPILOT_CLI_PATH: '', TMPDIR: '/tmp' },
+      volumes: targets.map(target => ({ source: `/host${target}`, target })),
+      ports: [{ target: 3003, published: '3003' }]
+    });
+    config.networks = { default: { driver_opts: { 'com.docker.network.driver.mtu': '1280' } } };
+    expect(() => validateInternalRuntimePolicy(config)).not.toThrow();
+    expect(() => validateInternalRuntimePolicy({ ...config, services: { app: {
+      ...config.services.app, environment: { AGY_CLI_PATH: 'agy', COPILOT_CLI_PATH: '' }
+    } } })).toThrow('disable personal');
+    expect(() => validateInternalRuntimePolicy({ ...config, services: { app: {
+      ...config.services.app, volumes: []
+    } } })).toThrow('missing required');
+    for (const target of targets) {
+      expect(() => validateInternalRuntimePolicy({ ...config, services: { app: {
+        ...config.services.app, volumes: config.services.app.volumes.filter(volume => volume.target !== target)
+      } } })).toThrow('missing required');
+    }
+    for (const patch of [
+      { volumes: [...config.services.app.volumes, { source: '/unused', target: '/data/mind-eye-replay-staging' }] },
+      { tmpfs: ['/run/mind-eye-analyzer-workers:uid=10001,gid=10001,mode=0700'] },
+      { tmpfs: ['/tmp'] },
+      { read_only: true },
+      { environment: { ...config.services.app.environment, TMPDIR: '/data/notes' } },
+      { environment: { ...config.services.app.environment, TMPDIR: undefined } },
+      { ports: [] }
+    ]) {
+      expect(() => validateInternalRuntimePolicy({ ...config, services: { app: { ...config.services.app, ...patch } } })).toThrow();
+    }
+    expect(() => validateInternalRuntimePolicy({ ...config, networks: {
+      default: { driver_opts: { 'com.docker.network.driver.mtu': '1500' } }
+    } })).toThrow('1280 or lower');
+  });
+
+  test('reports sensorless mode and rejects deployment without a local env file', () => {
+    const logger = { log: jest.fn() };
+    run({
+      cwd: '/repo',
+      existsSync: () => true,
+      readFileSync: () => 'PI_API_URL=\n',
+      execFile: () => JSON.stringify(developmentComposeConfig()),
+      logger
+    });
+    expect(logger.log).toHaveBeenCalledWith(
+      'Compose sensor preflight passed: sensorless mode is intentionally configured.'
+    );
+
+    expect(() => run({ cwd: '/worktree', existsSync: () => false }))
+      .toThrow('Deploy from the configured canonical checkout');
+  });
+
+  describe('Resident profile host base validation', () => {
+    const cwd = '/var/gaia/terrarium-tracker';
+    const realpathSync = p => p;
+    const lstatSync = () => ({ isSymbolicLink: () => false, isDirectory: () => true });
+
+    test('accepts all-relative host paths with blank host base', () => {
+      const envContent = 'NOTES_HOST_DIR=./data/notes\nRESIDENT_PROFILE_AUTHORITY_HOST_DIR=./data/resident-profile-authority\n';
+      const composeConfig = developmentComposeConfig();
+      expect(() => validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync })).not.toThrow();
+    });
+
+    test('fails mixed host paths when RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR is absent without leaking paths', () => {
+      const envContent = 'NOTES_HOST_DIR=./data/notes\nBACKUP_EXPORT_STAGING_HOST_DIR=/data/backup-export\n';
+      const composeConfig = developmentComposeConfig();
+      let error;
+      try {
+        validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync });
+      } catch (err) {
+        error = err;
+      }
+      expect(error).toBeDefined();
+      expect(error.message).toBe('Compose preflight failed: mixed host data paths require RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR.');
+      expect(error.message).not.toContain('/var/gaia');
+      expect(error.message).not.toContain('/data/backup-export');
+    });
+
+    test('fails when RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR is relative', () => {
+      const envContent = 'NOTES_HOST_DIR=./data/notes\nBACKUP_EXPORT_STAGING_HOST_DIR=/data/backup-export\nRESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR=./relative\n';
+      const composeConfig = developmentComposeConfig();
+      expect(() => validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync }))
+        .toThrow('Compose preflight failed: RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR must be an absolute path.');
+    });
+
+    test('fails when RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR does not match canonical checkout', () => {
+      const envContent = 'NOTES_HOST_DIR=./data/notes\nBACKUP_EXPORT_STAGING_HOST_DIR=/data/backup-export\nRESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR=/other/path\n';
+      const composeConfig = developmentComposeConfig({ environment: { RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR: '/other/path' } });
+      expect(() => validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync }))
+        .toThrow('Compose preflight failed: RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR must match the canonical checkout directory.');
+    });
+
+    test('fails when rendered app container environment differs from .env', () => {
+      const envContent = `NOTES_HOST_DIR=./data/notes\nBACKUP_EXPORT_STAGING_HOST_DIR=/data/backup-export\nRESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR=${cwd}\n`;
+      const composeConfig = developmentComposeConfig({ environment: { RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR: '/mismatched/path' } });
+      expect(() => validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync }))
+        .toThrow('Compose preflight failed: rendered app container RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR differs from .env.');
+    });
+
+    test('accepts matching canonical RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR with mixed host paths', () => {
+      const envContent = `NOTES_HOST_DIR=./data/notes\nBACKUP_EXPORT_STAGING_HOST_DIR=/data/backup-export\nRESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR=${cwd}\n`;
+      const composeConfig = developmentComposeConfig({ environment: { RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR: cwd } });
+      expect(() => validateResidentProfileHostBase({ cwd, envContent, composeConfig, realpathSync, lstatSync })).not.toThrow();
+    });
+  });
+});

@@ -1,0 +1,354 @@
+# Install guide
+
+This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera and external sensors are optional; a first install can run in manual/app-only mode. No AI provider or credential setup is required, and the app runs no AI analysis.
+
+## Prerequisites
+
+- Docker Engine with the Docker Compose plugin.
+- A local checkout of this repository.
+- A browser on the same trusted LAN/Tailscale/private network.
+
+Do not expose the app directly to the public internet. Use LAN-only access, Tailscale, or a reverse proxy you control.
+
+## Quick start
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and review at least:
+
+| Setting | Default | What to do |
+| --- | --- | --- |
+| `PORT` | `3003` | Change only if another local service already uses the port. |
+| `TZ` | `Etc/UTC` | Set to your local timezone, for example `America/New_York`. |
+| `APP_PASSWORD` / `SETUP_TOKEN` | `change-me` | Replace with local-only values; Local Auth persists its generated setup token under `NOTES_DIR`. |
+| `NOTES_HOST_DIR` | `./data/notes` | Keep project-local for a first install. |
+| `DEMO_NOTES_HOST_DIR` | `./data/demo-notes` | Keep the Arcadia demo's per-session synthetic workspaces separate from real notes. |
+| `TIMELAPSE_HOST_DIR` | `./data/timelapse` | Host-side camera upload root. Keep project-local for a first install, or set it to the existing folder where your camera/FTP/SFTP job already writes frames. |
+| `TIMELAPSE_DIR` | `/data/timelapse` | In-container runtime path read by the app. Keep this matched to the Compose volume target unless you intentionally change both sides. |
+| `PI_API_URL` | blank | Legacy-named URL for a running external sensor-hub API. |
+
+Then start the app:
+
+```bash
+npm run deploy:app
+```
+
+The deployment command first verifies that a configured `PI_API_URL` is present unchanged in
+the rendered app container environment. It also refuses to deploy without the checkout's local
+`.env`, preventing a disposable worktree from silently replacing the shared app with incomplete
+runtime configuration.
+
+Open `http://localhost:3003` or `http://<host-lan-name>:3003`. On a fresh install, the app should show the first terrarium setup wizard. Sensor telemetry and camera ingestion can be configured later; AI analysis and report generation are retired (the app shows raw photos, manual records, and sensor evidence).
+
+## Data locations
+
+The default Compose setup stores private app data in gitignored project-local folders:
+
+| Host path | Container path | Purpose |
+| --- | --- | --- |
+| `./data/notes` | `/data/notes` | Registry, manifests, caretaker notes, historical observations/reports, uploads, resident reference photos, sensor mirrors. |
+| `./data/resident-profile-authority` | `/data/resident-profile-authority` | Optional archived-resident stories and factual highlights. Separate from normal v1 Backup/Restore scope. |
+| `./data/demo-notes` | `/data/demo-notes` | Isolated, resettable Arcadia session workspaces. Never point this at the real notes directory. |
+| `./data/timelapse` | `/data/timelapse` | Original camera frames read by history and timelapse. The left side is `TIMELAPSE_HOST_DIR`; the right side is `TIMELAPSE_DIR`. |
+| `./data/generated-timelapse` | `/app/public/timelapse` | Generated MP4 timelapse files. |
+
+The repository ignores `./data/` and `.env` so real animal records, photos, reports, and secrets are not committed or copied into Docker images by the default flow.
+
+Before the first non-root Docker deployment, pre-create every bind source—including
+`RESIDENT_PROFILE_AUTHORITY_HOST_DIR`—and chown it to `TERRARIUM_UID:TERRARIUM_GID`. If custom host
+or container paths are used, the profile-authority root must not equal, contain, or sit inside any
+notes, demo, camera, generated-media, sensor-authority, upload, replay, report, export, or restore
+staging root. Mixed absolute and relative host paths require
+`RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR` set to the absolute Compose checkout directory.
+
+Backup/checklist flows use each terrarium's camera/sensor capability flags as scope. Camera artifacts and generated timelapses are included only when camera is enabled; per-terrarium sensor cache is included only when sensors are enabled. Setup Validation treats enabled hardware as needing evidence: a recent matching camera frame within 24 hours and a recent cached sensor reading within 30 minutes, with Retest available for live sensor-hub checks. Live sensor-hub service state, credentials, setup tokens, and auth state remain out of backup scope.
+
+Backup/Restore implementation rules live in [Backup and restore semantics](backup-restore-semantics.md).
+
+## Optional capabilities
+
+### Camera
+
+The tested camera path is a local camera/FTP/SFTP workflow that writes `.jpg` frames into:
+
+```text
+TIMELAPSE_DIR/YYYY/MM/DD/*.jpg
+```
+
+For Docker installs, point the camera or upload service at `TIMELAPSE_HOST_DIR` on the host. Docker Compose mounts that directory to `TIMELAPSE_DIR` inside the app container, and the app only reads the configured `TIMELAPSE_DIR` contract. Do not rely on old repository `timelapse/` folders or unconfigured fallback roots.
+
+For a first install, leave camera setup for later and create a terrarium with camera disabled. The hardware guide will expand the known-good Reolink path in a later Project Amora PR.
+
+### External sensor hub
+
+Leave `PI_API_URL` blank until the sensor-hub API is deployed. The environment name is retained
+for compatibility with the verified Pi service. Blank `PI_API_URL` means app-only/manual mode;
+sensor routes report the hub as offline instead of calling a private default address. See
+[controller alternatives](hardware/controller-alternatives.md) before planning unverified
+hardware.
+
+When configured, use a private URL such as:
+
+```dotenv
+PI_API_URL=http://terrarium-pi.local:8080
+```
+
+### Retained local image tools
+
+The runtime retains Python, OpenCV and NumPy for local timelapse frame-quality checks, Pillow for
+upload EXIF timestamps, and FFmpeg for video rendering. These are local image utilities, not
+resident recognition, biological inference, provider clients or report-generation prerequisites.
+Use the repository's declared image dependencies; removing all Python/CV packages breaks retained
+features. Do not add personal AI credential mounts for the retired provider/CLI workflows.
+
+### Serve over Tailscale HTTPS (optional)
+
+If your host runs [Tailscale](https://tailscale.com), you can front the app with an automatic, trusted
+HTTPS certificate on your private tailnet without exposing the server to the public internet. Never
+use `tailscale funnel`.
+
+**Prerequisite:** Ensure the tailnet's **HTTPS Certificates** feature is enabled in your Tailscale admin
+console (under DNS settings); Tailscale Serve prompts or fails without it.
+
+1. Forward an HTTPS port on the host's Tailscale address to the container's published port (default `3003`):
+
+   ```bash
+   tailscale serve --bg --https=3443 http://127.0.0.1:3003
+   ```
+
+   This publishes `https://<host>.<tailnet>.ts.net:3443` on the private tailnet. Certificates are fetched,
+   pinned, and renewed automatically by the host's Tailscale daemon; no manual certificate files, certbot,
+   or reverse-proxy containers are required.
+
+2. In `.env`, configure Express to trust the Docker bridge proxy hop:
+
+   Because the app runs inside a Docker bridge network with a published port, connections arriving via
+   `tailscale serve` on the host are forwarded by Docker's userland proxy, so the container sees the
+   **Docker bridge gateway** (typically `172.17.0.1` or `172.20.0.1`), not loopback. Setting
+   `TRUST_PROXY=loopback` matches nothing, causing Express to ignore `X-Forwarded-For` and `X-Forwarded-Proto`
+   (`req.protocol` remains `http`; client IP stays the gateway).
+
+   Find your bridge gateway IP:
+
+   ```bash
+   docker network inspect <project>_default --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}'
+   ```
+
+   Then configure `.env`:
+
+   ```dotenv
+   TRUST_PROXY=172.17.0.1
+   ```
+
+   Set this to your inspected gateway address (or bridge subnet).
+
+   **Security caveat:** Trusting the bridge gateway IP is only safe when the published container port is not
+   directly reachable by untrusted LAN clients. Because Docker's proxy rewrites direct LAN connections to the
+   same gateway address, trusting that address allows a direct LAN client to spoof `X-Forwarded-For`.
+   **Safer variant:** If untrusted LAN clients share the network, bind the published port on the host strictly
+   to loopback (e.g. in a gitignored `docker-compose.override.yml`: `ports: ["127.0.0.1:3003:3003"]`) so only
+   `tailscale serve` on the host can reach the container.
+
+3. Configure session cookie security:
+
+   ```dotenv
+   LOCAL_AUTH_COOKIE_SECURE=0
+   ```
+
+   - Keep `LOCAL_AUTH_COOKIE_SECURE=0` while plain HTTP access over the local LAN coexists with Tailscale
+     HTTPS. Note the reverse trade-off: keeping it `0` means session cookies are not marked `Secure` even on
+     the HTTPS path, but setting it to `1` marks cookies `Secure`, which browser clients reject over unencrypted
+     HTTP (breaking LAN sign-ins).
+   - Switch to `LOCAL_AUTH_COOKIE_SECURE=1` only when HTTPS is your exclusive access path and plain HTTP
+     logins are no longer needed.
+
+4. **Coexistence:** Devices on the tailnet can access the HTTPS URL directly. Devices on the local network
+   without Tailscale continue to use `http://<host-lan-ip>:3003` (unless bound to loopback).
+
+5. **Verification:** Open `https://<host>.<tailnet>.ts.net:3443` in a browser on a tailnet-connected device.
+   Confirm that the browser displays a trusted padlock with no certificate warnings and that signing in
+   succeeds.
+
+6. **Rollback:** To stop serving only this app over Tailscale (leaving other tailnet services intact):
+
+   ```bash
+   tailscale serve --https=3443 off
+   ```
+
+   Do not use `tailscale serve reset` on a host that serves other tailnet services — it clears every
+   serve mapping, not just this one. Then comment out `TRUST_PROXY` in `.env`, reset
+   `LOCAL_AUTH_COOKIE_SECURE=0` if modified, and restart the app container (`npm run deploy:app` or
+   `docker compose restart app`).
+
+## Existing installs and custom paths
+
+If you already have terrarium data outside `./data`, preserve it by setting host paths in `.env` or a gitignored `docker-compose.override.yml`. Example:
+
+```dotenv
+NOTES_HOST_DIR=/srv/terrarium-tracker/notes
+DEMO_NOTES_HOST_DIR=/srv/terrarium-tracker/demo-notes
+TIMELAPSE_HOST_DIR=/srv/terrarium-tracker/camera-uploads
+PUBLIC_TIMELAPSE_HOST_DIR=/srv/terrarium-tracker/generated-timelapse
+TIMELAPSE_DIR=/data/timelapse
+```
+
+With Docker, `TIMELAPSE_HOST_DIR` is where frames land on the host and `TIMELAPSE_DIR` is where the app reads those same files after the volume mount. If Setup Validation reports readable storage but no matching frames, compare the camera's upload target with `TIMELAPSE_HOST_DIR`; if it reports unreadable storage, verify the Compose volume maps `TIMELAPSE_HOST_DIR` to `TIMELAPSE_DIR`.
+
+```yaml
+services:
+  app:
+    volumes:
+      - /srv/terrarium-tracker/notes:${NOTES_DIR:-/data/notes}
+      - /srv/terrarium-tracker/demo-notes:${DEMO_NOTES_DIR:-/data/demo-notes}
+      - /srv/terrarium-tracker/camera-uploads:${TIMELAPSE_DIR:-/data/timelapse}
+      - /srv/terrarium-tracker/generated-timelapse:${PUBLIC_DIR:-/app/public}/timelapse
+```
+
+Do not move or rewrite existing data automatically. Start with the existing path mounted, confirm the registry and terrariums appear, then plan any migration separately.
+
+Existing `.env` files may contain leftover keys for the retired AI providers or private override mounts. Their
+presence is not permission to delete or rewrite user configuration; preserve it during upgrades and
+review obsolete settings deliberately. Do not replace an existing `.env` with the example. Historical
+records remain on disk; the [original-file archive](features/data-report.md#historical-original-file-archive)
+is separate from backup and does not include raw media. Follow the required release/deployment gates
+for an existing installation; this guide does not select a version or claim a completed deployment.
+
+## Local Auth setup token
+
+The Local Auth foundation creates a setup token under `NOTES_DIR/setup-token.txt` on server start. The install flow does not print that token automatically.
+
+To show only the expected token file path:
+
+```bash
+docker compose exec app sh -lc 'printf "%s\n" "${NOTES_DIR:-/data/notes}/setup-token.txt"'
+```
+
+On first visit, the Local Auth screen asks for this token to create the first admin account. Setup also asks for a validated email, username, password of at least 12 characters, and password confirmation. Read the setup token locally from the Docker host/session only when the screen asks for it:
+
+```bash
+docker compose exec app sh -lc 'cat "${NOTES_DIR:-/data/notes}/setup-token.txt"'
+```
+
+Treat the token like a local admin recovery secret. Do not paste it into logs, support bundles, screenshots, or issue comments.
+
+### Recover a forgotten Local Auth password
+
+1. Open `/recover` from the same LAN/Tailscale installation.
+2. Read the current setup token with the host command above.
+3. Enter the Owner email or username, a new password of at least 12 characters, and confirmation.
+4. After success, sign in again. Recovery signs out every existing session for that account and
+   atomically replaces `setup-token.txt`; reread the file before any future recovery.
+
+If the page says recovery could not be confirmed, try signing in once with the new password before
+retrying. A failure after the password write may already have revoked sessions or rotated the
+token, so always reread `setup-token.txt` before another attempt. If the page reports pending secure
+cleanup, the password change succeeded; cleanup retries on the next recovery check or server
+restart, and another recovery remains blocked until it completes.
+
+Recovery is limited globally and per normalized account identifier. A legitimate host operator who
+exhausts the in-memory limit can restart the app to clear it, but should first investigate repeated
+attempts in the protected `NOTES_DIR/auth/recovery-audit.log`. Do not edit or delete
+`recovery-transaction.json` manually; an invalid pending marker intentionally fails closed so its
+credential state can be inspected safely.
+
+## Image execution modes
+
+Checkout-based installs keep the development values from `.env.example` and continue to use:
+
+```bash
+docker compose up -d --build
+```
+
+`TERRARIUM_IMAGE_MODE=development` builds target `development` with the temporary root-compatible
+user so existing bind mounts keep working before the installer migration. Do not use development
+mode for a participant release.
+
+The future verified installer writes all image-policy values together. Internal mode requires a
+private GHCR `@sha256:` reference, `pull_policy=always`, target `runtime`, and UID/GID `10001`.
+Offline mode requires the signed bundle's architecture-suffixed
+`terrarium-tracker-beta:<version>-<arch>` local tag, `pull_policy=never`, target `runtime`, and
+UID/GID `10001`. `npm run check:compose-env` rejects mutable tags and mixed-mode values before
+deployment. Internal/offline installer commands always include `docker compose up -d --no-build`;
+manual release starts without `--no-build` are unsupported.
+
+### Internal deployment command
+
+A maintainer-controlled internal installation deploys from the checkout with both Compose files,
+after the purpose-built preflight:
+
+```bash
+npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml
+docker compose -f docker-compose.yml -f docker-compose.internal.yml up -d --no-build app
+```
+
+Both files are required: `docker-compose.internal.yml` supplies the internal runtime tuple —
+`user: "10001:10001"` to match the data ownership, blank agent CLI paths, `TMPDIR`, and the backup
+staging mounts. The base internal profile remains exactly `docker-compose.yml` then
+`docker-compose.internal.yml`, in that order. The only optional extension is the closed recovery
+profile described below; arbitrary third/fourth files, reordered inputs, symlinked files, and changed
+runtime settings remain rejected. `--no-build` keeps the start from rebuilding a local development
+image.
+
+The optional BW-07 recovery mount is a separate, closed Compose profile—not an arbitrary extra
+overlay. The merged preflight accepts only the exact ordered three-file tuple below, verifies the raw
+overlay explicitly sets `create_host_path: false`, and checks the actual merged render against the
+two-file baseline. All existing internal image, UID/GID, port, healthcheck, source, scratch, mount,
+and MTU checks still run on the full render. The published 3.11.0 app-only deployment used this
+profile; see the [backup and storage (Blue Whale) tracker](projects/project-blue-whale.md#3110-app-only-delivery-complete-2026-10-06)
+for its sanitized receipt.
+
+```bash
+npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml --compose-file docker-compose.sensor-recovery.yml
+docker compose -f docker-compose.yml -f docker-compose.internal.yml -f docker-compose.sensor-recovery.yml up -d --no-build --no-deps app
+```
+
+The overlay is for dormant storage only. Its allowlisted `.env` values are the immutable
+`TERRARIUM_IMAGE_REF`, an explicit `SENSOR_RECOVERY_HOST_DIR`, and the literal container path
+`SENSOR_RECOVERY_ROOT=/data/sensor-recovery`. Keep every unrelated line unchanged, including existing
+Purpose/controls/publication values. `SENSOR_AUTHORITY_ARCHIVE_ENABLED` stays unset (default off) or
+remains explicitly `0`; a root mount does not enable archive recovery, restore, activation, or a Pi
+connection. The recovery host directory must already exist, be canonical, and have mode `0700` with
+owner/group `10001:10001`. It was created empty for the completed 3.11.0 deployment; routine preflight
+does not enumerate contents and permits retained dormant data. The approved checkout-local location
+is exactly `<checkout>/data/sensor-recovery`, separated from mapped notes, auth, authority, and media
+roots; other checkout paths remain rejected. The raw overlay's explicit `create_host_path: false`
+prevents Docker from provisioning it. Follow the [sensor-recovery deployment runbook (BW-07)](features/blue-whale-bw07-deployment-runbook.md)
+for bounded host preparation and non-mutating verification; do not repeat initial creation on an
+existing recovery root.
+
+For a separately approved image update, change **only** `TERRARIUM_IMAGE_REF` in the mode-`0600`
+`.env`, pin by `@sha256:` digest, and run the preflight/start commands for the exact profile in use.
+Never rely on a bare `docker compose up -d`:
+it auto-loads a local, gitignored `docker-compose.override.yml` that forces `user: "1000:1000"`,
+which cannot read uid-10001-owned data and leaves the container in a restart loop.
+When the recovery profile is in use, do not substitute `npm run deploy:app`; it does not supply the
+explicit three-file profile tuple.
+
+Verify after every deploy instead of trusting the start message:
+
+```bash
+docker inspect terrarium-monitor --format 'health={{.State.Health.Status}} restarts={{.RestartCount}} user={{.Config.User}}'
+curl -sS http://127.0.0.1:3003/api/version
+```
+
+Confirm the version response is 3.11.0 / revision `60807391` / data format 2, health is healthy, the
+app user is `10001:10001`, and the expected mount inventory plus one dormant recovery bind is intact.
+In the UI, a read-only check may confirm **Canonical sensor history** remains rendered with a
+disabled checkbox and an **Unavailable** tag under the default-off archive configuration, while
+unrelated existing backup and control settings remain available. Do not use Apply/Resume, enable
+archive export/import, or treat this check as restore/activation or physical Pi qualification.
+
+Roll back by restoring the previous digest in `TERRARIUM_IMAGE_REF` and re-running the same preflight
+and app-only command for the profile in use. Do not remove the dormant recovery mount or its host
+directory as part of an image rollback.
+
+## Useful commands
+
+```bash
+docker compose ps
+docker logs terrarium-monitor --tail 200
+npm run deploy:app
+docker compose down
+```

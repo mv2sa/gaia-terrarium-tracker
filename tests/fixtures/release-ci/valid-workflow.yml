@@ -1,0 +1,28 @@
+# Fixture: minimal valid release workflow with docker/build-push-action step.
+# This is a committed test fixture, not a real workflow.
+# It contains exactly the manifest-expected lines in the canonical layout.
+
+name: Release Image (fixture)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/mv2sa/terrarium-tracker:${{ env.RELEASE_VERSION }}
+          sbom: true
+          provenance: mode=max
+          build-args: |
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_VERSION=${{ env.RELEASE_VERSION }}
+            APP_DATA_FORMAT_VERSION=2

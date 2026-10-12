@@ -1,0 +1,27 @@
+# Ruff configuration (Project Sane Tiger).
+#
+# Python linter of the multi-language lint suite. Now BLOCKING: `ruff check .` runs in the
+# python-tests CI job (findings fail the build). Graduated from the warn-only lint job once its
+# findings hit zero. Keep the ruleset small and high-signal — mirror the deliberately tiny ESLint set.
+
+target-version = "py312"
+line-length = 100
+
+# Keep test/dist excludes even when a path is passed explicitly (e.g. an editor or pre-commit hook),
+# so the source-first scope can't be bypassed by invoking ruff on an excluded file directly.
+force-exclude = true
+
+extend-exclude = [
+    "node_modules",
+    "dist",
+    "coverage",
+    # Tests are linted in a later pass (plan: "scope to source first, tests later").
+    "**/test_*.py",
+    "**/*_test.py",
+]
+
+[lint]
+# Small, high-signal default: pyflakes (F — undefined names, unused imports/vars: the Python analogue
+# of no-undef/no-unused-vars) plus the meaningful pycodestyle errors (E4 import placement, E7
+# statement/comparison bugs, E9 syntax/IO errors). Deliberately omits whitespace/line-length noise.
+select = ["E4", "E7", "E9", "F"]

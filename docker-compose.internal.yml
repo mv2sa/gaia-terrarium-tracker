@@ -1,0 +1,14 @@
+services:
+  app:
+    user: "10001:10001"
+    environment:
+      AGY_CLI_PATH: ""
+      COPILOT_CLI_PATH: ""
+      # Private, bounded timelapse staging uses the image's writable /tmp.
+      # Disposable scratch needs no persistent host mount or analyzer tmpfs.
+      TMPDIR: /tmp
+      BACKUP_EXPORT_STAGING_DIR: /data/backup-export-staging
+      BACKUP_RESTORE_STAGING_DIR: /data/backup-restore-staging
+    volumes:
+      - ${BACKUP_EXPORT_STAGING_HOST_DIR:-./data/backup-export-staging}:/data/backup-export-staging
+      - ${BACKUP_RESTORE_STAGING_HOST_DIR:-./data/backup-restore-staging}:/data/backup-restore-staging

@@ -1,0 +1,798 @@
+'use strict';
+const { careSnapshots, isCareRestoreValidationError } = require('../lib/resident-care-backup');
+
+const express = require('express');
+const { createBackupArchiveToFile } = require('../lib/backup-export');
+const { parseSelectionRequest } = require('../lib/backup-v2-selection');
+const { getBackupExportOptions } = require('./backup/export-options');
+const {
+  initializeRestoreJobsInfrastructure,
+  attachRestoreJobRoutes,
+  initializeBackupExportStaging,
+  createExportDispatcher,
+  pendingExportCleanupPathsForFailure,
+  attemptExportJobCleanup,
+  startBackupExportCleanupTimer,
+  attachBackupExportProperties,
+  markExportJobFailed
+} = require('./backup/helpers');
+const {
+  exportJobFilePaths,
+  unlinkExportJobFile,
+  isBackupExportDiskFullError
+} = require('../lib/backup-export-jobs');
+const { restoreLegacyPathRewritesFromRequest } = require('../lib/restore-apply');
+const {
+  readRestoreLock,
+  restoreLockPath
+} = require('../lib/restore-jobs');
+const { registerBackupOperation, applyRegistryPlan, registryEntryMatches } = require('../lib/restore-job-routes');
+const { classifyRestoreManifest } = require('../lib/restore-protected-preview');
+const { buildKeeperContinuityArchiveForEvents } = require('../lib/continuity-archive');
+
+function createBackupRouter(deps) {
+  const {
+    fs,
+    crypto,
+    notesDir,
+    parseRestoreArchiveUpload,
+    createBackupArchive,
+    createBackupArchiveToFile: createExportArchiveFile = createBackupArchiveToFile,
+    decodeBackupBase64,
+    readBackupManifest,
+    buildRestorePreview,
+    RestorePreviewError,
+    loadRegistry,
+    saveRegistry,
+    mutateRegistryDurably,
+    getRegistryTerrariums,
+    cameraConfigurationValidation,
+    backupExportJobs,
+    backupExportState,
+    env,
+    logger,
+    setImmediateFn,
+    setIntervalFn,
+    nowFn,
+    dateFactory,
+    runtimeLifecycle,
+    protectedResidentProfileGroup,
+    createProtectedResidentArchive: injectedProtectedArchive,
+    continuityService: injectedContinuityService,
+    authorizeOwner = null,
+    sensorRecoveryConfig = null
+  } = deps;
+  const continuityService = injectedContinuityService || deps.keeperContinuityService;
+  const createProtectedArchive = injectedProtectedArchive || protectedResidentProfileGroup?.exportService?.createArchive;
+  // Server-composed sensor-authority recovery capability. Only a real, operational configuration
+  // exposes the reserved `sensor_authority` category or a trusted recovery port; absent config keeps
+  // the default-off baseline exactly (category unavailable, apply fails closed).
+  const sensorAuthorityAvailable = Boolean(
+    sensorRecoveryConfig?.archiveEnabled && sensorRecoveryConfig?.recoveryPort && sensorRecoveryConfig?.sourceOperational
+  );
+  const router = (deps.createRouter || express.Router)();
+  const operation = (method, route, ...handlers) => registerBackupOperation(router, method, route, runtimeLifecycle, ...handlers);
+  const dispatchExport = createExportDispatcher({ runtimeLifecycle, setImmediateFn, logger });
+  const exportStagingDir = initializeBackupExportStaging({ env, notesDir });
+
+  const { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState } =
+    initializeRestoreJobsInfrastructure(deps, { notesDir });
+
+  const BACKUP_EXPORT_JOB_PHASES = new Set(['queued', 'scanning', 'hashing', 'archiving', 'ready', 'failed']);
+  const BACKUP_EXPORT_ACTIVE_PHASES = new Set(['queued', 'scanning', 'hashing', 'archiving']);
+
+  function backupExportJobTtlMs() {
+    const configured = Number(env.BACKUP_EXPORT_JOB_TTL_MS);
+    return Number.isFinite(configured) && configured >= 0 ? configured : 15 * 60 * 1000;
+  }
+
+  function sanitizeBackupArchiveItem(value) {
+    if (typeof value !== 'string' || value.length === 0) return null;
+    const normalized = value.replace(/\\/g, '/');
+    if (normalized.startsWith('/') || normalized.includes('../') || normalized.includes('/..') || normalized === '..') {
+      return '[redacted]';
+    }
+    if (normalized === 'backup-manifest.json' || normalized.startsWith('notes/')) {
+      return normalized;
+    }
+    return '[redacted]';
+  }
+
+  function sanitizeBackupRelativeName(value) {
+    if (typeof value !== 'string' || value.length === 0) return '[redacted]';
+    const normalized = value.replace(/\\/g, '/');
+    if (/^[a-zA-Z]:/.test(normalized) || normalized.startsWith('/') || normalized.includes('../') || normalized.includes('/..') || normalized === '..') {
+      return '[redacted]';
+    }
+    return normalized;
+  }
+
+  function sanitizeExcludedRoots(excludedRoots) {
+    if (!Array.isArray(excludedRoots)) return [];
+    return excludedRoots.map(item => ({
+      root: sanitizeBackupRelativeName(item?.root),
+      reason: typeof item?.reason === 'string' ? item.reason : 'excluded'
+    }));
+  }
+
+  function newBackupExportJob() {
+    const now = nowFn();
+    return {
+      id: crypto.randomUUID(),
+      status: 'queued',
+      phase: 'queued',
+      counts: { files_processed: 0, files_total: 0 },
+      bytes: { processed: 0, total: 0, archive: 0 },
+      currentItem: null,
+      excludedRoots: [],
+      createdAt: now,
+      startedAt: null,
+      finishedAt: null,
+      filename: null,
+      sha256: null,
+      path: null,
+      error: null,
+      // Internal-only (never surfaced by serializeBackupExportJob() below): still-pending cleanup
+      // targets left over from a failed job's tmp/ready/scratch artifacts. See
+      // pendingExportCleanupPathsForFailure()/attemptExportJobCleanup() below.
+      pendingCleanupPaths: []
+    };
+  }
+
+  function updateBackupExportJobProgress(job, event = {}) {
+    if (BACKUP_EXPORT_JOB_PHASES.has(event.phase) && event.phase !== 'ready' && event.phase !== 'failed') {
+      job.phase = event.phase;
+      job.status = event.phase === 'queued' ? 'queued' : 'running';
+    }
+    job.counts = {
+      files_processed: Math.max(0, Number(event.filesProcessed) || 0),
+      files_total: Math.max(0, Number(event.filesTotal) || 0)
+    };
+    job.bytes = {
+      processed: Math.max(0, Number(event.bytesProcessed) || 0),
+      total: Math.max(0, Number(event.bytesTotal) || 0),
+      archive: job.bytes.archive
+    };
+    job.currentItem = sanitizeBackupArchiveItem(event.currentItem);
+    job.excludedRoots = sanitizeExcludedRoots(event.excludedRoots);
+    if (event.preflight) job.preflight = event.preflight;
+  }
+
+  function backupExportElapsedMs(job, now = nowFn()) {
+    return Math.max(0, (job.finishedAt || now) - job.createdAt);
+  }
+
+  function serializeBackupExportJob(job) {
+    const result = {
+      job_id: job.id,
+      status: job.status,
+      phase: job.phase,
+      counts: job.counts,
+      bytes: job.bytes,
+      current_item: job.currentItem,
+      excluded_roots: job.excludedRoots,
+      elapsed_ms: backupExportElapsedMs(job),
+      error: job.error
+    };
+    if (job.archiveScope) Object.assign(result, { archive_scope: job.archiveScope, subject: job.subject, omissions: job.omissions });
+    if (job.archiveScope === 'selective') {
+      if (job.selection) result.selection = job.selection;
+      if (job.categories) result.categories = job.categories;
+      if (job.exclusionsSummary) result.exclusions_summary = job.exclusionsSummary;
+      if (job.unclassifiedCounts) result.unclassified_counts = job.unclassifiedCounts;
+      if (job.preflight) result.preflight = job.preflight;
+    }
+    return result;
+  }
+
+  function cleanupBackupExportJobs(now = nowFn()) {
+    const ttlMs = backupExportJobTtlMs();
+    for (const [id, job] of backupExportJobs.entries()) {
+      if (job.downloadStream) continue;
+      if (BACKUP_EXPORT_ACTIVE_PHASES.has(job.phase)) continue;
+      if (job.finishedAt === null || now - job.finishedAt < ttlMs) continue;
+      let readyCleanupOk = true;
+      if (job.path) {
+        try {
+          unlinkExportJobFile(job.path);
+        } catch (err) {
+          logger.error('[backup/export/jobs] Failed to delete a stale export archive:', err.message);
+          readyCleanupOk = false;
+        }
+      }
+      // Also retry any tmp/ready/scratch cleanup a prior failed run of this same job could not
+      // finish (see attemptExportJobCleanup() below). The Map entry -- and every path it still
+      // references -- is only ever deleted once *both* this ready-path unlink and every pending
+      // cleanup target have actually succeeded, so nothing on disk is silently abandoned and the
+      // next timer tick keeps retrying exactly what is still left.
+      const pendingCleanupOk = attemptExportJobCleanup(job, logger);
+      if (!readyCleanupOk || !pendingCleanupOk) continue;
+      backupExportJobs.delete(id);
+      if (backupExportState.activeJobId === id) backupExportState.activeJobId = null;
+    }
+  }
+
+  function activeBackupExportJob() {
+    if (!backupExportState.activeJobId) return null;
+    const job = backupExportJobs.get(backupExportState.activeJobId);
+    if (job && BACKUP_EXPORT_ACTIVE_PHASES.has(job.phase)) return job;
+    backupExportState.activeJobId = null;
+    return null;
+  }
+
+  // A JSON pointer identifies WHERE in the archived registry an unrepresentable number sits (e.g.
+  // `/terrariums/0/metrics~1max`). It is structural, not a value: accept only a bounded, well-formed
+  // pointer (segments of `~0`/`~1`-escaped, slash-delimited tokens with no control characters) and
+  // never echo anything else that may have been attached to the error.
+  function sanitizeRegistryPointer(pointer) {
+    if (typeof pointer !== 'string' || pointer.length > 512) return null;
+    if (pointer !== '' && !/^(?:\/(?:[^/~]|~0|~1)*)*$/.test(pointer)) return null;
+    return pointer;
+  }
+
+  function backupExportJobFailure(err) {
+    if (isBackupExportDiskFullError(err)) {
+      return { code: 'BACKUP_EXPORT_DISK_FULL', message: 'Backup export failed because the disk is full.' };
+    }
+    // combineExportFailures() wraps a classified primary failure in an AggregateError whose `.cause`
+    // is the classified primary, and makeQuotaError() now sets `details` directly. Read both so the
+    // real measured breakdown survives the wrapper instead of degrading to zeros.
+    const source = (err && typeof err.details === 'object' && err.details) ||
+      (err && err.cause && typeof err.cause.details === 'object' ? err.cause.details : null) ||
+      {};
+    if (err?.code === 'BACKUP_V2_LIMIT_EXCEEDED' || (err?.cause && err.cause.code === 'BACKUP_V2_LIMIT_EXCEEDED')) {
+      const details = {
+        total_bytes: Number.isSafeInteger(source.total_bytes) ? source.total_bytes : 0,
+        category_totals: typeof source.category_totals === 'object' && source.category_totals ? { ...source.category_totals } : {},
+        terrarium_totals: typeof source.terrarium_totals === 'object' && source.terrarium_totals ? { ...source.terrarium_totals } : {}
+      };
+      // total_bytes is always the actual UNCOMPRESSED captured total; when the failure is the
+      // post-write archive_size cap, surface the actual COMPRESSED archive size separately so the
+      // two are never conflated.
+      if (Number.isSafeInteger(source.archive_bytes)) details.archive_bytes = source.archive_bytes;
+      const limit = typeof (err.limit || err.cause?.limit) === 'string' ? (err.limit || err.cause.limit) : null;
+      const result = {
+        code: 'BACKUP_V2_LIMIT_EXCEEDED',
+        message: err.message || 'Backup selection exceeds archive limits.',
+        details
+      };
+      if (limit) result.limit = limit;
+      return result;
+    }
+    if (err?.code === 'REGISTRY_NUMBER_NOT_REPRESENTABLE') {
+      const pointer = sanitizeRegistryPointer(err.pointer);
+      return {
+        code: 'REGISTRY_NUMBER_NOT_REPRESENTABLE',
+        message: 'A registry number cannot be restored without changing its value.',
+        ...(pointer !== null ? { pointer } : {})
+      };
+    }
+    return { code: 'BACKUP_EXPORT_FAILED', message: 'Failed to create backup archive.' };
+  }
+
+  async function runBackupExportJob(jobId, selectionPlan) {
+    const job = backupExportJobs.get(jobId);
+    if (!job) return;
+    job.startedAt = nowFn();
+    const { tmpPath, readyPath, scratchDir } = exportJobFilePaths(exportStagingDir, jobId);
+    try {
+      const archive = await createExportArchiveFile({
+        notesDir,
+        registry: loadRegistry(),
+        selectionPlan,
+        onProgress: event => updateBackupExportJobProgress(job, event),
+        tmpPath,
+        destPath: readyPath,
+        scratchDir,
+        // Threaded only when composition assembled a real, operational capability. The provider is
+        // the machine-authority group's own G2 snapshot function (never cross-layer re-imported);
+        // its registry/source-fingerprint context is resolved inside the exporter.
+        ports: {
+          ...(sensorAuthorityAvailable ? {
+            sensorAuthorityArchiveEnabled: true,
+            snapshotLogicalAuthorityForExport: sensorRecoveryConfig.snapshotProvider
+          } : {}),
+          ...(deps.effectiveUid ? { effectiveUid: deps.effectiveUid } : {})
+        }
+      });
+      job.status = 'ready';
+      job.phase = 'ready';
+      job.currentItem = null;
+      job.path = archive.path;
+      job.sha256 = archive.sha256;
+      job.bytes = { ...job.bytes, archive: archive.size };
+      job.filename = `terrarium-tracker-backup-${dateFactory().toISOString().replace(/[:.]/g, '-')}.zip`;
+      job.finishedAt = nowFn();
+      if (archive?.preflight) job.preflight = archive.preflight;
+      if (archive?.manifest) {
+        if (archive.manifest.archive_scope) job.archiveScope = archive.manifest.archive_scope;
+        if (archive.manifest.selection) job.selection = archive.manifest.selection;
+        if (archive.manifest.categories) job.categories = archive.manifest.categories;
+        if (archive.manifest.omissions) job.omissions = archive.manifest.omissions;
+        if (archive.manifest.exclusions_summary) job.exclusionsSummary = archive.manifest.exclusions_summary;
+        const unclassified_counts = { oversize: 0, invalid_utf8: 0, unparseable: 0 };
+        for (const file of (archive.manifest.files || [])) {
+          if (file.candidate_filter?.unclassified) {
+            for (const key of ['oversize', 'invalid_utf8', 'unparseable']) {
+              unclassified_counts[key] += file.candidate_filter.unclassified[key] || 0;
+            }
+          }
+        }
+        job.unclassifiedCounts = unclassified_counts;
+      }
+    } catch (err) {
+      logger.error('[backup/export/jobs] Failed to create backup archive:', err.message);
+      job.pendingCleanupPaths = pendingExportCleanupPathsForFailure(err, tmpPath, readyPath, scratchDir);
+      // Best-effort first attempt now; anything that still fails stays on job.pendingCleanupPaths
+      // for cleanupBackupExportJobs() to retry once this job is past its TTL (see above). Either
+      // way, cleanup outcome never blocks reaching terminal 'failed' status below.
+      attemptExportJobCleanup(job, logger);
+      markExportJobFailed(job, err, backupExportJobFailure, nowFn());
+    } finally {
+      if (backupExportState.activeJobId === jobId) backupExportState.activeJobId = null;
+      cleanupBackupExportJobs();
+    }
+  }
+
+  async function runProtectedBackupExportJob(jobId, request) {
+    const job = backupExportJobs.get(jobId);
+    if (!job) return;
+    job.startedAt = nowFn();
+    const { tmpPath, readyPath, scratchDir } = exportJobFilePaths(exportStagingDir, jobId);
+    try {
+      const generatedAt = dateFactory().toISOString();
+      const archive = await createProtectedArchive({
+        profileService: protectedResidentProfileGroup.profileService,
+        mediaService: protectedResidentProfileGroup.mediaService,
+        terrariumId: request.terrarium_id,
+        residentId: request.resident_id,
+        mediaIds: request.media_ids,
+        onProgress: event => updateBackupExportJobProgress(job, event),
+        tmpPath,
+        destPath: readyPath,
+        scratchDir,
+        generatedAt
+      });
+      job.status = 'ready';
+      job.phase = 'ready';
+      job.currentItem = null;
+      job.path = archive.path;
+      job.sha256 = archive.sha256;
+      job.bytes = { ...job.bytes, archive: archive.size };
+      job.subject = archive.subject;
+      job.omissions = archive.omissions;
+      job.filename = `terrarium-tracker-protected-resident-profile-${request.terrarium_id}-${request.resident_id}-${generatedAt.replace(/[:.]/g, '-')}.zip`;
+      job.finishedAt = nowFn();
+    } catch (error) {
+      logger.error('[backup/export/jobs/protected-resident-profile] Failed to create protected archive:', error.message);
+      job.pendingCleanupPaths = pendingExportCleanupPathsForFailure(error, tmpPath, readyPath, scratchDir);
+      attemptExportJobCleanup(job, logger);
+      job.status = 'failed';
+      job.phase = 'failed';
+      job.currentItem = null;
+      job.path = null;
+      job.error = backupExportJobFailure(error);
+      job.finishedAt = nowFn();
+    } finally {
+      if (backupExportState.activeJobId === jobId) backupExportState.activeJobId = null;
+      cleanupBackupExportJobs();
+    }
+  }
+
+
+  const backupExportCleanupTimer = startBackupExportCleanupTimer({ setIntervalFn, cleanupBackupExportJobs, runtimeLifecycle, logger });
+  runtimeLifecycle?.registerProducer('backup:export-cleanup-timer', () => (deps.clearIntervalFn || clearInterval)(backupExportCleanupTimer));
+  runtimeLifecycle?.registerCancellation('backup:downloads', () => {
+    for (const job of backupExportJobs.values()) job.downloadStream?.destroy();
+  });
+  runtimeLifecycle?.registerResource('backup:export-cleanup', () => {
+    cleanupBackupExportJobs(Infinity);
+    if (backupExportJobs.size) throw new Error('Backup export cleanup remains incomplete');
+  });
+
+  operation('post', '/api/backup/export/jobs', (req, res) => {
+    let selectionPlan = null;
+    if (req.body !== undefined && req.body !== null && !(typeof req.body === 'object' && !Array.isArray(req.body) && Object.keys(req.body).length === 0)) {
+      const parseResult = parseSelectionRequest(req.body, loadRegistry(), { sensorAuthorityArchiveEnabled: sensorAuthorityAvailable });
+      if (!parseResult.ok) {
+        return res.status(400).json({ error: 'Invalid backup selection request.', code: parseResult.code });
+      }
+      selectionPlan = parseResult.selection;
+    }
+    cleanupBackupExportJobs();
+    const active = activeBackupExportJob();
+    if (active) {
+      return res.status(409).json({
+        error: 'A backup export job is already running.',
+        code: 'BACKUP_EXPORT_JOB_ACTIVE',
+        active_job_id: active.id
+      });
+    }
+    const job = newBackupExportJob();
+    if (selectionPlan) {
+      job.archiveScope = 'selective';
+      job.selection = selectionPlan;
+    }
+    backupExportJobs.set(job.id, job);
+    backupExportState.activeJobId = job.id;
+    dispatchExport(() => runBackupExportJob(job.id, selectionPlan));
+    return res.status(202).json(serializeBackupExportJob(job));
+  });
+
+  operation('get', '/api/backup/export/options', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.json(getBackupExportOptions(loadRegistry(), {
+      sensor_authority_available: sensorAuthorityAvailable,
+      exportStagingDir, fs, clock: () => dateFactory().toISOString(),
+      ...(deps.effectiveUid ? { effectiveUid: deps.effectiveUid } : {})
+    }));
+  });
+
+  operation('post', '/api/backup/export/jobs/protected-resident-profile', (req, res) => {
+    const body = req.body;
+    const keys = ['terrarium_id', 'resident_id', 'media_ids', 'sensitive_media_acknowledged'];
+    if (!protectedResidentProfileGroup?.profileService || !protectedResidentProfileGroup?.mediaService ||
+        !body || Object.keys(body).length !== keys.length || keys.some(key => !Object.hasOwn(body, key)) ||
+        !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(body.terrarium_id || '') || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(body.resident_id || '') ||
+        body.sensitive_media_acknowledged !== true || !Array.isArray(body.media_ids) || body.media_ids.length > 4 ||
+        new Set(body.media_ids).size !== body.media_ids.length || body.media_ids.some(id => !/^resident-reference:(profile|head|body|side)$/.test(id))) {
+      return res.status(400).json({ code: 'PROTECTED_EXPORT_REQUEST_INVALID', error: 'Invalid protected export request.' });
+    }
+    cleanupBackupExportJobs();
+    const active = activeBackupExportJob();
+    if (active) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: 'A backup export job is already running.', active_job_id: active.id });
+    const job = newBackupExportJob();
+    job.archiveScope = 'protected_resident_profile';
+    job.subject = { terrarium_id: body.terrarium_id, resident_id: body.resident_id, source_context_epoch: null };
+    job.omissions = [];
+    backupExportJobs.set(job.id, job); backupExportState.activeJobId = job.id;
+    dispatchExport(() => runProtectedBackupExportJob(job.id, body));
+    return res.status(202).json(serializeBackupExportJob(job));
+  });
+
+  async function continuityExportHandler(req, res, next) {
+    if (typeof authorizeOwner !== 'function') return res.status(403).json({ error: 'Owner authorization is required.', code: 'OWNER_AUTHORITY_REQUIRED' });
+    const authorized = await authorizeOwner(req);
+    if (!authorized) return res.status(403).json({ error: 'Owner authorization is required.', code: 'OWNER_AUTHORITY_REQUIRED' });
+    const body = req.body;
+    const ids = body?.event_ids;
+    if (!continuityService || !Array.isArray(ids) || ids.length > 10000 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== 'string')) {
+      return res.status(400).json({ error: 'Explicit unique keeper continuity event IDs are required.', code: 'KEEPER_CONTINUITY_EXPORT_IDS_INVALID' });
+    }
+    cleanupBackupExportJobs();
+    if (activeBackupExportJob()) return res.status(409).json({ code: 'BACKUP_EXPORT_JOB_ACTIVE', error: 'A backup export job is already running.' });
+    const job = newBackupExportJob();
+    job.archiveScope = 'keeper_continuity';
+    job.subject = { event_count: ids.length };
+    backupExportJobs.set(job.id, job); backupExportState.activeJobId = job.id;
+    dispatchExport(async () => {
+      const { tmpPath, readyPath, scratchDir } = exportJobFilePaths(exportStagingDir, job.id);
+      try {
+        const archive = await buildKeeperContinuityArchiveForEvents({ continuityService, eventIds: ids, generatedAt: dateFactory().toISOString() });
+        fs.writeFileSync(tmpPath, archive.buffer, { flag: 'wx', mode: 0o600 });
+        fs.renameSync(tmpPath, readyPath);
+        job.status = 'ready'; job.phase = 'ready'; job.path = readyPath; job.sha256 = archive.sha256;
+        job.bytes.archive = archive.buffer.length; job.filename = `terrarium-tracker-keeper-continuity-${dateFactory().toISOString().replace(/[:.]/g, '-')}.zip`; job.finishedAt = nowFn();
+      } catch (error) {
+        job.status = 'failed'; job.phase = 'failed'; job.error = { code: error.code || 'BACKUP_EXPORT_FAILED', message: error.message }; job.finishedAt = nowFn();
+        job.pendingCleanupPaths = pendingExportCleanupPathsForFailure(error, tmpPath, readyPath, scratchDir);
+        attemptExportJobCleanup(job, logger);
+      } finally {
+        if (backupExportState.activeJobId === job.id) backupExportState.activeJobId = null;
+        cleanupBackupExportJobs();
+      }
+    });
+    return res.status(202).json(serializeBackupExportJob(job));
+  }
+  operation('post', '/api/backup/export/jobs/keeper-continuity', (req, res, next) => continuityExportHandler(req, res, next).catch(next));
+  operation('post', '/api/backup/export/keeper-continuity', (req, res, next) => continuityExportHandler(req, res, next).catch(next));
+
+  router.get('/api/backup/export/jobs/:id', (req, res) => {
+    cleanupBackupExportJobs();
+    const job = backupExportJobs.get(String(req.params.id));
+    if (!job) {
+      return res.status(404).json({ error: 'Backup export job not found.', code: 'BACKUP_EXPORT_JOB_NOT_FOUND' });
+    }
+    return res.json(serializeBackupExportJob(job));
+  });
+
+  operation('get', '/api/backup/export/jobs/:id/download', async (req, res) => {
+    cleanupBackupExportJobs();
+    const job = backupExportJobs.get(String(req.params.id));
+    if (!job) {
+      return res.status(404).json({ error: 'Backup export job not found.', code: 'BACKUP_EXPORT_JOB_NOT_FOUND' });
+    }
+    if (job.status !== 'ready' || typeof job.path !== 'string') {
+      return res.status(409).json({
+        error: 'Backup export job is not ready for download.',
+        code: 'BACKUP_EXPORT_JOB_NOT_READY',
+        job: serializeBackupExportJob(job)
+      });
+    }
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${job.filename}"`);
+    res.setHeader('X-Backup-SHA256', job.sha256);
+    job.status = 'downloaded';
+    job.phase = 'downloaded';
+    const stream = fs.createReadStream(job.path);
+    let closed;
+    if (runtimeLifecycle) closed = new Promise(resolve => {
+      job.downloadStream = stream;
+      const disconnect = () => stream.destroy();
+      res.once('close', disconnect);
+      stream.once('close', () => { delete job.downloadStream; res.removeListener('close', disconnect); resolve(); });
+    });
+    stream.on('error', err => {
+      logger.error('[backup/export/jobs] Failed to stream backup export archive:', err.message);
+      if (!res.headersSent) {
+        res.setHeader('Content-Type', 'application/json');
+        res.removeHeader('Content-Disposition');
+        res.status(500).json({ error: 'Failed to read backup export archive.', code: 'BACKUP_EXPORT_DOWNLOAD_FAILED' });
+      } else {
+        res.destroy(err);
+      }
+    });
+    try { stream.pipe(res); }
+    catch (error) { stream.destroy(); throw error; }
+    finally { await closed; }
+  });
+
+  operation('get', '/api/backup/export', async (req, res) => {
+    try {
+      const archive = await createBackupArchive({
+        notesDir,
+        registry: loadRegistry()
+      });
+      const filename = `terrarium-tracker-backup-${dateFactory().toISOString().replace(/[:.]/g, '-')}.zip`;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('X-Backup-SHA256', archive.sha256);
+      res.send(archive.buffer);
+    } catch (err) {
+      logger.error('[backup/export] Failed to create backup archive:', err.message);
+      res.status(500).json({ error: 'Failed to create backup archive.', code: 'BACKUP_EXPORT_FAILED' });
+    }
+  });
+
+  function restoreArchiveBufferFromRequest(req) {
+    if (req.file && Buffer.isBuffer(req.file.buffer)) return req.file.buffer;
+    return decodeBackupBase64(req.body?.archiveBase64);
+  }
+
+  // Legacy two-upload care restores bind confirmation to the server's original
+  // preimages and archive bytes; the upload-once job path persists these instead.
+  const carePreviews = new Map();
+  operation('post', '/api/backup/restore/dry-run', parseRestoreArchiveUpload, async (req, res) => {
+    try {
+      const buffer = restoreArchiveBufferFromRequest(req);
+      const detected = await classifyRestoreManifest(buffer);
+      if (detected.kind === 'protected') return res.status(409).json({ error: 'Protected resident restores require an upload-once restore job.', code: 'PROTECTED_RESTORE_JOB_REQUIRED' });
+      if (detected.kind === 'selective') return res.status(409).json({ error: 'Selective v2 backup archives require an upload-once restore job.', code: 'SELECTIVE_RESTORE_JOB_REQUIRED' });
+      /* istanbul ignore next -- unsupported classification always carries its strict validator error code. */
+      if (detected.kind === 'unsupported') return res.status(409).json({ error: 'Backup manifest is unsupported.', code: detected.code || 'UNSUPPORTED_MANIFEST' });
+      const preview = await buildRestorePreview({
+        buffer,
+        notesDir,
+        existingRegistry: loadRegistry()
+      });
+      const snapshots = careSnapshots(preview.files);
+      if (Object.keys(snapshots).length) {
+        const token = crypto.randomUUID();
+        if (carePreviews.size >= 100) carePreviews.delete(carePreviews.keys().next().value);
+        carePreviews.set(token, { snapshots, hash: crypto.createHash('sha256').update(buffer).digest('hex'), at: dateFactory().getTime() });
+        preview.care_preimage_token = token;
+      }
+      res.json(preview);
+    } catch (err) {
+      if (err instanceof RestorePreviewError || err.name === 'ProtectedRestorePreviewError' || err.name === 'ArchiveValidationError') {
+        return res.status(err.status || (err.name === 'ProtectedRestorePreviewError' ? 409 : 400)).json({ error: err.message, code: err.code || 'RESTORE_PREVIEW_FAILED' });
+      }
+      logger.error('[backup/restore/dry-run] Failed to preview restore:', err.message);
+      res.status(500).json({ error: 'Failed to preview restore archive.', code: 'RESTORE_PREVIEW_FAILED' });
+    }
+  });
+
+
+  operation('post', '/api/backup/restore/apply', parseRestoreArchiveUpload, async (req, res) => {
+    const mode = req.body?.mode || 'additive';
+    if (!['additive', 'overwrite'].includes(mode)) {
+      return res.status(400).json({ error: 'Restore mode must be additive or overwrite.', code: 'UNSUPPORTED_RESTORE_MODE' });
+    }
+    try {
+      const buffer = restoreArchiveBufferFromRequest(req);
+      const detected = await classifyRestoreManifest(buffer);
+      if (detected.kind === 'protected') return res.status(409).json({ error: 'Protected resident restores require an upload-once restore job.', code: 'PROTECTED_RESTORE_JOB_REQUIRED' });
+      if (detected.kind === 'selective') return res.status(409).json({ error: 'Selective v2 backup archives require an upload-once restore job.', code: 'SELECTIVE_RESTORE_JOB_REQUIRED' });
+      /* istanbul ignore next -- unsupported classification always carries its strict validator error code. */
+      if (detected.kind === 'unsupported') return res.status(409).json({ error: 'Backup manifest is unsupported.', code: detected.code || 'UNSUPPORTED_MANIFEST' });
+    const existingLock = readRestoreLock(restoreLockPath(restoreStagingDir));
+    const heldBy = restoreLockState.activeJobId || existingLock?.jobId;
+    if (heldBy) {
+      return res.status(409).json({
+        error: `A restore apply is already in progress or was interrupted (job ${heldBy}).`,
+        code: 'RESTORE_LOCKED',
+        held_by: heldBy
+      });
+    }
+    // The legacy endpoint's archive exists only in this request's memory, so it cannot be
+    // resumed after a process crash. It still participates in the router-wide in-process guard
+    // so it never races a durable BW-02 job apply or another legacy apply.
+    const legacyRestoreId = `legacy-${crypto.randomUUID()}`;
+    restoreLockState.activeJobId = legacyRestoreId;
+    try {
+      const existingRegistry = loadRegistry({ raw: true, strict: true });
+      const preview = await buildRestorePreview({ buffer, notesDir, existingRegistry });
+      let careFileSnapshots = careSnapshots(preview.files);
+      if (req.body?.care_preimage_token !== undefined || Object.keys(careFileSnapshots).length) {
+        const original = carePreviews.get(req.body?.care_preimage_token);
+        const age = dateFactory().getTime() - original?.at;
+        if (!original || !Number.isFinite(original.at) || !Number.isFinite(age) || age < 0 || age >= 15 * 60 * 1000 ||
+            original.hash !== crypto.createHash('sha256').update(buffer).digest('hex')) {
+          return res.status(409).json({ code: 'RESTORE_CARE_PREVIEW_REQUIRED', error: 'Preview this archive and confirm its care_preimage_token before restoring resident care files.' });
+        }
+        careFileSnapshots = original.snapshots;
+      }
+      const terrariumConflicts = preview.terrariums.filter(item => item.action === 'conflict');
+      const fileConflicts = preview.files.filter(file => (mode === 'additive' && file.action === 'replace_conflict') || file.auth_protected);
+      if ((mode === 'additive' && terrariumConflicts.length) || fileConflicts.length) {
+        return res.status(409).json({
+          error: 'Restore has conflicts. Use dry-run results and resolve them before applying.',
+          code: 'RESTORE_CONFLICT',
+          terrarium_conflicts: terrariumConflicts.map(item => item.id),
+          file_conflicts: fileConflicts.map(item => item.path)
+        });
+      }
+
+      const manifest = await readBackupManifest(buffer);
+      const incomingRegistry = await restoreApplyEngine.restoreRegistryFromArchive(buffer, manifest, { logger });
+      /* istanbul ignore next -- defensive guard preserved verbatim from pre-extraction server.js: restoreRegistryFromArchive always returns an array today, so the [] fallback is currently unreachable but retained to keep the animal-data restore path fail-safe. */
+      const incomingTerrariums = Array.isArray(incomingRegistry.terrariums) ? incomingRegistry.terrariums : [];
+      const merged = restoreApplyEngine.mergeRegistryForRestore(existingRegistry, incomingTerrariums, mode, incomingRegistry.default_terrarium);
+      const cameraValidation = cameraConfigurationValidation(
+        getRegistryTerrariums(existingRegistry),
+        getRegistryTerrariums(merged.registry)
+      );
+      if (cameraValidation) {
+        return res.status(cameraValidation.status).json(cameraValidation.body);
+      }
+      const writes = preview.files.filter(item => item.path !== 'notes/terrariums.json' && (item.action === 'write' || (mode === 'overwrite' && item.action === 'replace_conflict')));
+      const legacyPathRewrites = restoreLegacyPathRewritesFromRequest(req);
+      // Destination validation (including symlink rejection) is deliberately before the registry
+      // transaction. The archive's terrariums.json is metadata, not an ordinary destination write.
+      const preparedPlan = await restoreApplyEngine.preflightRestoreFiles({
+        buffer, notesDir, writes, legacyPathRewrites, incomingTerrariums,
+        requireBaselineFor: new Set(merged.created),
+        migrationInstant: new Date().toISOString()
+      });
+      const canonicalRegistry = { ...merged.registry, terrariums: merged.registry.terrariums.map(item => {
+        const entry = preparedPlan.entries[`notes/${item.id}/enclosure_baseline.json`];
+        if (!entry) return item;
+        const authority = JSON.parse(entry.buffer.toString('utf8'));
+        const primary = authority.primary_resident_id && authority.residents.find(resident => resident.id === authority.primary_resident_id);
+        const target = { ...item };
+        if (primary) { target.resident = primary.name || primary.id; target.species = primary.species || ''; }
+        else { delete target.resident; delete target.species; }
+        return target;
+      }) };
+      const affectedIds = [...new Set(incomingTerrariums.map(item => item.id))];
+      const registryPlan = {
+        repairIds: affectedIds.sort(),
+        expected: Object.fromEntries(affectedIds.map(id => [id, getRegistryTerrariums(existingRegistry).find(item => item.id === id) || null])),
+        target: Object.fromEntries(affectedIds.map(id => [id, getRegistryTerrariums(canonicalRegistry).find(item => item.id === id)])),
+        targetRegistry: canonicalRegistry,
+        topLevel: {
+          default_terrarium: { exists: Object.prototype.hasOwnProperty.call(existingRegistry, 'default_terrarium'), value: existingRegistry.default_terrarium },
+          target: { default_terrarium: { exists: Object.prototype.hasOwnProperty.call(canonicalRegistry, 'default_terrarium'), value: canonicalRegistry.default_terrarium } }
+        },
+        publication: { completed: false }
+      };
+      const restoredEpochs = Object.fromEntries(incomingTerrariums.map(item => {
+        const entry = preparedPlan.entries[`notes/${item.id}/enclosure_baseline.json`];
+        let authority = null;
+        try { authority = entry && JSON.parse(entry.buffer.toString('utf8')); } catch (_) { /* write path reports malformed input */ }
+        return [item.id, authority?.context_epoch];
+      }));
+      const restoreAudit = restoreApplyEngine.createRestoreAudit(incomingTerrariums);
+      let filesWritten;
+      let legacyPathCorrections;
+      await restoreApplyEngine.withRestoreLocks({ terrariumIds: incomingTerrariums.map(item => item.id), incomingTerrariums, expectedRegistry: existingRegistry }, async ({ baselineLocksHeld }) => {
+        router.onRestoreMutation?.();
+        restoreApplyEngine.validateCarePreimages({ notesDir, writes, careFileSnapshots, baselineLocksHeld });
+        await restoreApplyEngine.validateCarePlan({ notesDir, writes, preparedPlan });
+        await restoreApplyEngine.prepareRestoreLifecycle({ terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, preparedPlan, registryPlan, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
+        const result = await restoreApplyEngine.writeRestoreFiles({
+          buffer, notesDir, writes, legacyPathRewrites, preparedPlan, audit: restoreAudit,
+          baselineLocksHeld,
+          careFileSnapshots,
+          baselineJsonSnapshots: Object.fromEntries(preview.files.filter(file => file.baseline_json_snapshot !== undefined).map(file => [file.path, file.baseline_json_snapshot]))
+        });
+        filesWritten = result.filesWritten;
+        legacyPathCorrections = result.legacyPathCorrections;
+        try {
+          await restoreApplyEngine.applyRestoreLifecycle({ terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, context: { mode }, lockHeld: baselineLocksHeld });
+          if (merged.created.length || merged.updated.length) {
+            if (typeof mutateRegistryDurably !== 'function') {
+              if (deps.evergreenCutover?.baseline_migration === true) throw new Error('Durable registry mutation is unavailable.');
+              saveRegistry(registryPlan.targetRegistry);
+            } else await mutateRegistryDurably(current => {
+            const currentMerged = { registry: applyRegistryPlan(current, registryPlan, getRegistryTerrariums, { allowPublishedTarget: false }) };
+            const validation = cameraConfigurationValidation(getRegistryTerrariums(current), getRegistryTerrariums(currentMerged.registry));
+            if (validation) throw Object.assign(new Error(validation.body.error), { code: validation.body.code });
+            Object.assign(merged, currentMerged); return currentMerged.registry;
+          });
+          registryPlan.publication = { completed: true };
+          }
+          await restoreApplyEngine.markRestorePublicationCompleted({ terrariumIds: incomingTerrariums.map(item => item.id), incomingTerrariums, expectedRegistry: existingRegistry, lockHeld: baselineLocksHeld });
+          await restoreApplyEngine.finalizeRestoreLifecycle({
+            terrariumIds: incomingTerrariums.map(item => item.id), restoredEpochs, incomingTerrariums, lockHeld: baselineLocksHeld,
+            registryPlan, expectedRegistry: existingRegistry,
+            verifyRegistry: (id, target) => {
+              return registryEntryMatches(loadRegistry({ raw: true, strict: true }), id, target, getRegistryTerrariums);
+            }
+          });
+        } catch (error) {
+          error.partial_apply = true; error.filesWritten = filesWritten; throw error;
+        }
+      });
+
+      res.json({
+        success: true,
+        mode,
+        terrariums_created: merged.created,
+        terrariums_updated: merged.updated,
+        files_written: filesWritten,
+        legacy_path_corrections: legacyPathCorrections,
+        restore_audit: restoreApplyEngine.finalizeRestoreAudit(restoreAudit),
+        preview
+      });
+    } catch (err) {
+      if (isCareRestoreValidationError(err)) {
+        return res.status(409).json({ error: err.message, code: err.code, files_written: [], partial_apply: false });
+      }
+      if (err instanceof RestorePreviewError || err.name === 'ArchiveValidationError') {
+        return res.status(err.status || 400).json({ error: err.message, code: err.code || 'RESTORE_APPLY_FAILED' });
+      }
+      if (err && err.code === 'RESTORE_CONFLICT') {
+        // A concurrent observation append landed after this restore was previewed; writeRestoreFiles
+        // fail-stopped (with array-valued fileConflicts/filesWritten) before overwriting it and before
+        // the registry was saved. Report the partial state.
+        return res.status(409).json({
+          error: 'Restore stopped: data changed since it was previewed. Re-preview before applying again.',
+          code: 'RESTORE_CONFLICT',
+          file_conflicts: err.fileConflicts,
+          files_written: err.filesWritten,
+          partial_apply: err.filesWritten.length > 0
+        });
+      }
+      if (err && err.code === 'REGISTRY_CAS_MISMATCH') {
+        logger.error('[backup/restore/apply] Registry CAS mismatch:', err.message);
+        return res.status(409).json({ error: err.message, code: err.code, retryable: true });
+      }
+      logger.error('[backup/restore/apply] Failed to apply restore:', err.message);
+      res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
+    } finally {
+      restoreLockState.activeJobId = null;
+    }
+    } catch (err) {
+      if (err instanceof RestorePreviewError || err.name === 'ProtectedRestorePreviewError' || err.name === 'ArchiveValidationError') {
+        return res.status(err.status || 400).json({ error: err.message, code: err.code || 'RESTORE_APPLY_FAILED' });
+      }
+      logger.error('[backup/restore/apply] Failed to decode or classify restore:', err.message);
+      return res.status(500).json({ error: 'Failed to apply restore archive.', code: 'RESTORE_APPLY_FAILED' });
+    }
+  });
+
+  attachBackupExportProperties(router, {
+    backupExportJobs,
+    backupExportState,
+    backupExportCleanupTimer,
+    cleanupBackupExportJobs,
+    exportStagingDir
+  });
+
+  attachRestoreJobRoutes(router, deps, { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState });
+
+  return router;
+}
+
+module.exports = { createBackupRouter };

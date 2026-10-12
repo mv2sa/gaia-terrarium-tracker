@@ -1,0 +1,707 @@
+/* Settings → Sensor Assignment: legacy rows, logical-series Manage, Purpose, and evidence. */
+
+/* Shared legacy/V8 structure. */
+.sensor-probe-row,
+.sensor-canary-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2-5);
+  min-width: 0;
+}
+
+.sensor-probe-row {
+  padding: var(--space-2) 0;
+}
+
+.sensor-canary-row {
+  padding: var(--space-1-5) 0;
+  font-size: var(--text-sm);
+}
+
+.sensor-probe-channel,
+.sensor-canary-channel {
+  min-width: 92px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.sensor-probe-terrarium,
+.sensor-canary-scope {
+  min-width: 150px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.sensor-canary-note {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.sensor-probe-label {
+  min-width: 0;
+  flex: 1;
+  padding: var(--space-2) var(--space-3);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-input);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.sensor-probe-label:focus {
+  border-color: var(--forest-light);
+}
+
+/* PB-02c: single-line label inputs truncate with an ellipsis instead of clipping mid-word.
+   Scoped to `input` so the sibling purpose `textarea.sensor-probe-label` keeps wrapping. */
+input.sensor-probe-label {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.sensor-fault-banner {
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-danger) 42%, transparent);
+  border-left-width: var(--space-1);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-danger) 10%, transparent);
+  color: var(--text-primary);
+}
+
+.sensor-fault-banner strong {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--accent-danger);
+}
+
+.sensor-probe-status {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sensor-probe-status.missing,
+.sensor-probe-row.missing .sensor-probe-channel {
+  color: var(--accent-danger);
+}
+
+.sensor-canary-label {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sensor-canary-node-picker,
+.sensor-node-picker {
+  margin-bottom: var(--space-3);
+}
+
+.sensor-node-picker {
+  display: grid;
+  gap: var(--space-1-5);
+  max-width: var(--settings-control-width);
+}
+
+.sensor-canary-panel,
+.sensor-canary-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sensor-canary-panel {
+  align-items: flex-start;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: var(--space-hairline) solid var(--glass-border);
+}
+
+.sensor-canary-meta {
+  width: 100%;
+  margin: 0;
+}
+
+.sensor-canary-meta-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.sensor-canary-meta-row dt {
+  color: var(--text-secondary);
+}
+
+.sensor-canary-meta-row dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sensor-assignment-identity {
+  min-width: 0;
+  flex: 1;
+}
+
+.sensor-assignment-row-actions,
+.sensor-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sensor-assignment-row-actions + .primary {
+  margin-top: var(--space-3);
+}
+
+/* Sensor row utility actions keep the 44px touch target on every viewport; the explicit
+   `.btn.small` variant outranks the small-tier rule. */
+.sensor-assignment-row-actions .btn,
+.sensor-assignment-row-actions .btn.small {
+  min-height: var(--touch-target-min);
+}
+
+.sensor-assignment-suggestion-row,
+.sensor-unassigned-summary {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2-5) var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--forest-light) 34%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--forest-light) 6%, transparent);
+}
+
+.sensor-unassigned-summary {
+  flex-direction: column;
+  margin-top: var(--space-3);
+}
+
+.sensor-unassigned-summary span {
+  color: var(--text-secondary);
+}
+
+.sensor-assignment-fleet-summary {
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-warning) 42%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-warning) 7%, transparent);
+}
+
+.sensor-assignment-remove-all {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-2-5);
+  border: var(--space-hairline) solid var(--accent-danger);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+/* Logical action and Purpose flows. */
+.sensor-logical-kicker {
+  color: var(--accent-cyan);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sensor-logical-impact,
+.sensor-purpose-impact {
+  display: grid;
+  gap: var(--space-1-5);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-info) 26%, transparent);
+  border-left-width: var(--space-0-75);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-info) 7%, transparent);
+}
+
+.sensor-logical-impact span,
+.sensor-purpose-impact p {
+  color: var(--text-secondary);
+}
+
+.sensor-logical-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.sensor-logical-form-grid label {
+  display: grid;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.sensor-logical-review {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.sensor-logical-review > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.45fr) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.sensor-logical-review dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sensor-logical-flow,
+.sensor-purpose-flow {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sensor-logical-flow > .form-label.block {
+  margin-bottom: 0;
+}
+
+.sensor-purpose-latest,
+.sensor-purpose-compare > div {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.sensor-purpose-latest span,
+.sensor-purpose-compare span {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.sensor-purpose-latest strong,
+.sensor-purpose-compare strong {
+  overflow-wrap: anywhere;
+}
+
+.sensor-purpose-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.sensor-purpose-stale {
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-warning) 42%, transparent);
+  border-left-width: var(--space-0-75);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-warning) 7%, transparent);
+}
+
+.sensor-purpose-stale p {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+}
+
+/* Card hierarchy. */
+.sensor-capability-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2-5) var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-info) 28%, transparent);
+  border-left-width: var(--space-0-75);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent-info) 7%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.sensor-capability-note strong {
+  flex: 0 0 auto;
+  color: var(--text-primary);
+}
+
+.sensor-capability-note.warning {
+  border-color: color-mix(in srgb, var(--accent-warning) 42%, transparent);
+}
+
+.sensor-summary-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.sensor-summary-heading p:last-child {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.sensor-assigned-group,
+.sensor-system-group,
+.sensor-card-action-block,
+.sensor-technical-details {
+  min-width: 0;
+}
+
+#sensor-assignment-rows,
+.sensor-system-list,
+#sg-sensor-manage-rows {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sensor-series-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1.2fr) auto;
+  grid-template-areas:
+    "name purpose connection manage"
+    "tray tray tray tray"
+    "edit edit edit edit";
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--glass-border) 88%, var(--text-primary));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--glass-bg) 76%, rgba(255, 255, 255, 0.025));
+  box-shadow: 0 var(--space-0-5) var(--space-3) rgba(0, 0, 0, 0.18);
+}
+
+.sensor-series-row:has(.sensor-manage-trigger[aria-expanded="true"]) {
+  border-color: color-mix(in srgb, var(--accent-cyan) 34%, var(--glass-border));
+  background: color-mix(in srgb, var(--glass-bg) 82%, rgba(0, 243, 255, 0.025));
+}
+
+.sensor-series-cell {
+  display: grid;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.sensor-series-key {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.sensor-series-value {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.sensor-series-name { grid-area: name; }
+.sensor-series-purpose { grid-area: purpose; }
+.sensor-series-connection { grid-area: connection; }
+
+.sensor-series-connection-value {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.sensor-series-readonly,
+.sensor-manage-trigger {
+  grid-area: manage;
+}
+
+/* Manage toggle plus its inline contextual-help hint share the row's manage cell on one line. The
+   mobile full-width button rule must not push the inline hint onto its own row. The gap separates
+   the hint from the Manage label, and the end padding keeps it off the card's inner edge. */
+.sensor-row-actions {
+  grid-area: manage;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--space-2-5);
+  padding-inline-end: var(--space-1);
+  min-width: 0;
+}
+
+.sensor-row-actions .sensor-manage-trigger {
+  width: auto;
+}
+
+/* `.btn.sensor-manage-trigger` outranks the `.btn.small` small-tier rule so the Manage trigger
+   keeps the 44px touch target on desktop; the bare selector covers non-.btn items. */
+.sensor-manage-trigger,
+.btn.sensor-manage-trigger {
+  min-width: 96px;
+  min-height: var(--touch-target-min);
+  justify-content: space-between;
+}
+
+.sensor-manage-chevron {
+  display: block;
+  width: var(--space-4);
+  height: var(--space-4);
+  flex: 0 0 var(--space-4);
+  color: currentColor;
+  transition: transform var(--duration-quick) var(--ease-decelerate);
+}
+
+.sensor-manage-chevron path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sensor-manage-trigger[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--accent-cyan) 32%, var(--glass-border));
+  background: color-mix(in srgb, var(--accent-cyan) 8%, rgba(255, 255, 255, 0.05));
+}
+
+.sensor-manage-trigger[aria-expanded="true"] .sensor-manage-chevron {
+  transform: rotate(180deg);
+}
+
+.sensor-manage-tray {
+  grid-area: tray;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-cyan) 22%, var(--glass-border));
+  border-radius: var(--radius-md);
+  background: rgba(4, 15, 8, 0.72);
+  box-shadow: inset 0 var(--space-hairline) 0 rgba(255, 255, 255, 0.035);
+  animation: sensor-tray-reveal var(--duration-quick) var(--ease-decelerate);
+}
+
+@keyframes sensor-tray-reveal {
+  from { opacity: 0; transform: translateY(calc(-1 * var(--space-1))); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.sensor-manage-group {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2-5);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.sensor-manage-group-title {
+  margin: 0;
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sensor-manage-actions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* `.btn.sensor-manage-item` outranks the `.btn.small` small-tier rule so the Manage
+   menu actions keep the 44px touch target on desktop; the bare selector covers non-.btn items. */
+.sensor-manage-item,
+.btn.sensor-manage-item {
+  width: 100%;
+  min-height: var(--touch-target-min);
+  justify-content: flex-start;
+  text-align: left;
+}
+
+/* No separate danger treatment here: `.btn.danger` (04-layout-sidebar-controls.css) already paints
+   the one canonical destructive palette for the Remove assignment item. */
+
+.sensor-manage-item:active,
+.sensor-manage-trigger:active {
+  transform: translateY(var(--space-hairline));
+}
+
+.sensor-connection-edit {
+  grid-area: edit;
+  display: grid;
+  grid-template-columns: minmax(100px, 0.45fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.sensor-connection-edit span {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.sensor-system-group {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: var(--space-hairline) solid var(--glass-border);
+}
+
+.sensor-assignment-heater-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--space-hairline) solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.sensor-system-field {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.sensor-card-action-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: var(--space-hairline) solid var(--glass-border);
+}
+
+/* `.sensor-card-actions .btn.small` outranks the small-tier rule so the card utility actions
+   keep the 44px touch target. */
+.sensor-card-actions .btn,
+.sensor-card-actions .btn.small,
+.sensor-review-connections {
+  min-height: var(--chart-legend-min-height);
+}
+
+@media (max-width: 600px) {
+  .sensor-capability-note {
+    display: grid;
+  }
+
+  .sensor-logical-form-grid,
+  .sensor-purpose-compare {
+    grid-template-columns: 1fr;
+  }
+
+  .sensor-assignment-row-actions {
+    width: 100%;
+  }
+
+  /* On touch-class viewports the utility actions become full-width; the 44px target is set by
+     the non-media rule above so it is not lost to a post-load media re-evaluation. */
+  .sensor-assignment-row-actions .btn,
+  .sensor-assignment-row-actions .btn.small {
+    flex: 1 1 100%;
+  }
+
+  .sensor-series-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name manage"
+      "purpose purpose"
+      "connection connection"
+      "tray tray"
+      "edit edit";
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .sensor-series-cell {
+    gap: var(--space-1-5);
+  }
+
+  .sensor-series-name,
+  .sensor-series-purpose,
+  .sensor-series-connection {
+    padding-bottom: var(--space-2);
+  }
+
+  .sensor-manage-trigger {
+    min-width: var(--chart-legend-min-height);
+  }
+
+  .sensor-manage-tray,
+  .sensor-connection-edit,
+  .sensor-assignment-heater-row {
+    grid-template-columns: 1fr;
+  }
+
+  .sensor-manage-tray {
+    gap: var(--space-3);
+    padding: var(--space-2);
+  }
+
+  .sensor-manage-group {
+    gap: var(--space-2);
+    padding: var(--space-2);
+  }
+
+  .sensor-manage-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .sensor-card-action-block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    width: 100%;
+  }
+
+  .sensor-card-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+    width: 100%;
+    min-width: 0;
+  }
+
+  .sensor-card-actions .btn,
+  .sensor-review-connections {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+  }
+
+  .sensor-logical-review > div {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+}
+
+@media (max-width: 340px) {
+  .sensor-card-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sensor-manage-tray {
+    animation: none;
+  }
+
+  .sensor-manage-chevron,
+  .sensor-manage-trigger {
+    transition: none;
+  }
+}

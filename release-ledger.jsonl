@@ -1,0 +1,113 @@
+
+{"version":"2.1.0","revision":"aa47ec3516c4abae2cc1d4cfd4a8abd29ed48b25","reserved_at":"2026-08-17T06:19:10.726Z","reserved_by":"mv2sa"}
+{"version":"2.1.1","revision":"a2f079e39ce0d2e60e051d9fd328071a245dad33","reserved_at":"2026-08-19T05:09:32.232Z","reserved_by":"mv2sa"}
+{"version":"2.1.2","revision":"c50d726a1b30aa45e35a577587d2b416e22d8c8b","reserved_at":"2026-08-19T18:40:33.922Z","reserved_by":"mv2sa"}
+{"version":"2.1.3","revision":"f8622bffac177df1cfc76acaf8e5f555373d555c","reserved_at":"2026-08-19T20:25:51.691Z","reserved_by":"mv2sa"}
+{"version":"2.1.4","revision":"9fd008b5e29f5e37584462f05d96d092c9421703","reserved_at":"2026-08-20T01:26:27.636Z","reserved_by":"mv2sa"}
+{"version":"2.1.5","revision":"e84c0d3aa8ded3152b88cfb6ecf31f4c4760867a","reserved_at":"2026-08-20T03:35:51.146Z","reserved_by":"mv2sa"}
+{"version":"2.1.6","revision":"9c719ade6d8db76fdd84e7694b3e052bb77f438b","reserved_at":"2026-08-20T04:32:44.324Z","reserved_by":"mv2sa"}
+{"version":"2.1.7","revision":"e732804311487403c1667af4100be7634f1245b9","reserved_at":"2026-08-20T05:29:01.155Z","reserved_by":"mv2sa"}
+{"version":"2.1.8","revision":"698a717916de8fe64e3912a5333898d8372e7278","reserved_at":"2026-08-20T06:49:36.085Z","reserved_by":"mv2sa"}
+{"version":"2.1.9","revision":"1ba3d0e74df6faf4e2666f49a49217c6d77841fd","reserved_at":"2026-08-20T07:36:58.595Z","reserved_by":"mv2sa"}
+{"version":"2.1.10","revision":"9045c7acfdc70fef68f82e138755949abb94ca48","reserved_at":"2026-08-20T08:57:28.813Z","reserved_by":"mv2sa"}
+{"version":"2.1.11","revision":"65adfec5429b14c19f0d0772f83ed55534cb2f74","reserved_at":"2026-08-20T11:11:44.213Z","reserved_by":"mv2sa"}
+{"version":"2.1.12","revision":"ac244819667d992e0222b325e1992f1cd77c3ec7","reserved_at":"2026-08-20T15:15:14.709Z","reserved_by":"mv2sa"}
+{"version":"2.1.13","revision":"4d3fa38a906b6f0685b9001fa6bce77f00cb2926","reserved_at":"2026-08-24T15:04:30.102Z","reserved_by":"mv2sa"}
+{"version":"2.1.14","revision":"f561b2706aa74ccef6c49b15c13d1e8a5fa1be99","reserved_at":"2026-08-25T06:00:10.629Z","reserved_by":"mv2sa"}
+{"version":"2.1.15","revision":"150bb44f5c95d28dbc13a7e992e1dbe6a39000f6","reserved_at":"2026-08-25T16:49:29.379Z","reserved_by":"mv2sa"}
+{"version":"2.1.16","revision":"1bf5efd486d4068a6b041f5fbc375bb02e3558fb","reserved_at":"2026-08-25T17:27:33.826Z","reserved_by":"mv2sa"}
+{"version":"2.1.17","revision":"62a4b4d6ae269e6379b6239569f5a71715087f42","reserved_at":"2026-08-26T03:38:00.262Z","reserved_by":"mv2sa"}
+{"version":"2.1.18","revision":"3d7cc3ad72c5afc113cb6eb4dcfdfe4f94d3a5e8","reserved_at":"2026-08-26T19:59:16.627Z","reserved_by":"mv2sa"}
+{"version":"2.1.19","revision":"17dd5057036676bd252f36caff34ef2fb3ad8422","reserved_at":"2026-08-27T06:09:25.065Z","reserved_by":"mv2sa"}
+{"version":"2.1.20","revision":"bd5e2e8d7eb19185e0cb19067a93859c3cf4e23f","reserved_at":"2026-08-28T17:02:22.554Z","reserved_by":"mv2sa"}
+{"version":"2.1.21","revision":"b8108fb693ba3dd3e3610fc0150b36f038d488c1","reserved_at":"2026-08-29T18:49:04.542Z","reserved_by":"mv2sa"}
+{"version":"2.1.22","revision":"0d1ac48977adc7107a3564b5fe6520ed5e426139","reserved_at":"2026-08-30T00:57:14.374Z","reserved_by":"mv2sa"}
+{"version":"2.1.23","revision":"07f60eff09cf29a8b4e03a555df4db3e7f0f8987","reserved_at":"2026-08-30T21:56:19.345Z","reserved_by":"mv2sa"}
+{"version":"2.1.24","revision":"ff3b45f2ce7b3023dd3fd9341cf7447f00ccd849","reserved_at":"2026-08-31T07:31:43.911Z","reserved_by":"mv2sa"}
+{"version":"2.1.25","revision":"b9c556e12a10f60f42e6601cd058e8eb4d2abf9f","reserved_at":"2026-08-31T18:11:37.420Z","reserved_by":"mv2sa"}
+{"version":"2.1.26","revision":"67e919b5217c5f3de08662238bfa40cf64911778","reserved_at":"2026-08-31T21:40:10.538Z","reserved_by":"mv2sa"}
+{"version":"2.1.27","revision":"23030468cadbc915c2238591dce7227d9bb0d358","reserved_at":"2026-09-02T01:25:24.946Z","reserved_by":"mv2sa"}
+{"version":"2.1.28","revision":"d2e5fac72b9c7206fea3123f05292f31195ffc31","reserved_at":"2026-09-02T06:45:51.315Z","reserved_by":"mv2sa"}
+{"version":"2.1.29","revision":"2f7f4b4161c913f1337c47c4ee473109da683ede","reserved_at":"2026-09-02T08:28:16.318Z","reserved_by":"mv2sa"}
+{"version":"2.1.30","revision":"e274ef34f1755b1323083ff71b293231f1d79f07","reserved_at":"2026-09-02T17:16:34.126Z","reserved_by":"mv2sa"}
+{"version":"2.1.31","revision":"8a178824aa22c7cc668d38e1a5af8c5e44931d1d","reserved_at":"2026-09-02T19:21:51.744Z","reserved_by":"mv2sa"}
+{"version":"2.1.32","revision":"63aceccc17860321ff02c43d01613155ec93d638","reserved_at":"2026-09-03T01:27:55.875Z","reserved_by":"mv2sa"}
+{"version":"2.1.33","revision":"e05ac2c19d278e618b6f8d2b689b0312bd6e437f","reserved_at":"2026-09-03T18:00:31.351Z","reserved_by":"mv2sa"}
+{"version":"2.1.34","revision":"ebbe86e0c3295557b0d746b447335a0f0d99e2a0","reserved_at":"2026-09-04T16:43:52.382Z","reserved_by":"mv2sa"}
+{"version":"2.1.35","revision":"d8de1e53184f88131b0aea00d65bdc744b11c89e","reserved_at":"2026-09-05T10:59:21.597Z","reserved_by":"mv2sa"}
+{"version":"2.1.36","revision":"1dbbf61137dae873a2ed113e2c5335cd78ede590","reserved_at":"2026-09-06T12:17:11.128Z","reserved_by":"mv2sa"}
+{"version":"2.2.0","revision":"aa618741455c1baab8eb65fa3d323ce425e9fd3d","reserved_at":"2026-09-07T00:33:55.791Z","reserved_by":"mv2sa"}
+{"version":"2.2.1","revision":"826bf523c09387677e446f11d65e22dedfe0f39f","reserved_at":"2026-09-07T04:45:18.582Z","reserved_by":"mv2sa"}
+{"version":"2.3.0","revision":"a69d4906376f2bfef007764a68418cfada17b346","reserved_at":"2026-09-07T18:15:41.007Z","reserved_by":"Marcos Santanna"}
+{"version":"2.3.1","revision":"c4e0a7f20bb4b635a4fb7ad070f781859f91c967","reserved_at":"2026-09-07T23:42:24.838Z","reserved_by":"Marcos Santanna"}
+{"version":"2.4.0","revision":"c0e8d3e8119e494da99806414b44feecedb8c48a","reserved_at":"2026-09-08T09:38:34.124Z","reserved_by":"Marcos Santanna"}
+{"version":"2.4.1","revision":"877976302758cef14e6b8a9157d756cf57eec057","reserved_at":"2026-09-08T22:11:36.887Z","reserved_by":"Marcos Santanna"}
+{"version":"2.5.0","revision":"d597b98eda668a9a0787926da6f99fd773b4d43e","reserved_at":"2026-09-11T05:02:08.232Z","reserved_by":"Marcos Santanna"}
+{"version":"2.5.1","revision":"2778b9578285405a8daf5b334dfb804d9373667b","reserved_at":"2026-09-12T03:05:09.475Z","reserved_by":"Marcos Santanna"}
+{"version":"2.5.2","revision":"34cbfcb0e35d6a3a0779f639dba709eeab37b8eb","reserved_at":"2026-09-12T15:33:01.468Z","reserved_by":"Marcos Santanna"}
+{"version":"2.5.3","revision":"2588f06779732318254c218f290298a02b19488b","reserved_at":"2026-09-12T17:30:50.153Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.0","revision":"a6d070ee60df73826766f7a5f4c9116bc08af33f","reserved_at":"2026-09-13T06:31:28.047Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.1","revision":"1221d6150d8c6cedac6a5a0857518327136322d1","reserved_at":"2026-09-14T02:05:48.260Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.2","revision":"2fc09dca04a2c0d6fd5d92d1274accbb0af61702","reserved_at":"2026-09-14T14:34:05.987Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.3","revision":"efbda0eae41c2a5cf199b37eb5ff1f59c15e6e81","reserved_at":"2026-09-14T20:03:51.449Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.4","revision":"5664832b62695fbea5f500821b118ed06dc82a02","reserved_at":"2026-09-15T06:18:55.024Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.5","revision":"ae1f2801869044b131a9189e3cb33a7c14e289e3","reserved_at":"2026-09-15T20:35:12.016Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.6","revision":"2d8c6b807a0aa350de49976f7551063e9cffe277","reserved_at":"2026-09-15T23:51:02.710Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.7","revision":"44f3b34c9b63b44a42cec528aa3578bbbf41a4d8","reserved_at":"2026-09-16T02:50:41.807Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.8","revision":"8a3547299f1022425b415f221d47c1d9d51140e9","reserved_at":"2026-09-16T06:01:41.574Z","reserved_by":"Marcos Santanna"}
+{"version":"2.6.9","revision":"d31a04c81af0170aa2544dd3d37b03d276542ade","reserved_at":"2026-09-16T18:02:10.337Z","reserved_by":"Marcos Santanna"}
+{"version":"2.7.0","revision":"9dd5878c170024545db0d4ee5bb7a2c3a23499d9","reserved_at":"2026-09-17T03:28:33.262Z","reserved_by":"Marcos Santanna"}
+{"version":"2.7.1","revision":"9884975196d37d9ed4b90528ab012e422431c05a","reserved_at":"2026-09-17T20:32:04.383Z","reserved_by":"Marcos Santanna"}
+{"version":"2.8.0","revision":"5d26d348b4feef389448eb814d7bd67f73b2428e","reserved_at":"2026-09-18T04:26:54.541Z","reserved_by":"Marcos Santanna"}
+{"version":"2.8.1","revision":"a091028914739034fd8fb1f29cb77c036bdd8a9a","reserved_at":"2026-09-18T14:17:20.255Z","reserved_by":"Marcos Santanna"}
+{"version":"2.8.2","revision":"fe42e69af544488902e05b9da5495f318b937abd","reserved_at":"2026-09-18T20:10:44.266Z","reserved_by":"Marcos Santanna"}
+{"version":"2.8.3","revision":"ad320d5db40dfc978f4c74c594afff4259b4905e","reserved_at":"2026-09-19T02:36:09.526Z","reserved_by":"Marcos Santanna"}
+{"version":"2.8.4","revision":"9e62e7bfc159c15bc1e0629c0f8b7b69a3c01318","reserved_at":"2026-09-19T06:12:09.593Z","reserved_by":"Marcos Santanna"}
+{"version":"2.8.5","revision":"0079c83f312beb5965d4da6ee3a8302a269a1af4","reserved_at":"2026-09-19T17:37:50.440Z","reserved_by":"Marcos Santanna"}
+{"version":"2.8.6","revision":"35c51d9fa5224ce9d7bb7fa16634f039465e8b01","reserved_at":"2026-09-20T00:27:34.808Z","reserved_by":"Marcos Santanna"}
+{"version":"2.9.0","revision":"cddcac8230b8b406fdacdc5299c0679b3f631d26","reserved_at":"2026-09-20T14:35:51.945Z","reserved_by":"Marcos Santanna"}
+{"version":"2.9.1","revision":"c34cf21db3452788a65c7177673075db7517577b","reserved_at":"2026-09-20T17:32:03.693Z","reserved_by":"Marcos Santanna"}
+{"version":"2.9.2","revision":"ff10df0dfd064bfad54046fe7e89ecd106444312","reserved_at":"2026-09-21T10:38:10.116Z","reserved_by":"Marcos Santanna"}
+{"version":"3.0.0","revision":"e8843d1ed300b92bd3cfc2ae56b1a6eef0d239a0","reserved_at":"2026-09-21T16:52:08.257Z","reserved_by":"Marcos Santanna"}
+{"version":"3.0.1","revision":"992321c07d511b37b337f1942351271cae5f6e15","reserved_at":"2026-09-21T21:32:05.438Z","reserved_by":"Marcos Santanna"}
+{"version":"3.0.2","revision":"c79b7ea6fd9e77c638af2fd37c9ca1989a6b8ee7","reserved_at":"2026-09-22T02:20:26.477Z","reserved_by":"Marcos Santanna"}
+{"version":"3.1.0","revision":"2cbf4f8f57791e4a49438880aaf794ca079e59a3","reserved_at":"2026-09-22T17:39:07.552Z","reserved_by":"Marcos Santanna"}
+{"version":"3.1.1","revision":"e33056e6d20d0e3b48f342666eea8324105ab078","reserved_at":"2026-09-22T20:04:02.420Z","reserved_by":"Marcos Santanna"}
+{"version":"3.2.0","revision":"1627697490c258144e94d5d65e8c1dffd38db0a8","reserved_at":"2026-09-23T06:28:09.756Z","reserved_by":"Marcos Santanna"}
+{"version":"3.2.1","revision":"1f878b0df27179bc717073980cdd60cc2a33595a","reserved_at":"2026-09-23T08:39:36.676Z","reserved_by":"Marcos Santanna"}
+{"version":"3.3.0","revision":"931fd9c212c25bfb12a2fadfe94933b568f7a542","reserved_at":"2026-09-23T18:34:06.356Z","reserved_by":"Marcos Santanna"}
+{"version":"3.3.1","revision":"5a3f6bb9d45af904cfac438cd90eeff7de896f89","reserved_at":"2026-09-24T00:53:40.754Z","reserved_by":"Marcos Santanna"}
+{"version":"3.4.0","revision":"0999424fd5aaa6d44ad7b955257ec66d1e8ab5fd","reserved_at":"2026-09-24T03:07:28.336Z","reserved_by":"Marcos Santanna"}
+{"version":"3.5.0","revision":"df3d3a216d1d0e0a95dd152946b542c3e9eb1321","reserved_at":"2026-09-24T09:26:37.050Z","reserved_by":"Marcos Santanna"}
+{"version":"3.5.1","revision":"99e991f136bbb67546dec5a2c8c6ba42cb9a3505","reserved_at":"2026-09-25T05:34:47.502Z","reserved_by":"mv2sa"}
+{"version":"3.5.2","revision":"9ae900f0acf6fc097c97d8238551b4900a2635b0","reserved_at":"2026-09-26T04:35:27.858Z","reserved_by":"mv2sa"}
+{"version":"3.5.3","revision":"8ad900c16e307892ee2f5584ceb46b4588a3a738","reserved_at":"2026-09-27T05:05:45.011Z","reserved_by":"mv2sa"}
+{"version":"3.5.4","revision":"44eac28b2f3e3b05eb12d0cb7195effc314b0434","reserved_at":"2026-09-27T14:22:50.160Z","reserved_by":"mv2sa"}
+{"version":"3.5.5","revision":"1d645afbb9951ce0083dbf3a76818db63942c93d","reserved_at":"2026-09-27T18:19:55.445Z","reserved_by":"mv2sa"}
+{"version":"3.5.6","revision":"bf03e49d003cd1bf65a68f4675a92424601f9938","reserved_at":"2026-09-28T01:05:45.575Z","reserved_by":"mv2sa"}
+{"version":"3.5.7","revision":"063ad745243b1a9cea0b5b50ef3cbaecaf107a06","reserved_at":"2026-09-28T03:48:14.218Z","reserved_by":"mv2sa"}
+{"version":"3.5.8","revision":"13701130074175df2f6a2d067eb0493ae5e2332a","reserved_at":"2026-09-28T06:09:35.075Z","reserved_by":"mv2sa"}
+{"version":"3.5.9","revision":"5d5ed38ee5827e186e9746da2105827056477325","reserved_at":"2026-09-28T08:01:38.295Z","reserved_by":"mv2sa"}
+{"version":"3.5.10","revision":"d8d52dbcf38fc1b4dfb486d43aa912836c01bf7e","reserved_at":"2026-09-28T14:55:41.331Z","reserved_by":"mv2sa"}
+{"version":"3.5.11","revision":"381b7e3a27262bce214796abf0aa52cfddc495e1","reserved_at":"2026-09-28T15:37:50.291Z","reserved_by":"mv2sa"}
+{"version":"3.5.12","revision":"d31ff1f26adbc5f9c42ffc81e314bf0da611c7a3","reserved_at":"2026-09-28T19:40:29.723Z","reserved_by":"mv2sa"}
+{"version":"3.5.13","revision":"b7665a2d879e4cf4ea179f8db9942a57d27ab969","reserved_at":"2026-09-28T21:39:16.221Z","reserved_by":"mv2sa"}
+{"version":"3.5.14","revision":"4278c3760e21d16888d363d5bf10c2ba5659028e","reserved_at":"2026-09-28T23:28:35.992Z","reserved_by":"mv2sa"}
+{"version":"3.5.15","revision":"ddf2adff816ae73c1dd7ea6377fcc6c6709993eb","reserved_at":"2026-09-30T03:50:08.635Z","reserved_by":"mv2sa"}
+{"version":"3.6.0","revision":"9a47861273545ee489f3df6e1b5458a0cc3d556c","reserved_at":"2026-10-01T00:44:11.094Z","reserved_by":"mv2sa"}
+{"version":"3.6.1","revision":"bbae1c0a184a81257eb6ec1a12f5769febc91ad1","reserved_at":"2026-10-01T07:03:23.811Z","reserved_by":"mv2sa"}
+{"version":"3.7.0","revision":"0bd424f071e0ed428a9a975a0ffa4051cef50412","reserved_at":"2026-10-01T20:20:44.126Z","reserved_by":"mv2sa"}
+{"version":"3.8.0","revision":"366aef00e9c5bc5c2cd154428cc0c9f8f883383f","reserved_at":"2026-10-02T01:43:59.447Z","reserved_by":"mv2sa"}
+{"version":"3.8.1","revision":"9cf4c28e81d1052a1208262a776b63dffe095625","reserved_at":"2026-10-02T04:25:10.227Z","reserved_by":"mv2sa"}
+{"version":"3.9.0","revision":"f349ba8b1f4e3743989a2a177112d7eafaad75f8","reserved_at":"2026-10-02T16:00:30.391Z","reserved_by":"mv2sa"}
+{"version":"3.9.1","revision":"09255a9de4a1a46139a0d8f5c705693f2123000d","reserved_at":"2026-10-03T02:35:40.522Z","reserved_by":"mv2sa"}
+{"version":"3.9.2","revision":"32c82017e0b736c5bcd05347d1fa8fff5e7cf576","reserved_at":"2026-10-03T06:52:02.238Z","reserved_by":"mv2sa"}
+{"version":"3.10.0","revision":"e63c84cb7188e17b1c27c47ef7c68ff93cba2fd5","reserved_at":"2026-10-04T02:55:21.901Z","reserved_by":"mv2sa"}
+{"version":"3.11.0","revision":"60807391fc53c9a281e409c1e4e7cf258c2f45a8","reserved_at":"2026-10-05T21:49:30.518Z","reserved_by":"mv2sa"}
+{"version":"3.11.1","revision":"e4fbd6b0200713a60c280c878427312d3d04d0fe","reserved_at":"2026-10-08T05:28:21.097Z","reserved_by":"mv2sa"}
+{"version":"3.12.0","revision":"8651781dc893a796cf41378769710ed5fdd061ac","reserved_at":"2026-10-09T01:25:22.525Z","reserved_by":"mv2sa"}
+{"version":"3.12.1","revision":"8fa42973404cc2e7eba97f190f791f5de91939c6","reserved_at":"2026-10-09T03:44:48.567Z","reserved_by":"maintainer"}
+{"version":"3.12.2","revision":"1cc612bd04e5ea7c2f30ab0a0cdf9b4ee793e797","reserved_at":"2026-10-09T08:07:29.249Z","reserved_by":"mv2sa"}
+{"version":"3.12.3","revision":"df65aca72a7022a15d8bc867dfd8664151309145","reserved_at":"2026-10-09T13:56:38.087Z","reserved_by":"mv2sa"}
+{"version":"3.12.4","revision":"d697101b3fcf448fc258816ec7f07d4dfeebef38","reserved_at":"2026-10-09T23:08:57.059Z","reserved_by":"mv2sa"}
+{"version":"3.12.6","revision":"b7b952d2356d35c03db980c0b36f5265fa9e4d02","reserved_at":"2026-10-11T04:54:54.159Z","reserved_by":"mv2sa"}

@@ -1,0 +1,23 @@
+node_modules
+.env
+.env.*
+!.env.example
+data
+timelapse
+public/timelapse
+public/timelapse.mp4
+sensors
+# Dev-only authoring/review tooling (not a runtime asset)
+tools
+.git
+cosign.key*
+*.sig
+release
+dist/release
+.local-ci-tmp
+coverage
+playwright-report
+test-results
+# Python bytecode (stale compiled modules must never be baked into images)
+__pycache__/
+*.pyc

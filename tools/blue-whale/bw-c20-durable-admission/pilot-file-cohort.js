@@ -1,0 +1,800 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { createObservationLogStore } = require('../../../lib/observation-log-store');
+const { withObservationLock } = require('../../../lib/observation-lock');
+const { RESIDENT_ID } = require('../../../lib/resident-profile-schema');
+const { ensureTerrariumBaseline } = require('./pilot-file-terrarium-baseline');
+const {
+  ZERO_DIGEST,
+  sha256,
+  canonicalJson,
+  acquirePilotJournalLock,
+  initPilotJournalDirectories,
+  verifyOrPersistBinding,
+  listPreparedIntents,
+  parsePilotPublicationsLogStrict
+} = require('./pilot-file-journal');
+const { reconcileSingleIntent } = require('./pilot-file-recovery');
+const { validatePublication } = require('./pilot-file-records');
+const { privateDirectory, privateFile, payloadPath, assertGeneratedBaseline } = require('./pilot-file-security');
+const { assertRootRequirements } = require('./file-path-security');
+const { initializeFileHistory, validateHistoryCheckpoint, writeTip } = require('./pilot-file-checkpoints');
+const { handleObsAppendLocked } = require('./pilot-file-obs');
+const { verifyPilotFileCohortReopen } = require('./pilot-file-reopen');
+
+const ENROLLED_PILOT_COHORTS = new WeakMap();
+// Private care-append channel. The cohort arms it from inside its own entity lock
+// immediately before the authority entry point, which consumes it one-shot. There
+// is no exported arm/set function, so a caller cannot supply or forge a journal.
+const CARE_APPEND_CHANNELS = new WeakMap();
+const continuityOperations = require('./pilot-file-continuity-operation').createContinuityOperationRegistry();
+const observationOperations = require('./pilot-file-observation-operation').createObservationOperationRegistry();
+const reservationOperations = require('./pilot-file-reservation-operation').createReservationOperationRegistry();
+const {
+  CAP_PROFILE_MAX_BYTES
+} = require('./pilot-file-profile');
+const {
+  CapsExceededError,
+  BlockedStateError,
+  InvalidRangeError,
+  IntegrityViolationError,
+  IncarnationMismatchError
+} = require('./file-errors');
+
+const { createCostCounters } = require('./pilot-file-cost-counters');
+const { assertTerrariumInRegistry } = require('./pilot-file-registry');
+
+const { validateTransactionId } = require('./pilot-file-continuity-operation');
+
+function checkIncarnationsComplete(inc, expectedIncarnations) {
+  if (!inc || typeof inc !== 'object') throw new IncarnationMismatchError('Cursor rootIncarnations object required');
+  for (const r of ['N', 'T', 'R']) {
+    if (inc[r] !== expectedIncarnations[r]) {
+      throw new IncarnationMismatchError(`Cursor root ${r} incarnation mismatch: expected ${expectedIncarnations[r]}, got ${inc[r]}`);
+    }
+  }
+}
+
+function createPilotFileCohort({
+  root,
+  terrariumId = 'forest-1',
+  historyRows = 0,
+  fault = () => {},
+  roots: inputRoots,
+  journalRoot: inputJournalRoot,
+  registry: inputRegistry,
+  incarnations: inputIncarnations,
+  costTracker,
+  reopenOnly = false,
+  authenticatedSession = false,
+  continuityEnabled = false,
+  birthEnabled = false,
+  reservedPublication = false,
+  recoveryEnabled = false,
+  authOutboxEnabled = false,
+  careEnabled = false
+} = {}) {
+  const registry = inputRegistry || {
+    version: 1,
+    terrariums: [{ id: terrariumId, name: `Generated ${terrariumId}`, has_camera: false, has_sensors: false }],
+    contexts: {}
+  };
+
+  assertTerrariumInRegistry(registry, terrariumId);
+
+  if (!root && (!inputRoots || !inputJournalRoot)) {
+    throw new TypeError('root directory or explicit roots and journalRoot required');
+  }
+
+  const roots = Object.freeze(Object.fromEntries(Object.entries(inputRoots || {
+    N: path.join(root, 'N'),
+    T: path.join(root, 'T'),
+    R: path.join(root, 'R')
+  }).map(([rootName, directory]) => [rootName, path.resolve(directory)])));
+  const journalRoot = path.resolve(inputJournalRoot || path.join(root, 'pilot-journal'));
+  const incarnations = Object.freeze({ ...(inputIncarnations || {
+    N: 'inc-n-pilot-1',
+    T: 'inc-t-pilot-1',
+    R: 'inc-r-pilot-1'
+  }) });
+
+  let intentsDir;
+  let pubsDir;
+  let stateDir;
+  let pubsLogPath;
+
+  if (reopenOnly) {
+    const verified = verifyPilotFileCohortReopen({
+      roots,
+      journalRoot,
+      terrariumId,
+      registry,
+      incarnations
+    });
+    intentsDir = verified.intentsDir;
+    pubsDir = verified.pubsDir;
+    stateDir = verified.stateDir;
+    pubsLogPath = verified.pubsLogPath;
+  } else {
+    for (const dir of Object.values(roots)) privateDirectory(dir, true);
+    assertRootRequirements(roots, journalRoot);
+    assertGeneratedBaseline(roots.N, terrariumId);
+    payloadPath(roots.N, `${terrariumId}/enclosure_baseline.json`, true);
+    privateDirectory(path.join(roots.R, terrariumId), true);
+    ensureTerrariumBaseline({ roots, terrariumId, registry, historyRows });
+
+    const journalDirs = initPilotJournalDirectories(journalRoot);
+    intentsDir = journalDirs.intentsDir;
+    pubsDir = journalDirs.pubsDir;
+    stateDir = journalDirs.stateDir;
+    pubsLogPath = path.join(pubsDir, 'publications.jsonl');
+  }
+
+  const journalLockHandle = acquirePilotJournalLock(journalRoot);
+  let parsedLog;
+  let freshBinding = false;
+  try {
+    if (reopenOnly) {
+      verifyPilotFileCohortReopen({
+        roots,
+        journalRoot,
+        terrariumId,
+        registry,
+        incarnations
+      });
+    } else {
+      freshBinding = !privateFile(path.join(journalRoot, 'binding.json'), true);
+      if (freshBinding && Object.values(roots).some(directory => privateFile(path.join(directory, '.bw-research-incarnation'), true))) {
+        throw new BlockedStateError('Previously bound roots cannot be silently reseeded after journal loss');
+      }
+      verifyOrPersistBinding(journalRoot, roots, incarnations);
+      initializeFileHistory({ journalRoot, pubsDir, intentsDir, stateDir, freshBinding });
+    }
+    parsedLog = parsePilotPublicationsLogStrict(pubsLogPath);
+    validateHistoryCheckpoint(pubsDir, stateDir, parsedLog);
+  } catch (err) {
+    journalLockHandle.release();
+    if (careEnabled && err.message === 'Publication history rolled back or changed behind its durable tip') {
+      throw Object.assign(new Error(err.message), {
+        code: 'CARE_AUTHORITY_REFUSED', reason: 'PUBLICATION_TIP_LOG_MISMATCH'
+      });
+    }
+    throw err;
+  }
+  const publicationsMap = parsedLog.publicationsMap;
+  const processedTransactions = new Map(parsedLog.txMap);
+  try { require('./pilot-file-continuity-noops').restoreContinuityNoops(journalRoot, processedTransactions, continuityEnabled); }
+  catch (error) { journalLockHandle.release(); throw error; }
+
+  const seqState = {
+    lastSequence: parsedLog.lastSequence,
+    lastDigest: parsedLog.lastDigest
+  };
+
+  const costs = costTracker || createCostCounters();
+  if (careEnabled && !costs.careCustody) {
+    if (!Object.isExtensible(costs)) throw new TypeError('Care cost tracker must be extensible for measured custody work');
+    costs.careCustody = {
+      currentReads: { count: 0, bytes: 0 },
+      sourceReads: { count: 0, bytes: 0 },
+      historyManifestReads: { count: 0, bytes: 0 },
+      historyObjectReads: { count: 0, bytes: 0 },
+      hashes: { count: 0, bytes: 0 },
+      chainVerifications: { count: 0 },
+      publicationReads: { count: 0, bytes: 0 },
+      checkpointReads: { count: 0, bytes: 0 },
+      lockEvents: {
+        baselineAcquisitions: 0, observationCadences: 0,
+        sourceTransactionsActive: 0, authorityTransactionsActive: 0
+      }
+    };
+  }
+  costs.startup.count += 1;
+  costs.journalMetadata.count += 1;
+  if (fs.existsSync(pubsLogPath)) costs.journalMetadata.bytes += fs.statSync(pubsLogPath).size;
+
+  let closed = false;
+  const activeProfileContextsByLock = new Map();
+  const activeObsContextsByLock = new Map();
+  const jsonlStates = new Map();
+
+  const positiveCohorts = ['observation_append', 'profile_put', 'profile_delete'];
+  const blockedWorkflows = ['baseline', 'config', 'uploads', 'reference', 'rawT', 'unclassified'];
+  if (careEnabled) positiveCohorts.push('care_append'); else blockedWorkflows.push('care');
+  if (continuityEnabled) positiveCohorts.push('continuity_merge'); else blockedWorkflows.push('continuity');
+  if (birthEnabled) positiveCohorts.push('observation_birth');
+  if (reservedPublication) positiveCohorts.push('continuity_reserved_publish');
+  const contextEvidence = Object.freeze({
+    terrariumId,
+    contextEpoch: registry.contexts[terrariumId] || null,
+    supportedPositiveCohorts: Object.freeze(positiveCohorts),
+    blockedFileWorkflows: Object.freeze(blockedWorkflows),
+    admissionDisposition: 'CONTROLLED_POSITIVE_PILOT',
+    researchWitness: 'REAL_MUTATION_LOCK_COUPLED'
+  });
+
+  function assertOpen() {
+    if (closed) throw new BlockedStateError('Pilot cohort handle is closed');
+  }
+
+  let serialization = null;
+
+  function withEntityLock(relPath, fn, recovery = false, reserved = false) {
+    // Every writer reserves synchronously in the same FIFO before any await.
+    const run = recovery ? serialization.runRecovery : reserved ? serialization.runReserved : serialization.runWriter;
+    return run(async ticket => {
+      if (recovery) {
+        assertOpen();
+        require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
+      } else if (reserved) {
+        assertOpen();
+        require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
+      }
+      return fn(ticket);
+    });
+  }
+
+  function assertWriterReady() {
+    assertOpen();
+    if (careEnabled) require('./pilot-component-authority').assertCarePendingBeforeBaseline(cohort);
+    require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
+    require('./pilot-component-authority').assertReservedWriterReady(cohort);
+    if (listPreparedIntents(intentsDir).length) throw new BlockedStateError('Pending intent requires explicit recovery');
+  }
+
+  const observationStore = createObservationLogStore({
+    fs,
+    withObservationLock: async (obsDir, fileName, fn, options = {}) => {
+      const obsLockKey = path.join(obsDir, fileName);
+      const callCtx = options.pilotContext || activeObsContextsByLock.get(obsLockKey);
+      return withObservationLock(obsDir, fileName, async () => {
+        let lockedContext = callCtx;
+        if (callCtx?.isBirth) {
+          const status = require('./pilot-file-observation-birth').determineObservationAllocationStatus({
+            cohort, relPath: callCtx.relPath, fullPath: path.join(obsDir, fileName), authenticatedSession
+          });
+          if (!status.isBirth) lockedContext = Object.freeze({ ...callCtx, isBirth: false });
+        }
+        if (lockedContext?.isBirth) return observationOperations.execute({ cohort,
+          transactionId: lockedContext.transactionId, events: lockedContext.record }, async operation => {
+          try { return await executeLockedObservation(lockedContext, operation); }
+          finally { require('./pilot-file-observation-birth').revokeObservationBirthPhase(operation); }
+        });
+        return executeLockedObservation(lockedContext, null);
+        async function executeLockedObservation(callCtx, operation) {
+        if (callCtx && callCtx.isBirth && typeof callCtx.executeBirthPreparation === 'function') {
+          const prepRes = callCtx.executeBirthPreparation({
+            operation,
+            processedTransactions,
+            assertWriterReady,
+            cohortState: { publicationsMap, jsonlStates, intentsDir, pubsDir, stateDir },
+            fault
+          });
+          if (prepRes?.replayed) {
+            return prepRes.result;
+          }
+        }
+        require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort, callCtx ? path.join(obsDir, fileName) : null, callCtx?.opCap);
+        if (!callCtx) return fn();
+        return handleObsAppendLocked({
+          ctx: callCtx,
+          obsDir,
+          fileName,
+          fn,
+          stateDir,
+          pubsDir,
+          intentsDir,
+          publicationsMap,
+          processedTransactions,
+          jsonlStates,
+          seqState,
+          incarnations,
+          registry,
+          costs,
+          fault
+        });
+        }
+      }, options);
+    }
+  });
+
+  const profileService = require('./pilot-file-profile-service').createCohortProfileService({
+    fs, roots, registry, incarnations, intentsDir, pubsDir, publicationsMap,
+    processedTransactions, seqState, costs, fault,
+    getCohort: () => cohort, activeProfileContextsByLock
+  });
+
+  async function appendObservation({ transactionId, terrariumId: tid, record, lockOptions = {} }) {
+    assertOpen();
+    lockOptions = require('./pilot-file-observation-operation').sanitizeObservationLockOptions(lockOptions);
+    validateTransactionId(transactionId);
+    require('./pilot-component-authority').assertContinuityOperationIdAvailable(cohort, transactionId);
+    assertTerrariumInRegistry(registry, tid);
+
+    const {
+      callCtx,
+      obsDir,
+      fileName,
+      relPath,
+      frozenRecord
+    } = require('./pilot-file-observation-birth').prepareObservationAppendContext({
+      cohort, tid, record, transactionId, registry, authenticatedSession, roots
+    });
+
+    const obsLockKey = path.join(obsDir, fileName);
+    return withEntityLock(relPath, async () => {
+      activeObsContextsByLock.set(obsLockKey, callCtx);
+      try {
+        return await observationStore.appendObservationEntry(obsDir, fileName, frozenRecord, { ...lockOptions, pilotContext: callCtx });
+      } finally {
+        activeObsContextsByLock.delete(obsLockKey);
+      }
+    });
+  }
+
+  async function putProfile({ transactionId, terrariumId: tid, residentId, contextEpoch, expectedRevision, profile }) {
+    assertOpen();
+    profile = require('./pilot-component-cut').deepCloneAndFreeze(profile || {});
+    validateTransactionId(transactionId);
+    require('./pilot-component-authority').assertContinuityOperationIdAvailable(cohort, transactionId);
+    assertTerrariumInRegistry(registry, tid);
+    if (!residentId || typeof residentId !== 'string' || !RESIDENT_ID.test(residentId)) {
+      throw new TypeError('Valid residentId matching RESIDENT_ID pattern required');
+    }
+
+    const estimatedSize = Buffer.byteLength(JSON.stringify(profile));
+    if (estimatedSize > CAP_PROFILE_MAX_BYTES) {
+      throw new CapsExceededError(`Profile exceeds 256 KiB cap: ${estimatedSize} bytes`);
+    }
+
+    const relPath = `${tid}/${residentId}.json`;
+    const callCtx = Object.freeze({
+      type: 'put',
+      cohort,
+      transactionId,
+      terrariumId: tid,
+      residentId,
+      contextEpoch,
+      expectedRevision,
+      profile,
+      relPath
+    });
+
+    const lockKey = path.join(roots.N, tid, 'enclosure_baseline.json.mutation-lock');
+    return withEntityLock(relPath, async () => {
+      payloadPath(roots.R, relPath, true);
+      activeProfileContextsByLock.set(lockKey, callCtx);
+      try {
+        const res = await profileService.put({
+          terrariumId: tid,
+          residentId,
+          context_epoch: contextEpoch,
+          expected_revision: expectedRevision,
+          story: profile?.story || '',
+          highlights: profile?.highlights || []
+        }, { pilotContext: callCtx });
+        if (res?.replayed === true) return res;
+        return { transactionId, sequence: seqState.lastSequence, digest: seqState.lastDigest, profile: res, status: 'COMMITTED', replayed: false };
+      } finally {
+        activeProfileContextsByLock.delete(lockKey);
+      }
+    });
+  }
+
+  async function deleteProfile({ transactionId, terrariumId: tid, residentId, contextEpoch, expectedRevision }) {
+    assertOpen();
+    validateTransactionId(transactionId);
+    require('./pilot-component-authority').assertContinuityOperationIdAvailable(cohort, transactionId);
+    assertTerrariumInRegistry(registry, tid);
+    if (!residentId || typeof residentId !== 'string' || !RESIDENT_ID.test(residentId)) {
+      throw new TypeError('Valid residentId matching RESIDENT_ID pattern required');
+    }
+
+    const relPath = `${tid}/${residentId}.json`;
+    const callCtx = Object.freeze({
+      type: 'delete',
+      cohort,
+      transactionId,
+      terrariumId: tid,
+      residentId,
+      contextEpoch,
+      expectedRevision,
+      relPath
+    });
+
+    const lockKey = path.join(roots.N, tid, 'enclosure_baseline.json.mutation-lock');
+    return withEntityLock(relPath, async () => {
+      payloadPath(roots.R, relPath, true);
+      activeProfileContextsByLock.set(lockKey, callCtx);
+      try {
+        const res = await profileService.delete({
+          terrariumId: tid,
+          residentId,
+          context_epoch: contextEpoch,
+          expected_revision: expectedRevision
+        }, { pilotContext: callCtx });
+        if (res?.replayed === true) return res;
+        return { transactionId, sequence: seqState.lastSequence, digest: seqState.lastDigest, result: res, status: 'COMMITTED', replayed: false };
+      } finally {
+        activeProfileContextsByLock.delete(lockKey);
+      }
+    });
+  }
+
+  async function mergeContinuity({ installationContext, transactionId, events }) {
+    assertOpen();
+    validateTransactionId(transactionId);
+    events = require('./pilot-component-cut').deepCloneAndFreeze(events);
+    return withEntityLock('continuity', () => continuityOperations.execute({ cohort, transactionId, events }, operation =>
+      require('./pilot-file-continuity').runCohortContinuityMerge({ operation,
+        continuityEnabled, installationContext, transactionId, events, cohort, roots, incarnations,
+        intentsDir, pubsDir, stateDir, publicationsMap, processedTransactions, seqState, costs, fault })));
+  }
+
+  const { reserveContinuity, publishReservedContinuity } = require('./pilot-file-continuity-reserved').createReservedCohortMethods({
+    getCohort: () => cohort, enabled: reservedPublication,
+    serialize: callback => withEntityLock('continuity', callback, false, true),
+    context: { roots, incarnations, journalRoot, intentsDir, pubsDir, stateDir,
+      publicationsMap, processedTransactions, seqState, costs, fault, recoveryEnabled, authOutboxEnabled }, operations: reservationOperations
+  });
+
+  function cursor() {
+    assertOpen();
+    return {
+      sequence: seqState.lastSequence,
+      digest: seqState.lastDigest,
+      rootIncarnations: { ...incarnations }
+    };
+  }
+
+  function readRange({ after, through }) {
+    assertOpen();
+    if (!after || typeof after !== 'object' || !through || typeof through !== 'object') {
+      throw new TypeError('Cursor objects after and through are required');
+    }
+
+    checkIncarnationsComplete(after.rootIncarnations, incarnations);
+    checkIncarnationsComplete(through.rootIncarnations, incarnations);
+
+    const startSeq = BigInt(after.sequence);
+    const endSeq = BigInt(through.sequence);
+
+    if (startSeq > endSeq) {
+      throw new InvalidRangeError(`Invalid sequence range: after (${after.sequence}) > through (${through.sequence})`);
+    }
+
+    if (startSeq === 0n) {
+      if (after.digest !== ZERO_DIGEST) throw new IntegrityViolationError('Initial cursor digest must be ZERO_DIGEST');
+    } else {
+      const atAfter = publicationsMap.get(after.sequence);
+      if (!atAfter || atAfter.digest !== after.digest) {
+        throw new IntegrityViolationError(`Cursor after digest mismatch at sequence ${after.sequence}`);
+      }
+    }
+
+    if (endSeq === 0n) {
+      if (through.digest !== ZERO_DIGEST) throw new IntegrityViolationError('Through digest at sequence 0 must be ZERO_DIGEST');
+      return [];
+    }
+
+    const atThrough = publicationsMap.get(through.sequence);
+    if (!atThrough || atThrough.digest !== through.digest) {
+      throw new IntegrityViolationError(`Cursor through digest mismatch at sequence ${through.sequence}`);
+    }
+
+    const records = [];
+    let curSeq = startSeq + 1n;
+    let expectedParent = startSeq === 0n ? ZERO_DIGEST : after.digest;
+
+    while (curSeq <= endSeq) {
+      const s = String(curSeq);
+      const rec = publicationsMap.get(s);
+      if (!rec) throw new IntegrityViolationError(`Missing contiguous publication sequence ${s}`);
+      if (rec.parentDigest !== expectedParent) throw new IntegrityViolationError(`Cryptographic chain broken at sequence ${s}`);
+
+      const allowedKinds = ['observation_append', 'profile_put', 'profile_delete'];
+      if (continuityEnabled) allowedKinds.push('continuity_merge');
+      if (careEnabled) allowedKinds.push('care_append');
+      if (!allowedKinds.includes(rec.kind)) {
+        throw new IntegrityViolationError(`Invalid record kind: ${rec.kind}`);
+      }
+      if (rec.sourceIncarnation !== incarnations[rec.root]) {
+        throw new IntegrityViolationError(`Record root incarnation mismatch at sequence ${s}`);
+      }
+      if (rec.kind === 'observation_append' && (!rec.sourceRange || !rec.sourceRange.from || !rec.sourceRange.to)) {
+        throw new IntegrityViolationError(`Observation record missing sourceRange at sequence ${s}`);
+      }
+      if (rec.kind === 'continuity_merge') require('./pilot-file-continuity').assertInstallationScopeBound({
+        roots, terrariumId, incarnation: incarnations.N, scopeSha256: rec.projectedOperation?.installationScopeSha256 });
+
+      validatePublication(rec);
+      const wire = { ...rec };
+      delete wire.digest;
+      if (sha256(canonicalJson(wire)) !== rec.digest) throw new IntegrityViolationError('Mutable publication digest mismatch');
+      records.push(JSON.parse(JSON.stringify(rec)));
+      expectedParent = rec.digest;
+      curSeq += 1n;
+    }
+
+    return records;
+  }
+
+  async function recoverLocked() {
+    assertOpen();
+    require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
+    const reloaded = parsePilotPublicationsLogStrict(pubsLogPath);
+    validateHistoryCheckpoint(pubsDir, stateDir, reloaded);
+    seqState.lastSequence = reloaded.lastSequence;
+    seqState.lastDigest = reloaded.lastDigest;
+    for (const [k, v] of reloaded.publicationsMap) publicationsMap.set(k, v);
+    for (const [k, v] of reloaded.txMap) processedTransactions.set(k, v);
+
+    const intents = listPreparedIntents(intentsDir);
+    const results = [];
+    for (const intentEntry of intents) {
+      const outcome = await reconcileSingleIntent({
+        intentEntry,
+        roots,
+        incarnations,
+        registry,
+        pubsDir,
+        intentsDir,
+        publicationsMap,
+        seqState,
+        stateDir,
+        jsonlStates,
+        processedTransactions,
+        costs
+      });
+      results.push(outcome);
+    }
+    if (results.every(result => result.status !== 'BLOCKED')) writeTip(pubsDir, seqState.lastSequence, seqState.lastDigest);
+    return results;
+  }
+
+  async function recover() {
+    require('./pilot-component-bootstrap').assertAuthenticatedRecoveryAllowed(cohort);
+    return withEntityLock('recovery', recoverLocked, true);
+  }
+
+  function close() {
+    if (serialization && !serialization.isQuiescent()) {
+      throw new BlockedStateError('Cannot close a cohort with active or queued native operations');
+    }
+    if (!closed) {
+      closed = true;
+      journalLockHandle.release();
+    }
+  }
+
+  function blockedUnsupported(category, reason) {
+    throw new BlockedStateError(`Workflow "${category}" is blocked in controlled pilot cohort: ${reason}`, {
+      category,
+      reason,
+      disposition: 'BLOCKED'
+    });
+  }
+
+  // Real native care weight append. The private authority protocol authenticates
+  // the operation, acquires the real baseline cadence and drives the actual native
+  // weight service; the cohort then writes the durable care_append publication.
+  async function appendCareEnabled(args = {}) {
+    assertOpen();
+    const tid = args.terrariumId;
+    assertTerrariumInRegistry(registry, tid);
+    // F7: clone/freeze the whole request on entry, before the serialization queue.
+    const request = require('./pilot-component-cut').deepCloneAndFreeze({
+      workflow: args.workflow, terrariumId: tid, residentId: args.residentId,
+      recordId: args.recordId ?? null, body: args.body
+    });
+    const operationId = request.body && request.body.operation_id;
+    const journal = require('./pilot-file-care-journal').createCareJournalSeam({
+      tid, operationId, request, roots, stateDir, pubsDir, intentsDir,
+      publicationsMap, processedTransactions, seqState, incarnations, costs, jsonlStates, registry
+    });
+    return withEntityLock('care', async () => {
+      if (typeof operationId === 'string' && processedTransactions.has(operationId) &&
+          processedTransactions.get(operationId).kind !== 'care_append') {
+        throw new BlockedStateError('Care operation id reuses a non-care journal transaction id', {
+          category: 'care', reason: 'CARE_OPERATION_ID_CONFLICT'
+        });
+      }
+      // Arm the private channel from inside the cohort serialization + writer-ready
+      // fence. The authority entry point consumes it one-shot; there is no public
+      // arm/set, so a caller cannot supply or forge a journal.
+      CARE_APPEND_CHANNELS.set(cohort, journal);
+      try {
+        return await require('./pilot-component-authority').executeCareAppend(cohort, request);
+      } finally {
+        CARE_APPEND_CHANNELS.delete(cohort);
+      }
+    });
+  }
+
+  function appendCare(args) {
+    if (!careEnabled) return blockedUnsupported('care', 'CARE_PARTIAL_APPEND_UNCERTAINTY');
+    return appendCareEnabled(args || {});
+  }
+
+  function careCustody() {
+    assertOpen();
+    if (!careEnabled) return blockedUnsupported('care', 'CARE_PARTIAL_APPEND_UNCERTAINTY');
+    try {
+      return require('./pilot-component-authority').readCareCustody(cohort);
+    } catch (err) {
+      if (err && err.code === 'CARE_AUTHORITY_REFUSED' && err.reason === 'COHORT_NOT_BOUND') return null;
+      throw err;
+    }
+  }
+
+  const cohort = {
+    registry, roots, journalRoot, contextEvidence, costCounters: costs,
+    get costs() { return costs; },
+    isOpen: () => !closed,
+    isQuiescent: () => Boolean(serialization && serialization.isQuiescent()),
+    appendObservation,
+    putProfile,
+    deleteProfile,
+    mergeContinuity,
+    reserveContinuity,
+    publishReservedContinuity,
+    cursor,
+    readRange,
+    recover,
+    close,
+    appendCare,
+    careCustody,
+    appendContinuity: () => blockedUnsupported('continuity', 'CONTINUITY_PENDING_RESERVATIONS_UNCOMMITTED'),
+    putBaseline: () => blockedUnsupported('baseline', 'BASELINE_REGENERATION_PENDING'),
+    putConfig: () => blockedUnsupported('config', 'CONFIG_WORKFLOW_BLOCKED'),
+    uploadMedia: () => blockedUnsupported('media', 'MEDIA_WORKFLOW_BLOCKED')
+  };
+  Object.assign(cohort, require('./pilot-component-care-consumers').createCohortCareConsumerMethods({
+    cohort,
+    careEnabled,
+    assertOpen,
+    blockedCare: () => blockedUnsupported('care', 'CARE_PARTIAL_APPEND_UNCERTAINTY')
+  }));
+
+  const cohortMethods = Object.freeze({ ...cohort });
+
+  serialization = require('./pilot-file-cohort-serialization').createCohortSerialization({
+    cohort,
+    assertOpen,
+    assertWriterReady,
+    freshGenesis: Boolean(careEnabled && freshBinding && seqState.lastSequence === '0'),
+    assertReservedReady: () => {
+      assertOpen();
+      require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
+    }
+  });
+
+  ENROLLED_PILOT_COHORTS.set(cohort, Object.freeze({
+    roots: roots ? Object.freeze({ ...roots }) : null,
+    journalRoot: journalRoot ? path.resolve(journalRoot) : null,
+    registry: registry ? Object.freeze({ ...registry }) : null,
+    incarnations: incarnations ? Object.freeze({ ...incarnations }) : null,
+    costCounters: costs,
+    terrariumId: terrariumId || null,
+    isOpen: () => !closed, methods: cohortMethods,
+    continuityEnabled: Boolean(continuityEnabled), birthEnabled: Boolean(birthEnabled),
+    reservedPublication: Boolean(reservedPublication), recoveryEnabled: Boolean(recoveryEnabled),
+    authOutboxEnabled: Boolean(authOutboxEnabled), careEnabled: Boolean(careEnabled),
+    freshCareGenesis: Boolean(careEnabled && freshBinding && seqState.lastSequence === '0'), enrolledAtMs: Date.now()
+  }));
+
+  // Register the constructor-owned coordinator once with the private authority closure.
+  require('./pilot-component-authority').attachCareCohortSerialization(cohort, serialization);
+
+  Object.freeze(cohort);
+  return cohort;
+}
+
+function validateEnrolledPilotCohort(cohort, { expectedRoots = null, expectedJournalRoot = null, expectedIncarnations = null } = {}) {
+  if (!cohort || typeof cohort !== 'object') {
+    const err = new Error('Cohort instance is required');
+    err.code = 'UNSUPPORTED_NATIVE_SOURCE';
+    err.reason = 'FORGED_SOURCE_CONTEXT';
+    throw err;
+  }
+  const binding = ENROLLED_PILOT_COHORTS.get(cohort);
+  if (!binding) {
+    const err = new Error('File cohort instance is not an approved enrolled cohort');
+    err.code = 'UNSUPPORTED_NATIVE_SOURCE';
+    err.reason = 'FORGED_SOURCE_CONTEXT';
+    throw err;
+  }
+  if (binding.methods) {
+    for (const [key, origMethod] of Object.entries(binding.methods)) {
+      if (cohort[key] !== origMethod) {
+        const err = new Error(`File cohort method ${key} was replaced or tampered with`);
+        err.code = 'UNSUPPORTED_NATIVE_SOURCE';
+        err.reason = 'FORGED_SOURCE_CONTEXT';
+        throw err;
+      }
+    }
+  }
+  if (typeof binding.isOpen === 'function' && !binding.isOpen()) {
+    throw Object.assign(new Error('File cohort handle bound to context is closed'), { code: 'UNSUPPORTED_NATIVE_SOURCE', reason: 'COHORT_CLOSED' });
+  }
+  if (typeof cohort.isOpen === 'function' && !cohort.isOpen()) {
+    throw Object.assign(new Error('File cohort handle bound to context is closed'), { code: 'UNSUPPORTED_NATIVE_SOURCE', reason: 'COHORT_CLOSED' });
+  }
+  if (expectedJournalRoot && binding.journalRoot !== path.resolve(expectedJournalRoot)) {
+    throw Object.assign(new Error(`Cohort journal root mismatch: expected ${path.resolve(expectedJournalRoot)}, found ${binding.journalRoot}`), { code: 'UNSUPPORTED_NATIVE_SOURCE', reason: 'ROOT_PATH_MISMATCH' });
+  }
+  if (expectedRoots && binding.roots) {
+    for (const r of ['N', 'T', 'R']) {
+      if (expectedRoots[r] && binding.roots[r] && path.resolve(expectedRoots[r]) !== path.resolve(binding.roots[r])) {
+        throw Object.assign(new Error(`Cohort root ${r} path mismatch`), { code: 'UNSUPPORTED_NATIVE_SOURCE', reason: 'ROOT_PATH_MISMATCH' });
+      }
+    }
+  }
+  if (expectedIncarnations && binding.incarnations) {
+    for (const r of ['N', 'T', 'R']) {
+      if (expectedIncarnations[r] && binding.incarnations[r] !== expectedIncarnations[r]) {
+        throw Object.assign(new Error(`Cohort incarnation ${r} mismatch`), { code: 'UNSUPPORTED_NATIVE_SOURCE', reason: 'INCARNATION_MISMATCH' });
+      }
+    }
+  }
+  return binding;
+}
+
+function getEnrolledPilotCohort(cohort) {
+  if (!cohort || typeof cohort !== 'object') return null;
+  return ENROLLED_PILOT_COHORTS.get(cohort) || null;
+}
+
+function reopenPilotFileCohort(options = {}) {
+  return createPilotFileCohort({ ...options, reopenOnly: true });
+}
+
+function getActiveContinuityOperation(operation) {
+  const record = continuityOperations.lookup(operation);
+  validateEnrolledPilotCohort(record.cohort);
+  return record;
+}
+
+function getActiveObservationOperation(operation) {
+  let binding;
+  try { binding = observationOperations.lookup(operation); }
+  catch { throw Object.assign(new Error('Observation operation was not issued by the genuine native-lock cohort'), {
+    code: 'FORGED_OBSERVATION_OPERATION_CAPABILITY'
+  }); }
+  validateEnrolledPilotCohort(binding.cohort);
+  return binding;
+}
+
+function getActiveReservationOperation(operation) {
+  const record = reservationOperations.lookup(operation);
+  validateEnrolledPilotCohort(record.cohort);
+  return record;
+}
+
+module.exports = {
+  createCostCounters,
+  assertTerrariumInRegistry,
+  validateTransactionId,
+  checkIncarnationsComplete,
+  ensureTerrariumBaseline,
+  createPilotFileCohort,
+  reopenPilotFileCohort,
+  validateEnrolledPilotCohort,
+  getEnrolledPilotCohort,
+  consumeCareJournal,
+  getActiveContinuityOperation,
+  getActiveObservationOperation,
+  getActiveReservationOperation,
+  CAP_PROFILE_MAX_BYTES
+};
+
+// One-shot read-and-clear of the private care-append channel. The authority entry
+// point calls this; it is the only consumer and it never arms.
+function consumeCareJournal(cohort) {
+  if (!cohort || typeof cohort !== 'object') return null;
+  const journal = CARE_APPEND_CHANNELS.get(cohort) || null;
+  CARE_APPEND_CHANNELS.delete(cohort);
+  return journal;
+}

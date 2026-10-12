@@ -1,0 +1,76 @@
+{
+  "benchmark": {
+    "classical_images": 12,
+    "iterations": 3,
+    "job_overlap": {
+      "capture_processes_started": 0,
+      "load_average_start": [
+        1.9111,
+        1.3921,
+        1.2432
+      ],
+      "parallel_workers": 1,
+      "service_control_calls": 0
+    },
+    "latency_ms": {
+      "median_per_image": 1.0224,
+      "p95_per_image": 1.4427
+    },
+    "peak_memory_mib": 159.6719,
+    "within_frozen_budget": true
+  },
+  "contamination_checks": {
+    "all_suppressed": true,
+    "fixtures": 4
+  },
+  "frozen_config_sha256": "b0307c444a08d8f3c0907a3ae7a68781b68af38dfb96f86fe74068de986e987f",
+  "history_scan": {
+    "records": 0,
+    "status": "not_provided",
+    "writes": 0
+  },
+  "keeper_visible_alerts": "disabled_shadow_only",
+  "metrics": {
+    "duplicate_alert_rate": {
+      "legacy": {
+        "count": 2,
+        "denominator": 4
+      },
+      "p0_shadow": {
+        "count": 0,
+        "denominator": 1
+      }
+    },
+    "false_alert_rate": {
+      "legacy": {
+        "count": 4,
+        "denominator": 4
+      },
+      "p0_shadow": {
+        "count": 0,
+        "denominator": 4
+      }
+    },
+    "insufficient_data_rate": {
+      "p0_shadow": {
+        "count": 1,
+        "denominator": 4
+      }
+    },
+    "labeled_anomaly_event_recall": {
+      "legacy": {
+        "count": 0,
+        "denominator": 1
+      },
+      "p0_shadow": {
+        "count": 1,
+        "denominator": 1
+      }
+    }
+  },
+  "workflow_checks": {
+    "keeper_confirmed_rebaseline_starts_new_epoch": true,
+    "learning_cycle_established": true,
+    "measurements_only_rollback": true
+  }
+}

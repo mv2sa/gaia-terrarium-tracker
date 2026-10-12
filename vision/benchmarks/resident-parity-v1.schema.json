@@ -1,0 +1,115 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://terrarium-tracker.local/schemas/resident-parity-v1.schema.json",
+  "title": "Private resident recognition parity manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_version",
+    "privacy",
+    "split_policy",
+    "records",
+    "aggregate"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "contract_version": { "const": "resident-parity-v1" },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["identifiers", "contains_paths", "contains_names", "contains_raw_notes"],
+      "properties": {
+        "identifiers": { "const": "salted_hmac_only" },
+        "contains_paths": { "const": false },
+        "contains_names": { "const": false },
+        "contains_raw_notes": { "const": false }
+      }
+    },
+    "split_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["strategy", "proportions", "test_use"],
+      "properties": {
+        "strategy": { "const": "per_enclosure_contiguous_time" },
+        "proportions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["train", "calibration", "validation", "test"],
+          "properties": {
+            "train": { "const": 0.5 },
+            "calibration": { "const": 0.2 },
+            "validation": { "const": 0.15 },
+            "test": { "const": 0.15 }
+          }
+        },
+        "test_use": { "const": "final_evaluation_only" }
+      }
+    },
+    "records": {
+      "type": "array",
+      "maxItems": 100000,
+      "items": { "$ref": "#/definitions/record" }
+    },
+    "aggregate": { "type": "object" }
+  },
+  "definitions": {
+    "neutralId": {
+      "type": "string",
+      "pattern": "^[a-z]+-[0-9a-f]{16}$"
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "frame_id",
+        "frame_hash",
+        "hash_basis",
+        "enclosure_id",
+        "resident_id",
+        "capture_source",
+        "illumination",
+        "split",
+        "time_group",
+        "pipeline",
+        "keeper_decision",
+        "expected_resident_present",
+        "historical_prediction",
+        "confidence",
+        "provider_outcome",
+        "duplicate_count"
+      ],
+      "properties": {
+        "frame_id": { "$ref": "#/definitions/neutralId" },
+        "frame_hash": {
+          "type": "string",
+          "pattern": "^hmac-sha256:[0-9a-f]{64}$"
+        },
+        "hash_basis": { "enum": ["content", "identity_fallback"] },
+        "enclosure_id": { "$ref": "#/definitions/neutralId" },
+        "resident_id": { "$ref": "#/definitions/neutralId" },
+        "capture_source": { "enum": ["fixed_camera", "keeper_upload"] },
+        "illumination": { "enum": ["day", "night", "unknown"] },
+        "split": { "enum": ["train", "calibration", "validation", "test"] },
+        "time_group": { "type": "string", "pattern": "^time-(unknown|[0-9]{4})$" },
+        "pipeline": { "enum": ["pre_mind_eye", "mind_eye", "unknown"] },
+        "keeper_decision": {
+          "enum": [
+            "confirmation",
+            "false_positive",
+            "missed_sighting",
+            "uncertain",
+            "unreviewed"
+          ]
+        },
+        "expected_resident_present": { "type": ["boolean", "null"] },
+        "historical_prediction": { "type": ["boolean", "null"] },
+        "confidence": { "enum": ["low", "medium", "high", null] },
+        "provider_outcome": {
+          "enum": ["success", "failure", "unattributed", "deterministic", "unknown"]
+        },
+        "duplicate_count": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

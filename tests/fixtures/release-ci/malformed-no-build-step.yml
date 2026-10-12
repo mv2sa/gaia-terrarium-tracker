@@ -1,0 +1,14 @@
+# Fixture: workflow with NO docker/build-push-action step at all (malformed).
+# This is a committed test fixture for parity rejection tests.
+
+name: Malformed (no build step)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "no build step here"

@@ -1,0 +1,113 @@
+  <!-- Onboarding Wizard Modal -->
+  <div class="onboarding-overlay" id="onboarding-overlay" hidden>
+    <div class="onboarding-modal glass-card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+      <div class="onboarding-header">
+        <h2 id="onboarding-title">🌱 New Terrarium Setup</h2>
+        <button type="button" id="onboarding-close" class="onboarding-close" aria-label="Close">×</button>
+      </div>
+      <div class="onboarding-steps" id="onboarding-steps">
+        <span class="onboarding-step active" data-step="1">1 · Basics</span>
+        <span class="onboarding-step" data-step="2">2 · Resident</span>
+        <span class="onboarding-step" data-step="3">3 · Care Sheet</span>
+      </div>
+      <p id="onboarding-step-status" class="visually-hidden" aria-live="polite"></p>
+      <div id="onboarding-error" class="onboarding-error" role="alert" hidden></div>
+      <div class="onboarding-body">
+        <!-- Step 1: Basics -->
+        <div class="onboarding-pane active" data-pane="1">
+          <div class="form-group">
+            <label for="ob-name">Terrarium Name <span class="req">*</span></label>
+            <input type="text" id="ob-name" maxlength="80" required placeholder="e.g. Tropical Vivarium">
+          </div>
+          <div class="form-group">
+            <label for="ob-theme">Color Theme</label>
+            <select id="ob-theme" class="custom-select">
+              <option value="tropical">Tropical Forest (green)</option>
+              <option value="savannah">Savannah Desert (amber)</option>
+              <option value="treebark">Tree Bark (woodland brown)</option>
+              <option value="wetlands">Wetlands (teal)</option>
+            </select>
+          </div>
+          <label class="ob-check"><input type="checkbox" id="ob-camera" class="switch-input" role="switch"> Has camera (image history &amp; timelapse) <span class="switch-state" aria-hidden="true"></span></label>
+          <label class="ob-check"><input type="checkbox" id="ob-sensors" class="switch-input" role="switch"> Has sensors (climate telemetry) <span class="switch-state" aria-hidden="true"></span></label>
+          <div class="demo-onboarding-callout">
+            <strong>Want to explore first?</strong>
+            <p>Provision an isolated demo workspace. It uses no real photos, no real sensor records, and no live sensor or camera. It will remain isolated from real enclosure data.</p>
+            <p id="demo-launcher-status">Arcadia requires Local Auth to be enabled and an authenticated session.</p>
+            <button type="button" id="btn-start-demo-mode" class="btn secondary" aria-describedby="demo-launcher-status">🧪 Explore Demo</button>
+          </div>
+        </div>
+        <!-- Step 2: Resident -->
+        <div class="onboarding-pane" data-pane="2">
+          <label class="ob-check">
+            <input type="checkbox" id="ob-has-resident" class="switch-input" role="switch" checked>
+            This enclosure has an active resident
+            <span class="switch-state" aria-hidden="true"></span>
+          </label>
+          <div id="ob-resident-fields">
+            <div class="form-group">
+              <label for="ob-species">Resident Species <span class="req">*</span></label>
+              <input type="text" id="ob-species" placeholder="e.g. Species name">
+            </div>
+            <div class="form-group">
+              <label for="ob-resident">Resident Name</label>
+              <input type="text" id="ob-resident" placeholder="e.g. the individual's name (optional)">
+            </div>
+            <div class="form-group">
+              <label for="ob-gender">Gender</label>
+              <select id="ob-gender" class="custom-select">
+                <option value="unknown_unsexed">Unknown / Unsexed</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+              <label class="ob-check">
+                <input type="checkbox" id="ob-gender-confirmed">
+                Gender confirmed
+              </label>
+            </div>
+            <div class="form-group">
+              <label for="ob-origin">Origin / Breeder</label>
+              <input type="text" id="ob-origin" placeholder="Breeder, rescue, or acquisition notes (optional)">
+            </div>
+            <div class="form-group">
+              <label for="ob-dob">Estimated Date of Birth</label>
+              <input type="date" id="ob-dob" class="custom-date-input">
+              <label class="ob-check">
+                <input type="checkbox" id="ob-dob-confirmed">
+                Date of birth confirmed
+              </label>
+            </div>
+            <div class="form-group">
+              <label for="ob-diet">Staple Diet (one item per line)</label>
+              <textarea id="ob-diet" rows="3" placeholder="Staple feeder&#10;Occasional treat&#10;Supplement schedule (optional)"></textarea>
+            </div>
+          </div>
+          <p class="section-desc" id="ob-residentless-note" hidden>🌱 You can add a resident anytime in Settings &rarr; Residents &amp; Care. Environment, sensors, schedules, plants, cleanup crew, photos/uploads, and camera habitat observations all continue normally.</p>
+        </div>
+        <!-- Step 3: Care Sheet -->
+        <div class="onboarding-pane" data-pane="3">
+          <div id="ob-care-sheet-fields">
+            <p class="section-desc onboarding-care-sheet-intro">Optional. The care sheet is the authoritative source for species care. Generate one from the species, paste your own, or skip and add it later in Settings.</p>
+            <div class="onboarding-care-sheet-actions">
+              <label class="btn secondary small file-upload-label">📎 Upload .txt/.md<input type="file" id="ob-care-sheet-file" accept=".txt,.md,text/plain,text/markdown" class="visually-hidden" aria-label="Upload a care sheet file (.txt or .md)"></label>
+            </div>
+            <div class="form-group">
+              <label for="ob-care-sheet">Animal Care Sheet</label>
+              <textarea id="ob-care-sheet" data-preserve-whitespace="true" rows="10" placeholder="Generate, paste, or upload a care sheet — or skip for now."></textarea>
+            </div>
+          </div>
+          <p class="section-desc" id="ob-care-sheet-residentless-note" hidden>🌱 Care sheets are tied to a resident's species. Add a resident in Settings &rarr; Residents &amp; Care to attach one later.</p>
+        </div>
+      </div>
+      <div class="onboarding-footer">
+        <button type="button" id="onboarding-back" class="btn secondary" disabled>Back</button>
+        <span class="onboarding-spacer"></span>
+        <button type="button" id="onboarding-next" class="btn primary">Next</button>
+        <button type="button" id="onboarding-create" class="btn primary" hidden>Create Terrarium</button>
+      </div>
+    </div>
+  </div>
+  <script src="/vendor/chart.umd.min.js"></script>
+  <script id="app-module" type="module" src="app.js"></script>
+</body>
+</html>

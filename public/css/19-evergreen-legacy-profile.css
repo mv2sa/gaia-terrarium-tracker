@@ -1,0 +1,395 @@
+/* Evergreen EV-02 Phase 3: archived-resident legacy profile editor, its keeper-selected
+   identity-reference media picker, the protected-export disclosure surface, and the protected
+   resident-profile restore panel inside Backup & Restore. Kept as its own contiguous partial
+   (rather than folded into 07-uploads-gallery.css or 11-settings-residents-care.css) so those
+   existing files stay under the soft file-size cap. */
+
+/* Evergreen EV-02: archived roster card action row (Legacy profile + Reactivate). Wraps rather
+   than overflowing on narrow/short-landscape viewports. */
+.resident-archived-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* Legacy Profile modal: a wider, persistent editor + media/export shell (mirrors
+   `.benchmark-modal`'s "large content modal shell" proportions in
+   public/css/15-modals-utilities.css rather than the compact `.lifecycle-modal-card` above,
+   because a story textarea, a bounded highlight list, a media grid, and export progress all need
+   real room). Bounded viewport height keeps the title/close visible while the body scrolls. */
+.legacy-profile-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(var(--space-3-5), 3vw, var(--space-8));
+  background: rgba(3, 8, 4, 0.72);
+  backdrop-filter: blur(10px);
+}
+
+.legacy-profile-modal[hidden] {
+  display: none;
+}
+
+.legacy-profile-modal-card {
+  width: min(760px, 100%);
+  max-height: 90vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(var(--space-4-5), 2.5vw, var(--space-7));
+}
+
+.legacy-profile-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-shrink: 0;
+}
+
+.legacy-profile-modal-title {
+  margin: 0;
+}
+
+/* The header close is a bare icon control. The shared `.btn-close` only reaches the 44x44 touch
+   minimum on coarse/small viewports, so guarantee it here for the desktop width too. */
+.legacy-profile-modal-header .btn-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+}
+
+.legacy-profile-modal-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: var(--space-4);
+  padding-inline-end: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* One consistent block rhythm for story, highlights, conflict, and the save/highlight action
+   row. As a plain block container the editor used to stack these with no gap at all, which is
+   what left the save state visually unrelated to the highlight button above it. */
+.legacy-profile-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Read-only lifecycle facts stay visually distinct from the editable highlight dates below:
+   a quiet bordered summary block, muted label column, never rendered as form inputs. */
+.legacy-profile-lifecycle-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-3-5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.legacy-profile-lifecycle-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.legacy-profile-lifecycle-label {
+  color: var(--text-secondary);
+}
+
+.legacy-profile-detached-note {
+  margin: var(--space-1) 0 0;
+}
+
+.legacy-profile-status[hidden] {
+  display: none;
+}
+
+.legacy-profile-highlights {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.legacy-profile-highlights-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.legacy-profile-highlight-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 220px) 1fr auto;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--radius-md);
+}
+
+.legacy-profile-optional-tag {
+  color: var(--text-secondary);
+  font-weight: 400;
+  font-size: var(--text-xs);
+}
+
+.legacy-profile-conflict {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2-5);
+  color: var(--accent-warning);
+  font-size: var(--text-sm);
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 40%, transparent);
+  background: color-mix(in srgb, var(--accent-warning) 10%, transparent);
+  border-radius: var(--radius-md);
+  padding: var(--space-2-5) var(--space-3);
+  margin: 0;
+}
+
+.legacy-profile-conflict[hidden] {
+  display: none;
+}
+
+.legacy-profile-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+
+.legacy-profile-save-state {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.legacy-profile-media-section,
+.legacy-profile-export-section {
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--space-4);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* Heading + helper read as one unit: a tight title/description pair that a block margin then
+   separates from the media grid or the export controls. Resetting the shared `.section-desc`
+   bottom margin leaves the header's own gap as the only heading-to-helper spacing. */
+.legacy-profile-section-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-4);
+}
+
+.legacy-profile-section-header .section-desc {
+  margin-bottom: 0;
+}
+
+.legacy-profile-media-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--space-3);
+}
+
+/* One selection card per server-issued slot: the shared evidence image button (thumbnail that
+   opens the original in the shared lightbox) above its own export checkbox row. The card itself is
+   no longer a <label>, so the two controls stay independent. */
+.legacy-profile-media-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2-5);
+  padding: var(--space-2-5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  text-align: center;
+  font-size: var(--text-sm);
+  min-width: 0;
+}
+
+/* Neutralize the standalone evidence-card chrome so the shared media button nests cleanly here
+   instead of drawing a second bordered card inside this one. */
+.legacy-profile-media-item .evidence-media {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.legacy-profile-media-item .evidence-image-button {
+  min-height: var(--touch-target-min);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.legacy-profile-media-item .evidence-media img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+
+.legacy-profile-media-item .evidence-thumbnail-error {
+  min-height: var(--touch-target-min);
+  width: 100%;
+  justify-content: center;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* The export checkbox row: its own full-width 44px+ target, so selecting never activates the
+   image button and activating the image never toggles selection. */
+.legacy-profile-media-select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--touch-target-min);
+  padding-inline: var(--space-1);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.legacy-profile-media-select:focus-within {
+  outline: 2px solid var(--forest-light);
+  outline-offset: 2px;
+}
+
+.legacy-profile-export-status {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  white-space: pre-line;
+  margin-bottom: var(--space-4);
+}
+
+/* An empty status contributes no vertical rhythm; once it has a message it joins the same
+   `--space-4` block spacing before the export actions. It stays in the accessibility tree
+   (never display:none) so its live-region announcement is not suppressed. */
+.legacy-profile-export-status:empty {
+  margin-bottom: 0;
+}
+
+.legacy-profile-export-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .legacy-profile-modal-card {
+    max-height: 94vh;
+  }
+
+  .legacy-profile-highlight-row {
+    grid-template-columns: 1fr;
+  }
+
+  .legacy-profile-highlight-row .legacy-highlight-remove {
+    justify-self: start;
+  }
+
+  /* Stack the save state above a full-width save action so its spacing matches the block rhythm
+     above it instead of wrapping unpredictably in a crowded row. */
+  .legacy-profile-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .legacy-profile-actions .btn {
+    width: 100%;
+  }
+
+  /* Lay the picker out as compact rows instead of tall 2-column cards: with a square thumbnail
+     and its own checkbox/slot label on the same row, selection stays visible beside the photo
+     rather than being cut off below the viewport fold. */
+  .legacy-profile-media-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2-5);
+  }
+
+  .legacy-profile-media-item {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-3);
+    text-align: start;
+  }
+
+  .legacy-profile-media-item .evidence-media {
+    width: var(--space-15);
+    flex: 0 0 auto;
+  }
+
+  /* The compact mobile thumbnail is narrower than the default preview-unavailable message, so
+     keep that fallback from wrapping into a tall column of text. */
+  .legacy-profile-media-item .evidence-thumbnail-error {
+    font-size: var(--text-xs);
+    padding: var(--space-1);
+  }
+
+  .legacy-profile-media-select {
+    flex: 1 1 auto;
+    width: auto;
+    justify-content: flex-start;
+  }
+}
+
+/* Short-landscape phones (Redline responsive contract): keep the title/close row and the
+   bottom-most visible actions reachable without the header itself scrolling out of view. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .legacy-profile-modal-card {
+    max-height: 96vh;
+  }
+
+  .legacy-profile-modal-body {
+    margin-top: var(--space-2-5);
+  }
+}
+
+/* Evergreen EV-02: protected resident-profile restore panel, shown in place of the v1 Dry
+   Run/Apply Restore controls once a protected archive is detected via the upload-once job flow. */
+.protected-restore-panel {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.protected-restore-panel h4 {
+  margin: 0;
+}
+
+.protected-restore-recovery {
+  margin: 0;
+  color: var(--accent-warning);
+  font-size: var(--text-sm);
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 40%, transparent);
+  background: color-mix(in srgb, var(--accent-warning) 10%, transparent);
+  border-radius: var(--radius-md);
+  padding: var(--space-2-5) var(--space-3);
+}
+
+.protected-restore-recovery[hidden] {
+  display: none;
+}

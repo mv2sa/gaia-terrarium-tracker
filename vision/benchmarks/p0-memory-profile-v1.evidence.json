@@ -1,0 +1,196 @@
+{
+  "app_mode": "measurements_only",
+  "controls": {
+    "capture_processes_started": 0,
+    "fixture_dimensions_changed": false,
+    "frozen_me09_thresholds_changed": false,
+    "production_control_calls": 0,
+    "production_data_writes": 0,
+    "production_runtime_edited": false
+  },
+  "corrected_methodology": {
+    "accounting": "external_linux_proc_status_vmhwm_after_analysis_before_reap",
+    "canonical_cli_completed_before_sampling": true,
+    "child_peak_rss_mib": 69.4414,
+    "fixture_validation_before_child": true,
+    "full_runtime_imported_before_sampling": true,
+    "parent_or_aggregate_rss_used": false,
+    "production_overlap_rerun": false
+  },
+  "diagnostic_high_water_reproduction": {
+    "after_release": {
+      "proc_vmhwm_mib": 270.2188,
+      "proc_vmrss_mib": 71.4336,
+      "rusage_maxrss_mib": 270.2188
+    },
+    "interpretation": "A released transient allocation can reproduce the recorded number while leaving the worker near 71 MiB resident. This diagnostic allocation is not benchmark evidence.",
+    "transient_peak": {
+      "proc_vmhwm_mib": 270.4883,
+      "proc_vmrss_mib": 270.4883,
+      "rusage_maxrss_mib": 270.2188
+    },
+    "warmed_worker": {
+      "proc_vmhwm_mib": 71.4844,
+      "proc_vmrss_mib": 71.4922,
+      "rusage_maxrss_mib": 71.3438
+    }
+  },
+  "docker_profile": {
+    "classical_2304_vmhwm_mib": 55.207,
+    "image": "current_classical_runtime",
+    "runtime_import_vmhwm_mib": 55.457
+  },
+  "fresh_cli_children": {
+    "frozen_24x18": {
+      "all_outputs_identical": true,
+      "runs": 5,
+      "vmhwm_mib_max": 69.6797,
+      "vmhwm_mib_min": 69.332
+    },
+    "synthetic_640x480_unresized": {
+      "all_outputs_identical": true,
+      "runs": 5,
+      "vmhwm_mib_max": 79.207,
+      "vmhwm_mib_min": 78.6133
+    }
+  },
+  "historical_evidence": {
+    "frozen_budget_mib": 256.0,
+    "me09_committed_peak_mib": 159.6719,
+    "production_observer_committed_peak_mib": 270.4883,
+    "production_observer_committed_peak_validity": "invalid_superseded_measurement_boundary",
+    "production_observer_overage_mib": 14.4883,
+    "production_overlap_validity": "invalid_uncorrelated_descendants"
+  },
+  "host_profile": {
+    "exact_five_second_observer": {
+      "classical_images": 12,
+      "observer_peak_after_end_to_end_mib": 74.4883,
+      "peak_classical_mib": 74.0703,
+      "runtime_checks": 3,
+      "within_frozen_budget": true
+    },
+    "fresh_me09_peak_mib": 68.8477,
+    "numpy_version": "2.2.6",
+    "opencv_version": "4.12.0",
+    "pillow_version": "12.1.1",
+    "python_version": "3.14.4"
+  },
+  "options": {
+    "buffer_release": {
+      "after_100_rss_mib": 68.5742,
+      "after_gc_rss_mib": 68.5742,
+      "after_malloc_trim_rss_mib": 63.2578,
+      "high_water_changed": false,
+      "recommendation": "Do not add allocator controls; the production runner already exits after each image."
+    },
+    "decode_cache": {
+      "memoized_vmhwm_mib": 77.3359,
+      "normal_imread_calls": 5,
+      "normal_vmhwm_mib": 76.4102,
+      "outputs_identical": true,
+      "recommendation": "Do not retain decoded arrays; the tested cache increased peak memory.",
+      "unique_memoized_decodes": 3
+    },
+    "module_separation": {
+      "current_observer_peak_classical_mib": 74.0703,
+      "expected_reduction_mib": 18.5312,
+      "isolated_classical_2304_vmhwm_mib": 55.5391,
+      "isolated_fixture_validator_vmhwm_mib": 27.9844,
+      "projected_budget_margin_mib": 200.4609,
+      "recommendation": "Validate fixtures separately, then measure a fresh classical child through proc VmHWM."
+    },
+    "opencv_one_thread": {
+      "classical_output_identical": true,
+      "default_threads": 8,
+      "default_virtual_mib": 713.5078,
+      "one_thread_count": 1,
+      "one_thread_virtual_mib": 209.4766,
+      "recommendation": "Optional scheduling guard only; it is not needed for the RSS fix and needs representative-input validation.",
+      "repeated_runtime_default_vmhwm_mib": 73.2578,
+      "repeated_runtime_one_thread_vmhwm_mib": 71.6133
+    }
+  },
+  "privacy": {
+    "command_lines_emitted": false,
+    "image_content_emitted": false,
+    "operational_identifiers_emitted": false,
+    "operational_paths_emitted": false
+  },
+  "profile_schema_version": 1,
+  "recommendation": {
+    "corrected_child_margin_mib": 186.5586,
+    "fix": "Implemented: gate a fresh canonical full-runtime analyzer child using external Linux VmHWM after its completion handshake.",
+    "production_change_required": "disabled_by_default_runner_lifecycle_registration_only",
+    "repeat_condition": "Repeat the corrected 960-second production window with runner-correlated analyzer overlap before clearing the operational gate."
+  },
+  "root_cause": {
+    "classification": "measurement_boundary_contamination",
+    "detail": "Both benchmark implementations report process-lifetime resource ru_maxrss after imports, validation, and earlier work. Fresh proc-scoped workers stay below 80 MiB, so 270.4883 MiB is not attributable to the current classical runtime or image stages.",
+    "irreducible": false,
+    "status": "proven"
+  },
+  "stage_profile_frozen_24x18": [
+    {
+      "stage": "interpreter",
+      "vmhwm_mib": 13.2812,
+      "vmrss_mib": 13.2812
+    },
+    {
+      "stage": "PIL Image import",
+      "vmhwm_mib": 21.6875,
+      "vmrss_mib": 21.6875
+    },
+    {
+      "stage": "PIL verify",
+      "vmhwm_mib": 23.5664,
+      "vmrss_mib": 23.5664
+    },
+    {
+      "stage": "NumPy import",
+      "vmhwm_mib": 33.3477,
+      "vmrss_mib": 33.3477
+    },
+    {
+      "stage": "OpenCV import",
+      "vmhwm_mib": 58.2617,
+      "vmrss_mib": 58.2617
+    },
+    {
+      "stage": "OpenCV decode retained",
+      "vmhwm_mib": 61.5391,
+      "vmrss_mib": 61.5391
+    },
+    {
+      "stage": "runtime stage imports",
+      "vmhwm_mib": 66.9844,
+      "vmrss_mib": 66.9844
+    },
+    {
+      "stage": "capture context",
+      "vmhwm_mib": 67.3945,
+      "vmrss_mib": 67.3945
+    },
+    {
+      "stage": "quality",
+      "vmhwm_mib": 68.0195,
+      "vmrss_mib": 68.0195
+    },
+    {
+      "stage": "color",
+      "vmhwm_mib": 68.8789,
+      "vmrss_mib": 68.8789
+    },
+    {
+      "stage": "motion",
+      "vmhwm_mib": 71.5195,
+      "vmrss_mib": 71.5195
+    },
+    {
+      "stage": "baseline and anomaly",
+      "vmhwm_mib": 71.5234,
+      "vmrss_mib": 71.5234
+    }
+  ],
+  "status": "methodology_corrected_operational_rerun_required"
+}

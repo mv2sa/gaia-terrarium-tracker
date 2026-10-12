@@ -1,0 +1,101 @@
+{
+  "current_cycle_gate": {
+    "approved_candidate_ids": [],
+    "approved_candidate_signal_pairs": [],
+    "frozen_criteria_sha256": "78613acfbdcd83c10d2eae64a169f99e6ebb3959294ea05dec3ed4f1f3fce978",
+    "preflight_decision": "no_candidate_passed_preflight",
+    "preflight_inventory_sha256": "b3d2e68066fc00fb91d07624663be1ed11136daba2b46c8ecfeb672ec8575472"
+  },
+  "cycle_deliverable_status": "complete",
+  "frozen_evaluation_status": "blocked",
+  "future_real_data_requirements": {
+    "allowed_labels": [
+      "animal_candidate",
+      "glass_obstruction",
+      "substrate_leaf_litter",
+      "unknown",
+      "vegetation",
+      "water",
+      "wood_decor"
+    ],
+    "annotation_geometry": "normalized_xywh_bbox_or_mask",
+    "annotation_review": "keeper_reviewed",
+    "coverage_required_in_each_held_out_split": {
+      "capture_types": [
+        "fixed_camera",
+        "keeper_upload"
+      ],
+      "conditions": [
+        "blur",
+        "condensation",
+        "dirty_glass",
+        "glare",
+        "lighting_transition",
+        "occlusion",
+        "planted",
+        "reflection",
+        "unplanted"
+      ],
+      "framing": [
+        "full_frame",
+        "partial"
+      ],
+      "illumination": [
+        "day",
+        "night",
+        "transition"
+      ]
+    },
+    "every_real_frame_references": [
+      "consent_reference",
+      "license_reference",
+      "provenance_reference"
+    ],
+    "holdout_strategy": "grouped-contiguous-v1",
+    "holdout_units": [
+      "enclosure_id",
+      "camera_id",
+      "contiguous_time"
+    ],
+    "labels_required_in_each_held_out_split": [
+      "animal_candidate",
+      "glass_obstruction",
+      "substrate_leaf_litter",
+      "unknown",
+      "vegetation",
+      "water",
+      "wood_decor"
+    ],
+    "minimum_distinct_illumination_contexts_per_label": 2,
+    "minimum_negative_frames_per_label_per_split": 1,
+    "minimum_positive_geometries_per_label_per_split": 1,
+    "required_splits": [
+      "validation",
+      "test"
+    ],
+    "signal_labels": {
+      "glass_obstruction_quality": [
+        "glass_obstruction",
+        "unknown"
+      ],
+      "semantic_label_presence": [
+        "animal_candidate",
+        "glass_obstruction",
+        "substrate_leaf_litter",
+        "unknown",
+        "vegetation",
+        "water",
+        "wood_decor"
+      ]
+    },
+    "source_evidence": "real_keeper_frames_only",
+    "synthetic_or_generated_labels_eligible": false
+  },
+  "reason": "Zero candidate-signal pairs passed preflight, and no eligible real labels exist.",
+  "schema_version": 2,
+  "synthetic_reference": {
+    "adoption_gate_eligible": false,
+    "pack": "mind-eye-p1-readiness-generated-pack",
+    "purpose": "tooling_privacy_and_contract_validation_only"
+  }
+}

@@ -1,0 +1,675 @@
+/* v8 ignore start -- Settings DOM/state orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
+import { appState } from '../../app-state.js';
+import * as dirtyTracking from '../../domain/dirty-tracking.js';
+import * as tabUrlState from '../core/tab-url-state.js';
+import { currentRole } from '../auth/role.js';
+import {
+  BASELINE_SETTINGS_SUBPAGE_IDS,
+  SETTINGS_DIRTY_CONTAINER_IDS,
+  SETTINGS_SUBPAGE_ALIASES,
+  SETTINGS_SUBPAGES,
+  baselineSaveLabelForSubPage,
+  isSettingsSubPageVisible,
+  visibleSettingsSubPageIds
+} from './constants.js';
+
+let activeCtx = null;
+
+// Oracle ora-20 (2b/2c): a per-key override for the generic structural DOM-snapshot dirty check
+// below. `public/app/features/settings/sensors.js` registers one for `sensorAssignment` because
+// its V8 Phase E editor's own node <select> lives INSIDE the same tracked container as the
+// editable probe rows — a plain structural field-value diff would treat the Owner merely picking
+// a different node (or the container being entirely replaced by the review/cross-node/stale-CAS
+// markup, which has a completely different field set) as a false-positive "unsaved change" even
+// when the actual probe draft has zero net edits. A registered provider returns a semantically
+// meaningful, JSON-comparable value instead of a raw DOM field enumeration; returning `undefined`
+// defers to the ordinary structural snapshot (used by the legacy V7 scan-driven flow, whose rows
+// really are plain, stable form fields the structural comparison already handles correctly).
+const dirtySnapshotProviders = {};
+
+export function registerDirtySnapshotProvider(key, providerFn) {
+  dirtySnapshotProviders[key] = typeof providerFn === 'function' ? providerFn : null;
+}
+
+function dep(name) {
+  return activeCtx?.deps?.[name];
+}
+
+function action(name) {
+  return activeCtx?.actions?.[name];
+}
+
+function call(name, ...args) {
+  const fn = dep(name) || action(name);
+  return typeof fn === 'function' ? fn(...args) : undefined;
+}
+
+export function init(ctx) {
+  activeCtx = ctx;
+  call('resetLiveMonitorModeSetting');
+  appState.settingsDirtyTrackers = dirtyTracking.createDirtyTrackerRegistry(Object.keys(SETTINGS_DIRTY_CONTAINER_IDS));
+  return ctx;
+}
+
+function settingsDirtyContainer(key) {
+  const id = SETTINGS_DIRTY_CONTAINER_IDS[key];
+  return id ? document.getElementById(id) : null;
+}
+
+export function snapshotFormFields(container) {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('input, select, textarea'))
+    .filter(el => el.dataset?.dirtyIgnore !== 'true')
+    .map(el => {
+      if (el.type === 'checkbox' || el.type === 'radio') {
+        return { tag: el.tagName.toLowerCase(), type: el.type, key: el.id || el.name || '', checked: !!el.checked };
+      }
+      return { tag: el.tagName.toLowerCase(), type: el.type || '', key: el.id || el.name || '', value: el.value };
+    });
+}
+
+// The current comparable snapshot for `key`: a registered provider's value when it returns
+// anything other than `undefined`, otherwise the ordinary structural DOM-field enumeration.
+function currentDirtySnapshot(key) {
+  const provider = dirtySnapshotProviders[key];
+  if (provider) {
+    const value = provider();
+    if (value !== undefined) return value;
+  }
+  return snapshotFormFields(settingsDirtyContainer(key));
+}
+
+export function markSettingsFormClean(key) {
+  const tracker = appState.settingsDirtyTrackers?.[key];
+  if (!tracker) return;
+  if (!dirtySnapshotProviders[key] && !settingsDirtyContainer(key)) return;
+  tracker.markClean(currentDirtySnapshot(key));
+  updateSettingsDirtyIndicator();
+}
+
+export function isSettingsFormDirty(key) {
+  const tracker = appState.settingsDirtyTrackers?.[key];
+  if (!tracker) return false;
+  if (!dirtySnapshotProviders[key] && !settingsDirtyContainer(key)) return false;
+  return tracker.isDirty(currentDirtySnapshot(key));
+}
+
+
+export function anySettingsFormDirty() {
+  return Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).some(isSettingsFormDirty);
+}
+
+function resetAllSettingsDirtyTrackers(preserve = []) {
+  resetSettingsDirtyTrackers(Object.keys(appState.settingsDirtyTrackers || {}).filter(key => !preserve.includes(key)));
+}
+
+export function resetSettingsDirtyTrackers(keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS)) {
+  if (keys.includes('liveMonitorMode')) call('resetLiveMonitorModeSetting');
+  keys.forEach(key => appState.settingsDirtyTrackers?.[key]?.reset());
+  updateSettingsDirtyIndicator();
+}
+
+export function dirtySettingsLabels(keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS)) {
+  const labels = {
+    dashboardConfig: 'Dashboard Configuration',
+    systemEngine: 'Temperature unit',
+    liveMonitorMode: 'Live monitor mode',
+    enclosureBaseline: 'Enclosure Baseline Settings',
+    sensorAssignment: 'Sensor Assignment'
+  };
+  return keys.filter(key => labels[key] && isSettingsFormDirty(key)).map(key => labels[key]);
+}
+
+export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true } = {}) {
+  const keys = Array.isArray(dirtyKeys) && dirtyKeys.length ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS);
+  if (!keys.some(isSettingsFormDirty)) return true;
+  if (appState.settingsDiscardConfirmInFlight) return false;
+  const dirtyLabels = dirtySettingsLabels(keys);
+  const message = dirtyLabels.length
+    ? `You have unsaved changes in ${dirtyLabels.join(', ')}. Discard them and ${reason}?`
+    : `You have unsaved Settings changes. Discard them and ${reason}?`;
+  appState.settingsDiscardConfirmInFlight = true;
+  try {
+    const discard = await call('showConfirmDialog', {
+      title: 'Discard unsaved Settings changes?',
+      message,
+      icon: '⚠️',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Stay in Settings',
+      variant: 'danger'
+    });
+    if (discard && resetOnConfirm) resetSettingsDirtyTrackers(keys);
+    return discard;
+  } finally {
+    appState.settingsDiscardConfirmInFlight = false;
+  }
+}
+
+function settingsSectionIdsForPage(page) {
+  return [...(page.sections || []), ...(page.baselineSections || [])];
+}
+
+export function settingsSubPageIdForSection(sectionId) {
+  if (!sectionId) return null;
+  const page = SETTINGS_SUBPAGES.find(candidate => settingsSectionIdsForPage(candidate).includes(sectionId));
+  return page?.id || null;
+}
+
+export function isValidSettingsSectionId(sectionId) {
+  return !!settingsSubPageIdForSection(sectionId);
+}
+
+function ensureVisibleSettingsSubPageId(id) {
+  if (isSettingsSubPageVisible(id, currentRole())) return id;
+  return visibleSettingsSubPageIds(currentRole())[0]?.id || null;
+}
+
+export function resolveSettingsSubPageId(id, sectionId = null) {
+  const aliasedId = SETTINGS_SUBPAGE_ALIASES[id] || id;
+  const sectionPageId = settingsSubPageIdForSection(sectionId);
+  const resolved = sectionPageId || tabUrlState.resolveSettingsSubPageId(aliasedId);
+  return ensureVisibleSettingsSubPageId(resolved);
+}
+
+export function settingsSubPageById(id) {
+  const page = SETTINGS_SUBPAGES.find(page => page.id === id);
+  if (page && isSettingsSubPageVisible(page.id, currentRole())) return page;
+  return visibleSettingsSubPageIds(currentRole())[0] || SETTINGS_SUBPAGES[0];
+}
+
+function updateSettingsDirtyIndicator() {
+  const status = document.getElementById('settings-dirty-status');
+  if (!status) return;
+  const labels = dirtySettingsLabels();
+  status.hidden = labels.length === 0;
+  status.textContent = labels.length
+    ? `Unsaved changes in ${labels.join(', ')}. Save before leaving or switching Settings pages.`
+    : '';
+}
+
+export async function confirmSettingsSubPageSwitch(nextLabel) {
+  if (!anySettingsFormDirty()) return true;
+  return call('showConfirmDialog', {
+    title: 'Switch Settings page?',
+    message: `You have unsaved Settings changes. Switch to ${nextLabel}? Your edits will stay in the form, but they are not saved yet.`,
+    icon: '⚠️',
+    confirmLabel: 'Switch page',
+    cancelLabel: 'Stay here'
+  });
+}
+
+export function setConfigFormSaveReady(isReady, label = 'Save Temperature Unit') {
+  const form = document.getElementById('config-form');
+  if (form) {
+    form.querySelectorAll('input, select, textarea, button').forEach(el => {
+      if (el.classList.contains('inactive-system-setting')) {
+        el.disabled = true;
+        return;
+      }
+      el.disabled = !isReady;
+    });
+  }
+  const btn = form?.querySelector('button[type="submit"]');
+  if (!btn) return;
+  btn.disabled = !isReady;
+  btn.textContent = isReady ? label : 'Loading Temperature Unit...';
+}
+
+// The shared baseline save button is one form/one action, but its label follows the active
+// baseline Settings sub-page (Residents & Care / Environmental Setup / Bioactive Inventory) so
+// it matches the menu item instead of a generic "Enclosure Settings" label.
+export function activeBaselineSaveLabel(subPageId = appState.activeSettingsSubPage) {
+  return baselineSaveLabelForSubPage(subPageId);
+}
+
+function baselineLoadingLabel(subPageId = appState.activeSettingsSubPage) {
+  return `Loading ${activeBaselineSaveLabel(subPageId).replace(/^Save /, '')}...`;
+}
+
+export function setBaselineFormSaveReady(isReady, label = `💾 ${activeBaselineSaveLabel()}`) {
+  const btn = document.getElementById('btn-save-baseline');
+  if (!btn) return;
+  btn.disabled = !isReady;
+  btn.textContent = isReady ? label : baselineLoadingLabel();
+}
+
+export function invalidateSettingsForms() {
+  call('resetArchive');
+  call('resetOverviewReading');
+  call('resetCameraLiveConfig');
+  appState.settingsFormGeneration += 1;
+  appState.currentConfigTerrarium = null;
+  appState.currentConfig = null;
+  appState.currentBaseline = null;
+  appState.baselineFormTerrarium = null;
+  resetAllSettingsDirtyTrackers(isSettingsFormDirty('overviewReading') ? ['overviewReading'] : []);
+  setConfigFormSaveReady(false);
+  setBaselineFormSaveReady(false);
+}
+
+export function activeSettingsFormsAreReady() {
+  return !!appState.activeTerrarium &&
+    appState.currentConfigTerrarium === appState.activeTerrarium &&
+    appState.baselineFormTerrarium === appState.activeTerrarium &&
+    !hasPendingSettingsWrite(appState.activeTerrarium);
+}
+
+export function hasPendingSettingsWrite(terrariumId = appState.activeTerrarium) {
+  return (appState.pendingSettingsWrites.get(terrariumId) || 0) > 0;
+}
+
+export function updateConfigFormSaveAvailability() {
+  setConfigFormSaveReady(!!appState.activeTerrarium &&
+    appState.currentConfigTerrarium === appState.activeTerrarium &&
+    !hasPendingSettingsWrite(appState.activeTerrarium));
+}
+
+export function updateBaselineFormSaveAvailability() {
+  setBaselineFormSaveReady(activeSettingsFormsAreReady());
+}
+
+export function captureSettingsContext(fields = ['terrarium']) {
+  return { ...call('captureRequestContext', fields), settingsGeneration: appState.settingsFormGeneration };
+}
+
+export function settingsContextIsCurrent(ctx) {
+  return call('requestContextIsCurrent', ctx) && ctx?.settingsGeneration === appState.settingsFormGeneration;
+}
+
+export function beginSettingsWrite(terrariumId) {
+  if (!terrariumId) return;
+  appState.settingsFormGeneration += 1;
+  appState.pendingSettingsWrites.set(terrariumId, (appState.pendingSettingsWrites.get(terrariumId) || 0) + 1);
+  if (terrariumId === appState.activeTerrarium) {
+    updateConfigFormSaveAvailability();
+    updateBaselineFormSaveAvailability();
+  }
+}
+
+export function finishSettingsWrite(terrariumId) {
+  if (!terrariumId) return;
+  const nextCount = (appState.pendingSettingsWrites.get(terrariumId) || 0) - 1;
+  if (nextCount > 0) {
+    appState.pendingSettingsWrites.set(terrariumId, nextCount);
+  } else {
+    appState.pendingSettingsWrites.delete(terrariumId);
+  }
+  if (terrariumId === appState.activeTerrarium) {
+    updateConfigFormSaveAvailability();
+    updateBaselineFormSaveAvailability();
+  }
+}
+
+// Resume reads invalidated by a write's generation change without invalidating any saved
+// authority or unrelated draft again. Each loader still owns its current-scope publication guard.
+export async function resumeMissingSettingsLoads(terrariumId) {
+  if (appState.activeTerrarium !== terrariumId || hasPendingSettingsWrite(terrariumId)) return;
+  const work = [];
+  if (appState.currentConfigTerrarium !== terrariumId && !isSettingsFormDirty('systemEngine')) work.push(call('fetchConfig'));
+  if (call('getActiveTabId') === 'tab-settings' && appState.baselineFormTerrarium !== terrariumId && !isSettingsFormDirty('enclosureBaseline')) work.push(call('loadBaseline'));
+  await Promise.allSettled(work);
+}
+
+export async function refreshSettingsFormsForTerrarium(terrariumId, { confirmDirty = true } = {}) {
+  if (appState.activeTerrarium !== terrariumId) return false;
+  if (confirmDirty && anySettingsFormDirty()) {
+    const discard = await confirmDiscardSettingsChanges({ reason: 'refresh Settings' });
+    if (!discard) return false;
+  }
+  if (appState.activeTerrarium !== terrariumId) return false;
+  invalidateSettingsForms();
+  call('fetchConfig');
+  if (call('getActiveTabId') === 'tab-settings') {
+    call('loadSetupValidation');
+    call('loadBaseline');
+    call('loadSensorAssignment');
+    call('loadOverviewReading');
+    call('checkRenderStatus');
+    call('loadCameraLiveConfig');
+    call('loadLiveMonitorModeSetting');
+  }
+  return true;
+}
+
+export function settingsFormsNeedReloadForTerrarium(terrariumId) {
+  return appState.activeTerrarium === terrariumId &&
+    call('getActiveTabId') === 'tab-settings' &&
+    (appState.currentConfigTerrarium !== terrariumId || appState.baselineFormTerrarium !== terrariumId);
+}
+
+export function shouldRefreshBaselineTargetsAfterConfigSave({
+  baseline,
+  baselineTerrarium,
+  saveTerrarium,
+  activeTabId,
+  baselineDirty
+} = {}) {
+  return !!baseline &&
+    baselineTerrarium === saveTerrarium &&
+    activeTabId === 'tab-settings' &&
+    baselineDirty !== true;
+}
+
+export function shouldConfirmSensorRescan(sensorAssignmentDirty) {
+  return sensorAssignmentDirty === true;
+}
+
+function settingsSubPagePanelId(id, kind = 'main') {
+  return kind === 'baseline' ? `settings-subpage-${id}-baseline` : `settings-subpage-${id}`;
+}
+
+function settingsSubPageButtonId(id) {
+  return `settings-subpage-chip-${id}`;
+}
+
+export function isSettingsTabVisible(role = currentRole()) {
+  return visibleSettingsSubPageIds(role).length > 0;
+}
+
+export function applySettingsTabVisibility(role = currentRole()) {
+  const settingsTabBtn = document.querySelector('.tab-btn[data-tab="tab-settings"]');
+  if (settingsTabBtn) settingsTabBtn.hidden = !isSettingsTabVisible(role);
+}
+
+function ensureSettingsSubPagePanel(page, parent, kind = 'main') {
+  const existing = document.getElementById(settingsSubPagePanelId(page.id, kind));
+  if (existing) return existing;
+  const panel = document.createElement('div');
+  panel.id = settingsSubPagePanelId(page.id, kind);
+  panel.className = 'settings-subpage-panel';
+  panel.hidden = true;
+  panel.setAttribute('aria-labelledby', settingsSubPageButtonId(page.id));
+  if (parent) parent.appendChild(panel);
+  return panel;
+}
+
+function moveSettingsSection(sectionId, panel) {
+  const section = document.getElementById(sectionId);
+  if (section && panel && section.parentElement !== panel) panel.appendChild(section);
+}
+
+export function setupSettingsSubPages() {
+  const settingsContainer = document.querySelector('#tab-settings .settings-container');
+  const nav = document.getElementById('settings-subpage-nav');
+  applySettingsTabVisibility();
+  appState.activeSettingsSubPage = resolveSettingsSubPageId(appState.activeSettingsSubPage);
+  if (!settingsContainer || !nav || nav.dataset.hydraReady === 'true') return;
+  const role = currentRole();
+  const visiblePages = visibleSettingsSubPageIds(role);
+  if (visiblePages.length === 0) {
+    nav.innerHTML = '';
+    nav.dataset.hydraReady = 'true';
+    return;
+  }
+  const shell = document.querySelector('.settings-subpage-shell');
+  let pagesRoot = document.getElementById('settings-subpage-panels');
+  if (!pagesRoot) {
+    pagesRoot = document.createElement('div');
+    pagesRoot.id = 'settings-subpage-panels';
+    pagesRoot.className = 'settings-subpage-panels';
+    if (shell) shell.after(pagesRoot);
+    else settingsContainer.prepend(pagesRoot);
+  }
+  nav.innerHTML = visiblePages.map(page => {
+    const controls = [
+      page.sections?.length ? settingsSubPagePanelId(page.id) : '',
+      page.baselineSections?.length ? settingsSubPagePanelId(page.id, 'baseline') : ''
+    ].filter(Boolean).join(' ');
+    return `<button type="button" id="${settingsSubPageButtonId(page.id)}" class="settings-subpage-chip" data-settings-sub-page="${page.id}" aria-controls="${controls}" aria-selected="false">${page.label}</button>`;
+  }).join('');
+
+  const baselineForm = document.getElementById('baseline-form');
+  const baselineActions = baselineForm?.querySelector(':scope > .settings-actions');
+  if (baselineActions && baselineActions.id !== 'baseline-save-actions') {
+    baselineActions.id = 'baseline-save-actions';
+    baselineActions.classList.add('settings-baseline-actions');
+  }
+
+  SETTINGS_SUBPAGES.forEach(page => {
+    const panel = ensureSettingsSubPagePanel(page, pagesRoot);
+    (page.sections || []).forEach(sectionId => moveSettingsSection(sectionId, panel));
+    if (baselineForm && page.baselineSections?.length) {
+      const baselinePanel = ensureSettingsSubPagePanel(page, baselineForm, 'baseline');
+      page.baselineSections.forEach(sectionId => moveSettingsSection(sectionId, baselinePanel));
+    }
+  });
+  if (baselineForm && baselineForm.parentElement !== pagesRoot) {
+    pagesRoot.appendChild(baselineForm);
+  }
+  if (baselineActions) {
+    baselineForm.appendChild(baselineActions);
+  }
+
+  nav.addEventListener('click', event => {
+    const button = event.target.closest('[data-settings-sub-page]');
+    if (!button) return;
+    switchSettingsSubPage(button.dataset.settingsSubPage, { focusPanel: true, syncUrl: true });
+  });
+  settingsContainer.addEventListener('input', updateSettingsDirtyIndicator);
+  settingsContainer.addEventListener('change', updateSettingsDirtyIndicator);
+  nav.dataset.hydraReady = 'true';
+  updateSettingsDirtyIndicator();
+}
+
+export function setSensorAssignmentControlsEnabled(enabled) {
+  const body = document.getElementById('sensor-assignment-body');
+  const actions = document.getElementById('sensor-assignment-actions');
+  [body, actions].forEach(container => {
+    container?.querySelectorAll('input, select, textarea, button').forEach(el => {
+      if ('disabled' in el) el.disabled = !enabled;
+    });
+  });
+}
+
+export function setDashboardConfigControlsEnabled(enabled) {
+  const form = document.getElementById('terrarium-branding-form');
+  form?.querySelectorAll('input, select, textarea, button').forEach(el => {
+    if ('disabled' in el) el.disabled = !enabled;
+  });
+}
+
+function setPanelControlsEnabled(panel, enabled) {
+  panel?.querySelectorAll('input, select, textarea, button').forEach(el => {
+    if (!('disabled' in el)) return;
+    const inventoryOff = el.closest('[data-bioactive-inventory]') && document.getElementById('baseline-bioactive')?.checked === false;
+    if (!enabled || inventoryOff) {
+      if (!el.disabled) {
+        el.disabled = true;
+        el.dataset.hydraPanelDisabled = 'true';
+      }
+      return;
+    }
+    if (el.dataset.hydraPanelDisabled === 'true') {
+      el.disabled = false;
+      delete el.dataset.hydraPanelDisabled;
+    }
+  });
+}
+
+export function reapplyBaselinePanelControlState() {
+  const toggle = document.getElementById('baseline-bioactive');
+  if (toggle && toggle.dataset.bioactiveBound !== 'true') {
+    toggle.dataset.bioactiveBound = 'true';
+    toggle.addEventListener('change', reapplyBaselinePanelControlState);
+  }
+  document.querySelectorAll('[data-bioactive-inventory]').forEach(section => {
+    section.hidden = toggle?.checked === false;
+    if (section.hidden && section.contains(document.activeElement)) focusSettingsElement(toggle);
+    const panel = section.closest('.settings-subpage-panel');
+    setPanelControlsEnabled(section, !panel?.hidden);
+  });
+  SETTINGS_SUBPAGES.forEach(page => {
+    const baselinePanel = document.getElementById(settingsSubPagePanelId(page.id, 'baseline'));
+    if (baselinePanel) setPanelControlsEnabled(baselinePanel, page.id === appState.activeSettingsSubPage);
+  });
+  if (document.getElementById(appState.activeSettingsSection)?.matches('[data-bioactive-inventory][hidden]')) {
+    openSettingsSection(appState.activeSettingsSection);
+  }
+}
+
+export function setSettingsCapabilityEmpty(sectionId, enabled, { title, message }) {
+  const section = document.getElementById(sectionId);
+  if (!section) return;
+  let empty = section.querySelector(':scope > .settings-capability-empty');
+  if (enabled) {
+    if (empty) empty.remove();
+    section.classList.remove('capability-disabled');
+    return;
+  }
+  section.classList.add('capability-disabled');
+  if (!empty) {
+    empty = document.createElement('div');
+    empty.className = 'settings-capability-empty';
+    const content = section.querySelector(':scope > .settings-section-content');
+    (content || section).appendChild(empty);
+  }
+  empty.innerHTML = `<strong>${call('escapeHtml', title)}</strong><span>${call('escapeHtml', message)}</span>`;
+}
+
+function activeSettingsPanelHeading(panel) {
+  if (!panel) return null;
+  return panel.querySelector('.settings-section-toggle, h2, h3, h4, [role="heading"]');
+}
+
+export function focusSettingsElement(target) {
+  if (!target) return;
+  if (!['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName) && !target.hasAttribute('tabindex')) {
+    target.setAttribute('tabindex', '-1');
+  }
+  target.focus({ preventScroll: true });
+}
+
+function setSettingsSectionExpanded(section, expanded) {
+  if (!section) return;
+  section.classList.toggle('collapsed', !expanded);
+  const button = section.querySelector(':scope > h3 > .settings-section-toggle, :scope > .settings-section-toggle');
+  if (button) button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  const content = section.querySelector(':scope > .settings-section-content');
+  if (content) content.hidden = !expanded;
+  if (expanded && section.id === 'dashboard-config-section') call('loadOverviewReading');
+}
+
+export function openSettingsSection(sectionId, { focus = false } = {}) {
+  const section = document.getElementById(sectionId);
+  if (!section) return false;
+  if (section.matches('[data-bioactive-inventory]') && document.getElementById('baseline-bioactive')?.checked === false) {
+    appState.activeSettingsSection = 'settings-bioactive-section';
+    if (focus) focusSettingsElement(document.getElementById('baseline-bioactive'));
+    return true;
+  }
+  setSettingsSectionExpanded(section, true);
+  if (focus) {
+    const target = section.querySelector(':scope > .settings-section-toggle') || section.querySelector('h3, h4, [role="heading"]') || section;
+    focusSettingsElement(target);
+  }
+  return true;
+}
+
+export async function switchSettingsSubPage(id, { focusPanel = false, syncUrl = false, replaceUrl = true, skipDirtyConfirm = false } = {}) {
+  const nextId = resolveSettingsSubPageId(id);
+  if (nextId === appState.activeSettingsSubPage) {
+    appState.activeSettingsSection = null;
+    activateSettingsSubPage(nextId, { focusPanel, syncUrl, replaceUrl });
+    return true;
+  }
+  const nextPage = settingsSubPageById(nextId);
+  if (!skipDirtyConfirm) {
+    const proceed = await confirmSettingsSubPageSwitch(nextPage.label);
+    if (!proceed) return false;
+  }
+  activateSettingsSubPage(nextId, { focusPanel, syncUrl, replaceUrl, sectionId: null });
+  return true;
+}
+
+export function activateSettingsSubPage(id, { focusPanel = false, syncUrl = false, replaceUrl = true, sectionId = appState.activeSettingsSection } = {}) {
+  const nextId = resolveSettingsSubPageId(id, sectionId);
+  appState.activeSettingsSubPage = nextId;
+  appState.activeSettingsSection = isValidSettingsSectionId(sectionId) && settingsSubPageIdForSection(sectionId) === nextId ? sectionId : null;
+  const activePage = settingsSubPageById(nextId);
+  SETTINGS_SUBPAGES.forEach(page => {
+    const isActive = page.id === nextId;
+    const button = document.getElementById(settingsSubPageButtonId(page.id));
+    const panel = document.getElementById(settingsSubPagePanelId(page.id));
+    const baselinePanel = document.getElementById(settingsSubPagePanelId(page.id, 'baseline'));
+    if (button) {
+      button.classList.toggle('active', isActive);
+      button.setAttribute('aria-current', isActive ? 'page' : 'false');
+    }
+    if (panel) panel.hidden = !isActive;
+    if (baselinePanel) {
+      baselinePanel.hidden = !isActive;
+      setPanelControlsEnabled(baselinePanel, isActive);
+    }
+  });
+  const baselineForm = document.getElementById('baseline-form');
+  const baselineActions = document.getElementById('baseline-save-actions');
+  const baselineActive = BASELINE_SETTINGS_SUBPAGE_IDS.has(nextId);
+  if (baselineForm) baselineForm.hidden = !baselineActive;
+  if (baselineActions) baselineActions.hidden = !baselineActive;
+  updateBaselineFormSaveAvailability();
+  // Resumes/stops the Owner-only change-review validation poll (issue #388): this is the one
+  // choke point every Setup & Hardware activation runs through, whether reached by a tab switch,
+  // a subpage chip click, a guided URL, or browser back/forward.
+  if (nextId === 'data-support') call('loadArchivePage');
+  if (nextId === 'timelapse-capture') call('checkRenderStatus');
+  if (appState.activeSettingsSection) {
+    openSettingsSection(appState.activeSettingsSection, { focus: focusPanel });
+  } else {
+    const firstId = [...(activePage.sections || []), ...(activePage.baselineSections || [])].find(section => {
+      const element = document.getElementById(section);
+      return element && !element.hidden;
+    });
+    if (firstId) openSettingsSection(firstId);
+    if (focusPanel) {
+    const panel = document.getElementById(settingsSubPagePanelId(nextId));
+    const baselinePanel = document.getElementById(settingsSubPagePanelId(nextId, 'baseline'));
+    const target = activeSettingsPanelHeading(panel) || activeSettingsPanelHeading(baselinePanel);
+    if (target) focusSettingsElement(target);
+    }
+  }
+  if (syncUrl) syncSettingsSubPageToUrl(activePage.id, { replace: replaceUrl });
+  if (nextId === 'setup-hardware') call('loadOverviewReading');
+  return activePage;
+}
+
+function syncSettingsSubPageToUrl(settingsSubPage = appState.activeSettingsSubPage, { replace = true } = {}) {
+  if (call('getActiveTabId') !== 'tab-settings') return;
+  call('syncStateToUrl', appState.selectedDate, 'tab-settings', appState.activeTerrarium, { settingsSubPage, settingsSection: appState.activeSettingsSection, replace });
+}
+
+export function setupSettingsCollapsibles() {
+  document.querySelectorAll('.settings-section').forEach((section, index) => {
+    if (section.dataset.collapsible === 'false') return;
+    if (section.dataset.collapsibleReady === 'true') return;
+    section.dataset.collapsibleReady = 'true';
+    const heading = section.querySelector(':scope > h3, :scope > h4');
+    if (!heading) return;
+    const existingContent = Array.from(section.children).filter(child => child !== heading);
+    const content = document.createElement('div');
+    content.className = 'settings-section-content';
+    existingContent.forEach(child => content.appendChild(child));
+    section.appendChild(content);
+    const sectionId = section.id || `settings-section-${index + 1}`;
+    section.id = sectionId;
+    const titleText = heading.textContent;
+    heading.textContent = '';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'settings-section-toggle';
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', `${sectionId}-content`);
+    const title = document.createElement('span');
+    title.className = 'settings-section-title';
+    title.textContent = titleText;
+    const icon = document.createElement('span');
+    icon.className = 'settings-section-caret';
+    icon.textContent = '▾';
+    button.append(title, icon);
+    heading.appendChild(button);
+    content.id = `${sectionId}-content`;
+    const page = SETTINGS_SUBPAGES.find(page => [...(page.sections || []), ...(page.baselineSections || [])].includes(sectionId));
+    const first = [...(page?.sections || []), ...(page?.baselineSections || [])][0];
+    setSettingsSectionExpanded(section, section.dataset.defaultExpanded === 'true' || sectionId === first || sectionId === appState.activeSettingsSection);
+    button.addEventListener('click', () => setSettingsSectionExpanded(section, section.classList.contains('collapsed')));
+  });
+}

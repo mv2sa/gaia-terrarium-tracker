@@ -1,0 +1,5 @@
+{
+  "description": "Grandfathers the current knip findings caused by CommonJS namespace-access exports (for example, const sensor = require(\"../lib/sensor-stats\"); sensor.longestStuckRun()). Prune entries as consumers move to named imports or findings otherwise disappear; new findings are blocking.",
+  "generatedBy": "node scripts/check-deadcode.js",
+  "findings": []
+}

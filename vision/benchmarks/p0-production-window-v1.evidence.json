@@ -1,0 +1,178 @@
+{
+  "app_mode": "measurements_only",
+  "benchmark": {
+    "canonical_analyzer_child": {
+      "accounting_source": "linux_proc_status_vmhwm",
+      "algorithm_version": "1.1.0",
+      "analysis_profile": "bounded-inter-area-1920-v1",
+      "canonical_cli_completed_before_sampling": true,
+      "elapsed_ms": 64.2081,
+      "full_runtime_imported_before_sampling": true,
+      "peak_rss_mib": 64.9922,
+      "profile_validated_from_output": true,
+      "rss_after_analysis_mib": 64.9922
+    },
+    "classical_per_image": {
+      "metric": "measure_scene",
+      "p95_ms": 84.4802,
+      "resolution_scope": "production_resolution",
+      "samples": 6,
+      "source": "matched_privacy_safe_latency_profile",
+      "source_evidence_sha256": "1387780aa6033c3f58dfb3ca44ff91a2816f1c957e46e068ba702198fcfd8ac5"
+    },
+    "failures": 0,
+    "fixture_images": 12,
+    "frozen_fixture_classical_per_image_diagnostic": {
+      "max_ms": 2.6464,
+      "median_ms": 1.0266,
+      "p95_ms": 1.2264,
+      "samples": 4320
+    },
+    "p95_latency_within_frozen_budget": true,
+    "peak_rss_mib": 64.9922,
+    "peak_rss_within_frozen_budget": true,
+    "production_worker_peak_rss_mib": 136.2422,
+    "production_worker_peak_rss_within_frozen_budget": true,
+    "timeouts": 0,
+    "within_frozen_budget": true
+  },
+  "controls": {
+    "capture_processes_started": 0,
+    "isolated_state_removed": true,
+    "low_priority_niceness": 19,
+    "observer_evaluator_count": 1,
+    "private_registry_active": true,
+    "production_scheduling_changes": 0,
+    "retired_analyzer_path_present": false,
+    "service_control_calls": 0,
+    "worker_count": 1
+  },
+  "frozen_me09": {
+    "config_sha256": "b0307c444a08d8f3c0907a3ae7a68781b68af38dfb96f86fe74068de986e987f",
+    "latency_gate_metric": "production_resolution_measure_scene_per_image",
+    "p95_latency_budget_ms": 250.0,
+    "peak_rss_budget_mib": 256.0,
+    "thresholds_changed": false
+  },
+  "gate": {
+    "blockers": [],
+    "decision": "ready",
+    "future_condition": null,
+    "scheduler_reservation_verified": true
+  },
+  "integrity": {
+    "app_remained_measurements_only": true,
+    "appended_jsonl_records": 2,
+    "authoritative_after_sha256": "8e37232a484de15f6f55d6ca457c42a4ec921b5a63bf460c1248eb1bff57a47e",
+    "authoritative_append_only_changes": true,
+    "authoritative_before_sha256": "05e41ab7beab41f76944a307fccbca255dd5f520fa0492dd1fad4832f68f39ac",
+    "authoritative_byte_count_delta": 26276,
+    "authoritative_changed_files": 2,
+    "authoritative_file_count": 59,
+    "authoritative_snapshot_status": "integrity_valid_natural_job_appends",
+    "authoritative_snapshot_unchanged": false,
+    "current_profile_appended_records": 2,
+    "frozen_inputs_unchanged": true,
+    "malformed_appended_records": 0,
+    "observer_evaluator_production_data_writes": 0,
+    "post_window_audit": {
+      "authoritative_sha256": "8e37232a484de15f6f55d6ca457c42a4ec921b5a63bf460c1248eb1bff57a47e",
+      "blockers": 0,
+      "snapshot_unchanged_during_audit": true,
+      "status": "ready"
+    },
+    "production_data_writes": 2
+  },
+  "memory_methodology": {
+    "accounting": "external_linux_proc_status_vmhwm_after_analysis_before_reap",
+    "algorithm_version": "1.1.0",
+    "analysis_profile": "bounded-inter-area-1920-v1",
+    "child_completion_handshake_required": true,
+    "descendant_rss_summed": false,
+    "fixture_validation": "completed_before_child_launch",
+    "measurement_scope": "fresh_isolated_analyzer_child",
+    "mode": "measurements_only",
+    "parent_or_aggregate_rss_used": false,
+    "profile_validated_from_output": true,
+    "runtime_entrypoint": "vision.cli",
+    "runtime_import_and_decode_scope": "measured_child",
+    "workload": "one_representative_canonical_analysis"
+  },
+  "privacy": {
+    "command_lines_captured": false,
+    "content_captured": false,
+    "paths_or_identifiers_emitted": false
+  },
+  "production_benchmark_schema_version": 4,
+  "production_overlap": {
+    "algorithm_version": "1.1.0",
+    "analysis_profile": "bounded-inter-area-1920-v1",
+    "completed_worker_processes": 2,
+    "correlation_contract": "runner_call_id_pid_start_ticks",
+    "failed_worker_processes": 0,
+    "natural_job_outcome": "correlated_current_profile_workers_completed_two_natural_images_zero_failures",
+    "no_starvation_or_stall_observed": true,
+    "profile_validated_from_worker_output_and_state": true,
+    "queue_overlap_skips": 0,
+    "registered_worker_processes": 2,
+    "scheduled_catch_up_completions": 2,
+    "scheduled_catch_up_failures": 0,
+    "scheduled_catch_up_processed_images": 2,
+    "status": "correlated_analyzer_worker_observed",
+    "uncorrelated_analyzer_log_markers_excluded": 0,
+    "unfinished_worker_processes": 0,
+    "unregistered_descendants_considered": 0,
+    "runner_child_lifecycle_ms": {
+      "metric": "runner_child_lifecycle_ms",
+      "observed_max_ms": 429,
+      "parent_post_exit_ms": "unmeasured",
+      "percentile_reported": false,
+      "queue_wait_ms": "unmeasured",
+      "samples": 2,
+      "scope": "operational_only_not_frozen_latency_or_end_to_end"
+    },
+    "worker_peak_rss_mib": 136.2422,
+    "worker_processes_with_cpu_progress": 1
+  },
+  "responsiveness": {
+    "app_probe": {
+      "max_ms": 23.8703,
+      "median_ms": 1.8521,
+      "p95_ms": 2.3968,
+      "samples": 1799
+    },
+    "app_probe_failures": 0,
+    "capture": "responsive_no_stall"
+  },
+  "runtime_identity": {
+    "algorithm_version": "1.1.0",
+    "analysis_profile": "bounded-inter-area-1920-v1",
+    "deployed_image_digest": "sha256:7560ff0dd54e80f2f30f3a04a13f62d32b5422082a4e3a78be6c4e6780fe7f27",
+    "frozen_config_file_sha256": "f1673e2adbf6a3be83038684d20139559133f31cfdf28323c4e60aadb1bfd2a4",
+    "measure_scene_source_aggregate_sha256": "31d3c428003ffc3cc7518a2fd78eb820d4fb852b0453d9eb49d18613dff450d2",
+    "natural_window_observer_source_sha256": "384c7dd03ff3a0ceb8ebcc38c17d47f598d11bb7a7ceb0150d2b2cc8f2b2f39f",
+    "post_window_activity": "isolated_privacy_safe_profiling_and_postprocessing_only",
+    "runner_source_sha256": "215d655e17b09c8385f903c381f3a9c98f923e9c7a779682cbcce7186239d704",
+    "runtime_or_collection_inputs_changed_since_window": false
+  },
+  "status": "ready",
+  "superseded_evidence": {
+    "memory_validity": "invalid_observer_process_lifetime_high_water",
+    "optimized_away": false,
+    "overlap_validity": "invalid_uncorrelated_descendant_classification",
+    "reported_peak_rss_mib": 270.4883
+  },
+  "window": {
+    "duration_seconds": 1800,
+    "load_average_1m": {
+      "max": 1.5425,
+      "median": 0.6509,
+      "p95": 1.1611,
+      "samples": 1799
+    },
+    "natural_half_hour_cron_covered": true,
+    "observed_app_process_identity_stable": true,
+    "sample_interval_seconds": 0.25,
+    "workload_interval_seconds": 5.0
+  }
+}

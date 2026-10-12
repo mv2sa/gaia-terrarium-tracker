@@ -1,0 +1,615 @@
+import {
+  openModal as componentOpenModal,
+  closeModal as componentCloseModal,
+  isModalOpen as componentIsModalOpen,
+  renderEmptyState as componentRenderEmptyState,
+  renderErrorState as componentRenderErrorState,
+  showConfirmDialog as componentShowConfirmDialog,
+} from './components.js';
+import { bindAppWhitespaceNormalization } from './app/core/form-validation.js';
+import { bindClockPreference, formatDisplayDateTime } from './app/core/clock-preference.js';
+import { bindIdleReturn } from './app/core/idle-return.js';
+import { installUnloadGuard, showLastUnloadBlockDiagnostic } from './app/core/unload-guard.js';
+import { createOverviewReadingSettings } from './app/features/settings/overview-reading.js';
+import * as temperature from './app/domain/temperature.js';
+import { formatTargetInputValue } from './app/domain/environment-targets.js';
+import {
+  escapeHtml,
+  escapeAttr
+} from './app/domain/html-escape.js';
+import * as observationIdentity from './app/features/observation-identity.js';
+import * as uiPrimitives from './app/core/ui-primitives.js';
+import * as tooltipFeature from './app/core/tooltip.js';
+import { bindResidentWeights, invalidateResidentWeights } from './app/features/weights/index.js';
+import { bindResidentNotes, invalidateResidentNotes } from './app/features/resident-notes/index.js';
+import { invalidateLightboxMedia as invalidateLightboxMediaFeature } from './app/core/lightbox-recovery.js';
+import * as tabUrlController from './app/features/core/tab-url-controller.js';
+import {
+  bindOverview,
+  loadOverview as loadOverviewFeature,
+  startOverviewLivePoll as startOverviewLivePollFeature,
+  stopOverviewLivePoll as stopOverviewLivePollFeature,
+  stopLiveCameraFeeds as stopLiveCameraFeedsFeature,
+  startLiveMonitorMode as startLiveMonitorModeFeature,
+  syncLiveMonitorMode as syncLiveMonitorModeFeature
+} from './app/features/overview/index.js';
+import { bindTimeline, loadTimeline } from './app/features/timeline/index.js';
+import { invalidateEvidenceViews as invalidateEvidenceViewsFeature } from './app/features/evidence/paging.js';
+import * as timelapsePlayerFeature from './app/features/core/timelapse-player.js';
+import * as archiveFeature from './app/features/settings/archive.js';
+import {
+  init as initRequestContextFeature,
+  captureRequestContext,
+  requestContextIsCurrent
+} from './app/features/core/request-context.js';
+import {
+  init as initCaretakerModalFeature,
+  closeCaretakerModal
+} from './app/features/core/caretaker-modal.js';
+import {
+  init as initRenderStatusFeature,
+  checkRenderStatus
+} from './app/features/core/render-status.js';
+import { bindShellListeners } from './app/features/core/event-listeners.js';
+import { bindTimelapseControls } from './app/features/core/timelapse-controls.js';
+import { bindCaretakerControls } from './app/features/observations/caretaker-controls.js';
+import { bindSettingsControls } from './app/features/settings/index.js';
+import { bindTerrariumManagerControls } from './app/features/terrarium-manager/index.js';
+import { bindOnboardingControls } from './app/features/onboarding/index.js';
+import { bindBackupRestoreControls } from './app/features/backup-restore/index.js';
+import { bindResidentsControls } from './app/features/residents/index.js';
+import { appState } from './app/app-state.js';
+import { appContext } from './app/runtime-context.js';
+import { currentRole, fetchAuthRole } from './app/features/auth/role.js';
+import { init as initBrowserCompatibility, installScopedFetch } from './app/core/browser-compatibility.js';
+import { initializeAppShell as initializeAppShellFeature } from './app/core/app-shell-initialization.js';
+import { markAppShellFailed, markAppShellReady } from './app/core/loading-splash.js';
+import {
+  init as initTerrariumManagerFeature,
+  apiPathForTerrarium,
+  fetchTerrariums,
+  populateSwitcher,
+  switchActiveTerrarium,
+  getTerrariumIdFromUrl,
+  getActiveTerrarium,
+  getTerrariumEmoji,
+  getTerrariumName,
+  applyTerrariumSettings,
+  fetchConfig
+} from './app/features/terrarium-manager/index.js';
+import {
+  init as initBackupRestoreFeature,
+  refreshDemoModeRibbon as refreshDemoModeRibbonFeature,
+  startDemoModeFromOnboarding as startDemoModeFromOnboardingFeature,
+  autoEnterDemoSandboxForDemoRole as autoEnterDemoSandboxForDemoRoleFeature,
+  exitDemoMode as exitDemoModeFeature,
+  downloadBackupArchive as downloadBackupArchiveFeature,
+  dryRunRestoreArchive as dryRunRestoreArchiveFeature,
+  applyRestoreArchive as applyRestoreArchiveFeature
+} from './app/features/backup-restore/index.js';
+import {
+  init as initObservationsFeature,
+  bind as bindObservationsFeature
+} from './app/features/observations/index.js';
+import {
+  init as initUploadsFeature,
+  bind as bindUploadsFeature
+} from './app/features/uploads/index.js';
+import {
+  init as initTrendsFeature,
+  bind as bindTrendsFeature,
+  loadTrends as loadTrendsFeature,
+  cssChartColor as cssChartColorFeature
+} from './app/features/trends/index.js';
+import {
+  init as initScheduleActivityFeature
+} from './app/features/trends/schedule-activity.js';
+
+import {
+  init as initOnboardingFeature,
+  setOnboardingError,
+  openOnboarding,
+  closeOnboarding,
+  loadOnboardingChecklist,
+  loadSetupValidation
+} from './app/features/onboarding/index.js';
+import {
+  init as initDiagnosticsFeature,
+  setupSupportDiagnosticsControls
+} from './app/features/diagnostics/index.js';
+import {
+  init as initSensorsFeature
+} from './app/features/sensors/index.js';
+import {
+  init as initSettingsFeature,
+  hasPendingSettingsWrite,
+  updateBaselineFormSaveAvailability,
+  markSettingsFormClean,
+  captureSettingsContext,
+  settingsContextIsCurrent,
+  beginSettingsWrite,
+  finishSettingsWrite,
+  refreshSettingsFormsForTerrarium,
+  anySettingsFormDirty,
+  confirmDiscardSettingsChanges,
+  invalidateSettingsForms,
+  activateSettingsSubPage,
+  loadSensorAssignment,
+  removeSensorProbe,
+  loadBaseline,
+  setEnvironmentTargetSource,
+  convertTargetTemperatureInputsUnit,
+  updateTargetTemperatureControls,
+  refreshUnitSensitiveBaselineDisplays,
+  populateEnvironmentTargetFields,
+  populateBaselineForm,
+  loadPasskeyCapability,
+  loadCameraLiveConfig,
+  resetCameraLiveConfig,
+  loadLiveMonitorModeSetting,
+  resetLiveMonitorModeSetting,
+  confirmSettingsSubPageSwitch,
+  isValidSettingsSectionId,
+  resolveSettingsSubPageId,
+  settingsSubPageById
+} from './app/features/settings/index.js';
+import {
+  init as initResidentsFeature,
+  renderResidentRoster,
+  collectResidentsForBaseline,
+  collectCareProfilesForBaseline,
+  updateCareSheetLabels,
+  renderCareProfiles,
+  readCareSheetFile
+} from './app/features/residents/index.js';
+
+let accountManagementFeature;
+async function accountManagementCall(name, args) {
+  accountManagementFeature ||= await import('./app/features/settings/account-management.js');
+  accountManagementFeature.init(appContext);
+  return accountManagementFeature[name](...args);
+}
+function loadAccountRoster(...args) { return accountManagementCall('loadAccountRoster', args); }
+function setupAccountManagementControls(...args) { return accountManagementCall('setupAccountManagementControls', args); }
+
+function callWindowUi(name, fallback, args) {
+  const override = typeof window !== 'undefined' ? window[name] : null;
+  return typeof override === 'function' && override !== fallback
+    ? override(...args)
+    : fallback(...args);
+}
+
+function openModal(...args) { return callWindowUi('openModal', componentOpenModal, args); }
+function closeModal(...args) { return callWindowUi('closeModal', componentCloseModal, args); }
+function isModalOpen(...args) { return callWindowUi('isModalOpen', componentIsModalOpen, args); }
+function renderEmptyState(...args) { return callWindowUi('renderEmptyState', componentRenderEmptyState, args); }
+function renderErrorState(...args) { return callWindowUi('renderErrorState', componentRenderErrorState, args); }
+function showConfirmDialog(...args) { return callWindowUi('showConfirmDialog', componentShowConfirmDialog, args); }
+function startRegistration(...args) {
+  return callWindowUi('startRegistration', async (optionsArg) => {
+    const mod = await import('./vendor/simplewebauthn-browser/index.js');
+    return mod.startRegistration(optionsArg);
+  }, args);
+}
+
+appState.activeTerrarium = getTerrariumIdFromUrl();
+
+function lockBodyScroll(lockId) { return uiPrimitives.lockBodyScroll(lockId); }
+function unlockBodyScroll(lockId) { return uiPrimitives.unlockBodyScroll(lockId); }
+
+appContext.deps.apiPathForTerrarium = apiPathForTerrarium;
+installScopedFetch(appContext, window);
+
+const dateInput = document.getElementById('date-select');
+if (dateInput) dateInput.value = appState.selectedDate;
+
+// ─── Initialization ──────────────────────────────────────────────────
+async function initializeAppShell({ signal } = {}) {
+  bindClockPreference();
+  bindIdleReturn(appContext);
+  installUnloadGuard(window);
+  return initializeAppShellFeature({
+    setupEventListeners: (ctx) => bindAppControls(ctx, { signal }),
+    appContext,
+    fetchAuthRole,
+    refreshDemoModeRibbon,
+    autoEnterDemoSandboxForDemoRole,
+    fetchTerrariums,
+    openOnboarding,
+    loadStateFromUrl,
+    markAppShellReady,
+    startNonessentialWork: () => {
+      showLastUnloadBlockDiagnostic(appContext);
+      fetchConfig();
+      checkRenderStatus();
+    }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  initializeAppShell().catch(error => {
+    console.error('App shell initialization failed:', error);
+    markAppShellFailed(error);
+  });
+});
+
+async function refreshDemoModeRibbon() {
+  return refreshDemoModeRibbonFeature();
+}
+
+async function startDemoModeFromOnboarding() {
+  return startDemoModeFromOnboardingFeature();
+}
+
+async function autoEnterDemoSandboxForDemoRole() {
+  return autoEnterDemoSandboxForDemoRoleFeature();
+}
+
+async function exitDemoMode() {
+  return exitDemoModeFeature();
+}
+
+function setSelectedDateAndSync(date = new Date().toLocaleDateString('en-CA'), tabId = getActiveTabId()) {
+  appState.selectedDate = date;
+  if (dateInput) dateInput.value = date;
+  syncStateToUrl(appState.selectedDate, tabId, appState.activeTerrarium);
+}
+
+async function readJsonResponse(resp) { return resp.json(); }
+
+async function downloadBackupArchive() {
+  return downloadBackupArchiveFeature();
+}
+
+async function dryRunRestoreArchive() {
+  return dryRunRestoreArchiveFeature();
+}
+
+async function applyRestoreArchive() {
+  return applyRestoreArchiveFeature();
+}
+
+async function fetchData() {
+  if (getActiveTabId() === 'tab-timeline') return loadTimeline(appContext);
+  if (getActiveTabId() === 'tab-overview') return loadOverview();
+}
+
+function loadOverview() { return loadOverviewFeature(appContext); }
+function startOverviewLivePoll() { return startOverviewLivePollFeature(appContext); }
+function stopOverviewLivePoll() { return stopOverviewLivePollFeature(); }
+function stopLiveCameraFeeds() { return stopLiveCameraFeedsFeature(); }
+function startLiveMonitorMode() { return startLiveMonitorModeFeature(appContext); }
+function syncLiveMonitorMode(...args) { return syncLiveMonitorModeFeature(...args); }
+function refreshTimeline() { return getActiveTabId() === 'tab-timeline' ? loadTimeline(appContext, { refresh: true }) : undefined; }
+function invalidateEvidenceViews() { return invalidateEvidenceViewsFeature(appContext); }
+function invalidateLightboxMedia() { return invalidateLightboxMediaFeature(appContext); }
+
+function showToast(message, type = 'info') { return uiPrimitives.showToast(message, type); }
+function setLightboxMedia(url) { return uiPrimitives.setLightboxMedia(url); }
+function openImageLightbox(url, caption) { return uiPrimitives.openImageLightbox(url, caption); }
+function closeImageLightbox() { return uiPrimitives.closeImageLightbox(); }
+
+function pathRelativeTimelapse(filepath) {
+  return observationIdentity.pathRelativeTimelapse(filepath);
+}
+
+function loadTrends() {
+  return loadTrendsFeature(appContext);
+}
+
+function syncTrendChartsLayout() {
+  import('./app/features/trends/chart-lifecycle.js')
+    .then(module => module.syncTrendChartsLayout(appContext))
+    .catch(() => {});
+}
+
+function temperatureUnit() {
+  return temperature.unitFromConfig(appState.currentConfig);
+}
+
+function temperatureUnitLabel() {
+  return temperature.unitLabel(temperatureUnit());
+}
+
+function convertTempC(value) {
+  return temperature.convertTempC(value, temperatureUnit());
+}
+
+function cssChartColor(name, fallback) {
+  return cssChartColorFeature(appContext, name, fallback);
+}
+
+function reloadTimelapsePlayer() { return timelapsePlayerFeature.reloadTimelapsePlayer(); }
+
+function getActiveTabId() { return tabUrlController.getActiveTabId(); }
+function switchTab(tabId) { return tabUrlController.switchTab(tabId); }
+function syncStateToUrl(date, tabId, terrariumId, options = {}) {
+  return tabUrlController.syncStateToUrl(date, tabId, terrariumId, options);
+}
+function loadStateFromUrl() { return tabUrlController.loadStateFromUrl(); }
+
+function loadArchivePage() { return archiveFeature.loadArchivePage(); }
+function resetArchive() { return archiveFeature.resetArchive(); }
+
+let overviewReadingSettings;
+function loadOverviewReading(options = { discover: true }) {
+  const form = document.getElementById('overview-reading-form');
+  if (!form || form.closest('[hidden]') || getActiveTabId() !== 'tab-settings') return;
+  overviewReadingSettings ||= createOverviewReadingSettings(appContext);
+  return overviewReadingSettings.load(options);
+}
+function resetOverviewReading(options) { overviewReadingSettings?.reset(options); }
+
+uiPrimitives.init(appContext);
+tooltipFeature.init(appContext);
+tabUrlController.init(appContext);
+timelapsePlayerFeature.init(appContext);
+archiveFeature.init(appContext);
+initRequestContextFeature(appContext);
+initCaretakerModalFeature(appContext);
+const renderStatusPorts = {
+  apiPathForTerrarium,
+  getActiveTerrarium,
+  getTerrariumName,
+  showToast,
+  showConfirmDialog
+};
+initRenderStatusFeature(appContext, renderStatusPorts);
+initTerrariumManagerFeature(appContext);
+initBackupRestoreFeature(appContext);
+initSettingsFeature(appContext);
+initResidentsFeature(appContext);
+initOnboardingFeature(appContext);
+initDiagnosticsFeature(appContext);
+initSensorsFeature(appContext);
+initScheduleActivityFeature(appContext);
+
+Object.assign(appContext.deps, {
+    readThemeColor: uiPrimitives.readThemeColor,
+    hexToRgba: uiPrimitives.hexToRgba,
+    convertDeltaC: value => temperature.convertDeltaC(value, temperatureUnit()),
+    formatTargetInputValue,
+    formatWeightTime: formatDisplayDateTime,
+    document,
+    window,
+    fetch: (...args) => window.fetch(...args),
+    apiPathForTerrarium,
+    captureRequestContext,
+    requestContextIsCurrent,
+    closeOnboarding,
+    openOnboarding,
+    setOnboardingError,
+    renderEmptyState,
+    renderErrorState,
+    openModal,
+    closeModal,
+    showConfirmDialog,
+    startRegistration,
+    lockBodyScroll,
+    unlockBodyScroll,
+    escapeHtml,
+    escapeAttr,
+    pathRelativeTimelapse,
+    getTerrariumEmoji,
+    getTerrariumName,
+    getActiveTerrarium,
+    currentRole,
+    temperatureUnit,
+    temperatureUnitLabel,
+    convertTempC,
+    cssChartColor,
+    readJsonResponse,
+    fetchTerrariums,
+    loadOnboardingChecklist,
+    getActiveTabId,
+    switchTab,
+    startOverviewLivePoll,
+    stopOverviewLivePoll,
+    stopLiveCameraFeeds,
+    startLiveMonitorMode,
+    syncLiveMonitorMode,
+    loadLiveMonitorModeSetting,
+    syncStateToUrl,
+    anySettingsFormDirty,
+    confirmDiscardSettingsChanges,
+    hasPendingSettingsWrite,
+    updateBaselineFormSaveAvailability,
+    markSettingsFormClean,
+    captureSettingsContext,
+    settingsContextIsCurrent,
+    activateSettingsSubPage,
+    closeImageLightbox,
+    switchActiveTerrarium,
+    syncTrendChartsLayout,
+    sensorAssignmentApi: undefined,
+    sensorPurposeImporter: undefined
+});
+
+Object.assign(appContext.actions, {
+    removeSensorProbe,
+    openImageLightbox,
+    showToast,
+    fetchData,
+    loadOverview,
+    startOverviewLivePoll,
+    stopOverviewLivePoll,
+    stopLiveCameraFeeds,
+    refreshTimeline,
+    invalidateEvidenceViews,
+    invalidateResidentWeights,
+    invalidateResidentNotes,
+    invalidateLightboxMedia,
+    loadTrends,
+    syncTrendChartsLayout,
+    startDemoModeFromOnboarding,
+    exitDemoMode,
+    downloadBackupArchive,
+    dryRunRestoreArchive,
+    applyRestoreArchive,
+    fetchConfig,
+    loadSetupValidation,
+    loadBaseline,
+    loadSensorAssignment,
+    checkRenderStatus,
+    loadArchivePage,
+    loadOverviewReading,
+    resetOverviewReading,
+    resetArchive,
+    loadPasskeyCapability,
+    loadAccountRoster,
+    loadCameraLiveConfig,
+    resetCameraLiveConfig,
+    resetLiveMonitorModeSetting,
+    updateTargetTemperatureControls,
+    populateEnvironmentTargetFields,
+    refreshUnitSensitiveBaselineDisplays,
+    convertTargetTemperatureInputsUnit,
+    renderResidentRoster,
+    renderCareProfiles,
+    updateCareSheetLabels,
+    collectResidentsForBaseline,
+    collectCareProfilesForBaseline,
+    populateBaselineForm,
+    setEnvironmentTargetSource,
+    readCareSheetFile,
+    setSelectedDateAndSync,
+    beginSettingsWrite,
+    finishSettingsWrite,
+    refreshSettingsFormsForTerrarium,
+    invalidateSettingsForms,
+    applyTerrariumSettings,
+    populateSwitcher
+});
+
+bindAppWhitespaceNormalization(typeof document !== 'undefined' ? document : null);
+bindOverview(appContext);
+bindTimeline(appContext);
+bindResidentWeights(appContext);
+bindResidentNotes(appContext);
+initBrowserCompatibility(appContext);
+
+let appControlsBound = false;
+
+function bindAppControls(ctx = appContext, { signal } = {}) {
+  if (appControlsBound) return ctx;
+  if (signal?.aborted) return ctx;
+
+  const bindingController = new AbortController();
+  const cleanup = () => {
+    bindingController.abort();
+    appControlsBound = false;
+  };
+  if (signal) {
+    signal.addEventListener('abort', cleanup, { once: true });
+  }
+  const effectiveSignal = bindingController.signal;
+
+  try {
+    // 1. Settings layout first
+    bindSettingsControls(ctx, { setupAccountManagementControls }, { signal: effectiveSignal });
+
+    // 2. Shell
+    const shellPorts = {
+      getActiveTabId,
+      switchTab,
+      syncStateToUrl,
+      loadStateFromUrl,
+      fetchConfig,
+      fetchData,
+      loadTrends,
+      showConfirmDialog: (...args) => showConfirmDialog(...args),
+      closeCaretakerModal: (...args) => closeCaretakerModal(...args),
+      confirmDiscardSettingsChanges,
+      confirmSettingsSubPageSwitch: (targetLabel) => confirmSettingsSubPageSwitch(targetLabel),
+      activateSettingsSubPage,
+      isValidSettingsSectionId: (id) => isValidSettingsSectionId(id),
+      resolveSettingsSubPageId: (subPageId, sectionId) => resolveSettingsSubPageId(subPageId, sectionId),
+      settingsSubPageById: (id) => settingsSubPageById(id),
+      openModal: (...args) => openModal(...args),
+      closeModal: (...args) => closeModal(...args),
+      isModalOpen: (...args) => isModalOpen(...args),
+      lockBodyScroll,
+      unlockBodyScroll,
+      setLightboxMedia,
+      closeImageLightbox
+    };
+    bindShellListeners(ctx, shellPorts, { signal: effectiveSignal });
+
+    // 3. Terrarium
+    bindTerrariumManagerControls(ctx, {}, { signal: effectiveSignal });
+
+    // 4. Onboarding
+    bindOnboardingControls(ctx, {}, { signal: effectiveSignal });
+
+    // 5. Backup
+    bindBackupRestoreControls(ctx, {}, { signal: effectiveSignal });
+
+    // 6. Residents
+    bindResidentsControls(ctx, {}, { signal: effectiveSignal });
+
+    // 7. Diagnostics
+    setupSupportDiagnosticsControls();
+
+    // 8. Observations / Uploads / Trends init then bindObservations BEFORE bindCaretakerControls
+    initObservationsFeature(ctx);
+    initUploadsFeature(ctx);
+    initTrendsFeature(ctx);
+    bindObservationsFeature(ctx);
+    const caretakerPorts = {
+      lockBodyScroll,
+      showConfirmDialog: (...args) => showConfirmDialog(...args),
+      showToast,
+      apiPathForTerrarium,
+      refreshTimeline
+    };
+    bindCaretakerControls(ctx, caretakerPorts, { signal: effectiveSignal });
+
+    // 9. Bind Uploads
+    bindUploadsFeature(ctx);
+
+    // 10. Bind Trends
+    bindTrendsFeature(ctx);
+
+    // 11. Timelapse last BEFORE initial checkRenderStatus
+    initRenderStatusFeature(ctx, renderStatusPorts, { signal: effectiveSignal });
+    const timelapsePorts = {
+      apiPathForTerrarium,
+      getActiveTerrarium,
+      getTerrariumName,
+      showToast,
+      showConfirmDialog: (...args) => showConfirmDialog(...args),
+      checkRenderStatus,
+      reloadTimelapsePlayer
+    };
+    bindTimelapseControls(ctx, timelapsePorts, { signal: effectiveSignal });
+
+    appControlsBound = true;
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+
+  return ctx;
+}
+
+const setCurrentObservationsForTest = observations => { appState.currentObservations = Array.isArray(observations) ? observations : []; };
+const __setCurrentConfigForTest = (config) => { appState.currentConfig = config; };
+const __setCurrentBaselineForTest = (baseline) => { appState.currentBaseline = baseline; };
+const __setActiveTrendRangeForTest = (range = '1d') => { appState.activeTrendRange = range; };
+const __setSettingsReadyForTest = (terrarium = 'gaia') => {
+      appState.activeTerrarium = terrarium;
+      appState.currentConfigTerrarium = terrarium;
+      appState.baselineFormTerrarium = terrarium;
+      appState.currentConfig = appState.currentConfig || {};
+      appState.currentBaseline = appState.currentBaseline || {};
+    };
+
+export {
+  setCurrentObservationsForTest,
+  __setCurrentConfigForTest,
+  __setCurrentBaselineForTest,
+  __setActiveTrendRangeForTest,
+  __setSettingsReadyForTest,
+  initializeAppShell,
+  bindAppControls
+};

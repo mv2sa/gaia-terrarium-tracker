@@ -1,0 +1,196 @@
+{
+  "evidence_schema_version": 2,
+  "status": "not_applicable_no_approved_candidate_signals",
+  "authoritative_decision": {
+    "path": "vision/benchmarks/p1-frozen-benchmark-v1.json",
+    "evidence_sha256": "f48ef6e8f998a67b52da106cceed6541983e860fe2b08ad5430eb359fb47e9fa",
+    "adopted_candidates": [],
+    "adopted_signals": [],
+    "accepted_semantic_config_artifact_registry_entries": []
+  },
+  "runtime": {
+    "semantic_adapter_default": {
+      "enabled": false
+    },
+    "semantic_runtime_status": "disabled",
+    "classical_fallback": "active",
+    "accepted_optional_runtime_dependencies": [],
+    "accepted_optional_runtime_packages": [],
+    "default_rollout_mode": "measurements_only"
+  },
+  "reviewed_label_workflow": {
+    "status": "dormant_zero_approved_candidate_signals",
+    "approved_candidate_signal_pairs": [],
+    "queue_items": [],
+    "export_status": "fail_closed_without_adopted_signal"
+  },
+  "default_deployment": {
+    "Dockerfile": "classical_image_unchanged",
+    "vision_requirements": "classical_requirements_unchanged",
+    "package_bundle": "no_optional_semantic_dependency_or_ui_activation",
+    "environment": "no_accepted_semantic_configuration"
+  },
+  "design_review": {
+    "status": "not_applicable",
+    "reason": "No UI activation or visual behavior changes are required for a rejected integration."
+  },
+  "future_cycle": {
+    "required_entrypoint": "frozen_preflight_and_real_data_criteria",
+    "dormant_code_must_not_be_toggled": true,
+    "threshold_changes_allowed_by_this_cycle": false
+  },
+  "immutable_decision_evidence": {
+    "vision/fixtures/mind-eye-p1-readiness/label-intake-queue.json": {
+      "path": "vision/fixtures/mind-eye-p1-readiness/label-intake-queue.json",
+      "sha256": "8d30e56e4ca9cdc17394122666f7d8106d67ee5e7ccad60454e9a8ee212a0e25"
+    },
+    "vision/benchmarks/p1-frozen-benchmark-v1.json": {
+      "path": "vision/benchmarks/p1-frozen-benchmark-v1.json",
+      "sha256": "18d78eeaa726a0b6771118733864965f94948d32685ef3d43b80b3897dded245"
+    }
+  },
+  "decision_time_provenance": {
+    ".env.example": {
+      "path": ".env.example",
+      "decision_time_sha256": "de540219461d32886b0ef09d13f46afb961e980bf9478182af4781a475686689",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    },
+    "Dockerfile": {
+      "path": "Dockerfile",
+      "decision_time_sha256": "6c9a0ad677de9de4e9f223c5c6620dc9d18fac45b6db459df9c85e69c2e9d792",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    },
+    "docker-compose.yml": {
+      "path": "docker-compose.yml",
+      "decision_time_sha256": "ce96f4e0e4a2ec72241641a80774c675751767d471f8a8e191f96f4b53b8074d",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    },
+    "docs/operations/mind-eye.md": {
+      "path": "docs/operations/mind-eye.md",
+      "decision_time_sha256": "4e2f26399cc5909ae2aaa4e420e69d64969199f0d2a564ae20ea5af37ee19782",
+      "classification": "mutable_report_non_gating",
+      "current_bytes_gating": false
+    },
+    "docs/projects/mind-eye-me15-model-card.md": {
+      "path": "docs/projects/mind-eye-me15-model-card.md",
+      "decision_time_sha256": "269e559a348a3a860e4678978d8917442d4bba4d11a258cfed56412bb2864390",
+      "classification": "mutable_report_non_gating",
+      "current_bytes_gating": false
+    },
+    "docs/projects/project-mind-eye.md": {
+      "path": "docs/projects/project-mind-eye.md",
+      "decision_time_sha256": "e6a84d49853cfda5bdc11fbf46bed6bcfa150d473688ec99c098a14455d21b42",
+      "classification": "mutable_report_non_gating",
+      "current_bytes_gating": false
+    },
+    "lib/services/vision-learning.js": {
+      "path": "lib/services/vision-learning.js",
+      "decision_time_sha256": "1ae6886e1f26f87b564fa672ffa839463d58cdc9d44fce0dadee0121ecf88a4d",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    },
+    "package.json": {
+      "path": "package.json",
+      "decision_time_sha256": "dfc844fb51aeb1709f80556b4201a4524c53325509b3be58c8dbc1554947f545",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    },
+    "public/app/features/vision-review/index.js": {
+      "path": "public/app/features/vision-review/index.js",
+      "decision_time_sha256": "2f5e27f584224ccc78d526452e4d395f3846da9ac1b579d9a0bd822999dce032",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    },
+    "vision/requirements.txt": {
+      "path": "vision/requirements.txt",
+      "decision_time_sha256": "d04bc036fd546859d75e0537368e7c573a572515f7dff6c2e7936f1e0419e198",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    },
+    "vision/semantic_model.py": {
+      "path": "vision/semantic_model.py",
+      "decision_time_sha256": "eec1468b81ace809762a7aea538c729ce3669e8023b531fd6290df3f432a38eb",
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false
+    }
+  },
+  "post_decision_mutable_implementation_boundaries": {
+    "vision/analysis_profile.py": {
+      "path": "vision/analysis_profile.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/baseline_evidence.py": {
+      "path": "vision/baseline_evidence.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/capture_context.py": {
+      "path": "vision/capture_context.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/color_features.py": {
+      "path": "vision/color_features.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/history_reader.py": {
+      "path": "vision/history_reader.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/image_quality.py": {
+      "path": "vision/image_quality.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/motion.py": {
+      "path": "vision/motion.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/runtime.py": {
+      "path": "vision/runtime.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/scene_baseline.py": {
+      "path": "vision/scene_baseline.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/schema.py": {
+      "path": "vision/schema.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    },
+    "vision/state_store.py": {
+      "path": "vision/state_store.py",
+      "classification": "mutable_classical_implementation_non_gating",
+      "current_bytes_gating": false,
+      "semantic_decision_impact": "none"
+    }
+  },
+  "live_invariant_validation": {
+    "authoritative_decision_file_binding": "verified",
+    "immutable_decision_input_hashes": "verified",
+    "artifact_config_dependency_absence": "verified",
+    "default_classical_deployment": "verified",
+    "dormant_reviewed_label_surface": "verified"
+  },
+  "evidence_sha256": "dd61722f2f5a852eb3bffa9117adccde5cb8702ed391f088c94995098dc606ea"
+}

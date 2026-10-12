@@ -1,0 +1,253 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+const { parseUpdates, runPrePush } = require('../scripts/local-ci/pre-push');
+const { captureCandidate } = require('../scripts/local-ci/candidate-inputs');
+const { ensureFullGate } = require('../scripts/local-ci/full-gate');
+const { runCommitChecks } = require('../scripts/local-ci/commit-checks');
+const { renderProjectTable } = require('../scripts/check-project-docs');
+
+const zero = '0'.repeat(40);
+const identity = {
+  ...process.env, GIT_AUTHOR_NAME: 'Marcos Santanna', GIT_COMMITTER_NAME: 'Marcos Santanna',
+  GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com', GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com'
+};
+
+describe('pre-push outgoing candidate binding (real Git objects)', () => {
+  let cwd, head, tree, options, gate, context;
+  const git = (...args) => execFileSync('git', args, { cwd, env: identity, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  const update = (oid = head, ref = 'refs/heads/topic') => `${ref} ${oid} ${ref} ${zero}\n`;
+  const capture = opts => captureCandidate({ ...opts, toolchain: () => ({ digest: 'tools', browserRoot: '/unused' }), dependencies: () => 'deps' });
+  beforeEach(() => {
+    cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'local-ci-push-'));
+    git('init', '-q');
+    fs.writeFileSync(path.join(cwd, 'source.js'), 'module.exports = 1;\n');
+    git('add', 'source.js');
+    tree = git('write-tree');
+    head = git('commit-tree', tree, '-m', 'fixture');
+    git('update-ref', 'HEAD', head);
+    git('update-ref', 'refs/remotes/origin/master', head);
+    gate = jest.fn(async () => ({ success: true, candidateTree: tree, reused: false }));
+    context = jest.fn(() => ({ ok: true }));
+    options = { cwd, input: update(), captureCandidateImpl: capture, contextChecksImpl: context, ensureFullGateImpl: gate };
+  });
+  afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
+
+  it('parses stdin ref updates, not remote arguments or HEAD assumptions', () => {
+    expect(parseUpdates(update())).toEqual([{ localRef: 'refs/heads/topic', localOid: head, remoteRef: 'refs/heads/topic', remoteOid: zero }]);
+  });
+  it.each(['', 'bad', `refs/heads/a nope refs/heads/a ${zero}`, `a ${zero} b ${zero} extra`])('fails closed on malformed/empty input %j', async input => {
+    await expect(runPrePush({ ...options, input })).rejects.toThrow(/ref update/);
+    expect(gate).not.toHaveBeenCalled();
+  });
+  it('skips only deletion-only pushes, without context checks or candidate capture', async () => {
+    const captureCandidateImpl = jest.fn();
+    expect(await runPrePush({ ...options, input: update(zero), captureCandidateImpl })).toEqual({ ok: true, skipped: 'deletion-only' });
+    expect(gate).not.toHaveBeenCalled();
+    expect(context).not.toHaveBeenCalled();
+    expect(captureCandidateImpl).not.toHaveBeenCalled();
+  });
+  it('validates a mixed deletion/update and passes only cwd/force to the gate', async () => {
+    const result = await runPrePush({ ...options, input: update(zero) + update() });
+    expect(result.ok).toBe(true);
+    expect(context).toHaveBeenCalledWith({ cwd, contexts: [{ commit: head, base: head, comparisonBase: head, remoteRef: 'refs/heads/topic' }] });
+    expect(gate).toHaveBeenCalledWith({ cwd, force: false });
+    expect(context.mock.invocationCallOrder[0]).toBeLessThan(gate.mock.invocationCallOrder[0]);
+  });
+  it('allows commit-metadata-only outgoing objects and multiple refs with the same tree', async () => {
+    const other = git('commit-tree', tree, '-p', head, '-m', 'different metadata');
+    expect(other).not.toBe(head);
+    expect((await runPrePush({ ...options, input: update(other) + update(head, 'refs/heads/second') })).ok).toBe(true);
+    expect(context).toHaveBeenCalledTimes(1);
+  });
+  it('validates an outgoing non-HEAD tree when it is the complete staged/working candidate', async () => {
+    fs.writeFileSync(path.join(cwd, 'source.js'), 'module.exports = 2;\n');
+    git('add', 'source.js');
+    tree = git('write-tree');
+    const other = git('commit-tree', tree, '-p', head, '-m', 'outgoing');
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect((await runPrePush({ ...options, input: update(other) })).tree).toBe(tree);
+  });
+  it('refuses outgoing non-HEAD content unlike the current candidate', async () => {
+    fs.writeFileSync(path.join(cwd, 'source.js'), 'module.exports = 2;\n');
+    git('add', 'source.js');
+    await expect(runPrePush(options)).rejects.toThrow(/Outgoing tree/);
+    expect(gate).not.toHaveBeenCalled();
+  });
+  it('refuses multiple distinct outgoing trees before invoking any gate', async () => {
+    fs.writeFileSync(path.join(cwd, 'source.js'), 'module.exports = 2;\n');
+    git('add', 'source.js');
+    const other = git('commit-tree', git('write-tree'), '-p', head, '-m', 'other');
+    await expect(runPrePush({ ...options, input: update() + update(other, 'refs/heads/other') })).rejects.toThrow(/Multiple distinct/);
+    expect(context).not.toHaveBeenCalled();
+  });
+  it('peels annotated tags to commits', async () => {
+    git('tag', '-a', 'v-fixture', head, '-m', 'annotated');
+    expect((await runPrePush({ ...options, input: update(git('rev-parse', 'v-fixture'), 'refs/tags/v-fixture') })).ok).toBe(true);
+  });
+  it.each(['tree', 'blob'])('rejects unsupported %s outgoing objects', async kind => {
+    const oid = kind === 'tree' ? tree : git('rev-parse', 'HEAD:source.js');
+    await expect(runPrePush({ ...options, input: update(oid) })).rejects.toThrow(/Unsupported non-commit/);
+    expect(gate).not.toHaveBeenCalled();
+  });
+  it.each(['dirty', 'partial', 'untracked'])('rejects %s inputs without modifying the user files', async kind => {
+    const file = path.join(cwd, kind === 'untracked' ? 'extra.js' : 'source.js');
+    if (kind === 'partial') {
+      fs.writeFileSync(file, 'staged\n');
+      git('add', 'source.js');
+    }
+    fs.writeFileSync(file, 'user edit\n');
+    await expect(runPrePush(options)).rejects.toThrow(/Index and working|Untracked|Partial staging/);
+    expect(fs.readFileSync(file, 'utf8')).toBe('user edit\n');
+    expect(gate).not.toHaveBeenCalled();
+  });
+  it('does not carve a tracked .opencode/.gitignore user edit out of the candidate', async () => {
+    fs.mkdirSync(path.join(cwd, '.opencode'));
+    const file = path.join(cwd, '.opencode/.gitignore');
+    fs.writeFileSync(file, 'generated/\n');
+    git('add', '.opencode/.gitignore');
+    tree = git('write-tree');
+    const outgoing = git('commit-tree', tree, '-p', head, '-m', 'tracked tool ignore');
+    fs.writeFileSync(file, 'generated/\nuser-local/\n');
+    await expect(runPrePush({ ...options, input: update(outgoing) })).rejects.toThrow(/Index and working/);
+    expect(fs.readFileSync(file, 'utf8')).toBe('generated/\nuser-local/\n');
+    expect(gate).not.toHaveBeenCalled();
+  });
+  it('rejects failed fresh context checks even when the gate could reuse a receipt', async () => {
+    context.mockReturnValue({ ok: false });
+    await expect(runPrePush(options)).rejects.toThrow(/Fresh context/);
+    expect(gate).not.toHaveBeenCalled();
+  });
+  it('runs fresh context checks before accepting a verified reusable receipt', async () => {
+    gate.mockResolvedValue({ success: true, candidateTree: tree, reused: true });
+    expect((await runPrePush(options)).gate.reused).toBe(true);
+    expect(context).toHaveBeenCalledTimes(1);
+    expect(context.mock.invocationCallOrder[0]).toBeLessThan(gate.mock.invocationCallOrder[0]);
+  });
+  it('rejects a dependency fingerprint change around a successful gate', async () => {
+    const candidate = capture({ cwd });
+    const captureCandidateImpl = jest.fn().mockReturnValueOnce(candidate).mockReturnValueOnce({ ...candidate, fingerprint: 'changed' });
+    await expect(runPrePush({ ...options, captureCandidateImpl })).rejects.toThrow(/Candidate changed/);
+  });
+  it.each([undefined, {}, { success: false }, { success: true, candidateTree: 'wrong' }])('rejects non-success gate result %j', async result => {
+    gate.mockResolvedValue(result);
+    await expect(runPrePush(options)).rejects.toThrow(/verified success/);
+  });
+  it('rejects edits during delegated validation', async () => {
+    gate.mockImplementation(() => {
+      fs.writeFileSync(path.join(cwd, 'source.js'), 'racing edit\n');
+      return { success: true, candidateTree: tree };
+    });
+    await expect(runPrePush(options)).rejects.toThrow(/Index and working/);
+  });
+  it('delegates a missing receipt to the full runner and fails closed on its failure', async () => {
+    const run = jest.fn(() => [{ id: 'test', status: 'fail' }]);
+    const store = { lock: () => () => {}, read: () => null, invalidate: jest.fn(), publish: jest.fn() };
+    const ensureFullGateImpl = opts => ensureFullGate({ ...opts, capture, commands: ['test'], run,
+      snapshot: () => ({ cwd, verify: () => {}, cleanup: () => {} }), storeFactory: () => store, getBootId: () => 'boot' });
+    await expect(runPrePush({ ...options, ensureFullGateImpl })).rejects.toThrow(/verified success/);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(store.publish).not.toHaveBeenCalled();
+  });
+  it('executable CLI reads Git stdin and fails closed without auth-environment bypass', () => {
+    const script = path.join(__dirname, '../scripts/local-ci/pre-push.js');
+    const invoke = input => spawnSync(process.execPath, [script, 'origin', 'unused-remote'], { cwd, input, encoding: 'utf8',
+      env: { ...process.env, CI: '1', HUSKY: '0', SKIP_FULL_GATE: '1', DESIGN_REVIEWED: '1' } });
+    expect(invoke(update(zero)).status).toBe(0);
+    fs.writeFileSync(path.join(cwd, 'source.js'), 'dirty\n');
+    const failed = invoke(update());
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain('Pre-push gate failed');
+  });
+
+  describe('real post-commit context checks (no success mock)', () => {
+    function save(files, { moveHead = true } = {}) {
+      for (const [file, text] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+        fs.writeFileSync(path.join(cwd, file), text);
+      }
+      git('add', '.');
+      tree = git('write-tree');
+      const commit = git('commit-tree', tree, '-p', head, '-m', 'context candidate');
+      if (moveHead) git('update-ref', 'HEAD', commit);
+      return commit;
+    }
+    beforeEach(() => {
+      head = save({ 'docs/projects/README.md': `${renderProjectTable([])}\n`,
+        '.filesize-baseline.json': '{"files":{"source.js":10}}\n' });
+      git('update-ref', 'refs/remotes/origin/master', head);
+      options.contextChecksImpl = runCommitChecks;
+    });
+    it('rejects already committed whitespace with an empty staged diff', async () => {
+      const commit = save({ 'source.js': 'bad whitespace  \n' });
+      expect(git('diff', '--cached', '--name-only')).toBe('');
+      await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it.each([true, false])('rejects outgoing design violations with moveHead=%s', async moveHead => {
+      const commit = save({ 'public/bad.html': '<input style="padding: 2px">\n' }, { moveHead });
+      if (moveHead) expect(git('diff', '--cached', '--name-only')).toBe('');
+      else expect(git('rev-parse', 'HEAD')).toBe(head);
+      await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it('requires fresh design review even after a clean commit', async () => {
+      const commit = save({ 'public/example.css': '.example { color: red; }\n' });
+      const previous = process.env.DESIGN_REVIEWED;
+      delete process.env.DESIGN_REVIEWED;
+      try {
+        await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+        expect(gate).not.toHaveBeenCalled();
+      } finally {
+        if (previous !== undefined) process.env.DESIGN_REVIEWED = previous;
+      }
+    });
+    it('rejects a committed baseline increase', async () => {
+      const commit = save({ '.filesize-baseline.json': '{"files":{"source.js":11}}\n' });
+      await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it('cannot turn real design checks into no-ops with a committed npm script-shell', async () => {
+      const commit = save({ '.npmrc': 'script-shell=/bin/true\n', 'public/bad.html': '<input style="padding: 2px">\n' });
+      await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it('validates outgoing tracker content as well as the project index', async () => {
+      const commit = save({ 'docs/projects/project-invalid.md': 'invalid metadata\n' });
+      await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it('checks outgoing project docs instead of assuming staged docs are current', async () => {
+      const commit = save({ 'docs/projects/README.md': 'stale index\n' });
+      await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it('accepts a valid non-HEAD outgoing commit after real context checks', async () => {
+      const commit = save({ 'source.js': 'module.exports = 2;\n' }, { moveHead: false });
+      expect((await runPrePush({ ...options, input: update(commit) })).ok).toBe(true);
+      expect(gate).toHaveBeenCalledTimes(1);
+    });
+    it('checks each same-tree ref against its own history, not just the first ref', async () => {
+      const stricter = save({ '.filesize-baseline.json': '{"files":{"source.js":9}}\n' });
+      const commit = save({ '.filesize-baseline.json': '{"files":{"source.js":10}}\n' });
+      const input = update(commit) + `refs/heads/second ${commit} refs/heads/second ${stricter}\n`;
+      await expect(runPrePush({ ...options, input })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it('fails closed when a new ref has no origin/master comparison context', async () => {
+      const commit = save({ 'source.js': 'module.exports = 2;\n' });
+      git('update-ref', '-d', 'refs/remotes/origin/master');
+      await expect(runPrePush({ ...options, input: update(commit) })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+    it('fails closed when the remote old commit is unavailable', async () => {
+      const commit = save({ 'source.js': 'module.exports = 2;\n' });
+      const input = `refs/heads/topic ${commit} refs/heads/topic ${'a'.repeat(40)}\n`;
+      await expect(runPrePush({ ...options, input })).rejects.toThrow();
+      expect(gate).not.toHaveBeenCalled();
+    });
+  });
+});

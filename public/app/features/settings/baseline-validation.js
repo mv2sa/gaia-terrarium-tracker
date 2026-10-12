@@ -1,0 +1,160 @@
+import {
+  applyFieldValidity,
+  bindLiveValidityClearing,
+  clearFieldValidity,
+  nativeConstraintMessage
+} from '../../core/form-validation.js';
+import {
+  activateSettingsSubPage,
+  focusSettingsElement,
+  openSettingsSection,
+  settingsSubPageIdForSection
+} from './state.js';
+
+const BASELINE_SCHEDULE_VALIDATION = [
+  {
+    tableId: 'table-main-lights',
+    sectionId: 'settings-lighting-section',
+    label: 'Lighting Schedules',
+    fields: [{ selector: '.input-start', label: 'Start' }]
+  },
+  {
+    tableId: 'table-uvb-lights',
+    sectionId: 'settings-lighting-section',
+    label: 'Lighting Schedules',
+    fields: [{ selector: '.input-start', label: 'Start' }]
+  },
+  {
+    tableId: 'table-fogger',
+    sectionId: 'settings-water-cycles-section',
+    label: 'Fogger & Misting Schedules',
+    fields: [{ selector: '.input-start', label: 'Start' }, { selector: '.input-desc', label: 'Cycle description' }]
+  },
+  {
+    tableId: 'table-mist-king',
+    sectionId: 'settings-water-cycles-section',
+    label: 'Fogger & Misting Schedules',
+    fields: [{ selector: '.input-start', label: 'Start' }, { selector: '.input-end', label: 'End' }, { selector: '.input-desc', label: 'Cycle description' }]
+  },
+  {
+    tableId: 'table-ventilation',
+    sectionId: 'settings-fans-section',
+    label: 'Fans & Ventilation',
+    fields: [{ selector: '.input-start', label: 'Start' }, { selector: '.input-desc', label: 'Venting description' }]
+  }
+];
+
+function baselineFieldLabel(field) {
+  return field.labels?.[0]?.textContent?.trim() || field.getAttribute('aria-label') || 'this field';
+}
+
+const BASELINE_VALIDATION_ERROR_ID = 'baseline-validation-error';
+
+// Supplementary, visually-hidden live region: announces the first message on submit while the
+// per-field `.field-error` elements carry the visible indication. Not a visible form summary.
+export function announceBaselineError(message) {
+  const region = document.getElementById(BASELINE_VALIDATION_ERROR_ID);
+  if (region) region.textContent = message || '';
+}
+
+// Reverse-map a schedule-table cell to its contextual "Complete <field> in <schedule>" message.
+// Returns '' when the cell is filled, or null when `field` is not a managed schedule cell (so the
+// caller falls back to native constraint validation).
+function baselineScheduleFieldMessage(field) {
+  for (const spec of BASELINE_SCHEDULE_VALIDATION) {
+    const row = field.closest('tr');
+    if (!row || !row.closest(`#${spec.tableId}`)) continue;
+    const match = spec.fields.find(f => row.querySelector(f.selector) === field);
+    if (!match) continue;
+    return String(field.value || '').trim() ? '' : `Complete ${match.label} in ${spec.label} before saving.`;
+  }
+  return null;
+}
+
+// Ordered list of empty schedule-row cells across every schedule table.
+export function baselineScheduleIssues() {
+  const issues = [];
+  for (const spec of BASELINE_SCHEDULE_VALIDATION) {
+    for (const row of document.querySelectorAll(`#${spec.tableId} tbody tr`)) {
+      for (const f of spec.fields) {
+        const input = row.querySelector(f.selector);
+        if (input && !String(input.value || '').trim()) {
+          issues.push({ field: input, message: `Complete ${f.label} in ${spec.label} before saving.` });
+        }
+      }
+    }
+  }
+  return issues;
+}
+
+// Native-constraint failures for non-schedule baseline fields (schedule cells are covered above).
+export function baselineFieldIssues() {
+  const form = document.getElementById('baseline-form');
+  const issues = [];
+  for (const field of form?.querySelectorAll('input, select, textarea') || []) {
+    if (field.disabled || baselineScheduleFieldMessage(field) !== null) continue;
+    const message = nativeConstraintMessage(field, baselineFieldLabel(field));
+    if (message) issues.push({ field, message });
+  }
+  return issues;
+}
+
+// Navigate to a field's Settings sub-page, expand its section, then focus it.
+export function focusBaselineField(field) {
+  const section = field.closest('.settings-section');
+  const pageId = settingsSubPageIdForSection(section?.id);
+  if (pageId && section) activateSettingsSubPage(pageId, { sectionId: section.id, focusPanel: false, syncUrl: true });
+  if (section) openSettingsSection(section.id);
+  focusSettingsElement(field);
+}
+
+export function clearBaselineValidationError() {
+  const form = document.getElementById('baseline-form');
+  form?.querySelectorAll('[aria-invalid="true"]').forEach(clearFieldValidity);
+  announceBaselineError('');
+}
+
+// Bind live clearing once: a baseline field's error clears as the keeper edits it and is
+// re-validated on blur. Idempotent (guarded inside bindLiveValidityClearing).
+export function bindBaselineValidation() {
+  const form = document.getElementById('baseline-form');
+  if (!form) return;
+  bindLiveValidityClearing(form, target => {
+    if (!target || typeof target.matches !== 'function' || !target.matches('input, select, textarea')) return null;
+    const schedule = baselineScheduleFieldMessage(target);
+    return schedule !== null ? schedule : nativeConstraintMessage(target, baselineFieldLabel(target));
+  });
+}
+
+// Mark a single first-issue subset (schedule-only path), preserving the historical
+// "first schedule issue focuses and returns" behavior used by callers and tests.
+function reportFirstBaselineIssue(issues, { focus }) {
+  if (!issues.length) return { ok: true };
+  applyFieldValidity(issues[0].field, issues[0].message);
+  announceBaselineError(issues[0].message);
+  if (focus) focusBaselineField(issues[0].field);
+  return { ok: false, message: issues[0].message };
+}
+
+export function validateBaselineFormFields({ focus = false } = {}) {
+  const form = document.getElementById('baseline-form');
+  // Clear stale native-field marks (valid or disabled) without disturbing schedule marks.
+  for (const field of form?.querySelectorAll('input, select, textarea') || []) {
+    if (baselineScheduleFieldMessage(field) === null && field.getAttribute('aria-invalid') === 'true') {
+      clearFieldValidity(field);
+    }
+  }
+  const issues = baselineFieldIssues();
+  if (!issues.length) {
+    announceBaselineError('');
+    return { ok: true };
+  }
+  issues.forEach(({ field, message }) => applyFieldValidity(field, message));
+  announceBaselineError(issues[0].message);
+  if (focus) focusBaselineField(issues[0].field);
+  return { ok: false, message: issues[0].message };
+}
+
+export function validateBaselineScheduleRows({ focus = false } = {}) {
+  return reportFirstBaselineIssue(baselineScheduleIssues(), { focus });
+}

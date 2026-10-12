@@ -1,0 +1,779 @@
+{
+  "format": "gaia-bw-c20-source-proof-receipt-v1",
+  "procedure_status": "PASS",
+  "production_policy_conformance": "NOT_DEMONSTRATED",
+  "trace_mode": "classic",
+  "calibration_returned_bytes": 42,
+  "representativeness": "CONTROLLED_CLASSIC_IO: io_uring_setup faulted ENOSYS per child; not default Node/runtime performance",
+  "cache_condition": "WARM / UNCLEARED CACHE (no drop_caches / no kernel cache flush)",
+  "started_at": "2026-10-07T10:11:37.974Z",
+  "completed_at": "2026-10-07T10:16:27.684Z",
+  "raw_report_sha256": "f92dd045fa9d1611cfbea2d77bc646a914ddae81d3466302b8ed284efc6fad8e",
+  "harness_files_sha256": "5c6acba0166d55079574e059d3c3d8441fb875a268577405c2804a33ee98c017",
+  "tools": {
+    "restic": {
+      "verified": true,
+      "path": "[REDACTED_PATH]/restic",
+      "sha256": "20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639",
+      "versionOutput": "restic 0.19.1 compiled with go1.26.4 on linux/amd64"
+    },
+    "borg": {
+      "verified": true,
+      "path": "[REDACTED_PATH]/borg",
+      "sha256": "1410e28609be3080d0e3ab27a78f5c586a29fd0c75c2aa6415fcde1293bcd923",
+      "versionOutput": "borg 1.4.5"
+    }
+  },
+  "limitations": {
+    "production_engine_selected": "NOT_EVALUATED",
+    "production_wire_format_selected": "NOT_EVALUATED",
+    "production_all_47_writers_witness_proven": "NOT_EVALUATED: exactly 7 exercised tables under serial writer",
+    "global_change_cursor_proven": "NOT_EVALUATED: flat admission index grows linearly with cut count",
+    "c04_bootstrap_readiness_proven": "NOT_EVALUATED",
+    "hardware_jpeg_year_qualified": "NOT_EVALUATED: deterministic tiny PNGs used",
+    "rto_selected": "NOT_EVALUATED",
+    "witness_adapter_type": "transaction-observer-trigger (Lane A source proof, NOT production all-writers)",
+    "source_int64_rowid_above_safe_integer": "EVALUATED: generated committed event rowids exceed 2^53",
+    "source_blob_edge_and_text_bom_and_negative_zero": "NOT_EVALUATED in source-domain rows; separate unit vectors are not evidence from this run",
+    "source_validation_cost": "Measured per-phase; no bounded-total-work claim before reviewing actual traces",
+    "restored_class_a_comparison": "NOT_EVALUATED until an actual restored/source framed-root comparison succeeds",
+    "measurement_mode": "CONTROLLED_CLASSIC_IO: io_uring_setup faulted ENOSYS per child; not default Node/runtime performance",
+    "physical_bytes": "NOT_MEASURED",
+    "rto": "HELD",
+    "all_writers": "HELD",
+    "format_and_fault_injection": "HELD",
+    "borg_cache_qualification": "Borg 1.4.5 intentional exclusion of newest-ctime files; seed burst labeled NOT_REPRESENTATIVE"
+  },
+  "cut_native_points": [
+    {
+      "scale": 128,
+      "engine": "restic",
+      "cut": 1,
+      "point_id": "bed877053ba5caa6e3a5a3976ca2f9b7c9dff4db0f4b55fe4f5f240cec3981a9",
+      "app_native_id": "4d27298083ed5a78c013c9fdecd367722aef351cc658b2db00b622ff60e65fdb",
+      "media_native_id": "fc29427f02cc9ad276a063ac79af2ac160b9338593aa7662f4ffd4d381fe0ab4"
+    },
+    {
+      "scale": 128,
+      "engine": "restic",
+      "cut": 2,
+      "point_id": "7e5fc69368441f4d8a1427cea7383226411e89bd5564df370099b41ceb677ae8",
+      "app_native_id": "81e36f6ef83b698798dce55bb4f5124e4d92b9f59e123b8e11a1064b1db24a7d",
+      "media_native_id": "8dd9967fb2709ec82330ba375743a2276a92b60275cb8e9c01e24d6caa831ce1"
+    },
+    {
+      "scale": 128,
+      "engine": "borg",
+      "cut": 1,
+      "point_id": "bed877053ba5caa6e3a5a3976ca2f9b7c9dff4db0f4b55fe4f5f240cec3981a9",
+      "app_native_id": "41edb1156efda293cd4e4c2228db6b21039ded3f953350e21b35eb14092a8bdf",
+      "media_native_id": "db2d4349242e812db33a16e3e74c77e7b5b40aaebb25be8fa4b1bf3ccbcb728b"
+    },
+    {
+      "scale": 128,
+      "engine": "borg",
+      "cut": 2,
+      "point_id": "7e5fc69368441f4d8a1427cea7383226411e89bd5564df370099b41ceb677ae8",
+      "app_native_id": "f6790ec8daf5719c59f4e5b6646b8b94ad17e8c48cf4f08eed7986103244d1fc",
+      "media_native_id": "c1a0783db5a0f034d3da2a3726415bd1dd8a5526a461f31989783293d8dfc442"
+    },
+    {
+      "scale": 512,
+      "engine": "restic",
+      "cut": 1,
+      "point_id": "f97eee287bc3b7b1dc31d06f79850134c64f219627803d0a91967d0475683ac1",
+      "app_native_id": "90a55b11b2983d8e61404075d6c9f451be42981bf15e3aa88e7b182c00130de6",
+      "media_native_id": "108269898f545f322484660eb5421ed5c4e5c6dde960b66b1deb2e5e24c8a583"
+    },
+    {
+      "scale": 512,
+      "engine": "restic",
+      "cut": 2,
+      "point_id": "8cc6af5c6c1d13bb4ca16f0e35a9f1659eb69db335576bf5568756d86c2407ba",
+      "app_native_id": "2d023a3cdf3de0491dfee5197b742e2dc1f90941782ade70e0df8c07ece1b40d",
+      "media_native_id": "9a82514d5da56bc723ac80dc14e6c9d57baa1c35f9219e08b28668f964ce8ebc"
+    },
+    {
+      "scale": 512,
+      "engine": "borg",
+      "cut": 1,
+      "point_id": "f97eee287bc3b7b1dc31d06f79850134c64f219627803d0a91967d0475683ac1",
+      "app_native_id": "cda1e12d4ca69f3f77017a5ff567904a667b939caf67c0a5ce4a166542f4abed",
+      "media_native_id": "717765dcf19ea50cfebb67b9c1e4f84164a512ebe88bffa12f0f5fdde442a4cb"
+    },
+    {
+      "scale": 512,
+      "engine": "borg",
+      "cut": 2,
+      "point_id": "8cc6af5c6c1d13bb4ca16f0e35a9f1659eb69db335576bf5568756d86c2407ba",
+      "app_native_id": "f951267c86456287cb4037eb67fec188cb4a5bc3127524235e2f78b86cd425af",
+      "media_native_id": "45d5a44676728845600b632d82664261d8abee78ed1d8513f776147cf23cc6f0"
+    },
+    {
+      "scale": 2048,
+      "engine": "restic",
+      "cut": 1,
+      "point_id": "6b9b3ab68cec9a674ce1baf4a57c856f6d3fe6e3c2093a39d196fc880824af17",
+      "app_native_id": "133648529a77fe99687f2329688804ae8fb889476d4ae05791abe84d347e9c60",
+      "media_native_id": "213e1d76a537b96e8ea268f1c5445060d6b9904fc58da600111092e14129e1c2"
+    },
+    {
+      "scale": 2048,
+      "engine": "restic",
+      "cut": 2,
+      "point_id": "8685abd43805d089a66f1b297a4988be8af7bf5ffea165f13141c9f739d62d19",
+      "app_native_id": "4f5187e17e7cfda68cf35822670237bb9e2dc56847884b43e8d554a3aebaad8a",
+      "media_native_id": "e5f1d36aa940a8ce889dd30e3b67588a3af8e050998060cc06f4c840549110b0"
+    },
+    {
+      "scale": 2048,
+      "engine": "borg",
+      "cut": 1,
+      "point_id": "6b9b3ab68cec9a674ce1baf4a57c856f6d3fe6e3c2093a39d196fc880824af17",
+      "app_native_id": "6fb9279ffcbb867788396d9d44fbfdf365cec45f1cf1421b54bd6fc3a83eaf76",
+      "media_native_id": "0874bde389278759e0d1836d133e0abff7729fbfa523275904551f6cfa8e0f12"
+    },
+    {
+      "scale": 2048,
+      "engine": "borg",
+      "cut": 2,
+      "point_id": "8685abd43805d089a66f1b297a4988be8af7bf5ffea165f13141c9f739d62d19",
+      "app_native_id": "4b8509b66a42549ccbb7ffae15b1ef9f7371d0076c7c85f1b7c12fa43319d436",
+      "media_native_id": "048a0ed2658181174dd5577433e95118da67a5aefaa4d805ab14db96fdaea71b"
+    }
+  ],
+  "native_receipts": [
+    {
+      "engine": "restic",
+      "scale": 128,
+      "point_id": "7e5fc69368441f4d8a1427cea7383226411e89bd5564df370099b41ceb677ae8",
+      "descriptor_digest": "b8bf0bd9ecc3afc6bd2d392d93a34c53838f917290bc6ab6490f54d5455c888e",
+      "witness_digest": "cffdb79a8ff2f3c64ebdc639f3f56d0dc098e772911a3c404e993b3efb9e2af5",
+      "oracle_digest": "b53bf2085be5d7b8be5ebde934e6dab7a822d29f86375cfb74d40c2e8b4427f5",
+      "app_native_id": "81e36f6ef83b698798dce55bb4f5124e4d92b9f59e123b8e11a1064b1db24a7d",
+      "media_native_id": "8dd9967fb2709ec82330ba375743a2276a92b60275cb8e9c01e24d6caa831ce1",
+      "trace_mode": "classic",
+      "published_at": "2026-10-07T10:12:50.055Z",
+      "verified": true
+    },
+    {
+      "engine": "borg",
+      "scale": 128,
+      "point_id": "7e5fc69368441f4d8a1427cea7383226411e89bd5564df370099b41ceb677ae8",
+      "descriptor_digest": "b8bf0bd9ecc3afc6bd2d392d93a34c53838f917290bc6ab6490f54d5455c888e",
+      "witness_digest": "cffdb79a8ff2f3c64ebdc639f3f56d0dc098e772911a3c404e993b3efb9e2af5",
+      "oracle_digest": "b53bf2085be5d7b8be5ebde934e6dab7a822d29f86375cfb74d40c2e8b4427f5",
+      "app_native_id": "f6790ec8daf5719c59f4e5b6646b8b94ad17e8c48cf4f08eed7986103244d1fc",
+      "media_native_id": "c1a0783db5a0f034d3da2a3726415bd1dd8a5526a461f31989783293d8dfc442",
+      "trace_mode": "classic",
+      "published_at": "2026-10-07T10:13:11.011Z",
+      "verified": true
+    },
+    {
+      "engine": "restic",
+      "scale": 512,
+      "point_id": "8cc6af5c6c1d13bb4ca16f0e35a9f1659eb69db335576bf5568756d86c2407ba",
+      "descriptor_digest": "12497e0ec9149e173c33885f515b4ab3f6e93c5ccc7d45c64d5c47cacb2af326",
+      "witness_digest": "23fce89ac9cafae231963223209f8651929bca89fe5f82006a553b701b59a390",
+      "oracle_digest": "dc9a66d9a407104524104508f83605c9806f7d5b24b580fdad540d79459f64ac",
+      "app_native_id": "2d023a3cdf3de0491dfee5197b742e2dc1f90941782ade70e0df8c07ece1b40d",
+      "media_native_id": "9a82514d5da56bc723ac80dc14e6c9d57baa1c35f9219e08b28668f964ce8ebc",
+      "trace_mode": "classic",
+      "published_at": "2026-10-07T10:14:24.522Z",
+      "verified": true
+    },
+    {
+      "engine": "borg",
+      "scale": 512,
+      "point_id": "8cc6af5c6c1d13bb4ca16f0e35a9f1659eb69db335576bf5568756d86c2407ba",
+      "descriptor_digest": "12497e0ec9149e173c33885f515b4ab3f6e93c5ccc7d45c64d5c47cacb2af326",
+      "witness_digest": "23fce89ac9cafae231963223209f8651929bca89fe5f82006a553b701b59a390",
+      "oracle_digest": "dc9a66d9a407104524104508f83605c9806f7d5b24b580fdad540d79459f64ac",
+      "app_native_id": "f951267c86456287cb4037eb67fec188cb4a5bc3127524235e2f78b86cd425af",
+      "media_native_id": "45d5a44676728845600b632d82664261d8abee78ed1d8513f776147cf23cc6f0",
+      "trace_mode": "classic",
+      "published_at": "2026-10-07T10:14:45.707Z",
+      "verified": true
+    },
+    {
+      "engine": "restic",
+      "scale": 2048,
+      "point_id": "8685abd43805d089a66f1b297a4988be8af7bf5ffea165f13141c9f739d62d19",
+      "descriptor_digest": "3305d96745b7af861e0497073ddd7e270decb0b033c7b528e4e58041bd268bf3",
+      "witness_digest": "38c9d1ddfd53f0eb6cac6ad4c558446293181b8ca2989d3bc3de1c10f7162751",
+      "oracle_digest": "6c3881af1bf7b9e845c8b90ea7373f6753baaf26ebd8ef32d2109c60e913da7d",
+      "app_native_id": "4f5187e17e7cfda68cf35822670237bb9e2dc56847884b43e8d554a3aebaad8a",
+      "media_native_id": "e5f1d36aa940a8ce889dd30e3b67588a3af8e050998060cc06f4c840549110b0",
+      "trace_mode": "classic",
+      "published_at": "2026-10-07T10:16:06.125Z",
+      "verified": true
+    },
+    {
+      "engine": "borg",
+      "scale": 2048,
+      "point_id": "8685abd43805d089a66f1b297a4988be8af7bf5ffea165f13141c9f739d62d19",
+      "descriptor_digest": "3305d96745b7af861e0497073ddd7e270decb0b033c7b528e4e58041bd268bf3",
+      "witness_digest": "38c9d1ddfd53f0eb6cac6ad4c558446293181b8ca2989d3bc3de1c10f7162751",
+      "oracle_digest": "6c3881af1bf7b9e845c8b90ea7373f6753baaf26ebd8ef32d2109c60e913da7d",
+      "app_native_id": "4b8509b66a42549ccbb7ffae15b1ef9f7371d0076c7c85f1b7c12fa43319d436",
+      "media_native_id": "048a0ed2658181174dd5577433e95118da67a5aefaa4d805ab14db96fdaea71b",
+      "trace_mode": "classic",
+      "published_at": "2026-10-07T10:16:27.684Z",
+      "verified": true
+    }
+  ],
+  "rows": [
+    {
+      "scale": 128,
+      "engine": "restic",
+      "cut": 1,
+      "source_read_bytes": 205557,
+      "capture_staging_write_bytes": 61948,
+      "capture_hash_bytes": 377330,
+      "capture_peak_rss_kib": 81756,
+      "capture_elapsed_ms": 365,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41155,
+      "media_ingest_read_bytes": 121,
+      "matched_files": 49,
+      "postdelta_representativeness": "OBSERVED_FIXTURE_WORKLOAD_ONLY",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 32859,
+            "files": 7,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 3756,
+            "files": 7,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 59155,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 6806,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 128,
+      "engine": "restic",
+      "cut": 2,
+      "source_read_bytes": 205956,
+      "capture_staging_write_bytes": 62522,
+      "capture_hash_bytes": 395960,
+      "capture_peak_rss_kib": 81564,
+      "capture_elapsed_ms": 370,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41483,
+      "media_ingest_read_bytes": 121,
+      "matched_files": 50,
+      "postdelta_representativeness": "OBSERVED_FIXTURE_WORKLOAD_ONLY",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 59155,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 6806,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 87983,
+            "files": 17,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 9911,
+            "files": 17,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 128,
+      "engine": "borg",
+      "cut": 1,
+      "source_read_bytes": 205557,
+      "capture_staging_write_bytes": 61948,
+      "capture_hash_bytes": 377330,
+      "capture_peak_rss_kib": 81756,
+      "capture_elapsed_ms": 365,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41243,
+      "media_ingest_read_bytes": 240,
+      "matched_files": 49,
+      "postdelta_representativeness": "NOT_REPRESENTATIVE: newest-ctime delta objects remain excluded; steady-state cache efficacy not established",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 94386,
+            "files": 16,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 46095,
+            "files": 16,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 129044,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 49952,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 128,
+      "engine": "borg",
+      "cut": 2,
+      "source_read_bytes": 205956,
+      "capture_staging_write_bytes": 62522,
+      "capture_hash_bytes": 395960,
+      "capture_peak_rss_kib": 81564,
+      "capture_elapsed_ms": 370,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41998,
+      "media_ingest_read_bytes": 242,
+      "matched_files": 50,
+      "postdelta_representativeness": "NOT_REPRESENTATIVE: newest-ctime delta objects remain excluded; steady-state cache efficacy not established",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 129044,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 49952,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 169105,
+            "files": 32,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 54100,
+            "files": 32,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 512,
+      "engine": "restic",
+      "cut": 1,
+      "source_read_bytes": 209653,
+      "capture_staging_write_bytes": 62020,
+      "capture_hash_bytes": 382170,
+      "capture_peak_rss_kib": 81492,
+      "capture_elapsed_ms": 366,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41193,
+      "media_ingest_read_bytes": 121,
+      "matched_files": 51,
+      "postdelta_representativeness": "OBSERVED_FIXTURE_WORKLOAD_ONLY",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 91917,
+            "files": 7,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 4352,
+            "files": 7,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 118886,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 7513,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 512,
+      "engine": "restic",
+      "cut": 2,
+      "source_read_bytes": 210052,
+      "capture_staging_write_bytes": 62616,
+      "capture_hash_bytes": 396096,
+      "capture_peak_rss_kib": 82004,
+      "capture_elapsed_ms": 365,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41532,
+      "media_ingest_read_bytes": 121,
+      "matched_files": 52,
+      "postdelta_representativeness": "OBSERVED_FIXTURE_WORKLOAD_ONLY",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 118886,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 7513,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 148254,
+            "files": 17,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 10728,
+            "files": 17,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 512,
+      "engine": "borg",
+      "cut": 1,
+      "source_read_bytes": 209653,
+      "capture_staging_write_bytes": 62020,
+      "capture_hash_bytes": 382170,
+      "capture_peak_rss_kib": 81492,
+      "capture_elapsed_ms": 366,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 45357,
+      "media_ingest_read_bytes": 240,
+      "matched_files": 51,
+      "postdelta_representativeness": "NOT_REPRESENTATIVE: newest-ctime delta objects remain excluded; steady-state cache efficacy not established",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 204139,
+            "files": 16,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 46604,
+            "files": 16,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 240031,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 50558,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 512,
+      "engine": "borg",
+      "cut": 2,
+      "source_read_bytes": 210052,
+      "capture_staging_write_bytes": 62616,
+      "capture_hash_bytes": 396096,
+      "capture_peak_rss_kib": 82004,
+      "capture_elapsed_ms": 365,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 42090,
+      "media_ingest_read_bytes": 242,
+      "matched_files": 52,
+      "postdelta_representativeness": "NOT_REPRESENTATIVE: newest-ctime delta objects remain excluded; steady-state cache efficacy not established",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 240031,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 50558,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 281354,
+            "files": 32,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 54814,
+            "files": 32,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 2048,
+      "engine": "restic",
+      "cut": 1,
+      "source_read_bytes": 217846,
+      "capture_staging_write_bytes": 62124,
+      "capture_hash_bytes": 397861,
+      "capture_peak_rss_kib": 81888,
+      "capture_elapsed_ms": 363,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41261,
+      "media_ingest_read_bytes": 121,
+      "matched_files": 55,
+      "postdelta_representativeness": "OBSERVED_FIXTURE_WORKLOAD_ONLY",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 318568,
+            "files": 7,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 5502,
+            "files": 7,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 347509,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 8847,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 2048,
+      "engine": "restic",
+      "cut": 2,
+      "source_read_bytes": 218245,
+      "capture_staging_write_bytes": 62714,
+      "capture_hash_bytes": 396363,
+      "capture_peak_rss_kib": 81180,
+      "capture_elapsed_ms": 414,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41597,
+      "media_ingest_read_bytes": 121,
+      "matched_files": 56,
+      "postdelta_representativeness": "OBSERVED_FIXTURE_WORKLOAD_ONLY",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 347509,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 8847,
+            "files": 12,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 379018,
+            "files": 17,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 12252,
+            "files": 17,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 2048,
+      "engine": "borg",
+      "cut": 1,
+      "source_read_bytes": 217846,
+      "capture_staging_write_bytes": 62124,
+      "capture_hash_bytes": 397861,
+      "capture_peak_rss_kib": 81888,
+      "capture_elapsed_ms": 363,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 41349,
+      "media_ingest_read_bytes": 240,
+      "matched_files": 55,
+      "postdelta_representativeness": "NOT_REPRESENTATIVE: newest-ctime delta objects remain excluded; steady-state cache efficacy not established",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 627290,
+            "files": 16,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 47626,
+            "files": 16,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 667578,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 51795,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    },
+    {
+      "scale": 2048,
+      "engine": "borg",
+      "cut": 2,
+      "source_read_bytes": 218245,
+      "capture_staging_write_bytes": 62714,
+      "capture_hash_bytes": 396363,
+      "capture_peak_rss_kib": 81180,
+      "capture_elapsed_ms": 414,
+      "rows_read": 38,
+      "app_ingest_read_bytes": 42113,
+      "media_ingest_read_bytes": 242,
+      "matched_files": 56,
+      "postdelta_representativeness": "NOT_REPRESENTATIVE: newest-ctime delta objects remain excluded; steady-state cache efficacy not established",
+      "repository_growth": {
+        "before": {
+          "app": {
+            "bytes": 667578,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 51795,
+            "files": 24,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        },
+        "after": {
+          "app": {
+            "bytes": 713315,
+            "files": 32,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          },
+          "media": {
+            "bytes": 56271,
+            "files": 32,
+            "scope": "metadata-only inventory, not source read-byte inference"
+          }
+        }
+      }
+    }
+  ],
+  "pipeline_totals": {
+    "128": {
+      "status": "COMPLETE",
+      "phase_count": 76,
+      "logical_read_bytes": 651723147,
+      "logical_write_bytes": 980755831,
+      "source_read_bytes": 21455513,
+      "staging_write_bytes": 26272123,
+      "elapsed_ms": 46123,
+      "user_cpu_s": 29.09,
+      "system_cpu_s": 13.139999999999997,
+      "max_process_rss_kib": 95672,
+      "physical_bytes": null,
+      "physical_bytes_status": "NOT_MEASURED",
+      "unmeasured_work": [
+        "coordinator checkpoint transport and repository inventory",
+        "engine initialization and fault-drill CPU/I/O"
+      ],
+      "scope": "all recorded straced phases, not an exhaustive whole-host total; unmeasured work is explicit"
+    },
+    "512": {
+      "status": "COMPLETE",
+      "phase_count": 76,
+      "logical_read_bytes": 686439935,
+      "logical_write_bytes": 996153219,
+      "source_read_bytes": 40062602,
+      "staging_write_bytes": 39026492,
+      "elapsed_ms": 48143,
+      "user_cpu_s": 30.590000000000014,
+      "system_cpu_s": 13.850000000000001,
+      "max_process_rss_kib": 97156,
+      "physical_bytes": null,
+      "physical_bytes_status": "NOT_MEASURED",
+      "unmeasured_work": [
+        "coordinator checkpoint transport and repository inventory",
+        "engine initialization and fault-drill CPU/I/O"
+      ],
+      "scope": "all recorded straced phases, not an exhaustive whole-host total; unmeasured work is explicit"
+    },
+    "2048": {
+      "status": "COMPLETE",
+      "phase_count": 76,
+      "logical_read_bytes": 824014773,
+      "logical_write_bytes": 1056781316,
+      "source_read_bytes": 114044863,
+      "staging_write_bytes": 89340742,
+      "elapsed_ms": 54089,
+      "user_cpu_s": 34.46,
+      "system_cpu_s": 16.3,
+      "max_process_rss_kib": 137628,
+      "physical_bytes": null,
+      "physical_bytes_status": "NOT_MEASURED",
+      "unmeasured_work": [
+        "coordinator checkpoint transport and repository inventory",
+        "engine initialization and fault-drill CPU/I/O"
+      ],
+      "scope": "all recorded straced phases, not an exhaustive whole-host total; unmeasured work is explicit"
+    }
+  },
+  "targeted_fault_outcomes": 18
+}

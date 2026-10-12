@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://terrarium-tracker.local/schemas/p1-candidate-criteria-v1.schema.json",
+  "title": "Mind Eye P1 frozen candidate criteria",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "criteria_schema_version",
+    "canonical_inputs",
+    "generic_taxonomy",
+    "signal_scope",
+    "frozen_signal_gates",
+    "candidate_preflight",
+    "evaluation_requirements",
+    "safety_and_rollout"
+  ],
+  "properties": {
+    "criteria_schema_version": {
+      "const": 1
+    },
+    "canonical_inputs": {
+      "$ref": "#/$defs/checksumInputs"
+    },
+    "generic_taxonomy": {
+      "$ref": "#/$defs/stringList"
+    },
+    "signal_scope": {
+      "type": "object"
+    },
+    "frozen_signal_gates": {
+      "type": "object"
+    },
+    "candidate_preflight": {
+      "type": "object"
+    },
+    "evaluation_requirements": {
+      "type": "object"
+    },
+    "safety_and_rollout": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "checksum": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "checksumInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._/-]+$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/checksum"
+        }
+      }
+    },
+    "checksumInputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fixture_manifest",
+        "semantic_benchmark_config",
+        "semantic_benchmark_evidence"
+      ],
+      "properties": {
+        "fixture_manifest": {
+          "$ref": "#/$defs/checksumInput"
+        },
+        "semantic_benchmark_config": {
+          "$ref": "#/$defs/checksumInput"
+        },
+        "semantic_benchmark_evidence": {
+          "$ref": "#/$defs/checksumInput"
+        }
+      }
+    },
+    "stringList": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    }
+  }
+}

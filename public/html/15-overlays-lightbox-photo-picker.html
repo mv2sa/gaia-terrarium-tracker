@@ -1,0 +1,152 @@
+      </div>
+    </section>
+  </main>
+  <!-- Lightbox Modal -->
+  <div class="lightbox-modal" id="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer" hidden>
+    <button type="button" class="close-lightbox btn-close" id="close-lightbox" aria-label="Close image viewer">&times;</button>
+    <div class="lightbox-image-shell" id="lightbox-image-shell">
+      <img class="lightbox-content" id="lightbox-img" src="#" alt="Selected original photo">
+    </div>
+    <div class="lightbox-caption" id="lightbox-caption"></div>
+    <div class="lightbox-recovery">
+      <p id="lightbox-media-status" role="alert" hidden></p>
+      <button type="button" id="lightbox-refresh-source" class="btn secondary" hidden>Refresh source view</button>
+    </div>
+  </div>
+  <!-- Notification Toast -->
+  <div class="toast-container" id="toast-container"></div>
+  <!-- Resident Lifecycle Modal (Evergreen EV-01B: archive / reactivate / create / succession) -->
+  <div id="resident-lifecycle-modal" class="lifecycle-modal" role="dialog" aria-modal="true" aria-labelledby="resident-lifecycle-modal-title" hidden>
+    <div class="glass-card lifecycle-modal-card">
+      <div class="lifecycle-modal-header">
+        <h3 id="resident-lifecycle-modal-title" class="lifecycle-modal-title">Resident action</h3>
+        <button type="button" class="btn-close" id="resident-lifecycle-modal-close" aria-label="Close">×</button>
+      </div>
+      <div id="resident-lifecycle-modal-body" class="lifecycle-modal-body"></div>
+      <p id="resident-lifecycle-modal-error" class="lifecycle-modal-error" role="alert" hidden></p>
+      <div class="lifecycle-modal-actions">
+        <button type="button" class="btn secondary" id="resident-lifecycle-modal-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="resident-lifecycle-modal-submit">Continue</button>
+      </div>
+    </div>
+  </div>
+  <!-- Legacy Profile Modal (Evergreen EV-02: archived-resident optional story/highlights, media
+       selection, and protected export). Separate from #resident-lifecycle-modal because this
+       modal is a persistent editor + multi-step export flow, not a single confirm/submit step. -->
+  <div id="legacy-profile-modal" class="legacy-profile-modal" role="dialog" aria-modal="true" aria-labelledby="legacy-profile-modal-title" hidden>
+    <div class="glass-card legacy-profile-modal-card">
+      <div class="legacy-profile-modal-header">
+        <h3 id="legacy-profile-modal-title" class="legacy-profile-modal-title">Legacy profile</h3>
+        <button type="button" class="btn-close" id="legacy-profile-modal-close" aria-label="Close legacy profile">×</button>
+      </div>
+      <div id="legacy-profile-modal-body" class="legacy-profile-modal-body">
+        <div id="legacy-profile-lifecycle-summary" class="legacy-profile-lifecycle-summary"></div>
+
+        <div id="legacy-profile-status" class="legacy-profile-status" role="status" aria-live="polite" hidden></div>
+
+        <div id="legacy-profile-editor" class="legacy-profile-editor" hidden>
+          <div class="form-group">
+            <label for="legacy-profile-story">Story</label>
+            <textarea id="legacy-profile-story" rows="5" placeholder="Optional factual story about this resident's time here."></textarea>
+          </div>
+          <div class="legacy-profile-highlights">
+            <h4>Highlights</h4>
+            <div id="legacy-profile-highlights-list" class="legacy-profile-highlights-list"></div>
+            <button type="button" class="btn secondary small" id="btn-add-legacy-highlight">+ Add highlight</button>
+          </div>
+          <p id="legacy-profile-conflict" class="legacy-profile-conflict" role="alert" hidden>
+            This profile changed elsewhere since it loaded. Refresh to review the current saved version before saving again.
+            <button type="button" class="btn secondary small" id="btn-legacy-profile-refresh">Refresh</button>
+          </p>
+          <div class="legacy-profile-actions">
+            <span id="legacy-profile-save-state" class="legacy-profile-save-state" role="status" aria-live="polite"></span>
+            <button type="button" class="btn primary" id="btn-save-legacy-profile">Save legacy profile</button>
+          </div>
+        </div>
+
+        <div class="legacy-profile-media-section">
+          <div class="legacy-profile-section-header">
+            <h4>Reference Images</h4>
+            <p class="section-desc">Keeper-selected identity photos for this resident.</p>
+          </div>
+          <div id="legacy-profile-media-list" class="legacy-profile-media-list"></div>
+        </div>
+
+        <div class="legacy-profile-export-section">
+          <div class="legacy-profile-section-header">
+            <h4>Protected export</h4>
+            <p class="section-desc">Creates a protected archive with this legacy profile and the reference images you selected.</p>
+          </div>
+          <div id="legacy-profile-export-status" class="legacy-profile-export-status" role="status" aria-live="polite"></div>
+          <div class="legacy-profile-export-actions">
+            <button type="button" class="btn secondary" id="btn-create-protected-export">Create protected export</button>
+            <a href="#" id="legacy-profile-export-download" class="btn secondary" hidden download>Download protected archive</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- Overview Data Report Modal -->
+  <div id="overview-data-report-modal" class="benchmark-modal" role="dialog" aria-modal="true" aria-labelledby="overview-data-report-title" hidden>
+    <div class="benchmark-modal-card glass-card">
+      <div class="benchmark-modal-header">
+        <h3 id="overview-data-report-title">📋 Data Report Download</h3>
+        <button type="button" class="btn-close" id="overview-data-report-close" aria-label="Close data report modal">×</button>
+      </div>
+      <div class="benchmark-modal-body">
+        <p class="section-desc">Download a Markdown summary of this enclosure’s retained records. Nothing is sent to an external service.</p>
+        <p class="section-desc data-report-time-notice">Generation can take 1 to 15 minutes depending on data volume. Keep the page open until generation completes.</p>
+        <div class="form-group">
+          <label for="overview-report-timeframe">Timeframe</label>
+          <select id="overview-report-timeframe" class="custom-select" aria-describedby="overview-report-timeframe-help">
+            <option value="7">7 days</option>
+            <option value="30" selected>30 days</option>
+            <option value="90">90 days</option>
+            <option value="365">1 year</option>
+            <option value="custom">Custom date range</option>
+          </select>
+          <small id="overview-report-timeframe-help" class="section-desc">Uses installation-local calendar dates through download time. The report includes the exact range, timezone, and partial-date details.</small>
+        </div>
+        <div id="overview-report-custom-range" class="form-grid" hidden>
+          <div class="form-group">
+            <label for="overview-report-start-date">Start date</label>
+            <input type="date" id="overview-report-start-date" class="custom-date-input">
+          </div>
+          <div class="form-group">
+            <label for="overview-report-end-date">End date</label>
+            <input type="date" id="overview-report-end-date" class="custom-date-input">
+          </div>
+        </div>
+        <fieldset class="data-report-fieldset"><legend>Include sections</legend><div class="form-check-grid data-report-check-grid">
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-targets" checked> Targets</label>
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-schedules" checked> Schedules</label>
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-residents" checked> Residents</label>
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-profiles" checked> Care profiles</label>
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-notes" checked> Notes</label>
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-weights" checked> Weights</label>
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-lengths" checked> Resident lengths</label>
+          <label class="form-check-sm"><input type="checkbox" id="chk-overview-report-sensors" checked> Sensors</label>
+          <label class="form-check-sm" id="lbl-overview-report-plants"><input type="checkbox" id="chk-overview-report-plants" checked> Plants</label>
+          <label class="form-check-sm" id="lbl-overview-report-cleanup-crew"><input type="checkbox" id="chk-overview-report-cleanup-crew" checked> Cleanup crew</label>
+          <label class="form-check-sm" id="lbl-overview-report-substrate"><input type="checkbox" id="chk-overview-report-substrate" checked> Substrate</label>
+        </div></fieldset>
+      </div>
+      <div class="benchmark-modal-footer overview-report-modal-footer">
+        <div class="overview-report-modal-actions">
+          <button type="button" class="btn secondary" id="overview-data-report-cancel">Cancel</button>
+          <button type="button" id="btn-download-overview-report" class="btn primary">⬇️ Download Data Report (.md)</button>
+        </div>
+        <div id="overview-report-progress-container" class="data-report-progress-container" hidden>
+          <div class="data-report-progress-status">
+            <span class="data-report-progress-pct" id="overview-report-progress-pct">5%</span>
+            <span class="data-report-progress-elapsed" id="overview-report-progress-elapsed">0s elapsed</span>
+          </div>
+          <div class="data-report-progress-desc" id="overview-report-progress-desc">Preparing report parameters…</div>
+          <div class="data-report-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="5">
+            <div class="data-report-progress-fill" id="overview-report-progress-fill"></div>
+          </div>
+          <p class="data-report-progress-warning" id="overview-report-progress-warning">Generation can take 1 to 15 minutes depending on data volume. Keep the page open until generation completes.</p>
+        </div>
+      </div>
+    </div>
+  </div>

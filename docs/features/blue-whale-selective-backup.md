@@ -1,0 +1,120 @@
+# Selective portable backup
+
+## Keeper interface
+
+Settings → Data & Support → Backup & Restore is global and Owner-only, not implicitly scoped to
+the enclosure in the header. Demo Mode hides the live controls and never requests real export
+metadata. Selection is temporary UI state, never an enclosure setting or a background write.
+
+The format-2 primary action explicitly sends `format_version: 2`, unique selected terrarium IDs
+and available selected category IDs to `POST /api/backup/export/jobs`. Legacy no-body requests
+and the synchronous v1 API remain format 1. Choices come only from the Owner-only, no-store
+`GET /api/backup/export/options`; failed or malformed metadata disables export and offers Retry.
+All registered IDs, including Room Reference, initially appear selected. Core is locked on.
+
+Native checkbox cards retain visible focus, generous touch targets and associated labels. The
+desktop two-column scope/category layout stacks at mobile widths. One primary action creates and
+downloads the archive. Empty selection, metadata failure and active operations disable it.
+Unavailable categories stay visible, distinct from categories the keeper chose to exclude.
+
+## Coverage and omissions
+
+Enclosure records include eligible enclosure settings and baselines, manual weights, lengths and
+their preferences, current care profiles, reference data and otherwise unclassified eligible core
+files. Observations is optional and includes all daily observation JSONL logs, including caretaker
+and resident notes. Deselecting Observations omits those daily logs; other eligible standalone core
+files remain retained. Other optional categories are Historical reports, Uploaded photos and Sensor
+cache. Historical reports are original retained files, never regenerated or described as current
+analysis. Selecting sensor cache never includes server-authoritative sensor history.
+Canonical sensor history is a separate, default-off capability: it is available only with an enabled
+V10 authority source and a configured trusted recovery port. Selecting it requires every registered
+enclosure/reference zone and Core; a partial scope blocks export rather than silently expanding it.
+Its restore publishes a separate dormant history copy before notes writes and validates that copy
+again on Resume. It never overwrites or activates live sensor authority; offline Owner recovery
+tooling and separate isolated-recovery acceptance are required. There is no activation action in
+the backup UI. See the [BW-07 recovery contract](blue-whale-bw07-recovery.md).
+
+The archive is not encrypted. Auth, account state, credentials, setup tokens and local consent
+remain excluded. Raw camera frames, raw videos and generated timelapses are outside this ZIP;
+raw media needs separate protection and generated timelapses may be regenerated from it.
+Protected archived-resident profiles and keeper continuity retain their separate manifest-v2
+scopes. The UI links to Residents & Care for the existing protected-profile export, without
+calling cross-feature internals or inventing a keeper-continuity navigation action.
+
+The ready result and restore preview disclose backend-supplied selection, category statuses,
+omissions and aggregate exclusion reasons. No source totals are fabricated from checkbox counts.
+The UI expects `selection`, `categories`, `omissions`, `exclusions_summary` and
+`unclassified_counts: { oversize, invalid_utf8, unparseable }` in those public results. Aggregate
+counts must come from the completed manifest, not a fresh read of mutable source records.
+Unclassified observation rows are kept byte-for-byte. Only when the backend reports a positive
+unclassified count, show: “N rows could not be classified and were kept as-is; they may include
+pending candidates.” Classified pending candidates are dropped from the archive, not the source.
+
+Limits are supplied by metadata: 5,000 entries, 50 MiB per entry and 512 MiB total uncompressed
+data. A limit failure offers smaller selections and separate backups; it never silently excludes
+selected data to fit. A limit response retains `BACKUP_V2_LIMIT_EXCEEDED` and may provide
+`details: { total_bytes, category_totals, terrarium_totals }`; maps contain actual byte totals,
+not inferred care data or host paths. Only valid positive backend totals are displayed.
+The exporter only reports a download after the ready archive response is
+received. Queued, scanning, hashing, archiving and failed states remain distinguishable.
+
+## Restore and lifecycle
+
+The UI uploads a ZIP once through `/api/backup/restore/jobs`. Preview and apply use the same job
+ID and SHA-256. Preview is mandatory. Apply uses an explicit confirmation dialog and the chosen
+`additive` (default) or `overwrite` mode, with existing unsaved-Settings confirmation preserved.
+Protected archives hand the already staged id/hash to the existing protected controller rather
+than uploading twice. Keeper continuity remains additive and does not recreate access or accounts.
+
+Each accepted file write is atomic, with a durable journal for resume and registry publication
+last; there is no request-wide rollback. Interrupted jobs retain recovery controls. Cancel stops
+the ordinary staged job without claiming to undo already restored files. Recovery stores only
+job ID, archive hash and minimal completion metadata in optional browser storage, never care
+content or paths.
+
+If files were restored but the terminal record could not be persisted, the interface says that
+completion is still pending and care entries remain paused. **Finish restore** confirms the same
+staged archive SHA-256 and original mode; it retries completion without another upload or new preview.
+Repeated persistence warnings retain that action, source preview and recovery pointer. Only a
+clean completion response clears them and refreshes care data. Mode and file changes stay disabled;
+Cancel is unavailable once files are applied and only terminal-record completion remains; it cannot
+roll back restored files. Refresh/reload recovers
+the same job through its status and cached preview. After a server restart, the existing interrupted
+job offers **Resume restore** in its original mode. Browser recovery stores only job ID, SHA-256,
+original mode and a pending-completion marker, never preview content, filenames or host paths.
+
+Selective restore binds the archived registry's identities, defaults and capability summary to
+the manifest. Complete selected entry fields are retained; display defaults are not injected
+into stored source entries. Overwrite keeps existing fields absent from the incoming entry and
+preserves unrelated enclosure entries through the existing durable registry publication path.
+Existing target entries retain their current values as the app represents them; their numeric
+precision and formatting follow normal registry publication. The fail-closed numeric guard
+applies to archived values.
+Registry JSON formatting can change on publication. A numeric literal that cannot round-trip
+through Gaia's numeric representation without changing its value is rejected before restore
+with `REGISTRY_NUMBER_NOT_REPRESENTABLE`, rather than silently rounded. The original archive
+bytes are not changed. V1 parsing and compatibility behavior remain unchanged.
+
+Bindings have one owner, abort-scoped listeners and explicit capability ports. Metadata results
+are fenced by generation, demo/role availability and registry identity. Restore results are fenced
+by generation and evidence reset epoch. Demo/restore resets invalidate pending UI completion;
+the existing data-protection unload guard covers export, upload, preview and apply. No selection
+change publishes data or bypasses Settings drafts.
+
+## Source and evidence
+
+Feature controllers and renderers live under `public/app/features/backup-restore/`. Source markup
+is `public/html/14-tab-settings-data-protection-support-manage.html`; shared support styling is
+`public/css/24-settings-support.css`. Official frontend builders generate `index.html` and
+`index.css`. `/style-guide` contains synthetic normal, unavailable, empty and limit examples.
+Focused Vitest and isolated real-API Playwright tests cover the scope, download/ZIP contents,
+staged restore and keyboard/mobile flow; focused visual snapshots cover only the new examples.
+
+The complete Data Protection section also has desktop/mobile/tablet visual captures, including
+restore-preview evidence below the four selection/state examples. With the settled browser/font
+procedure, BW-03 grows `/style-guide` from 21,329/32,246/24,037px to
+22,360/33,756/25,383px at 1280/390/700px widths. Capture bounds are
+24,600/37,200/28,000px (about 10% measured headroom); excess growth still fails, and no required
+example or help copy is cropped or compressed. Unchanged weight-target snapshots keep their
+reviewed baselines: their capture alone preserves the reference's fractional document origin,
+preventing preceding examples from changing text rasterization without changing their layout.

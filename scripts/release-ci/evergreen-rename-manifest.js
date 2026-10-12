@@ -1,0 +1,351 @@
+'use strict';
+
+const OLD_REPO_NAME = 'terrarium-tracker';
+const {
+  OLD_IMAGE_REPOSITORY: OLD_GHCR,
+  GAIA_IMAGE_REPOSITORY: NEW_GHCR
+} = require('../../lib/image-repository-policy');
+const OLD_GITHUB_REPO = 'mv2sa/terrarium-tracker';
+const OLD_GITHUB_URL_PREFIX = 'https://github.com/mv2sa/terrarium-tracker';
+const DISPLAY_NAME_TOKENS = ['Terrarium Tracker', 'Terrarium Monitor'];
+const NEW_REPO_NAME = 'gaia-terrarium-tracker';
+const NEW_GITHUB_REPO = 'mv2sa/gaia-terrarium-tracker';
+
+const FROZEN_WIRE_IDENTIFIERS = [
+  'terrarium-tracker-backup',
+  'terrarium-tracker-keeper-continuity',
+  'terrarium-tracker-keeper-continuity-reservations',
+  'terrarium-tracker-resident-profile',
+  'terrarium-tracker-resident-history',
+  'terrarium-tracker-diagnostics-bundle',
+  'terrarium-tracker-auth-v2-legacy-staging',
+  'terrarium-tracker/auth-v2/invitation-token/v1',
+  'terrarium-tracker.appContext',
+  'terrarium-tracker-upload-staging-',
+  'terrarium-tracker.local',
+  'terrarium-monitor',
+  'terrarium-app-shell-ready',
+  'terrarium-app-shell-failed'
+];
+
+const FROZEN_WIRE_AUTHORITATIVE_PATHS = {
+  'terrarium-tracker-backup': ['lib/backup-export.js'],
+  'terrarium-tracker-keeper-continuity': ['lib/keeper-continuity-schema.js'],
+  'terrarium-tracker-keeper-continuity-reservations': ['lib/services/keeper-continuity.js'],
+  'terrarium-tracker-resident-profile': ['lib/resident-profile-schema.js'],
+  'terrarium-tracker-resident-history': ['lib/resident-history-projection.js'],
+  'terrarium-tracker-diagnostics-bundle': ['lib/diagnostics-bundle.js'],
+  'terrarium-tracker-auth-v2-legacy-staging': ['lib/auth-v2/auth-v2-legacy-import.js'],
+  'terrarium-tracker/auth-v2/invitation-token/v1': ['lib/services/invitations.js'],
+  'terrarium-tracker.appContext': ['public/app/runtime-context.js'],
+  'terrarium-tracker-upload-staging-': ['server.js'],
+  'terrarium-tracker.local': ['vision/benchmarks/p1-candidate-criteria-v1.schema.json'],
+  'terrarium-monitor': ['package.json', 'package-lock.json', 'docker-compose.yml'],
+  'terrarium-app-shell-ready': ['public/app/core/loading-splash.js'],
+  'terrarium-app-shell-failed': ['public/app/core/loading-splash.js']
+};
+
+const VALID_CLASSIFICATIONS = new Set([
+  'migrate',
+  'dual_compatibility',
+  'retained_internal',
+  'test_fixture',
+  'blocked_external'
+]);
+
+const REQUIRED_SEMANTIC_SEAMS = [
+  {
+    id: 'image-repository-policy',
+    name: 'Closed Image Repository Policy',
+    path: 'lib/image-repository-policy.js',
+    literal: 'ghcr.io/mv2sa/terrarium-tracker',
+    classification: 'dual_compatibility',
+    description: 'Authoritative closed old/Gaia repository mapping with old as the default.'
+  },
+  {
+    id: 'compose-image-validation',
+    name: 'Compose Image Validation',
+    path: 'scripts/check-compose-env.js',
+    literal: 'terrarium-tracker',
+    lineIncludes: 'INTERNAL_IMAGE_RE',
+    classification: 'dual_compatibility',
+    description: 'Preflight validator regex ensuring image reference matches allowlist for development, internal GHCR, and offline modes, accepting both old and new repository namespaces with old as default.'
+  },
+  {
+    id: 'release-reservation',
+    name: 'Release Reservation CLI',
+    path: 'scripts/release-ci/reserve-release-id.js',
+    literal: 'ghcr.io/mv2sa/terrarium-tracker',
+    classification: 'dual_compatibility',
+    description: 'Release ID reservation CLI and ledger service binding IMAGE_REPOSITORY to GHCR package path with dual old/new image repository parameter support.'
+  },
+  {
+    id: 'release-workflow',
+    name: 'Release Dry-Run Workflow',
+    path: '.github/workflows/release-dry-run.yml',
+    literal: 'ghcr.io/mv2sa/terrarium-tracker',
+    classification: 'dual_compatibility',
+    description: 'GitHub Actions workflow performing non-publishing multi-arch dry-run builds against GHCR image tag, requiring dual old/new image repository compatibility before publication.'
+  },
+  {
+    id: 'docker-source-url',
+    name: 'Docker Image Source URL',
+    path: 'Dockerfile',
+    literal: 'https://github.com/mv2sa/terrarium-tracker',
+    classification: 'blocked_external',
+    description: 'Container image source repository URL label (org.opencontainers.image.source) blocked on external GitHub repository rename.'
+  },
+  {
+    id: 'local-dry-run',
+    name: 'Local Dry-Run Fallback',
+    path: 'scripts/release-ci/local-dry-run.sh',
+    literal: 'ghcr.io/mv2sa/terrarium-tracker',
+    classification: 'dual_compatibility',
+    description: 'Local shell script performing multi-arch release dry-run against image reference without publishing.'
+  },
+  {
+    id: 'release-command-manifest',
+    name: 'Release Command Manifest',
+    path: 'scripts/release-ci/command-manifest.js',
+    literal: 'ghcr.io/mv2sa/terrarium-tracker',
+    classification: 'dual_compatibility',
+    description: 'Single source of truth for multi-arch build parameters and GHCR image repository tags across local and CI builds.'
+  },
+  {
+    id: 'compose-deployment-defaults',
+    name: 'Docker Compose Deployment Defaults',
+    path: 'docker-compose.yml',
+    literal: 'terrarium-tracker',
+    classification: 'retained_internal',
+    description: 'Compose configuration defining default development image ref and container name retained for local development backward compatibility.'
+  },
+  {
+    id: 'sensor-deployment-script',
+    name: 'Pi Sensor Deployment Script',
+    path: 'deploy-to-pi.sh',
+    literal: 'terrarium-tracker',
+    classification: 'retained_internal',
+    description: 'Pi sensor deployment script checking local checkout directory name for backwards compatibility.'
+  }
+];
+
+const REQUIRED_GAIA_IDENTITY_SEAMS = [
+  {
+    id: 'docker-display-title',
+    path: 'Dockerfile',
+    literal: 'org.opencontainers.image.title="Gaia Terrarium Tracker"',
+    expectedCount: 1
+  },
+  {
+    id: 'main-document-title',
+    path: 'public/html/01-doctype-head.html',
+    literal: '<title>Gaia Terrarium Tracker</title>',
+    expectedCount: 1
+  },
+  {
+    id: 'loading-splash-identity',
+    path: 'public/html/02-body-loading-splash.html',
+    literal: 'Gaia Terrarium Tracker',
+    expectedCount: 2
+  },
+  {
+    id: 'auth-brand-identity',
+    path: 'lib/services/auth.js',
+    literal: 'class="auth-brand-eyebrow">Gaia Terrarium Tracker</p>',
+    expectedCount: 1
+  },
+  {
+    id: 'passkey-rp-display-name',
+    path: 'lib/auth-v2/auth-v2-adapter.mjs',
+    literal: "const PASSKEY_RP_NAME = 'Gaia Terrarium Tracker';",
+    expectedCount: 1
+  },
+  {
+    id: 'style-guide-title',
+    path: 'public/style-guide.html',
+    literal: '<h1>Gaia Terrarium Tracker Style Guide</h1>',
+    expectedCount: 1
+  }
+];
+
+const ENTRIES = [
+  {"path":".env.example","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
+  {"path":".github/workflows/release-dry-run.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Non-publishing release workflow requiring dual old/new image repository compatibility before publication.","expectedCount":1},
+  {"path":".opencode/oh-my-opencode-slim/council_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":2},
+  {"path":".opencode/oh-my-opencode-slim/reviewer_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":1},
+  {"path":".opencode/oh-my-opencode-slim/security-reviewer_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":1},
+  {"path":"deploy-to-pi.sh","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen local checkout directory path and error diagnostic retained for internal backward compatibility.","expectedCount":1},
+  {"path":"docker-compose.yml","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen local development image tag (terrarium-tracker-dev:local) retained for internal backward compatibility.","expectedCount":1},
+  {"path":"Dockerfile","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"blocked_external","rationale":"Blocked on GitHub repository rename by repository owner in Phase 4; exit evidence: repository URL updated and verified from clean clone.","expectedCount":1},
+  {"path":"docs/backup-restore-semantics.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
+  {"path":"docs/fat-suit/final-report.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/fat-suit/project-fat-suit.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/fat-suit/project-fat-suit.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"docs/features/blue-whale-bw07-deployment-runbook.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":4},
+  {"path":"docs/features/blue-whale-bw07-deployment-runbook.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"The deployment runbook preserves the frozen Compose container name in its health inspection command.","expectedCount":1},
+  {"path":"docs/features/blue-whale-bw07-deployment-runbook.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Deployment runbook links merged pull requests and hosted CI under the repository's current external URL until the separately owner-controlled repository rename occurs.","expectedCount":4},
+  {"path":"docs/features/blue-whale-bw-c20-native-ledger-pilot-evidence.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Pilot delivery evidence links its merged pull request and blocked hosted CI under the current external repository URL until the owner-controlled repository rename occurs.","expectedCount":2},
+  {"path":"docs/features/evergreen-ghcr-cutover.md","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Dual GHCR cutover and verification feature contract defines old/Gaia repositories with old as default.","expectedCount":6},
+  {"path":"docs/features/evergreen-ghcr-cutover.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Feature contract documents frozen development, offline, and internal image identifier patterns.","expectedCount":3},
+  {"path":"docs/features/evergreen-ghcr-cutover.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Feature contract notes frozen container identifier invariant.","expectedCount":1},
+  {"path":"docs/features/evergreen-identity.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Identity contract explicitly preserves frozen wire and storage identifiers.","expectedCount":1},
+  {"path":"docs/features/evergreen-identity.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Identity contract explicitly preserves the frozen package and container identifier.","expectedCount":1},
+  {"path":"docs/install.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":9},
+  {"path":"docs/operations/source-ownership.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"docs/projects/project-amora-2.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-amora.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-babylon.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Project tracker links to issues in the repository under its current external URL until the separately owner-controlled repository rename occurs.","expectedCount":1},
+  {"path":"docs/projects/project-blue-ribbon.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-blue-whale.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-blue-whale.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Project tracker links source and follow-up pull requests plus hosted CI under the repository's current external URL until the separately owner-controlled repository rename occurs.","expectedCount":10},
+  {"path":"docs/projects/project-ecdysis.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Project tracker links to issues in the repository under its current external URL until the separately owner-controlled repository rename occurs.","expectedCount":57},
+  {"path":"docs/projects/project-frontend-ownership.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Source-bound hosted CI evidence retains the repository's current external URL until the separately authorized repository rename.","expectedCount":1},
+  {"path":"docs/projects/project-gaia-logo-navigation.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Issue links retain the current external repository URL until the separately authorized repository rename.","expectedCount":2},
+  {"path":"docs/projects/project-evergreen.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-evergreen.md","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Decision log documents the dual-ready GHCR cutover candidate.","expectedCount":1},
+  {"path":"docs/projects/project-keeper-ai.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Project tracker links issue #877 under the repository's current external URL until the separately owner-controlled repository rename occurs.","expectedCount":1},
+  {"path":"docs/projects/project-keeper-of-books.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-keeper-of-books.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"docs/projects/project-mind-eye.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"docs/projects/project-oracle.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":2},
+  {"path":"docs/projects/project-picasso.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-redline.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-resident-measurements.md","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Dual old/Gaia namespace evidence records identical 3.9.0 published manifest source compatibility.","expectedCount":3},
+  {"path":"docs/projects/project-resident-measurements.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Repository URL current until separately authorized rename.","expectedCount":2},
+  {"path":"docs/projects/project-roadrunner.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Project tracker links to issues in the repository under its current external URL until the separately owner-controlled repository rename occurs.","expectedCount":1},
+  {"path":"docs/projects/project-space-scrap.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"docs/projects/project-space-scrap.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":1},
+  {"path":"docs/projects/project-stargate.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Historical project or delivery narrative retains the product name used when that evidence was recorded.","expectedCount":2},
+  {"path":"docs/projects/project-timelapse-stabilization.md","literal":"https://github.com/mv2sa/terrarium-tracker","classification":"retained_internal","rationale":"Project tracker links its merged feature pull request under the repository's current external URL until the separately owner-controlled repository rename occurs.","expectedCount":1},
+  {"path":"docs/release-distribution.md","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
+  {"path":"docs/release-distribution.md","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release distribution architecture documents closed dual repository mapping with old as default.","expectedCount":1},
+  {"path":"lib/auth-v2/auth-v2-legacy-import.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/backup-manifest-v2-validation.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen backup manifest v2 wire format identifier (terrarium-tracker-backup) retained as the serialized compatibility schema; renaming it would break restore of existing archives.","expectedCount":1},
+  {"path":"lib/backup-manifest-v2.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen backup manifest v2 wire format identifier (terrarium-tracker-backup) emitted on export and retained as the serialized compatibility schema; renaming it would break restore of existing archives.","expectedCount":1},
+  {"path":"lib/backup-export.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/continuity-archive.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"lib/diagnostics-bundle.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/keeper-continuity-schema.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":4},
+  {"path":"lib/protected-resident-manifest.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/resident-history-projection.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/resident-profile-schema.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/restore-preview.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal backup wire format identifier (terrarium-tracker-backup) retained for backwards compatibility with existing archives.","expectedCount":2},
+  {"path":"lib/restore-protected-preview.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal backup wire format identifier (terrarium-tracker-backup) retained for backwards compatibility with existing archives.","expectedCount":2},
+  {"path":"lib/services/diagnostic.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/services/invitations.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"lib/services/keeper-continuity.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"public/app/features/backup-restore/index.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"public/app/features/backup-restore/protected-restore.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"public/app/features/diagnostics/index.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"public/app/features/residents/legacy-profile-media-export.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"public/app/runtime-context.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"routes/backup.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":4},
+  {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"INTERNAL_IMAGE_RE","classification":"dual_compatibility","rationale":"Internal GHCR validator seam accepting both old and new repository paths with old as default.","expectedCount":1},
+  {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"DEFAULT_DEVELOPMENT_IMAGE","classification":"retained_internal","rationale":"Frozen local development image identifier retained for compatibility.","expectedCount":1},
+  {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"OFFLINE_IMAGE_RE","classification":"retained_internal","rationale":"Frozen offline bundle image identifier retained for compatibility.","expectedCount":1},
+  {"path":"scripts/check-compose-env.js","literal":"terrarium-tracker","lineIncludes":"DEVELOPMENT_IMAGE_RE","classification":"retained_internal","rationale":"Frozen local development image family retained for compatibility.","expectedCount":1},
+  {"path":"scripts/release-ci/command-manifest.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"lib/image-repository-policy.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Closed shared repository policy retains old as default while supporting Gaia.","expectedCount":1},
+  {"path":"scripts/release-ci/local-dry-run.sh","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"scripts/release-ci/publish-dual-image.sh","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Authorized dual-namespace publisher builds once and publishes the identical release identity to both historical and Gaia repositories.","expectedCount":1},
+  {"path":"scripts/release-ci/quarantined-releases.js","literal":"terrarium-tracker","classification":"dual_compatibility","rationale":"Shared deployment/publication quarantine authority recognizes both historical and Gaia GHCR package paths.","expectedCount":1},
+  {"path":"scripts/release-ci/verify-published-metadata.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Post-publication child metadata verifier checks both historical and Gaia repositories.","expectedCount":1},
+  {"path":"scripts/release-ci/reserve-release-id.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"server.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/auth-v2-legacy-import.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/auth-v2-local-auth-regression.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/backup-export.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"tests/backup-export-v2-file-backed-safety.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Backup export v2 file-backed safety fixtures assert the frozen terrarium-tracker-backup wire format round-trips unchanged.","expectedCount":2},
+  {"path":"tests/backup-manifest-v2.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Backup manifest v2 fixtures assert the frozen terrarium-tracker-backup wire format and its JSON parse semantics.","expectedCount":5},
+  {"path":"tests/gate6b/backup-composition-final-coverage.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Integrated recovery composition fixture preserves the frozen backup wire format while testing archive authority validation.","expectedCount":1},
+  {"path":"tests/check-compose-sensor-recovery.test.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Dormant recovery profile fixtures preserve the accepted legacy immutable image namespace while exercising the unchanged internal deployment policy.","expectedCount":2},
+  {"path":"tests/backup-restorability-boundaries.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Restorability boundary fixture asserts the frozen terrarium-tracker-backup wire format is accepted.","expectedCount":1},
+  {"path":"tests/check-compose-env.test.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator and immutable quarantine tests accept both old and new identifiers with old as default.","expectedCount":8},
+  {"path":"tests/check-compose-env.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Tests preserve frozen development and offline image identifiers.","expectedCount":6},
+  {"path":"tests/continuity-archive.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"tests/diagnostics-bundle.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/ev-01b-restore-routes-coverage-closure.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"tests/evergreen-phase1b-protected-export.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/evergreen-phase3-coverage.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"tests/fixtures/release-ci/drift-dry-run-local-has-load.sh","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-dry-run-local-no-cleanup.sh","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-dry-run-local-no-target.sh","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-dry-run-workflow-bad-perms.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-dry-run-workflow-has-push.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-dry-run-workflow-no-ledger.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-dry-run-workflow-no-oci.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-workflow-extra-cache.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/drift-workflow-missing-sbom.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"test_fixture","rationale":"Intentional negative drift test fixture for release-CI parity verification.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/valid-dry-run-local.sh","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/valid-dry-run-workflow.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"tests/fixtures/release-ci/valid-workflow.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"tests/frontend/legacy-profile-editor.vitest.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/frontend/legacy-profile-media-export.vitest.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"tests/keeper-continuity-reservations.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
+  {"path":"tests/keeper-continuity-schema.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
+  {"path":"tests/release-ci-command-manifest.test.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"tests/release-ci-dry-run-parity.test.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":1},
+  {"path":"tests/release-ledger.test.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator seam accepting both old and new identifiers with old as default.","expectedCount":3},
+  {"path":"tests/release-publish.test.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Tests lock dual-namespace publish and metadata verification behavior.","expectedCount":3},
+  {"path":"tests/restore-preview.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":14},
+  {"path":"tests/restore-protected-phase2a.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
+  {"path":"tests/restore-protected-phase2b.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
+  {"path":"tests/restore-job-selective.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Selective restore-job fixtures embed the frozen terrarium-tracker-backup wire format including duplicate-key and invalid-scope cases.","expectedCount":3},
+  {"path":"tests/restore-selective-terminal-state.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Selective restore terminal-state fixture asserts the frozen terrarium-tracker-backup wire format is accepted.","expectedCount":1},
+  {"path":"tests/restore-selective-parser-failures.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Strict selective parser failure fixtures preserve the frozen backup wire format while testing malformed and unsupported archives.","expectedCount":3},
+  {"path":"tests/routes-backup-demo-fixtures.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/routes-backup-demo.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":4},
+  {"path":"tests/routes-backup-keeper-continuity.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/routes-backup-restore-jobs-upload-preview.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/routes-backup-v2-restore-jobs.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Backup v2 restore-route fixtures embed the frozen terrarium-tracker-backup wire format in request bodies.","expectedCount":1},
+  {"path":"tests/server/backup-restore-demo.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":11},
+  {"path":"tests/services-remaining-routes.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"tests/timelapse-path-rebase.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Historical test fixture asserting legacy filesystem path compatibility.","expectedCount":4},
+  {"path":"tools/blue-whale/bw-c20-durable-admission/pilot-control-wire.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen keeper-continuity wire identifier retained for existing-reader compatibility; tools-only control conversion, not a product rename.","expectedCount":2},
+  {"path":"vision/benchmarks/p1-candidate-criteria-v1.schema.json","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"vision/benchmarks/p1-candidate-preflight-v1.schema.json","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"vision/benchmarks/p1-frozen-benchmark-v1.schema.json","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"vision/benchmarks/p1-isolated-runtime-v1.schema.json","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"vision/benchmarks/resident-evidence-shadow-v1.schema.json","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"vision/benchmarks/resident-parity-v1.evaluation.schema.json","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":"vision/benchmarks/resident-parity-v1.schema.json","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
+  {"path":".env.example","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Frozen package/container identifier retained for compatibility.","expectedCount":1},
+  {"path":"docker-compose.yml","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Frozen Compose container identifier retained for compatibility.","expectedCount":1},
+  {"path":"docs/fat-suit/knip-baseline.txt","literal":"terrarium-monitor","classification":"test_fixture","rationale":"Historical tool-output fixture preserves the package identifier.","expectedCount":1},
+  {"path":"docs/install.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Operator commands retain the frozen container identifier.","expectedCount":2},
+  {"path":"docs/projects/project-evergreen.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Canonical contract explicitly freezes the package identifier.","expectedCount":3},
+  {"path":"docs/troubleshooting/docker-app.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Operator commands retain the frozen container identifier.","expectedCount":2},
+  {"path":"docs/walkthrough-caretaker-notes.md","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Historical application identifier remains compatibility-safe.","expectedCount":1},
+  {"path":"package.json","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Frozen npm package identifier retained for compatibility.","expectedCount":1},
+  {"path":"package-lock.json","literal":"terrarium-monitor","classification":"retained_internal","rationale":"Frozen npm lockfile package identifier retained for compatibility.","expectedCount":2},
+  {"path":"DESIGN.md","literal":"terrarium-app-shell-ready","classification":"retained_internal","rationale":"Frozen app-shell event name retained for compatibility.","expectedCount":2},
+  {"path":"DESIGN.md","literal":"terrarium-app-shell-failed","classification":"retained_internal","rationale":"Frozen app-shell event name retained for compatibility.","expectedCount":1},
+  {"path":"public/app/core/loading-splash.js","literal":"terrarium-app-shell-ready","classification":"retained_internal","rationale":"Authoritative frozen app-shell event name.","expectedCount":1},
+  {"path":"public/app/core/loading-splash.js","literal":"terrarium-app-shell-failed","classification":"retained_internal","rationale":"Authoritative frozen app-shell event name.","expectedCount":1},
+  {"path":"public/html/02-body-loading-splash.html","literal":"terrarium-app-shell-ready","classification":"retained_internal","rationale":"Inline shell listener retains the frozen event name.","expectedCount":1},
+  {"path":"public/html/02-body-loading-splash.html","literal":"terrarium-app-shell-failed","classification":"retained_internal","rationale":"Inline shell listener retains the frozen event name.","expectedCount":1},
+  {"path":"public/index.html","literal":"terrarium-app-shell-ready","classification":"retained_internal","rationale":"Generated shell retains the frozen event name.","expectedCount":1},
+  {"path":"public/index.html","literal":"terrarium-app-shell-failed","classification":"retained_internal","rationale":"Generated shell retains the frozen event name.","expectedCount":1},
+  {"path":"tests/frontend/loading-splash.vitest.js","literal":"terrarium-app-shell-ready","classification":"retained_internal","rationale":"Compatibility tests retain the frozen event name.","expectedCount":2},
+  {"path":"tests/frontend/loading-splash.vitest.js","literal":"terrarium-app-shell-failed","classification":"retained_internal","rationale":"Compatibility tests retain the frozen event name.","expectedCount":4},
+  {"path":"docs/features/targeted-ui-review.md","literal":"terrarium-app-shell-ready","classification":"retained_internal","rationale":"Targeted UI review documents the frozen app-shell readiness event.","expectedCount":1},
+  {"path":"tests/arcadia-browser/ui-review.spec.js","literal":"terrarium-app-shell-ready","classification":"retained_internal","rationale":"Targeted UI review observes the frozen app-shell readiness event.","expectedCount":1},
+  {"path":"tests/arcadia-browser/ui-review.spec.js","literal":"terrarium-app-shell-failed","classification":"retained_internal","rationale":"Targeted UI review observes the frozen app-shell failure event.","expectedCount":1}
+];
+
+module.exports = {
+  OLD_REPO_NAME,
+  OLD_GHCR,
+  OLD_GITHUB_REPO,
+  OLD_GITHUB_URL_PREFIX,
+  DISPLAY_NAME_TOKENS,
+  NEW_REPO_NAME,
+  NEW_GHCR,
+  NEW_GITHUB_REPO,
+  FROZEN_WIRE_IDENTIFIERS,
+  FROZEN_WIRE_AUTHORITATIVE_PATHS,
+  VALID_CLASSIFICATIONS,
+  REQUIRED_SEMANTIC_SEAMS,
+  REQUIRED_GAIA_IDENTITY_SEAMS,
+  ENTRIES
+};

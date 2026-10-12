@@ -1,0 +1,7 @@
+*
+!.gitignore
+!oh-my-opencode-slim/
+!oh-my-opencode-slim/reviewer_append.md
+!oh-my-opencode-slim/security-reviewer_append.md
+!oh-my-opencode-slim/council_append.md
+images/

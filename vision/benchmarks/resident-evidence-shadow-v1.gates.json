@@ -1,0 +1,29 @@
+{
+  "contract_version": "resident-evidence-shadow-v1",
+  "frozen_at": "2026-07-14T01:00:00Z",
+  "status": "frozen_before_prospective_collection",
+  "fixed_camera": {
+    "reviewed_positives_min": 30,
+    "reviewed_negatives_min": 60,
+    "precision_min": 0.67,
+    "recall_min": 0.83,
+    "false_positive_rate_max": 0.1,
+    "coverage_min": 0.7,
+    "positive_abstention_rate_max": 0.1
+  },
+  "keeper_upload": {
+    "reviewed_positives_min": 30,
+    "reviewed_negatives_min": 30,
+    "precision_min": 0.9,
+    "recall_min": 0.9,
+    "false_positive_rate_max": 0.1,
+    "coverage_min": 0.8,
+    "positive_abstention_rate_max": 0.1
+  },
+  "limitations": [
+    "Keeper review is observational rather than a randomized audit and may remain selection-biased.",
+    "These minimums detect large regressions but do not provide narrow confidence intervals for rare errors.",
+    "Recall counts reviewed positive abstentions in its denominator; unreviewed missed sightings remain unknowable.",
+    "Passing authorizes an approval review, not automatic enforcement or deployment."
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "description": "Allowed code files currently over the 1200-line hard cap. The file-size ratchet fails if any entry grows beyond its recorded line count; remove entries after they shrink to 1200 lines or below.",
+  "softLineCap": 800,
+  "hardLineCap": 1200,
+  "files": {}
+}

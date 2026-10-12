@@ -1,0 +1,14 @@
+# Fixture: workflow with build-push-action but NO with: block (malformed).
+# This is a committed test fixture for parity rejection tests.
+
+name: Malformed (no with block)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/build-push-action@v7
+      - run: echo "step ended before with:"

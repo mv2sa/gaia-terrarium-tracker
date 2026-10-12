@@ -1,0 +1,32 @@
+{
+  "dataset_id": "blue-whale-bw00-backup-export-fixtures",
+  "dataset_schema_version": 1,
+  "consent": {
+    "rationale": "generated-sanitized-fixture",
+    "status": "not_applicable"
+  },
+  "purpose": "BW-00 characterization of lib/backup-export.js candidate-row filtering before any Blue Whale refactor. Frozen v1 behavior is documented in docs/backup-restore-semantics.md.",
+  "sanitization": "Every field is synthetic placeholder content generated for this fixture pack. No real resident identity, real timestamps, real photos, or real keeper notes are included.",
+  "fixtures": [
+    {
+      "asset": "2026-06-01-observations.jsonl",
+      "sha256": "9525ad7f7909481d121c577fda5da3c7bc676016c81093ead14cd9d6328f0a1e",
+      "characterizes": [
+        "confirmed sighting rows (resident_confirmed: true) are kept",
+        "false-positive rows (resident_sighted: false, resident_confirmed: false) are kept",
+        "a candidate row (resident_sighted: true with no confirmation) is dropped by the pending-candidate policy",
+        "a malformed/truncated valid-UTF-8 JSON line (simulating a crash mid-write) is retained because it cannot be classified",
+        "a row confirmed only through an unscoped feedback entry (type: \"confirm\") is kept",
+        "one blank line adjacent to the candidate row and one between two kept rows are both dropped -- the latter proves v1 removes blank lines regardless of candidate context; this discrepancy is frozen for characterization, not for v2 carry-over"
+      ]
+    },
+    {
+      "asset": "2026-06-02-observations.jsonl",
+      "sha256": "c3ff63fa17971bf7ef19707ba35099f30bf060af6d7c6028f77162e0a63d9b76",
+      "characterizes": [
+        "a clean day with only confirmed/false-positive rows, no blank/malformed/candidate lines, and a final newline round-trips through backupContentForFile() byte-for-byte identical to the source",
+        "this fixture does not prove a general fidelity condition: v1 also changes clean files that lack a final newline and any retained invalid-UTF-8 bytes"
+      ]
+    }
+  ]
+}

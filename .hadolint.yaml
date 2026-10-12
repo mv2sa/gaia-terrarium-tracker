@@ -1,0 +1,6 @@
+# hadolint config (Project Sane Tiger — config/docs linters, now blocking).
+# The version-pinning rule below is DELIBERATELY ignored, not an oversight:
+ignored:
+  # DL3008: runtime packages are resolved from dated, immutable Debian snapshots instead of
+  # individual version pins, freezing the complete coherent package set per architecture.
+  - DL3008

@@ -1,0 +1,229 @@
+/* v8 ignore start -- app-shell event wiring; covered by integration and vitest tests. */
+import { requirePorts } from '../../core/ports.js';
+import * as tabUrlState from './tab-url-state.js';
+import { invalidateEvidenceViews } from '../evidence/paging.js';
+import { showLightboxFailure } from '../../core/lightbox-recovery.js';
+import { clearLightboxMedia } from '../../core/ui-primitives.js';
+
+const REQUIRED_PORTS = [
+  'getActiveTabId',
+  'switchTab',
+  'syncStateToUrl',
+  'loadStateFromUrl',
+  'fetchConfig',
+  'fetchData',
+  'loadTrends',
+  'showConfirmDialog',
+  'closeCaretakerModal',
+  'confirmDiscardSettingsChanges',
+  'confirmSettingsSubPageSwitch',
+  'activateSettingsSubPage',
+  'isValidSettingsSectionId',
+  'resolveSettingsSubPageId',
+  'settingsSubPageById',
+  'openModal',
+  'closeModal',
+  'isModalOpen',
+  'lockBodyScroll',
+  'unlockBodyScroll',
+  'setLightboxMedia',
+  'closeImageLightbox'
+];
+
+export function bindShellListeners(ctx, ports, { signal } = {}) {
+  const boundPorts = requirePorts('shell', ports, REQUIRED_PORTS);
+  if (signal?.aborted) return;
+  const listenerOpts = signal ? { signal } : undefined;
+
+  // Date change (lines 232-252)
+  const dateInput = document.getElementById('date-select');
+  if (dateInput) {
+    dateInput.addEventListener('change', async (e) => {
+      const nextDate = e.target.value;
+      const appState = ctx?.state;
+      const openLog = document.getElementById('caretaker-modal');
+      if (nextDate !== appState?.selectedDate && openLog && !openLog.hidden) {
+        if (await boundPorts.closeCaretakerModal(true, ctx) === false) {
+          e.target.value = appState?.selectedDate;
+          return;
+        }
+      }
+      if (boundPorts.getActiveTabId() === 'tab-settings' && nextDate !== appState?.selectedDate) {
+        const discard = await boundPorts.confirmDiscardSettingsChanges({ reason: 'change the date' });
+        if (!discard) {
+          e.target.value = appState?.selectedDate;
+          return;
+        }
+      }
+      invalidateEvidenceViews(ctx, { scopeChanged: false });
+      if (appState) appState.selectedDate = nextDate;
+      boundPorts.fetchData();
+      boundPorts.syncStateToUrl(appState?.selectedDate, boundPorts.getActiveTabId(), appState?.activeTerrarium);
+      if (boundPorts.getActiveTabId() === 'tab-trends') {
+        boundPorts.loadTrends();
+      }
+    }, listenerOpts);
+  }
+
+  // Both shell entry points must pass the same report and Settings draft guards.
+  async function navigateToTab(tabId, { focusHeading = false } = {}) {
+    const appState = ctx?.state;
+    if (focusHeading && boundPorts.getActiveTabId() === tabId) return;
+    if (appState?.dataReportGenerating) {
+      const proceed = await boundPorts.showConfirmDialog({
+        title: 'Report generation in progress',
+        message: 'Data Report generation is in progress. Navigating away will cancel the download. Do you want to leave?',
+        icon: '⚠️'
+      });
+      if (!proceed) return;
+    }
+    if (boundPorts.getActiveTabId() === 'tab-settings' && tabId !== 'tab-settings') {
+      const discard = await boundPorts.confirmDiscardSettingsChanges({ reason: 'switch tabs' });
+      if (!discard) return;
+    }
+    boundPorts.switchTab(tabId);
+    boundPorts.syncStateToUrl(appState?.selectedDate, tabId, appState?.activeTerrarium);
+    if (focusHeading) document.getElementById(`${tabId}-heading`)?.focus();
+  }
+
+  // A real link keeps browser-native modified clicks, middle click and new-tab behavior.
+  document.getElementById('gaia-overview-link')?.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigateToTab('tab-overview', { focusHeading: true });
+  }, listenerOpts);
+
+  // Tab navigation (lines 255-274)
+  const tabButtons = document.querySelectorAll('.tab-btn');
+  tabButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tabId = btn.getAttribute('data-tab');
+      navigateToTab(tabId);
+    }, listenerOpts);
+  });
+
+  // Browser navigation popstate listener (lines 321-399)
+  window.addEventListener('popstate', async (e) => {
+    const appState = ctx?.state;
+    if (appState?.isInternalLightboxClose) {
+      appState.isInternalLightboxClose = false;
+      return;
+    }
+
+    const state = e.state;
+    const lightbox = document.getElementById('lightbox');
+    const lightboxCaption = document.getElementById('lightbox-caption');
+
+    if (state && state.lightboxOpen) {
+      boundPorts.openModal('lightbox');
+      boundPorts.lockBodyScroll('lightbox');
+      if (state.evidenceEpoch !== undefined && state.evidenceEpoch !== (appState?.evidenceEpoch || 0)) {
+        showLightboxFailure(ctx, true);
+        return;
+      }
+      boundPorts.setLightboxMedia(state.lightboxUrl);
+      if (lightboxCaption) lightboxCaption.textContent = state.lightboxCaption;
+      if (lightbox) lightbox.dataset.imageUrl = state.lightboxUrl || '';
+      return;
+    }
+
+    if (boundPorts.isModalOpen('lightbox')) {
+      boundPorts.closeModal('lightbox');
+      boundPorts.unlockBodyScroll('lightbox');
+      // Back/forward navigation must reset the media exactly like the close button does, or the
+      // last original stays decoded in the hidden modal and dataset.imageUrl stays stale.
+      if (lightbox) lightbox.dataset.imageUrl = '';
+      clearLightboxMedia();
+      return;
+    }
+
+    if (boundPorts.getActiveTabId() === 'tab-settings') {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('tab');
+      const nextTab = tabUrlState.resolveTargetTab(tabParam) || boundPorts.getActiveTabId();
+      const nextTerrarium = tabUrlState.resolveActiveTerrariumId(params.get('terrarium'), appState?.terrariumsRegistry, appState?.defaultTerrarium);
+      const today = new Date().toLocaleDateString('en-CA');
+      const nextDate = tabUrlState.resolveSelectedDate(params.get('date'), today);
+      const nextSettingsSection = boundPorts.isValidSettingsSectionId(params.get('section')) ? params.get('section') : null;
+      const nextSettingsSubPage = nextTab === 'tab-settings'
+        ? boundPorts.resolveSettingsSubPageId(params.get('settings'), nextSettingsSection)
+        : appState?.activeSettingsSubPage;
+      const leavingSettings = nextTab !== 'tab-settings' || nextTerrarium !== appState?.activeTerrarium || nextDate !== appState?.selectedDate;
+      const switchingSettingsSubPage = !leavingSettings && (nextSettingsSubPage !== appState?.activeSettingsSubPage || nextSettingsSection !== appState?.activeSettingsSection);
+      if (leavingSettings) {
+        const discard = await boundPorts.confirmDiscardSettingsChanges({ reason: 'navigate away' });
+        if (!discard) {
+          boundPorts.syncStateToUrl(appState?.selectedDate, 'tab-settings', appState?.activeTerrarium, { settingsSubPage: appState?.activeSettingsSubPage });
+          return;
+        }
+      } else if (switchingSettingsSubPage) {
+        const proceed = await boundPorts.confirmSettingsSubPageSwitch(boundPorts.settingsSubPageById(nextSettingsSubPage).label);
+        if (!proceed) {
+          boundPorts.syncStateToUrl(appState?.selectedDate, 'tab-settings', appState?.activeTerrarium, { settingsSubPage: appState?.activeSettingsSubPage });
+          return;
+        }
+        boundPorts.activateSettingsSubPage(nextSettingsSubPage, { focusPanel: true, sectionId: nextSettingsSection });
+        return;
+      }
+    }
+
+    const openLog = document.getElementById('caretaker-modal');
+    if (openLog && !openLog.hidden) {
+      const params = new URLSearchParams(window.location.search);
+      const today = new Date().toLocaleDateString('en-CA');
+      const nextDate = tabUrlState.resolveSelectedDate(params.get('date'), today);
+      const nextTerrarium = tabUrlState.resolveActiveTerrariumId(params.get('terrarium'), appState?.terrariumsRegistry, appState?.defaultTerrarium);
+      const nextTab = tabUrlState.resolveTargetTab(params.get('tab')) || boundPorts.getActiveTabId();
+      const leavingDay = nextDate !== appState?.selectedDate || nextTerrarium !== appState?.activeTerrarium || nextTab !== boundPorts.getActiveTabId();
+      // Back/Forward must honor the same draft protection as the date picker. A declined
+      // close puts the previous day back into the address bar so the URL and the open log agree.
+      if (leavingDay && await boundPorts.closeCaretakerModal(true, ctx) === false) {
+        boundPorts.syncStateToUrl(appState?.selectedDate, boundPorts.getActiveTabId(), appState?.activeTerrarium);
+        return;
+      }
+    }
+
+    boundPorts.loadStateFromUrl();
+    boundPorts.fetchConfig();
+  }, listenerOpts);
+
+  // Lightbox Close (lines 438-462)
+  const lightbox = document.getElementById('lightbox');
+  const closeLightbox = document.getElementById('close-lightbox');
+  if (closeLightbox) {
+    closeLightbox.addEventListener('click', () => {
+      boundPorts.closeImageLightbox();
+    }, listenerOpts);
+  }
+  if (lightbox) {
+    lightbox.addEventListener('click', (e) => {
+      if (e.target === lightbox) boundPorts.closeImageLightbox();
+    }, listenerOpts);
+    lightbox.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        const focusable = Array.from(lightbox.querySelectorAll(
+          'button:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])'
+        )).filter(el => {
+          const style = window.getComputedStyle ? window.getComputedStyle(el) : null;
+          return !style || (style.display !== 'none' && style.visibility !== 'hidden');
+        });
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }, listenerOpts);
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && boundPorts.isModalOpen('lightbox')) {
+      e.preventDefault();
+      boundPorts.closeImageLightbox();
+    }
+  }, listenerOpts);
+}

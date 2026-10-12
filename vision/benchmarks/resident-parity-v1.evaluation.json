@@ -1,0 +1,581 @@
+{
+  "schema_version": 1,
+  "contract_version": "resident-parity-v1",
+  "status": "blocked",
+  "evaluation_mode": "offline_recorded_output_post_processing_replay",
+  "split": "frozen_test_only",
+  "test_split_use": "one_final_evaluation_no_tuning",
+  "candidate_commits": [
+    "fb204f7",
+    "151f4a8"
+  ],
+  "provider_calls_made": false,
+  "provider_prompt_parity_claimed": false,
+  "source_integrity": {
+    "before": {
+      "algorithm": "sha256",
+      "file_count": 59,
+      "ordered_digest_set_sha256": "3602dfe229e004303ff71f5cc0a068c0ef19bfd93aa08aa9f5fc0a580f9adfdc"
+    },
+    "after": {
+      "algorithm": "sha256",
+      "file_count": 59,
+      "ordered_digest_set_sha256": "3602dfe229e004303ff71f5cc0a068c0ef19bfd93aa08aa9f5fc0a580f9adfdc"
+    },
+    "unchanged": true,
+    "frozen_manifest_sha256_before": "b4e0dc573b404fd776eb8db047adc2b339ec821c7b041c863be6f938af63ca69",
+    "frozen_manifest_sha256_after": "b4e0dc573b404fd776eb8db047adc2b339ec821c7b041c863be6f938af63ca69",
+    "frozen_manifest_unchanged": true,
+    "frozen_record_consistency": {
+      "frozen_records": 1053,
+      "additional_current_records_excluded": 6,
+      "missing_frozen_records": 0,
+      "changed_frozen_records": 0,
+      "frozen_records_unchanged": true
+    }
+  },
+  "implementation_sources": {
+    "legacy_normalizer_commit": "fb204f7",
+    "legacy_normalizer_sha256": "87a81ede69d2c69ade46ba1a52336bb2228b061f701bb0b6bf8a4272e7824cbc",
+    "candidate_normalizer_commit": "151f4a8",
+    "candidate_normalizer_sha256": "0b29c273f76dbb716d42b065c6cd78d66818fe4ef506ec9c0cdfab41722c3ab3"
+  },
+  "privacy": {
+    "aggregate_only": true,
+    "frames_copied": 0,
+    "paths_emitted": 0,
+    "names_emitted": 0,
+    "raw_notes_emitted": 0,
+    "row_labels_emitted": 0,
+    "credentials_emitted": 0
+  },
+  "old_recorded_output_replay": {
+    "frames": 327,
+    "reviewed": 5,
+    "unreviewed": 322,
+    "reviewed_abstentions": 0,
+    "positive_abstentions": 0,
+    "negative_abstentions": 0,
+    "confusion": {
+      "true_positive": 2,
+      "false_positive": 1,
+      "false_negative": 0,
+      "true_negative": 2
+    },
+    "precision": 0.666667,
+    "recall": 1,
+    "false_positive_rate": 0.333333,
+    "abstention_rate": 0.088685,
+    "unknown_label_rate": 0.984709,
+    "coverage": 0.911315,
+    "calibration": {
+      "value": null,
+      "reason": "historical_predictions_do_not_store_probability_scores"
+    },
+    "duplicate_rate": 0.402194,
+    "provider_failure_rate": 0,
+    "provider_attributed_attempts": 11,
+    "prediction_duplicate_rate": 0
+  },
+  "candidate_deterministic_contract": {
+    "frames": 327,
+    "reviewed": 5,
+    "unreviewed": 322,
+    "reviewed_abstentions": 1,
+    "positive_abstentions": 0,
+    "negative_abstentions": 1,
+    "confusion": {
+      "true_positive": 2,
+      "false_positive": 0,
+      "false_negative": 0,
+      "true_negative": 2
+    },
+    "precision": 1,
+    "recall": 1,
+    "false_positive_rate": 0,
+    "abstention_rate": 0.091743,
+    "unknown_label_rate": 0.984709,
+    "coverage": 0.908257,
+    "calibration": {
+      "value": null,
+      "reason": "historical_predictions_do_not_store_probability_scores"
+    },
+    "duplicate_rate": 0.402194,
+    "provider_failure_rate": 0,
+    "provider_attributed_attempts": 11,
+    "prediction_duplicate_rate": 0
+  },
+  "accounting": {
+    "confirmed_keeper_overrides": 2,
+    "confirmed_true_paths_preserved": 2,
+    "unsupported_positive_abstentions": 1,
+    "explicit_candidate_abstentions": 1,
+    "missing_recorded_outputs": 29
+  },
+  "per_enclosure": {
+    "neutral-enclosure-01": {
+      "old": {
+        "frames": 5,
+        "reviewed": 1,
+        "unreviewed": 4,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 1,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 0
+        },
+        "precision": 1,
+        "recall": 1,
+        "false_positive_rate": null,
+        "abstention_rate": 0.8,
+        "unknown_label_rate": 0.8,
+        "coverage": 0.2,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0,
+        "provider_failure_rate": null,
+        "provider_attributed_attempts": 0,
+        "prediction_duplicate_rate": 0
+      },
+      "candidate": {
+        "frames": 5,
+        "reviewed": 1,
+        "unreviewed": 4,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 1,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 0
+        },
+        "precision": 1,
+        "recall": 1,
+        "false_positive_rate": null,
+        "abstention_rate": 0.8,
+        "unknown_label_rate": 0.8,
+        "coverage": 0.2,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0,
+        "provider_failure_rate": null,
+        "provider_attributed_attempts": 0,
+        "prediction_duplicate_rate": 0
+      },
+      "no_regression": "passed"
+    },
+    "neutral-enclosure-02": {
+      "old": {
+        "frames": 1,
+        "reviewed": 1,
+        "unreviewed": 0,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 1,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 0
+        },
+        "precision": 1,
+        "recall": 1,
+        "false_positive_rate": null,
+        "abstention_rate": 0,
+        "unknown_label_rate": 0,
+        "coverage": 1,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0,
+        "provider_failure_rate": null,
+        "provider_attributed_attempts": 0,
+        "prediction_duplicate_rate": 0
+      },
+      "candidate": {
+        "frames": 1,
+        "reviewed": 1,
+        "unreviewed": 0,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 1,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 0
+        },
+        "precision": 1,
+        "recall": 1,
+        "false_positive_rate": null,
+        "abstention_rate": 0,
+        "unknown_label_rate": 0,
+        "coverage": 1,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0,
+        "provider_failure_rate": null,
+        "provider_attributed_attempts": 0,
+        "prediction_duplicate_rate": 0
+      },
+      "no_regression": "passed"
+    },
+    "neutral-enclosure-03": {
+      "old": {
+        "frames": 321,
+        "reviewed": 3,
+        "unreviewed": 318,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 0,
+          "false_positive": 1,
+          "false_negative": 0,
+          "true_negative": 2
+        },
+        "precision": 0,
+        "recall": null,
+        "false_positive_rate": 0.333333,
+        "abstention_rate": 0.077882,
+        "unknown_label_rate": 0.990654,
+        "coverage": 0.922118,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0.406654,
+        "provider_failure_rate": 0,
+        "provider_attributed_attempts": 11,
+        "prediction_duplicate_rate": 0
+      },
+      "candidate": {
+        "frames": 321,
+        "reviewed": 3,
+        "unreviewed": 318,
+        "reviewed_abstentions": 1,
+        "positive_abstentions": 0,
+        "negative_abstentions": 1,
+        "confusion": {
+          "true_positive": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 2
+        },
+        "precision": null,
+        "recall": null,
+        "false_positive_rate": 0,
+        "abstention_rate": 0.080997,
+        "unknown_label_rate": 0.990654,
+        "coverage": 0.919003,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0.406654,
+        "provider_failure_rate": 0,
+        "provider_attributed_attempts": 11,
+        "prediction_duplicate_rate": 0
+      },
+      "no_regression": "passed"
+    }
+  },
+  "by_capture_source": {
+    "fixed_camera": {
+      "old": {
+        "frames": 321,
+        "reviewed": 5,
+        "unreviewed": 316,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 2,
+          "false_positive": 1,
+          "false_negative": 0,
+          "true_negative": 2
+        },
+        "precision": 0.666667,
+        "recall": 1,
+        "false_positive_rate": 0.333333,
+        "abstention_rate": 0.090343,
+        "unknown_label_rate": 0.984424,
+        "coverage": 0.909657,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0.406654,
+        "provider_failure_rate": 0,
+        "provider_attributed_attempts": 10,
+        "prediction_duplicate_rate": 0
+      },
+      "candidate": {
+        "frames": 321,
+        "reviewed": 5,
+        "unreviewed": 316,
+        "reviewed_abstentions": 1,
+        "positive_abstentions": 0,
+        "negative_abstentions": 1,
+        "confusion": {
+          "true_positive": 2,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 2
+        },
+        "precision": 1,
+        "recall": 1,
+        "false_positive_rate": 0,
+        "abstention_rate": 0.093458,
+        "unknown_label_rate": 0.984424,
+        "coverage": 0.906542,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0.406654,
+        "provider_failure_rate": 0,
+        "provider_attributed_attempts": 10,
+        "prediction_duplicate_rate": 0
+      },
+      "strength_preserved": "passed"
+    },
+    "keeper_upload": {
+      "old": {
+        "frames": 6,
+        "reviewed": 0,
+        "unreviewed": 6,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 0
+        },
+        "precision": null,
+        "recall": null,
+        "false_positive_rate": null,
+        "abstention_rate": 0,
+        "unknown_label_rate": 1,
+        "coverage": 1,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0,
+        "provider_failure_rate": 0,
+        "provider_attributed_attempts": 1,
+        "prediction_duplicate_rate": 0
+      },
+      "candidate": {
+        "frames": 6,
+        "reviewed": 0,
+        "unreviewed": 6,
+        "reviewed_abstentions": 0,
+        "positive_abstentions": 0,
+        "negative_abstentions": 0,
+        "confusion": {
+          "true_positive": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "true_negative": 0
+        },
+        "precision": null,
+        "recall": null,
+        "false_positive_rate": null,
+        "abstention_rate": 0,
+        "unknown_label_rate": 1,
+        "coverage": 1,
+        "calibration": {
+          "value": null,
+          "reason": "historical_predictions_do_not_store_probability_scores"
+        },
+        "duplicate_rate": 0,
+        "provider_failure_rate": 0,
+        "provider_attributed_attempts": 1,
+        "prediction_duplicate_rate": 0
+      },
+      "strength_preserved": "not_evaluable"
+    }
+  },
+  "frozen_acceptance": {
+    "status": "passed",
+    "gates_version": "resident-parity-v1",
+    "failures": [],
+    "per_enclosure": {
+      "neutral-enclosure-01": {
+        "reviewed_predictions_supplied": 1,
+        "metrics": {
+          "frames": 5,
+          "reviewed": 1,
+          "unreviewed": 4,
+          "reviewed_abstentions": 0,
+          "positive_abstentions": 0,
+          "negative_abstentions": 0,
+          "confusion": {
+            "true_positive": 1,
+            "false_positive": 0,
+            "false_negative": 0,
+            "true_negative": 0
+          },
+          "precision": 1,
+          "recall": 1,
+          "false_positive_rate": null,
+          "abstention_rate": 0.8,
+          "unknown_label_rate": 0.8,
+          "coverage": 0.2,
+          "calibration": {
+            "value": null,
+            "reason": "historical_predictions_do_not_store_probability_scores"
+          },
+          "duplicate_rate": 0,
+          "provider_failure_rate": null,
+          "provider_attributed_attempts": 0,
+          "prediction_duplicate_rate": 0
+        },
+        "failures": []
+      },
+      "neutral-enclosure-02": {
+        "reviewed_predictions_supplied": 1,
+        "metrics": {
+          "frames": 1,
+          "reviewed": 1,
+          "unreviewed": 0,
+          "reviewed_abstentions": 0,
+          "positive_abstentions": 0,
+          "negative_abstentions": 0,
+          "confusion": {
+            "true_positive": 1,
+            "false_positive": 0,
+            "false_negative": 0,
+            "true_negative": 0
+          },
+          "precision": 1,
+          "recall": 1,
+          "false_positive_rate": null,
+          "abstention_rate": 0,
+          "unknown_label_rate": 0,
+          "coverage": 1,
+          "calibration": {
+            "value": null,
+            "reason": "historical_predictions_do_not_store_probability_scores"
+          },
+          "duplicate_rate": 0,
+          "provider_failure_rate": null,
+          "provider_attributed_attempts": 0,
+          "prediction_duplicate_rate": 0
+        },
+        "failures": []
+      },
+      "neutral-enclosure-03": {
+        "reviewed_predictions_supplied": 3,
+        "metrics": {
+          "frames": 321,
+          "reviewed": 3,
+          "unreviewed": 318,
+          "reviewed_abstentions": 1,
+          "positive_abstentions": 0,
+          "negative_abstentions": 1,
+          "confusion": {
+            "true_positive": 0,
+            "false_positive": 0,
+            "false_negative": 0,
+            "true_negative": 2
+          },
+          "precision": null,
+          "recall": null,
+          "false_positive_rate": 0,
+          "abstention_rate": 0.080997,
+          "unknown_label_rate": 0.990654,
+          "coverage": 0.919003,
+          "calibration": {
+            "value": null,
+            "reason": "historical_predictions_do_not_store_probability_scores"
+          },
+          "duplicate_rate": 0.406654,
+          "provider_failure_rate": 0,
+          "provider_attributed_attempts": 11,
+          "prediction_duplicate_rate": 0
+        },
+        "failures": []
+      }
+    }
+  },
+  "additional_required_gates": {
+    "per_enclosure_non_regression": "passed",
+    "hotspot_false_positive_max_one_of_three": "passed",
+    "upload_strength_preserved": "not_evaluable",
+    "recall_floor": "passed",
+    "explicit_abstention_accounting": "passed",
+    "confirmed_keeper_override": "passed"
+  },
+  "calibration": {
+    "value": null,
+    "reason": "historical_predictions_do_not_store_probability_scores"
+  },
+  "historical_operational_baseline": {
+    "evidence_sha256": "7c4f378919a5c4b9888e2d8b23956f094aa5526c555c2269e3319bf4adad1ff9",
+    "comparison_class": "separate_non_same_provider_operational_history",
+    "frozen_test": {
+      "frames": 327,
+      "reviewed": 5,
+      "true_positive": 1,
+      "false_positive": 3,
+      "false_negative": 1,
+      "true_negative": 0,
+      "precision": 0.25,
+      "recall": 0.5,
+      "false_positive_rate": 1,
+      "abstention_rate": 0.107034,
+      "coverage": 0.892966,
+      "duplicate_rate": 0.402194,
+      "provider_failure_rate": 0,
+      "provider_attributed_attempts": 11,
+      "calibration": null
+    },
+    "source_breakdown": {
+      "fixed_camera": {
+        "reviewed": 31,
+        "true_positive": 5,
+        "false_positive": 25,
+        "false_negative": 1,
+        "precision": 0.166667,
+        "recall": 0.833333
+      },
+      "keeper_upload": {
+        "reviewed": 10,
+        "true_positive": 9,
+        "false_positive": 1,
+        "false_negative": 0,
+        "precision": 0.9,
+        "recall": 1
+      }
+    }
+  },
+  "blockers": [
+    "upload_strength_preserved:not_evaluable"
+  ],
+  "corrections_without_gate_weakening": [
+    "Collect natural prospective keeper-reviewed upload shadow labels under the frozen successor protocol; do not reuse or tune on this test split."
+  ],
+  "limitations": [
+    "Recorded observations support deterministic post-processing replay only; they are not raw same-provider reruns.",
+    "No provider, prompt, or model parity claim is made because provider provenance is incomplete and no provider was called.",
+    "Probability scores are absent, so Brier score and five-bin expected calibration error are not measurable.",
+    "Selective keeper review and sparse positive labels limit precision and recall inference.",
+    "A deterministic pass would still require natural prospective shadow labels before deployment."
+  ]
+}

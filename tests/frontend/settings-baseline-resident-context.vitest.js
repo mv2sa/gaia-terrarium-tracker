@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appState } from '../../public/app/app-state.js';
+import { renderEmptyState, renderErrorState } from '../../public/components.js';
+import { captureRequestContext, requestContextIsCurrent } from '../../public/app/features/core/request-context.js';
+import {
+  init as initBaseline,
+  loadBaseline,
+  saveBaseline
+} from '../../public/app/features/settings/baseline.js';
+import { init as initSettingsState } from '../../public/app/features/settings/state.js';
+
+// EV-01A2: `GET`/`POST /api/baseline` speak one four-outcome authority envelope once the backend
+// cutover is active, but stay their exact legacy raw shape while it is off (today's production
+// default). These tests cover both, using the same real `classifyResidentContext` unwrap the
+// production module uses.
+function baselineFormFixture() {
+  document.body.innerHTML = `
+    <form id="baseline-form" novalidate>
+      <p id="baseline-validation-error" role="alert"></p>
+      <div id="resident-roster"></div>
+      <input id="enc-dim"><input id="enc-door"><input id="enc-camera">
+      <input id="soil-litter"><input id="soil-deep"><input id="soil-drainage">
+      <input id="target-temp-day-min"><input id="target-temp-day-max">
+      <input id="target-temp-night-min"><input id="target-temp-night-max">
+      <input id="target-temp-basking-min"><input id="target-temp-basking-max">
+      <input id="target-humidity-min"><input id="target-humidity-max">
+      <input id="target-humidity-night-min"><input id="target-humidity-night-max">
+      <textarea id="gen-instructions"></textarea>
+      <table id="table-main-lights"><tbody></tbody></table>
+      <table id="table-uvb-lights"><tbody></tbody></table>
+      <table id="table-fogger"><tbody></tbody></table>
+      <table id="table-mist-king"><tbody></tbody></table>
+      <table id="table-ventilation"><tbody></tbody></table>
+      <input id="uvb-bulb"><input id="uvb-last-changed">
+      <input id="fan-desc"><input id="fan-airflow">
+      <textarea id="cc-springtails"></textarea><textarea id="cc-isopods"></textarea>
+      <textarea id="cc-other"></textarea>
+      <textarea id="plant-bg"></textarea><textarea id="plant-cork"></textarea><textarea id="plant-ground"></textarea>
+      <div class="settings-actions">
+        <button id="btn-save-baseline" type="submit">Save</button>
+      </div>
+    </form>
+  `;
+}
+
+describe('Enclosure Settings baseline authority-envelope handling', () => {
+  beforeEach(() => {
+    baselineFormFixture();
+    appState.activeTerrarium = 'gaia';
+    appState.currentConfigTerrarium = 'gaia';
+    appState.baselineFormTerrarium = null;
+    appState.currentBaseline = null;
+    appState.terrariumsRegistry = [{ id: 'gaia', name: 'Gaia', resident: 'Stale Name', species: 'Stale Species' }];
+    appState.pendingSettingsWrites.clear();
+    appState.pendingSettingsGenerators = 0;
+    initSettingsState({ deps: { captureRequestContext, requestContextIsCurrent } });
+    initBaseline({
+      deps: {
+        getTerrariumName: () => 'Gaia',
+        showToast: vi.fn(),
+        renderErrorState,
+        renderEmptyState,
+        apiPathForTerrarium: (apiPath, terrarium) => `${apiPath}?terrarium=${terrarium}`,
+        temperatureUnit: () => 'c',
+        temperatureUnitLabel: () => '°C',
+        convertTempC: value => value,
+        collectResidentsForBaseline: () => ({ resident: {}, residents: [], primary_resident_id: null }),
+        collectCareProfilesForBaseline: () => []
+      },
+      actions: {}
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  describe('loadBaseline()', () => {
+    it('accepts a legacy raw baseline object unchanged (cutover off, today\u2019s default)', async () => {
+      const legacyBaseline = { resident: { id: 'gaia', name: 'Gaia' }, residents: [{ id: 'gaia', name: 'Gaia', active: true }] };
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve(legacyBaseline) }));
+
+      await loadBaseline();
+
+      expect(appState.currentBaseline).toEqual(legacyBaseline);
+      expect(appState.baselineFormTerrarium).toBe('gaia');
+    });
+
+    it('unwraps an active authority envelope\u2019s data field', async () => {
+      const envelopeBaseline = { resident: { id: 'gaia', name: 'Gaia' }, residents: [{ id: 'gaia', name: 'Gaia', active: true }] };
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ outcome: 'active', data: envelopeBaseline, context: { resident_id: 'gaia', context_epoch: 'e1' } })
+      }));
+
+      await loadBaseline();
+
+      expect(appState.currentBaseline).toEqual(envelopeBaseline);
+    });
+
+    it('unwraps a not_applicable envelope\u2019s canonical null-primary data rather than treating it as a fault', async () => {
+      const emptyBaseline = { resident: null, residents: [], primary_resident_id: null };
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ outcome: 'not_applicable', data: emptyBaseline, context: { context_epoch: 'e2' } })
+      }));
+
+      await loadBaseline();
+
+      expect(appState.currentBaseline).toEqual(emptyBaseline);
+      expect(appState.baselineFormTerrarium).toBe('gaia');
+      // The roster area renders its own real "No active residents" empty state via
+      // populateBaselineForm -> renderResidentRoster, not an error.
+      expect(document.getElementById('resident-roster').querySelector('.error-state')).toBeNull();
+    });
+
+    it('reports a failed background load inline and retryably, without a toast', async () => {
+      const showToast = vi.fn();
+      initBaseline({
+        deps: {
+          getTerrariumName: () => 'Gaia',
+          showToast,
+          renderErrorState,
+          renderEmptyState,
+          apiPathForTerrarium: (apiPath, terrarium) => `${apiPath}?terrarium=${terrarium}`,
+          temperatureUnit: () => 'c',
+          temperatureUnitLabel: () => '°C',
+          convertTempC: value => value,
+          collectResidentsForBaseline: () => ({ resident: {}, residents: [], primary_resident_id: null }),
+          collectCareProfilesForBaseline: () => []
+        },
+        actions: {}
+      });
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+      await loadBaseline();
+
+      expect(showToast).not.toHaveBeenCalled();
+      const roster = document.getElementById('resident-roster');
+      expect(roster.textContent).toContain('Baseline settings unavailable');
+      expect(roster.textContent).toContain('Failed to fetch');
+      expect(roster.innerHTML).toContain('loadBaseline()');
+    });
+
+    it('renders an explicit error state (never the calm empty state) for an unavailable 503 envelope', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: () => Promise.resolve({ outcome: 'unavailable', data: null, code: 'RESIDENT_CONTEXT_UNAVAILABLE', reason: 'authority_unavailable' })
+      }));
+
+      await loadBaseline();
+
+      const roster = document.getElementById('resident-roster');
+      expect(roster.querySelector('.error-state')).not.toBeNull();
+      expect(roster.textContent).toContain('can\u2019t be determined');
+      expect(roster.textContent).not.toContain('No active residents');
+      expect(appState.currentBaseline).toBeNull();
+    });
+
+    it('renders a Settings-pointing error state for an ambiguous 503 envelope, distinct from unavailable', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: () => Promise.resolve({ outcome: 'ambiguous', data: null, code: 'RESIDENT_CONTEXT_AMBIGUOUS', reason: 'overlapping_occupancy' })
+      }));
+
+      await loadBaseline();
+
+      const roster = document.getElementById('resident-roster');
+      expect(roster.textContent).toContain('ambiguous');
+      expect(roster.textContent).toContain('Residents & Care');
+    });
+
+    it('still throws the generic failure message for a non-envelope, non-ok response', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500, json: () => Promise.resolve({ error: 'boom' }) }));
+
+      await loadBaseline();
+
+      expect(appState.currentBaseline).toBeNull();
+    });
+  });
+
+  describe('saveBaseline()', () => {
+    beforeEach(() => {
+      appState.baselineFormTerrarium = 'gaia';
+    });
+
+    it('reads the legacy nested `.baseline` response shape unchanged and syncs the switcher alias', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ ok: true, baseline: { resident: { name: 'Gaia', species: 'Abronia graminea' }, residents: [] }, baseline_markdown_status: 'current' })
+      }));
+
+      await saveBaseline();
+
+      expect(appState.currentBaseline).toMatchObject({ resident: { name: 'Gaia', species: 'Abronia graminea' } });
+      expect(appState.terrariumsRegistry[0]).toMatchObject({ resident: 'Gaia', species: 'Abronia graminea' });
+    });
+
+    it('unwraps a nullable-cutover save response (`{ outcome, data, context, ok }` spread) and clears the stale switcher alias', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ outcome: 'not_applicable', data: { resident: null, residents: [], primary_resident_id: null }, context: { context_epoch: 'e3' }, ok: true })
+      }));
+
+      await saveBaseline();
+
+      expect(appState.currentBaseline).toEqual({ resident: null, residents: [], primary_resident_id: null });
+      // The registry's legacy alias must clear immediately -- not stay stale until a full
+      // registry refetch -- once the saved authority has no active resident.
+      expect(appState.terrariumsRegistry[0]).not.toHaveProperty('resident');
+      expect(appState.terrariumsRegistry[0]).not.toHaveProperty('species');
+    });
+
+    it('surfaces a grounded message (not a generic failure) when the save is rejected as unavailable', async () => {
+      const showToast = vi.fn();
+      initBaseline({
+        deps: {
+          getTerrariumName: () => 'Gaia',
+          showToast,
+          renderErrorState,
+          apiPathForTerrarium: (apiPath, terrarium) => `${apiPath}?terrarium=${terrarium}`,
+          temperatureUnit: () => 'c',
+          temperatureUnitLabel: () => '°C',
+          convertTempC: value => value,
+          collectResidentsForBaseline: () => ({ resident: {}, residents: [], primary_resident_id: null }),
+          collectCareProfilesForBaseline: () => []
+        },
+        actions: {}
+      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: () => Promise.resolve({ outcome: 'unavailable', data: null, code: 'RESIDENT_CONTEXT_UNAVAILABLE', reason: 'authority_unavailable' })
+      }));
+
+      await saveBaseline();
+
+      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Try again'), 'error');
+    });
+
+    it('surfaces a topology-conflict message distinct from the generic failure', async () => {
+      const showToast = vi.fn();
+      initBaseline({
+        deps: {
+          getTerrariumName: () => 'Gaia',
+          showToast,
+          renderErrorState,
+          apiPathForTerrarium: (apiPath, terrarium) => `${apiPath}?terrarium=${terrarium}`,
+          temperatureUnit: () => 'c',
+          temperatureUnitLabel: () => '°C',
+          convertTempC: value => value,
+          collectResidentsForBaseline: () => ({ resident: {}, residents: [], primary_resident_id: null }),
+          collectCareProfilesForBaseline: () => []
+        },
+        actions: {}
+      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: () => Promise.resolve({ outcome: 'conflict', data: null, code: 'BASELINE_TOPOLOGY_CONFLICT', reason: 'stale_topology' })
+      }));
+
+      await saveBaseline();
+
+      expect(showToast).toHaveBeenCalledWith(expect.stringContaining('no longer matches'), 'error');
+    });
+  });
+
+  describe('schedule table add-row delegation', () => {
+    it.each([
+      ['table-main-lights', '.input-label'],
+      ['table-uvb-lights', '.input-label'],
+      ['table-fogger', '.input-desc'],
+      ['table-mist-king', '.input-desc'],
+      ['table-ventilation', '.input-desc']
+    ])('dispatches delegated click for %s', (tableId, probeSelector) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('data-schedule-add', tableId);
+      document.body.appendChild(button);
+
+      expect(document.querySelectorAll(`#${tableId} tbody tr`)).toHaveLength(0);
+      button.click();
+      expect(document.querySelectorAll(`#${tableId} tbody tr`)).toHaveLength(1);
+      expect(document.querySelector(`#${tableId} tbody tr ${probeSelector}`)).not.toBeNull();
+      button.remove();
+    });
+  });
+});

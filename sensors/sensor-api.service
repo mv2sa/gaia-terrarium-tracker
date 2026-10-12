@@ -1,0 +1,19 @@
+[Unit]
+Description=Terrarium Sensor FastAPI Server
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+EnvironmentFile=-/etc/terrarium-sensors/sensor-authority.env
+ExecStart=/home/keeper/terrarium-sensors/venv/bin/python3 /home/keeper/terrarium-sensors/sensor_api.py
+WorkingDirectory=/home/keeper/terrarium-sensors
+StandardOutput=inherit
+StandardError=inherit
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=78
+User=marcos
+
+[Install]
+WantedBy=multi-user.target

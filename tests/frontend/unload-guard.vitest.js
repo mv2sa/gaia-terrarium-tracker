@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  registerUnloadGuard,
+  blockingReasons,
+  installUnloadGuard,
+  consumeLastUnloadBlock,
+  showLastUnloadBlockDiagnostic
+} from '../../public/app/core/unload-guard.js';
+
+describe('unload-guard', () => {
+  let uninstall;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    uninstall?.();
+    uninstall = null;
+    sessionStorage.clear();
+    // Neutralize test guards so they do not leak across test cases
+    registerUnloadGuard('test-a', () => false);
+    registerUnloadGuard('test-b', () => false);
+    registerUnloadGuard('test-c', () => false);
+    registerUnloadGuard('throwing-guard', () => false);
+    vi.restoreAllMocks();
+  });
+
+  it('registers reasons and reflects only active/truthy ones in blockingReasons()', () => {
+    registerUnloadGuard('test-a', () => true);
+    registerUnloadGuard('test-b', () => false);
+    registerUnloadGuard('test-c', null);
+
+    const reasons = blockingReasons();
+    expect(reasons).toContain('test-a');
+    expect(reasons).not.toContain('test-b');
+    expect(reasons).toContain('test-c');
+
+    // Idempotent by name: updating test-a removes it from blocking reasons
+    registerUnloadGuard('test-a', () => false);
+    expect(blockingReasons()).not.toContain('test-a');
+
+    // Non-string or empty names are ignored
+    registerUnloadGuard('', () => true);
+    registerUnloadGuard('   ', () => true);
+    registerUnloadGuard(123, () => true);
+    registerUnloadGuard(null, () => true);
+    expect(blockingReasons()).not.toContain('');
+    expect(blockingReasons()).not.toContain('123');
+  });
+
+  it('swallows a throwing reasonFn without breaking other guards', () => {
+    registerUnloadGuard('throwing-guard', () => {
+      throw new Error('guard failed');
+    });
+    registerUnloadGuard('test-a', () => true);
+
+    const reasons = blockingReasons();
+    expect(reasons).not.toContain('throwing-guard');
+    expect(reasons).toContain('test-a');
+  });
+
+  it('installs a beforeunload listener that only preventsDefault and sets returnValue when a reason is active', () => {
+    uninstall = installUnloadGuard(window);
+
+    registerUnloadGuard('test-a', () => false);
+    const cleanEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanEvent);
+    expect(cleanEvent.defaultPrevented).toBe(false);
+    expect(consumeLastUnloadBlock()).toBeNull();
+
+    registerUnloadGuard('test-a', () => true);
+    const blockedEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(blockedEvent);
+    expect(blockedEvent.defaultPrevented).toBe(true);
+    expect(blockedEvent.returnValue).toBe(false);
+
+    const marker = consumeLastUnloadBlock();
+    expect(marker).not.toBeNull();
+    expect(marker.names).toContain('test-a');
+    expect(typeof marker.at).toBe('string');
+
+    // consume removes the marker
+    expect(consumeLastUnloadBlock()).toBeNull();
+  });
+
+  it('uninstall function removes the listener', () => {
+    uninstall = installUnloadGuard(window);
+    registerUnloadGuard('test-a', () => true);
+
+    uninstall();
+    uninstall = null;
+
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('handles unavailable or throwing storage gracefully', () => {
+    const brokenStorage = {
+      getItem: () => { throw new Error('SecurityError'); },
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: () => { throw new Error('SecurityError'); }
+    };
+
+    expect(() => consumeLastUnloadBlock(brokenStorage)).not.toThrow();
+    expect(consumeLastUnloadBlock(brokenStorage)).toBeNull();
+
+    const mockWindow = {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      get sessionStorage() {
+        throw new Error('Access denied');
+      }
+    };
+    const un = installUnloadGuard(mockWindow);
+    const listener = mockWindow.addEventListener.mock.calls[0][1];
+    const mockEvent = { preventDefault: vi.fn(), returnValue: '' };
+    registerUnloadGuard('test-a', () => true);
+
+    expect(() => listener(mockEvent)).not.toThrow();
+    expect(mockEvent.preventDefault).toHaveBeenCalled();
+    un();
+  });
+
+  it('shows diagnostic toast if unload block was recorded within the last 10 minutes', () => {
+    const showToast = vi.fn();
+    const ctx = { actions: { showToast } };
+
+    const at = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+    sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({ names: ['settings-unsaved', 'data-report'], at }));
+
+    showLastUnloadBlockDiagnostic(ctx);
+    expect(showToast).toHaveBeenCalledWith('Refresh was blocked by: settings-unsaved, data-report', 'warning');
+    expect(consumeLastUnloadBlock()).toBeNull();
+  });
+
+  it('ignores diagnostic marker if older than 10 minutes or corrupted', () => {
+    const showToast = vi.fn();
+    const ctx = { actions: { showToast } };
+
+    const oldAt = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+    sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({ names: ['settings-unsaved'], at: oldAt }));
+
+    showLastUnloadBlockDiagnostic(ctx);
+    expect(showToast).not.toHaveBeenCalled();
+
+    sessionStorage.setItem('gaia:last-unload-block', 'invalid-json');
+    expect(() => showLastUnloadBlockDiagnostic(ctx)).not.toThrow();
+    expect(showToast).not.toHaveBeenCalled();
+
+    expect(() => showLastUnloadBlockDiagnostic(null)).not.toThrow();
+  });
+});

@@ -1,0 +1,79 @@
+# Resident measurements and length UI
+
+The Residents & Care card action is **Measurements**, before Notes and with Archive last.
+The independent forest-glass dialog is titled **Measurements: Fern** for that resident. Weight is
+selected on every open; Length is a manual tab. The weight field IDs, `resident-weight-modal`,
+`data-resident-weights` trigger and old weight exports remain compatibility seams.
+
+## Shared shell
+
+The shell owns one focus trap, header, fixed Close footer, privacy invalidation, reload blocker and
+unload guard. Only the active panel and chart exist; the other tabpanel is empty and hidden. The
+weight entry controller, date selection and views are moved into `features/weights/measurements/`, not
+copied. Length-specific helpers live beside them in `features/weights/lengths/`, within the same feature boundary.
+Definitions contain bounded units, endpoints, copy and the optional existing weight-target hook.
+Notes retain the existing shell CSS independently.
+
+Tabs use manual activation: Left/Right/Home/End move focus only; Enter/Space/click request activation.
+Busy writes and date lookups mark tabs `aria-disabled` without removing them from keyboard focus.
+Transitions are serialized and scoped to the captured enclosure and evidence epoch. Unsaved entry,
+failed unit preference, weight target and exact retry payload require deliberate discard before tab
+change, close or replacement. Cancel preserves every field and selection. Confirmed replacement
+restores saved preferences. Uncertain submissions warn that they **may already be saved**.
+The open-dialog reload blocker stays registered throughout transitions.
+
+Authority loss never asks to keep private data. It aborts requests and scrubs the mounted and detached
+fields, resident names, labels, notes, records, correction targets, retry payloads and export URLs before
+showing **Measurements unavailable**. Both dimensions use the existing shared `evidenceEpoch` fence.
+Every request has a 30-second transport/body timeout and handles 401/403 before reading a body.
+
+## Length evidence
+
+Length defaults to mm with its own shared preference; mm, cm and in never rewrite recorded evidence.
+Each activation starts history at **Total Length** and explicitly requests `series=total`, with no
+fallback to Snout-Vent Length or Other when Total Length is empty. **History measurement type** has
+no blank option, during loading or after history is ready; its choices are Snout-Vent Length, Total
+Length, then named Other series. An invalid blank change preserves the selected series and any draft
+without requesting metadata or another series. The entry type stays blank.
+Omitting `series` still returns metadata only through the API; no backend default is introduced.
+Changing the history selection requests only that series. Points, the hidden semantic list and recorded-date
+options use those same effective items. Different types and Other labels are never connected. A chart-only
+date-sorted copy supplies both points and tooltips, leaving API items, records and date-selector order
+unchanged. Visible 2px straight segments connect observed measurements within the selected series;
+markers remain visible and one measurement is a dot only. Explicit missing values break segments;
+unrecorded manual dates do not create telemetry gaps. There is no smoothing, fill, synthetic point,
+extrapolation, zero baseline, derived target, scoring, visible table or routine Refresh/New action.
+No line-related help or disclaimer is added.
+
+Entry classification is separate from history selection. **Measurement type** starts blank and requires
+Snout-Vent Length, Total Length or Other. Other offers existing labels and requires a new label when
+not reusing one. Labels are normalized to NFC, trimmed and use single ASCII word spaces before posting.
+Source numbers are never normalized: exact strings, leading zeros and precision survive editing and export.
+Standard types submit `measurement_label: null`; Other submits its explicit string. No species inference
+or “latest measurement” chooses a type. `LENGTH_LABEL_RESERVED` asks for the standard type instead.
+
+Correction loads exact source value/unit, date, classification and note. Complete corrections may change
+type, label or date; changing the history series never silently reclassifies an entry. Saving follows the
+returned series and loads through the saved record. Earlier versions retain their original classification.
+Date lookup searches the entire explicit series with its revision. Occupied-day create offers correction
+without posting. The installation timezone defines the civil day and future-date validation.
+
+## Recovery and presentation
+
+Deterministic errors, including out-of-occupancy dates, keep the entry editable. 409 preserves the full
+submitted entry and requires reload; no automatic resubmission occurs. Uncertain errors retain the entire
+UUID and payload for exact retry. Successful save followed by failed history reload explicitly says the
+length **was saved**, directing Retry loading rather than another submission. 413 capacity is not-saved,
+read-only and copyable, with history and complete JSON/CSV exports available; resending is not suggested.
+
+Display-only BigInt rational conversion rounds half up to 1 decimal for mm, 2 for cm and 3 for in,
+trimming display zeros and showing a less-than step for tiny positive values. Entered-unit displays retain
+entered precision with zeros trimmed for display only. Plot positions are unrounded. Original-entry
+details and fields retain verbatim source strings. Entry provenance uses the existing `formatWeightTime`
+shared 12/24-hour clock hook; measurement dates never invent a clock.
+
+The chart, date entry, edit, amendment and export order mirrors Weight. Header and Close stay outside
+the scroll body, with symmetric token-based insets and 44px controls at desktop, 390px and 320px.
+Data Report has a default-on **Resident lengths** checkbox in Settings and Overview. Old saved section
+preferences without a lengths key keep it enabled. `/style-guide` and synthetic browser fixtures show
+empty Total Length, selected series, Other entry, correction, recovery and privacy states without live care records.

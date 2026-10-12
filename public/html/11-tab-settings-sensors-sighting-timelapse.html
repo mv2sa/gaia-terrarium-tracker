@@ -1,0 +1,172 @@
+            <!-- Sensor Assignment -->
+            <div class="settings-section glass-card" id="sensor-assignment-section">
+              <h3>🛰️ Sensor Assignment</h3>
+              <p class="section-desc section-desc-spaced">Scan assigned series at a glance, then use Manage for identity, connection, or removal. Assign sensor and Refresh detection stay at card level.</p>
+              <div id="sensor-assignment-body">
+                <p class="section-desc">Loading sensor probes…</p>
+              </div>
+              <div id="sensor-assignment-actions" class="sensor-assignment-actions" hidden>
+                <button type="button" id="btn-save-sensor-map" class="btn secondary">Save Sensor Assignment</button>
+                <button type="button" id="btn-rescan-sensors" class="btn secondary">↻ Rescan Bus</button>
+              </div>
+            </div>
+            <!-- Timelapse Configuration -->
+            <div class="settings-section glass-card" id="timelapse-settings-section" data-default-expanded="true">
+              <h3>🎬 Timelapse Configuration</h3>
+              <div id="timelapse-controls-container" class="timelapse-controls-panel">
+                <div>
+                  <p class="timelapse-intro">
+                    Create a timelapse from FTP camera frames or download an FFmpeg file list. Original frames stay untouched.
+                  </p>
+                  <!-- Selection Controls -->
+                  <div class="timelapse-source-field">
+                    <label for="timelapse-mode" class="form-label">Source Photos:</label>
+                    <select id="timelapse-mode" class="custom-select form-full-width" aria-describedby="timelapse-auto-quality-note">
+                      <option value="daily-best" selected>One Frame Per Day (Daily Best)</option>
+                      <option value="all">All Photos on FTP (High frequency)</option>
+                    </select>
+                  </div>
+                  <p id="timelapse-auto-quality-note" class="section-desc" hidden>Daily Best automatically selects each day's crispest clear frame.</p>
+                  <div class="timelapse-output-field">
+                    <label for="timelapse-output" class="form-label">Output File:</label>
+                    <select id="timelapse-output" class="custom-select form-full-width">
+                      <option value="overwrite">Overwrite Single File (Save Disk Space)</option>
+                      <option value="dated">Keep Dated Backup (e.g. timelapse_YYYY-MM-DD.mp4)</option>
+                    </select>
+                  </div>
+                  <label class="timelapse-toggle-row">
+                    <span class="timelapse-toggle-copy">
+                      <strong>Downscale to HD</strong>
+                      <small>Check to downscale to 1080p.</small>
+                    </span>
+                    <span class="switch-control">
+                      <input type="checkbox" id="timelapse-downscale-hd" class="switch-input" role="switch">
+                      <span class="switch-state" aria-hidden="true"></span>
+                    </span>
+                  </label>
+                  <label class="timelapse-toggle-row">
+                    <span class="timelapse-toggle-copy">
+                      <strong>Cinematic cross-fade</strong>
+                      <small>Smoothly dissolve between frames.</small>
+                    </span>
+                    <span class="switch-control">
+                      <input type="checkbox" id="timelapse-crossfade" class="switch-input" role="switch" checked>
+                      <span class="switch-state" aria-hidden="true"></span>
+                    </span>
+                  </label>
+                  <label class="timelapse-toggle-row">
+                    <span class="timelapse-toggle-copy">
+                      <strong id="timelapse-stabilize-label">Stabilize timelapse</strong>
+                      <small id="timelapse-stabilize-help">Align small framing shifts. Uses original framing when alignment is unavailable.</small>
+                    </span>
+                    <span class="switch-control">
+                      <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-help">
+                      <span class="switch-state" aria-hidden="true"></span>
+                    </span>
+                  </label>
+                  <div class="timelapse-threshold-controls" id="timelapse-threshold-controls" hidden>
+                    <div class="timelapse-slider-row">
+                      <div class="timelapse-filter-head">
+                        <label for="timelapse-dark-enabled" class="timelapse-filter-name">Darkness filter</label>
+                        <span class="switch-control">
+                          <input type="checkbox" id="timelapse-dark-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-dark-threshold">
+                          <span class="switch-state" aria-hidden="true"></span>
+                        </span>
+                      </div>
+                      <label for="timelapse-dark-threshold"><span>Darkness filter sensitivity:</span> <span class="timelapse-slider-val"><span id="timelapse-dark-value">35</span>%</span></label>
+                      <input type="range" id="timelapse-dark-threshold" class="custom-range" min="0" max="100" value="35" step="1">
+                      <small>Higher values require brighter daylight; 100% excludes all dusk or shadowed frames.</small>
+                    </div>
+                    <div class="timelapse-slider-row">
+                      <div class="timelapse-filter-head">
+                        <label for="timelapse-blur-enabled" class="timelapse-filter-name">Blur filter</label>
+                        <span class="switch-control">
+                          <input type="checkbox" id="timelapse-blur-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-blur-threshold">
+                          <span class="switch-state" aria-hidden="true"></span>
+                        </span>
+                      </div>
+                      <label for="timelapse-blur-threshold"><span>Blur filter sensitivity:</span> <span class="timelapse-slider-val"><span id="timelapse-blur-value">35</span>%</span></label>
+                      <input type="range" id="timelapse-blur-threshold" class="custom-range" min="0" max="100" value="35" step="1">
+                      <small>Higher values demand sharper focus; 100% excludes any camera softness.</small>
+                    </div>
+                    <div class="timelapse-slider-row">
+                      <div class="timelapse-filter-head">
+                        <label for="timelapse-condensation-enabled" class="timelapse-filter-name">Condensation filter</label>
+                        <span class="switch-control">
+                          <input type="checkbox" id="timelapse-condensation-enabled" class="switch-input" role="switch" checked aria-controls="timelapse-condensation-threshold">
+                          <span class="switch-state" aria-hidden="true"></span>
+                        </span>
+                      </div>
+                      <label for="timelapse-condensation-threshold"><span>Condensation filter sensitivity:</span> <span class="timelapse-slider-val"><span id="timelapse-condensation-value">25</span>%</span></label>
+                      <input type="range" id="timelapse-condensation-threshold" class="custom-range" min="0" max="100" value="25" step="1">
+                      <small>Higher values require clearer glass; 100% excludes even minor corner or bottom droplets.</small>
+                    </div>
+                  </div>
+                  <details class="timelapse-range" open>
+                    <summary>📅 Custom date &amp; time range (optional)</summary>
+                    <div class="timelapse-range-grid">
+                      <label>From date<input type="date" id="timelapse-start-date"></label>
+                      <label>To date<input type="date" id="timelapse-end-date"></label>
+                      <label>From time<input type="time" id="timelapse-start-time"></label>
+                      <label>To time<input type="time" id="timelapse-end-time"></label>
+                    </div>
+                    <small>Leave blank to use the default selection. The time range applies within each day.</small>
+                  </details>
+                  <div class="timelapse-actions-stack">
+                    <button type="button" id="btn-generate-timelapse" class="btn primary full-width">🎬 Generate Timelapse Video</button>
+                    <div id="timelapse-progress-container" class="data-report-progress-container" hidden>
+                      <div class="data-report-progress-status">
+                        <span class="data-report-progress-pct" id="timelapse-progress-pct">0%</span>
+                        <span class="data-report-progress-elapsed" id="timelapse-progress-elapsed">0s elapsed</span>
+                      </div>
+                      <div class="data-report-progress-desc" id="timelapse-progress-desc">Starting render…</div>
+                      <div class="data-report-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                        <div class="data-report-progress-fill" id="timelapse-progress-fill"></div>
+                      </div>
+                      <div class="timelapse-cancel-action">
+                        <button type="button" id="btn-cancel-timelapse" class="btn secondary">⏹️ Cancel generation</button>
+                      </div>
+                    </div>
+                    <div id="timelapse-player-card" class="timelapse-player-card" hidden>
+                      <div class="timelapse-player-shell">
+                        <video id="timelapse-player" class="timelapse-player" controls preload="metadata" playsinline>
+                          Your browser does not support the video tag.
+                        </video>
+                      </div>
+                      <div class="timelapse-player-details">
+                        <div>
+                          <strong>Latest Timelapse</strong>
+                          <span id="timelapse-player-meta">Ready to watch after generation.</span>
+                        </div>
+                        <div class="timelapse-speed-controls" role="group" aria-label="Playback speed">
+                          <span>Speed</span>
+                          <button type="button" class="timelapse-speed-btn" data-speed="0.5">0.5×</button>
+                          <button type="button" class="timelapse-speed-btn active" data-speed="1">1×</button>
+                          <button type="button" class="timelapse-speed-btn" data-speed="1.5">1.5×</button>
+                          <button type="button" class="timelapse-speed-btn" data-speed="2">2×</button>
+                        </div>
+                      </div>
+                      <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row">
+                        <label for="timelapse-video-select" class="form-label">Saved Videos:</label>
+                        <div class="timelapse-video-select-group">
+                          <select id="timelapse-video-select" class="custom-select form-full-width">
+                            <option value="">Latest timelapse</option>
+                          </select>
+                          <button type="button" id="btn-delete-timelapse" class="btn danger">🗑️ Delete<span class="visually-hidden"> selected video</span></button>
+                        </div>
+                      </div>
+                      <div class="timelapse-player-actions">
+                        <a id="link-watch-timelapse" href="/timelapse.mp4" target="_blank" rel="noopener" class="btn secondary">↗️ Open</a>
+                        <a id="link-download-timelapse" href="/timelapse.mp4" download class="btn secondary">⬇️ Download</a>
+                        <button id="btn-reload-timelapse" type="button" class="btn secondary">🔄 Reload</button>
+                      </div>
+                    </div>
+                    <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note">📋 Download FFmpeg File List</a>
+                    <small id="timelapse-ffmpeg-note" class="section-desc">The file list uses original photos. Stabilization applies only to generated videos.</small>
+                  </div>
+                </div>
+                <div class="timelapse-status-footer">
+                  <span id="timelapse-render-status" class="timelapse-render-status" role="status" hidden></span>
+                </div>
+              </div>
+            </div>

@@ -1,0 +1,170 @@
+{
+  "criteria_schema_version": 1,
+  "canonical_inputs": {
+    "fixture_manifest": {
+      "path": "vision/fixtures/mind-eye-neutral/fixture-manifest.json",
+      "sha256": "cfc193ecce624102f534c0d044d5fa189e03923ef7e605d5cbf0b34a9bb2e1d1"
+    },
+    "semantic_benchmark_config": {
+      "path": "vision/benchmarks/semantic-segmentation-v1.json",
+      "sha256": "da4b410d4dee24fd3d431b3791f978ede4bcd360f70c35e7fba0011f6bee45bb"
+    },
+    "semantic_benchmark_evidence": {
+      "path": "vision/benchmarks/semantic-segmentation-v1.evidence.json",
+      "sha256": "67ed8dbb559d18f7ef40be44772ef8ea3419058ccc069fdfdf6769d00dc3e5e9"
+    }
+  },
+  "generic_taxonomy": [
+    "animal_candidate",
+    "glass_obstruction",
+    "substrate_leaf_litter",
+    "unknown",
+    "vegetation",
+    "water",
+    "wood_decor"
+  ],
+  "signal_scope": {
+    "glass_obstruction_quality": {
+      "allowed_labels": [
+        "glass_obstruction",
+        "unknown"
+      ],
+      "purpose": "quality_only"
+    },
+    "semantic_label_presence": {
+      "allowed_labels": [
+        "animal_candidate",
+        "glass_obstruction",
+        "substrate_leaf_litter",
+        "unknown",
+        "vegetation",
+        "water",
+        "wood_decor"
+      ],
+      "purpose": "generic_presence_only"
+    }
+  },
+  "frozen_signal_gates": {
+    "glass_obstruction_quality": {
+      "maximum_false_alert_rate": 0.05,
+      "maximum_latency_ms": 250,
+      "maximum_peak_memory_mib": 128,
+      "minimum_precision": 0.9,
+      "minimum_recall": 0.8,
+      "required_splits": [
+        "validation",
+        "test"
+      ],
+      "requires_calibration": true,
+      "requires_partial_shot_robustness": false
+    },
+    "semantic_label_presence": {
+      "maximum_false_alert_rate": 0.05,
+      "maximum_latency_ms": 250,
+      "maximum_peak_memory_mib": 128,
+      "minimum_precision": 0.9,
+      "minimum_recall": 0.8,
+      "required_splits": [
+        "validation",
+        "test"
+      ],
+      "requires_calibration": true,
+      "requires_partial_shot_robustness": true
+    }
+  },
+  "candidate_preflight": {
+    "artifact": {
+      "required_provenance": [
+        "publisher_url",
+        "immutable_revision",
+        "weight_origin_url"
+      ],
+      "required_sha256": "lowercase_hex_64",
+      "separate_source_and_weight_licenses": true,
+      "weight_license_status": "approved_before_download"
+    },
+    "formats": {
+      "allowed_export_formats": [
+        "onnx"
+      ],
+      "allowed_inference_runtimes": [
+        "onnxruntime"
+      ],
+      "model_extension_by_format": {
+        "onnx": ".onnx"
+      }
+    },
+    "dependencies": {
+      "default_image_max_added_packages": 0,
+      "default_image_max_added_bytes": 0,
+      "requires_isolated_optional_runtime": true
+    },
+    "packaging": {
+      "allowed_after_preflight": [
+        "optional_arm64_package",
+        "optional_arm64_sidecar_image"
+      ],
+      "requires_linux_arm64_install_and_inference_evidence": true
+    }
+  },
+  "evaluation_requirements": {
+    "calibration": {
+      "minimum_reported_fields": [
+        "confidence_bins",
+        "expected_calibration_error"
+      ],
+      "require_held_out_scores": true
+    },
+    "coverage": {
+      "day_night_transition_required": true,
+      "glass_obstruction_required": true,
+      "partial_shots_reported_separately": true,
+      "partial_shots_never_update_full_frame_baseline": true,
+      "unknown_requires_abstention": true
+    },
+    "holdouts": {
+      "required_splits": [
+        "validation",
+        "test"
+      ],
+      "strategy": "grouped-contiguous-v1",
+      "units": [
+        "enclosure_id",
+        "camera_id",
+        "contiguous_time"
+      ]
+    },
+    "resources": {
+      "capture_overlap_maximum": 0,
+      "end_to_end": {
+        "maximum_p95_latency_ms": 250,
+        "maximum_peak_memory_mib": 128
+      },
+      "model_only": {
+        "maximum_median_latency_ms": 250,
+        "maximum_p95_latency_ms": 250,
+        "maximum_peak_memory_mib": 128,
+        "warmed_isolated_child_process": true
+      }
+    }
+  },
+  "safety_and_rollout": {
+    "adoption": {
+      "disabled_by_default": true,
+      "per_signal_only": true,
+      "requires_all_applicable_gates": true
+    },
+    "fallback": {
+      "corrupt_model": "classical",
+      "invalid_output": "classical",
+      "missing_model": "classical",
+      "slow_model": "classical"
+    },
+    "prohibitions": {
+      "artifact_download_before_preflight_approval": true,
+      "diagnostics_claims": true,
+      "identity_claims": true,
+      "training_in_ci": true
+    }
+  }
+}

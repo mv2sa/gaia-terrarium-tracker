@@ -1,0 +1,103 @@
+# Gate ladder
+
+Non-obvious gotchas when landing a change. This does **not** restate the gate list — see
+[`AGENTS.md`](../../AGENTS.md) and [`backend-architecture.md`](../backend-architecture.md) for
+what the gates are. These are the traps that cost a full re-run when discovered late.
+
+## Establish exact full-gate acceptance before merge
+
+`npm run ci:all` remains the pre-merge gate because this repository intentionally has **no automatic
+`pull_request` CI**. The local candidate policy (EX-02) uses the same coordinator for this command and
+pre-push: only verified exact full-gate success can be reused. Run it before the first commit when
+practical; `--force` reruns, while identical-tree commits alone do not invalidate evidence. See
+[validation evidence](validation-evidence.md) for toolset preparation, bound Python imports and evidence limits.
+
+## Budget real time for commit and push
+
+Local commit checks are cheap and staged-aware: whitespace, project docs, design review and baseline
+freeze via direct Node checkers. Pre-push checks each actual outgoing commit/base context and then
+requires full-gate acceptance, including all three blocking visuals. Budget time for a complete
+run on a receipt miss; short timeouts can interrupt validation. Focused checks are not full proof.
+
+## `DESIGN_REVIEWED=1` is correct for non-visual edits to design-affecting files
+
+`check:design` treats a wider set of files as design-affecting than most contributors expect:
+all of `public/**/*.js|css|html`, plus `tests/visual/`, the Vite/Vitest/Playwright configs,
+`lib/services/auth.js`, and — surprisingly — `DESIGN.md`, `AGENTS.md`, and
+`.github/copilot-instructions.md`. Editing any of them demands either a staged `DESIGN.md` or
+`DESIGN_REVIEWED=1`.
+
+`DESIGN.md` sits at its **shrink-only** 400-line ratchet, and feature UI contracts are
+deliberately delegated to `docs/features/`. So when a change touches a design-affecting file
+without changing design intent — a scoped-fetch path list, a seam registration, an agent
+routing row — update the relevant `docs/features/` contract if one applies and commit with
+`DESIGN_REVIEWED=1`. Do not pad `DESIGN.md` to satisfy the gate.
+
+## CSS source and generated output are separate contracts
+
+Keep `public/css/` partials readable; `scripts/build-css.js` orders and minifies them with the
+pinned Lightning CSS version into the generated `public/index.css`. Never hand-edit the generated
+file. Run `npm run build:frontend`, then `npm run check:bundle`: the measured JS, CSS, and Chart.js
+artifacts use explicit ceilings with 10% headroom. Budgets target accidental or unexplained growth;
+legitimate, cleanly optimized product growth should update `.bundle-budget.json` with measured
+rationale and ~10% headroom. Explicitly reject quality degradation—such as removing required UI
+states, omitting accessibility/help copy, cramming code, or weakening tests—as a remedy to satisfy
+a budget ceiling. Material reductions should lower stale ceilings.
+
+## New files under `lib/`, `routes/`, or `vision/` need full-branch tests in the same change
+
+Backend coverage is 100% on `lib/**` + `routes/**`, and `vision/` is 100% including branches.
+The usual miss is defensive code: an unreachable-looking `throw`, a rethrow of a non-`ENOENT`
+error, a `catch` that returns a fallback. Cover them through the public API with injected
+fakes; blanket ignores and baseline entries are forbidden.
+
+## Server-booting tests inherit a repo-local `TMPDIR`
+
+Stage `TMPDIR` is `.local-ci-tmp/` inside the private checkout, not a real home/data directory.
+The outer snapshot uses external private scratch; `--scratch-parent /absolute/private/scratch`
+selects a verified disk-backed parent when OS temp is unsuitable. Nested npm ancestors are refused.
+Tests deriving `os.tmpdir()` can therefore differ from standalone runs. For focused reproduction:
+`TMPDIR=$(pwd)/.local-ci-tmp/tmp npx jest <file>`.
+
+When `/tmp` is a small tmpfs, a pre-push snapshot can exhaust it and fail mid-checkout with
+`unable to write file <path>` for files that have nothing to do with the change. Point `TMPDIR` at
+a disk-backed directory instead. That parent and every ancestor must not be group- or
+other-writable without the sticky bit, otherwise the snapshot refuses with `Snapshot parent
+ancestry must not be writable by other users without the sticky bit` — a directory created with a
+default umask is `775` and fails, so `chmod 700` it:
+
+```sh
+mkdir -p ~/.cache/gate-tmp && chmod 700 ~/.cache/gate-tmp
+TMPDIR=~/.cache/gate-tmp git push
+```
+
+## Jest silently finds nothing inside `.slim/`
+
+`testPathIgnorePatterns` excludes `/.slim/`, so a worktree created under
+`.slim/worktrees/<lane>` cannot run the suite from inside itself. Jest reports
+`No tests found` and `check:server-wiring` fails for a reason that has nothing to
+do with the change, while a focused run can look deceptively clean because zero
+tests ran.
+
+Use a clean checkout outside `.slim`; verify upstream/base and dependency identity. The
+[validation-checkout guidance](validation-evidence.md#validation-checkouts-and-evidence-limits)
+preserves the shared-clone cautions and distinguishes borrowed dependencies from full evidence.
+
+## Delegated implementation must name its acceptance gate
+
+When handing implementation to another agent, state the executable command that decides
+success (usually `npm test`, including its 100% coverage gate). A specification that only
+describes the behavior reliably comes back without tests.
+
+Coverage is not the acceptance signal. Delegated work has repeatedly returned 100%
+statements/branches/functions/lines while accepting contract-invalid input, so name the
+behavior the tests must prove — not the percentage they must reach.
+
+## Use a body file for PRs and inspect the cumulative diff
+
+Pass PR Markdown through `gh pr create --body-file <file>`. A shell-interpolated `--body` argument
+can execute backticks and expand the description into command output.
+
+Before pushing or opening a PR, inspect `git diff origin/master...HEAD --stat` and
+`git diff origin/master...HEAD`, not only `git status` or the latest commit. This cumulative review
+must catch accidental tracked-fixture or generated-artifact changes introduced by test cleanup.

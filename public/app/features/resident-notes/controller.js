@@ -1,0 +1,299 @@
+import { bindLiveValidityClearing, clearFieldValidity, applyFieldValidity, validateFieldGroup } from '../../core/form-validation.js';
+import { formatDisplayDateTime } from '../../core/clock-preference.js';
+import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { generateLifecycleOperationId } from '../residents/model.js';
+import { formatWeightDate } from '../weights/values.js';
+import { installationDate, noteCharacters, noteLimit, noteTextError, noteDateError, validNoteHistory, validNoteItem } from './values.js';
+import { notesDialogMarkup, renderNotesList, renderNotesError } from './view.js';
+import { createNotesRequest } from './transport.js';
+
+export function openResidentNotes(ctx, scope) {
+  scope = { ...scope };
+  const doc = ctx.deps.document;
+  const modal = doc.createElement('div'), listeners = new AbortController();
+  modal.id = 'resident-notes-modal'; modal.className = 'weight-modal'; modal.hidden = true; doc.body.append(modal);
+  modal.innerHTML = notesDialogMarkup();
+  const el = id => doc.getElementById(id);
+  const form = el('notes-editor'), date = el('notes-date'), input = el('notes-text');
+  const focusAnchor = () => modal.querySelector('.weight-dialog-footer [data-notes-close]');
+  const view = { epoch: ctx.state.evidenceEpoch || 0, generation: 0, invalid: false, disposed: false, ready: false, loading: false,
+    busy: false, dirty: false, items: [], unavailable: [], timezone: null,
+    draft: null, operation: null, controllers: new Set(), choosing: false, closing: false };
+  const current = () => !view.invalid && modal.isConnected && view.epoch === (ctx.state.evidenceEpoch || 0) && scope.terrarium === ctx.state.activeTerrarium;
+  const url = suffix => `/api/resident-notes${suffix || ''}?${new URLSearchParams({ terrarium: scope.terrarium, resident_id: scope.resident })}`;
+  const formatTime = ctx.deps.formatWeightTime || formatDisplayDateTime;
+  const request = createNotesRequest(ctx, view, current, invalidate);
+  const status = (id, message, failed = false) => { el(id).textContent = message; el(id).hidden = !message; el(id).setAttribute('role', failed ? 'alert' : 'status'); };
+  function unavailableDraft() {
+    status('notes-save-status', "This note's history can't be read right now, so it can't be updated. Your text is kept.", true);
+    const reload = doc.createElement('button'); reload.type = 'button'; reload.className = 'btn secondary';
+    reload.textContent = 'Reload'; reload.dataset.notesReloadDraft = '';
+    el('notes-save-status').append(doc.createElement('br'), reload);
+  }
+  const blocker = () => !modal.hidden || view.dirty || view.busy || !!view.operation;
+  (ctx.state.reloadBlockers ||= new Set()).add(blocker);
+  registerUnloadGuard('resident-notes', () => !view.disposed && (view.dirty || view.busy || !!view.operation));
+
+  function availability() {
+    if (view.invalid) return;
+    const focused = doc.activeElement;
+    const disabled = !view.ready || view.loading || view.busy;
+    form.hidden = !view.draft; el('notes-add').hidden = !!view.draft; el('notes-add').disabled = disabled;
+    el('notes-fields').disabled = view.loading || view.busy || (!view.ready && !view.draft?.unavailable);
+    date.readOnly = input.readOnly = !!view.operation || !!view.draft?.unavailable;
+    el('notes-save').disabled = disabled || !view.draft || !!view.draft.unavailable;
+    el('notes-save').textContent = view.operation ? 'Retry same note' : view.draft?.mode === 'edit' ? 'Save changes' : 'Save note';
+    modal.querySelector('[data-notes-cancel]').textContent = view.operation ? 'Discard submitted note' : 'Cancel';
+    modal.querySelector('[data-notes-cancel]').disabled = view.busy || view.loading;
+    modal.querySelectorAll('[data-notes-reload], [data-notes-reload-draft]').forEach(button => { button.disabled = view.busy || view.loading; });
+    modal.querySelectorAll('[data-notes-edit]').forEach(button => { button.disabled = disabled || !!view.operation; });
+    status('notes-draft-status', view.busy ? 'Saving…' : view.dirty || view.operation ? 'Unsaved note changes' : '');
+    const remaining = (view.draft?.limit || 4000) - noteCharacters(input.value);
+    el('notes-characters').textContent = remaining >= 0 ? `${remaining} characters remaining` : `${-remaining} characters over the limit`;
+    // Disabling a focused submit/field can send focus to body in real browsers.
+    // Recover immediately, rather than stealing focus when the response arrives.
+    if (modal.contains(focused) && (focused.matches(':disabled') || focused.closest('[hidden]'))) {
+      focusAnchor().focus({ preventScroll: true });
+    }
+  }
+  function captureListState() {
+    const root = el('notes-list'), focused = doc.activeElement;
+    const expanded = [...root.querySelectorAll('.notes-versions[open]')].map(details => details.closest('[data-notes-id]').dataset.notesId);
+    let focus = null;
+    if (root.contains(focused)) {
+      focus = { noteId: focused.closest('[data-notes-id]')?.dataset.notesId,
+        role: focused.matches('summary') ? 'summary' : focused.matches('[data-notes-edit]') ? '[data-notes-edit]' : null };
+      // Keep focus inside the dialog throughout the request, not just at completion.
+      el('notes-title').focus({ preventScroll: true });
+    }
+    return { expanded, focus };
+  }
+  function restoreListState({ expanded, focus }) {
+    const record = noteId => el('notes-list').querySelector(`[data-notes-id="${noteId}"]`);
+    for (const noteId of expanded) {
+      const details = record(noteId)?.querySelector('.notes-versions');
+      if (details) details.open = true;
+    }
+    // Close and other surviving controls belong to the keeper's newer focus choice.
+    // A removed/unavailable target leaves focus on the stable dialog heading.
+    if (!focus?.role || doc.activeElement !== el('notes-title')) return;
+    const target = record(focus.noteId)?.querySelector(focus.role);
+    if (target && !target.matches(':disabled') && !target.closest('[hidden]')) target.focus({ preventScroll: true });
+  }
+  function render(listState = captureListState()) {
+    renderNotesList(doc, view, formatTime); availability(); restoreListState(listState);
+  }
+  function start(item = null) {
+    view.operation = null; view.dirty = false;
+    view.draft = { mode: item ? 'edit' : 'create', noteId: item?.note_id || null, unavailable: false,
+      original: item?.note || '', date: item?.date || installationDate(new Date(), view.timezone), note: item?.note || '', limit: noteLimit(item) };
+    date.value = view.draft.date; input.value = view.draft.note;
+    // Compare the textarea's native presentation, not stored CR/LF bytes, so
+    // opening an editor alone cannot manufacture a new revision.
+    view.draft.original = input.value; view.draft.note = input.value;
+    el('notes-date-group').hidden = !!item;
+    el('notes-editor-title').textContent = item ? 'Edit note' : 'Add note';
+    el('notes-editor-context').hidden = !item;
+    el('notes-editor-context').textContent = item ? `Note for ${formatWeightDate(item.date)}. Saving changes keeps earlier versions.` : '';
+    form.querySelector('.notes-editor-actions').before(el('notes-save-status'));
+    [date, input].forEach(clearFieldValidity); status('notes-save-status', ''); availability();
+  }
+  function finish() {
+    view.draft = null; view.operation = null; view.dirty = false;
+    date.value = ''; input.value = ''; [date, input].forEach(clearFieldValidity);
+    el('notes-editor-title').textContent = 'Add note';
+    el('notes-compose-slot').append(el('notes-save-status')); status('notes-save-status', ''); availability();
+  }
+  function focusEditorTrigger(noteId) {
+    const target = (noteId ? modal.querySelector(`[data-notes-edit="${noteId}"]`) : null) || el('notes-add');
+    if (!target.disabled) target.focus();
+    else modal.querySelector('[data-notes-reload]')?.focus();
+  }
+  function restoreUnavailableDraft() {
+    const item = view.items.find(item => item.note_id === view.draft.noteId);
+    if (!item) { unavailableDraft(); return; }
+    const kept = input.value;
+    start(item); input.value = kept; view.draft.note = kept;
+    view.dirty = kept !== view.draft.original;
+    status('notes-save-status', 'Notes reloaded. Your text is kept.');
+  }
+  async function load(recoverFocus = false) {
+    if (!current() || view.busy || view.loading) return false;
+    const recovering = !!view.draft?.unavailable;
+    const generation = ++view.generation;
+    view.loading = true; view.ready = false; availability();
+    // availability() may have moved focus to the footer Close as an automatic fallback. Only Tab
+    // presses or pointer use after that count as the keeper deliberately choosing a control.
+    let deliberate = false;
+    const markDeliberate = event => { if (event.type === 'pointerdown' || event.key === 'Tab') deliberate = true; };
+    if (recoverFocus && recovering) { modal.addEventListener('keydown', markDeliberate); modal.addEventListener('pointerdown', markDeliberate); }
+    const listState = captureListState();
+    el('notes-list').replaceChildren();
+    status('notes-load-status', 'Loading notes…');
+    try {
+      const data = await request(url());
+      if (!current() || generation !== view.generation) return false;
+      if (!validNoteHistory(data, scope)) throw new Error('The response did not match this resident. Retry loading.');
+      installationDate(new Date(), data.installation_timezone);
+      Object.assign(view, { items: data.items, unavailable: data.unavailable, timezone: data.installation_timezone, ready: true });
+      date.max = installationDate(new Date(), view.timezone);
+      el('notes-timezone').textContent = `Calendar dates · ${view.timezone}`;
+      el('notes-skipped').hidden = !data.skipped_lines;
+      if (recovering) restoreUnavailableDraft();
+      status('notes-load-status', '');
+      const retry = modal.querySelector('[data-notes-reload]');
+      if (doc.activeElement === retry) { el('notes-history-title').tabIndex = -1; el('notes-history-title').focus({ preventScroll: true }); }
+      retry.hidden = true; render(listState);
+      return true;
+    } catch (error) {
+      if (!current() || generation !== view.generation) return false;
+      renderNotesError(doc); restoreListState(listState); status('notes-load-status', error.message, true);
+      modal.querySelector('[data-notes-reload]').hidden = false;
+      return false;
+    } finally {
+      if (current()) {
+        view.loading = false; availability();
+        if (recoverFocus && recovering && !deliberate && [focusAnchor(), el('notes-title')].includes(doc.activeElement)) {
+          (view.draft.unavailable ? modal.querySelector('[data-notes-reload-draft]') || el('notes-title') : input).focus();
+        }
+      }
+      modal.removeEventListener('keydown', markDeliberate); modal.removeEventListener('pointerdown', markDeliberate);
+    }
+  }
+  function fieldError(field) {
+    if (!view.draft || ![date, input].includes(field)) return null;
+    if (field === date) return view.draft.mode === 'edit' ? '' : noteDateError(date.value, view.timezone);
+    return noteTextError(input.value, view.draft.limit);
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (!current() || !view.ready || view.loading || view.busy || view.draft?.unavailable) return;
+    try {
+      if (!view.operation) {
+        if (view.draft?.mode === 'edit' && input.value === view.draft.original) { status('notes-save-status', 'No changes to save.'); return; }
+        if (!view.draft || !validateFieldGroup([date, input], fieldError, { normalize: false }).ok) return;
+        view.draft.date = date.value; view.draft.note = input.value;
+        const suffix = view.draft.mode === 'edit' ? `/${view.draft.noteId}/revisions` : '';
+        view.operation = { path: url(suffix), payload: {
+          operation_id: generateLifecycleOperationId(),
+          ...(view.draft.mode === 'create' ? { date: date.value } : {}), note: input.value } };
+      }
+    } catch (error) { status('notes-save-status', error.message, true); return; }
+    const returnTo = form.contains(doc.activeElement) ? view.draft.noteId : undefined;
+    view.busy = true; view.dirty = true; availability(); status('notes-save-status', 'Saving note…');
+    let focusMoved = false;
+    const trackFocus = () => { focusMoved = true; };
+    modal.addEventListener('focusin', trackFocus); modal.addEventListener('pointerdown', trackFocus);
+    try {
+      const saved = await request(view.operation.path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(view.operation.payload) });
+      if (!current()) return;
+      if (!validNoteItem(saved) || saved.note_id !== (view.draft.noteId || view.operation.payload.operation_id) || saved.date !== view.draft.date) throw new Error('The save response could not be matched.');
+      view.busy = false; finish();
+      const refreshed = await load();
+      if (current()) {
+        status('notes-save-status', refreshed ? 'Note saved.' : 'Note saved, but notes could not be loaded. Retry loading to see it; do not enter it again.', !refreshed);
+        if (returnTo !== undefined && !focusMoved) focusEditorTrigger(returnTo);
+      }
+    } catch (error) {
+      if (!current()) return;
+      const editable = [400, 404, 422].includes(error.status) || ['NOTE_OUTSIDE_RESIDENCY', 'NOTE_OPERATION_CONFLICT'].includes(error.code);
+      if (error.code === 'NOTE_UNCHANGED') {
+        view.operation = null; view.draft.original = input.value; view.dirty = false;
+        clearFieldValidity(input); status('notes-save-status', 'No changes to save.');
+      } else if (error.code === 'NOTE_REVISION_CONFLICT') {
+        view.operation = null; view.draft.unavailable = true;
+        view.items = view.items.filter(item => item.note_id !== view.draft.noteId);
+        if (!view.unavailable.some(item => item.note_id === view.draft.noteId)) view.unavailable.push({ note_id: view.draft.noteId, date: view.draft.date });
+        el('notes-editor-title').textContent = 'Kept draft';
+        el('notes-editor-context').textContent = `Note for ${formatWeightDate(view.draft.date)}.`;
+        unavailableDraft();
+        render();
+      } else if (editable) {
+        view.operation = null;
+        const messages = { NOTE_FUTURE_DATE: 'Note date cannot be in the future.', NOTE_INVALID_DATE: 'Enter a valid note date.', NOTE_OUTSIDE_RESIDENCY: 'Choose a date within this resident’s recorded occupancy.' };
+        const message = messages[error.code] || error.message;
+        if (messages[error.code]) applyFieldValidity(date, message);
+        status('notes-save-status', `${message} Note not saved. Your draft is kept.`, true);
+      } else {
+        status('notes-save-status', `${error.message} Retry sends the exact same note, without duplicating it.`, true);
+      }
+    } finally {
+      modal.removeEventListener('focusin', trackFocus); modal.removeEventListener('pointerdown', trackFocus);
+      if (current()) { view.busy = false; availability(); }
+    }
+  }
+  async function discard() {
+    return !(view.dirty || view.operation) || await ctx.deps.showConfirmDialog({ title: 'Discard unsaved note changes?',
+      message: view.operation ? 'This submitted note may already be saved. Discarding removes its exact retry information. Check notes before entering it again. Saved notes and baseline edits stay unchanged.' : 'Only this note draft will be discarded. Saved notes and baseline edits stay unchanged.',
+      confirmLabel: 'Discard draft', cancelLabel: 'Keep editing' });
+  }
+  async function choose(noteId) {
+    if (!current() || !view.ready || view.busy || view.loading || view.operation || view.choosing) return;
+    view.choosing = true;
+    try {
+      if ((view.dirty && !await discard()) || !current()) return;
+      const item = noteId ? view.items.find(item => item.note_id === noteId) : null;
+      if (noteId && !item) return;
+      start(item); input.focus(); form.scrollIntoView?.({ block: 'nearest' });
+    } finally { view.choosing = false; }
+  }
+  async function close() {
+    if (view.disposed) return true;
+    if (view.invalid) { dispose(); return true; }
+    if (view.busy || view.closing) return false;
+    view.closing = true;
+    try { if (!await discard() || view.busy) return false; dispose(); return true; }
+    finally { view.closing = false; }
+  }
+  function scrub() {
+    modal.querySelectorAll('input, textarea').forEach(field => { field.value = ''; field.defaultValue = ''; field.removeAttribute('value'); });
+    form.replaceChildren(); modal.replaceChildren();
+    Object.assign(view, { items: [], unavailable: [], draft: null, operation: null, timezone: null, dirty: false, busy: false, loading: false, ready: false });
+    scope = {};
+  }
+  function dispose() {
+    if (view.disposed) return;
+    const trigger = scope.trigger;
+    view.disposed = true; view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort());
+    scrub(); listeners.abort(); ctx.state.reloadBlockers.delete(blocker);
+    ctx.deps.closeModal(modal); ctx.deps.unlockBodyScroll('resident-notes'); modal.remove();
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true }); else doc.querySelector('.tab-btn.active')?.focus({ preventScroll: true });
+  }
+  function invalidate() {
+    if (view.disposed || view.invalid) return;
+    view.invalid = true; view.generation++; view.controllers.forEach(controller => controller.abort()); scrub();
+    modal.innerHTML = notesDialogMarkup(true); el('notes-title').focus({ preventScroll: true });
+  }
+  bindLiveValidityClearing(form, fieldError);
+  const edit = () => {
+    if (!current() || !view.draft || view.draft.unavailable || view.operation || view.loading || view.busy) return;
+    view.draft.note = input.value; view.draft.date = date.value;
+    view.dirty = input.value !== view.draft.original || (view.draft.mode === 'create' && date.value !== installationDate(new Date(), view.timezone));
+    status('notes-save-status', ''); availability();
+  };
+  form.addEventListener('input', edit); form.addEventListener('change', edit); form.addEventListener('submit', submit);
+  modal.addEventListener('click', async event => {
+    if (event.target === modal || event.target.closest('[data-notes-close]')) close();
+    if (event.target.closest('[data-notes-reload], [data-notes-reload-draft]')) load(true);
+    const button = event.target.closest('[data-notes-edit]'); if (button) choose(button.dataset.notesEdit);
+    if (event.target.closest('[data-notes-add]')) choose();
+    if (event.target.closest('[data-notes-cancel]') && !view.busy && !view.loading && await discard() && current()) {
+      const noteId = view.draft?.noteId;
+      finish(); focusEditorTrigger(noteId);
+    }
+  }, { signal: listeners.signal });
+  modal.addEventListener('keydown', event => {
+    const system = doc.getElementById('system-dialog-modal'); if (system && !system.hidden) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+    if (event.key === 'Tab') {
+      const targets = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]')].filter(node => !node.closest('[hidden]') && !node.matches(':disabled') && node.getClientRects().length);
+      const first = targets[0], last = targets.at(-1);
+      if (event.shiftKey && (doc.activeElement === first || !targets.includes(doc.activeElement))) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && (doc.activeElement === last || !targets.includes(doc.activeElement))) { event.preventDefault(); first?.focus(); }
+    }
+  }, { signal: listeners.signal });
+  el('notes-title').textContent = `Notes: ${scope.name}`;
+  ctx.deps.openModal(modal); ctx.deps.lockBodyScroll('resident-notes'); el('notes-title').focus();
+  availability(); load();
+  return { view, close, dispose, invalidate };
+}

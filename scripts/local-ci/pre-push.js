@@ -1,0 +1,99 @@
+'use strict';
+
+const fs = require('fs');
+const { execFileSync } = require('child_process');
+const { runCommitChecks } = require('./commit-checks');
+const { hookEnvironment } = require('./hook-environment');
+
+function parseUpdates(input) {
+  const updates = input.split(/\r?\n/).filter(line => line.trim()).map(line => {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length !== 4 || ![fields[1], fields[3]].every(oid => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid))) {
+      throw new Error('Malformed Git pre-push ref update');
+    }
+    return { localRef: fields[0], localOid: fields[1], remoteRef: fields[2], remoteOid: fields[3] };
+  });
+  if (!updates.length) throw new Error('No Git pre-push ref updates received; refusing an unbound gate');
+  return updates;
+}
+
+function outgoingTree(updates, { cwd, execImpl }) {
+  const trees = new Set();
+  const commits = [];
+  for (const update of updates) {
+    if (/^0+$/.test(update.localOid)) continue;
+    let commit;
+    try {
+      commit = execImpl('git', ['rev-parse', '--verify', `${update.localOid}^{commit}`], { cwd, encoding: 'utf8' }).trim();
+    } catch (_) {
+      throw new Error(`Unsupported non-commit outgoing object: ${update.localRef}`);
+    }
+    trees.add(execImpl('git', ['rev-parse', '--verify', `${commit}^{tree}`], { cwd, encoding: 'utf8' }).trim());
+    commits.push({ ...update, commit });
+  }
+  if (trees.size > 1) throw new Error('Multiple distinct outgoing trees; push one candidate tree at a time');
+  return { tree: [...trees][0], commits };
+}
+
+// Existing refs compare against the exact remote old commit (including forced updates). New
+// refs compare against their unique merge-base with pinned origin/master. Missing old objects,
+// missing origin/master, unrelated histories and ambiguous merge-bases all fail closed.
+function pushContexts(commits, { cwd, execImpl }) {
+  const git = args => execImpl('git', args, { cwd, encoding: 'utf8' }).trim();
+  const comparisonBase = git(['rev-parse', '--verify', 'origin/master^{commit}']);
+  return commits.map(({ commit, remoteOid, remoteRef }) => {
+    const base = /^0+$/.test(remoteOid)
+      ? git(['merge-base', '--all', comparisonBase, commit])
+      : git(['rev-parse', '--verify', `${remoteOid}^{commit}`]);
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base)) throw new Error('Cannot resolve a unique outgoing comparison base');
+    return { commit, base, comparisonBase, remoteRef };
+  });
+}
+
+// Lazy imports keep deletion-only pushes independent of the product gate and permit focused
+// tests to inject the gate boundary. No environment variable authorizes a bypass or receipt hit.
+function defaultCaptureCandidate(options) {
+  const { captureCandidate } = require('./candidate-inputs');
+  return captureCandidate(options);
+}
+
+function defaultEnsureFullGate(options) {
+  const { ensureFullGate } = require('./full-gate');
+  return ensureFullGate(options);
+}
+
+async function runPrePush({
+  cwd = process.cwd(), input = fs.readFileSync(0, 'utf8'), execImpl = execFileSync,
+  captureCandidateImpl = defaultCaptureCandidate, contextChecksImpl = runCommitChecks,
+  ensureFullGateImpl = defaultEnsureFullGate
+} = {}) {
+  const safeExec = (command, args, opts) => execImpl(command, args, { ...opts, env: hookEnvironment() });
+  const { tree, commits } = outgoingTree(parseUpdates(input), { cwd, execImpl: safeExec });
+  if (!tree) return { ok: true, skipped: 'deletion-only' };
+  const candidate = await captureCandidateImpl({ cwd });
+  if (!candidate || candidate.candidateTree !== tree) {
+    throw new Error('Outgoing tree does not match the index and working candidate; no stash or checkout is performed');
+  }
+  const contexts = pushContexts(commits, { cwd, execImpl: safeExec });
+  const context = await contextChecksImpl({ cwd, contexts });
+  if (!context || context.ok !== true) throw new Error('Fresh context checks did not pass');
+  const result = await ensureFullGateImpl({ cwd, force: false });
+  if (!result || result.success !== true || result.candidateTree !== tree) {
+    throw new Error(`Full gate did not return verified success for the outgoing tree${result?.error ? `: ${result.error}` : ''}`);
+  }
+  // Check again after the gate: a gate must never validate a different tree due to an edit race.
+  const after = await captureCandidateImpl({ cwd });
+  if (!after || after.candidateTree !== tree || after.fingerprint !== candidate.fingerprint) {
+    throw new Error('Candidate changed during pre-push validation');
+  }
+  return { ok: true, tree, gate: result };
+}
+
+if (require.main === module) {
+  runPrePush().catch(error => {
+    console.error(`Pre-push gate failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { parseUpdates, runPrePush };

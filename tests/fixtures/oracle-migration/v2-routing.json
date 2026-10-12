@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "enabled": true,
+  "strategy": "strict_fallback",
+  "routing": [
+    { "kind": "provider", "id": "gemini" },
+    { "kind": "provider", "id": "github-models" },
+    { "kind": "stop" }
+  ],
+  "providers": {
+    "gemini": { "enabled": true, "model": "gemini-flash-latest", "key": "k", "keyRevision": 2 },
+    "github-models": { "enabled": true, "model": "openai/gpt-5-mini", "key": "k", "keyRevision": 1 }
+  }
+}

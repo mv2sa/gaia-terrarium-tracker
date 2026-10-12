@@ -1,0 +1,35 @@
+# Opt-in mount-only overlay for Project Blue Whale BW-07 dormant recovery storage (default OFF).
+#
+# Including this file mounts a private directory; it does not enable archive recovery, restore,
+# authority activation, a listener, or Pi communication. Keep SENSOR_AUTHORITY_ARCHIVE_ENABLED unset
+# (default off) or explicitly 0, and preserve all existing controls/publication values.
+#
+# Internal mode must use the closed, ordered base + internal + this overlay profile. Do not deploy
+# this third file until check:compose-env recognizes that exact profile; arbitrary extra Compose files
+# remain rejected. The overlay never changes internal UID/GID, other mounts, ports, or network MTU.
+#
+#   npm run check:compose-env -- --compose-file docker-compose.yml --compose-file docker-compose.internal.yml --compose-file docker-compose.sensor-recovery.yml
+#   docker compose -f docker-compose.yml -f docker-compose.internal.yml -f docker-compose.sensor-recovery.yml up -d --no-build --no-deps app
+#
+# It mounts a private host recovery root into the container at /data/sensor-recovery and points the
+# SENSOR_RECOVERY_ROOT at it. Mutually isolated from notes, auth, live authority, and media roots.
+# The Docker network MTU stays 1280 (inherited from the base file, unchanged).
+#
+# Safety: the operator supplies SENSOR_RECOVERY_HOST_DIR explicitly. Its canonical host directory
+# must exist with mode 0700 and runtime owner/group 10001:10001. Initial creation must be empty;
+# subsequent preflight validates metadata without enumerating retained dormant data. Long syntax with
+# create_host_path:false refuses implicit provisioning. This overlay never switches a capture
+# generation, prints secrets, or deploys to a Raspberry Pi; its mounted root is dormant evidence only.
+services:
+  app:
+    environment:
+      # Absolute container path for the dormant DLA recovery root. An unset value keeps recovery off.
+      SENSOR_RECOVERY_ROOT: ${SENSOR_RECOVERY_ROOT:-/data/sensor-recovery}
+    volumes:
+      # Long syntax with create_host_path:false so Docker never implicitly creates (and chmods) a
+      # host directory. The operator must pre-create a 0700 directory owned by the runtime uid/gid.
+      - type: bind
+        source: ${SENSOR_RECOVERY_HOST_DIR:?Set the approved private sensor recovery host directory}
+        target: /data/sensor-recovery
+        bind:
+          create_host_path: false

@@ -1,0 +1,26 @@
+# Fixture: workflow with an extra cache-from line not in the manifest (drift).
+# This is a committed test fixture for parity rejection tests.
+
+name: Release Image (extra-cache fixture)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/mv2sa/terrarium-tracker:${{ env.RELEASE_VERSION }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+          build-args: |
+            IMAGE_REVISION=${{ github.sha }}
+            IMAGE_VERSION=${{ env.RELEASE_VERSION }}
+            APP_DATA_FORMAT_VERSION=2

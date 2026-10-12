@@ -1,0 +1,650 @@
+/* ─── Tab Content: Big Picture Trends ────────────────────────────────── */
+.trends-container {
+  padding: var(--space-2-5) 0;
+}
+
+#tab-trends,
+.trends-container,
+.trends-grid,
+.sensor-trends-card,
+.sensor-trends-grid,
+.trend-chart-card,
+.chart-wrapper,
+.chart-series-slot,
+.chart-timeline-slot,
+.chart-note-slot,
+.chart-text-summary,
+.chart-event-timeline,
+.chart-event-row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chart-range-strip {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 0 0 var(--space-3);
+  margin-bottom: var(--space-2);
+  scrollbar-width: none;
+}
+
+.chart-range-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.chart-range-chip,
+.trend-overlay-toggle,
+.sensor-trends-meta,
+.chart-series-controls,
+.sensor-insight-card,
+.sensor-chart-card,
+.style-guide-chart-mock {
+  border: var(--space-hairline) solid var(--glass-border);
+}
+
+.chart-range-chip {
+  min-height: var(--chart-legend-min-height);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  padding: var(--space-2) var(--space-4);
+  font: 600 var(--text-sm)/1 var(--font-logo);
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.chart-range-chip:hover,
+.chart-range-chip:focus-visible {
+  border-color: var(--forest-light);
+  color: var(--text-primary);
+}
+
+.chart-range-chip.active {
+  background: color-mix(in srgb, var(--forest-light) 28%, transparent);
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--forest-light) 62%, transparent);
+  box-shadow: 0 0 0 var(--space-hairline) color-mix(in srgb, var(--forest-light) 22%, transparent);
+}
+
+.trends-toolbar,
+.sensor-trends-meta,
+.chart-series-controls summary,
+.chart-series-option,
+.chart-event-label,
+.sensor-timing-summary-list li,
+.sensor-insight-card span,
+.chart-card-meta,
+.style-guide-chart-legend span {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.trends-toolbar {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: var(--space-4);
+}
+
+.trend-overlay-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--chart-legend-min-height);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1-5) var(--space-3);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.trend-comparison-control {
+  gap: var(--space-2);
+}
+
+.compact-select {
+  min-height: var(--space-8);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+/* FINDING-008: the Trends comparison selector keeps its compact 32px height on
+   pointer-fine desktop but gets a full touch hit area on touch-class viewports. */
+@media (pointer: coarse), (max-width: 768px), (max-height: 540px) {
+  #trend-comparison-select.compact-select {
+    min-height: var(--touch-target-min);
+  }
+}
+
+.trends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 450px), 1fr));
+  gap: var(--space-5);
+}
+
+.trends-grid > *,
+.sensor-trends-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sensor-trends-card {
+  margin-top: var(--space-4);
+}
+
+.sensor-trends-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
+
+.sensor-trends-header h3 {
+  font-size: var(--text-md);
+}
+
+.sensor-trends-meta {
+  border-radius: var(--radius-pill);
+  padding: var(--space-1-5) var(--space-3);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.sensor-trends-state {
+  margin-bottom: var(--space-3);
+}
+
+.sensor-trends-state:empty,
+.sensor-insights-grid:empty,
+.chart-series-slot:empty,
+.chart-timeline-slot:empty,
+.chart-note-slot:empty,
+.chart-text-summary:empty {
+  display: none;
+}
+
+.sensor-trends-note {
+  padding: var(--space-2-5) var(--space-3);
+}
+
+.sensor-trends-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: var(--space-4);
+}
+
+.chart-series-controls {
+  border-radius: var(--radius-card);
+  padding: var(--space-2);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.chart-series-controls summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.chart-series-options {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+}
+
+.chart-series-option {
+  display: inline-flex;
+  gap: var(--space-1-5);
+  align-items: center;
+}
+
+/* Comparison-series toggles pick up the same --chart-comparison token as their dashed chart
+   line, so a keeper can tell which checklist entries are historical overlays at a glance. */
+.chart-series-option.is-comparison {
+  color: var(--chart-comparison);
+}
+
+.chart-event-timeline {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+}
+
+.chart-event-row {
+  display: grid;
+  grid-template-columns:
+    minmax(0, min(var(--plot-left, 120px), 100%))
+    minmax(0, min(var(--plot-width, 100%), 100%));
+  grid-template-areas:
+    ". track"
+    ". label";
+  margin-top: var(--space-0-5);
+}
+
+.chart-event-label {
+  grid-area: label;
+  display: flex;
+  gap: var(--space-1-5);
+  align-items: baseline;
+  min-width: 0;
+  line-height: 1.2;
+  margin-top: var(--space-0-5);
+}
+
+.chart-event-label strong {
+  color: var(--forest-light);
+  overflow-wrap: anywhere;
+}
+
+.chart-event-label span {
+  white-space: nowrap;
+}
+
+.chart-event-track {
+  grid-area: track;
+  position: relative;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.045);
+  overflow: hidden;
+}
+
+.chart-event-track i {
+  position: absolute;
+  left: var(--event-left);
+  width: var(--event-width);
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-pill);
+  background: var(--event-color);
+  opacity: 0.82;
+}
+
+.chart-event-track i.short-context-event {
+  opacity: 1;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--event-color) 65%, rgba(255,255,255,0.45));
+}
+
+.chart-event-track i.short-context-event::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 2px;
+  height: 9px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-pill);
+  background: var(--event-color);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--event-color) 72%, transparent);
+}
+
+.sensor-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.sensor-timing-summary-card {
+  grid-column: 1 / -1;
+}
+
+.sensor-timing-summary-list {
+  margin: var(--space-2) 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-1-5) var(--space-3);
+  list-style: none;
+}
+
+.sensor-timing-summary-list li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+
+.sensor-timing-summary-list i {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-circle);
+  background: var(--timing-color);
+  box-shadow: 0 0 0 1px rgba(0,0,0,0.35);
+  flex: 0 0 auto;
+  transform: translateY(1px);
+}
+
+.sensor-timing-summary-list b {
+  color: var(--forest-light);
+  min-width: 68px;
+}
+
+.sensor-chart-card,
+.sensor-insight-card {
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.sensor-insight-card {
+  padding: var(--space-3);
+}
+
+.sensor-insight-card strong {
+  display: block;
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-1);
+}
+
+.sensor-insight-card span {
+  line-height: 1.45;
+}
+
+.trend-chart-card {
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3-75);
+}
+
+.trend-chart-card h3 {
+  font-size: var(--text-md);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chart-card-meta {
+  line-height: 1.45;
+  margin: calc(-1 * var(--space-2)) 0 0;
+}
+
+.chart-wrapper {
+  position: relative;
+  height: 280px;
+}
+
+.chart-wrapper > canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Permanent first-frame chart state. The opaque forest surface fully covers any stale canvas
+   while loading or refreshing; individual layers are ordinary text, never live regions. */
+.chart-plot-state {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-content);
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  border: var(--space-hairline) solid var(--glass-border);
+  background: var(--bg-gradient);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.chart-plot-state-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.chart-plot-state-message,
+.chart-plot-state-title {
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.chart-plot-state-detail {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.chart-state-spinner {
+  display: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  flex: 0 0 auto;
+  border: var(--space-0-5) solid color-mix(in srgb, var(--text-secondary) 22%, transparent);
+  border-top-color: var(--text-secondary);
+  border-radius: var(--radius-circle);
+  animation: spin var(--duration-spin) var(--ease-linear) infinite;
+}
+
+.chart-plot-state[data-chart-state="loading"] .chart-state-spinner,
+.chart-plot-state[data-chart-state="refreshing"] .chart-state-spinner {
+  display: inline-block;
+}
+
+.chart-plot-state[data-chart-state="loading"],
+.chart-plot-state[data-chart-state="refreshing"] {
+  cursor: progress;
+}
+
+.chart-plot-state[data-chart-state="empty"] .chart-plot-state-body,
+.chart-plot-state[data-chart-state="unavailable"] .chart-plot-state-body,
+.chart-plot-state[data-chart-state="error"] .chart-plot-state-body {
+  flex-direction: column;
+}
+
+.chart-plot-state[data-chart-state="unavailable"] {
+  border-color: color-mix(in srgb, var(--accent-info) 42%, var(--glass-border));
+}
+
+.chart-plot-state[data-chart-state="error"] {
+  border-color: color-mix(in srgb, var(--accent-danger) 55%, var(--glass-border));
+}
+
+.chart-plot-state[data-chart-state="error"] .chart-plot-state-title {
+  color: var(--accent-danger);
+}
+
+.chart-plot-state[data-chart-state="populated"],
+.chart-plot-state[data-chart-state="partial"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.chart-note-slot,
+.chart-text-summary {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: var(--space-0-5) solid var(--accent-info);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent-info) 8%, transparent);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.chart-series-slot:not(:empty),
+.chart-timeline-slot:not(:empty) {
+  display: contents;
+}
+
+.chart-note-slot[data-chart-note="partial"] {
+  border-left-color: var(--accent-warning);
+  background: color-mix(in srgb, var(--accent-warning) 8%, transparent);
+}
+
+.chart-text-summary {
+  border-left-color: var(--forest-light);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.style-guide-chart-state-grid {
+  grid-template-columns: repeat(auto-fit, minmax(var(--brand-sample-min-width), 1fr));
+}
+
+.style-guide-chart-state-card {
+  min-height: 0;
+}
+
+.style-guide-chart-state-card .chart-wrapper {
+  height: var(--media-preview-height);
+}
+
+.style-guide-chart-state-card.sensor-chart-card > .chart-wrapper {
+  height: var(--media-preview-height);
+}
+
+.style-guide-chart-state-card .style-guide-chart-mock {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.chart-state-card {
+  border: var(--space-hairline) dashed var(--chart-gap);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: var(--text-sm);
+}
+
+.style-guide-chart-card {
+  min-height: 260px;
+}
+
+.style-guide-chart-mock {
+  position: relative;
+  height: 170px;
+  border-radius: var(--radius-card);
+  background:
+    linear-gradient(to right, transparent calc(25% - 1px), var(--chart-grid) 25%, transparent calc(25% + 1px)),
+    linear-gradient(to right, transparent calc(50% - 1px), var(--chart-grid) 50%, transparent calc(50% + 1px)),
+    linear-gradient(to right, transparent calc(75% - 1px), var(--chart-grid) 75%, transparent calc(75% + 1px)),
+    linear-gradient(to top, transparent calc(33% - 1px), var(--chart-grid) 33%, transparent calc(33% + 1px)),
+    linear-gradient(to top, transparent calc(66% - 1px), var(--chart-grid) 66%, transparent calc(66% + 1px));
+  overflow: hidden;
+}
+
+.style-guide-chart-line {
+  position: absolute;
+  left: var(--space-5);
+  right: var(--space-5);
+  height: var(--space-0-75);
+  border-radius: var(--radius-pill);
+  transform-origin: left center;
+}
+
+.style-guide-chart-line.green {
+  top: 58%;
+  background: var(--chart-plant-healthy);
+  transform: rotate(-8deg);
+  box-shadow: 42px -18px 0 var(--chart-plant-healthy), 96px -5px 0 var(--chart-plant-healthy), 150px -28px 0 var(--chart-plant-healthy);
+}
+
+.style-guide-chart-line.warning {
+  top: 42%;
+  background: var(--chart-plant-warning);
+  transform: rotate(6deg);
+  box-shadow: 50px 8px 0 var(--chart-plant-warning), 120px 18px 0 var(--chart-plant-warning);
+}
+
+.style-guide-chart-line.comparison {
+  top: 70%;
+  height: var(--space-hairline);
+  border-radius: 0;
+  background: repeating-linear-gradient(
+    to right,
+    var(--chart-comparison) 0 10px,
+    transparent 10px 16px
+  );
+  opacity: 0.72;
+  transform: rotate(-3deg);
+}
+
+.style-guide-chart-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 34%;
+  height: 26%;
+  background: var(--chart-target-safe);
+  border-top: var(--space-hairline) solid rgba(111, 191, 115, 0.45);
+  border-bottom: var(--space-hairline) solid rgba(111, 191, 115, 0.45);
+}
+
+.style-guide-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.style-guide-chart-legend span {
+  min-height: var(--chart-legend-min-height);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.style-guide-chart-legend i {
+  width: var(--space-3);
+  height: var(--space-3);
+  border-radius: var(--radius-circle);
+  display: inline-block;
+}
+
+.style-guide-chart-legend i.style-guide-dashed-swatch {
+  width: var(--space-5);
+  height: var(--space-hairline);
+  border-radius: 0;
+  background: repeating-linear-gradient(
+    to right,
+    var(--accent-cyan) 0 6px,
+    transparent 6px 10px
+  ) !important;
+}
+
+.style-guide-donut {
+  width: 150px;
+  height: 150px;
+  border-radius: var(--radius-circle);
+  margin: 0 auto;
+  background: conic-gradient(var(--chart-plant-healthy) 0 68%, var(--chart-plant-warning) 68% 86%, var(--chart-plant-necrosis) 86% 100%);
+  display: grid;
+  place-items: center;
+}
+
+.style-guide-donut::after {
+  content: '68%\\A healthy';
+  white-space: pre;
+  width: 86px;
+  height: 86px;
+  border-radius: var(--radius-circle);
+  background: rgba(13, 26, 16, 0.94);
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font: 700 var(--text-sm)/1.25 var(--font-logo);
+}
+
+@media (max-width: 768px) {
+  .trends-grid,
+  .sensor-trends-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chart-wrapper {
+    height: 220px;
+  }
+  .sensor-chart-card>.chart-wrapper { height: clamp(300px, 82vw, 340px); }
+  .trend-chart-card {
+    padding: var(--space-4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chart-state-spinner {
+    animation: none;
+  }
+}

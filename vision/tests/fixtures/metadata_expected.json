@@ -1,0 +1,31 @@
+{
+  "observation": {
+    "green_pct": 12.5,
+    "sharpness": 88.0,
+    "image_size": "3840x2160",
+    "source_image": "scrubbed_file",
+    "mime_type": "image/jpeg",
+    "aspect_ratio": "16/9",
+    "license": "CC-BY/4.0",
+    "keeperName": "scrubbed_id",
+    "ownerName": "scrubbed_id",
+    "photo": "scrubbed_file",
+    "artifact": "scrubbed_file",
+    "resident": {
+      "name": "scrubbed_id",
+      "portrait": "scrubbed_file",
+      "numeric_id": "scrubbed_id"
+    },
+    "image_path": "scrubbed_file",
+    "windows_path": "scrubbed_file",
+    "enclosure_id": "scrubbed_id",
+    "neutral_enclosure": "enclosure-a",
+    "resident_id": "scrubbed_id",
+    "status": "active",
+    "folder_path": "scrubbed_path",
+    "residents_list": [
+      "scrubbed_id",
+      "scrubbed_id"
+    ]
+  }
+}

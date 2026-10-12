@@ -1,0 +1,95 @@
+{
+  "benchmark_schema_version": 1,
+  "fixture_pack": "../fixtures/mind-eye-neutral",
+  "run": {
+    "seed": 20260712,
+    "pythonhashseed": "0",
+    "opencv_threads": 1
+  },
+  "gates": {
+    "semantic_label_presence": {
+      "minimum_precision": 0.9,
+      "minimum_recall": 0.8,
+      "maximum_false_alert_rate": 0.05,
+      "requires_calibration": true,
+      "required_splits": [
+        "validation",
+        "test"
+      ],
+      "requires_partial_shot_robustness": true,
+      "maximum_latency_ms": 250,
+      "maximum_peak_memory_mib": 128
+    },
+    "glass_obstruction_quality": {
+      "minimum_precision": 0.9,
+      "minimum_recall": 0.8,
+      "maximum_false_alert_rate": 0.05,
+      "requires_calibration": true,
+      "required_splits": [
+        "validation",
+        "test"
+      ],
+      "requires_partial_shot_robustness": false,
+      "maximum_latency_ms": 250,
+      "maximum_peak_memory_mib": 128
+    }
+  },
+  "methodology": {
+    "fixture_order": "fixture_id ascending",
+    "held_out_split_strategy": "grouped-contiguous-v1; validation and test remain enclosure/camera/time holdouts",
+    "classical_baseline": "vision.color_features.measure_scene plus vision.image_quality.assess_image_quality",
+    "latency": "On the deployment host, run a warmed model-only child process for each fixture, use time.perf_counter_ns around runner invocation, report median and p95 milliseconds, and do not overlap capture jobs.",
+    "peak_memory": "On the deployment host, sample the child process /proc/<pid>/status VmHWM after each isolated run; report the maximum MiB and include model load plus inference.",
+    "calibration": "Use held-out confidence bins only when a candidate emits calibrated scores; report expected calibration error and bin counts.",
+    "partial_shot": "Report the two committed partial-frame fixtures separately and never allow them to update the full-frame classical baseline.",
+    "training": "No training runs in CI. This configuration runs deterministic measurement-only evidence over committed fixtures."
+  },
+  "candidates": [
+    {
+      "candidate_id": "torchvision-deeplabv3-mobilenet-v3-large",
+      "source": {
+        "url": "https://github.com/pytorch/vision",
+        "revision": "v0.24.1",
+        "license_spdx": "BSD-3-Clause",
+        "license_status": "approved",
+        "taxonomy_mapping": "No approved mapping from source classes to Mind Eye's generic taxonomy."
+      },
+      "artifact": {
+        "available": false,
+        "license_status": "unverified",
+        "checksum": null,
+        "checksum_status": "not_available"
+      },
+      "dependencies": {
+        "runtime_status": "not_available",
+        "packages": [
+          "torch",
+          "torchvision"
+        ],
+        "default_dependency_impact": "Rejected: PyTorch/Torchvision are not added to vision/requirements.txt or the default image."
+      }
+    }
+  ],
+  "failure_behavior": {
+    "unknown_output": {
+      "expected_adapter_status": "invalid_output",
+      "expected_fallback": "classical",
+      "evidence": "vision/tests/test_semantic_model.py::test_runner_failures_timeout_clock_and_invalid_output_fail_closed"
+    },
+    "missing_model": {
+      "expected_adapter_status": "missing_model",
+      "expected_fallback": "classical",
+      "evidence": "vision/tests/test_semantic_model.py::test_model_and_image_validation_fail_closed"
+    },
+    "corrupt_model": {
+      "expected_adapter_status": "corrupt_model",
+      "expected_fallback": "classical",
+      "evidence": "vision/tests/test_semantic_model.py::test_model_and_image_validation_fail_closed"
+    },
+    "slow_model": {
+      "expected_adapter_status": "timeout",
+      "expected_fallback": "classical",
+      "evidence": "vision/tests/test_semantic_model.py::test_runner_failures_timeout_clock_and_invalid_output_fail_closed"
+    }
+  }
+}

@@ -1,0 +1,160 @@
+        <div class="tab-pane" id="tab-settings">
+          <div class="settings-container">
+            <div class="settings-subpage-shell" role="group" aria-label="Settings categories">
+              <div class="settings-subpage-heading">Settings sections</div>
+              <div id="settings-subpage-nav" class="settings-subpage-nav"></div>
+              <p id="settings-dirty-status" class="settings-dirty-status" role="status" aria-live="polite" hidden></p>
+            </div>
+            <!-- Setup Validation -->
+            <div class="settings-section glass-card" id="setup-validation-section" data-collapsible="false">
+              <h3>🧭 Setup Validation</h3>
+              <p class="section-desc section-desc-spaced">Review install, storage, camera, sensor, and recovery readiness. These are setup/connectivity checks only — not animal welfare status.</p>
+              <div id="setup-validation-body">
+                <p class="section-desc">Loading setup validation…</p>
+              </div>
+               <div class="sensor-card-action-block setup-validation-controls">
+                 <div class="sensor-card-actions"><button type="button" id="btn-refresh-setup-validation" class="btn secondary">Refresh checks</button>
+                 <button type="button" id="btn-view-setup-checklist" class="btn secondary">First-run checklist</button></div>
+              </div>
+            </div>
+            <!-- Dashboard Configuration -->
+            <div class="settings-section glass-card" id="dashboard-config-section">
+              <h3>⚙️ Dashboard Configuration</h3>
+              <div class="dashboard-settings-pane">
+                <form id="terrarium-branding-form" class="config-form branding-config-form" novalidate>
+                  <div class="form-field-sm">
+                    <label for="terrarium-display-name" class="form-label">Terrarium Name:</label>
+                    <input type="text" id="terrarium-display-name" class="form-control" required maxlength="80" placeholder="e.g. Tropical display enclosure">
+                  </div>
+                  <div class="form-field-sm">
+                    <label for="terrarium-icon" class="form-label">Header Icon Emoji:</label>
+                    <input type="text" id="terrarium-icon" class="form-control" maxlength="16" placeholder="e.g. 🦎">
+                  </div>
+                  <div class="form-field-sm">
+                    <label for="terrarium-theme" class="form-label">Color Theme:</label>
+                    <select id="terrarium-theme" class="custom-select form-full-width">
+                      <option value="tropical">Tropical Forest (green)</option>
+                      <option value="savannah">Savannah Desert (amber)</option>
+                      <option value="treebark">Tree Bark (woodland brown)</option>
+                      <option value="wetlands">Wetlands (teal)</option>
+                    </select>
+                  </div>
+                  <div class="form-field-sm">
+                    <label for="terrarium-camera-prefix" class="form-label">Camera File Name Starts With:</label>
+                    <input type="text" id="terrarium-camera-prefix" class="form-control" maxlength="120" placeholder="e.g. Cloud Forest 4k">
+                    <span class="section-desc">Used to match this enclosure's camera files when more than one camera uploads to the same folder.</span>
+                  </div>
+                  <div class="form-field">
+                    <span class="form-label">Capabilities:</span>
+                    <label class="form-check"><input type="checkbox" id="edit-terrarium-camera" class="switch-input" role="switch"> Has camera (image history &amp; timelapse) <span class="switch-state" aria-hidden="true"></span></label>
+                    <label class="form-check"><input type="checkbox" id="edit-terrarium-sensors" class="switch-input" role="switch"> Has sensors (climate telemetry) <span class="switch-state" aria-hidden="true"></span></label>
+                  </div>
+                  <button type="submit" class="btn secondary full-width">Save Dashboard Configuration</button>
+                </form>
+                <form id="config-form" class="config-form branding-config-form">
+                  <div class="display-preference-grid">
+                  <div class="form-field-sm">
+                    <label for="temperature-unit" class="form-label">Temperature unit</label>
+                    <select id="temperature-unit" class="custom-select form-full-width">
+                      <option value="c">Celsius (°C)</option>
+                      <option value="f">Fahrenheit (°F)</option>
+                    </select>
+                  </div>
+                  <div class="form-field-sm">
+                    <label for="clock-format" class="form-label">Time format</label>
+                    <select id="clock-format" class="custom-select form-full-width" data-dirty-ignore="true" aria-describedby="clock-format-status">
+                      <option value="12">12-hour (1:30 PM)</option>
+                      <option value="24">24-hour (13:30)</option>
+                    </select>
+                    <span id="clock-format-status" class="section-desc" role="status">Saved automatically in this browser.</span>
+                  </div>
+                  </div>
+                  <p id="config-form-status" class="section-desc" role="status" hidden></p>
+                  <button type="submit" class="btn secondary full-width">Save Temperature Unit</button>
+                </form>
+                <form id="live-monitor-mode-form" class="config-form branding-config-form" novalidate hidden>
+                  <h4>Live monitor mode</h4>
+                  <p class="section-desc">When on, the Overview auto starts live view for every configured camera</p>
+                  <label class="form-check"><input type="checkbox" id="live-monitor-mode-toggle" class="switch-input" role="switch" aria-describedby="live-monitor-mode-status"> Live monitor mode <span class="switch-state" aria-hidden="true"></span></label>
+                  <p id="live-monitor-mode-status" class="section-desc" role="status" aria-live="polite"></p>
+                  <button type="submit" class="btn secondary full-width">Save monitor mode</button>
+                </form>
+                <form id="overview-reading-form" class="config-form branding-config-form" novalidate>
+                  <h4>Overview sensors</h4>
+                  <p class="section-desc">Shared enclosure setting. Choose the named probe or the comparable probes shown as a mean on Overview. Sensor assignments and history stay unchanged.</p>
+                  <fieldset class="reading-display-fields" disabled>
+                    <legend class="visually-hidden">Overview reading selection</legend>
+                    <div class="form-field-sm"><label for="overview-reading-mode" class="form-label">Reading display</label><select id="overview-reading-mode" class="custom-select form-full-width" data-reading-mode><option value="named">Named probe</option><option value="mean">Mean of chosen probes</option></select></div>
+                    <div class="form-field-sm" data-reading-named><label for="overview-reading-probe" class="form-label">Highlighted probe</label><select id="overview-reading-probe" class="custom-select form-full-width" data-reading-probe><option value="">Loading probe…</option></select></div>
+                    <fieldset class="reading-display-fields" data-reading-mean tabindex="-1" aria-describedby="overview-mean-help overview-reading-error" hidden><legend class="form-label">Choose mean probes</legend><p class="section-desc" id="overview-mean-help">Select only probes measuring comparable enclosure conditions. Room references and different measurement contexts do not belong in this mean. New probes are never included automatically. Missing or excluded readings remain visible.</p><div data-reading-cohort></div><p id="overview-reading-error" class="field-error" data-reading-error role="alert" hidden></p></fieldset>
+                  </fieldset>
+                  <p class="section-desc" role="status">Open Dashboard Configuration to load shared reading display.</p>
+                  <div class="reading-display-actions"><button type="button" class="btn secondary" data-reading-retry hidden>Retry reading settings</button><button type="submit" class="btn secondary" disabled>Save reading display</button></div>
+                </form>
+              </div>
+            </div>
+            <!-- Live Camera (Owner-only; Project Iris IR-02) -->
+            <div class="settings-section glass-card" id="live-camera-section" hidden>
+              <h3>📹 Live camera</h3>
+              <p class="section-desc section-desc-spaced">Check this enclosure in the moment through its Reolink camera. Live view is an addition to the saved snapshot, not a replacement. <button type="button" class="help-trigger" data-tooltip="The app signs in to the camera from the server and pins its certificate, so the camera and its password never reach the browser. Live view is view-only and never changes saved camera files, timelapse, or timeline history." data-tooltip-touch="toggle" aria-label="About live camera security"><span aria-hidden="true">?</span></button></p>
+              <div id="live-camera-demo-unavailable" class="settings-capability-empty" hidden>
+                <strong>Live camera settings are unavailable in Demo Mode</strong>
+                <span>Exit Demo Mode to manage real camera credentials. Arcadia never reads or writes real camera settings.</span>
+              </div>
+              <div id="live-camera-live-controls">
+                <p id="live-camera-loading" class="section-desc" role="status">Loading live camera settings…</p>
+                <div id="live-camera-error" class="sensor-fault-banner" hidden>
+                  <strong id="live-camera-error-title">Live camera settings unavailable</strong>
+                  <span id="live-camera-error-detail"></span>
+                  <button type="button" id="btn-live-camera-retry" class="btn secondary small">Retry</button>
+                </div>
+                <form id="live-camera-form" class="config-form" novalidate hidden>
+                  <div class="form-grid">
+                    <div class="form-group">
+                      <label for="live-camera-host">Host / address</label>
+                      <input type="text" id="live-camera-host" class="form-control" maxlength="256" autocomplete="off" spellcheck="false" placeholder="e.g. 192.168.1.50">
+                    </div>
+                    <div class="form-group">
+                      <label for="live-camera-port">Port</label>
+                      <input type="number" id="live-camera-port" class="form-control" min="1" max="65535" step="1" inputmode="numeric" value="443">
+                    </div>
+                    <div class="form-group" id="live-camera-username-field">
+                      <label for="live-camera-username">Username</label>
+                      <input type="text" id="live-camera-username" class="form-control" maxlength="256" autocomplete="username" spellcheck="false">
+                    </div>
+                    <div class="form-group" id="live-camera-password-field">
+                      <label for="live-camera-password">Password</label>
+                      <input type="password" id="live-camera-password" class="form-control" maxlength="256" autocomplete="new-password">
+                      <button type="button" id="btn-live-camera-password-clear" class="btn tertiary small" hidden>Clear</button>
+                    </div>
+                  </div>
+                  <div class="form-field-sm" id="live-camera-credentials-saved" hidden>
+                    <span class="form-label">Saved credentials</span>
+                    <p class="section-desc" id="live-camera-credentials-saved-status">Username <strong id="live-camera-saved-username"></strong> · Password saved · ••••••••</p>
+                    <div class="sensor-card-actions">
+                      <button type="button" id="btn-live-camera-credentials-change" class="btn secondary small">Change credentials</button>
+                    </div>
+                  </div>
+                  <div class="form-field-sm" id="live-camera-quality-field">
+                    <label for="live-camera-quality" class="form-label">Resolution</label>
+                    <select id="live-camera-quality" class="custom-select form-full-width" aria-describedby="live-camera-quality-help">
+                      <option value="720p">720p</option>
+                      <option value="1080p">1080p</option>
+                      <option value="4k">4k</option>
+                    </select>
+                    <p id="live-camera-quality-help" class="section-desc">Lower resolution uses far less bandwidth and reduces lag.</p>
+                  </div>
+                  <div class="live-camera-actions">
+                    <button type="submit" id="btn-live-camera-save" class="btn primary">Save camera</button>
+                    <button type="button" id="btn-live-camera-test" class="btn secondary">Test connection</button>
+                    <button type="button" id="btn-live-camera-remove" class="btn danger live-camera-remove" hidden>Remove</button>
+                  </div>
+                  <div id="live-camera-status-block" hidden>
+                    <p id="live-camera-status" class="section-desc" role="status" aria-live="polite"></p>
+                    <div class="sensor-card-actions" id="live-camera-status-actions" hidden>
+                      <button type="button" id="btn-live-camera-reapprove" class="btn secondary small">Re-approve certificate</button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </div>

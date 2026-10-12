@@ -1,0 +1,62 @@
+services:
+  app:
+    image: ${TERRARIUM_IMAGE_REF:-terrarium-tracker-dev:local}
+    pull_policy: ${TERRARIUM_PULL_POLICY:-build}
+    build:
+      context: .
+      target: ${TERRARIUM_BUILD_TARGET:-development}
+    container_name: ${TERRARIUM_CONTAINER_NAME:-terrarium-monitor}
+    restart: unless-stopped
+    stop_grace_period: 35s
+    user: "${TERRARIUM_UID:-0}:${TERRARIUM_GID:-0}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "const p=process.env.PORT||3003;require('http').get(`http://127.0.0.1:$${p}/api/version`,r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: ${PORT:-3003}
+      TZ: ${TZ:-Etc/UTC}
+      NOTES_DIR: ${NOTES_DIR:-/data/notes}
+      RESIDENT_PROFILE_AUTHORITY_DIR: ${RESIDENT_PROFILE_AUTHORITY_DIR:-/data/resident-profile-authority}
+      DEMO_NOTES_DIR: ${DEMO_NOTES_DIR:-/data/demo-notes}
+      TIMELAPSE_DIR: ${TIMELAPSE_DIR:-/data/timelapse}
+      PUBLIC_DIR: ${PUBLIC_DIR:-/app/public}
+      SENSOR_AUTHORITY_DIR: ${SENSOR_AUTHORITY_DIR:-/data/sensor-authority}
+      EVERGREEN_INSTALLATION_STATE_DIR: ${EVERGREEN_INSTALLATION_STATE_DIR:-/data/evergreen-installation-state}
+      # Host roots are also supplied for startup collision validation. Relative defaults resolve
+      # consistently from the Compose project checkout and must remain mutually isolated.
+      NOTES_HOST_DIR: ${NOTES_HOST_DIR:-./data/notes}
+      DEMO_NOTES_HOST_DIR: ${DEMO_NOTES_HOST_DIR:-./data/demo-notes}
+      TIMELAPSE_HOST_DIR: ${TIMELAPSE_HOST_DIR:-./data/timelapse}
+      SENSOR_AUTHORITY_HOST_DIR: ${SENSOR_AUTHORITY_HOST_DIR:-./data/sensor-authority}
+      EVERGREEN_INSTALLATION_STATE_HOST_DIR: ${EVERGREEN_INSTALLATION_STATE_HOST_DIR:-./data/evergreen-installation-state}
+      RESIDENT_PROFILE_AUTHORITY_HOST_DIR: ${RESIDENT_PROFILE_AUTHORITY_HOST_DIR:-./data/resident-profile-authority}
+      # Optional. Set to the absolute directory containing this Compose file when any host path
+      # above is overridden with an absolute value, so relative and absolute spellings of the same
+      # directory are compared correctly. All-relative defaults share one base and need no setting.
+      SENSOR_AUTHORITY_HOST_BASE_DIR: ${SENSOR_AUTHORITY_HOST_BASE_DIR:-}
+      RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR: ${RESIDENT_PROFILE_AUTHORITY_HOST_BASE_DIR:-}
+      PUBLIC_TIMELAPSE_HOST_DIR: ${PUBLIC_TIMELAPSE_HOST_DIR:-./data/generated-timelapse}
+    ports:
+      - "${PORT:-3003}:${PORT:-3003}"
+    volumes:
+      - ${NOTES_HOST_DIR:-./data/notes}:${NOTES_DIR:-/data/notes}
+      - ${RESIDENT_PROFILE_AUTHORITY_HOST_DIR:-./data/resident-profile-authority}:${RESIDENT_PROFILE_AUTHORITY_DIR:-/data/resident-profile-authority}
+      - ${DEMO_NOTES_HOST_DIR:-./data/demo-notes}:${DEMO_NOTES_DIR:-/data/demo-notes}
+      - ${TIMELAPSE_HOST_DIR:-./data/timelapse}:${TIMELAPSE_DIR:-/data/timelapse}
+      - ${PUBLIC_TIMELAPSE_HOST_DIR:-./data/generated-timelapse}:${PUBLIC_DIR:-/app/public}/timelapse
+      # BW-07 authority state (database, credential metadata, and replay ledger) must survive
+      # container replacement. Keep this root separate from NOTES_DIR.
+      - ${SENSOR_AUTHORITY_HOST_DIR:-./data/sensor-authority}:${SENSOR_AUTHORITY_DIR:-/data/sensor-authority}
+      - ${EVERGREEN_INSTALLATION_STATE_HOST_DIR:-./data/evergreen-installation-state}:${EVERGREEN_INSTALLATION_STATE_DIR:-/data/evergreen-installation-state}
+
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.driver.mtu: "1280"

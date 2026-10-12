@@ -1,0 +1,285 @@
+/* Shared form controls kept in this cascade position: the retired reports block also defined
+   them, and other surfaces (e.g. the legacy-profile modal) relied on this override order. */
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.form-group label {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.custom-select {
+  background: rgba(0,0,0,0.3);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: var(--radius-input);
+  padding: var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-family: inherit;
+}
+
+.custom-select-sm {
+  background: rgba(0,0,0,0.4);
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  font-family: inherit;
+}
+
+/* ─── Multi-Terrarium & Theming overrides ─── */
+.terrarium-switcher-label {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.terrarium-switcher-shell {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  margin: 0;
+  padding: var(--space-0-5) var(--space-6-5) var(--space-0-5) var(--space-2);
+}
+
+.terrarium-switcher-label.no-switch,
+.terrarium-switcher-shell.no-switch .terrarium-picker-chevron,
+.terrarium-switcher-shell.no-switch .terrarium-select-switcher,
+.terrarium-switcher-shell.no-switch .terrarium-picker-panel {
+  display: none;
+}
+
+.terrarium-picker-trigger {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.terrarium-picker-trigger:hover,
+.terrarium-picker-trigger[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.terrarium-switcher-shell.no-switch .terrarium-picker-trigger {
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.terrarium-logo-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  line-height: 1.15;
+  font-family: 'Outfit', sans-serif;
+  font-size: var(--text-xl);
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.terrarium-picker-chevron {
+  position: absolute;
+  right: var(--space-2);
+  top: 50%;
+  color: var(--forest-light);
+  font-size: var(--text-base);
+  transform: translateY(-50%);
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.terrarium-picker-trigger[aria-expanded="true"] .terrarium-picker-chevron {
+  transform: translateY(-50%) rotate(180deg);
+}
+
+.terrarium-select-switcher {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0;
+  margin: 0;
+}
+
+.terrarium-picker-panel {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-dropdown);
+  width: min(var(--dropdown-panel-width), calc(100vw - var(--space-4)));
+  padding: var(--space-1);
+  border-color: rgba(158, 210, 123, 0.26);
+  background: rgba(16, 25, 20, 0.94);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+}
+
+.terrarium-picker-list {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.terrarium-picker-option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.terrarium-picker-option:hover,
+.terrarium-picker-option:focus-visible,
+.terrarium-picker-option.active {
+  border-color: rgba(158, 210, 123, 0.36);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.terrarium-picker-option.active {
+  box-shadow: inset var(--space-0-5) 0 0 var(--forest-light);
+}
+
+.terrarium-picker-option-icon {
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border-radius: var(--radius-circle);
+  background: rgba(158, 210, 123, 0.12);
+  font-size: var(--text-lg);
+}
+
+.terrarium-picker-option-copy {
+  display: grid;
+  gap: var(--space-0-5);
+  min-width: 0;
+}
+
+.terrarium-picker-option-name {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.terrarium-picker-option-meta {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .terrarium-switcher-shell {
+    max-width: 78vw;
+  }
+
+  .terrarium-picker-panel {
+    width: min(var(--dropdown-panel-width), 88vw);
+  }
+}
+
+/* Capability-gated controls are a distinct, still-clickable state (the tab/section opens its
+   in-tab empty state), so they use 0.55 rather than the 0.5 disabled value documented in
+   docs/features/buttons.md. This is the documented exception, not a stray opacity. */
+.btn.capability-disabled,
+a.capability-disabled {
+  opacity: 0.55;
+}
+
+a.capability-disabled {
+  pointer-events: none;
+}
+
+.capability-empty-state {
+  border: 1px dashed var(--card-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  text-align: center;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.capability-empty-state strong {
+  color: var(--text-primary);
+  display: block;
+  margin-bottom: 8px;
+}
+
+body.theme-savannah, .overview-card.theme-savannah {
+  --bg-gradient: linear-gradient(135deg, #1f160e 0%, #120902 50%, #291a0c 100%);
+  --forest-primary: #8d4f13;
+  --forest-light: #d87d27;
+  --forest-dark: #3d1c02;
+  --accent-neon: #ff9d00; /* Warm amber/sand */
+  --accent-cyan: #ff7300;
+  --chart-fog: var(--accent-cyan);
+  --chart-resident-activity: var(--accent-cyan);
+  --chart-comparison: var(--text-secondary);
+  --card-bg: rgba(41, 26, 12, 0.45);
+  --card-border: rgba(216, 125, 39, 0.15);
+  --text-primary: #f8f1eb;
+  --text-secondary: #c9b7a7;
+  background: #120902;
+}
+
+body.theme-treebark, .overview-card.theme-treebark {
+  --bg-gradient: linear-gradient(135deg, #2a1d12 0%, #160e08 50%, #3a2a1a 100%);
+  --forest-primary: #6b4423;
+  --forest-light: #a9743f;
+  --forest-dark: #2e1c0e;
+  --accent-neon: #d2a24c; /* Warm woodgrain highlight */
+  --accent-cyan: #8a9a5b; /* Mossy bark green */
+  --chart-fog: var(--accent-cyan);
+  --chart-resident-activity: var(--accent-cyan);
+  --chart-comparison: var(--text-secondary);
+  --card-bg: rgba(42, 29, 18, 0.45);
+  --card-border: rgba(169, 116, 63, 0.15);
+  --text-primary: #f3ece3;
+  --text-secondary: #c4b3a0;
+  background: #160e08;
+}
+
+body.theme-wetlands, .overview-card.theme-wetlands {
+  --bg-gradient: linear-gradient(135deg, #06201c 0%, #03120f 50%, #0a2a24 100%);
+  --forest-primary: #1d6e5a;
+  --forest-light: #3fbf9a;
+  --forest-dark: #04231d;
+  --accent-neon: #2effc0; /* Bright aqua bloom */
+  --accent-cyan: #19c3d6; /* Open-water cyan */
+  --chart-fog: var(--accent-cyan);
+  --chart-resident-activity: var(--accent-cyan);
+  --chart-comparison: var(--text-secondary);
+  --card-bg: rgba(6, 32, 28, 0.45);
+  --card-border: rgba(63, 191, 154, 0.15);
+  --text-primary: #eaf6f1;
+  --text-secondary: #a7c4ba;
+  background: #03120f;
+}

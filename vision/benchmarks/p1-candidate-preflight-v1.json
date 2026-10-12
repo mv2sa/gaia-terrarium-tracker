@@ -1,0 +1,582 @@
+{
+  "inventory_schema_version": 1,
+  "research_date": "2026-07-13",
+  "criteria": {
+    "path": "vision/benchmarks/p1-candidate-criteria-v1.json",
+    "sha256": "78613acfbdcd83c10d2eae64a169f99e6ebb3959294ea05dec3ed4f1f3fce978"
+  },
+  "artifact_downloads_performed": false,
+  "default_image_changed": false,
+  "sources": [
+    {
+      "source_id": "nvidia-hf-revision",
+      "url": "https://huggingface.co/api/models/nvidia/segformer-b0-finetuned-ade-512-512/revision/6700676d80f989a1e7096fd6d89e88e9b9ca61ce?blobs=true",
+      "claim": "Immutable publisher revision, ONNX paths, byte sizes, and LFS SHA-256 values."
+    },
+    {
+      "source_id": "nvidia-model-card",
+      "url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/raw/6700676d80f989a1e7096fd6d89e88e9b9ca61ce/README.md",
+      "claim": "ADE20K provenance, output-logit shape, and model-license link."
+    },
+    {
+      "source_id": "nvidia-config",
+      "url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/raw/6700676d80f989a1e7096fd6d89e88e9b9ca61ce/config.json",
+      "claim": "Immutable 150-class ADE20K label contract."
+    },
+    {
+      "source_id": "nvidia-preprocessor",
+      "url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/raw/6700676d80f989a1e7096fd6d89e88e9b9ca61ce/preprocessor_config.json",
+      "claim": "Immutable resize, normalization, and resampling contract."
+    },
+    {
+      "source_id": "nvidia-license",
+      "url": "https://github.com/NVlabs/SegFormer/blob/65fa8cfa9b52b6ee7e8897a98705abf8570f9e32/LICENSE",
+      "claim": "SegFormer license restricts the work and derivatives to non-commercial use."
+    },
+    {
+      "source_id": "qualcomm-source-tag",
+      "url": "https://github.com/qualcomm/ai-hub-models/tree/af39eb56dfa496ff28304f551a2b8c9b4dc3e0bb/src/qai_hub_models/models/deeplabv3_plus_mobilenet",
+      "claim": "Immutable AI Hub Models v0.57.3 source revision."
+    },
+    {
+      "source_id": "qualcomm-source-model",
+      "url": "https://github.com/qualcomm/ai-hub-models/blob/af39eb56dfa496ff28304f551a2b8c9b4dc3e0bb/src/qai_hub_models/models/deeplabv3_plus_mobilenet/model.py",
+      "claim": "Exact AIMET Model Zoo checkpoint origin and source loading path."
+    },
+    {
+      "source_id": "qualcomm-source-license",
+      "url": "https://github.com/qualcomm/ai-hub-models/blob/af39eb56dfa496ff28304f551a2b8c9b4dc3e0bb/LICENSE",
+      "claim": "AI Hub Models source is BSD-3-Clause."
+    },
+    {
+      "source_id": "qualcomm-hf-revision",
+      "url": "https://huggingface.co/api/models/qualcomm/DeepLabV3-Plus-MobileNet/revision/19dba59a7fb779b407ca7b55511635b8267870d9?blobs=true",
+      "claim": "Immutable publisher repository metadata; exported archives are not repository blobs."
+    },
+    {
+      "source_id": "qualcomm-model-card",
+      "url": "https://huggingface.co/qualcomm/DeepLabV3-Plus-MobileNet/raw/19dba59a7fb779b407ca7b55511635b8267870d9/README.md",
+      "claim": "ONNX URL, model dimensions, VOC2012 taxonomy, NPU latency, and memory tables."
+    },
+    {
+      "source_id": "qualcomm-release-assets",
+      "url": "https://huggingface.co/qualcomm/DeepLabV3-Plus-MobileNet/raw/19dba59a7fb779b407ca7b55511635b8267870d9/release_assets.json",
+      "claim": "Release v0.57.3 URL and ONNX Runtime 1.25.0 tool version; no checksum or opset."
+    },
+    {
+      "source_id": "qualcomm-weight-license-pointer",
+      "url": "https://huggingface.co/qualcomm/DeepLabV3-Plus-MobileNet/raw/19dba59a7fb779b407ca7b55511635b8267870d9/LICENSE",
+      "claim": "The artifact repository points only to the original implementation license."
+    },
+    {
+      "source_id": "kalray-hf-revision",
+      "url": "https://huggingface.co/api/models/Kalray/deeplabv3plus-mobilenetv2/revision/38a15d7ce9e1bbbee8d1d036cf5f311586098820?blobs=true",
+      "claim": "Immutable publisher revision, ONNX artifacts, byte sizes, LFS SHA-256, and repository license metadata."
+    },
+    {
+      "source_id": "kalray-model-card",
+      "url": "https://huggingface.co/Kalray/deeplabv3plus-mobilenetv2/raw/38a15d7ce9e1bbbee8d1d036cf5f311586098820/README.md",
+      "claim": "TensorFlow conversion provenance, VOC2012 weight origin, and Apache-2.0 repository declaration."
+    },
+    {
+      "source_id": "tensorflow-model-license",
+      "url": "https://github.com/tensorflow/models/blob/0195ae68e8480112e4f642b0bcbc07c32ce36604/LICENSE",
+      "claim": "TensorFlow Models source is Apache-2.0; this does not separately license downloaded weights."
+    },
+    {
+      "source_id": "onnxruntime-pypi",
+      "url": "https://pypi.org/pypi/onnxruntime/1.25.0/json",
+      "claim": "Official MIT runtime dependencies and checksummed CPython 3.11 Linux AArch64 wheel."
+    },
+    {
+      "source_id": "onnxruntime-license",
+      "url": "https://github.com/microsoft/onnxruntime/blob/v1.25.0/LICENSE",
+      "claim": "ONNX Runtime 1.25.0 is MIT licensed."
+    }
+  ],
+  "candidates": [
+    {
+      "candidate_id": "nvidia-segformer-b0-ade20k-onnx",
+      "decision": "rejected_preflight",
+      "source": {
+        "publisher_url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512",
+        "revision": "6700676d80f989a1e7096fd6d89e88e9b9ca61ce",
+        "revision_url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/tree/6700676d80f989a1e7096fd6d89e88e9b9ca61ce",
+        "license": "NVIDIA-Source-Code-License-SegFormer",
+        "license_status": "rejected_noncommercial"
+      },
+      "artifact": {
+        "url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/resolve/6700676d80f989a1e7096fd6d89e88e9b9ca61ce/model.onnx",
+        "origin_url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512",
+        "provenance": "Publisher-hosted ONNX added at the pinned revision from the ADE20K SegFormer-B0 checkpoint.",
+        "format": "onnx",
+        "opset": null,
+        "opset_status": "unverified_without_artifact_download",
+        "sha256": "341333427d74b95391227b7d5935c1854094f7c4b7cc0d144dc6720735dba3bd",
+        "checksum_status": "publisher_lfs_sha256_available",
+        "size_bytes": 15225079,
+        "weight_license": "NVIDIA-Source-Code-License-SegFormer",
+        "weight_license_status": "rejected_noncommercial",
+        "redistribution": "Only under the NVIDIA license, with license/notices retained, and only for non-commercial use."
+      },
+      "contract": {
+        "input": "float32 RGB NCHW pixel values, resized to 512 by 512",
+        "preprocessing": "Bilinear resize; scale then normalize by mean 0.485/0.456/0.406 and standard deviation 0.229/0.224/0.225.",
+        "output": "Raw float logits shaped batch by 150 ADE20K labels by height/4 by width/4.",
+        "confidence": "Softmax may derive scores, but no held-out Mind Eye calibration is published.",
+        "unknown_behavior": "No native unknown class or abstention; a held-out calibrated threshold would be required.",
+        "status": "upstream_pytorch_contract_documented_onnx_names_unverified"
+      },
+      "taxonomy_mapping": {
+        "animal_candidate": [
+          "animal"
+        ],
+        "glass_obstruction": [
+          "glass",
+          "windowpane"
+        ],
+        "substrate_leaf_litter": [
+          "earth",
+          "land",
+          "sand"
+        ],
+        "unknown": [
+          "all_unmapped_classes",
+          "below_future_calibrated_threshold"
+        ],
+        "vegetation": [
+          "flower",
+          "grass",
+          "palm",
+          "plant",
+          "tree"
+        ],
+        "water": [
+          "fountain",
+          "lake",
+          "river",
+          "sea",
+          "swimming pool",
+          "water",
+          "waterfall"
+        ],
+        "wood_decor": []
+      },
+      "runtime": {
+        "name": "onnxruntime",
+        "version": "1.25.0",
+        "plan": "Optional Python 3.11 Linux ARM64 sidecar or package; CPUExecutionProvider only; classical process remains dependency-free.",
+        "default_image_added_packages": 0,
+        "default_image_added_bytes": 0,
+        "arm64_wheel": "onnxruntime-1.25.0-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+        "arm64_wheel_sha256": "15f220ed2ac4a549c97a31e57f21311add9f13d381f13ed1a52be5b25275038c",
+        "arm64_wheel_size_bytes": 15830173,
+        "deployment_host_inference_evidence": false,
+        "estimated_resource_feasibility": "Unapproved: artifact is small, but no deployment-host ARM64 CPU latency/VmHWM evidence exists."
+      },
+      "checks": [
+        {
+          "check_id": "arm64_runtime",
+          "status": "fail",
+          "detail": "An official ARM64 wheel exists, but candidate install and inference on the deployment host are unverified."
+        },
+        {
+          "check_id": "checksum",
+          "status": "pass",
+          "detail": "The immutable Hugging Face LFS record publishes the full artifact SHA-256."
+        },
+        {
+          "check_id": "confidence_unknown",
+          "status": "fail",
+          "detail": "The model has neither Mind Eye calibration nor native unknown/abstention behavior."
+        },
+        {
+          "check_id": "export_format",
+          "status": "pass",
+          "detail": "The exact pinned artifact is model.onnx."
+        },
+        {
+          "check_id": "io_contract",
+          "status": "fail",
+          "detail": "Publisher preprocessing and logits are documented, but exact ONNX tensor names/shapes were not published separately."
+        },
+        {
+          "check_id": "opset",
+          "status": "fail",
+          "detail": "The publisher does not state the ONNX opset and the artifact was not downloaded for inspection."
+        },
+        {
+          "check_id": "redistribution",
+          "status": "fail",
+          "detail": "The non-commercial limitation is incompatible with an unrestricted keeper deployment decision."
+        },
+        {
+          "check_id": "resource_feasibility",
+          "status": "fail",
+          "detail": "No deployment-host CPU evidence establishes 250 ms p95 and 128 MiB VmHWM."
+        },
+        {
+          "check_id": "source_license",
+          "status": "fail",
+          "detail": "The linked source license is non-commercial rather than an approved unrestricted source license."
+        },
+        {
+          "check_id": "source_revision",
+          "status": "pass",
+          "detail": "The publisher repository is pinned to an immutable 40-character revision."
+        },
+        {
+          "check_id": "taxonomy_mapping",
+          "status": "fail",
+          "detail": "ADE20K lacks wood decor/leaf-litter concepts and glass classes do not establish obstruction quality."
+        },
+        {
+          "check_id": "weight_license",
+          "status": "fail",
+          "detail": "The publisher links a non-commercial SegFormer license for the model."
+        },
+        {
+          "check_id": "weight_provenance",
+          "status": "pass",
+          "detail": "The publisher identifies SegFormer-B0 fine-tuned on ADE20K and hosts the immutable ONNX artifact."
+        }
+      ],
+      "reject_reasons": [
+        "arm64_runtime",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "source_license",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "evidence_source_ids": [
+        "nvidia-hf-revision",
+        "nvidia-model-card",
+        "nvidia-config",
+        "nvidia-preprocessor",
+        "nvidia-license",
+        "onnxruntime-pypi",
+        "onnxruntime-license"
+      ]
+    },
+    {
+      "candidate_id": "qualcomm-deeplabv3-plus-mobilenet-v0573-onnx",
+      "decision": "rejected_preflight",
+      "source": {
+        "publisher_url": "https://github.com/qualcomm/ai-hub-models",
+        "revision": "af39eb56dfa496ff28304f551a2b8c9b4dc3e0bb",
+        "revision_url": "https://github.com/qualcomm/ai-hub-models/tree/af39eb56dfa496ff28304f551a2b8c9b4dc3e0bb/src/qai_hub_models/models/deeplabv3_plus_mobilenet",
+        "license": "BSD-3-Clause",
+        "license_status": "approved_for_source_only"
+      },
+      "artifact": {
+        "url": "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/deeplabv3_plus_mobilenet/releases/v0.57.3/deeplabv3_plus_mobilenet-onnx-float.zip",
+        "origin_url": "https://github.com/quic/aimet-model-zoo/releases/download/phase_2_january_artifacts/deeplab-mobilenet.pth.tar",
+        "provenance": "AI Hub source names the AIMET checkpoint; Qualcomm publishes the compiled universal ONNX archive.",
+        "format": "onnx",
+        "opset": null,
+        "opset_status": "not_published",
+        "sha256": null,
+        "checksum_status": "not_published_download_prohibited",
+        "size_bytes": null,
+        "reported_uncompressed_model_size_mb": 22.2,
+        "weight_license": "unverified",
+        "weight_license_status": "source_implementation_license_only",
+        "redistribution": "Unapproved: the artifact repository points to an implementation license, not a separate weight license."
+      },
+      "contract": {
+        "input": "One float32 RGB NCHW image at 513 by 513",
+        "preprocessing": "Input normalization is wrapped by the AI Hub model, but exact archive tensor metadata is unpublished.",
+        "output": "Twenty-one VOC2012 per-pixel class scores.",
+        "confidence": "Scores are uncalibrated for Mind Eye.",
+        "unknown_behavior": "VOC background conflates every unsupported scene concept; no abstention contract.",
+        "status": "partial_publisher_contract_archive_uninspected"
+      },
+      "taxonomy_mapping": {
+        "animal_candidate": [
+          "bird",
+          "cat",
+          "cow",
+          "dog",
+          "horse",
+          "sheep"
+        ],
+        "glass_obstruction": [],
+        "substrate_leaf_litter": [],
+        "unknown": [
+          "background",
+          "all_unmapped_classes",
+          "below_future_calibrated_threshold"
+        ],
+        "vegetation": [
+          "pottedplant"
+        ],
+        "water": [],
+        "wood_decor": []
+      },
+      "runtime": {
+        "name": "onnxruntime",
+        "version": "1.25.0",
+        "plan": "Optional Python 3.11 Linux ARM64 sidecar; extract and checksum only after preflight; CPUExecutionProvider only.",
+        "default_image_added_packages": 0,
+        "default_image_added_bytes": 0,
+        "arm64_wheel": "onnxruntime-1.25.0-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+        "arm64_wheel_sha256": "15f220ed2ac4a549c97a31e57f21311add9f13d381f13ed1a52be5b25275038c",
+        "arm64_wheel_size_bytes": 15830173,
+        "deployment_host_inference_evidence": false,
+        "estimated_resource_feasibility": "Rejected: published float ONNX NPU peak memory includes 173-210 MB on X-class devices, above the 128 MiB budget; no ARM64 CPU result."
+      },
+      "checks": [
+        {
+          "check_id": "arm64_runtime",
+          "status": "fail",
+          "detail": "The runtime wheel exists, but publisher results are NPU-only and no deployment-host CPU inference exists."
+        },
+        {
+          "check_id": "checksum",
+          "status": "fail",
+          "detail": "Neither release_assets.json nor the model card publishes a SHA-256 for the ONNX zip."
+        },
+        {
+          "check_id": "confidence_unknown",
+          "status": "fail",
+          "detail": "No held-out calibration or explicit abstention behavior is available."
+        },
+        {
+          "check_id": "export_format",
+          "status": "pass",
+          "detail": "Qualcomm publishes a v0.57.3 universal ONNX float archive."
+        },
+        {
+          "check_id": "io_contract",
+          "status": "fail",
+          "detail": "Resolution/class count are published, but exact archive tensor names and preprocessing are not."
+        },
+        {
+          "check_id": "opset",
+          "status": "fail",
+          "detail": "The publisher records ONNX Runtime 1.25.0 but not the exported model opset."
+        },
+        {
+          "check_id": "redistribution",
+          "status": "fail",
+          "detail": "No separately applicable weight/export license is identified."
+        },
+        {
+          "check_id": "resource_feasibility",
+          "status": "fail",
+          "detail": "Relevant published memory results can exceed 128 MiB and no CPU host measurement exists."
+        },
+        {
+          "check_id": "source_license",
+          "status": "pass",
+          "detail": "The pinned AI Hub Models source is BSD-3-Clause."
+        },
+        {
+          "check_id": "source_revision",
+          "status": "pass",
+          "detail": "Release v0.57.3 resolves to an immutable commit."
+        },
+        {
+          "check_id": "taxonomy_mapping",
+          "status": "fail",
+          "detail": "VOC2012 cannot represent substrate/leaf litter, wood decor, water, or glass obstruction."
+        },
+        {
+          "check_id": "weight_license",
+          "status": "fail",
+          "detail": "The repository license file points only to the original implementation's MIT license."
+        },
+        {
+          "check_id": "weight_provenance",
+          "status": "pass",
+          "detail": "Pinned source identifies the exact AIMET release checkpoint used before export."
+        }
+      ],
+      "reject_reasons": [
+        "arm64_runtime",
+        "checksum",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "evidence_source_ids": [
+        "qualcomm-source-tag",
+        "qualcomm-source-model",
+        "qualcomm-source-license",
+        "qualcomm-hf-revision",
+        "qualcomm-model-card",
+        "qualcomm-release-assets",
+        "qualcomm-weight-license-pointer",
+        "onnxruntime-pypi",
+        "onnxruntime-license"
+      ]
+    },
+    {
+      "candidate_id": "kalray-deeplabv3plus-mobilenetv2-voc2012-onnx",
+      "decision": "rejected_preflight",
+      "source": {
+        "publisher_url": "https://huggingface.co/Kalray/deeplabv3plus-mobilenetv2",
+        "revision": "38a15d7ce9e1bbbee8d1d036cf5f311586098820",
+        "revision_url": "https://huggingface.co/Kalray/deeplabv3plus-mobilenetv2/tree/38a15d7ce9e1bbbee8d1d036cf5f311586098820",
+        "license": "Apache-2.0",
+        "license_status": "approved_for_publisher_repository"
+      },
+      "artifact": {
+        "url": "https://huggingface.co/Kalray/deeplabv3plus-mobilenetv2/resolve/38a15d7ce9e1bbbee8d1d036cf5f311586098820/deeplab-mb2_bilinear.onnx",
+        "origin_url": "http://download.tensorflow.org/models/deeplabv3_mnv2_pascal_trainval_2018_01_29.tar.gz",
+        "provenance": "Kalray states the ONNX file was converted from the named TensorFlow VOC2012 model.",
+        "format": "onnx",
+        "opset": null,
+        "opset_status": "not_published",
+        "sha256": "e793c4e28c2f1768c08901b9169342317de382e7773cd9fd622aaf63b5fecb27",
+        "checksum_status": "publisher_lfs_sha256_available",
+        "size_bytes": 8438125,
+        "weight_license": "unverified_upstream",
+        "weight_license_status": "publisher_repo_apache_upstream_weight_terms_not_identified",
+        "redistribution": "Unapproved until the original Google checkpoint's separately applicable weight terms are identified."
+      },
+      "contract": {
+        "input": "Expected fixed 513 by 513 MobileNetV2 image tensor; exact name/layout/type not published.",
+        "preprocessing": "Not specified on the immutable model card.",
+        "output": "Expected 21-class VOC2012 segmentation; exact name/shape/score semantics not published.",
+        "confidence": "No score calibration is documented.",
+        "unknown_behavior": "VOC background is not an unknown/abstention class.",
+        "status": "insufficient"
+      },
+      "taxonomy_mapping": {
+        "animal_candidate": [
+          "bird",
+          "cat",
+          "cow",
+          "dog",
+          "horse",
+          "sheep"
+        ],
+        "glass_obstruction": [],
+        "substrate_leaf_litter": [],
+        "unknown": [
+          "background",
+          "all_unmapped_classes",
+          "below_future_calibrated_threshold"
+        ],
+        "vegetation": [
+          "pottedplant"
+        ],
+        "water": [],
+        "wood_decor": []
+      },
+      "runtime": {
+        "name": "onnxruntime",
+        "version": "1.25.0",
+        "plan": "Optional Python 3.11 Linux ARM64 sidecar with CPUExecutionProvider; no Kalray runtime dependency.",
+        "default_image_added_packages": 0,
+        "default_image_added_bytes": 0,
+        "arm64_wheel": "onnxruntime-1.25.0-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+        "arm64_wheel_sha256": "15f220ed2ac4a549c97a31e57f21311add9f13d381f13ed1a52be5b25275038c",
+        "arm64_wheel_size_bytes": 15830173,
+        "deployment_host_inference_evidence": false,
+        "estimated_resource_feasibility": "Plausible from the 8.44 MB artifact, but no authoritative ARM64 CPU latency or peak-memory measurement exists."
+      },
+      "checks": [
+        {
+          "check_id": "arm64_runtime",
+          "status": "fail",
+          "detail": "An official ARM64 runtime wheel exists, but candidate inference has not been demonstrated."
+        },
+        {
+          "check_id": "checksum",
+          "status": "pass",
+          "detail": "The immutable publisher LFS record supplies the full ONNX SHA-256."
+        },
+        {
+          "check_id": "confidence_unknown",
+          "status": "fail",
+          "detail": "No calibration or true unknown/abstention behavior is documented."
+        },
+        {
+          "check_id": "export_format",
+          "status": "pass",
+          "detail": "The exact pinned publisher artifact is ONNX."
+        },
+        {
+          "check_id": "io_contract",
+          "status": "fail",
+          "detail": "Exact input/output names, layouts, dtypes, preprocessing, and score semantics are unpublished."
+        },
+        {
+          "check_id": "opset",
+          "status": "fail",
+          "detail": "The ONNX opset is not published and weights were not downloaded for inspection."
+        },
+        {
+          "check_id": "redistribution",
+          "status": "fail",
+          "detail": "The original Google checkpoint's separately applicable weight terms are not identified."
+        },
+        {
+          "check_id": "resource_feasibility",
+          "status": "fail",
+          "detail": "Artifact size is promising but does not prove the frozen CPU latency and VmHWM limits."
+        },
+        {
+          "check_id": "source_license",
+          "status": "pass",
+          "detail": "The publisher declares Apache-2.0 for its immutable repository revision."
+        },
+        {
+          "check_id": "source_revision",
+          "status": "pass",
+          "detail": "The publisher repository is pinned to an immutable revision."
+        },
+        {
+          "check_id": "taxonomy_mapping",
+          "status": "fail",
+          "detail": "VOC2012 lacks four required terrarium concepts and background cannot safely supply them."
+        },
+        {
+          "check_id": "weight_license",
+          "status": "fail",
+          "detail": "Apache metadata on the converted repository does not verify separate upstream checkpoint terms."
+        },
+        {
+          "check_id": "weight_provenance",
+          "status": "pass",
+          "detail": "The card names the exact TensorFlow VOC2012 checkpoint and conversion relationship."
+        }
+      ],
+      "reject_reasons": [
+        "arm64_runtime",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "evidence_source_ids": [
+        "kalray-hf-revision",
+        "kalray-model-card",
+        "tensorflow-model-license",
+        "onnxruntime-pypi",
+        "onnxruntime-license"
+      ]
+    }
+  ],
+  "summary": {
+    "candidate_count": 3,
+    "passed_preflight": 0,
+    "rejected_preflight": 3,
+    "adopted_candidates": 0,
+    "decision": "no_candidate_passed_preflight"
+  },
+  "inventory_sha256": "b3d2e68066fc00fb91d07624663be1ed11136daba2b46c8ecfeb672ec8575472"
+}

@@ -1,0 +1,38 @@
+{
+  "EXIF": {
+    "Camera": "Reolink",
+    "serial": "SN1234"
+  },
+  "timestamps": "2026-07-12T15:00:00Z",
+  "serials": "REO12345",
+  "filenames": "cam_capture.jpg",
+  "paths": "/data/photos/cam_capture.jpg",
+  "resident_names": ["Pico"],
+  "enclosure_names": ["Bicho's Woodland"],
+  "observation": {
+    "green_pct": 12.5,
+    "sharpness": 88.0,
+    "image_size": "3840x2160",
+    "source_image": "capture.custom",
+    "mime_type": "image/jpeg",
+    "aspect_ratio": "16/9",
+    "license": "CC-BY/4.0",
+    "keeperName": "Arbitrary Keeper",
+    "ownerName": "Arbitrary Owner",
+    "photo": "private-name.raw",
+    "artifact": "private-artifact.custom",
+    "resident": {
+      "name": "Nested Resident",
+      "portrait": "nested-resident.raw",
+      "numeric_id": 12345
+    },
+    "image_path": "/private/source/cam1.uncommon",
+    "windows_path": "C:\\Private\\Source\\cam2.raw",
+    "enclosure_id": "Arbitrary Enclosure",
+    "neutral_enclosure": "enclosure-a",
+    "resident_id": "Arbitrary Resident",
+    "status": "active",
+    "folder_path": "/private/source",
+    "residents_list": ["Arbitrary Resident", "Other"]
+  }
+}

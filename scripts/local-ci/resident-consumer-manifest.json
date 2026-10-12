@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "required_boundaries": [
+    "lib/services/diagnostic.js#contextDump"
+  ],
+  "consumers": [
+    { "file": "lib/services/diagnostic.js", "symbol": "contextDump", "time_semantics": "mixed", "classification": "read", "applicability": "habitat_only_when_empty", "store": "context dump response", "status": "integrated", "contract": "Uses current context and historical-row evidence context; empty output hides resident identity and unresolved context is typed." },
+    { "file": "lib/occupancy-persistence.js", "symbol": "snapshotResidentContext", "time_semantics": "evidence", "classification": "read", "applicability": "evidence_time", "store": "authoritative baseline JSON", "status": "integrated", "contract": "Explicit timestamp resolves active, not_applicable, unavailable, or ambiguous without guessing." },
+    { "file": "lib/occupancy-persistence.js", "symbol": "commitIfResidentContextEpoch", "time_semantics": "evidence", "classification": "write", "applicability": "evidence_time", "store": "caller-defined store under occupancy lock", "status": "integrated", "contract": "Re-read epoch under baseline lock and hold through nested publication." },
+    { "file": "routes/baseline.js", "symbol": "createBaselineRouter", "time_semantics": "current", "classification": "write", "applicability": "a2_activation", "store": "authoritative baseline JSON", "status": "a2", "contract": "Activate nullable baseline wire output only with the unified A2 cutover.", "reason": "Nullable wire activation and migration are EV-01A2." },
+    { "file": "lib/services/terrariums.js", "symbol": "createTerrarium", "time_semantics": "current", "classification": "write", "applicability": "a2_activation", "store": "registry and authoritative baseline JSON", "status": "a2", "contract": "Create a resident-less authority and registry entry atomically only after A2 activation.", "reason": "Resident-less creation activates in EV-01A2." }
+  ]
+}

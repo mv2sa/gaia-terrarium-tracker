@@ -1,0 +1,868 @@
+/* v8 ignore start -- Terrarium switcher/config DOM orchestration extracted from public/app.js; covered by smoke and app integration tests. */
+import { appState } from '../../app-state.js';
+import {
+  invalidateSettingsForms,
+  isSettingsFormDirty,
+  markSettingsFormClean,
+  populateBrandingForm,
+  setConfigFormSaveReady,
+  setSettingsCapabilityEmpty,
+  shouldRefreshBaselineTargetsAfterConfigSave,
+  updateConfigFormSaveAvailability
+} from '../settings/index.js';
+import { invalidateEvidenceViews } from '../evidence/paging.js';
+
+let activeCtx = null;
+
+export function init(ctx) {
+  activeCtx = ctx;
+  return ctx;
+}
+
+function dep(name) {
+  return activeCtx?.deps?.[name];
+}
+
+function action(name) {
+  return activeCtx?.actions?.[name];
+}
+
+function call(name, ...args) {
+  const fn = dep(name) || action(name);
+  return typeof fn === 'function' ? fn(...args) : undefined;
+}
+
+const TERRARIUM_ID_PATTERN = /^[a-z0-9-]+$/;
+export const CONFIG_CACHE_TTL_MS = 60 * 60 * 1000;
+const TERRARIUM_THEMES = new Set(['tropical', 'savannah', 'treebark', 'wetlands']);
+const TERRARIUM_THEME_EMOJIS = { tropical: '🦎', savannah: '🏜️', treebark: '🪵', wetlands: '🐸' };
+const TERRARIUM_HABITAT_DESCRIPTORS = {
+  tropical: 'bioactive enclosure',
+  savannah: 'savannah enclosure',
+  treebark: 'woodland enclosure',
+  wetlands: 'wetlands enclosure'
+};
+const TIMELAPSE_RENDER_STATUS_ID = 'timelapse-render-status';
+let timelapseRenderStatus = typeof document !== 'undefined' ? document.getElementById(TIMELAPSE_RENDER_STATUS_ID) : null;
+
+// The status node is the visible capability reason for disabled timelapse controls.
+// Resolve it lazily so late-rendered or test-injected DOM is picked up, and guarantee
+// a stable id for the aria-describedby wiring.
+function resolveTimelapseRenderStatus() {
+  if (!timelapseRenderStatus || !timelapseRenderStatus.isConnected) {
+    timelapseRenderStatus = typeof document !== 'undefined'
+      ? (document.getElementById(TIMELAPSE_RENDER_STATUS_ID) || document.querySelector('.timelapse-render-status'))
+      : null;
+  }
+  if (timelapseRenderStatus && !timelapseRenderStatus.id) {
+    timelapseRenderStatus.id = TIMELAPSE_RENDER_STATUS_ID;
+  }
+  return timelapseRenderStatus;
+}
+
+function escapeHtml(...args) { return call('escapeHtml', ...args); }
+function confirmDiscardSettingsChanges(...args) { return call('confirmDiscardSettingsChanges', ...args); }
+function syncStateToUrl(...args) { return call('syncStateToUrl', ...args); }
+function getActiveTabId(...args) { return call('getActiveTabId', ...args); }
+function fetchData(...args) { return call('fetchData', ...args); }
+function loadTrends(...args) { return call('loadTrends', ...args); }
+function loadBaseline(...args) { return call('loadBaseline', ...args); }
+function loadSensorAssignment(...args) { return call('loadSensorAssignment', ...args); }
+function checkRenderStatus(...args) { return call('checkRenderStatus', ...args); }
+function showToast(...args) { return call('showToast', ...args); }
+
+// The temperature-unit config loads in the background on every Settings visit. Surface a failure
+// on the form itself: a toast disappears before it can be read and offers nothing to act on.
+function setConfigFormStatus(message) {
+  const el = document.getElementById('config-form-status');
+  if (!el) return;
+  el.textContent = message || '';
+  el.hidden = !message;
+}
+function showConfirmDialog(...args) { return call('showConfirmDialog', ...args); }
+function anySettingsFormDirty(...args) { return call('anySettingsFormDirty', ...args); }
+function beginSettingsWrite(...args) { return call('beginSettingsWrite', ...args); }
+function finishSettingsWrite(...args) { return call('finishSettingsWrite', ...args); }
+function captureSettingsContext(...args) { return call('captureSettingsContext', ...args); }
+function hasPendingSettingsWrite(...args) { return call('hasPendingSettingsWrite', ...args); }
+function settingsContextIsCurrent(...args) { return call('settingsContextIsCurrent', ...args); }
+function temperatureUnit(...args) { return call('temperatureUnit', ...args); }
+function updateBaselineFormSaveAvailability(...args) { return call('updateBaselineFormSaveAvailability', ...args); }
+function updateTargetTemperatureControls(...args) { return call('updateTargetTemperatureControls', ...args); }
+function populateEnvironmentTargetFields(...args) { return call('populateEnvironmentTargetFields', ...args); }
+function refreshUnitSensitiveBaselineDisplays(...args) { return call('refreshUnitSensitiveBaselineDisplays', ...args); }
+function convertTargetTemperatureInputsUnit(...args) { return call('convertTargetTemperatureInputsUnit', ...args); }
+
+function cloneConfig(config) {
+  return JSON.parse(JSON.stringify(config));
+}
+
+function cacheConfig(terrariumId, config, fetchedAt) {
+  if (!terrariumId || !config || typeof config !== 'object' || Array.isArray(config) || !Number.isFinite(fetchedAt)) return;
+  appState.configCacheByTerrarium.set(terrariumId, {
+    config: cloneConfig(config),
+    fetchedAt
+  });
+}
+
+export function cachedConfigForTerrarium(terrariumId, nowMs = Date.now()) {
+  const entry = appState.configCacheByTerrarium.get(terrariumId);
+  if (!entry || !Number.isFinite(nowMs) || !Number.isFinite(entry.fetchedAt)) return null;
+  const age = nowMs - entry.fetchedAt;
+  if (age < 0 || age > CONFIG_CACHE_TTL_MS) return null;
+  return cloneConfig(entry.config);
+}
+
+function syncCurrentConfigCache(terrariumId) {
+  const entry = appState.configCacheByTerrarium.get(terrariumId);
+  if (!entry || appState.currentConfigTerrarium !== terrariumId || !appState.currentConfig) return;
+  if (JSON.stringify(entry.config) !== JSON.stringify(appState.currentConfig)) {
+    // A successful Settings save updates currentConfig outside this module. Preserve the original
+    // fetch timestamp when copying that new value into the snapshot: switching away must not reset
+    // the one-hour freshness clock and keep an old response alive indefinitely.
+    cacheConfig(terrariumId, appState.currentConfig, entry.fetchedAt);
+  }
+}
+
+export function getTerrariumIdFromUrl() {
+  const terrariumParam = new URLSearchParams(window.location.search).get('terrarium');
+  return terrariumParam && TERRARIUM_ID_PATTERN.test(terrariumParam) ? terrariumParam : null;
+}
+
+export function getAnimalTerrariums() {
+  return appState.terrariumsRegistry.filter(t => t && t.role !== 'reference');
+}
+
+export function getNeutralTerrarium() {
+  return {
+    id: appState.activeTerrarium || appState.defaultTerrarium || 'unconfigured',
+    name: 'Active Enclosure',
+    theme: 'tropical',
+    has_sensors: false,
+    has_camera: false
+  };
+}
+
+export function apiPathForTerrarium(input, terrariumId = appState.activeTerrarium) {
+  if (
+    typeof input !== 'string' ||
+    !input.startsWith('/api/') ||
+    input.startsWith('/api/terrariums') ||
+    input.startsWith('/api/backup/') ||
+    input.split(/[?#]/)[0] === '/api/overview' ||
+    !terrariumId ||
+    /[?&]terrarium=/.test(input)
+  ) {
+    return input;
+  }
+  const separator = input.includes('?') ? '&' : '?';
+  return `${input}${separator}terrarium=${encodeURIComponent(terrariumId)}`;
+}
+
+export async function fetchTerrariums() {
+  invalidateEvidenceViews(activeCtx);
+  const sequence = appState.registryRequestSequence = (appState.registryRequestSequence || 0) + 1;
+  const epoch = appState.evidenceEpoch;
+  const demo = appState.demoModeActive;
+  const demoId = appState.demoTerrariumId;
+  const current = () => sequence === appState.registryRequestSequence && epoch === appState.evidenceEpoch
+    && demo === appState.demoModeActive && demoId === appState.demoTerrariumId;
+  const requestedTerrarium = appState.demoModeActive && appState.demoTerrariumId
+    ? appState.demoTerrariumId
+    : getTerrariumIdFromUrl() || appState.activeTerrarium || appState.defaultTerrarium;
+  try {
+    const resp = await fetch('/api/terrariums');
+    if (!resp.ok) {
+      let message = 'Failed to load terrarium registry';
+      try {
+        const errorData = await resp.json();
+        if (typeof errorData?.error === 'string') message = errorData.error;
+      } catch {
+        // Keep the stable client-facing message when the error body is not JSON.
+      }
+      throw new Error(message);
+    }
+    const data = await resp.json();
+    if (!current()) return { stale: true, needsSetup: false };
+    if (demo && data.scope !== 'demo') throw new Error('Trusted demo fleet is unavailable. Real enclosure data was not loaded.');
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.terrariums) ||
+      (data.default_terrarium !== null && data.default_terrarium !== undefined && typeof data.default_terrarium !== 'string') ||
+      (data.needs_setup !== undefined && typeof data.needs_setup !== 'boolean')) {
+      throw new Error('Terrarium registry response is invalid');
+    }
+    // Registry reads are the authoritative refresh boundary used after restore and other fleet
+    // changes. A restore can replace config for inactive enclosures too, so no per-enclosure
+    // snapshot survives a successful registry refresh.
+    appState.configCacheByTerrarium.clear();
+    // Fresh instance: no terrariums configured yet -> trigger first-run onboarding.
+    if (data.needs_setup === true || data.terrariums.length === 0) {
+        appState.terrariumsRegistry = [];
+        appState.defaultTerrarium = null;
+        appState.activeTerrarium = null;
+        populateSwitcher(null);
+        return { needsSetup: true };
+    }
+    appState.terrariumsRegistry = data.terrariums;
+    const animalTerrariums = getAnimalTerrariums();
+    const registryDefault = data.default_terrarium && appState.terrariumsRegistry.some(t => t.id === data.default_terrarium && t.role !== 'reference')
+      ? data.default_terrarium
+      : null;
+    appState.defaultTerrarium = registryDefault || animalTerrariums[0]?.id || appState.terrariumsRegistry[0]?.id || null;
+    appState.activeTerrarium = requestedTerrarium || appState.defaultTerrarium;
+    populateSwitcher(appState.activeTerrarium);
+    return { needsSetup: false };
+  } catch (err) {
+    if (!current()) return { stale: true, needsSetup: false };
+    console.error('Failed to fetch terrariums registry:', err);
+    throw err;
+  }
+}
+
+export function populateSwitcher(defaultT) {
+  const switcher = document.getElementById('terrarium-switcher');
+  const trigger = document.getElementById('terrarium-picker-trigger');
+  const list = document.getElementById('terrarium-picker-list');
+  if (!switcher && !list) return;
+  if (switcher) switcher.innerHTML = '';
+  if (list) list.innerHTML = '';
+  // Reference (ambient) zones are sensor-only — never shown in the animal terrarium switcher.
+  const allAnimalTerrariums = getAnimalTerrariums();
+  // The registry is already scoped by the server to the trusted workspace.
+  const animalTerrariums = allAnimalTerrariums;
+  const activeId = animalTerrariums.some(t => t.id === defaultT) ? defaultT : (animalTerrariums[0]?.id || '');
+  animalTerrariums.forEach(t => {
+    if (switcher) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.name;
+      switcher.appendChild(opt);
+    }
+    if (list) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'terrarium-picker-option';
+      option.id = `terrarium-picker-option-${t.id}`;
+      option.dataset.terrariumId = t.id;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', t.id === activeId ? 'true' : 'false');
+      option.tabIndex = t.id === activeId ? 0 : -1;
+
+      const icon = document.createElement('span');
+      icon.className = 'terrarium-picker-option-icon';
+      icon.textContent = getTerrariumEmoji(t);
+
+      const copy = document.createElement('span');
+      copy.className = 'terrarium-picker-option-copy';
+      const name = document.createElement('span');
+      name.className = 'terrarium-picker-option-name';
+      name.textContent = t.name || t.id;
+      const meta = document.createElement('span');
+      meta.className = 'terrarium-picker-option-meta';
+      meta.textContent = terrariumPickerMeta(t);
+      copy.append(name, meta);
+
+      option.append(icon, copy);
+      option.addEventListener('click', () => switchActiveTerrarium(t.id));
+      list.appendChild(option);
+    }
+  });
+  if (switcher) switcher.value = activeId;
+  const singleAnimal = animalTerrariums.length <= 1;
+  if (switcher) {
+    switcher.disabled = singleAnimal;
+    switcher.setAttribute('aria-hidden', 'true');
+  }
+  if (trigger) {
+    trigger.disabled = singleAnimal;
+    trigger.setAttribute('aria-disabled', singleAnimal ? 'true' : 'false');
+    trigger.setAttribute('aria-expanded', 'false');
+  }
+  updateTerrariumPickerTrigger(activeId);
+  const shell = (switcher || trigger)?.closest('.terrarium-switcher-shell');
+  if (shell) shell.classList.toggle('no-switch', singleAnimal);
+  const label = document.querySelector('.terrarium-switcher-label');
+  if (label) label.classList.toggle('no-switch', singleAnimal);
+  closeTerrariumPicker({ focusTrigger: false });
+}
+
+function terrariumPickerMeta(t = {}) {
+  const parts = [];
+  if (t.resident) parts.push(t.resident);
+  if (t.species) parts.push(t.species);
+  return parts.join(' · ') || t.habitat_type || t.type || TERRARIUM_HABITAT_DESCRIPTORS[t.theme] || 'bioactive enclosure';
+}
+
+function terrariumPickerElements() {
+  return {
+    trigger: document.getElementById('terrarium-picker-trigger'),
+    panel: document.getElementById('terrarium-picker-panel'),
+    list: document.getElementById('terrarium-picker-list'),
+    switcher: document.getElementById('terrarium-switcher')
+  };
+}
+
+function terrariumPickerOptions() {
+  const { list } = terrariumPickerElements();
+  return list ? Array.from(list.querySelectorAll('.terrarium-picker-option')) : [];
+}
+
+function updateTerrariumPickerTrigger(activeId = appState.activeTerrarium) {
+  const current = appState.terrariumsRegistry.find(t => t.id === activeId) || getActiveTerrarium();
+  if (!current) return;
+  for (const option of terrariumPickerOptions()) {
+    const selected = option.dataset.terrariumId === current.id;
+    option.classList.toggle('active', selected);
+    option.setAttribute('aria-selected', selected ? 'true' : 'false');
+    option.tabIndex = selected ? 0 : -1;
+  }
+}
+
+export function openTerrariumPicker() {
+  const { trigger, panel } = terrariumPickerElements();
+  if (!trigger || !panel || trigger.disabled) return;
+  panel.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  const activeOption = terrariumPickerOptions().find(option => option.dataset.terrariumId === appState.activeTerrarium) || terrariumPickerOptions()[0];
+  if (activeOption) activeOption.focus();
+}
+
+export function closeTerrariumPicker({ focusTrigger = true } = {}) {
+  const { trigger, panel } = terrariumPickerElements();
+  if (!panel) return;
+  panel.hidden = true;
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'false');
+    if (focusTrigger) trigger.focus();
+  }
+}
+
+export function toggleTerrariumPicker() {
+  const { panel } = terrariumPickerElements();
+  if (panel && !panel.hidden) closeTerrariumPicker();
+  else openTerrariumPicker();
+}
+
+export function focusTerrariumPickerOption(direction) {
+  const options = terrariumPickerOptions();
+  if (!options.length) return;
+  const currentIndex = Math.max(0, options.indexOf(document.activeElement));
+  let nextIndex = currentIndex;
+  if (direction === 'first') nextIndex = 0;
+  else if (direction === 'last') nextIndex = options.length - 1;
+  else nextIndex = (currentIndex + direction + options.length) % options.length;
+  options.forEach(option => { option.tabIndex = -1; });
+  options[nextIndex].tabIndex = 0;
+  options[nextIndex].focus();
+}
+
+export async function switchActiveTerrarium(nextTerrarium, { now = Date.now } = {}) {
+  const { switcher } = terrariumPickerElements();
+  if (!nextTerrarium) return false;
+  if (appState.demoModeActive && !getAnimalTerrariums().some(t => t.id === nextTerrarium)) {
+    if (switcher) switcher.value = appState.demoTerrariumId || appState.activeTerrarium;
+    updateTerrariumPickerTrigger(appState.demoTerrariumId || appState.activeTerrarium);
+    closeTerrariumPicker();
+    return false;
+  }
+  if (nextTerrarium === appState.activeTerrarium) {
+    closeTerrariumPicker();
+    updateTerrariumPickerTrigger(appState.activeTerrarium);
+    return true;
+  }
+  if (nextTerrarium !== appState.activeTerrarium) {
+    const discard = await confirmDiscardSettingsChanges({ reason: 'switch terrariums' });
+    if (!discard) {
+      if (switcher) switcher.value = appState.activeTerrarium;
+      updateTerrariumPickerTrigger(appState.activeTerrarium);
+      closeTerrariumPicker();
+      return false;
+    }
+  }
+  if (hasPendingSettingsWrite(appState.activeTerrarium)) {
+    // A successful config save may finish after this enclosure becomes inactive, where its response
+    // cannot update currentConfig. Drop the pre-save snapshot so switching back must read the saved
+    // server value instead of masking it for the remainder of the TTL.
+    appState.configCacheByTerrarium.delete(appState.activeTerrarium);
+  } else {
+    syncCurrentConfigCache(appState.activeTerrarium);
+  }
+  invalidateEvidenceViews(activeCtx);
+  // Switching the active enclosure is an explicit context change: tear down live camera feeds.
+  call('stopLiveCameraFeeds');
+  appState.activeTerrarium = nextTerrarium;
+  if (switcher) switcher.value = appState.activeTerrarium;
+  updateTerrariumPickerTrigger(appState.activeTerrarium);
+  closeTerrariumPicker();
+  invalidateSettingsForms();
+  syncStateToUrl(appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
+  applyTerrariumSettings();
+  fetchConfig({ allowCached: true, now });
+  fetchData();
+  if (getActiveTabId() === 'tab-overview') call('loadOnboardingChecklist');
+  call('resetArchive');
+  if (getActiveTabId() === 'tab-trends') loadTrends();
+  if (getActiveTabId() === 'tab-settings') {
+    loadBaseline();
+    loadSensorAssignment();
+    call('loadOverviewReading');
+    checkRenderStatus();
+    call('loadArchivePage');
+    call('loadCameraLiveConfig');
+    call('loadLiveMonitorModeSetting');
+  }
+  return true;
+}
+
+function updateTerrariumRemovalControls() {
+  const removePanel = document.getElementById('terrarium-remove-panel');
+  const removeButton = document.getElementById('btn-remove-terrarium');
+  if (!removePanel || !removeButton) return;
+  const canRemove = getAnimalTerrariums().length > 1;
+  removePanel.hidden = !canRemove;
+  removeButton.disabled = !canRemove;
+}
+
+export function getActiveTerrarium() {
+  return appState.terrariumsRegistry.find(t => t.id === appState.activeTerrarium) ||
+    getNeutralTerrarium();
+}
+
+export function getTerrariumEmoji(t = getActiveTerrarium()) {
+  if (t.icon) return t.icon;
+  return TERRARIUM_THEME_EMOJIS[t.theme] || '🏡';
+}
+
+export function getTerrariumName() {
+  return getActiveTerrarium().name || 'Active Enclosure';
+}
+
+export function getResidentName() {
+  return getActiveTerrarium().resident || 'Resident';
+}
+
+export function getSpeciesName() {
+  return getActiveTerrarium().species || 'resident species';
+}
+
+export function getSightingLabel(confirmed = false) {
+  return `${getTerrariumEmoji()} ${getResidentName()} Sighted${confirmed ? ' ✅' : ''}`;
+}
+
+export function capabilityEmptyState(kind) {
+  const name = escapeHtml(getTerrariumName());
+  if (kind === 'camera') {
+    return `
+      <div class="capability-empty-state">
+        <strong>Camera not configured for ${name} yet.</strong>
+        <p>Observation timelines, uploads, sightings, and timelapse tools will become available after this enclosure has a camera/source configured in the registry.</p>
+      </div>
+    `;
+  }
+  if (kind === 'sensors') {
+    return `
+      <div class="capability-empty-state">
+        <strong>Sensor history unavailable for ${name}.</strong>
+        <p>Trend charts will appear after this enclosure has a sensor source configured and synced.</p>
+      </div>
+    `;
+  }
+  return `
+    <div class="capability-empty-state">
+      <strong>This capability is not configured for ${name}.</strong>
+    </div>
+  `;
+}
+
+function capabilityDescribedByTokens(value) {
+  return String(value || '').split(/\s+/).filter(Boolean);
+}
+
+// Point a control at the visible capability reason through aria-describedby. The original attribute
+// is captured once and restored exactly, so pre-existing tokens (and the attribute's presence)
+// survive disable/enable cycles and a changed reason rebuilds from that same base. Single owner
+// assumption: nothing else appends tokens to these controls while they are disabled (form
+// validation skips and clears disabled fields), so the snapshot cannot drop a foreign token.
+function syncCapabilityDescription(el, targetId) {
+  if (targetId) {
+    if (!el.dataset.capabilityDescribedbyId) {
+      el.dataset.capabilityOriginalDescribedby = el.getAttribute('aria-describedby') || '';
+      el.dataset.capabilityHadDescribedby = el.hasAttribute('aria-describedby') ? '1' : '0';
+    }
+    const tokens = capabilityDescribedByTokens(el.dataset.capabilityOriginalDescribedby);
+    if (!tokens.includes(targetId)) tokens.push(targetId);
+    el.setAttribute('aria-describedby', tokens.join(' '));
+    el.dataset.capabilityDescribedbyId = targetId;
+    return;
+  }
+  if (!el.dataset.capabilityDescribedbyId) return;
+  if (el.dataset.capabilityHadDescribedby === '1') {
+    el.setAttribute('aria-describedby', el.dataset.capabilityOriginalDescribedby || '');
+  } else {
+    el.removeAttribute('aria-describedby');
+  }
+  delete el.dataset.capabilityDescribedbyId;
+  delete el.dataset.capabilityOriginalDescribedby;
+  delete el.dataset.capabilityHadDescribedby;
+}
+
+export function setControlCapability(el, enabled, _disabledMessage, disableNative = true, describedById = '') {
+  if (!el) return;
+  const capabilityDisabled = !enabled && disableNative;
+  el.classList.toggle('capability-disabled', capabilityDisabled);
+  syncCapabilityDescription(el, capabilityDisabled ? describedById : '');
+  if (disableNative) {
+    el.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  } else {
+    el.removeAttribute('aria-disabled');
+  }
+  if (disableNative && 'disabled' in el) {
+    el.disabled = !enabled;
+  }
+  if (el.tagName === 'A') {
+    if (!enabled && disableNative) {
+      if (el.hasAttribute('href')) {
+        el.dataset.capabilityHref = el.getAttribute('href');
+        el.removeAttribute('href');
+      }
+      if (el.hasAttribute('tabindex') && !el.dataset.capabilityTabindex) {
+        el.dataset.capabilityTabindex = el.getAttribute('tabindex');
+      }
+      el.setAttribute('tabindex', '-1');
+    } else {
+      if (el.dataset.capabilityHref) {
+        el.setAttribute('href', el.dataset.capabilityHref);
+        delete el.dataset.capabilityHref;
+      }
+      if (el.dataset.capabilityTabindex) {
+        el.setAttribute('tabindex', el.dataset.capabilityTabindex);
+        delete el.dataset.capabilityTabindex;
+      } else if (el.getAttribute('tabindex') === '-1') {
+        el.removeAttribute('tabindex');
+      }
+    }
+  }
+}
+
+export function applyTerrariumSettings() {
+  const currentT = getActiveTerrarium();
+  if (!currentT) return;
+  const emoji = getTerrariumEmoji(currentT);
+  const name = currentT.name || currentT.id;
+  const hasCamera = currentT.has_camera !== false;
+  const hasCameraHistorySource = hasCamera || !!currentT.camera_prefix;
+  appState.activeTerrariumTheme = TERRARIUM_THEMES.has(currentT.theme) ? currentT.theme : 'tropical';
+
+  // Toggle CSS theme classes (supports any registered theme)
+  TERRARIUM_THEMES.forEach(themeName => document.body.classList.remove(`theme-${themeName}`));
+  document.body.classList.add(`theme-${appState.activeTerrariumTheme}`);
+
+  // Update sidebar branding dynamically if elements exist
+  const headerTitle = document.getElementById('terrarium-logo-name');
+  if (headerTitle) {
+    headerTitle.textContent = name;
+  }
+  updateTerrariumRemovalControls();
+
+  // Update logo emoji in header
+  const logoEmoji = document.querySelector('.logo-emoji');
+  if (logoEmoji) {
+    logoEmoji.textContent = emoji;
+  }
+  updateTerrariumPickerTrigger(currentT.id);
+
+  // Live stream / camera actions
+  const uploadDropzone = document.getElementById('timeline-upload-dropzone');
+  const cameraMessage = `Camera not configured for ${name} yet.`;
+  setControlCapability(uploadDropzone, true, cameraMessage);
+
+  // Camera-only settings stay visible as explanatory empty states when unavailable.
+  setSettingsCapabilityEmpty('timelapse-settings-section', hasCameraHistorySource, {
+    title: 'Camera not configured',
+    message: currentT.camera_prefix
+      ? `Live camera is disabled for ${name}, but saved camera files matching “${currentT.camera_prefix}” can still be reviewed.`
+      : cameraMessage
+  });
+
+  // Update dynamic download link before capability toggling so disabled anchors
+  // do not regain live hrefs after being marked unavailable.
+  const linkFfmpegList = document.getElementById('link-ffmpeg-list');
+  if (linkFfmpegList) {
+    if (hasCameraHistorySource) delete linkFfmpegList.dataset.capabilityHref;
+    const mode = document.getElementById('timelapse-mode')?.value || 'daily-best';
+    const crossfadeEl = document.getElementById('timelapse-crossfade');
+    const xfade = crossfadeEl ? crossfadeEl.checked : (mode === 'daily-best');
+    linkFfmpegList.href = `/api/timelapse-candidates/ffmpeg-list?terrarium=${encodeURIComponent(appState.activeTerrarium)}&mode=${encodeURIComponent(mode)}&crossfade=${xfade ? 'true' : 'false'}`;
+  }
+
+  // Timelapse rendering controls/sub-pane in Settings
+  const timelapseControls = document.getElementById('timelapse-controls-container');
+  if (timelapseControls) {
+    const capabilityStatus = resolveTimelapseRenderStatus();
+    const capabilityMessageId = capabilityStatus?.id || '';
+    timelapseControls.classList.toggle('capability-disabled', !hasCameraHistorySource);
+    timelapseControls.querySelectorAll('button, select, input, a')
+      .forEach(el => setControlCapability(el, hasCameraHistorySource, cameraMessage, true, capabilityMessageId));
+    if (!hasCameraHistorySource && capabilityStatus) {
+      capabilityStatus.hidden = false;
+      capabilityStatus.style.color = 'var(--text-secondary)';
+      capabilityStatus.textContent = cameraMessage;
+    } else if (hasCameraHistorySource && capabilityStatus?.textContent?.includes('Camera not configured')) {
+      capabilityStatus.hidden = true;
+      capabilityStatus.textContent = '';
+    }
+  }
+
+  const settingsTitle = document.getElementById('baseline-settings-title');
+  const settingsDesc = document.getElementById('baseline-settings-description');
+  if (settingsTitle) settingsTitle.textContent = `⚙️ ${name} Care & Setup`;
+  if (settingsDesc) {
+    settingsDesc.textContent = `Keep ${name}'s resident, enclosure, environment, camera, plants, and care notes up to date. Save when you're done.`;
+  }
+  const resNameInput = document.getElementById('res-name');
+  const resSpeciesInput = document.getElementById('res-species');
+  if (resNameInput) resNameInput.placeholder = `e.g. ${getResidentName()}`;
+  if (resSpeciesInput) resSpeciesInput.placeholder = `e.g. ${getSpeciesName()}`;
+  populateBrandingForm(currentT);
+
+  document.title = `${name} — Gaia Terrarium Tracker`;
+}
+
+export async function removeActiveTerrarium() {
+  const currentT = getActiveTerrarium();
+  const preserveData = document.getElementById('preserve-terrarium-data')?.checked !== false;
+  if (!currentT || (currentT.role !== 'reference' && getAnimalTerrariums().length <= 1)) {
+    showToast('At least one terrarium must remain configured.', 'error');
+    return;
+  }
+  if (hasPendingSettingsWrite(currentT.id)) {
+    showToast(`Settings are still saving for ${currentT.name || currentT.id}. Wait for the save to finish before removing it.`, 'error');
+    return;
+  }
+
+  const dataMessage = preserveData
+    ? 'Its saved data will stay on disk.'
+    : 'Its saved data and generated timelapse files will be deleted.';
+  const confirmed = await showConfirmDialog({
+    title: `Remove ${currentT.name || currentT.id}?`,
+    message: `Remove this terrarium from the switcher? ${dataMessage}`,
+    icon: '🗑️',
+    confirmLabel: 'Remove terrarium',
+    cancelLabel: 'Cancel',
+    variant: preserveData ? 'primary' : 'danger'
+  });
+  if (!confirmed) return;
+  if (anySettingsFormDirty()) {
+    const discard = await confirmDiscardSettingsChanges({ reason: 'remove a terrarium' });
+    if (!discard) return;
+  }
+
+  const btnRemove = document.getElementById('btn-remove-terrarium');
+  if (btnRemove) {
+    btnRemove.disabled = true;
+    btnRemove.textContent = 'Removing...';
+  }
+
+  beginSettingsWrite(currentT.id);
+  try {
+    const resp = await fetch(`/api/terrariums/${encodeURIComponent(currentT.id)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preserveData })
+    });
+
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData.error || 'Failed to remove terrarium');
+    }
+
+    const data = await resp.json();
+    appState.configCacheByTerrarium.delete(currentT.id);
+    appState.terrariumsRegistry = data.terrariums || [];
+    appState.defaultTerrarium = data.default_terrarium || appState.terrariumsRegistry[0]?.id || appState.defaultTerrarium;
+    appState.activeTerrarium = appState.defaultTerrarium;
+    invalidateSettingsForms();
+    populateSwitcher(appState.activeTerrarium);
+    applyTerrariumSettings();
+    fetchConfig();
+    fetchData();
+    call('resetArchive');
+    if (getActiveTabId() === 'tab-settings') {
+      loadBaseline();
+      loadSensorAssignment();
+      checkRenderStatus();
+    }
+    syncStateToUrl(appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
+    showToast(`Removed ${currentT.name || currentT.id} from the switcher.`, 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    finishSettingsWrite(currentT.id);
+    if (btnRemove) {
+      btnRemove.disabled = false;
+      btnRemove.textContent = 'Remove Current Terrarium';
+    }
+  }
+}
+
+export async function fetchConfig({ allowCached = false, now = Date.now } = {}) {
+  const ctx = captureSettingsContext(['terrarium']);
+  const terrariumId = ctx.terrarium;
+  if (hasPendingSettingsWrite(terrariumId)) return;
+  let settledResolve;
+  let configSettled = false;
+  const settleConfig = value => {
+    if (configSettled) return;
+    configSettled = true;
+    settledResolve?.(value);
+  };
+  const settledPromise = new Promise(resolve => { settledResolve = resolve; });
+  appState.configSettledPromise = settledPromise;
+  const loadGeneration = ++appState.configLoadGeneration;
+  const loadIsCurrent = () => loadGeneration === appState.configLoadGeneration && settingsContextIsCurrent(ctx);
+  const previousTemperatureUnit = temperatureUnit();
+  if (loadIsCurrent()) {
+    appState.currentConfig = null;
+    appState.currentConfigTerrarium = null;
+    setConfigFormSaveReady(false);
+    updateBaselineFormSaveAvailability();
+  }
+  const runFetch = async () => {
+    try {
+      const nowMs = Number(now());
+      let config = allowCached ? cachedConfigForTerrarium(terrariumId, nowMs) : null;
+      if (!config) {
+        const resp = await fetch(apiPathForTerrarium('/api/config', terrariumId));
+        if (!resp.ok) {
+          throw new Error('Failed to fetch configuration settings');
+        }
+        config = await resp.json();
+        if (!config || typeof config !== 'object' || Array.isArray(config)) {
+          throw new Error('Configuration settings response is invalid');
+        }
+        if (!loadIsCurrent()) return;
+        if (hasPendingSettingsWrite(terrariumId)) return;
+        cacheConfig(terrariumId, config, Number(now()));
+      }
+      if (!loadIsCurrent()) return;
+      if (hasPendingSettingsWrite(terrariumId)) return;
+      appState.currentConfig = cloneConfig(config);
+      appState.currentConfigTerrarium = terrariumId;
+      settleConfig(appState.currentConfig);
+      if (document.getElementById('temperature-unit')) {
+        document.getElementById('temperature-unit').value = appState.currentConfig.temperatureUnit || 'c';
+      }
+      updateTargetTemperatureControls();
+      const nextTemperatureUnit = temperatureUnit();
+      const baselineDirty = isSettingsFormDirty('enclosureBaseline');
+      const shouldRefreshBaselineTargets = shouldRefreshBaselineTargetsAfterConfigSave({
+        baseline: appState.currentBaseline,
+        baselineTerrarium: appState.baselineFormTerrarium,
+        saveTerrarium: terrariumId,
+        activeTabId: getActiveTabId(),
+        baselineDirty
+      });
+      if (shouldRefreshBaselineTargets) {
+        populateEnvironmentTargetFields(appState.currentBaseline.environment_targets || {});
+        // Re-displaying the (unchanged) saved targets in a different unit is
+        // programmatic, not a user edit, so the baseline form's dirty
+        // baseline is refreshed here too.
+        markSettingsFormClean('enclosureBaseline');
+        refreshUnitSensitiveBaselineDisplays(terrariumId);
+      } else if (appState.baselineFormTerrarium === terrariumId && baselineDirty) {
+        if (previousTemperatureUnit !== nextTemperatureUnit) {
+          convertTargetTemperatureInputsUnit(previousTemperatureUnit, nextTemperatureUnit);
+        }
+      } else {
+        refreshUnitSensitiveBaselineDisplays(terrariumId);
+      }
+      if (!loadIsCurrent()) return;
+      markSettingsFormClean('systemEngine');
+      setConfigFormStatus('');
+      updateConfigFormSaveAvailability();
+      updateBaselineFormSaveAvailability();
+    } catch (err) {
+      settleConfig(null);
+      if (!loadIsCurrent()) return;
+      appState.currentConfig = null;
+      appState.currentConfigTerrarium = null;
+      updateConfigFormSaveAvailability();
+      updateBaselineFormSaveAvailability();
+      // This load runs in the background on every visit, so report the failure on the form
+      // itself. A toast is gone before the keeper can read it and offers nothing to act on.
+      setConfigFormStatus(`Temperature unit could not be loaded: ${err.message || 'unknown error'}. Reopen Settings to retry.`);
+      const configFormButton = document.getElementById('config-form')?.querySelector('button[type="submit"]');
+      if (configFormButton) configFormButton.textContent = 'Temperature unit unavailable';
+    } finally {
+      // Stale contexts and pending writes can return before publishing a config. Always settle
+      // this request's unit/config boundary so Trends requests cannot wait forever.
+      settleConfig(null);
+      if (appState.configLoadGeneration === loadGeneration && appState.configInFlightTerrarium === terrariumId) {
+        appState.configInFlightPromise = null;
+        appState.configInFlightTerrarium = null;
+        if (appState.configSettledPromise === settledPromise) appState.configSettledPromise = null;
+      }
+    }
+  };
+  appState.configInFlightTerrarium = terrariumId;
+  const inFlight = runFetch();
+  appState.configInFlightPromise = inFlight;
+  return inFlight;
+}
+
+export function bindTerrariumManagerControls(ctx, ports = {}, { signal } = {}) {
+  if (ctx) init(ctx);
+  const options = signal ? { signal } : undefined;
+  const doc = ctx?.deps?.document || (typeof document !== 'undefined' ? document : null);
+  if (!doc) return;
+
+  const switcher = doc.getElementById('terrarium-switcher');
+  if (switcher) {
+    switcher.addEventListener('change', async (e) => {
+      await switchActiveTerrarium(e.target.value);
+    }, options);
+  }
+
+  const pickerTrigger = doc.getElementById('terrarium-picker-trigger');
+  const pickerPanel = doc.getElementById('terrarium-picker-panel');
+  if (pickerTrigger && pickerPanel) {
+    pickerTrigger.addEventListener('click', toggleTerrariumPicker, options);
+    pickerTrigger.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openTerrariumPicker();
+      }
+    }, options);
+
+    pickerPanel.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeTerrariumPicker();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        focusTerrariumPickerOption(1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        focusTerrariumPickerOption(-1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        focusTerrariumPickerOption('first');
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        focusTerrariumPickerOption('last');
+      } else if (e.key === 'Tab') {
+        closeTerrariumPicker({ focusTrigger: false });
+      }
+    }, options);
+
+    doc.addEventListener('click', e => {
+      if (pickerPanel.hidden) return;
+      const shell = pickerPanel.closest('.terrarium-switcher-shell');
+      if (shell && !shell.contains(e.target)) closeTerrariumPicker({ focusTrigger: false });
+    }, options);
+  }
+
+  const btnRemoveTerrarium = doc.getElementById('btn-remove-terrarium');
+  if (btnRemoveTerrarium) {
+    btnRemoveTerrarium.addEventListener('click', removeActiveTerrarium, options);
+  }
+}

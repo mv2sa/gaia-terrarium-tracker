@@ -1,0 +1,489 @@
+{
+  "contract_version": 1,
+  "identity": {
+    "terrarium_id": "demo-arcadia",
+    "terrarium_name": "Arcadia",
+    "resident_id": "godofredo",
+    "resident_name": "Godofredo",
+    "species_common_name": "Crested gecko",
+    "species_scientific_name": "Correlophus ciliatus",
+    "synthetic": true
+  },
+  "runtime": {
+    "requires_local_auth": true,
+    "workspace_scope": "authenticated_session",
+    "workspace_idle_ttl_seconds": 86400,
+    "workspace_max_bytes": 104857600,
+    "reset_strategy": "same_filesystem_atomic_rename",
+    "missing_workspace_policy": "fail_closed_before_real_registry",
+    "real_scope_fallback_allowed": false,
+    "allow_external_network": false,
+    "chart_runtime": "local_version_pinned",
+    "outbound_tripwire_targets": [
+      "real_notes_root",
+      "real_safety_acceptance",
+      "real_beta_privacy_consent",
+      "real_backup_root",
+      "real_camera_roots",
+      "pi_api",
+      "oracle_provider",
+      "legacy_ai_cli",
+      "smtp"
+    ]
+  },
+  "history": {
+    "anchor_strategy": "rolling_local_date",
+    "default_showcase_offset_days": 0,
+    "rolling_days": 365,
+    "high_resolution_days": 45,
+    "high_resolution_sensor_interval_minutes": 15,
+    "older_sensor_interval_minutes": 60,
+    "minimum_observation_entries": 500,
+    "minimum_recent_observation_days": 30,
+    "minimum_recent_observation_entries": 180,
+    "minimum_sensor_rows": 12000,
+    "minimum_showcase_day_observations": 8
+  },
+  "content": {
+    "required_fixture_sections": [
+      "registry",
+      "baseline",
+      "config",
+      "observations",
+      "sensor_history",
+      "caretaker_notes",
+      "uploads",
+      "provenance",
+      "assets"
+    ],
+    "required_baseline_sections": [
+      "care_profiles",
+      "care_sheet",
+      "cleanup_crew",
+      "enclosure",
+      "environment_targets",
+      "plants",
+      "resident",
+      "residents",
+      "schedules",
+      "soil"
+    ],
+    "required_schedule_sections": [
+      "main_lights",
+      "uvb_lights",
+      "fogger",
+      "mist_king",
+      "ventilation"
+    ],
+    "required_environment_targets": [
+      "temperature_day",
+      "temperature_night",
+      "humidity_day",
+      "humidity_night",
+      "source"
+    ],
+    "required_observation_states": [
+      "camera_frame"
+    ],
+    "minimum_sensor_probes": 2,
+    "sensor_identity": [
+      "terrarium",
+      "label"
+    ],
+    "minimum_assets": 13,
+    "required_asset_ids": [
+      "arcadia-overview-day",
+      "arcadia-overview-night",
+      "godofredo-profile-left",
+      "godofredo-profile-right",
+      "godofredo-evening-sighting",
+      "godofredo-feeding",
+      "godofredo-pending-review",
+      "arcadia-misting-recovery",
+      "arcadia-condensation",
+      "arcadia-foliage",
+      "arcadia-cleanup-crew",
+      "arcadia-upload-candidate",
+      "arcadia-timelapse-clip"
+    ]
+  },
+  "provenance": {
+    "required_artifact_fields": [
+      "demo",
+      "generation_source"
+    ],
+    "generation_source": "demo_simulator",
+    "required_asset_fields": [
+      "id",
+      "purpose",
+      "generator",
+      "generation_note",
+      "created_at",
+      "model",
+      "reviewer",
+      "sha256",
+      "synthetic",
+      "usage"
+    ],
+    "forbidden_sources": [
+      "real_animal_record",
+      "real_photo",
+      "live_pi",
+      "live_camera",
+      "live_ai"
+    ]
+  },
+  "global_surface_policies": [
+    {
+      "id": "config",
+      "policy": "session_sandbox",
+      "routes": [
+        "GET /api/config",
+        "POST /api/config"
+      ]
+    },
+    {
+      "id": "onboarding_checklist_acknowledgement",
+      "policy": "session_sandbox",
+      "routes": [
+        "GET /api/onboarding-checklist",
+        "POST /api/onboarding-checklist/dismiss"
+      ]
+    },
+    {
+      "id": "backup_export",
+      "policy": "explain_unavailable",
+      "routes": [
+        "POST /api/backup/export/jobs",
+        "GET /api/backup/export/jobs/:id",
+        "GET /api/backup/export/jobs/:id/download",
+        "GET /api/backup/export"
+      ]
+    },
+    {
+      "id": "restore",
+      "policy": "reject",
+      "routes": [
+        "POST /api/backup/restore/dry-run",
+        "POST /api/backup/restore/apply",
+        "POST /api/backup/restore/jobs",
+        "POST /api/backup/restore/jobs/:id/preview",
+        "POST /api/backup/restore/jobs/:id/apply",
+        "POST /api/backup/restore/jobs/:id/abort",
+        "GET /api/backup/restore/jobs/:id"
+      ]
+    },
+    {
+      "id": "diagnostics",
+      "policy": "simulate_safe_session_output",
+      "routes": [
+        "POST /api/diagnostics/bundle",
+        "GET /api/context-dump",
+        "GET /api/data-report/progress"
+      ]
+    },
+    {
+      "id": "historical_archive",
+      "policy": "reject",
+      "routes": [
+        "GET /api/archive",
+        "GET /api/archive/download"
+      ]
+    },
+    {
+      "id": "smtp_configuration",
+      "policy": "explain_unavailable",
+      "routes": [],
+      "visibility": "not_arcadia_visible"
+    },
+    {
+      "id": "terrarium_registry_read",
+      "policy": "session_augmented_read",
+      "routes": [
+        "GET /api/terrariums"
+      ]
+    },
+    {
+      "id": "terrarium_registry_mutation",
+      "policy": "explain_unavailable",
+      "routes": [
+        "POST /api/terrariums",
+        "PATCH /api/terrariums/:id",
+        "DELETE /api/terrariums/:id"
+      ]
+    },
+    {
+      "id": "setup_validation",
+      "policy": "demo_simulator_status",
+      "routes": [
+        "GET /api/setup-checks",
+        "POST /api/setup-checks/retest"
+      ]
+    },
+    {
+      "id": "sensor_hardware_configuration",
+      "policy": "explain_unavailable_and_reject_mutation",
+      "routes": [
+        "GET /api/sensors/map",
+        "PUT /api/sensors/map",
+        "GET /api/sensors/scan",
+        "POST /api/sensors/history/exists"
+      ]
+    },
+    {
+      "id": "passkey_capability",
+      "policy": "static_catalog_read",
+      "routes": [
+        "GET /api/auth-v2/passkey/capability"
+      ]
+    },
+    {
+      "id": "timelapse_render",
+      "policy": "simulate_committed_clip",
+      "routes": [
+        "POST /api/timelapse/render",
+        "GET /api/timelapse/render-status",
+        "GET /api/timelapse/videos",
+        "GET /timelapse.mp4"
+      ]
+    },
+    {
+      "id": "camera_media",
+      "policy": "demo_asset_resolver",
+      "routes": [
+        "GET /api/images/timelapse/*"
+      ]
+    },
+    {
+      "id": "demo_lifecycle",
+      "policy": "authenticated_session_workspace",
+      "routes": [
+        "GET /api/demo/status",
+        "POST /api/demo/provision",
+        "POST /api/demo/reset",
+        "DELETE /api/demo",
+        "GET /api/demo/fixtures"
+      ]
+    },
+    {
+      "id": "legacy_demo_fixture_reads",
+      "policy": "reject_after_normal_route_convergence",
+      "routes": [
+        "GET /api/demo/terrariums",
+        "GET /api/demo/baseline",
+        "GET /api/demo/observations",
+        "GET /api/demo/sensors/history",
+        "GET /api/demo/setup-checks"
+      ]
+    },
+    {
+      "id": "auth_prerequisite",
+      "policy": "unchanged_local_auth_control_plane",
+      "routes": [
+        "GET /api/auth/status",
+        "POST /api/auth/setup",
+        "POST /api/auth/login"
+      ]
+    },
+    {
+      "id": "auth_logout",
+      "policy": "delete_session_workspace_then_logout",
+      "routes": [
+        "POST /api/auth/logout"
+      ]
+    }
+  ],
+  "visible_surface_policies": [
+    {
+      "id": "overview_fleet",
+      "routes": ["GET /api/overview"],
+      "policy": "demo_adapter_and_session_cache"
+    },
+    {
+      "id": "timeline_media",
+      "routes": ["GET /api/timeline", "GET /api/media/:id/original", "GET /api/media/:id/thumbnail"],
+      "policy": "normal_scoped_read"
+    },
+    {
+      "id": "caretaker_notes",
+      "routes": [
+        "GET /api/caretaker-note",
+        "POST /api/caretaker-note"
+      ],
+      "policy": "normal_scoped_read_write"
+    },
+    {
+      "id": "observations",
+      "routes": [
+        "GET /api/observations"
+      ],
+      "policy": "normal_scoped_read"
+    },
+    {
+      "id": "uploads",
+      "routes": [
+        "POST /api/upload",
+        "GET /api/uploads"
+      ],
+      "policy": "normal_scoped_read_write_with_quota"
+    },
+    {
+      "id": "uploaded_media",
+      "routes": [
+        "GET /api/images/uploaded/:filename"
+      ],
+      "policy": "normal_scoped_read"
+    },
+    {
+      "id": "trends",
+      "routes": [
+        "GET /api/sensor-trends",
+        "GET /api/environment-events"
+      ],
+      "policy": "normal_scoped_read"
+    },
+    {
+      "id": "sensor_readings",
+      "routes": [
+        "GET /api/sensors/latest",
+        "GET /api/sensors/history"
+      ],
+      "policy": "demo_adapter_and_session_cache"
+    },
+    {
+      "id": "baseline_and_inventory",
+      "routes": [
+        "GET /api/baseline",
+        "POST /api/baseline",
+        "DELETE /api/care-profiles/:profileId",
+        "DELETE /api/residents/:residentId/care-profile"
+      ],
+      "policy": "normal_scoped_read_write"
+    },
+    {
+      "id": "resident_photos",
+      "routes": [
+        "POST /api/residents/:residentId/photo",
+        "DELETE /api/residents/:residentId/photo"
+      ],
+      "policy": "normal_scoped_read_write_with_quota"
+    },
+    {
+      "id": "resident_weights",
+      "routes": [
+        "GET /api/resident-weights",
+        "POST /api/resident-weights",
+        "POST /api/resident-weights/:recordId/corrections",
+        "PUT /api/resident-weights/preference",
+        "PUT /api/resident-weights/target",
+        "GET /api/resident-weights/export"
+      ],
+      "policy": "normal_scoped_read_write_with_quota"
+    },
+    {
+      "id": "resident_lengths",
+      "routes": [
+        "GET /api/resident-lengths",
+        "POST /api/resident-lengths",
+        "POST /api/resident-lengths/:recordId/corrections",
+        "PUT /api/resident-lengths/preference",
+        "GET /api/resident-lengths/export"
+      ],
+      "policy": "normal_scoped_read_write_with_quota"
+    },
+    {
+      "id": "resident_notes",
+      "routes": [
+        "GET /api/resident-notes",
+        "POST /api/resident-notes",
+        "POST /api/resident-notes/links",
+        "POST /api/resident-notes/:noteId/revisions"
+      ],
+      "policy": "normal_scoped_read_write_with_quota"
+    },
+    {
+      "id": "timelapse_candidates",
+      "routes": [
+        "GET /api/timelapse-candidates/ffmpeg-list"
+      ],
+      "policy": "normal_scoped_read"
+    }
+  ],
+  "legacy_shortcuts_to_remove": [
+    "demo_confirmations_empty_state",
+    "demo_last_sighting_empty_state",
+    "fixed_demo_report_archive",
+    "parallel_demo_observation_reads",
+    "hard_coded_demo_config",
+    "parallel_demo_terrarium_registry_read",
+    "fixed_demo_selected_date",
+    "inline_demo_placeholder_image",
+    "parallel_demo_fixture_read_routes"
+  ],
+  "resolved_context_refactors": [
+    {
+      "id": "config_paths",
+      "source": "lib/services/config.js",
+      "symbols": [
+        "loadConfig",
+        "saveConfig"
+      ]
+    },
+    {
+      "id": "baseline_paths",
+      "source": "lib/services/baseline.js",
+      "symbols": [
+        "writeBaselineFiles"
+      ]
+    },
+    {
+      "id": "sensor_cache_paths",
+      "source": "lib/services/setup.js",
+      "symbols": [
+        "latestSensorCacheTimestamp"
+      ]
+    },
+    {
+      "id": "timelapse_paths",
+      "source": "lib/services/timelapse.js",
+      "symbols": [
+        "getSkippedTimelapseImagePaths",
+        "timelapse_render_status"
+      ]
+    },
+    {
+      "id": "terrarium_creation_paths",
+      "source": "lib/services/terrariums.js",
+      "symbols": [
+        "createTerrarium"
+      ]
+    }
+  ],
+  "frontend_state_contract": {
+    "required_states": [
+      "loading",
+      "populated",
+      "empty_or_insufficient_data",
+      "recoverable_error",
+      "disabled_with_explanation",
+      "stale_request_ignored"
+    ],
+    "server_status_is_demo_source_of_truth": true,
+    "local_storage_may_assert_backend_demo_mode": false,
+    "reset_requires_confirmation_and_focus_recovery": true,
+    "demo_ribbon_persistent": true
+  },
+  "test_profiles": [
+    "showcase",
+    "sensor-gap",
+    "offline-integrations",
+    "partial-history",
+    "mutated"
+  ],
+  "budgets": {
+    "maximum_provision_milliseconds": 5000,
+    "maximum_pristine_workspace_bytes": 26214400,
+    "maximum_pristine_workspace_files": 500,
+    "maximum_list_response_bytes": 2097152
+  }
+}

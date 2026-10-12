@@ -1,0 +1,489 @@
+const { test, expect } = require('@playwright/test');
+const { startWeightFixture } = require('./ex04-fixture');
+const { expectMeasurementChart } = require('./measurement-chart-evidence');
+
+let fixture, context, page, resident, terrarium;
+const password = 'synthetic-composed-password';
+test.beforeEach(async ({ browser }) => {
+  fixture = await startWeightFixture({ sensorMap: true });
+  context = await browser.newContext({ baseURL: fixture.baseURL });
+  await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
+  await context.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
+  await context.request.get('/api/auth/status');
+  expect((await context.request.post('/api/auth/setup', { data: { setupToken: await fixture.command('token'), username: 'WeightOwner', email: 'weight-owner@example.test', password, confirmPassword: password } })).status()).toBe(200);
+  terrarium = 'weight-habitat';
+  const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
+  expect(baseline.outcome, JSON.stringify(baseline)).toBe('active'); resident = baseline.data.residents[0].id;
+  page = await context.newPage();
+});
+test.afterEach(async () => { try { await context?.close(); } finally { await fixture?.stop(); } });
+const weightUrl = (suffix = '') => `/api/resident-weights${suffix}?terrarium=${terrarium}&resident_id=${resident}`;
+async function openHistory() {
+  await page.goto(`/?tab=tab-settings&settings=residents-care&terrarium=${terrarium}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const trigger = page.getByRole('button', { name: 'Measurements for Fern', exact: true });
+  expect(await trigger.evaluate(button => button.nextElementSibling.matches('[data-resident-notes]'))).toBe(true);
+  expect(await trigger.evaluate(button => (button.closest('.resident-card-actions') || button.nextElementSibling) === button.closest('.resident-card').lastElementChild)).toBe(true);
+  await trigger.click(); await expect(page.locator('#weight-save')).toBeEnabled();
+}
+async function measure(value, unit, date = '2026-01-03') {
+  await page.locator('#weight-measured').fill(date);
+  await expect(page.locator('#weight-entry-fields')).toBeEnabled();
+  await page.locator('#weight-value').fill(value);
+  await page.locator('#weight-unit').selectOption(unit);
+  await page.locator('#weight-note').fill('Synthetic scale reading');
+  const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/resident-weights' && response.request().method() === 'POST');
+  await page.locator('#weight-save').click();
+  expect((await saved).status()).toBe(201);
+  await expect(page.locator('#weight-save-status')).toHaveText('Weight saved.');
+}
+async function correct(date = '2026-01-03') {
+  await page.getByRole('button', { name: 'Edit weight', exact: true }).click();
+  await expect(page.locator('#weight-recorded-date')).toBeFocused();
+  await page.locator('#weight-measured').fill(date);
+  await expect(page.locator('#weight-save')).toBeEnabled();
+  await expect(page.locator('#weight-save')).toHaveText('Save correction');
+}
+async function edges() {
+  return page.locator('.weight-dialog-card').evaluate(card => {
+    const rect = selector => { const box = card.querySelector(selector).getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; };
+    return { close: rect('.weight-dialog-footer [data-weight-close]'), json: rect('#weight-export-json'), csv: rect('#weight-export-csv') };
+  });
+}
+async function aligned() {
+  const value = await edges();
+  for (const key of ['json', 'csv']) {
+    expect(Math.abs(value.close.left - value[key].left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(value.close.right - value[key].right)).toBeLessThanOrEqual(1);
+  }
+}
+
+async function setTarget(lower = '40', upper = '48.5') {
+  await page.locator('#weight-target-lower').fill(lower);
+  await page.locator('#weight-target-upper').fill(upper);
+  await page.locator('#weight-target-unit').selectOption('g');
+  const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/resident-weights/target' && response.request().method() === 'PUT');
+  await page.locator('#weight-target-save').click();
+  expect((await saved).status()).toBe(200);
+  await expect(page.locator('#weight-target-status')).toHaveText('Target saved.');
+}
+
+async function targetChart() {
+  return page.locator('#weight-chart').evaluate(canvas => {
+    const chart = window.Chart.getChart(canvas);
+    return { bands: chart.options.plugins.telemetryOverlays.targetBands.map(band => ({ min: band.min, max: band.max, label: band.label, referenceLine: band.referenceLine })),
+      points: chart.data.datasets[0].data, color: chart.data.datasets[0].backgroundColor, min: chart.scales.y.min, max: chart.scales.y.max };
+  });
+}
+
+async function targetLayout() {
+  expect(await page.locator('.weight-dialog-card').evaluate(card => [card, card.querySelector('.weight-dialog-body'), card.querySelector('.weight-target-group')].every(node => node.scrollWidth <= node.clientWidth))).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.locator('.weight-dialog-footer button')).toBeInViewport();
+  const sizes = await page.locator('#weight-target-group input, #weight-target-group select, #weight-target-group button:visible').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+  expect(sizes.every(height => height >= 44)).toBe(true);
+}
+
+async function targetCapture(state, name, info) {
+  // Normal smoke/CI artifacts stay in Playwright's isolated output directory.
+  // Opt in to the shared review folder only for this manual evidence pass.
+  const pathFor = filename => process.env.LB02_REVIEW_DIR ? require('path').join(process.env.LB02_REVIEW_DIR, filename) : info.outputPath(filename);
+  await page.evaluate(() => { document.querySelector('.weight-dialog-body').scrollTop = 0; });
+  await page.mouse.move(0, 0);
+  await targetLayout();
+  await page.screenshot({ path: pathFor(`lb02-${state}-${name}.png`), animations: 'disabled' });
+  if (name !== 'desktop' && ['target-set', 'equal-bounds'].includes(state)) {
+    await page.locator('#weight-target-summary').scrollIntoViewIfNeeded();
+    await page.locator('#weight-chart').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: pathFor(`lb02-${state}-${name}-chart.png`), animations: 'disabled' });
+  }
+}
+
+for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], ['320', 320, 760]]) {
+  test(`observed weight connections render chronologically without new copy at ${name}`, async ({}, info) => {
+    await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await openHistory();
+    await expect(page.locator('#weight-tab')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#weight-chart-state')).toHaveText('No weights recorded yet.');
+    await measure('44.00', 'g', '2026-04-02');
+    await expectMeasurementChart(page, 'weight', [{ date: '2026-04-02', title: 'Apr 2, 2026', value: '44 g', y: 44 }]);
+    await measure('00042.500000', 'g', '2026-01-03'); await measure('43.25', 'g', '2026-02-14');
+    const expected = [
+      { date: '2026-01-03', title: 'Jan 3, 2026', value: '42.5 g', y: 42.5 },
+      { date: '2026-02-14', title: 'Feb 14, 2026', value: '43.25 g', y: 43.25 },
+      { date: '2026-04-02', title: 'Apr 2, 2026', value: '44 g', y: 44 }
+    ];
+    await expectMeasurementChart(page, 'weight', expected);
+    await setTarget(); await expectMeasurementChart(page, 'weight', expected);
+    const before = await (await context.request.get(weightUrl())).json();
+    await correct('2026-02-14'); await page.locator('#weight-value').fill('43.750001'); await page.locator('#weight-save').click();
+    await expect(page.locator('#weight-save-status')).toHaveText('Weight saved.');
+    expected[1] = { ...expected[1], value: '43.750001 g', y: 43.750001 };
+    await expectMeasurementChart(page, 'weight', expected);
+    const corrected = await (await context.request.get(weightUrl())).json();
+    expect(corrected.items).toHaveLength(3); expect(corrected.records).toHaveLength(4); expect(before.records).toHaveLength(3);
+    await page.locator('#weight-display-unit').selectOption('kg'); await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+    const converted = expected.map((item, index) => ({ ...item, value: ['0.043 kg', '0.044 kg', '0.044 kg'][index], y: item.y / 1000 }));
+    const pixels = await expectMeasurementChart(page, 'weight', converted);
+    await info.attach('weight-line-pixels', { body: JSON.stringify(pixels), contentType: 'application/json' });
+    await page.locator('#weight-chart').scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
+    await page.screenshot({ path: info.outputPath(`measurement-weight-line-${name}.png`), animations: 'disabled' });
+    await expect(page.locator('#resident-weight-modal')).not.toContainText(/visual trend|estimated|interpolat|straight segments|connecting line|disclaimer/i);
+    await page.locator('.weight-dialog-footer [data-weight-close]').click();
+    await page.getByRole('button', { name: 'Measurements for Fern', exact: true }).click(); await expect(page.locator('#weight-save')).toBeEnabled();
+    await expect(page.locator('#weight-tab')).toHaveAttribute('aria-selected', 'true'); await expectMeasurementChart(page, 'weight', converted);
+    const after = await (await context.request.get(weightUrl())).json(); expect(after.items).toEqual(corrected.items); expect(after.records).toEqual(corrected.records);
+    await targetLayout(); expect(errors).toEqual([]);
+  });
+}
+
+for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], ['320', 320, 760]]) {
+  test(`keeper-set weight target real API set convert reference line clear validation and archival at ${name}`, async ({}, info) => {
+    await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await openHistory(); await measure('00042.500000', 'g');
+    const before = await (await context.request.get(weightUrl())).json();
+    const originalChart = await targetChart();
+    await setTarget();
+    await expect(page.locator('#weight-target-summary')).toHaveText('Current keeper-set target: 40–48.5 g');
+    await expect(page.locator('#weight-accessible-values')).toContainText('Current keeper-set target: 40–48.5 g');
+    const band = await targetChart();
+    expect(band.bands).toEqual([{ min: 40, max: 48.5, label: 'Current keeper-set target', referenceLine: false }]);
+    expect(band.min).toBeLessThan(40); expect(band.max).toBeGreaterThan(48.5);
+    expect(band.points).toEqual(originalChart.points); expect(band.color).toBe(originalChart.color);
+    await targetCapture('target-set', name, info);
+    await page.locator('#weight-display-unit').selectOption('kg'); await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+    await expect(page.locator('#weight-target-summary')).toHaveText('Current keeper-set target: 0.04–0.049 kg');
+    await expect(page.locator('#weight-recorded-date option').nth(1)).toContainText('0.043 kg');
+    await expect(page.locator('#weight-target-lower')).toHaveValue('40'); await expect(page.locator('#weight-target-unit')).toHaveValue('g');
+    let history = await (await context.request.get(weightUrl())).json();
+    expect(history.items).toEqual(before.items); expect(history.records).toEqual(before.records);
+    expect(history.target).toEqual({ lower: '40', upper: '48.5', unit: 'g' });
+    expect((await targetChart()).bands[0]).toMatchObject({ min: 0.04, max: 0.0485 });
+    await setTarget('42.50', '42.500000');
+    await expect(page.locator('#weight-target-summary')).toHaveText('Current keeper-set target: 0.043–0.043 kg');
+    expect((await targetChart()).bands).toEqual([{ min: 0.0425, max: 0.0425, label: 'Current keeper-set target', referenceLine: true }]);
+    await targetCapture('equal-bounds', name, info);
+    const cleared = page.waitForResponse(response => new URL(response.url()).pathname === '/api/resident-weights/target' && response.request().method() === 'PUT');
+    await page.locator('#weight-target-clear').click(); expect((await cleared).status()).toBe(200);
+    await expect(page.locator('#weight-target-status')).toHaveText('Target cleared.');
+    await expect(page.locator('#weight-target-summary')).toBeHidden(); await expect(page.locator('#weight-target-summary')).toHaveText('');
+    await expect(page.locator('#weight-accessible-values')).not.toContainText('Current keeper-set target');
+    expect((await targetChart()).bands).toEqual([]);
+    let writes = 0; page.on('request', request => { if (new URL(request.url()).pathname === '/api/resident-weights/target' && request.method() === 'PUT') writes++; });
+    await page.locator('#weight-target-lower').fill('48.5'); await page.locator('#weight-target-upper').fill('40');
+    // Settle the blur error before the pointer submit, whose hit box otherwise
+    // moves while the error is first inserted. Then verify submit focus itself.
+    await page.locator('#weight-target-upper').press('Tab'); await expect(page.locator('#weight-target-upper-error')).toBeVisible();
+    await page.locator('#weight-target-save').click();
+    await expect(page.locator('#weight-target-upper')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#weight-target-upper')).toBeFocused();
+    await expect(page.locator('#weight-target-upper-error')).toHaveText('Upper value must be at least the lower value.');
+    expect(writes).toBe(0); await targetCapture('validation-error', name, info);
+    await setTarget(); await page.locator('.weight-dialog-footer [data-weight-close]').click();
+    const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
+    const archived = await context.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: { operation_id: require('crypto').randomUUID(), expected_context_epoch: baseline.data.context_epoch, reason: 'rehomed', departure_date: null } });
+    expect(archived.status(), await archived.text()).toBe(200); await page.reload();
+    await page.getByRole('button', { name: 'Measurements for archived resident Fern', exact: true }).click();
+    await expect(page.locator('#weight-target-readonly')).toHaveText('40–48.5 g');
+    await expect(page.locator('#weight-target-group input, #weight-target-group select, #weight-target-group button')).toHaveCount(0);
+    await expect(page.locator('#weight-target-summary')).toHaveText('Current keeper-set target: 0.04–0.049 kg');
+    await targetCapture('archived-readonly', name, info);
+    history = await (await context.request.get(weightUrl())).json(); expect(history.items).toEqual(before.items); expect(history.records).toEqual(before.records);
+    expect(history.target).toEqual({ lower: '40', upper: '48.5', unit: 'g' }); expect(errors).toEqual([]);
+  });
+}
+
+test('converted oz and lb target, tooltips and accessible values are rounded without changing source entries or exports', async ({}, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openHistory(); await measure('000920.000001', 'g'); await setTarget('000880.00', '980.000000');
+  const before = await (await context.request.get(weightUrl())).json();
+  for (const [unit, bounds, value] of [['oz', '31.04–34.57', '32.45'], ['lb', '1.94–2.161', '2.028']]) {
+    await page.locator('#weight-display-unit').selectOption(unit); await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+    await expect(page.locator('#weight-target-summary')).toHaveText(`Current keeper-set target: ${bounds} ${unit}`);
+    await expect(page.locator('#weight-accessible-values')).toContainText(`${value} ${unit}`);
+    await expect(page.locator('#weight-recorded-date option').nth(1)).toContainText(`${value} ${unit}`);
+    const label = await page.locator('#weight-chart').evaluate(canvas => window.Chart.getChart(canvas).options.plugins.tooltip.callbacks.label({ dataIndex: 0 }));
+    expect(label).toBe(`${value} ${unit}`);
+    await expect(page.locator('#weight-target-lower')).toHaveValue('000880.00'); await expect(page.locator('#weight-target-upper')).toHaveValue('980.000000');
+    await expect(page.locator('#weight-target-unit')).toHaveValue('g');
+    if (unit === 'oz') {
+      await page.evaluate(() => { document.querySelector('.weight-dialog-body').scrollTop = 0; }); await page.mouse.move(0, 0);
+      await page.locator('#resident-weight-modal').screenshot({ path: info.outputPath('polish-weights-oz.png'), animations: 'disabled' });
+    }
+  }
+  await correct(); await expect(page.locator('#weight-value')).toHaveValue('000920.000001'); await expect(page.locator('#weight-unit')).toHaveValue('g');
+  await expect(page.locator('#weight-amendments')).toContainText('000920.000001 g');
+  const after = await (await context.request.get(weightUrl())).json();
+  expect(after.items).toEqual(before.items); expect(after.records).toEqual(before.records); expect(after.target).toEqual(before.target);
+  const exported = await (await context.request.get(weightUrl('/export') + '&format=json')).json(); expect(exported.records).toEqual(before.records);
+  expect(await (await context.request.get(weightUrl('/export') + '&format=csv')).text()).toContain('000920.000001');
+});
+
+for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['narrow', { width: 320, height: 760 }]]) {
+  test(`resident date-only weight entry correction accessible values preference and export on ${name}`, async ({}, info) => {
+    await page.setViewportSize(viewport);
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
+    await openHistory();
+    await expect(page.locator('#baseline-form #weight-entry-form, .weight-table, #weight-table, .weight-history caption')).toHaveCount(0);
+    await expect(page.locator('[data-weight-reload]')).toBeHidden();
+    await expect(page.locator('#weight-draft-status')).toBeHidden();
+    await expect(page.locator('#weight-measured')).toHaveAttribute('type', 'date');
+    if (name === 'narrow') await aligned();
+    await measure('0.000001', 'oz');
+    let history = await (await context.request.get(weightUrl())).json();
+    expect(history.items[0].source_value).toBe('0.000001'); expect(history.items[0].grams).toBe('0.000028349523125');
+    expect(history.items[0].measured_date).toBe('2026-01-03'); expect(history.items[0].version).toBe(2);
+    await expect(page.locator('#weight-history-status')).toBeHidden();
+    expect(await page.locator('#weight-chart').evaluate(canvas => window.Chart.getChart(canvas).data.datasets[0].data.length)).toBe(1);
+    const labels = await page.locator('#weight-chart').evaluate(canvas => { const chart = window.Chart.getChart(canvas); return { tooltip: chart.options.plugins.tooltip.callbacks.title([{ dataIndex: 0 }]), ticks: chart.scales.x.ticks.map(tick => tick.label) }; });
+    expect(JSON.stringify(labels)).not.toMatch(/AM|PM|\d:\d/);
+    await correct();
+    await expect(page.locator('#weight-value')).toHaveValue('0.000001'); await expect(page.locator('#weight-unit')).toHaveValue('oz');
+    await page.locator('#weight-value').fill('42.50'); await page.locator('#weight-unit').selectOption('g');
+    if (name === 'narrow') { await aligned(); await expect(page.locator('#weight-draft-status')).toBeVisible(); }
+    await page.locator('#weight-save').click(); await expect(page.locator('#weight-save-status')).toHaveText('Weight saved.');
+    history = await (await context.request.get(weightUrl())).json();
+    expect(history.items).toHaveLength(1); expect(history.records).toHaveLength(2); expect(history.records[0].source_value).toBe('0.000001');
+    await page.locator('#weight-display-unit').selectOption('lb');
+    await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+    await correct();
+    await page.locator('#weight-amendments summary').focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('#weight-amendments')).toContainText('Earlier version');
+    await expect(page.locator('#weight-amendments')).toContainText('0.000001 oz');
+    await expect(page.locator('#weight-recorded-date option').nth(1)).toContainText('lb');
+    const exported = await context.request.get(weightUrl('/export') + '&format=json');
+    expect(exported.status()).toBe(200); expect((await exported.json()).records).toHaveLength(2);
+    const csv = await context.request.get(weightUrl('/export') + '&format=csv');
+    expect(await csv.text()).toContain('42.50'); expect(csv.headers()['content-disposition']).toContain('resident-weights.csv');
+    expect(await page.locator('.weight-dialog-card').evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
+    if (name === 'narrow') await aligned();
+    await page.screenshot({ path: info.outputPath(`resident-weight-${name}.png`), animations: 'disabled' });
+    await page.keyboard.press('Escape'); await expect(page.locator('#resident-weight-modal')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Measurements for Fern', exact: true })).toBeFocused();
+    expect(errors).toEqual([]);
+  });
+}
+
+test('one date has one effective value and occupied-day entry requires a deliberate correction', async () => {
+  await openHistory(); await measure('00042.500000', 'g');
+  await page.locator('#weight-measured').fill('2026-01-03');
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#weight-save')).toHaveText('Save correction');
+  await expect(page.locator('#weight-value')).toHaveValue('00042.500000');
+  let history = await (await context.request.get(weightUrl())).json(); expect(history.records).toHaveLength(1);
+  await page.locator('#weight-value').fill('43.50'); await page.locator('#weight-save').click();
+  await expect(page.locator('#weight-save-status')).toHaveText('Weight saved.');
+  history = await (await context.request.get(weightUrl())).json();
+  expect(history.items).toHaveLength(1); expect(history.records).toHaveLength(2); expect(history.items[0].source_value).toBe('43.50');
+  const conflict = await context.request.post(weightUrl(), { data: { operation_id: require('crypto').randomUUID(), context_epoch: history.context_epoch, source_value: '44', source_unit: 'g', measured_date: '2026-01-03' } });
+  expect(conflict.status()).toBe(409); expect((await conflict.json()).code).toBe('WEIGHT_DATE_CONFLICT');
+});
+
+test('date lookup reaches beyond one hundred dates and saved history loads automatically', async () => {
+  test.setTimeout(90000);
+  const history = await (await context.request.get(weightUrl())).json();
+  for (let index = 0; index < 101; index++) {
+    const result = await context.request.post(weightUrl(), { data: { operation_id: require('crypto').randomUUID(), context_epoch: history.context_epoch, source_value: index === 100 ? '045.500' : '40.00', source_unit: 'g', measured_date: new Date(Date.UTC(2024, 0, index + 1)).toISOString().slice(0, 10) } });
+    expect(result.status(), await result.text()).toBe(201);
+  }
+  await openHistory(); await expect(page.locator('#weight-history-status')).toContainText('100 of 101');
+  const day = new Date(Date.UTC(2024, 0, 101)).toISOString().slice(0, 10);
+  const lookup = page.waitForResponse(response => new URL(response.url()).searchParams.get('measured_date') === day);
+  await correct(day); expect((await lookup).status()).toBe(200); await expect(page.locator('#weight-value')).toHaveValue('045.500');
+  await page.locator('#weight-value').fill('46.500'); await page.locator('#weight-save').click();
+  await expect(page.locator('#weight-save-status')).toHaveText('Weight saved.');
+  expect(await page.locator('#weight-chart').evaluate(canvas => window.Chart.getChart(canvas).data.datasets[0].data.length)).toBe(101);
+  await expect(page.locator('#weight-recorded-date option').last()).toContainText('46.5 g');
+  await measure('47.500', 'g');
+  expect(await page.locator('#weight-chart').evaluate(canvas => window.Chart.getChart(canvas).data.datasets[0].data.length)).toBe(102);
+});
+
+test('Keeper authorization and demo isolation use the date-only real APIs', async () => {
+  expect((await context.request.get('/api/resident-weights')).status()).toBe(400);
+  expect((await context.request.get(weightUrl().replace(resident, 'missing'))).status()).toBe(404);
+  await fixture.command('keeper'); await context.request.post('/api/auth/logout');
+  expect((await context.request.post('/api/auth/login', { data: { email: 'composed-keeper@example.test', password } })).status()).toBe(200);
+  expect((await context.request.get(weightUrl())).status()).toBe(200);
+  const provision = await context.request.post('/api/demo/provision', { data: { anchorDate: '2026-08-01' } }); expect(provision.status()).toBe(201);
+  const workspace = await provision.json();
+  const baseline = await (await context.request.get(`/api/baseline?terrarium=${workspace.terrariumId}`)).json();
+  const demoUrl = `/api/resident-weights?terrarium=${workspace.terrariumId}&resident_id=${baseline.data.residents[0].id}`;
+  const history = await (await context.request.get(demoUrl)).json(); expect(history.items).toEqual([]);
+  expect((await context.request.get(weightUrl())).status()).not.toBe(200);
+  const saved = await context.request.post(demoUrl, { data: { operation_id: require('crypto').randomUUID(), context_epoch: history.context_epoch, source_value: '1.250000', source_unit: 'kg', measured_date: workspace.anchorDate } });
+  expect(saved.status(), await saved.text()).toBe(201); expect((await saved.json()).record.actor.kind).toBe('demo');
+  await context.request.post('/api/demo/reset'); expect((await (await context.request.get(demoUrl)).json()).items).toEqual([]);
+  await context.request.post('/api/auth/logout'); expect((await context.request.get(demoUrl)).status()).toBe(401);
+});
+
+test('archived card keeps Weight history before Notes and the dialog fits themes, zoom and landscape', async ({}, info) => {
+  await openHistory(); await measure('12.50', 'g'); await page.locator('.weight-dialog-footer [data-weight-close]').click();
+  const baseline = await (await context.request.get(`/api/baseline?terrarium=${terrarium}`)).json();
+  const archived = await context.request.post(`/api/residents/${resident}/archive?terrarium=${terrarium}`, { data: { operation_id: require('crypto').randomUUID(), expected_context_epoch: baseline.data.context_epoch, reason: 'rehomed', departure_date: null } });
+  expect(archived.status(), await archived.text()).toBe(200); await page.reload();
+  const trigger = page.getByRole('button', { name: 'Measurements for archived resident Fern', exact: true });
+  expect(await trigger.evaluate(button => button.nextElementSibling.matches('[data-resident-notes]'))).toBe(true);
+  expect(await trigger.evaluate(button => (button.closest('.resident-card-actions') || button.nextElementSibling) === button.closest('.resident-card').lastElementChild)).toBe(true);
+  await trigger.click(); await expect(page.locator('#weight-context')).toContainText('Archived resident');
+  await correct(); await expect(page.locator('#weight-value')).toHaveValue('12.50');
+  for (const [theme, width, height] of [['tropical', 390, 844], ['savannah', 820, 1180], ['treebark', 844, 390], ['wetlands', 320, 760]]) {
+    await page.setViewportSize({ width, height }); await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(theme => { for (const name of ['tropical', 'savannah', 'treebark', 'wetlands']) document.body.classList.remove(`theme-${name}`); document.body.classList.add(`theme-${theme}`); }, theme);
+    await expect(page.locator('.weight-dialog-footer button')).toBeInViewport();
+    expect(await page.locator('.weight-dialog-card').evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
+    if (width <= 600) await aligned();
+    await page.locator('.weight-dialog-footer button').focus();
+    await page.locator('#weight-value').focus(); await expect(page.locator('#weight-value')).toBeInViewport();
+    await page.screenshot({ path: info.outputPath(`resident-weight-${theme}-${width}.png`), animations: 'disabled' });
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  expect(await page.locator('.weight-dialog-card').evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
+  const done = page.locator('.weight-dialog-footer button'); await done.focus(); await page.keyboard.press('Tab'); await expect(page.locator('.weight-dialog-header button')).toBeFocused();
+  await page.keyboard.press('Shift+Tab'); await expect(done).toBeFocused();
+});
+
+test('replacement requires discard and rapid triggers cannot bypass it', async () => {
+  await openHistory(); await page.locator('#weight-value').fill('77.500'); await page.locator('#weight-display-unit').selectOption('kg');
+  // Unit selection saves immediately; replacement is blocked while that write is pending.
+  await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+  await expect(page.locator('#weight-save')).toBeEnabled();
+  await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes');
+  const trigger = page.getByRole('button', { name: 'Measurements for Fern', exact: true });
+  await expect(trigger).toHaveAttribute('data-resident-weights', resident);
+  const invoke = () => trigger.evaluate(button => { button.click(); button.click(); });
+  await invoke(); await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await expect(page.locator('#system-dialog-modal')).toHaveCount(1); await expect(page.locator('#resident-weight-modal')).toHaveCount(1);
+  await expect(page.locator('#weight-value')).toHaveValue('77.500');
+  await page.locator('#system-dialog-cancel').click();
+  await expect(page.locator('#weight-value')).toHaveValue('77.500'); await expect(page.locator('#weight-display-unit')).toHaveValue('kg');
+  await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes');
+  await invoke(); await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await expect(page.locator('#system-dialog-modal')).toHaveCount(1); await expect(page.locator('#weight-value')).toHaveValue('77.500');
+  await page.locator('#system-dialog-confirm').click(); await expect(page.locator('#weight-save')).toBeEnabled();
+  await expect(page.locator('#weight-value')).toHaveValue(''); await expect(page.locator('#resident-weight-modal')).toHaveCount(1);
+});
+
+test('correction date replacement protects an unsaved measurement draft and changing unit saves immediately', async () => {
+  await openHistory(); await measure('042.500', 'g', '2026-01-03'); await measure('0.050000', 'kg', '2026-01-04');
+  await correct('2026-01-03');
+  await expect(page.locator('#weight-draft-status')).toBeHidden();
+  await page.locator('#weight-display-unit').selectOption('lb');
+  await expect(page.locator('#weight-preference-status')).toHaveText('Saved.');
+  await page.locator('#weight-value').fill('99.99');
+  await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes');
+  const lookups = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith('/api/resident-weights')) return;
+    if (url.searchParams.has('measured_date')) lookups.push(url.searchParams.get('measured_date'));
+  });
+  await page.locator('#weight-recorded-date').selectOption('2026-01-04');
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  expect(lookups).toEqual([]);
+  await page.locator('#system-dialog-cancel').click();
+  await expect(page.locator('#weight-measured')).toHaveValue('2026-01-03');
+  await expect(page.locator('#weight-recorded-date')).toHaveValue('2026-01-03');
+  await expect(page.locator('#weight-value')).toHaveValue('99.99');
+  await expect(page.locator('#weight-unit')).toHaveValue('g');
+  await expect(page.locator('#weight-display-unit')).toHaveValue('lb');
+  await expect(page.locator('#weight-save')).toHaveText('Save correction');
+  await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes');
+  await page.locator('#weight-recorded-date').selectOption('2026-01-04');
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#weight-value')).toHaveValue('0.050000');
+  await expect(page.locator('#weight-unit')).toHaveValue('kg');
+  await expect(page.locator('#weight-measured')).toHaveValue('2026-01-04');
+  await expect(page.locator('#weight-recorded-date')).toHaveValue('2026-01-04');
+  await expect(page.locator('#weight-display-unit')).toHaveValue('lb');
+  await expect(page.locator('#weight-draft-status')).toBeHidden();
+  expect(lookups).toEqual(['2026-01-04']);
+});
+
+test('authority loss removes private correction and preserves the mobile footer edge', async () => {
+  await page.setViewportSize({ width: 390, height: 844 }); await openHistory(); await measure('42.50', 'g'); await correct();
+  await page.locator('#weight-note').fill('Private correction must disappear'); await aligned();
+  const before = (await edges()).close;
+  await context.request.post('/api/auth/logout'); await page.locator('#weight-save').click();
+  const modal = page.locator('#resident-weight-modal'); await expect(modal).toContainText('Previous resident details have been cleared');
+  await expect(modal).not.toContainText(/Fern|42\.50|Private correction|Synthetic scale reading/);
+  await expect(modal.locator('input,textarea,select,canvas,a')).toHaveCount(0); await expect(modal.locator('#weight-title')).toBeFocused();
+  const after = await modal.locator('.weight-dialog-footer button').boundingBox();
+  expect(after.x).toBeCloseTo(before.left, 0); expect(after.x + after.width).toBeCloseTo(before.right, 0);
+});
+
+test('demo reset scrubs an unsaved date and weight draft', async () => {
+  await context.request.post('/api/demo/provision', { data: { anchorDate: '2026-08-01' } });
+  await page.goto('/?tab=tab-settings&settings=residents-care&terrarium=demo-arcadia'); await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('[data-resident-weights]').first().click(); await expect(page.locator('#weight-save')).toBeEnabled();
+  const title = await page.locator('#weight-title').textContent(); await page.locator('#weight-value').fill('37.123456'); await page.locator('#weight-note').fill('Private demo draft');
+  await page.evaluate(() => { import(new URL('/app/features/backup-restore/index.js', window.location.origin).href).then(module => module.resetDemoMode()); });
+  await page.locator('#system-dialog-confirm').click();
+  const modal = page.locator('#resident-weight-modal'); await expect(modal).toContainText('Previous resident details have been cleared');
+  await expect(modal).not.toContainText(title); await expect(modal).not.toContainText('Private demo draft');
+});
+
+test('native insecure HTTP randomness saves consecutive exact date records without randomUUID', async ({ browser }, info) => {
+  const hostname = 'gaia-insecure.test', origin = new URL(fixture.baseURL); origin.hostname = hostname;
+  const cookies = await context.cookies(fixture.baseURL); expect(cookies.every(cookie => !cookie.secure)).toBe(true); await context.close();
+  const insecure = await browser.browserType().launch({ args: [`--host-resolver-rules=MAP ${hostname} 127.0.0.1`, '--no-proxy-server'] });
+  try {
+    context = await insecure.newContext({ baseURL: origin.origin, serviceWorkers: 'block' });
+    await context.addCookies(cookies.map(cookie => ({ ...cookie, domain: hostname })));
+    const unexpected = [], errors = [];
+    await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin.origin) return route.continue(); if (url.hostname === 'fonts.googleapis.com') return route.fulfill({ contentType: 'text/css', body: '' }); if (url.hostname === 'fonts.gstatic.com') return route.fulfill({ contentType: 'font/woff2', body: '' }); unexpected.push(url.origin); return route.abort(); });
+    page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+    await openHistory();
+    const capabilities = await page.evaluate(() => ({ secure: isSecureContext, randomUUID: typeof crypto.randomUUID, getRandomValues: typeof crypto.getRandomValues }));
+    expect(capabilities).toEqual({ secure: false, randomUUID: 'undefined', getRandomValues: 'function' });
+    const ids = [];
+    for (const [index, value] of ['00042.500000', '043.500001'].entries()) {
+      const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/resident-weights' && response.request().method() === 'POST');
+      await measure(value, 'g', `2026-01-0${index + 2}`); const response = await saved, payload = response.request().postDataJSON();
+      expect(response.status()).toBe(201); expect(payload.source_value).toBe(value); expect(payload.measured_date).toBe(`2026-01-0${index + 2}`);
+      expect(Object.keys(payload).sort()).toEqual(['context_epoch', 'measured_date', 'note', 'operation_id', 'source_unit', 'source_value']);
+      expect(payload.operation_id).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/); ids.push(payload.operation_id);
+      await expect(page.locator('#weight-value')).toHaveValue('');
+    }
+    expect(new Set(ids).size).toBe(2); expect(errors).toEqual([]); expect(unexpected).toEqual([]);
+    await page.evaluate(() => { Object.defineProperty(crypto, 'getRandomValues', { configurable: true, value: undefined }); });
+    await page.locator('#weight-measured').fill('2026-01-04'); await page.locator('#weight-value').fill('44.500'); await page.locator('#weight-save').click();
+    await expect(page.locator('#weight-save-status')).toContainText('secure request id'); await expect(page.locator('#weight-value')).toHaveValue('44.500');
+    await page.screenshot({ path: info.outputPath('real-insecure-origin-date-weights.png'), animations: 'disabled' });
+  } finally { await insecure.close(); }
+});
+
+test('v1 care restore uses one hash-bound upload and invalidates preview when another archive is selected', async () => {
+  await openHistory(); await measure('12.50', 'g'); await page.locator('.weight-dialog-footer [data-weight-close]').click();
+  const backup = await context.request.get('/api/backup/export'); expect(backup.status()).toBe(200); const archive = await backup.body();
+  await page.locator('#settings-subpage-chip-data-support').click(); await page.locator('#restore-mode').selectOption('overwrite');
+  const input = page.locator('#restore-archive-file'); await input.setInputFiles({ name: 'synthetic-care.zip', mimeType: 'application/zip', buffer: archive });
+  const uploads = [];
+  const applies = [];
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === '/api/backup/restore/jobs' && request.method() === 'POST') uploads.push(request);
+    if (/\/api\/backup\/restore\/jobs\/[^/]+\/apply$/.test(pathname)) applies.push(request);
+  });
+  const previewResponse = page.waitForResponse(response => /\/api\/backup\/restore\/jobs\/[^/]+\/preview$/.test(new URL(response.url()).pathname));
+  await page.locator('#btn-restore-dry-run').click(); const preview = await previewResponse; expect(preview.status()).toBe(200);
+  const job = await preview.json();
+  expect(job.sha256).toMatch(/^[a-f0-9]{64}$/);
+  expect(job.preview.checksum_verified).toBe(true);
+  expect(uploads).toHaveLength(1);
+  const applied = page.waitForResponse(response => /\/api\/backup\/restore\/jobs\/[^/]+\/apply$/.test(new URL(response.url()).pathname));
+  await page.locator('#btn-restore-apply').click(); await page.locator('#system-dialog-confirm').click(); const result = await applied;
+  expect(result.request().postDataJSON()).toEqual({ sha256: job.sha256, mode: 'overwrite' });
+  expect(new URL(result.url()).pathname).toBe(`/api/backup/restore/jobs/${job.id}/apply`);
+  expect(result.status()).toBe(200);
+  await expect(page.locator('#restore-preview-output')).toContainText('Restore applied:');
+  await input.setInputFiles({ name: 'synthetic-care.zip', mimeType: 'application/zip', buffer: archive });
+  await expect(page.locator('#btn-restore-apply')).toBeDisabled();
+  await expect(page.locator('#restore-preview-output')).toContainText('Preview the selected archive');
+  expect(applies).toHaveLength(1);
+  expect(uploads).toHaveLength(1);
+});

@@ -1,0 +1,278 @@
+/* ─── Onboarding Wizard ──────────────────────────────────────────────── */
+.onboarding-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-onboarding);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background: rgba(3, 8, 4, 0.75);
+  backdrop-filter: blur(6px);
+}
+
+.onboarding-overlay[hidden] { display: none; }
+
+.onboarding-modal {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--space-5-5) var(--space-6);
+  border-radius: var(--radius-xl);
+  animation: zoom var(--duration-standard) var(--ease-basic);
+}
+
+.onboarding-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.onboarding-header h2 {
+  font-size: var(--text-lg);
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.onboarding-close {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: var(--text-xl);
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 var(--space-1);
+}
+
+.onboarding-close:hover { color: var(--text-primary); }
+
+.onboarding-steps {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: var(--space-3-5) 0 var(--space-1-5);
+}
+
+.onboarding-step {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1) var(--space-2-75);
+}
+
+.onboarding-step.active {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--forest-light) 18%, transparent);
+  border-color: color-mix(in srgb, var(--forest-light) 35%, transparent);
+}
+
+.onboarding-step.done {
+  color: var(--forest-light);
+  border-color: color-mix(in srgb, var(--forest-light) 30%, transparent);
+}
+
+.onboarding-error {
+  margin-top: 10px;
+  padding: var(--space-2-5) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--accent-danger) 55%, transparent);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--accent-danger) 16%, rgba(0, 0, 0, 0.2));
+  color: #ffd7df;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+}
+
+.onboarding-error[hidden] {
+  display: none;
+}
+
+.onboarding-error strong {
+  display: block;
+  color: var(--text-primary);
+  margin-bottom: var(--space-1);
+}
+
+.onboarding-error-detail {
+  margin: 0;
+}
+
+.onboarding-error-actions,
+.onboarding-care-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2-5);
+}
+
+.onboarding-error-actions {
+  margin-top: var(--space-2-5);
+}
+
+.onboarding-care-sheet-intro {
+  margin: 0 0 var(--space-3);
+}
+
+.onboarding-care-sheet-actions {
+  margin-bottom: var(--space-3);
+}
+
+.onboarding-body {
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-0-5);
+  flex: 1;
+  min-height: 480px;
+}
+
+.onboarding-pane { display: none; flex-direction: column; gap: var(--space-3-5); }
+.onboarding-pane.active { display: flex; }
+
+#ob-resident-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3-5);
+}
+
+.onboarding-body .form-group { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.onboarding-body label { font-size: var(--text-sm); color: var(--text-secondary); }
+.onboarding-body input[type="text"],
+.onboarding-body input[type="date"],
+.onboarding-body textarea,
+.onboarding-body .custom-select {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-input);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  width: 100%;
+}
+
+.onboarding-body input:focus,
+.onboarding-body textarea:focus,
+.onboarding-body .custom-select:focus {
+  border-color: var(--accent-cyan);
+}
+
+.onboarding-body .req { color: var(--accent-danger); }
+
+.ob-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.onboarding-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.onboarding-spacer { flex: 1; }
+
+body.onboarding-initial .onboarding-close { display: none; }
+
+body.modal-open {
+  overflow: hidden;
+}
+
+@media (max-height: 540px) {
+  .onboarding-body {
+    min-height: 0;
+    max-height: calc(90vh - 120px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+.onboarding-checklist-card {
+  margin-bottom: var(--space-4);
+}
+
+.onboarding-checklist-card.flush {
+  margin-bottom: 0;
+}
+
+.onboarding-checklist-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.onboarding-checklist-header > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.onboarding-checklist-header .setup-check-badge {
+  flex: 0 1 auto;
+  margin-left: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.onboarding-checklist-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.onboarding-checklist-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.onboarding-checklist-item > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.onboarding-checklist-item .setup-check-actions {
+  justify-content: flex-end;
+  text-align: right;
+  max-width: min(42vw, 16rem);
+  padding-right: var(--space-1);
+}
+
+.onboarding-checklist-item p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 768px) {
+  .onboarding-checklist-header {
+    align-items: flex-start;
+  }
+
+  .onboarding-checklist-item {
+    grid-template-columns: 1fr;
+  }
+
+  .onboarding-checklist-item .setup-check-actions {
+    justify-content: flex-start;
+    text-align: left;
+    max-width: 100%;
+    padding-right: 0;
+  }
+}
+

@@ -1,0 +1,16 @@
+{
+  "annotation_evidence_status": "generated_reference_only",
+  "geometry": "normalized_xywh",
+  "keeper_review": "not_claimed",
+  "labels": [
+    "animal_candidate",
+    "glass_obstruction",
+    "substrate_leaf_litter",
+    "unknown",
+    "vegetation",
+    "water",
+    "wood_decor"
+  ],
+  "motion_regions": "non_label_changed_pixels_only",
+  "schema_version": 2
+}

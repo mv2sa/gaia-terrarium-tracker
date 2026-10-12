@@ -1,0 +1,294 @@
+[
+  {
+    "name": "reading-complete",
+    "payload": {
+      "event_type": "reading",
+      "producer_id": "p",
+      "generation_id": "g",
+      "sequence": 7,
+      "terrarium_id": "terrarium-é",
+      "label": "temp-é",
+      "config_revision_id": "c",
+      "calibration_revision_id": "k",
+      "observed_at_utc": "2026-01-02T03:04:05.678Z",
+      "original_timestamp": "2026-01-01 22:04:05.678",
+      "source_timezone": "America/New_York",
+      "raw_value": 1.25,
+      "raw_unit": "°C",
+      "calibrated_value": 1.3,
+      "calibrated_unit": "°C",
+      "heater_state": false
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":\"p\",\"generation_id\":\"g\",\"sequence\":7,\"terrarium_id\":\"terrarium-é\",\"label\":\"temp-é\",\"config_revision_id\":\"c\",\"calibration_revision_id\":\"k\",\"observed_at_utc\":\"2026-01-02T03:04:05.678Z\",\"original_timestamp\":\"2026-01-01 22:04:05.678\",\"source_timezone\":\"America/New_York\",\"raw_value\":1.25,\"raw_unit\":\"°C\",\"calibrated_value\":1.3,\"calibrated_unit\":\"°C\",\"heater_state\":false,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "d8d1da0ee57ae9b01d657bbdf40e017474d4d75ec93b990ee096df5e48905d39"
+  },
+  {
+    "name": "heater-marker",
+    "payload": {
+      "event_type": "heater_marker",
+      "producer_id": "p",
+      "sequence": 0,
+      "terrarium_id": "t",
+      "heater_state": true,
+      "heater_reason": "scheduled"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"heater_marker\",\"producer_id\":\"p\",\"generation_id\":null,\"sequence\":0,\"terrarium_id\":\"t\",\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":true,\"heater_reason\":\"scheduled\",\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "e38fcbb3ea8ca9ef939fd9de47b362d2fe7061e3f8f994046a91a9749f8e922e"
+  },
+  {
+    "name": "gap-marker",
+    "payload": {
+      "event_type": "gap_marker",
+      "producer_id": "p",
+      "generation_id": "g",
+      "sequence": 9,
+      "terrarium_id": "t",
+      "gap_range_end": "2026-01-02T00:00:00Z",
+      "gap_reason": "offline"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"gap_marker\",\"producer_id\":\"p\",\"generation_id\":\"g\",\"sequence\":9,\"terrarium_id\":\"t\",\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":\"2026-01-02T00:00:00Z\",\"gap_reason\":\"offline\"}",
+    "sha256": "3bd5a497b662521e46bdc625b2a1c13f7e30abd6e5a059c5de69c3f317772132"
+  },
+  {
+    "name": "number-divergences",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 100,
+      "calibrated_value": 1e-7,
+      "sequence": 1000000,
+      "gap_range_end": "x",
+      "heater_state": null,
+      "heater_reason": null
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":1000000,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":100,\"raw_unit\":null,\"calibrated_value\":1e-7,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":\"x\",\"gap_reason\":null}",
+    "sha256": "81b3ff4bd8860280936f65b96de0404bdec189192a91c9c392773786a248b770"
+  },
+  {
+    "name": "number-boundaries",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 0.000001,
+      "calibrated_value": 1e+21,
+      "sequence": -12,
+      "heater_state": false
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":-12,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":0.000001,\"raw_unit\":null,\"calibrated_value\":1e+21,\"calibrated_unit\":null,\"heater_state\":false,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "46445e03849b5185e76958efe47ee9189401c96c8444b7de66a279704ad5e079"
+  },
+  {
+    "name": "large-number",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 123456789012345680000,
+      "calibrated_value": -2.5
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":123456789012345680000,\"raw_unit\":null,\"calibrated_value\":-2.5,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "3c3fd574a12b10216d5681691865b28440933d3d5fea6d0a1f68768b92116100"
+  },
+  {
+    "name": "nulls-and-absent",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": null,
+      "heater_state": true,
+      "heater_reason": null
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":true,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "4c3a467e01116d78733a50983411a8cb9f151f36a7d890169f1d694526595781"
+  },
+  {
+    "name": "long-id",
+    "payload": {
+      "event_type": "reading",
+      "producer_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "terrarium_id": "t",
+      "raw_value": 0.5
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"generation_id\":null,\"sequence\":null,\"terrarium_id\":\"t\",\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":0.5,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "ec4364f680150f380c400692bb59f0c3687966cd4241d66906b5607e478f3d60"
+  },
+  {
+    "name": "plain-zero-padding",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 10000000000000000
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":10000000000000000,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "9dfadb2f430fba6e431d630c1d5b8feaa0738dd8d0319da4985d87b415979b28"
+  },
+  {
+    "name": "plain-mid-digits",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 10000000000000002
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":10000000000000002,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "1f0a4eafa2a7bb4a21c0c9db82b6a78be775f33a52ef6a74ee5c18b92799b215"
+  },
+  {
+    "name": "negative-exponential",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": -1e+100
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":-1e+100,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "803b6006c1b6ee4d28843c54ec053ab798615f8fca103f75dded8adc6d7b582a"
+  },
+  {
+    "name": "plain-fractional-split",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 12.5
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":12.5,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "35e384f4382f9ab65e00026cb1b792efe93f3d26a8b7750bdacfb248aa7c5971"
+  },
+  {
+    "name": "integer-binary64-rounding",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 9007199254740992
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":9007199254740992,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "df2dd32f89182d018c11c22c384e89497f89aa04ae56c151d00d1449843963d2"
+  },
+  {
+    "name": "integer-exponential-boundary",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 1e+21
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":1e+21,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "8c8c4da07ce5a94068900495a42f19f73934c02b82e511b372da9995a2f41c67"
+  },
+  {
+    "name": "integer-large-safe",
+    "payload": {
+      "event_type": "reading",
+      "raw_value": 9007199254740991
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":9007199254740991,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "faf8b9ac6fb5c6f1834bdd07dce302cc63d440a9ba68bd78e3d10eeea35848ad"
+  },
+  {
+    "name": "integer-small-negative-zero",
+    "payload": {
+      "event_type": "reading",
+      "sequence": 0,
+      "raw_value": -3
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":0,\"terrarium_id\":null,\"label\":null,\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":-3,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "5885c924da891cd16029fecd454b9963ca46bcfa0619a0db62b3db030b5072b3"
+  },
+  {
+    "name": "string-lone-high-surrogate",
+    "payload": {
+      "event_type": "reading",
+      "label": "\ud800"
+    },
+    "error": "SENSOR_EVENT_CANONICAL_INVALID"
+  },
+  {
+    "name": "string-lone-low-surrogate",
+    "payload": {
+      "event_type": "reading",
+      "label": "\udfff"
+    },
+    "error": "SENSOR_EVENT_CANONICAL_INVALID"
+  },
+  {
+    "name": "string-astral",
+    "payload": {
+      "event_type": "reading",
+      "label": "😀"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":\"😀\",\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "c8b86926122de32b08f8c689ac6878578d87a42ddcacad6e25d4f66ad08f22cd"
+  },
+  {
+    "name": "string-controls",
+    "payload": {
+      "event_type": "reading",
+      "label": "\b\f\n\r\t\u0001"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":\"\\b\\f\\n\\r\\t\\u0001\",\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "21da90c25e046b2c6e24ba8074b2ab118f91c85921add9887b241f52e531626e"
+  },
+  {
+    "name": "string-quote-backslash",
+    "payload": {
+      "event_type": "reading",
+      "label": "quote:\" slash:\\"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":\"quote:\\\" slash:\\\\\",\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "4237252be121bde41506ae03cbe1de57f984722ede0e1da55f0a6fea015b8bac"
+  },
+  {
+    "name": "string-explicit-surrogate-pair",
+    "payload": {
+      "event_type": "reading",
+      "label": "😀"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":\"😀\",\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "c8b86926122de32b08f8c689ac6878578d87a42ddcacad6e25d4f66ad08f22cd"
+  },
+  {
+    "name": "string-high-surrogate-before-non-low",
+    "payload": {
+      "event_type": "reading",
+      "label": "\ud800x"
+    },
+    "error": "SENSOR_EVENT_CANONICAL_INVALID"
+  },
+  {
+    "name": "string-surrogate-pair-nfc",
+    "payload": {
+      "event_type": "reading",
+      "label": "丽"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":\"丽\",\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "e47e564d62a24bfcce63e4497569a5c9470f3685e653120699b63a04690b3305"
+  },
+  {
+    "name": "string-combining-mn",
+    "payload": {
+      "event_type": "reading",
+      "label": "á"
+    },
+    "error": "SENSOR_EVENT_CANONICAL_INVALID"
+  },
+  {
+    "name": "string-combining-mc",
+    "payload": {
+      "event_type": "reading",
+      "label": "aः"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":\"aः\",\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "dfb14389f5d0934ba513df94b837f2c165a728efc716ea967f89654f115ff3a2"
+  },
+  {
+    "name": "string-combining-me",
+    "payload": {
+      "event_type": "reading",
+      "label": "a҈"
+    },
+    "canonical": "{\"version\":\"sensor-event-payload-v1\",\"event_type\":\"reading\",\"producer_id\":null,\"generation_id\":null,\"sequence\":null,\"terrarium_id\":null,\"label\":\"a҈\",\"config_revision_id\":null,\"calibration_revision_id\":null,\"observed_at_utc\":null,\"original_timestamp\":null,\"source_timezone\":null,\"raw_value\":null,\"raw_unit\":null,\"calibrated_value\":null,\"calibrated_unit\":null,\"heater_state\":null,\"heater_reason\":null,\"gap_range_end\":null,\"gap_reason\":null}",
+    "sha256": "3301b94adbbac0dc7cee046f2eba69cb311a8aa74830becdd08d9ec45709b3c4"
+  },
+  {
+    "name": "string-unicode-version-hazard",
+    "payload": {
+      "event_type": "reading",
+      "label": "a᫏̣"
+    },
+    "error": "SENSOR_EVENT_CANONICAL_INVALID"
+  },
+  {
+    "name": "string-supplementary-combining-range",
+    "payload": {
+      "event_type": "reading",
+      "label": "󠄀"
+    },
+    "error": "SENSOR_EVENT_CANONICAL_INVALID"
+  }
+]

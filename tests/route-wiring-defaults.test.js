@@ -1,0 +1,124 @@
+'use strict';
+
+function registerSpy() {
+  return jest.fn();
+}
+
+describe('route wiring sensor-history defaults', () => {
+  afterEach(() => {
+    jest.resetModules();
+    jest.clearAllMocks();
+  });
+
+  test('backup diagnostics defaults an omitted history source to Pi', () => {
+    const createBackupRouter = jest.fn(() => ({}));
+    const createDiagnosticRouter = jest.fn(() => ({}));
+    const createDiagnosticService = jest.fn(options => options);
+    jest.doMock('../routes/backup', () => ({ createBackupRouter }));
+    jest.doMock('../routes/diagnostic', () => ({ createDiagnosticRouter }));
+    jest.doMock('../lib/services/backup', () => ({ createBackupService: () => ({ parseRestoreArchiveUpload: jest.fn() }) }));
+    jest.doMock('../lib/services/diagnostic', () => ({ createDiagnosticService }));
+    const { mountBackupDiagnosticsRoutes } = require('../lib/route-wiring/backup-diagnostics-routes');
+    const registerApp = registerSpy();
+    const deps = {
+      core: { fs: {}, path: require('path'), crypto: {} }, observability: { backupLogger: {}, diagnosticLogger: {} },
+      paths: { NOTES_DIR: '', TIMELAPSE_DIR: '', PUBLIC_DIR: '', REGISTRY_FILE: '' },
+      constants: { DIAGNOSTIC_MIN_DAYS: 1, DIAGNOSTIC_TIMEOUT_MS: 1, DIAGNOSTIC_ID_RE: /.*/, REFERENCE_ZONE_ID: 'ambient' },
+      infrastructure: {}, registry: {}, helpers: {},
+      services: { piClient: {}, sensorsService: {}, baselineService: { persistBaseline: jest.fn() } }, observations: {}
+    };
+    mountBackupDiagnosticsRoutes(deps, registerApp);
+    expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
+    expect(createBackupRouter).toHaveBeenCalledWith(expect.objectContaining({ persistBaseline: expect.any(Function) }));
+    expect(createBackupRouter.mock.calls[0][0].getTerrariumPathsStrict('forest')).toEqual({
+      terrariumId: 'forest', notesDir: 'forest', residentsDir: 'forest/residents',
+      baselineJsonFile: 'forest/enclosure_baseline.json', baselineFile: 'forest/enclosure_baseline.txt'
+    });
+    expect(createBackupRouter.mock.calls[0][0].authorizeOwner({ auth: { user: { role: 'owner' } } })).toBe(true);
+    expect(createBackupRouter.mock.calls[0][0].authorizeOwner({ auth: { user: { role: 'keeper' } } })).toBe(false);
+    expect(createBackupRouter.mock.calls[0][0].authorizeOwner({ auth: {} })).toBe(false);
+    expect(createBackupRouter.mock.calls[0][0].dateFactory()).toBeInstanceOf(Date);
+    const app = { locals: {}, use: jest.fn() };
+    registerApp.mock.calls.forEach(([registration]) => registration(app));
+    expect(app.locals.backupExportJobs).toBeUndefined();
+    expect(app.locals.cleanupBackupExportJobs).toBeUndefined();
+    expect(app.use).toHaveBeenCalled();
+  });
+
+  test('terrarium sensor routes default both sensor-history sources to Pi', () => {
+    const createSensorsRouter = jest.fn(() => ({}));
+    const createSensorTrendsRouter = jest.fn(() => ({}));
+    const createSensorAssignmentBrowserRouter = jest.fn(() => ({}));
+    jest.doMock('../routes/terrariums', () => ({ createTerrariumsRouter: jest.fn(() => ({})) }));
+    jest.doMock('../routes/sensors', () => ({ createSensorsRouter }));
+    jest.doMock('../routes/sensor-trends', () => ({ createSensorTrendsRouter }));
+    jest.doMock('../routes/diagnostic', () => ({ createDiagnosticRouter: jest.fn(() => ({})) }));
+    jest.doMock('../routes/sensor-assignment-browser', () => ({ createSensorAssignmentBrowserRouter }));
+    jest.doMock('../lib/services/terrariums', () => ({ createTerrariumsService: jest.fn(() => ({})) }));
+    const { mountTerrariumSensorRoutes } = require('../lib/route-wiring/terrarium-sensor-routes');
+    const registerApp = registerSpy();
+    const deps = {
+      core: { fs: {}, path: {} }, paths: { NOTES_DIR: '', REGISTRY_FILE: '' },
+      constants: { REFERENCE_ZONE_ID: 'ambient', RESERVED_TERRARIUM_IDS: [], REFERENCE_ROLE: 'reference', SINGLE_EMOJI_PATTERN: /.*/, TERRARIUM_THEMES: {}, TERRARIUM_THEME_ERROR: '' },
+      infrastructure: {}, registry: {}, helpers: {}, timelapse: {}, uploads: {},
+      services: { piClient: {}, sensorsService: {}, trendsService: {} }
+    };
+    expect(() => mountTerrariumSensorRoutes(deps, registerApp, {
+      demoScopeResolver: { getDemoTerrariumForSession: jest.fn() }, diagnosticService: {}, machineAuthority: { runtimeSchema: 'v7' }, assignmentBrowserService: {}
+    })).not.toThrow();
+    const app = { use: jest.fn() };
+    registerApp.mock.calls.forEach(([registration]) => registration(app));
+    expect(createSensorsRouter).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
+    expect(createSensorTrendsRouter).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
+    expect(createSensorAssignmentBrowserRouter).toHaveBeenCalledWith({
+      service: {},
+      runtimeSchema: 'v7',
+      assignmentControlsEnabled: undefined,
+      purposeEditEnabled: undefined
+    });
+  });
+
+  test('terrarium sensor routes propagate machineAuthority controls and schema to browser router', () => {
+    const createSensorAssignmentBrowserRouter = jest.fn(() => ({}));
+    jest.doMock('../routes/terrariums', () => ({ createTerrariumsRouter: jest.fn(() => ({})) }));
+    jest.doMock('../routes/sensors', () => ({ createSensorsRouter: jest.fn(() => ({})) }));
+    jest.doMock('../routes/sensor-trends', () => ({ createSensorTrendsRouter: jest.fn(() => ({})) }));
+    jest.doMock('../routes/diagnostic', () => ({ createDiagnosticRouter: jest.fn(() => ({})) }));
+    jest.doMock('../routes/sensor-assignment-browser', () => ({ createSensorAssignmentBrowserRouter }));
+    jest.doMock('../lib/services/terrariums', () => ({ createTerrariumsService: jest.fn(() => ({})) }));
+    const { mountTerrariumSensorRoutes } = require('../lib/route-wiring/terrarium-sensor-routes');
+    const deps = {
+      core: { fs: {}, path: {} }, paths: { NOTES_DIR: '', REGISTRY_FILE: '' },
+      constants: { REFERENCE_ZONE_ID: 'ambient', RESERVED_TERRARIUM_IDS: [], REFERENCE_ROLE: 'reference', SINGLE_EMOJI_PATTERN: /.*/, TERRARIUM_THEMES: {}, TERRARIUM_THEME_ERROR: '' },
+      infrastructure: {}, registry: {}, helpers: {}, timelapse: {}, uploads: {},
+      services: { piClient: {}, sensorsService: {}, trendsService: {} }
+    };
+    const assignmentBrowserService = { kind: 'assignment-browser' };
+
+    mountTerrariumSensorRoutes(deps, registerSpy(), {
+      demoScopeResolver: { getDemoTerrariumForSession: jest.fn() },
+      diagnosticService: {},
+      machineAuthority: { runtimeSchema: 'v9', assignmentControlsEnabled: true },
+      assignmentBrowserService
+    });
+    expect(createSensorAssignmentBrowserRouter).toHaveBeenLastCalledWith({
+      service: assignmentBrowserService,
+      runtimeSchema: 'v9',
+      assignmentControlsEnabled: true,
+      purposeEditEnabled: undefined
+    });
+
+    mountTerrariumSensorRoutes(deps, registerSpy(), {
+      demoScopeResolver: { getDemoTerrariumForSession: jest.fn() },
+      diagnosticService: {},
+      machineAuthority: { runtimeSchema: 'v8', assignmentControlsEnabled: false },
+      assignmentBrowserService
+    });
+    expect(createSensorAssignmentBrowserRouter).toHaveBeenLastCalledWith({
+      service: assignmentBrowserService,
+      runtimeSchema: 'v8',
+      assignmentControlsEnabled: false,
+      purposeEditEnabled: undefined
+    });
+  });
+});

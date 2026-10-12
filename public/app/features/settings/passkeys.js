@@ -1,0 +1,195 @@
+/* v8 ignore start -- Settings DOM orchestration extracted from public/app.js; covered by smoke/visual and app integration tests. */
+// A2-09.3b Owner-only passkey ENROLLMENT card wiring: capability load + the enroll button/WebAuthn
+// ceremony. Follows the standard Settings card pattern -- render and manage the persistent
+// Settings card's current state, reading/writing the merged A2-09.3a `/api/auth-v2/passkey/*`
+// endpoints. This never implements passkey SIGN-IN; see
+// docs/better-auth-passkeys-plan.md ("A2-09.3 — passkey registration") for why that stays a
+// separate, later, owner-gated cutover. `GET /api/auth-v2/passkey/capability` is unauthenticated,
+// Owner-agnostic trusted-config eligibility (no session/credential data), so it is safe to load in
+// Demo Mode too -- that is what lets the whole section hide correctly when Auth v2 is off,
+// everywhere. Only the ENROLL action touches a real Owner credential; that control lives inside
+// `#passkeys-live-controls`, which `backup-restore/index.js`'s `DEMO_GLOBAL_SURFACES` pattern hides
+// while Demo Mode is active, consistent with the Arcadia isolation contract.
+// `startRegistration` is resolved via the ctx seam (`dep('startRegistration')`), which
+// public/app.js registers as a `callWindowUi('startRegistration', vendorStartRegistration, ...)`
+// bridge to the vendored `@simplewebauthn/browser` -- the same window-override-for-tests
+// convention app.js already uses for showConfirmDialog/renderEmptyState/etc.
+// The ceremony/network orchestration lives in a domain module that is imported LAZILY (dynamic
+// import) only when the Settings tab actually loads the Passkeys card or the owner enrolls, so
+// none of it weighs down the app's main bundle chunk. The importer is an injectable seam so tests
+// can deterministically exercise the chunk-load-failure paths.
+const importDomainDefault = () => import('../../domain/passkey-registration.js');
+
+let activeCtx = null;
+// Monotonic generation token guarding concurrent `loadPasskeyCapability()` calls. Each invocation
+// claims the next generation when it starts (and every start synchronously hides the section), but
+// only the invocation whose generation is still the latest may apply a terminal UI state
+// (hide / ineligible / enroll-ready). A stale earlier result therefore can never reveal, hide, or
+// overwrite a newer invocation's outcome, even when capability fetches resolve out of order.
+let capabilityGeneration = 0;
+
+export function init(ctx) {
+  activeCtx = ctx;
+  // Re-initializing invalidates any in-flight capability load: its terminal state must not apply
+  // against the freshly reset context.
+  capabilityGeneration += 1;
+  hideSection();
+  return ctx;
+}
+
+function dep(name) {
+  return activeCtx?.deps?.[name];
+}
+
+function action(name) {
+  return activeCtx?.actions?.[name];
+}
+
+function call(name, ...args) {
+  const fn = dep(name) || action(name);
+  return typeof fn === 'function' ? fn(...args) : undefined;
+}
+
+function showToast(...args) { return call('showToast', ...args); }
+
+function elements() {
+  return {
+    section: document.getElementById('passkeys-section'),
+    loadingRow: document.getElementById('passkeys-loading'),
+    emptyContainer: document.getElementById('passkeys-empty-container'),
+    enrollPanel: document.getElementById('passkeys-enroll-panel'),
+    enrollBtn: document.getElementById('btn-passkeys-enroll'),
+    resultEl: document.getElementById('passkeys-enroll-result')
+  };
+}
+
+function hideSection() {
+  const { section } = elements();
+  if (section) section.hidden = true;
+}
+
+function showIneligible(message) {
+  const { section, loadingRow, emptyContainer, enrollPanel } = elements();
+  if (section) section.hidden = false;
+  if (loadingRow) loadingRow.hidden = true;
+  if (enrollPanel) enrollPanel.hidden = true;
+  if (emptyContainer) {
+    emptyContainer.hidden = false;
+    emptyContainer.innerHTML = call('renderEmptyState', {
+      icon: '\ud83d\udd12',
+      title: 'Passkeys need a secure connection',
+      message: message || 'Passkeys require HTTPS or a localhost origin. Sign in with your password.'
+    }) || '';
+  }
+}
+
+function showEnrollReady() {
+  const { section, loadingRow, emptyContainer, enrollPanel, enrollBtn } = elements();
+  if (section) section.hidden = false;
+  if (loadingRow) loadingRow.hidden = true;
+  if (emptyContainer) {
+    emptyContainer.hidden = true;
+    emptyContainer.innerHTML = '';
+  }
+  if (enrollPanel) enrollPanel.hidden = false;
+  if (enrollBtn) {
+    enrollBtn.disabled = false;
+    enrollBtn.hidden = false;
+  }
+}
+
+// The client-side secure-context check (A2-09.3e) that catches an origin the SERVER cannot see:
+// `secureContextEligible` above is computed from the server's own configured
+// BETTER_AUTH_BASE_URL, not the browser's actual origin, so a keeper reaching the app over a
+// plain-HTTP LAN/Tailscale address while the server is configured with a loopback base URL would
+// otherwise still see the Enroll control even though WebAuthn can never run there. `isSecureContext`
+// is injectable (mirroring `importDomain` above) so tests can exercise both branches deterministically
+// without a real browser origin.
+const CLIENT_INSECURE_MESSAGE = 'Passkeys need a secure connection \u2014 use https:// or a localhost address. Sign in with your password.';
+
+export async function loadPasskeyCapability({ importDomain = importDomainDefault, isSecureContext = window.isSecureContext } = {}) {
+  const generation = ++capabilityGeneration;
+  const isCurrent = () => generation === capabilityGeneration;
+  hideSection();
+  let capability;
+  try {
+    const { fetchPasskeyCapability } = await importDomain();
+    capability = await fetchPasskeyCapability({ fetchImpl: fetch });
+  } catch (_err) {
+    // A chunk-load/network failure is treated as "feature unavailable" — hide rather than strand
+    // the card in a loading state; there is nothing actionable to retry here.
+    if (isCurrent()) hideSection();
+    return;
+  }
+  if (!capability?.available) {
+    if (isCurrent()) hideSection();
+    return;
+  }
+  // Registration flag off on the server: there is nothing to enroll, so don't show a button that
+  // would only 503. Hide the section rather than present a dead control.
+  if (!capability?.registrationEnabled) {
+    if (isCurrent()) hideSection();
+    return;
+  }
+  if (!capability.secureContextEligible) {
+    if (isCurrent()) showIneligible(capability.message);
+    return;
+  }
+  if (!isSecureContext) {
+    if (isCurrent()) showIneligible(CLIENT_INSECURE_MESSAGE);
+    return;
+  }
+  if (isCurrent()) showEnrollReady();
+}
+
+function setResultMessage(message, variant) {
+  const { resultEl } = elements();
+  if (!resultEl) return;
+  resultEl.hidden = !message;
+  resultEl.textContent = message || '';
+  resultEl.classList.remove('ok', 'error');
+  if (variant) resultEl.classList.add(variant);
+}
+
+export async function enrollPasskeyFromSettings({ importDomain = importDomainDefault } = {}) {
+  const { enrollBtn } = elements();
+  const originalText = enrollBtn ? enrollBtn.textContent : '';
+  if (enrollBtn) {
+    enrollBtn.disabled = true;
+    enrollBtn.textContent = 'Waiting for your device\u2026';
+  }
+  setResultMessage('', null);
+
+  try {
+    const { enrollPasskey } = await importDomain();
+    const result = await enrollPasskey({
+      fetchImpl: fetch,
+      startRegistrationImpl: dep('startRegistration')
+    });
+
+    if (result.ok) {
+      setResultMessage('\u2705 Passkey enrolled on this device. Your password still works for signing in.', 'ok');
+      showToast('Passkey enrolled. Your password still works.', 'success');
+    } else {
+      setResultMessage(`\u26a0\ufe0f ${result.message}`, 'error');
+      showToast(result.message, 'error');
+    }
+  } catch (_err) {
+    // A chunk-load or unexpected failure must never leak an exception or strand the button; show
+    // one sanitized message (never the raw error) and let the owner retry.
+    setResultMessage('\u26a0\ufe0f Passkey enrollment is unavailable right now. Try again.', 'error');
+    showToast('Passkey enrollment is unavailable right now. Try again.', 'error');
+  } finally {
+    if (enrollBtn) {
+      enrollBtn.disabled = false;
+      enrollBtn.textContent = originalText || '\ud83d\udd11 Enroll a passkey';
+    }
+  }
+}
+
+export function setupPasskeysControls() {
+  const btn = document.getElementById('btn-passkeys-enroll');
+  if (!btn || btn.dataset.passkeysBound === 'true') return;
+  btn.dataset.passkeysBound = 'true';
+  btn.addEventListener('click', enrollPasskeyFromSettings);
+}

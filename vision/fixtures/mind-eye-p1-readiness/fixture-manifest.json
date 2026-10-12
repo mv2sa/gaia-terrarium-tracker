@@ -1,0 +1,632 @@
+{
+  "annotation_schema": "annotation-schema.json",
+  "annotation_schema_sha256": "0afdb207dd7e14c659d765caa6ba35da20b3b023dab24460577518736c604278",
+  "blocked_data_manifest": "blocked-data-manifest.json",
+  "blocked_data_manifest_sha256": "cfd7a3824ef358e42ea03bb7c94f60c46e2c06dfb8c4f71198f4b284ae1ffbfa",
+  "budget": {
+    "max_asset_count": 12,
+    "max_ci_validation_seconds": 5,
+    "max_total_bytes": 200000
+  },
+  "consent": {
+    "rationale": "deterministic-generated-no-operational-source",
+    "status": "not_applicable"
+  },
+  "dataset_id": "mind-eye-p1-readiness-generated-pack",
+  "dataset_schema_version": 2,
+  "fixtures": [
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.08,
+            0.12,
+            0.36,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "vegetation"
+        },
+        {
+          "bbox": [
+            0.53,
+            0.19,
+            0.38,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "wood_decor"
+        },
+        {
+          "bbox": [
+            0.12,
+            0.78,
+            0.2,
+            0.14
+          ],
+          "evidence_status": "generated_reference",
+          "label": "water"
+        }
+      ],
+      "asset": "frame-001.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable",
+        "planted"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-001",
+      "framing": "full_frame",
+      "illumination": "day",
+      "motion_regions": [],
+      "sequence": 1,
+      "sha256": "a511b988fd5812fdd99f64a3b0085fab806878a511e0934447bde1a0eb020d87"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.04,
+            0.67,
+            0.87,
+            0.28
+          ],
+          "evidence_status": "generated_reference",
+          "label": "substrate_leaf_litter"
+        },
+        {
+          "bbox": [
+            0.53,
+            0.19,
+            0.38,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "wood_decor"
+        }
+      ],
+      "asset": "frame-002.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable",
+        "unplanted",
+        "blur",
+        "reflection"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-002",
+      "framing": "full_frame",
+      "illumination": "day",
+      "motion_regions": [],
+      "sequence": 2,
+      "sha256": "917d4eb0c5d29bb6a2f073cea822eaae21d106dc4ff39223e6dd80145ab1ab14"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.01,
+            0.01,
+            0.98,
+            0.98
+          ],
+          "evidence_status": "generated_reference",
+          "label": "glass_obstruction"
+        },
+        {
+          "bbox": [
+            0.35,
+            0.25,
+            0.28,
+            0.35
+          ],
+          "evidence_status": "generated_reference",
+          "label": "unknown"
+        }
+      ],
+      "asset": "frame-003.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "lighting_transition",
+        "glare",
+        "dirty_glass"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-003",
+      "framing": "full_frame",
+      "illumination": "transition",
+      "motion_regions": [
+        {
+          "bbox": [
+            0.35,
+            0.25,
+            0.28,
+            0.35
+          ],
+          "evidence": "changed_pixels"
+        }
+      ],
+      "sequence": 3,
+      "sha256": "15ac400ba2945837fceee8994faff65746face8f6f5199a6db0a7d9dadce3ba5"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.34,
+            0.22,
+            0.3,
+            0.51
+          ],
+          "evidence_status": "generated_reference",
+          "label": "animal_candidate"
+        },
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            0.22
+          ],
+          "evidence_status": "generated_reference",
+          "label": "unknown"
+        }
+      ],
+      "asset": "frame-004.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "ir_like",
+        "occlusion",
+        "condensation"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-004",
+      "framing": "partial",
+      "illumination": "night_ir_like",
+      "motion_regions": [
+        {
+          "bbox": [
+            0.34,
+            0.22,
+            0.3,
+            0.51
+          ],
+          "evidence": "changed_pixels"
+        }
+      ],
+      "sequence": 4,
+      "sha256": "7213cc53fcbb9f120e6ee0e5d9d406f02a862ccc1e08148a5d5b79e1289b2f80"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.08,
+            0.12,
+            0.36,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "vegetation"
+        },
+        {
+          "bbox": [
+            0.53,
+            0.19,
+            0.38,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "wood_decor"
+        },
+        {
+          "bbox": [
+            0.12,
+            0.78,
+            0.2,
+            0.14
+          ],
+          "evidence_status": "generated_reference",
+          "label": "water"
+        }
+      ],
+      "asset": "frame-005.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable",
+        "planted"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-001",
+      "framing": "full_frame",
+      "illumination": "day",
+      "motion_regions": [],
+      "sequence": 1,
+      "sha256": "ebeb04bab743aa9777642d4134cde0e59a3784976e0a04e3f1ef1a3231b127ad"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.04,
+            0.67,
+            0.87,
+            0.28
+          ],
+          "evidence_status": "generated_reference",
+          "label": "substrate_leaf_litter"
+        },
+        {
+          "bbox": [
+            0.53,
+            0.19,
+            0.38,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "wood_decor"
+        }
+      ],
+      "asset": "frame-006.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable",
+        "unplanted",
+        "blur",
+        "reflection"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-002",
+      "framing": "full_frame",
+      "illumination": "day",
+      "motion_regions": [],
+      "sequence": 2,
+      "sha256": "ff811710714aae3b00372b4a9029252bffca28f78dcd29fba7433c0c69e0d859"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.01,
+            0.01,
+            0.98,
+            0.98
+          ],
+          "evidence_status": "generated_reference",
+          "label": "glass_obstruction"
+        },
+        {
+          "bbox": [
+            0.35,
+            0.25,
+            0.28,
+            0.35
+          ],
+          "evidence_status": "generated_reference",
+          "label": "unknown"
+        }
+      ],
+      "asset": "frame-007.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "lighting_transition",
+        "glare",
+        "dirty_glass"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-003",
+      "framing": "full_frame",
+      "illumination": "transition",
+      "motion_regions": [
+        {
+          "bbox": [
+            0.35,
+            0.25,
+            0.28,
+            0.35
+          ],
+          "evidence": "changed_pixels"
+        }
+      ],
+      "sequence": 3,
+      "sha256": "7962588a1d567a696b978c68f9e551f55c422d6a178c6a17e78e8036c2dde9fd"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.34,
+            0.22,
+            0.3,
+            0.51
+          ],
+          "evidence_status": "generated_reference",
+          "label": "animal_candidate"
+        },
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            0.22
+          ],
+          "evidence_status": "generated_reference",
+          "label": "unknown"
+        }
+      ],
+      "asset": "frame-008.png",
+      "camera_id": "camera-1",
+      "capture_type": "keeper_upload",
+      "conditions": [
+        "ir_like",
+        "occlusion",
+        "condensation"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-004",
+      "framing": "partial",
+      "illumination": "night_ir_like",
+      "motion_regions": [
+        {
+          "bbox": [
+            0.34,
+            0.22,
+            0.3,
+            0.51
+          ],
+          "evidence": "changed_pixels"
+        }
+      ],
+      "sequence": 4,
+      "sha256": "3162330fb89324b00b88ffa00d29b8fa4fa5f5b9100bf6bece6051a29a1cbd40"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.08,
+            0.12,
+            0.36,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "vegetation"
+        },
+        {
+          "bbox": [
+            0.53,
+            0.19,
+            0.38,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "wood_decor"
+        },
+        {
+          "bbox": [
+            0.12,
+            0.78,
+            0.2,
+            0.14
+          ],
+          "evidence_status": "generated_reference",
+          "label": "water"
+        }
+      ],
+      "asset": "frame-009.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable",
+        "planted"
+      ],
+      "enclosure_id": "enclosure-c",
+      "fixture_id": "fixture-c-001",
+      "framing": "full_frame",
+      "illumination": "day",
+      "motion_regions": [],
+      "sequence": 1,
+      "sha256": "3beddf2b3e54ebfcf6d288dfed6b2d2d1062407feef818279b2296075725dcc2"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.04,
+            0.67,
+            0.87,
+            0.28
+          ],
+          "evidence_status": "generated_reference",
+          "label": "substrate_leaf_litter"
+        },
+        {
+          "bbox": [
+            0.53,
+            0.19,
+            0.38,
+            0.66
+          ],
+          "evidence_status": "generated_reference",
+          "label": "wood_decor"
+        }
+      ],
+      "asset": "frame-010.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable",
+        "unplanted",
+        "blur",
+        "reflection"
+      ],
+      "enclosure_id": "enclosure-c",
+      "fixture_id": "fixture-c-002",
+      "framing": "full_frame",
+      "illumination": "day",
+      "motion_regions": [],
+      "sequence": 2,
+      "sha256": "1cd6259d20b44575de7862c66bc7488257a59fef4447c1a15f809c0338d8a40c"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.01,
+            0.01,
+            0.98,
+            0.98
+          ],
+          "evidence_status": "generated_reference",
+          "label": "glass_obstruction"
+        },
+        {
+          "bbox": [
+            0.35,
+            0.25,
+            0.28,
+            0.35
+          ],
+          "evidence_status": "generated_reference",
+          "label": "unknown"
+        }
+      ],
+      "asset": "frame-011.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "lighting_transition",
+        "glare",
+        "dirty_glass"
+      ],
+      "enclosure_id": "enclosure-c",
+      "fixture_id": "fixture-c-003",
+      "framing": "full_frame",
+      "illumination": "transition",
+      "motion_regions": [
+        {
+          "bbox": [
+            0.35,
+            0.25,
+            0.28,
+            0.35
+          ],
+          "evidence": "changed_pixels"
+        }
+      ],
+      "sequence": 3,
+      "sha256": "a1d5de4482e85e302661a720442644129e3f79802a93b0111608ab8e4f8dafcf"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.34,
+            0.22,
+            0.3,
+            0.51
+          ],
+          "evidence_status": "generated_reference",
+          "label": "animal_candidate"
+        },
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            0.22
+          ],
+          "evidence_status": "generated_reference",
+          "label": "unknown"
+        }
+      ],
+      "asset": "frame-012.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "ir_like",
+        "occlusion",
+        "condensation"
+      ],
+      "enclosure_id": "enclosure-c",
+      "fixture_id": "fixture-c-004",
+      "framing": "partial",
+      "illumination": "night_ir_like",
+      "motion_regions": [
+        {
+          "bbox": [
+            0.34,
+            0.22,
+            0.3,
+            0.51
+          ],
+          "evidence": "changed_pixels"
+        }
+      ],
+      "sequence": 4,
+      "sha256": "0ebb531f277c0d59758073c5a5cfff903c9ccb1ae557267f3ca1837a3b8b827d"
+    }
+  ],
+  "label_intake_queue": "label-intake-queue.json",
+  "label_intake_queue_sha256": "8d30e56e4ca9cdc17394122666f7d8106d67ee5e7ccad60454e9a8ee212a0e25",
+  "license": {
+    "scope": "synthetic-reference-only",
+    "spdx": "CC0-1.0"
+  },
+  "provenance": {
+    "kind": "deterministic_generated",
+    "real_keeper_reviewed_data": false,
+    "source_data_committed": false
+  },
+  "splits": {
+    "strategy": "grouped-contiguous-v1",
+    "units": [
+      {
+        "camera_id": "camera-1",
+        "enclosure_id": "enclosure-a",
+        "fixture_ids": [
+          "fixture-a-001",
+          "fixture-a-002",
+          "fixture-a-003",
+          "fixture-a-004"
+        ],
+        "sequence_end": 4,
+        "sequence_start": 1,
+        "split": "train"
+      },
+      {
+        "camera_id": "camera-1",
+        "enclosure_id": "enclosure-b",
+        "fixture_ids": [
+          "fixture-b-001",
+          "fixture-b-002",
+          "fixture-b-003",
+          "fixture-b-004"
+        ],
+        "sequence_end": 4,
+        "sequence_start": 1,
+        "split": "validation"
+      },
+      {
+        "camera_id": "camera-2",
+        "enclosure_id": "enclosure-c",
+        "fixture_ids": [
+          "fixture-c-001",
+          "fixture-c-002",
+          "fixture-c-003",
+          "fixture-c-004"
+        ],
+        "sequence_end": 4,
+        "sequence_start": 1,
+        "split": "test"
+      }
+    ]
+  }
+}

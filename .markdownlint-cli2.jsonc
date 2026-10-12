@@ -1,0 +1,32 @@
+{
+  // markdownlint-cli2 config (Project Sane Tiger — config/docs linters, warn-first).
+  // Lints the repo's Markdown (docs/, AGENTS.md, DESIGN.md, README, etc.). Starts from the default
+  // ruleset with the noisiest prose-formatting rules relaxed; tune further once we've judged output.
+  "config": {
+    "default": true,
+    "MD013": false,
+    "MD033": false,
+    "MD041": false,
+    // Pin one deterministic table style (single-space "compact") so tables stay consistent and
+    // are auto-fixable (the default "any"/"aligned" mode can't autofix and drifts per-table).
+    "MD060": { "style": "compact" }
+  },
+  "globs": ["**/*.md"],
+  // Lint only the repository's own Markdown. `globs` walks the working tree, not the git index, so
+  // untracked-but-present directories are linted unless excluded here. `.slim/` and `.opencode/`
+  // are gitignored agent session/tooling artifacts (see .gitignore): they are not repository
+  // documentation, nobody reviews their formatting, and linting them left `lint:md` permanently
+  // red. Because `lint:md` is a blocking gate and the local CI runner fails fast, that red gate
+  // also masked every downstream stage (issue #381).
+  "ignores": [
+    ".git",
+    ".local-ci-tmp",
+    "node_modules",
+    "dist",
+    "coverage",
+    "playwright-report",
+    "test-results",
+    ".slim",
+    ".opencode"
+  ]
+}

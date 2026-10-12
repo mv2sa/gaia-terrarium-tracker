@@ -1,0 +1,357 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mind Eye privacy-safe production-window benchmark evidence",
+  "type": "object",
+  "required": [
+    "production_benchmark_schema_version",
+    "status",
+    "app_mode",
+    "privacy",
+    "controls",
+    "frozen_me09",
+    "memory_methodology",
+    "runtime_identity",
+    "benchmark",
+    "production_overlap",
+    "responsiveness",
+    "integrity",
+    "gate",
+    "superseded_evidence"
+  ],
+  "properties": {
+    "production_benchmark_schema_version": {
+      "const": 4
+    },
+    "status": {
+      "enum": [
+        "ready",
+        "blocked"
+      ]
+    },
+    "app_mode": {
+      "const": "measurements_only"
+    },
+    "privacy": {
+      "type": "object",
+      "properties": {
+        "content_captured": {
+          "const": false
+        },
+        "command_lines_captured": {
+          "const": false
+        },
+        "paths_or_identifiers_emitted": {
+          "const": false
+        }
+      },
+      "required": [
+        "content_captured",
+        "command_lines_captured",
+        "paths_or_identifiers_emitted"
+      ],
+      "additionalProperties": false
+    },
+    "controls": {
+      "type": "object"
+    },
+    "frozen_me09": {
+      "type": "object",
+      "required": [
+        "config_sha256",
+        "latency_gate_metric",
+        "p95_latency_budget_ms",
+        "peak_rss_budget_mib",
+        "thresholds_changed"
+      ],
+      "properties": {
+        "config_sha256": {
+          "const": "b0307c444a08d8f3c0907a3ae7a68781b68af38dfb96f86fe74068de986e987f"
+        },
+        "latency_gate_metric": {
+          "const": "production_resolution_measure_scene_per_image"
+        },
+        "p95_latency_budget_ms": {
+          "const": 250.0
+        },
+        "peak_rss_budget_mib": {
+          "const": 256.0
+        },
+        "thresholds_changed": {
+          "const": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "memory_methodology": {
+      "type": "object",
+      "required": [
+        "measurement_scope",
+        "runtime_entrypoint",
+        "algorithm_version",
+        "analysis_profile",
+        "profile_validated_from_output",
+        "workload",
+        "mode",
+        "fixture_validation",
+        "runtime_import_and_decode_scope",
+        "accounting",
+        "parent_or_aggregate_rss_used",
+        "descendant_rss_summed",
+        "child_completion_handshake_required"
+      ],
+      "properties": {
+        "measurement_scope": {
+          "const": "fresh_isolated_analyzer_child"
+        },
+        "runtime_entrypoint": {
+          "const": "vision.cli"
+        },
+        "algorithm_version": {
+          "const": "1.1.0"
+        },
+        "analysis_profile": {
+          "const": "bounded-inter-area-1920-v1"
+        },
+        "profile_validated_from_output": {
+          "const": true
+        },
+        "workload": {
+          "const": "one_representative_canonical_analysis"
+        },
+        "mode": {
+          "const": "measurements_only"
+        },
+        "fixture_validation": {
+          "const": "completed_before_child_launch"
+        },
+        "runtime_import_and_decode_scope": {
+          "const": "measured_child"
+        },
+        "accounting": {
+          "const": "external_linux_proc_status_vmhwm_after_analysis_before_reap"
+        },
+        "parent_or_aggregate_rss_used": {
+          "const": false
+        },
+        "descendant_rss_summed": {
+          "const": false
+        },
+        "child_completion_handshake_required": {
+          "const": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "runtime_identity": {
+      "type": "object",
+      "required": [
+        "deployed_image_digest",
+        "algorithm_version",
+        "analysis_profile",
+        "frozen_config_file_sha256",
+        "measure_scene_source_aggregate_sha256",
+        "natural_window_observer_source_sha256",
+        "runner_source_sha256",
+        "runtime_or_collection_inputs_changed_since_window",
+        "post_window_activity"
+      ],
+      "properties": {
+        "deployed_image_digest": {
+          "const": "sha256:7560ff0dd54e80f2f30f3a04a13f62d32b5422082a4e3a78be6c4e6780fe7f27"
+        },
+        "algorithm_version": {
+          "const": "1.1.0"
+        },
+        "analysis_profile": {
+          "const": "bounded-inter-area-1920-v1"
+        },
+        "frozen_config_file_sha256": {
+          "const": "f1673e2adbf6a3be83038684d20139559133f31cfdf28323c4e60aadb1bfd2a4"
+        },
+        "measure_scene_source_aggregate_sha256": {
+          "const": "31d3c428003ffc3cc7518a2fd78eb820d4fb852b0453d9eb49d18613dff450d2"
+        },
+        "natural_window_observer_source_sha256": {
+          "const": "384c7dd03ff3a0ceb8ebcc38c17d47f598d11bb7a7ceb0150d2b2cc8f2b2f39f"
+        },
+        "runner_source_sha256": {
+          "const": "215d655e17b09c8385f903c381f3a9c98f923e9c7a779682cbcce7186239d704"
+        },
+        "runtime_or_collection_inputs_changed_since_window": {
+          "const": false
+        },
+        "post_window_activity": {
+          "const": "isolated_privacy_safe_profiling_and_postprocessing_only"
+        }
+      },
+      "additionalProperties": false
+    },
+    "window": {
+      "type": "object"
+    },
+    "benchmark": {
+      "type": "object",
+      "required": [
+        "classical_per_image",
+        "p95_latency_within_frozen_budget",
+        "peak_rss_within_frozen_budget",
+        "production_worker_peak_rss_within_frozen_budget",
+        "within_frozen_budget"
+      ],
+      "properties": {
+        "classical_per_image": {
+          "type": "object",
+          "required": [
+            "metric",
+            "resolution_scope",
+            "source",
+            "source_evidence_sha256",
+            "samples",
+            "p95_ms"
+          ],
+          "properties": {
+            "metric": {
+              "const": "measure_scene"
+            },
+            "resolution_scope": {
+              "const": "production_resolution"
+            },
+            "source": {
+              "const": "matched_privacy_safe_latency_profile"
+            },
+            "source_evidence_sha256": {
+              "const": "1387780aa6033c3f58dfb3ca44ff91a2816f1c957e46e068ba702198fcfd8ac5"
+            },
+            "samples": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "p95_ms": {
+              "type": "number",
+              "maximum": 250.0
+            }
+          },
+          "additionalProperties": false
+        },
+        "p95_latency_within_frozen_budget": {
+          "const": true
+        },
+        "peak_rss_within_frozen_budget": {
+          "type": "boolean"
+        },
+        "production_worker_peak_rss_within_frozen_budget": {
+          "type": "boolean"
+        },
+        "within_frozen_budget": {
+          "type": "boolean"
+        }
+      },
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "runner_latency_within_frozen_budget"
+            ]
+          },
+          {
+            "required": [
+              "production_worker_latency_within_frozen_budget"
+            ]
+          },
+          {
+            "required": [
+              "p1_semantic_slo_within_budget"
+            ]
+          }
+        ]
+      }
+    },
+    "production_overlap": {
+      "type": "object",
+      "required": [
+        "runner_child_lifecycle_ms"
+      ],
+      "properties": {
+        "runner_child_lifecycle_ms": {
+          "type": "object",
+          "required": [
+            "metric",
+            "scope",
+            "samples",
+            "observed_max_ms",
+            "percentile_reported",
+            "queue_wait_ms",
+            "parent_post_exit_ms"
+          ],
+          "properties": {
+            "metric": {
+              "const": "runner_child_lifecycle_ms"
+            },
+            "scope": {
+              "const": "operational_only_not_frozen_latency_or_end_to_end"
+            },
+            "samples": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "observed_max_ms": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "percentile_reported": {
+              "const": false
+            },
+            "queue_wait_ms": {
+              "const": "unmeasured"
+            },
+            "parent_post_exit_ms": {
+              "const": "unmeasured"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "responsiveness": {
+      "type": "object"
+    },
+    "integrity": {
+      "type": "object"
+    },
+    "superseded_evidence": {
+      "type": "object",
+      "required": [
+        "reported_peak_rss_mib",
+        "memory_validity",
+        "overlap_validity",
+        "optimized_away"
+      ],
+      "properties": {
+        "reported_peak_rss_mib": {
+          "const": 270.4883
+        },
+        "memory_validity": {
+          "const": "invalid_observer_process_lifetime_high_water"
+        },
+        "overlap_validity": {
+          "const": "invalid_uncorrelated_descendant_classification"
+        },
+        "optimized_away": {
+          "const": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "gate": {
+      "type": "object",
+      "required": [
+        "decision",
+        "blockers",
+        "future_condition"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

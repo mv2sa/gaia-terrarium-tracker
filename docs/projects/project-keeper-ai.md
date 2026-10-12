@@ -1,0 +1,973 @@
+---
+project: "Keeper AI"
+description: "Deterministic reports workspace with bounded optional Gemini review."
+status: proposed
+current: "Core KA-00–KA-06 deterministic reports & bounded Gemini retained; frame-evidence CV branch retired; timelapse stabilization spun out to standalone project."
+next: "Awaiting explicit authorization to begin KA-00 contracts, safety copy, structured evidence models, and verification fixtures."
+updated: "2026-10-09"
+---
+
+# Project Keeper AI — Execution Tracker
+
+GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Current execution brief (2026-10-10)
+
+**Status:** proposed — awaiting explicit authorization; no implementation has begun. **Authorized
+scope:** planning and documentation only. The 2026-10-09 owner decision retained the deterministic
+Reports core (KA-00–KA-06) and the bounded, optional Google Gemini interpretation of structured
+text/telemetry evidence, and retired the entire frame-evidence CV subtrack (KA-FE0–KA-FE3).
+**Holds:** KA-00 contracts, safety copy, structured evidence models, verification fixtures, any
+Gemini key/enablement, and all image or raster inputs. **Next allowed action:** obtain explicit
+authorization to begin KA-00; do not start implementation from this brief.
+
+- Actual decisions: deterministic evidence is primary and fully functional with AI absent, disabled,
+  rate-limited, rejected, or unconfigured; AI only reads structured deterministic projections and
+  must cite individual evidence IDs, or the whole response is rejected; animal-welfare guidance is
+  monitoring support, not veterinary advice; timelapse stabilization is spun out to
+  [its own project](project-timelapse-stabilization.md).
+- Contracts: [`docs/safety-confidence.md`](../safety-confidence.md), and the retirement ledger in
+  this tracker. Retired CV work is withdrawn, not a stub to build on.
+- Focused tests: none yet — this project has no implementation. Existing deterministic report
+  behavior is covered by `tests/diagnostic-telemetry-*.test.js` and
+  `tests/environment-events-*.test.js`.
+
+## Scope Status and Architectural Separation (2026-10-09 Decision)
+
+On 2026-10-09, the project owner directed: *"scrap this whole CV plan; keep only stabilization into its own
+Timelapse improvement project."*
+
+### Architectural Disposition
+
+1. **Active Core Retained (KA-00 through KA-06):**
+   Project Keeper AI focuses strictly on the deterministic Reports workspace and bounded optional Google Gemini
+   interpretation (reading structured text/telemetry evidence only; zero image, raster, or path inputs).
+2. **Computer Vision Roadmap Retired (KA-FE0 through KA-FE3):**
+   The entire frame-evidence subtrack—including candidate media quality metrics in care reports, weekly
+   sampled-best playback, scene stability classification, and plant/foliage optical coverage—is formally
+   **retired and withdrawn**. None of these items remain active milestones, gates, or next steps.
+3. **Timelapse Stabilization Spun Out:**
+   2D render-stage geometric stabilization for timelapse video generation is separated into its own dedicated
+   tracker: [Project Timelapse Stabilization](project-timelapse-stabilization.md). This avoids conflating
+   timelapse video smoothing with environmental or animal care reporting.
+4. **Research Disposition and Data Protection:**
+   Prior benchmark research is treated strictly as exploratory single-scene qualification (e.g. neutral aggregate
+   alignment support across 54 of 59 comparisons with 5 method conflicts against 1 reference, and six known-shift
+   median 0.17 analysis pixel / worst 2.69 L1 x/y error on 960 long edge). This exploratory analysis serves as
+   qualification context only, not accuracy or static-camera proof, and makes no claim that native Observer audits
+   are complete or original seal metadata is intact. All raw research artifacts, private image directories, and
+   benchmark logs are retained privately rather than destroyed. In accordance with repository contracts, no
+   sensitive private paths, real photos, keeper journals, or exact dataset folders are committed to Git.
+5. **Proposals Excluded from Next Steps:**
+   Green masking, ROI foliage tracking, scene baseline monitoring, report camera quality exposure, weekly CV
+   playback, and multimodal image analysis are NOT next steps; they are permanently retired from Keeper AI.
+
+### Retirement Ledger
+
+| Date | Scope Item | Prior State | Action / Current State | Rationale & Destination |
+| --- | --- | --- | --- | --- |
+| 2026-10-09 | KA-FE0: Private Archive Benchmark | Planned | Retired (Withdrawn) | Owner directive to scrap broad CV roadmap; exploratory benchmark results retained privately outside Git. |
+| 2026-10-09 | KA-FE1: Production Frame Evidence & Weekly Playback | Planned (Gated) | Retired (Withdrawn) | Removed from shared report model and Gemini projections. Reports retain structured non-image evidence; camera-frame analysis/playback branch removed from scope. |
+| 2026-10-09 | KA-FE2: Scene Stability Classification | Planned (Held) | Retired (Withdrawn) | Scene comparability and camera movement classification retired; render-stage 2D image stabilization transferred to standalone [Project Timelapse Stabilization](project-timelapse-stabilization.md). |
+| 2026-10-09 | KA-FE3: Plant Coverage ROI Feasibility | Planned (Held) | Retired (Withdrawn) | Biological optical tracking and ROI foliage coverage completely retired; no production promotion. |
+
+## Architectural Vision and Direction
+
+Project Keeper AI introduces a **deterministic-first Reports workspace** for Gaia Terrarium Tracker,
+paired with bounded, optional Google Gemini interpretation. It deliberately does not restore Project
+Oracle's provider-routing platform, broad report automation, image-analysis paths, or generated-care
+workflows.
+
+The core design principle is **strict separation between deterministic evidence and AI enrichment**:
+
+1. **Evidence is primary and deterministic:** All telemetry summarization, band calculations,
+   lights-on/off segmentation, event-response associations, and diagnostic evaluations are computed
+   deterministically by server algorithms. Reports and diagnostics remain completely functional,
+   informative, and exportable even when AI is absent, disabled, rate-limited, rejected, or unconfigured.
+2. **AI is bounded, optional interpretation:** Google Gemini (`gemini-3.8-flash`) acts strictly as an
+   analytical reader of structured deterministic projections. It cannot calculate new statistics, fetch
+   external data, execute shell commands, alter device configurations, or propose un-grounded hypotheses.
+3. **Whole-response safety and citation gating:** The AI output must strictly reference individual
+   evidence IDs from the projection. If any citation is invalid, if the output schema fails, if
+   forbidden safety language appears, or if an unsupported directional recommendation is made, the
+   entire AI response is rejected without partial rendering.
+4. **Animal welfare and veterinary boundaries:** In strict alignment with
+   [`docs/safety-confidence.md`](../safety-confidence.md), Keeper AI provides monitoring support, not
+   veterinary advice. Medical, health, diagnostic, and emergency inquiries are refused, with immediate
+   referral to a qualified veterinarian and factual summaries of available environmental observations.
+
+---
+
+## Roles and Authority Matrix
+
+Access control enforces strict separation between system configuration (Owner) and daily operational
+use (Keeper and Owner).
+
+| Capability / Action | Owner | Keeper | Demo |
+| --- | --- | --- | --- |
+| Configure, replace, or delete Gemini API key | Yes | No | No |
+| Toggle global Keeper AI enablement | Yes | No | No |
+| Configure global weekly report schedule & timezone | Yes | No | No |
+| Configure daily installation invocation allowance / cap | Yes | No | No |
+| Configure per-scope weekly AI enrichment opt-in (enclosures & reference zones) | Yes | No | No |
+| Configure scheduled keeper notes inclusion policy | Yes | No | No |
+| Invoke on-demand Evidence Review (presets / custom question) | Yes | Yes | Demo synthetic only |
+| View deterministic reports, fleet queue, & diagnostics | Yes | Yes | Read-only |
+| View completed AI reviews & weekly summaries | Yes | Yes | Read-only |
+| Explicitly Save AI Evidence Review (12-week retention, no manual early deletion) | Yes | Yes | No |
+| Manually retry failed on-demand invocation | Yes | Yes | No |
+| Acknowledge Fleet Review Queue items ("Reviewed") | Yes | Yes | No |
+| Invoke Grounded Troubleshooter explanations | Yes | Yes | Demo synthetic only |
+
+---
+
+## Top-Level Reports Workspace (Deterministic Core)
+
+The Reports workspace is elevated to a primary navigation tier as a fifth top-level tab alongside
+Overview, Timeline, Trends, and Settings. It consolidates the current deterministic reporting workflow
+and provides immediate access to both enclosure-specific and installation-wide evidence.
+
+### Workspace Architecture
+
+- **Fifth Top-Level Tab:** Primary navigation entry in the application layout across all form factors,
+  deferring exact route and query identifiers to the implementation contract.
+- **Active Enclosure Default:** Automatically preselects the currently active enclosure from the session
+  or navigation context.
+- **Grouped Scope Selector:** Supports arbitrary facilities with distinct groupings for:
+  - **Enclosures:** Active terrariums managing live inhabitants.
+  - **Reference zones:** External, ambient, room, or unmanaged reference sensors.
+- **Consolidation of Data Report Controls:** Moves on-demand Data Report configuration and export out of
+  Settings and Overview modals directly into the Reports workspace, establishing a single authoritative
+  reporting surface.
+- **Overview Deep Links:** Enclosure cards on the main Overview display explicit shortcuts providing
+  scoped navigation directly to the Reports workspace with the target enclosure preselected (deferring
+  query/path syntax to implementation contract).
+- **Dual Presentation Views:**
+  - **Structured Summary:** Visual cards showing headline coverage, temperature/humidity band compliance,
+    light-cycle response, and event summaries.
+  - **Granular Details:** Full tabular data, sensor coverage metrics, probe inventories, and event-response
+    breakdowns.
+- **Pure Deterministic Export:** Truthful progress and on-demand generation of complete Markdown reports
+  (which can take minutes across large histories) preserving the Data Report's calculated metrics,
+  coverage, gaps, exclusions, and schedule associations without calling any external API.
+- **Compact Notification Indicator:** A subtle per-account "New" indicator (dot/pill without numeric count)
+  appears on the navigation tab and scope list when unviewed weekly reports are ready, clearing upon view.
+
+---
+
+## Provider, Key Lifecycle, and Security Boundaries
+
+Provider integration is restricted to a single provider and model to ensure predictable latency,
+reproducible outputs, and strict schema compliance.
+
+### Model and Storage Invariants
+
+- **Fixed Model Identity:** Google `gemini-3.8-flash` exclusively. The system contains no model picker,
+  no dynamic model fallbacks, no provider routing table, and no support for alternative cloud or local models.
+- **Write-Only Protected Storage:** The API key is entered exclusively in Owner Settings. It is written
+  to an auth-protected local server file with `0600` permissions.
+- **Key Secrecy Invariants:** The API key is write-only in the frontend. It is never returned in API
+  responses, never echoed in error logs, never included in backup archives, and never packaged in diagnostics
+  support bundles.
+- **No Environment Fallback:** The server does not inspect `GEMINI_API_KEY`, `GOOGLE_API_KEY`, or any
+  environment variables. Missing keys in storage mean the provider is unconfigured.
+- **Historical Oracle Separation:** Any legacy keys or configurations from Project Oracle are ignored and
+  never imported or migrated.
+- **Dormant by Default:** The provider ships disabled. Saving or replacing a key does not enable AI.
+  Enablement is blocked until the exact stored key revision successfully executes a synthetic
+  structured-output validation call against Google.
+- **Demo Mode Isolation:** When running in Demo Mode, all AI features utilize local committed synthetic
+  fixtures. The server never reads the production key storage and executes zero outbound network calls.
+
+### Feature Boundaries
+
+To eliminate attack surfaces and runaway execution, the integration enforces the following boundaries:
+
+- **No Open Chat:** No conversational memory, multi-turn chat loops, or freeform assistants.
+- **No Tool or Function Calling:** The model cannot trigger external tools, search engines, web scraping,
+  or internal server operations.
+- **No Autonomous Image Inspection:** Camera frames, photos, and timelapses are never submitted to the
+  multimodal API; Google Gemini operates strictly as an analytical reader of structured deterministic
+  telemetry projections, and all image/path inputs remain excluded.
+- **No Automatic Control Adjustments:** AI recommendations are purely informative; the system cannot
+  programmatically actuate outlets, change target ranges, or alter schedules.
+
+---
+
+## Privacy, PII Redaction, and Data-Use Disclosures
+
+### Data-Use Confirmation Modal
+
+When an Owner enters or replaces a Gemini API key, a mandatory confirmation modal appears before storage:
+
+- **Tier Acceptance:** Both paid and unpaid Google API keys are accepted without automated tier detection.
+- **Data-Use Disclosures:** Explicitly informs the Owner of Google's current API terms, specifically:
+  - Google retains API input and output payloads for up to 55 days for abuse monitoring.
+  - Data processed under unpaid tiers may be reviewed by human annotators and used to train Google models,
+    depending on Google's prevailing terms.
+  - A billing-enabled Cloud project uses Google's paid-service data-use terms; the Owner remains
+    responsible for reviewing the current provider terms for that project.
+- **No Unsupported Claims:** The app avoids all unsupported legal, privacy, or security claims (e.g.,
+  strictly avoids terms like "GDPR certified", "HIPAA compliant", "guaranteed safe", or "fully private").
+
+### Redaction and Sanitization Rules
+
+- **Deterministic Secret, Private-Path, and Common-Pattern PII Redaction:** Prior to serializing any prompt
+  or projection, a deterministic sanitization pass strips:
+  - Auth tokens, session cookies, passwords, and API keys.
+  - Local network hostnames, IP addresses, private system paths, and account identifiers.
+  - Email addresses and phone-like patterns.
+  - Exact saved labels (enclosure names, probe labels) are preserved as necessary operational identifiers
+    rather than generally anonymized.
+  - Incomplete Detection Disclosure: Redaction is heuristic and pattern-based; it cannot guarantee the detection
+    or removal of all personal identifiers, particularly within freeform keeper text.
+- **Keeper Notes Untrusted:** Keeper-authored logbook notes are treated as untrusted text:
+  - On-demand reviews: notes are excluded by default and require explicit per-run opt-in by the invoking user.
+  - Scheduled weekly reports: inclusion of notes is disabled by default, separately Owner-configurable, and
+    requires separate confirmation per scope.
+  - Prompts strictly instruct the model never to quote keeper notes verbatim in its response.
+
+---
+
+## Safety Architecture and Evidence Gating
+
+Keeper AI strictly adheres to [`docs/safety-confidence.md`](../safety-confidence.md). AI analysis is
+evidence-only interpretation designed to assist human keepers in reviewing environmental trends.
+
+### Medical and Emergency Refusal Protocol
+
+- **In-Scope vs. Out-of-Scope Classification:** Queries requesting medical diagnosis, disease identification,
+  injury evaluation, medication dosages, treatment plans, or emergency triage are formally out of scope.
+- **Refusal Behavior:** If a custom question or prompt contains health/medical inquiries, the AI layer
+  is instructed and validated to refuse diagnostic claims:
+  - Emits a standardized monitoring reminder: "Gaia Terrarium Tracker provides environmental monitoring support,
+    not veterinary advice."
+  - Provides a direct recommendation to consult a qualified reptile or amphibian veterinarian.
+  - Factual summaries of recorded observations (e.g. ambient temperature history, basking durations, recorded
+    feeding logs) may still be summarized alongside the refusal, noting data limitations.
+
+### Output Constraints and Confidence Representation
+
+- **Forbidden Phrases:** The AI output is programmatically scanned against forbidden setup-certainty and
+  welfare phrases:
+  - `verified safe`, `certified`, `guaranteed`, `production-ready`, `animal is fine`, `no issue detected`,
+    `healthy range`, `normal range`, `safe range`, `unsafe range`, `confirmed absent`, `diagnosed`.
+  - Detection of ANY forbidden phrase triggers an immediate whole-response rejection.
+- **Review Order Labels:** Findings use only the neutral ordering labels `Review first`, `Review next`,
+  and `Context`, never panic, urgency, or welfare-severity labels.
+- **Uncalibrated Model Confidence:** Gemini confidence indicators (`High`, `Medium`, `Low`) are explicitly
+  labeled as "uncalibrated model confidence" in the UI to prevent false operator certainty.
+
+### Gated Directional Operational Suggestions
+
+The AI may only provide directional recommendations under strict environmental conditions:
+
+- **Directional Environment Suggestions Only:** Suggestions are strictly limited to reviewing possible
+  directional adjustments to environmental operations—such as exploring more or less misting, heating,
+  lighting, or ventilation. The AI is strictly forbidden from prescribing exact numerical device settings,
+  commanding direct hardware actuation, or recommending hardware modifications (such as changing bulb
+  wattages, adding heating elements, or altering electrical fixtures). Any suggestions regarding animal
+  handling, medical treatment, diet, or feeding are strictly prohibited.
+- **Mandatory Gating Prerequisites:** A directional environment suggestion is only valid if:
+  1. The enclosure has a keeper-configured, saved target range or schedule.
+  2. The recommendation cites explicit, typed evidence IDs from the deterministic projection.
+  3. The deterministic evidence demonstrates sufficient temporal coverage (no excessive sensor dropouts).
+  4. There are no confounding environmental events (e.g., simultaneous sensor maintenance, recent hardware
+     changes, or power interruptions).
+- **Whole-Response Rejection:** If Gemini generates a directional suggestion that fails any gating
+  criterion, prescribes exact settings or hardware modifications, or touches prohibited domains, the entire
+  AI response is rejected and discarded.
+
+### Specialized Outputs
+
+- **Veterinary Handoff Document:** A dedicated report preset generates a factual, downloadable Markdown
+  summary accompanied by a complete evidence appendix. It contains zero directional suggestions, zero
+  inferred advice, and purely objective historical telemetry formatted for a veterinary clinician.
+- **Equal-Period Comparison Preset:** Compares two complete, equal calendar periods (e.g., current 7 days vs.
+  prior 7 days) to provide balanced contextual trend analysis without selective windowing.
+
+---
+
+## Usage Accounting, Concurrency, and Throttling
+
+To prevent unexpected billing, token exhaustion, and server overload, Keeper AI implements strict
+installation-wide execution limits.
+
+### Configuration and Observability
+
+- **Configurable Daily Call Cap:** The Owner configures an installation-wide daily invocation limit.
+  The setting includes an explicit "Unlimited" option; the default initial setting is Unlimited.
+- **Comprehensive Invocation Accounting:** Every call to the Google API increments the daily counter,
+  including synthetic connection tests, on-demand reviews, weekly scheduled runs, and manual retries.
+- **Token and Call Observability:** Settings displays total calls, prompt tokens consumed, and output
+  tokens generated for the current installation-local allowance day and the retained 30-day ledger.
+  No financial currency estimates are calculated or displayed.
+- **Single Installation Concurrency & Scheduling Priority:** Provider calls are strictly serialized to
+  exactly one active Gemini call install-wide at any given moment. Interactive on-demand work is prioritized
+  ahead of scheduled background work that has not yet started. Scheduled runs wait for active interactive
+  calls to complete before starting, and active calls run to completion without interruption.
+- **Account Throttling:** A 30-second cooldown is enforced per account between manual AI invocations.
+- **No Hidden Provider Retries:** Provider network failures or HTTP errors immediately return an explicit
+  failure to the caller. The system never silently burns tokens through automatic background retries.
+- **30-Day Sanitized Ledger:** Invocation metadata (timestamp, user ID, role, scope ID, call type, tokens,
+  and HTTP outcome) is persisted in a local 30-day rolling log. Zero prompt text or response bodies are
+  stored in the usage ledger.
+- **No Role Reserves:** There is no dedicated token allowance reserved for Owners; all accounts draw from
+  the same shared daily ceiling.
+
+---
+
+## Detailed Execution Capabilities
+
+```text
++----------------------------------------------------------------------------------------+
+|                                    KEEPER AI STACK                                     |
++----------------------------------------------------------------------------------------+
+|  Deterministic Foundation (KA-00, KA-01)                                              |
+|  - Shared Report Model (Calculators, Gaps, Bands, Event-Response)                      |
+|  - Top-Level Reports Workspace & Truthful Progress Markdown Downloads                 |
+|  - Grouped Enclosures & Reference Zones                                                |
++-------------------------------------------+--------------------------------------------+
+|  On-Demand Review (KA-02)                 |  Weekly Scheduled Pipeline (KA-03)         |
+|  - Explicit Click / Presets / 1.5k Query  |  - Saturday 05:00 Local Schedule           |
+|  - Projection & Evidence IDs              |  - 7-Day Deterministic + Prior-7d Compare  |
+|  - Pre-flight Manifest (Counts & Bounds)  |  - Per-Scope AI Opt-In & Scheduled Notes   |
+|  - Strict Whole-Response 5-Part Gate      |  - 12-Week Rolling Retention & Catch-Up    |
+|  - Ephemeral Memory (~30m) & 12w Save     |  - Atomic/Transactional Publication/ENOSPC |
++-------------------------------------------+--------------------------------------------+
+|  Fleet Review Queue (KA-04)               |  Grounded Troubleshooter (KA-05)           |
+|  - Deterministic Triage (Stale / Targets) |  - Subsystems: Pi, Camera, Report, Backup  |
+|  - Rolling 24h & Source Faults First      |  - Curated Runbooks & Normalized Facts     |
+|  - Basking Probes: (terrarium, label)     |  - Gemini Explains Approved Steps Only     |
+|  - Team "Reviewed" State (No Backup)      |  - No Arbitrary Prompts or Shell Commands  |
+|  - Optional Read-Only AI Briefing         |  - Ephemeral In-App Guidance               |
++-------------------------------------------+--------------------------------------------+
+|  Legacy Retirement & Hardening (KA-06)                                                 |
+|  - Remove Historical Archive UI & Dead Routes                                          |
+|  - Verbatim JSONL Telemetry Preservation (No Scan, No Rewrite, No Backfill)            |
++----------------------------------------------------------------------------------------+
+```
+
+### Capability 1: On-Demand Evidence Review (MVP — KA-02)
+
+The primary interactive tool for keepers to analyze specific enclosure timeframes.
+
+- **Trigger:** Explicit user action only (click "Analyze Evidence").
+- **Query Options:** Five curated bounded prompt presets plus a single-turn custom question (max 1,500
+  characters). The presets are:
+  1. What changed
+  2. Why this appeared for review
+  3. Missing evidence
+  4. Equal-period comparison
+  5. Veterinarian handoff
+- **Timeframe Flexibility:** Operates across all ranges currently supported by the Data Report (current live
+  options: 7, 30, 90, and 365 days, plus custom date ranges up to one year).
+- **Section Selection:** All standard sections (climate summary, sensor coverage, lighting/misting events) are
+  included by default; keeper notes are strictly opt-in per execution.
+- **Single Source of Truth Projection:** The AI projection is extracted directly from the shared structured
+  report model. It never parses rendered Markdown or re-computes raw sensor math.
+- **Deterministic Evidence IDs:** Every summary claim, table row, and metric in the projection is assigned a
+  unique alphanumeric evidence ID (e.g., `E-TEMP-01`, `E-EVENT-04`).
+- **Pre-Flight Manifest:** Displays a pre-send summary in the review form showing the selected date range,
+  selected report sections, fact and record counts, compaction and omission state, destination provider,
+  and a prominent keeper-notes inclusion warning prior to API transmission (it does not show the raw
+  payload or make uncommitted token-count promises).
+- **Deterministic Compaction:** When telemetry and historical evidence approach context boundaries:
+  - Numeric and structured telemetry summaries compact through a versioned deterministic policy.
+  - Keeper-authored items (such as log notes) are never truncated mid-record: whole items are retained or
+    whole items are omitted with explicit omission counts and date bounds.
+  - Telemetry evidence is never vaguely aggregated away; all compactions and omissions are explicitly reported
+    in the projection manifest.
+- **Fixed Five-Part Response Schema:** The response must strictly adhere to a validated five-part structure:
+  1. `answer`: Direct, concise answer to the user query or preset. Health, diagnostic, injury, or emergency
+     inquiries refuse diagnostic advice, issue a veterinary referral, and summarize available objective observations.
+  2. `evidence_backed_findings`: Array of distinct findings derived strictly from the projection. Each finding
+     includes individual evidence IDs, an assigned neutral review-order label, and an uncalibrated model-confidence
+     indicator (`High`, `Medium`, or `Low`). Gated directional environment suggestions (if compliant with all
+     prerequisites) may be included as a bounded field associated with findings/answer, but do not alter or
+     replace the fixed five parts.
+  3. `missing_limited_evidence`: Explicit inventory of missing data, sensor gaps, unmeasured parameters, or
+     truncated intervals.
+  4. `manual_questions_checks`: Suggested physical or manual inspection checks for the human keeper to verify
+     in person.
+  5. `approved_source_views`: Evidence IDs that Gaia maps to allowlisted internal source views. The model
+     cannot author or return executable URLs.
+- **Strict Validation Gating:** If the response violates JSON schema, contains unresolvable evidence IDs,
+  uses forbidden safety copy, prescribes exact numerical settings or hardware modifications, or offers
+  unsanctioned directional advice, the entire response is rejected.
+- **Lifecycle & Storage:**
+  - Active responses reside ephemerally in server memory for ~30 minutes.
+  - Users may download the response locally as Markdown.
+  - Explicit confirmed Save action persists the exact redacted projection, redacted user question, validated
+    response, provenance, and token usage to disk for 12 weeks.
+  - Saved reports have no manual early deletion.
+
+### Capability 2: Weekly Scheduled Reports (KA-03)
+
+An automated background pipeline providing regular facility oversight.
+
+- **Execution Schedule:** Automatically runs every Saturday at 05:00 installation-local time.
+- **Deterministic Installation Sweep:** Every configured enclosure and reference zone receives a complete
+  deterministic report covering the seven complete installation-local dates preceding the run.
+- **Comparative Analysis Window:** Compiles a compact summary of the prior seven-day period for trend comparison.
+- **Granular AI Opt-In:** Weekly AI enrichment is disabled by default for all scopes, including newly created
+  scopes. The Owner may opt in specific scopes individually (covering both enclosures and reference zones)
+  via the Reports workspace.
+- **Scheduled Notes Policy:** Inclusion of keeper notes in scheduled runs is disabled by default, separately
+  Owner-configurable, and requires separate confirmation per scope.
+- **Unified Pipeline Architecture:** Live, scheduled, and catch-up reports execute the exact same codebase,
+  ensuring identical data transformations and safety checks across execution paths.
+- **History and Versioning:** Maintains a 12-week rolling history per scope. Re-running a report produces an
+  immutable new revision without artificial revision limits.
+- **Save Capacity:** Each scope supports up to 12 saved on-demand reviews alongside regular weekly reports.
+- **Artifact Retention and Expiry:** All generated weekly reports and saved reviews are eligible to be
+  pruned at or after 12 weeks from generation. There is no manual early deletion.
+- **Exclusion from Backups:** Keeper AI reports, saved reviews, and shared operational acknowledgements
+  are derived artifacts and are explicitly excluded from application backup archives. Deleting or disabling
+  the Gemini key preserves existing artifacts until their scheduled 12-week expiry.
+- **Storage Architecture & ENOSPC Isolation:** By explicit Owner decision, there is no application-level
+  byte or free-space quota. Report publication must use atomic or transactional publication mechanics and
+  strict `ENOSPC` error isolation, must not mutate primary observation or sensor logs, and must leave existing
+  artifacts intact when publication fails. Host storage exhaustion remains an explicitly accepted risk.
+- **Failure Recovery:**
+  - Runs blocked by daily call caps wait for allowance replenishment.
+  - Provider communication failures require manual retry (no automatic retries).
+  - Deterministic calculation failures retry on server startup or at the next scheduled cycle.
+  - Catch-up sweeps process only the single most recent missing week upon recovery.
+- **Quiet Execution:** Successful runs complete silently. Scoped failures are flagged via unobtrusive badges
+  in Overview and Reports. Outbound notifications (email/push/webhooks) are explicitly deferred.
+
+### Capability 3: Deterministic Fleet Review Queue (KA-04)
+
+Facility-wide monitoring triage for managing multiple terrariums.
+
+- **Deterministic Triage Engine:** Functions autonomously without requiring AI configuration or execution.
+- **Inclusion Criteria:** Surfaces configured scopes meeting specific conditions within a rolling 24-hour window:
+  1. *Source Faults (Ranked First):* Expected and configured monitoring sources (sensor telemetry feeds
+     and camera capture timestamps) unavailable, dropped, or stale beyond established freshness contracts.
+     Unconfigured monitoring sources are marked `Not measured` and do not trigger faults.
+  2. *Target Range Deviations:* Sustained or material sensor deviations from configured target ranges.
+- **Target Evaluation Parity:** Matches the reading selection logic and probe assignments used by Overview.
+  Default thresholds for duration, share, and coverage are frozen following empirical calibration in KA-04.
+- **Structured `baskingProbes` Configuration:**
+  - Keyed explicitly by `(terrarium, label)`.
+  - Supports multiple independent basking probes per enclosure.
+  - Evaluated strictly during active lights-on schedules.
+  - Evaluated independently from ambient temperature cohorts; excluded from ambient baseline statistics.
+  - Never inferred by mux channel, physical port, or text matching on labels.
+  - Renaming or reassigning a probe does not silently transfer the basking designation; the basking marker
+    becomes unavailable pending explicit review and reselection by the keeper.
+- **Shared Team "Reviewed" State:** Keepers can mark an active issue as "Reviewed" with actor and time
+  recorded. The issue remains hidden from the active queue until the condition resolves and recurs, or its
+  evidence changes materially. The reviewed state is local-only and excluded from backups.
+- **User Interface:** High-level summary indicator on Overview; full interactive triage list in Reports.
+- **Optional AI Fleet Briefing:** Keepers may click to request an AI synthesis of current queue items.
+  The AI acts purely as a reader; it cannot add items, remove candidates, change priorities, or resolve issues.
+
+### Capability 4: Grounded Diagnostic Troubleshooter (KA-05)
+
+Guided diagnostic support for system faults across core technical domains.
+
+- **Covered Subsystems:** Sensors and Raspberry Pi connectivity, camera ingestion and capture health,
+  Data Report compilation, timelapse generation, and backup/diagnostics operations.
+- **Deterministic Diagnostics First:** Collects normalized system facts, sanitized bounded error codes,
+  and approved diagnostic checks useful without AI. Never surfaces or passes raw logs, raw exception
+  stack traces/bodies, internal filesystem paths, or credentials to the UI or provider.
+- **Strictly Grounded Explanations:** When requested, Gemini interprets the diagnostics under rigid constraints:
+  - Consumes only normalized system facts, sanitized bounded symptom codes, and curated Gaia runbook step IDs.
+  - Explains and orders approved troubleshooting steps from the official runbook.
+  - Strictly prohibited from inventing diagnostic causes, generating unvetted shell commands, or suggesting
+    arbitrary configuration edits.
+  - If no curated runbook matches the detected symptom, the AI is not called.
+- **Access and Display:** Accessible to Owner and Keeper roles; launches from error banners or queue alerts;
+  renders responses ephemerally within the Reports workspace.
+
+---
+
+## [RETIRED / HISTORICAL] Deterministic Frame Evidence Foundation and Feasibility Subtrack (KA-FE0–KA-FE3)
+
+> **RETIRED SUBTRACK — 2026-10-09 OWNER DECISION**
+>
+> On 2026-10-09, the project owner directed: *"scrap this whole CV plan; keep only stabilization
+> into its own Timelapse improvement project."*
+>
+> In accordance with this directive:
+>
+> - Milestones KA-FE0, KA-FE1, KA-FE2, and KA-FE3 are formally **retired and withdrawn**. No implementation,
+>   production promotion, or gate execution will occur under Keeper AI.
+> - The active Keeper AI architecture retains exclusively the core deterministic reports workspace and bounded
+>   Gemini enrichment (KA-00 through KA-06).
+> - Frame geometric stabilization for timelapse playback has been spun out into standalone project
+>   [`docs/projects/project-timelapse-stabilization.md`](project-timelapse-stabilization.md).
+> - All other CV proposals (plant/foliage coverage, scene stability classification, camera quality metrics in
+>   care reports, weekly sampled-best playback, and multimodal image inspection) are completely retired.
+> - Historical exploratory benchmark research is retained privately outside Git and is not promoted to production.
+>   Sensitive private paths, real photos, raw records, and exact dataset dates/folders are omitted per repository contract.
+> - The specifications below are preserved verbatim for durable historical and architectural provenance.
+
+Project Keeper AI previously planned a deterministic frame-evidence subtrack for possible use across shared
+reports and auxiliary AI projections, while holding every production use behind a deep benchmark
+and explicit promotion decision.
+
+Crucially, **all frame-evidence production capabilities wait on a deep benchmark conducted in KA-FE0
+using existing private archive data and frames**—not merely the plant and scene feasibility lanes. There
+is no assumption that retained media quality metrics from EX-09 are report-reliable for analytical
+reporting without empirical evaluation. KA-FE0 must evaluate candidate metrics, plain-language categories,
+sampling cadences, and thresholds against real private archive conditions across diverse enclosures.
+**KA-FE1 is strictly gated and held** until an explicit, reviewed Owner promotion decision and formal
+tracker amendment.
+
+### Architectural Purpose and Scope Boundaries
+
+- **Assistive Evidence Quality, Not Biological CV:** The frame evidence foundation provides deterministic
+  quality evaluation and representative visual continuity for human keeper review and auxiliary structured
+  report context. It is strictly not biological computer vision: it performs no resident animal detection,
+  health or welfare assessment, behavior or posture scoring, biological growth or tissue-loss modeling, or
+  moisture/drying estimation.
+- **Support for Shared Reports and Keeper AI:** Once promoted, produces deterministic, plain-language
+  summaries for the shared Reports workspace (`KA-01`), feeds the weekly pipeline (`KA-03`), and supplies
+  compact structured counts to auxiliary Gemini review payloads (`KA-02`).
+- **Gated Production Foundation:** Unlike sensor telemetry, camera quality metrics carry distinct optical
+  confounders. All frame-evidence production (KA-FE1) is gated behind KA-FE0's empirical evaluation. The
+  shared Reports workspace (`KA-01`), on-demand AI review (`KA-02`), and weekly pipeline (`KA-03`) maintain
+  full deterministic core telemetry functionality when camera evidence is omitted, unavailable, or held.
+
+### Source Integrity, Isolation, and Data Boundaries
+
+- **Owned Fixed-Camera Archive Only:** Evaluates images exclusively from owned, fixed-mount terrarium
+  camera directories belonging to configured enclosures.
+- **Strictly Prohibited Sources:** The pipeline never ingests or processes manual photo uploads,
+  reference-zone images (which lack enclosure camera context), demo or live stream fallbacks, files from
+  unverified ownership, or symlinked files outside the canonical archive tree.
+- **Zero Observations Log Mutations:** Frame evidence calculations execute zero writes, edits, or appends
+  to primary observation logs (`*-observations.jsonl`). Telemetry logs remain 100% immutable and append-only
+  for human care journals.
+- **Isolated Disposable Sidecar:** Deterministic image metrics are stored strictly in the isolated media
+  quality cache (an ephemeral or persistent SQLite sidecar database at `TMPDIR/gaia-media-quality-cache` or
+  `MEDIA_QUALITY_CACHE_DIR`). Report artifacts are derived, transient (retained for 12 weeks), and
+  strictly excluded from application backup archives and diagnostics bundles.
+
+### Candidate Metric Benchmark Evaluation and Retained Profile Reuse
+
+- **Candidate Status of Retained Metrics:** The starting point is EX-09's canonical bounded raster
+  (`bounded-inter-area-1920-v1`, `INTER_AREA`, long edge 1920, single OpenCV thread) together with the
+  separate `bounded-inter-area-1920-v4` cache/measurement profile and its six retained measurements plus
+  raw focus boolean:
+  - `focus_score`: `cv2.Laplacian(gray, CV_64F).var()`.
+  - `detail_score`: `mean(abs(cv2.Laplacian(gray, CV_64F)))`.
+  - `brightness_mean`: `gray.mean()`.
+  - `saturation_mean`: `mean(HSV saturation channel)`.
+  - `underexposed_pixel_pct`: `mean(gray < 40) * 100`.
+  - `condensation_pct`: `min(100.0, max(whole, bottom_third * 1.8, corners * 2.5))`.
+  - `out_of_focus`: Raw unrounded focus `< 25.0`.
+  They are treated strictly as **candidate metrics** for reporting. Retained quality metrics were
+  calibrated for timelapse filtering, not longitudinal care reporting; **there is zero assumption that
+  retained quality metrics are report-reliable**. KA-FE0 must empirically evaluate their stability,
+  separation, and failure modes across real private enclosure archives before any production adoption.
+- **Candidate Plain-Language Categories:** Production presentation categories are candidate definitions
+  that must be evaluated during the KA-FE0 benchmark:
+  - *Measured / unavailable:* Evaluated slots with decoded frames versus missing or undecodable files.
+  - *Color-like vs. IR-like presentation:* Count of color-like frames (`saturation_mean >= 8`) versus
+    monochrome/IR-like frames (`saturation_mean < 8`); neither category proves the lighting state.
+  - *Dark presentation:* Count of frames meeting dark threshold (`brightness_mean < 30`).
+  - *Low-detail presentation:* Count of frames below the candidate detail threshold (`detail_score < 7.5`),
+    without assigning fog, haze, obstruction, or another cause.
+  - *Out-of-focus:* Count of frames carrying the retained raw `out_of_focus` decision.
+  - *Daily-Best representative availability:* Count of calendar days with at least one frame meeting canonical
+    Daily Best quality standards.
+  Raw numerical scores may appear only in access-controlled local technical details; they do not enter
+  general logs or Gemini payloads.
+- **Specular-Highlight Invariant:** `condensation_pct` appears exclusively as a technical **specular-highlight
+  measure**. It measures saturated pixels with regional weighting; water droplets are only one possible cause,
+  and the metric is blind to diffuse glass fog (where historical fogged frames measured ~0.04% while selected
+  clear examples measured ~3%).
+  It must never independently mean condensation, wetness, drying, surface moisture, or frame exclusion.
+
+### Deterministic Bounded Sampling and Contextual Schedules
+
+- **Candidate Bounded Sampling Policy:** KA-FE0 benchmarks the following proposed cadences rather than treating
+  them as production-ready. Candidate selection uses canonical filename time with a stable lexicographical tie-break:
+  - *7-day reports:* Hourly nearest to `HH:30` (maximum 168 sampled slots).
+  - *30-day reports:* One slot every 3 hours (maximum 240 sampled slots).
+  - *90-day reports:* Four slots per day (maximum 360 sampled slots).
+  - *365-day reports:* One slot per day (maximum 365 sampled slots).
+- **Empty Slot Contract:** An empty sample slot is labeled exactly `no stored frame in slot`. Reports and
+  AI prompts must never report or infer camera downtime, hardware failure, network disconnection, or capture
+  failure from an empty slot.
+- **Retrospective Schedule Context Only:** The current saved lights schedule is applied retrospectively to
+  sampled slots as interpretive context only (e.g. contextualizing expected daylight vs. IR presentation). It
+  never proves whether physical lights actually operated or caused visual changes.
+- **Camera Placement Metadata:** Enclosure camera placement metadata (`inside enclosure`, `outside glass`,
+  `room`, `unknown`) affects limitations copy and feasibility eligibility only; it never alters numerical
+  quality thresholds or condensation inference.
+
+### Quality Runner Priority, Concurrency, and Busy Fallback
+
+- **Cache-First Lookup:** The sampling engine queries the isolated SQLite media quality cache first. Cache
+  hits return immediately with zero subprocess overhead.
+- **Interactive Priority:** Uncached frames are measured by the canonical quality runner
+  (`lib/timelapse-quality-runner.js`). Interactive keeper timelapse generation maintains strict priority over
+  background report compilation.
+- **Bounded Admission & Graceful Fallback:** Background weekly and on-demand report jobs wait for a bounded
+  admission window for runner availability. If the quality runner remains busy with timelapse work, the report
+  job does not block indefinitely; it finalizes the frame evidence section as `unavailable` with an explicit
+  reason (`quality_scanner_busy`).
+- **Anti-Bias Rule:** Reports must never publish partial, selection-biased frame evidence based only on
+  pre-existing cache entries; frame evidence is published either as a complete evaluated sample or as
+  explicitly unavailable.
+- **Strict Production Gating of KA-FE1:** KA-FE1 (production frame evidence summary, shared report camera
+  section, and weekly sampled-best playback) is gated and held. It will not proceed to implementation,
+  release, or merge into the production report pipeline until:
+   1. KA-FE0 completes its deep benchmark against available existing private data and frames across the
+      relevant enclosure, lighting, placement, Bioactive, inventory, and optical contexts.
+   2. The benchmark report establishes reviewed error, false-alert, missingness, and abstention bounds for any
+      metric, category, sampling cadence, or threshold proposed for promotion.
+   3. An explicit, reviewed Owner decision is recorded promoting candidate frame evidence to production, accompanied by
+      a formal tracker amendment.
+  Core telemetry reports in KA-01, KA-02, and KA-03 do not block on KA-FE1; they operate with camera evidence omitted
+  or marked unavailable while KA-FE1 remains held.
+
+### Shared Report Model Integration and AI Privacy Firewall
+
+- **Shared Report Model Component:** Only after KA-FE1 promotion may a Camera evidence section join the shared
+  structured report model (`KA-01`), default-on for camera-capable scopes and selectable off during on-demand
+  or AI review configuration.
+- **Strict Gemini Privacy Firewall:** Google Gemini acts strictly as an analytical reader of aggregated
+  counts. The auxiliary projection passed to Gemini contains ONLY:
+  - Aggregate category counts (measured, dark, low-detail, out-of-focus, color vs. IR).
+  - Representative-day availability counts and sampling coverage percentages.
+  - Plain-language data limitations and missing slot counts.
+- **Absolute Image and Reference Prohibition:** Under zero circumstances are camera frames, raster images,
+  raw pixel bytes, binary buffers, external/internal URLs, local filesystem paths, image filenames, thumbnails,
+  or vector embeddings transmitted to Google Gemini or any external provider. Raw score distributions are
+  also withheld from AI payloads.
+
+### Weekly Sampled-Best Playback (7-Day Reports)
+
+- **Feature Overview:** Every 7-day report (both scheduled weekly runs and on-demand 7-day reviews) offers
+  an embedded **Weekly sampled-best playback** component for quick, scrubbable 7-day visual continuity.
+- **Distinct from Full-Archive Daily Best:** Weekly playback selects exclusively from the bounded hourly
+  sample (maximum 168 frames), not from the unconstrained full-archive photo store.
+- **Canonical Selection Parity:** For each of the seven installation-local dates, a representative frame
+  is chosen using the exact canonical Daily Best criteria from `docs/features/timelapse-media-quality.md`:
+  - Filter out monochrome IR: `saturation_mean >= 8`.
+  - Filter out dark frames: `brightness_mean >= 30`.
+  - Apply the existing Daily Best low-detail policy: `detail_score >= max(7.5, 0.45 * dayMaxDetail)`.
+  - Rank qualifying candidates by highest `detail_score`, then highest `focus_score`, then path order.
+  No secondary focus gate or divergent selection algorithm is introduced.
+- **Strict 7-Dated-Slot Continuity:** The playback timeline preserves all seven discrete dated slots. If a
+  date has no qualifying frame, missing files, or decode errors, that slot renders explicitly as `unavailable`.
+  The timeline never drops, skips, or collapses missing dates, ensuring temporal continuity is never
+  misleadingly compressed.
+- **Zero Background Video Transcoding:** The feature executes zero background MP4 or FFmpeg encoding,
+  avoiding contention with keeper-initiated rendering and derived-video storage churn.
+- **Protected Metadata and View-Time Validation:**
+  - The saved 12-week report artifact stores only protected relative-source identity metadata
+    (`dev:ino:size:mtimeMs:ctimeMs`, relative photo path, date slot).
+  - On viewing, the server revalidates current scope authorization, file ownership, and filesystem stat
+    identity before issuing temporary, short-lived local media references.
+  - Missing or modified original files render the affected playback slot unavailable.
+  - Playback images never enter saved Markdown exports, AI payloads, or backup archives.
+
+### Held Technical Feasibility: Scene Stability (KA-FE2)
+
+- **Objective and Scope:** KA-FE2 investigates whether phase-correlation or Enhanced Correlation
+  Coefficient (ECC) registration on consecutive quality-qualified frames can reliably estimate 2D optical
+  comparability. It is a held technical benchmark, not a production feature.
+- **Optical Comparability vs. Physical Motion:** Registration measures 2D image comparability across frames.
+  It cannot prove physical camera movement, bracket slippage, or physical terrarium disturbance.
+- **Confounding Optical Factors:** The benchmark explicitly accounts for optical confounders that mimic or
+  obscure framing shifts:
+  - Diurnal lighting cycles, shadow drift, and sunbeam angle transients.
+  - Water droplet lensing, mist spray, and diffuse glass condensation.
+  - Biological foliage movement (phototropism, circadian leaf folding).
+  - Inhabitant movement across the field of view.
+  - Camera auto-exposure, auto-white-balance, rotation, zoom, or tilt changes.
+- **Controlled Candidate Outputs:** If benchmarked, candidate classifications are strictly limited to:
+  - `comparable`: High correlation confidence across static hardscape reference features.
+  - `inconclusive`: Optical noise, lighting transients, or obstruction preventing alignment.
+  - `possible framing shift`: Sustained 2D translation offset detected across multiple consecutive clear frames,
+    with bounded translation vectors and response metrics reported in technical detail.
+- **Prohibited Claims:** The system must never claim or infer physical causes (e.g. animal climbing on camera,
+  decor collapse, enclosure breach, or human disturbance).
+- **Gating and Promotion Invariant:** KA-FE2 is held as a private feasibility benchmark. It stays out of
+  production reports, UI views, and Gemini projections until a recorded reproducible benchmark report is
+  reviewed and an explicit Owner decision and tracker amendment are recorded.
+
+### Held Technical Feasibility: Controlled Plant Optical Coverage (KA-FE3)
+
+- **Context and EX-09 Boundary:** EX-09 previously retired automated plant growth and loss metrics due to
+  severe environmental confounding (daily 14-point transients from lighting and gain, phototropism, pruning,
+  and droplet glare). KA-FE3 reopens this domain strictly as a private, controlled feasibility benchmark,
+  not as a product promise.
+- **Absolute Welfare and Biological Boundaries:** Autonomous claims of plant growth, plant loss, plant
+  health, biomass calculation, botanical disease, mold development, surface wetness, drying rate, or
+  animal-plant interaction remain strictly NO-GO.
+- **Mandatory Setup Prerequisites & Calibration Context:** The benchmark evaluates frames exclusively from
+  installations satisfying strict physical, biological, and operational controls:
+  1. Bioactive habitat mode effective/on and configured plant inventory. Both are mandatory calibration context
+     for any green/foliage method; without this contextual calibration, the system emits NO green/plant output
+     (strict abstention).
+  2. Keeper-marked, predominantly green target plant species.
+  3. Keeper-drawn per-plant polygon Region of Interest (ROI) defining visible target foliage.
+  4. Fixed same-phase capture at a benchmark-selected phase derived from saved schedule context; no phase is
+     pre-approved before the private data establishes its repeatability.
+  5. Rigid, stable physical camera mount.
+  6. Explicit keeper attestation of locked camera exposure, fixed white balance, and disabled auto-gain.
+  7. Clear optical path (internal camera mount or clean, un-misted viewing glass).
+  8. Manual baseline epoch reset initiated after any physical intervention (pruning, glass cleaning, decor
+     movement, plant relocation, or camera adjustment).
+- **Private Evaluation Workspace:** All evaluation frames remain outside Git in an approved external private
+  workspace. Only neutral, aggregated statistical benchmark evaluations are committed after privacy review.
+- **Experimental Methodology:** Testing explores multi-stage CV pipelines (such as static hardscape image
+  registration paired with Excess Green Index [ExGR], HSV hue/saturation masking, and Otsu adaptive
+  thresholding within the keeper ROI). No algorithm is pre-approved.
+- **Projected Optical Coverage & Discontinuity Contract:**
+  - The metric is formally designated **projected optical coverage** (the percentage of 2D ROI pixels matching
+    green foliage thresholds).
+  - Every quality- and comparability-qualified data point is folded into the experimental trend.
+  - Abrupt drops (including large single-day decreases) are recorded as optical discontinuities within the
+    ongoing trend; they must NEVER be labeled as plant loss, plant death, pruning, animal damage, or tissue necrosis.
+  - An optical discontinuity does NOT automatically reset the epoch or split the trend; it remains in the
+    continuous experimental optical series unless the Owner separately performs the manual epoch-reset workflow.
+- **Strict Scope and Abstention:** The benchmark evaluates keeper-marked green foliage only. Variegated,
+  red, purple, moss-heavy, or non-green species abstain completely. Without the verified calibration context
+  of an effective bioactive state and a configured plant inventory, all foliage analysis abstains and emits
+  zero output.
+- **Promotion Gating:** The benchmark deliverables report reliability, false-alarm rates, and abstention
+  boundaries. Any promotion to product status requires an explicit, separate Owner review, demonstrable keeper
+  value, and a formal tracker amendment. Zero plant coverage metrics enter production reports or Gemini AI prompts.
+
+---
+
+## Persistence, Provenance, and Privacy Contracts
+
+- **Explicit Save Workflows:** Saving an on-demand review requires an affirmative confirmation modal on
+  every save, preventing accidental persistence of sensitive queries. Saved reports have no manual early deletion.
+- **Saved Payload Integrity:** Persists the exact redacted projection sent to Google, the redacted user question
+  (for custom queries or selected presets), the validated five-part structured response, execution metadata,
+  and token usage.
+- **Visual Attribution & Audit Metadata:** All AI-generated content bears a clear, compact visible attribution
+  badge: `Keeper AI`. Accessible inspection details and export metadata include:
+  - Provider identity (`Google`), model name (`gemini-3.8-flash`), and model version.
+  - Prompt version and response schema version.
+  - Exact generation timestamp.
+  - Invoking user display name and assigned role.
+  - Generation state: scheduled, on-demand, saved, or exported.
+- **All Derived Artifacts Excluded from Backup:** Generated reports, saved reviews, and shared operational
+  acknowledgements are local-only and excluded from application backup archives.
+- **Zero Secret & Raw Payload Leakage:** Hidden system prompts, developer instructions, raw HTTP request/response
+  headers, raw provider response bodies/envelopes, and API keys are strictly excluded from saved artifacts,
+  diagnostics bundles, and server logs.
+
+---
+
+## Legacy Oracle Retirement (KA-06)
+
+To eliminate architectural debt and confusion:
+
+- **Historical Archive UI and Route Retirement:** The legacy Historical analysis archive UI, its associated
+  routes, and code used exclusively by that active archive surface are removed from the application. Historical
+  compatibility readers and data-protection behavior outside that surface remain unless separately reviewed.
+- **Immutable Historical Telemetry:** Preserves every historical byte and existing backup/data-integrity
+  behavior; raw observation logs (`*-observations.jsonl`) and telemetry records remain 100% untouched.
+- **Zero Historical Scanning, Deletion, or Backfill:** The system performs no background scanning,
+  parsing, rewriting, deletion, or backfilling of legacy Oracle analysis records.
+- **Clean Namespace:** Keeper AI uses dedicated, isolated storage paths and never imports or reads legacy
+  Oracle artifacts.
+
+---
+
+## Milestone Ledger
+
+| ID | Status | Deliverable | Acceptance Evidence Path |
+| --- | --- | --- | --- |
+| KA-00 | Planned | Canonical contracts, safety/privacy copy, structured report projection model, evidence ID indexing, and synthetic verification fixtures. | Focused unit tests verify projection models, deterministic redaction, schema definitions, and evidence ID consistency across sample enclosures. |
+| KA-01 | Planned | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | UI/DOM tests, accessibility audit, navigation journey tests, and parity verification with existing Data Report downloads. |
+| KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
+| KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
+| KA-02 | Planned | On-demand Evidence Review MVP: Gemini client, key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, and 12w save. | Integration tests with mocked Google API; Owner synthetic live smoke; rejection tests for schema/safety/citation failures; usage cap enforcement; functions cleanly without camera CV evidence; CV branch retired. |
+| KA-03 | Planned | Saturday 05:00 local weekly pipeline, 7-day comparative analysis, per-scope AI opt-in, 12-week retention, and ENOSPC/atomic write isolation. | Scheduled cron tests, DST/timezone boundary tests, catch-up logic tests, disk failure isolation, and simulated weekly sweeps; functions cleanly without camera CV evidence; CV branch retired. |
+| KA-04 | Planned | Deterministic Fleet Review Queue, `baskingProbes` configuration, review state tracking, and optional read-only AI queue briefing. | Triage logic tests, rolling 24h window tests, basking probe separation tests, shared "Reviewed" persistence, and AI briefing tests. |
+| KA-05 | Planned | Grounded Troubleshooter: diagnostic fact collectors, curated Gaia runbook mappings, and strict step-ordering AI explanations. | Subsystem diagnostic tests (Pi, camera, report, backup); hallucination guards; strict rejection when runbooks are missing. |
+| KA-06 | Planned | Legacy Historical analysis archive UI/route retirement, end-to-end integration hardening, security review, and documentation finalization. | Verification of dead route removal; proof of untouched raw JSONL logs; full local release gate pass (`npm run ci:all`). |
+| KA-FE2 | Retired | [RETIRED 2026-10-09] Held scene-stability optical comparability benchmark. | Withdrawn by owner directive on 2026-10-09. 2D render stabilization spun out to Project Timelapse Stabilization; scene classification retired; no pending tasks. |
+| KA-FE3 | Retired | [RETIRED 2026-10-09] Held plant-coverage optical ROI benchmark. | Withdrawn by owner directive on 2026-10-09. Foliage/ROI coverage tracking fully retired; no pending tasks. |
+
+---
+
+## Milestone Dependency Graph
+
+### Active Milestone Dependency Graph
+
+```text
+KA-00: Contracts, Evidence Model & Safety Language
+  |
+  v
+KA-01: Deterministic Reports Workspace
+  |
+  v
+KA-02: On-Demand Evidence Review (Pure Telemetry Projection + Bounded Gemini Reader)
+  |
+  v
+KA-03: Weekly Scheduled Reports (Saturday 05:00 Local Telemetry Pipeline)
+  |
+  v
+KA-04: Deterministic Fleet Review Queue & Basking Probes
+  |
+  v
+KA-05: Grounded Diagnostic Troubleshooter
+  |
+  v
+KA-06: Legacy Archive Removal, Hardening & Integrated Release
+```
+
+### [RETIRED] Historical CV Subtrack Graph (Withdrawn 2026-10-09)
+
+```text
+KA-FE0: Deep Private Frame Evidence Benchmark [RETIRED]
+  |
+  +-----------------------------------+-----------------------------------+
+  |                                   |                                   |
+  v                                   v                                   v
+KA-FE2: Scene Stability [RETIRED]    KA-FE3: Plant Coverage [RETIRED]    [Owner promotion gate]
+(Render stabilization moved to                                             |
+Timelapse Stabilization project)                                           v
+                                                                         KA-FE1: Production Frame
+                                                                         Evidence & Playback [RETIRED]
+```
+
+---
+
+## Non-Goals
+
+The following capabilities are explicitly outside the scope of Project Keeper AI:
+
+- Multi-provider LLM routing, provider fallback chains, or local Ollama execution.
+- User-selectable model pickers or arbitrary model testing interfaces.
+- Freeform open chat, conversational memory, or interactive chatbots.
+- Autonomous multimodal image, camera frame, or timelapse video interpretation.
+- Frame evidence, camera quality reporting, and weekly sampled-best playback in care reports (subtrack retired 2026-10-09).
+- Timelapse video 2D stabilization (moved to standalone [Project Timelapse Stabilization](project-timelapse-stabilization.md)).
+- Autonomous biological computer vision (estimating plant growth/loss/health, biomass, botanical disease, mold, visual wetness/drying, animal presence, or resident interaction).
+- Green or plant foliage optical analysis, ROI masking, or scene comparability classification (retired 2026-10-09).
+- Background video transcoding or MP4/FFmpeg encoding pipelines for report artifacts or weekly playback.
+- Submitting camera frames, raster images, raw pixels, URLs, file paths, thumbnails, or vector embeddings to Gemini or external APIs.
+- Physical camera disturbance, bracket slippage, or physical movement claims derived solely from 2D optical registration.
+- Web search grounding, browsing, or external API tool-calling.
+- Automated hardware control changes, relay switching, or schedule manipulation.
+- Direct medical diagnosis, veterinary prescriptions, or animal health certifications.
+- Outbound notifications via email, webhooks, SMS, or mobile push services.
+- Automatic scanning, parsing, migration, or backfilling of legacy Oracle analysis records.
+
+---
+
+## Accepted Risk Ledger
+
+### Active Accepted Risks
+
+| Risk Description | Severity | Accepted Rationale & Engineering Mitigation |
+| --- | --- | --- |
+| **Google API Terms & Data Retention** | Medium | Paid and unpaid keys are accepted without tier detection. Google may retain payloads for 55 days for abuse monitoring. **Mitigation:** Mandatory confirmation modal at key entry disclosing terms; heuristic secret and PII redaction prior to sending; on-demand notes require explicit per-run opt-in, and scheduled notes require separate Owner configuration and confirmation per scope. |
+| **Incomplete PII Redaction** | Low | Pattern-based redaction cannot guarantee removal of all personal identifiers in freeform text. **Mitigation:** Explicit UI disclosure warning keepers not to enter sensitive PII in notes; notes are excluded by default, requiring explicit per-run opt-in for on-demand reviews and separate Owner configuration and confirmation per scope for scheduled weekly runs. |
+| **12-Week Fixed Artifact Retention** | Low | Reports and saved reviews are eligible to be pruned at or after 12 weeks from generation with no manual early deletion. **Mitigation:** Every Save is confirmed; artifacts and acknowledgements are excluded from backups and become eligible for automatic pruning after the bounded retention period. |
+| **No Application Storage / Quota Cap** | Medium | No application-level byte or free-space ceiling is enforced on report storage. **Mitigation:** Explicitly accepted by Owner; persistence routines enforce atomic or transactional publication mechanics with strict `ENOSPC` error isolation so core observation JSONL is never corrupted. |
+| **Uncalibrated Model Confidence** | Low | Model-assigned confidence ratings (`High`/`Medium`/`Low`) do not reflect statistical calibration. **Mitigation:** UI explicitly labels confidence as "uncalibrated model confidence"; forbidden phrase checks prevent overclaiming. |
+
+### [HISTORICAL / RETIRED SUBTRACK] Previously Proposed Frame Evidence Risks (Withdrawn 2026-10-09)
+
+> **HISTORICAL NOTICE — RETIRED PROPOSALS (NOT ACTIVE GATES)**
+>
+> On 2026-10-09, the entire frame-evidence subtrack (KA-FE0 through KA-FE3) was formally retired and
+> withdrawn. The six risk entries below are preserved **verbatim** from the original proposal for
+> durable architectural provenance. They do not represent active project risks, requirements, or
+> acceptance gates for Project Keeper AI.
+>
+> The retired branch's backup exclusions also covered weekly playback metadata and media quality
+> sidecars, which Keeper AI no longer proposes to produce. Existing Timelapse cache isolation and
+> backup exclusions remain governed by the [media quality contract](../features/timelapse-media-quality.md).
+>
+> **Retirement disposition summary:**
+>
+> - *Quality Metrics in Reports / Sampling Bias / Disposable Cache / Weekly Playback:* Retired with the
+>   withdrawal of KA-FE0 and KA-FE1. Reports retain structured non-image evidence only, and the
+>   quality runner is not invoked for reports.
+> - *Foliage Detection:* Botanical optical tracking was completely withdrawn with KA-FE3.
+> - *Optical Confounders / Scene Stability:* Optical scene comparability tracking was withdrawn with
+>   KA-FE2; 2D render-stage video stabilization was spun out to standalone
+>   [Project Timelapse Stabilization](project-timelapse-stabilization.md).
+
+| Risk Description | Severity | Accepted Rationale & Engineering Mitigation |
+| --- | --- | --- |
+| **Unverified Quality Metrics in Analytical Reporting** | Medium | Retained EX-09 media quality metrics were optimized for timelapse frame filtering, not analytical environmental reporting; assuming they are report-reliable risks misleading reporting or false certainty. **Mitigation:** Production deployment (KA-FE1) is strictly gated behind KA-FE0's deep private-archive benchmark; candidate metrics and thresholds must prove reliability before Owner promotion. |
+| **Uncalibrated Foliage Detection Without Bioactive Context** | Low | Attempting green/foliage detection on arbitrary or non-bioactive enclosures risks false alarms on artificial decor or bare setups. **Mitigation:** Bioactive effective state and configured plant inventory are mandatory calibration context; without both, the system emits zero green/plant output. |
+| **Sampling Bias in Sparse Frame Capture** | Low | Periodic nearest-slot sampling (hourly HH:30, 3h, 4/day, 1/day) reflects available captured frames rather than continuous camera uptime. Empty slots indicate `no stored frame in slot` and must not be interpreted as proven hardware downtime or capture failure. **Mitigation:** Plain-language category counts explicitly state sampled versus unavailable slots; reports and AI prompts never extrapolate continuity or hardware availability over missing frames. |
+| **Optical Confounders in Frame Metrics** | Medium | Lighting shifts, overhead misting droplets, glass condensation, and foliage movement confound 2D registration, detail scores, and green-mask segmentation. **Mitigation:** `condensation_pct` is restricted to a technical specular-highlight measure and never implies wetness or drying; feasibility tracks remain strictly held private benchmarks without product promotion or Gemini exposure. |
+| **Disposable Media Quality Cache Misses / Loss** | Low | The SQLite media quality cache is ephemeral scratch or persistent sidecar; evictions or cache loss require on-demand re-measurement by the quality runner. **Mitigation:** Weekly and report generation applies a bounded admission window and gracefully falls back to marking frame evidence unavailable if the quality runner is busy with keeper timelapse work, never blocking report completion indefinitely or relying on biased partial cache data. |
+| **Weekly Playback Source Invalidation** | Low | Weekly sampled-best playback relies on local relative source files rather than re-encoded MP4 videos. If underlying photo files are moved, deleted, or altered, playback slots become unavailable. **Mitigation:** Playback verifies current scope, ownership, and `dev:ino:size:mtimeMs:ctimeMs` file identity on view before issuing short-lived local media references; missing originals render explicit unavailable gaps without breaking report continuity. |
+
+---
+
+## Deferred Projects
+
+- **Outbound Notification Infrastructure:** Automated email alerts, webhook triggers, and push notifications
+  for weekly report availability, fleet queue escalations, or sensor faults are deferred to a dedicated
+  subsequent project.
+
+---
+
+## Verification Contract
+
+### Active Verification Standards
+
+Implementation milestones must satisfy the following verification standards:
+
+1. **Deterministic Calculation Parity:** The shared structured evidence model must produce outputs identical
+   to existing Data Report calculations for all timeframes, schedules, and probe groupings.
+2. **Provider Isolation in CI:** All CI test suites must mock Google Gemini API interactions; zero real
+   outbound network requests are permitted during automated testing.
+3. **Owner Live Smoke:** First activation in production requires a successful synthetic structured-output
+   smoke test executed by the Owner via Settings.
+4. **Boundary and Security Audits:**
+   - Role-based authorization tests for every new route.
+   - Rejection verification for prompt injection attempts and malformed inputs.
+   - Schema validation, citation verification, and forbidden-phrase rejection coverage.
+   - Concurrency locking tests (verifying exactly one active call install-wide) and rate-limit throttling.
+   - Arbitrary terrarium and reference zone scope handling.
+   - Timezone transition and daylight saving time (DST) calculations for weekly scheduling.
+   - Atomic or transactional persistence verification and `ENOSPC` failure isolation.
+   - Strict Demo Mode network isolation.
+   - Confirmation that backup and support archives contain zero AI keys, reports, or usage ledgers.
+5. **Full Repository Gate:** Integrated milestone releases must pass the complete repository test ladder
+   via `npm run ci:all`.
+
+### [HISTORICAL / RETIRED SUBTRACK — NOT ACTIVE GATES] Retired Frame Evidence & Feasibility Verification
+
+The verification standards below belonged to the retired KA-FE0–KA-FE3 proposals and are retained
+strictly for historical provenance. They are NOT active gates or acceptance requirements for Project
+Keeper AI:
+
+1. **Item 6 (KA-FE0 / KA-FE1) — Frame Evidence Benchmark & Gated Production Verification [RETIRED]:**
+   - Deep benchmark across existing private archive data and frames evaluating candidate metrics (`focus_score`, `detail_score`, `brightness_mean`, `saturation_mean`, `underexposed_pixel_pct`, `condensation_pct`, `out_of_focus`), candidate plain-language categories, sampling cadences, and exclusion thresholds.
+   - Zero presumption of report reliability for retained metrics prior to benchmark evaluation.
+   - Gated promotion verification: KA-FE1 remains strictly held until an explicit, reviewed Owner promotion decision and tracker amendment are recorded.
+   - Exact sampling cadence, stable tie-break resolution, DST transitions, and installation-local date handling across 7d, 30d, 90d, and 365d ranges.
+   - Enclosure scope ownership filtering and date-tree pruning over large hierarchies (>100,000 unrelated files) without symlink traversal.
+   - Parity evaluation with canonical Timelapse Daily Best selection and ranking criteria (`saturation_mean >= 8`, `brightness_mean >= 30`, `detail_score >= max(7.5, 0.45 * dayMaxDetail)`).
+   - Plain-language overlapping category counts (measured/unavailable, color-like/IR-like, dark, low-detail, out-of-focus, representative availability) and verified `no stored frame in slot` empty-slot reason handling.
+   - Quality runner priority and concurrency: timelapse jobs maintain priority, bounded admission timeout gracefully returns unavailable status on busy scanner, and partial cache hits are never presented as complete evidence.
+   - Media quality cache hit/miss semantics, profile ID matching, and stat-identity (`dev:ino:size:mtimeMs:ctimeMs`) invalidation.
+   - Weekly playback seven dated slot continuity: missing, unqualifying, or altered frames render explicit `unavailable` slots without compressing temporal continuity; zero background MP4/FFmpeg execution.
+   - Media reference security: strictly local, short-lived media references issued only after revalidating current scope/ownership/stat identity on view; zero inclusion of image bytes, URLs, paths, or playback frames in saved exports, AI payloads, or application backups.
+   - Camera-less and reference-zone scope isolation: scopes without configured cameras or reference zones omit camera evidence cleanly without error.
+   - Byte-identical preservation of raw observation logs (`*-observations.jsonl`).
+   - Programmatic inspection confirming zero forbidden safety copy across all frame evidence and playback interfaces.
+2. **Item 7 (KA-FE2) — Scene Stability Feasibility Benchmark [RETIRED]:**
+   - Synthetic known translation tests and private real image evaluation measuring false-alert and inconclusive rates across diurnal lighting cycles, glass fogging/droplets, and foliage motion.
+   - Absence of automated promotion criteria: benchmark results require explicit Owner review and tracker amendment before any production consideration.
+3. **Item 8 (KA-FE3) — Plant Coverage Feasibility Benchmark [RETIRED]:**
+   - Private train/evaluation split partitioned by enclosure and observation epoch in an external approved workspace.
+   - Manually reviewed ROI masks, quality filter failures, no-change negative controls, maintenance pruning, and discontinuity events.
+   - Strict enforcement of calibration context: verification that Bioactive effective state (`Bioactive effective/on`) and configured plant inventory are required, and that the absence of either condition strictly results in zero green/plant output (complete abstention).
+   - Proposed explicit measured acceptance and abstention criteria reviewed and approved by Owner prior to benchmark execution (without adopting unreviewed exact frame-count or metric thresholds in advance).
+   - Rejection of automated biological growth/loss/health, biomass, disease, or animal interaction claims; raw green-mask drops treated strictly as un-attributed optical coverage discontinuities.

@@ -1,0 +1,64 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const {
+  CANONICAL_FILES, EXPECTED_CANONICAL, EXPECTED_RENDERED, EXPECTED_COMPACT_INLINE_BYTES, GENERATED_FILES,
+  sha256, svgMetrics, normalizedGeometry, compactInlineMarkup, injectCompactInlineMarkup,
+  renderSvgPng, encodeIco, expectedOutputs, checkBrandAssets, syncBrandAssets, parseArgs, main
+} = require('../scripts/build-brand-assets');
+
+const repoRoot = path.resolve(__dirname, '..');
+const source = kind => fs.readFileSync(path.join(repoRoot, CANONICAL_FILES[kind]));
+function fixtureRoot() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-brand-assets-'));
+  for (const file of Object.values(CANONICAL_FILES)) { const target = path.join(root, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(repoRoot, file), target); }
+  const splash = path.join(root, 'public/html/02-body-loading-splash.html'); fs.mkdirSync(path.dirname(splash), { recursive: true }); fs.writeFileSync(splash, '<div><!-- gaia-compact-inline:start --><!-- gaia-compact-inline:end --></div>'); return root;
+}
+function dimensions(bytes) { return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)]; }
+
+describe('Gaia brand asset generator', () => {
+  test('freezes all three canonical hashes, geometry, viewBox, colors, and path count', () => {
+    const geometries = Object.keys(CANONICAL_FILES).map(kind => { const bytes = source(kind); expect(svgMetrics(bytes)).toEqual(EXPECTED_CANONICAL[kind]); return normalizedGeometry(bytes); });
+    expect(new Set(geometries).size).toBe(1);
+  });
+
+  test('creates the approved compact inline body exactly once and preserves the canonical viewBox', () => {
+    const markup = compactInlineMarkup(source('compact'));
+    expect(markup).toMatch(/^<svg class="gaia-compact-mark" viewBox="0 0 1024 1024"/);
+    expect(Buffer.byteLength(markup)).toBe(EXPECTED_COMPACT_INLINE_BYTES);
+    expect(markup).not.toMatch(/<(?:script|image|foreignObject)\b|\b(?:href|xlink:href)\s*=/i);
+    const output = injectCompactInlineMarkup(Buffer.from('<!-- gaia-compact-inline:start --><!-- gaia-compact-inline:end -->'), source('compact')).toString();
+    expect((output.match(/gaia-compact-mark/g) || []).length).toBe(1);
+    expect(() => injectCompactInlineMarkup(Buffer.from(`<span class="gaia-compact-mark"></span>${'<!-- gaia-compact-inline:start --><!-- gaia-compact-inline:end -->'}`), source('compact'))).toThrow(/existing compact mark/);
+  });
+
+  test('keeps nested attributes byte-significant during geometry comparison', () => {
+    const mutated = source('compact').toString().replace('id="gaia-badge-base"', 'width="999" id="gaia-badge-base"');
+    expect(normalizedGeometry(Buffer.from(mutated))).not.toBe(normalizedGeometry(source('full')));
+  });
+
+  test('uses deterministic resvg PNGs and embeds their exact bytes in ICO', () => {
+    const png16 = renderSvgPng(source('micro'), 16); const png32 = renderSvgPng(source('compact'), 32);
+    expect(dimensions(png16)).toEqual([16, 16]); expect(dimensions(png32)).toEqual([32, 32]);
+    expect(renderSvgPng(source('micro'), 16)).toEqual(png16);
+    expect(sha256(png16)).toBe(EXPECTED_RENDERED['public/favicon-16x16.png']); expect(sha256(png32)).toBe(EXPECTED_RENDERED['public/favicon-32x32.png']);
+    const ico = encodeIco(png16, png32); expect(sha256(ico)).toBe(EXPECTED_RENDERED['public/favicon.ico']);
+    expect(ico.subarray(38, 38 + png16.length)).toEqual(png16); expect(ico.subarray(38 + png16.length)).toEqual(png32);
+  });
+
+  test('checks by default, writes explicitly, and remains byte-idempotent', () => {
+    const root = fixtureRoot(); try {
+      expect(checkBrandAssets({ rootDir: root })).toMatchObject({ ok: false, stale: GENERATED_FILES }); syncBrandAssets({ rootDir: root });
+      const first = new Map(GENERATED_FILES.map(file => [file, fs.readFileSync(path.join(root, file))])); expect(checkBrandAssets({ rootDir: root })).toMatchObject({ ok: true, stale: [] }); syncBrandAssets({ rootDir: root });
+      for (const [file, bytes] of first) expect(fs.readFileSync(path.join(root, file))).toEqual(bytes);
+      fs.appendFileSync(path.join(root, 'public/favicon.svg'), 'stale'); expect(checkBrandAssets({ rootDir: root }).stale).toEqual(['public/favicon.svg']);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  test('supports only explicit sync CLI flags and never writes during check', () => {
+    expect(parseArgs([])).toEqual({ write: false }); expect(parseArgs(['--write'])).toEqual({ write: true }); expect(parseArgs(['--sync'])).toEqual({ write: true }); expect(() => parseArgs(['--force'])).toThrow('Unknown argument');
+    const root = fixtureRoot(); const logger = { log: jest.fn(), error: jest.fn() }; const exit = jest.fn(); try { main({ rootDir: root, logger, exit }); expect(exit).toHaveBeenLastCalledWith(1); expect(fs.existsSync(path.join(root, 'public/favicon.svg'))).toBe(false); main({ argv: ['--write'], rootDir: root, logger, exit }); expect(exit).toHaveBeenLastCalledWith(0); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+});

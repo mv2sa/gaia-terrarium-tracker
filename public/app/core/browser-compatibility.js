@@ -1,0 +1,65 @@
+import { installCompatibilityAction } from './events.js';
+
+export const BRIDGED_INLINE_GLOBAL_NAMES = [
+  'removeSensorProbe',
+  'openImageLightbox',
+  'showToast',
+  'fetchData',
+  'loadTrends',
+  'startDemoModeFromOnboarding',
+  'exitDemoMode',
+  'downloadBackupArchive',
+  'dryRunRestoreArchive',
+  'applyRestoreArchive',
+  // EV-01A2 resident-context error-state retry CTAs (renderErrorState()'s `retry.onClick`).
+  'loadBaseline'
+];
+
+// Endpoints that describe the INSTALLATION rather than one enclosure. Scoping these to the active
+// terrarium is misleading: the server ignores the parameter, so the request would imply a
+// per-enclosure answer that does not exist.
+const INSTALL_WIDE_API_PATHS = new Set(['/api/sensors/map', '/api/sensors/map/cancel', '/api/overview', '/api/live-monitor-mode']);
+
+export function installScopedFetch(ctx, windowObj = window) {
+  const originalFetch = windowObj.fetch;
+  windowObj.fetch = function(input, init) {
+    if (typeof input === 'string' && input.startsWith('/api/') && input !== '/api/demo' &&
+        !input.startsWith('/api/demo/') && !INSTALL_WIDE_API_PATHS.has(input.split(/[?#]/)[0])) {
+      input = ctx.deps.apiPathForTerrarium(input, ctx.state?.activeTerrarium);
+    }
+    const method = String(init?.method || input?.method || 'GET').toUpperCase();
+    if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return originalFetch(input, init);
+    ctx.state.pendingBrowserWrites = (ctx.state.pendingBrowserWrites || 0) + 1;
+    try {
+      return Promise.resolve(originalFetch(input, init)).then(response => {
+        // Saving is not finished at headers: retain protection during canonical response reads.
+        for (const name of ['json', 'text', 'blob', 'arrayBuffer', 'formData']) {
+          if (typeof response?.[name] !== 'function') continue;
+          const read = response[name].bind(response);
+          response[name] = (...args) => {
+            ctx.state.pendingBrowserWrites++;
+            return Promise.resolve().then(() => read(...args)).finally(() => { ctx.state.pendingBrowserWrites--; });
+          };
+        }
+        return response;
+      }).finally(() => { ctx.state.pendingBrowserWrites--; });
+    } catch (error) {
+      ctx.state.pendingBrowserWrites--;
+      throw error;
+    }
+  };
+  return windowObj.fetch;
+}
+
+function installBrowserCompatibilityGlobals(ctx, windowObj = window) {
+  if (typeof windowObj === 'undefined') return [];
+  const actions = ctx?.actions || {};
+  return BRIDGED_INLINE_GLOBAL_NAMES
+    .map(name => [name, actions[name]])
+    .filter(([, handler]) => typeof handler === 'function')
+    .map(([name, handler]) => installCompatibilityAction(windowObj, name, handler));
+}
+
+export function init(ctx, windowObj = window) {
+  return installBrowserCompatibilityGlobals(ctx, windowObj);
+}

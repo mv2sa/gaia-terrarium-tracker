@@ -1,0 +1,145 @@
+/* ─── Tooltips and contextual help (issue #589) ────────────────────────
+   Supplementary descriptions only. Critical, destructive, validation, consent, and welfare
+   information must stay persistent and never be tooltip-only. Geometry is computed in
+   public/app/domain/tooltip-geometry.js; this partial owns the visual layer only. The tooltip is
+   pointer-events: none so it can never block its trigger, and every value resolves through a token.
+
+   Opaque surface: the translucent card tint is layered over a solid --forest-dark base, so page
+   content behind the bubble can never read through and double with the copy. Body text stays
+   ~15:1 against the composited surface regardless of what is behind it. backdrop-filter is
+   intentionally not used — an opaque surface makes it a no-op and it never guaranteed legibility. */
+
+.tooltip {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  top: 0;
+  left: 0;
+  max-width: min(16rem, calc(100vw - 2 * var(--space-3)));
+  padding: var(--space-2) var(--space-2-5);
+  border: var(--space-hairline) solid var(--card-border);
+  border-radius: var(--radius-md);
+  background-color: var(--forest-dark);
+  background-image: linear-gradient(var(--card-bg), var(--card-bg));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--duration-quick) var(--ease-standard), visibility var(--duration-quick) var(--ease-standard);
+}
+
+.tooltip[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  animation: tooltip-appear var(--duration-quick) var(--ease-standard);
+}
+
+@keyframes tooltip-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Stable caret: a rotated square sharing the tooltip surface, with only the outward borders so it
+   reads as one shape. --tooltip-arrow-offset is set by the geometry module. */
+.tooltip__arrow {
+  position: absolute;
+  inline-size: var(--space-2);
+  block-size: var(--space-2);
+  background: inherit;
+}
+
+.tooltip[data-placement="top"] .tooltip__arrow {
+  bottom: calc(-1 * var(--space-1));
+  left: var(--tooltip-arrow-offset, 50%);
+  border-right: var(--space-hairline) solid var(--card-border);
+  border-bottom: var(--space-hairline) solid var(--card-border);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.tooltip[data-placement="bottom"] .tooltip__arrow {
+  top: calc(-1 * var(--space-1));
+  left: var(--tooltip-arrow-offset, 50%);
+  border-top: var(--space-hairline) solid var(--card-border);
+  border-left: var(--space-hairline) solid var(--card-border);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.tooltip[data-placement="left"] .tooltip__arrow {
+  right: calc(-1 * var(--space-1));
+  top: var(--tooltip-arrow-offset, 50%);
+  border-top: var(--space-hairline) solid var(--card-border);
+  border-right: var(--space-hairline) solid var(--card-border);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.tooltip[data-placement="right"] .tooltip__arrow {
+  left: calc(-1 * var(--space-1));
+  top: var(--tooltip-arrow-offset, 50%);
+  border-bottom: var(--space-hairline) solid var(--card-border);
+  border-left: var(--space-hairline) solid var(--card-border);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+/* Dedicated help affordance: no other action, named by aria-label. It reads as a small, quiet
+   inline hint on the same line as the text/control it explains — a text-sized glyph with no
+   standalone disc or border. The visual box stays text-sized, while the >=44x44 effective touch
+   target is an invisible ::after overlay (token-sized) so it never bloats the box or line height. */
+.help-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1em;
+  block-size: 1em;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-circle);
+  background: none;
+  color: var(--text-secondary);
+  font-family: var(--font-family);
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease-basic);
+}
+
+.help-trigger::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  inline-size: var(--touch-target-min);
+  block-size: var(--touch-target-min);
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+
+.help-trigger:hover {
+  color: var(--accent-info);
+}
+
+/* Focus visuals come from the global :focus-visible ring; do not restate it here. */
+
+@media (max-width: 480px) {
+  .tooltip {
+    padding: var(--space-1-5) var(--space-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip,
+  .tooltip[data-visible="true"] {
+    animation: none;
+    transition: none;
+  }
+
+  .help-trigger {
+    transition: none;
+  }
+}

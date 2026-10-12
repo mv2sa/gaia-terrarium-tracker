@@ -1,0 +1,653 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bindOverview, loadOverview } from '../../public/app/features/overview/index.js';
+import {
+  bindLiveCamera,
+  pauseLiveMonitorMode,
+  resumeLiveMonitorMode,
+  scheduleMonitorFromGrid,
+  startLiveMonitorMode,
+  stopLiveCameraFeeds,
+  syncLiveMonitorMode
+} from '../../public/app/features/overview/live-camera.js';
+import { stopOverviewLivePoll } from '../../public/app/features/overview/live-poll.js';
+import { evidenceFixture, enclosure, response, stamp } from './evidence-fixture.js';
+
+const page = items => ({ scope: 'installation', checked_at: stamp, timezone: 'UTC', items, next_cursor: null });
+
+const okFrame = () => ({ ok: true, status: 200, blob: async () => new Blob(['frame'], { type: 'image/jpeg' }) });
+
+function cameraItem(id) {
+  const item = enclosure(id);
+  item.terrarium.has_camera = true;
+  item.terrarium.has_live_camera = true;
+  return item;
+}
+function sensorOnlyItem(id) {
+  const item = enclosure(id);
+  item.terrarium.has_camera = false;
+  item.terrarium.has_live_camera = false;
+  return item;
+}
+
+// A monitor-mode fixture: a controllable /live endpoint (deferred so tests can prove the bounded
+// ramp), the install setting, and an overview page of N cards.
+function monitorFixture({ items = [cameraItem('cam-0'), cameraItem('cam-1'), cameraItem('cam-2')], enabled = true, max = 2, stagger = 0 } = {}) {
+  stopLiveCameraFeeds();
+  syncLiveMonitorMode(false);
+  const ctx = evidenceFixture();
+  const liveUrls = [];
+  const pending = [];
+  ctx.deps.fetch = vi.fn(async (url, init = {}) => {
+    const target = String(url);
+    if (target.startsWith('/api/live-monitor-mode')) return response({ enabled });
+    if (target.startsWith('/api/overview')) return response(page(items));
+    if (target.includes('/api/cameras/') && target.includes('/live')) {
+      liveUrls.push(target);
+      return new Promise((resolve, reject) => {
+        const signal = init.signal;
+        if (signal) signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        pending.push({ url: target, resolve });
+      });
+    }
+    return response({});
+  });
+  ctx.deps.currentRole = vi.fn(() => 'owner');
+  ctx.deps.liveMonitorMaxConcurrent = max;
+  ctx.deps.liveMonitorStaggerMs = stagger;
+  // Each started tile makes exactly one request during a test; no follow-up polling.
+  ctx.deps.liveFrameIntervalMs = 60000;
+  return {
+    ctx,
+    liveUrls,
+    liveCalls: () => liveUrls.length,
+    liveCallsFor: id => liveUrls.filter(url => url.includes(`/cameras/${id}/live`)).length,
+    release: (r = okFrame()) => { const entry = pending.shift(); if (entry) entry.resolve(r); },
+    releaseFor: (id, r = okFrame()) => {
+      const index = pending.findIndex(entry => entry.url.includes(`/cameras/${id}/live`));
+      if (index === -1) return false;
+      const [entry] = pending.splice(index, 1);
+      entry.resolve(r);
+      return true;
+    },
+    releaseAll: (r = okFrame()) => { while (pending.length) pending.shift().resolve(r); }
+  };
+}
+
+const $ = selector => document.querySelector(selector);
+const cardFor = id => document.querySelector(`.overview-card[data-enclosure="${id}"]`);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+let originalCreate;
+let originalRevoke;
+
+beforeEach(() => {
+  originalCreate = URL.createObjectURL;
+  originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = vi.fn(() => 'blob:frame');
+  URL.revokeObjectURL = vi.fn();
+});
+
+afterEach(() => {
+  syncLiveMonitorMode(false);
+  stopLiveCameraFeeds();
+  stopOverviewLivePoll();
+  URL.createObjectURL = originalCreate;
+  URL.revokeObjectURL = originalRevoke;
+  document.body.classList.remove('modal-open');
+  Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function boot(fixture) {
+  bindOverview(fixture.ctx);
+  await startLiveMonitorMode(fixture.ctx);
+  await loadOverview(fixture.ctx);
+}
+
+describe('live monitor mode — autostart', () => {
+  it('does not start any live view when the setting is off (no autoplay default preserved)', async () => {
+    const fixture = monitorFixture({ enabled: false });
+    await boot(fixture);
+
+    await sleep(30);
+    expect(fixture.liveCalls()).toBe(0);
+    expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(true);
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+  });
+
+  it('auto-starts every eligible camera tile without a click and shows the monitor indicator', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1'), cameraItem('cam-2')], max: 3 });
+    await boot(fixture);
+
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(3));
+    expect(fixture.liveUrls.every(url => url.includes('/api/cameras/'))).toBe(true);
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-2').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+    for (const id of ['cam-0', 'cam-1', 'cam-2']) {
+      expect(cardFor(id).querySelector('[data-overview-live-badge]').textContent).toBe('LIVE');
+      expect(cardFor(id).querySelector('[data-overview-live]').textContent).toBe('Stop live');
+    }
+    expect($('#overview-monitor-bar').hidden).toBe(false);
+    expect($('#overview-monitor-text').textContent).toContain('Live monitor mode');
+  });
+
+  it('never auto-starts non-eligible tiles (no camera, or demo scope)', async () => {
+    const fixture = monitorFixture({
+      items: [cameraItem('cam-0'), sensorOnlyItem('sensor-only'), cameraItem('demo-arcadia')],
+      max: 3
+    });
+    await boot(fixture);
+
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
+    expect(fixture.liveUrls[0]).toContain('/api/cameras/cam-0/live');
+    fixture.releaseAll();
+    expect(cardFor('sensor-only').querySelector('[data-overview-live]')).toBeNull();
+    expect(cardFor('demo-arcadia').querySelector('[data-overview-live]')).toBeNull();
+  });
+
+  it('never auto-starts in Demo Mode even when the setting is on', async () => {
+    const fixture = monitorFixture({ enabled: true });
+    fixture.ctx.state.demoModeActive = true;
+    bindOverview(fixture.ctx);
+    const enabled = await startLiveMonitorMode(fixture.ctx);
+    await loadOverview(fixture.ctx);
+
+    expect(enabled).toBe(false);
+    await sleep(30);
+    expect(fixture.liveCalls()).toBe(0);
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+  });
+});
+
+describe('live monitor mode — banner gating and wording', () => {
+  it('shows the banner only while the persisted setting is on, not for an unsaved toggle', async () => {
+    const fixture = monitorFixture({ items: [sensorOnlyItem('sensor-only')], enabled: false });
+    bindOverview(fixture.ctx);
+    await startLiveMonitorMode(fixture.ctx);
+    await loadOverview(fixture.ctx);
+
+    // The persisted read said off, so the banner stays hidden even though the grid rendered.
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+
+    // A saved change propagates the persisted value; the banner follows it.
+    syncLiveMonitorMode(true);
+    expect($('#overview-monitor-bar').hidden).toBe(false);
+    syncLiveMonitorMode(false);
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+  });
+
+  it('states plainly when on with no live-capable cameras and hides the Pause control', async () => {
+    const fixture = monitorFixture({ items: [sensorOnlyItem('sensor-only')], enabled: true });
+    await boot(fixture);
+
+    await sleep(20);
+    expect(fixture.liveCalls()).toBe(0);
+    expect($('#overview-monitor-bar').hidden).toBe(false);
+    const text = $('#overview-monitor-text').textContent;
+    expect(text).toContain('no enclosure has a live camera');
+    expect(text).not.toContain('no live cameras');
+    expect($('#btn-overview-monitor-toggle').hidden).toBe(true);
+  });
+
+  it('shows the Pause control when the setting is on and a live-capable camera is present', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0')], enabled: true, max: 1 });
+    await boot(fixture);
+
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
+    expect($('#overview-monitor-bar').hidden).toBe(false);
+    expect($('#btn-overview-monitor-toggle').hidden).toBe(false);
+    expect($('#overview-monitor-text').textContent).toContain('Live monitor mode');
+  });
+});
+
+describe('live monitor mode — bounded concurrency and staggering', () => {
+  it('caps simultaneous starts and ramps the rest as each first frame settles', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1'), cameraItem('cam-2'), cameraItem('cam-3'), cameraItem('cam-4'), cameraItem('cam-5')], max: 2 });
+    await boot(fixture);
+
+    // Only the concurrency cap starts at once; the rest wait for the first frame to settle.
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    await sleep(20);
+    expect(fixture.liveCalls()).toBe(2);
+
+    let guard = 0;
+    while (fixture.liveCalls() < 6 && guard < 20) {
+      guard += 1;
+      const before = fixture.liveCalls();
+      fixture.release();
+      await vi.waitFor(() => expect(fixture.liveCalls()).toBeGreaterThan(before), { timeout: 1000 });
+    }
+    expect(fixture.liveCalls()).toBe(6);
+  });
+
+  it('staggers starts by the configured delay', async () => {
+    vi.useFakeTimers();
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1'), cameraItem('cam-2')], max: 3, stagger: 500 });
+    bindOverview(fixture.ctx);
+    await startLiveMonitorMode(fixture.ctx);
+    await loadOverview(fixture.ctx);
+
+    // First start happens immediately; the next two wait out the 500ms stagger.
+    expect(fixture.liveCalls()).toBe(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fixture.liveCalls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fixture.liveCalls()).toBe(3);
+    vi.useRealTimers();
+  });
+});
+
+describe('live monitor mode — honest states, teardown, and pause', () => {
+  it('falls one unreachable tile back to its snapshot while the rest of the wall keeps running, and does not retry it on a re-render', async () => {
+    // cam-1 is unconfigured; the others succeed.
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1'), cameraItem('cam-2')], max: 3 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(3));
+
+    // Resolve cam-0 and cam-2 as frames; cam-1 as a fatal configuration error.
+    const byUrl = url => url.includes('/api/cameras/cam-1/live');
+    const resolvers = [...fixture.liveUrls];
+    for (const url of resolvers) {
+      if (byUrl(url)) fixture.release({ ok: false, status: 404, json: async () => ({ code: 'CAMERA_NOT_CONFIGURED', status: 'unavailable' }) });
+      else fixture.release();
+      await sleep(0);
+    }
+
+    await vi.waitFor(() => expect(cardFor('cam-1').querySelector('[data-overview-live-status]').textContent).toMatch(/not set up/i));
+    expect(cardFor('cam-1').querySelector('[data-overview-live-badge]').hidden).toBe(true);
+    expect(cardFor('cam-1').querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+    expect(cardFor('cam-2').querySelector('[data-overview-live-badge]').hidden).toBe(false);
+
+    const settled = fixture.liveCalls();
+    await loadOverview(fixture.ctx);
+    await sleep(30);
+    expect(fixture.liveCalls()).toBe(settled);
+  });
+
+  it('tears the wall down when the tab becomes hidden', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    const settled = fixture.liveCalls();
+    await sleep(40);
+    expect(fixture.liveCalls()).toBe(settled);
+  });
+
+  it('pauses from the Overview indicator and resumes the wall', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    $('#btn-overview-monitor-toggle').click();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    expect($('#overview-monitor-text').textContent).toContain('paused');
+    expect($('#btn-overview-monitor-toggle').textContent).toBe('Resume');
+    expect($('#btn-overview-monitor-toggle').getAttribute('aria-pressed')).toBe('true');
+
+    const paused = fixture.liveCalls();
+    $('#btn-overview-monitor-toggle').click();
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(paused + 2));
+    expect($('#btn-overview-monitor-toggle').textContent).toBe('Pause');
+  });
+
+  it('keeps a hand-stopped monitor tile stopped across a re-render and a same-setting activation, until resumed', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    // Hand-stop cam-0: the monitor bookkeeping must remember it.
+    cardFor('cam-0').querySelector('[data-overview-live]').click();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+
+    // A grid re-render must not restart the hand-stopped tile.
+    await loadOverview(fixture.ctx);
+    await sleep(20);
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(fixture.liveCallsFor('cam-0')).toBe(1);
+
+    // A fresh Overview activation with the same setting must not restart it either (contract:
+    // a hand-stopped tile stays stopped until monitor mode is toggled or resumed).
+    await startLiveMonitorMode(fixture.ctx);
+    await sleep(20);
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(fixture.liveCallsFor('cam-0')).toBe(1);
+
+    // Resuming clears the hand-stop and starts it again.
+    resumeLiveMonitorMode();
+    await vi.waitFor(() => expect(fixture.liveCallsFor('cam-0')).toBe(2));
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+  });
+
+  it('disabling the setting stops only the auto-started tiles and leaves a manually opened tile running', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1'), cameraItem('cam-2')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2)); // cam-0, cam-1 pending; cam-2 queued
+
+    // Open cam-2 by hand while both auto-started slots are still held: a non-monitor session.
+    cardFor('cam-2').querySelector('[data-overview-live]').click();
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(3));
+    fixture.releaseFor('cam-2');
+    await vi.waitFor(() => expect(cardFor('cam-2').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    // Free an auto-started slot; the pump skips cam-2 because it is already a live session.
+    fixture.releaseFor('cam-0');
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+    expect(fixture.liveCallsFor('cam-2')).toBe(1);
+
+    syncLiveMonitorMode(false);
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    // The manually opened tile survives.
+    expect(cardFor('cam-2').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+    expect(cardFor('cam-2').querySelector('[data-overview-live-badge]').hidden).toBe(false);
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+  });
+
+  it('re-enabling the setting restarts the wall after it was disabled', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    syncLiveMonitorMode(false);
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+
+    syncLiveMonitorMode(true);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(4));
+    expect($('#overview-monitor-bar').hidden).toBe(false);
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+  });
+
+  it('releases the ramp slot and starts the next tile when a stalled first frame times out', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 1 });
+    fixture.ctx.deps.liveFrameTimeoutMs = 30;
+    await boot(fixture);
+
+    // Only cam-0 starts (cap 1); its frame never resolves, so cam-1 must wait.
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1));
+    await sleep(20);
+    expect(fixture.liveCalls()).toBe(1);
+
+    // The frame timeout aborts cam-0 and frees the slot, so cam-1 starts.
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2), { timeout: 1000 });
+    expect(cardFor('cam-0').querySelector('[data-overview-live-status]').textContent).toMatch(/did not respond/i);
+  });
+
+  it('does not start a queued tile when the tab is hidden or the setting is off', async () => {
+    const fixture = monitorFixture({ enabled: false });
+    await boot(fixture);
+    expect(fixture.liveCalls()).toBe(0);
+
+    // Demo scope: enabling must not schedule.
+    fixture.ctx.state.demoModeActive = true;
+    syncLiveMonitorMode(true);
+    expect(fixture.liveCalls()).toBe(0);
+
+    // Hidden tab: the same guard holds.
+    fixture.ctx.state.demoModeActive = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    scheduleMonitorFromGrid(fixture.ctx);
+    expect(fixture.liveCalls()).toBe(0);
+
+    // Visible again: the wall starts.
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    scheduleMonitorFromGrid(fixture.ctx);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBeGreaterThan(0));
+  });
+});
+
+describe('live monitor mode — setting reads and wiring guards', () => {
+  it('tolerates a missing context and shares one in-flight setting read', async () => {
+    expect(await startLiveMonitorMode(null)).toBe(false);
+
+    const fixture = monitorFixture({ enabled: true });
+    // A second activation before the first read settles reuses the in-flight read.
+    const first = startLiveMonitorMode(fixture.ctx);
+    const second = startLiveMonitorMode(fixture.ctx);
+    await Promise.all([first, second]);
+    expect(fixture.ctx.deps.fetch.mock.calls.filter(([url]) => String(url) === '/api/live-monitor-mode')).toHaveLength(1);
+  });
+
+  it('treats an unreadable or failing setting read as disabled', async () => {
+    const fixture = monitorFixture({ enabled: true });
+    bindOverview(fixture.ctx);
+
+    fixture.ctx.deps.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+    expect(await startLiveMonitorMode(fixture.ctx)).toBe(false);
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+
+    fixture.ctx.deps.fetch = vi.fn(async () => { throw new Error('down'); });
+    expect(await startLiveMonitorMode(fixture.ctx)).toBe(false);
+
+    // An OK response whose JSON body cannot be read is also treated as disabled.
+    fixture.ctx.deps.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => { throw new Error('bad json'); } }));
+    expect(await startLiveMonitorMode(fixture.ctx)).toBe(false);
+  });
+
+  it('does not start the next tile while a stagger timer is still pending', async () => {
+    vi.useFakeTimers();
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 1, stagger: 500 });
+    bindOverview(fixture.ctx);
+    await startLiveMonitorMode(fixture.ctx);
+    await loadOverview(fixture.ctx);
+    expect(fixture.liveCalls()).toBe(1);
+
+    // cam-0 settles before the stagger window elapses: the pump must still wait for the timer.
+    fixture.releaseFor('cam-0');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fixture.liveCalls()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fixture.liveCalls()).toBe(2);
+    vi.useRealTimers();
+  });
+
+  it('binds the live wiring once per root and ignores a toggle without an enclosure id', () => {
+    const fixture = monitorFixture({ enabled: true });
+    const root = document.getElementById('tab-overview');
+    bindLiveCamera(fixture.ctx, root);
+    bindLiveCamera(fixture.ctx, root);
+    expect(root.dataset.liveCameraBound).toBe('true');
+
+    const orphan = document.createElement('button');
+    orphan.setAttribute('data-overview-live', '');
+    root.appendChild(orphan);
+    orphan.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(fixture.liveCalls()).toBe(0);
+  });
+
+  it('resumes the wall after a modal closes', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    document.body.classList.add('modal-open');
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    document.body.classList.remove('modal-open');
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(4));
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Stop live');
+  });
+
+  it('opens camera settings from a tile shortcut and tears that tile down', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    const settings = cardFor('cam-0').querySelector('[data-overview-live-settings]');
+    expect(settings).not.toBeNull();
+    settings.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(fixture.ctx.deps.switchActiveTerrarium).toHaveBeenCalledWith('cam-0'));
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+  });
+
+  it('ignores a settings shortcut without an id, a wired switch, or an accepted switch', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    // No data-terrarium: nothing happens.
+    const cam1Settings = cardFor('cam-1').querySelector('[data-overview-live-settings]');
+    cam1Settings.removeAttribute('data-terrarium');
+    cam1Settings.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(fixture.ctx.deps.switchActiveTerrarium).not.toHaveBeenCalled();
+
+    // switchActiveTerrarium not wired: the tile still tears down but navigation stops.
+    cam1Settings.setAttribute('data-terrarium', 'cam-1');
+    fixture.ctx.deps.switchActiveTerrarium = undefined;
+    cam1Settings.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(cardFor('cam-1').querySelector('[data-overview-live]').textContent).toBe('Go live');
+
+    // switchActiveTerrarium declines: navigation stops.
+    fixture.ctx.deps.switchActiveTerrarium = vi.fn(async () => false);
+    cardFor('cam-0').querySelector('[data-overview-live-settings]')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(fixture.ctx.deps.switchActiveTerrarium).toHaveBeenCalledWith('cam-0'));
+    expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live');
+    expect(fixture.ctx.deps.switchTab).not.toHaveBeenCalled();
+  });
+
+  it('frees a pending monitor slot without restarting when the tab hides', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 1 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(1)); // cam-0 pending, cam-1 queued
+
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').textContent).toBe('Go live'));
+    const settled = fixture.liveCalls();
+    await sleep(30);
+    expect(fixture.liveCalls()).toBe(settled);
+  });
+});
+
+describe('live monitor mode — fixable-failure affordance survives re-sync (IR-08)', () => {
+  it('keeps a failed tile’s honest status and usable Camera settings after a later tile settles and the bar updates', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+
+    // cam-0 fails fatally with a fixable configuration fault; cam-1 stays pending.
+    fixture.releaseFor('cam-0', { ok: false, status: 404, json: async () => ({ code: 'CAMERA_NOT_CONFIGURED', status: 'unavailable' }) });
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-status]').textContent).toMatch(/not set up/i));
+
+    const status = cardFor('cam-0').querySelector('[data-overview-live-status]');
+    const settings = cardFor('cam-0').querySelector('[data-overview-live-settings]');
+    const bar = cardFor('cam-0').querySelector('[data-overview-live-bar]');
+    expect(status.hidden).toBe(false);
+    expect(settings.hidden).toBe(false);
+    expect(bar.hidden).toBe(false);
+
+    // A later monitor tile settles: this runs the monitor bar re-sync that used to clobber cam-0.
+    fixture.releaseFor('cam-1');
+    await vi.waitFor(() => expect(cardFor('cam-1').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+    expect(status.textContent).toMatch(/not set up/i);
+    expect(status.hidden).toBe(false);
+    expect(settings.hidden).toBe(false);
+    expect(bar.hidden).toBe(false);
+
+    // Pause re-syncs the bar again; the fallback affordance must still survive.
+    pauseLiveMonitorMode();
+    expect(status.textContent).toMatch(/not set up/i);
+    expect(status.hidden).toBe(false);
+    expect(settings.hidden).toBe(false);
+    expect(bar.hidden).toBe(false);
+
+    // The shortcut stays usable: it opens the Owner camera settings for this enclosure.
+    settings.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(fixture.ctx.deps.switchActiveTerrarium).toHaveBeenCalledWith('cam-0'));
+    expect(fixture.ctx.deps.switchTab).toHaveBeenCalledWith('tab-settings');
+  });
+});
+
+describe('live monitor mode — IR-08 gating', () => {
+  it('keeps the monitor banner hidden until the Overview has finished loading', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0')], enabled: true, max: 1 });
+    const base = fixture.ctx.deps.fetch;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    fixture.ctx.deps.fetch = vi.fn(async (url, init = {}) => {
+      if (String(url).startsWith('/api/overview')) await gate;
+      return base(url, init);
+    });
+    bindOverview(fixture.ctx);
+    await startLiveMonitorMode(fixture.ctx);
+
+    const loading = loadOverview(fixture.ctx);
+    // The persisted setting is already on, but the grid is still loading: no banner yet.
+    expect($('#overview-monitor-bar').hidden).toBe(true);
+
+    release();
+    await loading;
+    expect($('#overview-monitor-bar').hidden).toBe(false);
+  });
+
+  it('hides the per-tile Go live control while monitor mode is on and keeps Stop on live tiles', async () => {
+    const fixture = monitorFixture({ items: [cameraItem('cam-0'), cameraItem('cam-1')], max: 2 });
+    await boot(fixture);
+    await vi.waitFor(() => expect(fixture.liveCalls()).toBe(2));
+    fixture.releaseAll();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live-badge]').hidden).toBe(false));
+
+    // A live auto-started tile keeps its Stop control.
+    const toggle = cardFor('cam-0').querySelector('[data-overview-live]');
+    expect(toggle.textContent).toBe('Stop live');
+    expect(toggle.hidden).toBe(false);
+
+    // Pausing stops the wall; the auto-start owns the tile, so no Go live control surfaces.
+    pauseLiveMonitorMode();
+    await vi.waitFor(() => expect(cardFor('cam-0').querySelector('[data-overview-live]').hidden).toBe(true));
+    expect(cardFor('cam-1').querySelector('[data-overview-live]').hidden).toBe(true);
+    expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(true);
+
+    // Turning monitor mode off returns the manual snapshot + Go live behaviour.
+    syncLiveMonitorMode(false);
+    const restored = cardFor('cam-0').querySelector('[data-overview-live]');
+    expect(restored.hidden).toBe(false);
+    expect(restored.textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(false);
+  });
+
+  it('keeps the manual Go live control visible when monitor mode is off', async () => {
+    const fixture = monitorFixture({ enabled: false });
+    await boot(fixture);
+
+    const toggle = cardFor('cam-0').querySelector('[data-overview-live]');
+    expect(toggle.hidden).toBe(false);
+    expect(toggle.textContent).toBe('Go live');
+    expect(cardFor('cam-0').querySelector('[data-overview-live-bar]').hidden).toBe(false);
+  });
+});
+
+describe('live monitor mode — direct API', () => {
+  it('pause and resume helpers are no-ops without the setting enabled', () => {
+    const fixture = monitorFixture({ enabled: false });
+    bindOverview(fixture.ctx);
+    pauseLiveMonitorMode();
+    resumeLiveMonitorMode();
+    expect(fixture.liveCalls()).toBe(0);
+  });
+});

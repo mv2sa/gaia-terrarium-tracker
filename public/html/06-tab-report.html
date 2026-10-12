@@ -1,0 +1,21 @@
+    <section class="main-content">
+      <div class="tab-contents">
+        <div class="tab-pane active" id="tab-overview">
+          <header class="evidence-view-heading">
+            <div><p class="evidence-eyebrow">All enclosures</p><h2 id="tab-overview-heading" tabindex="-1">Overview</h2><p>Latest sources, side by side. Open an enclosure’s history for a closer look.</p></div>
+            <button type="button" class="btn secondary" data-overview-refresh hidden>Retry</button>
+          </header>
+          <div id="overview-monitor-bar" class="overview-monitor-bar" hidden>
+            <span class="overview-monitor-indicator" aria-hidden="true">●</span>
+            <span id="overview-monitor-text" class="overview-monitor-text" role="status" aria-live="polite">Live monitor mode</span>
+            <button type="button" id="btn-overview-monitor-toggle" class="btn secondary small" aria-pressed="false" aria-label="Pause live monitor mode">Pause</button>
+          </div>
+          <p id="overview-status" class="visually-hidden" role="status" aria-live="polite"></p>
+          <div id="overview-grid" class="overview-grid"></div>
+          <div class="evidence-pagination"><button type="button" class="btn secondary" data-overview-more hidden>Load more enclosures</button></div>
+          <div class="glass-card onboarding-checklist-card" id="onboarding-checklist-card" hidden>
+            <div class="onboarding-checklist-header"><h3>First-run checklist</h3><span id="onboarding-checklist-summary" class="setup-check-badge info">Loading</span></div>
+            <p class="evidence-meta" id="onboarding-checklist-context">Setup tasks across enclosures</p>
+            <div id="onboarding-checklist-items" class="onboarding-checklist-items"></div>
+          </div>
+        </div>

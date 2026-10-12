@@ -1,0 +1,940 @@
+{
+  "adoption_decision": {
+    "adopted_candidates": [],
+    "adopted_signals": [],
+    "candidate_signal_decision_count": 6,
+    "classical_fallback_unchanged": true,
+    "decision": "reject_all_candidates",
+    "decision_basis_sha256": "87c4a2e5a9adfe66273e420cc77637446ae2807bbdc5c9ffd1fb80a72475a84a",
+    "evaluation_cycle_status": "complete_documented_rejection",
+    "evidence_frozen_before_decision": true,
+    "me16_queue_status": "dormant_zero_approved_candidate_signals",
+    "post_result_threshold_changes": false,
+    "real_keeper_adoption_gate_complete": false,
+    "semantic_default_unchanged": {
+      "enabled": false
+    },
+    "semantic_runtime_status": "disabled"
+  },
+  "candidate_results": [
+    {
+      "candidate_id": "nvidia-segformer-b0-ade20k-onnx",
+      "dependency_plan_accepted": false,
+      "future_preflight_prerequisites": [
+        {
+          "gate": "arm64_runtime",
+          "requirement": "An official ARM64 wheel exists, but candidate install and inference on the deployment host are unverified."
+        },
+        {
+          "gate": "confidence_unknown",
+          "requirement": "The model has neither Mind Eye calibration nor native unknown/abstention behavior."
+        },
+        {
+          "gate": "io_contract",
+          "requirement": "Publisher preprocessing and logits are documented, but exact ONNX tensor names/shapes were not published separately."
+        },
+        {
+          "gate": "opset",
+          "requirement": "The publisher does not state the ONNX opset and the artifact was not downloaded for inspection."
+        },
+        {
+          "gate": "redistribution",
+          "requirement": "The non-commercial limitation is incompatible with an unrestricted keeper deployment decision."
+        },
+        {
+          "gate": "resource_feasibility",
+          "requirement": "No deployment-host CPU evidence establishes 250 ms p95 and 128 MiB VmHWM."
+        },
+        {
+          "gate": "source_license",
+          "requirement": "The linked source license is non-commercial rather than an approved unrestricted source license."
+        },
+        {
+          "gate": "taxonomy_mapping",
+          "requirement": "ADE20K lacks wood decor/leaf-litter concepts and glass classes do not establish obstruction quality."
+        },
+        {
+          "gate": "weight_license",
+          "requirement": "The publisher links a non-commercial SegFormer license for the model."
+        }
+      ],
+      "inference_entered": false,
+      "model_artifact_accepted": false,
+      "model_configuration_accepted": false,
+      "preflight_checks": [
+        {
+          "check_id": "arm64_runtime",
+          "detail": "An official ARM64 wheel exists, but candidate install and inference on the deployment host are unverified.",
+          "status": "fail"
+        },
+        {
+          "check_id": "checksum",
+          "detail": "The immutable Hugging Face LFS record publishes the full artifact SHA-256.",
+          "status": "pass"
+        },
+        {
+          "check_id": "confidence_unknown",
+          "detail": "The model has neither Mind Eye calibration nor native unknown/abstention behavior.",
+          "status": "fail"
+        },
+        {
+          "check_id": "export_format",
+          "detail": "The exact pinned artifact is model.onnx.",
+          "status": "pass"
+        },
+        {
+          "check_id": "io_contract",
+          "detail": "Publisher preprocessing and logits are documented, but exact ONNX tensor names/shapes were not published separately.",
+          "status": "fail"
+        },
+        {
+          "check_id": "opset",
+          "detail": "The publisher does not state the ONNX opset and the artifact was not downloaded for inspection.",
+          "status": "fail"
+        },
+        {
+          "check_id": "redistribution",
+          "detail": "The non-commercial limitation is incompatible with an unrestricted keeper deployment decision.",
+          "status": "fail"
+        },
+        {
+          "check_id": "resource_feasibility",
+          "detail": "No deployment-host CPU evidence establishes 250 ms p95 and 128 MiB VmHWM.",
+          "status": "fail"
+        },
+        {
+          "check_id": "source_license",
+          "detail": "The linked source license is non-commercial rather than an approved unrestricted source license.",
+          "status": "fail"
+        },
+        {
+          "check_id": "source_revision",
+          "detail": "The publisher repository is pinned to an immutable 40-character revision.",
+          "status": "pass"
+        },
+        {
+          "check_id": "taxonomy_mapping",
+          "detail": "ADE20K lacks wood decor/leaf-litter concepts and glass classes do not establish obstruction quality.",
+          "status": "fail"
+        },
+        {
+          "check_id": "weight_license",
+          "detail": "The publisher links a non-commercial SegFormer license for the model.",
+          "status": "fail"
+        },
+        {
+          "check_id": "weight_provenance",
+          "detail": "The publisher identifies SegFormer-B0 fine-tuned on ADE20K and hosts the immutable ONNX artifact.",
+          "status": "pass"
+        }
+      ],
+      "preflight_decision": "rejected_preflight",
+      "rejection_gates": [
+        "arm64_runtime",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "source_license",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "signals": {
+        "glass_obstruction_quality": {
+          "adoption_decision": "rejected_not_adopted",
+          "adoption_reason": "candidate_rejected_preflight_inference_not_permitted",
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": false
+          },
+          "metrics": {
+            "calibration": null,
+            "capture_overlap": null,
+            "end_to_end_p95_latency_ms": null,
+            "false_alert_rate": null,
+            "model_only_median_latency_ms": null,
+            "model_only_p95_latency_ms": null,
+            "peak_memory_mib": null,
+            "precision": null,
+            "recall": null
+          },
+          "predictions_produced": false,
+          "rejection_gates": [
+            "arm64_runtime",
+            "confidence_unknown",
+            "io_contract",
+            "opset",
+            "redistribution",
+            "resource_feasibility",
+            "source_license",
+            "taxonomy_mapping",
+            "weight_license"
+          ],
+          "status": "not_applicable_preflight_rejected"
+        },
+        "semantic_label_presence": {
+          "adoption_decision": "rejected_not_adopted",
+          "adoption_reason": "candidate_rejected_preflight_inference_not_permitted",
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": true
+          },
+          "metrics": {
+            "calibration": null,
+            "capture_overlap": null,
+            "end_to_end_p95_latency_ms": null,
+            "false_alert_rate": null,
+            "model_only_median_latency_ms": null,
+            "model_only_p95_latency_ms": null,
+            "peak_memory_mib": null,
+            "precision": null,
+            "recall": null
+          },
+          "predictions_produced": false,
+          "rejection_gates": [
+            "arm64_runtime",
+            "confidence_unknown",
+            "io_contract",
+            "opset",
+            "redistribution",
+            "resource_feasibility",
+            "source_license",
+            "taxonomy_mapping",
+            "weight_license"
+          ],
+          "status": "not_applicable_preflight_rejected"
+        }
+      }
+    },
+    {
+      "candidate_id": "qualcomm-deeplabv3-plus-mobilenet-v0573-onnx",
+      "dependency_plan_accepted": false,
+      "future_preflight_prerequisites": [
+        {
+          "gate": "arm64_runtime",
+          "requirement": "The runtime wheel exists, but publisher results are NPU-only and no deployment-host CPU inference exists."
+        },
+        {
+          "gate": "checksum",
+          "requirement": "Neither release_assets.json nor the model card publishes a SHA-256 for the ONNX zip."
+        },
+        {
+          "gate": "confidence_unknown",
+          "requirement": "No held-out calibration or explicit abstention behavior is available."
+        },
+        {
+          "gate": "io_contract",
+          "requirement": "Resolution/class count are published, but exact archive tensor names and preprocessing are not."
+        },
+        {
+          "gate": "opset",
+          "requirement": "The publisher records ONNX Runtime 1.25.0 but not the exported model opset."
+        },
+        {
+          "gate": "redistribution",
+          "requirement": "No separately applicable weight/export license is identified."
+        },
+        {
+          "gate": "resource_feasibility",
+          "requirement": "Relevant published memory results can exceed 128 MiB and no CPU host measurement exists."
+        },
+        {
+          "gate": "taxonomy_mapping",
+          "requirement": "VOC2012 cannot represent substrate/leaf litter, wood decor, water, or glass obstruction."
+        },
+        {
+          "gate": "weight_license",
+          "requirement": "The repository license file points only to the original implementation's MIT license."
+        }
+      ],
+      "inference_entered": false,
+      "model_artifact_accepted": false,
+      "model_configuration_accepted": false,
+      "preflight_checks": [
+        {
+          "check_id": "arm64_runtime",
+          "detail": "The runtime wheel exists, but publisher results are NPU-only and no deployment-host CPU inference exists.",
+          "status": "fail"
+        },
+        {
+          "check_id": "checksum",
+          "detail": "Neither release_assets.json nor the model card publishes a SHA-256 for the ONNX zip.",
+          "status": "fail"
+        },
+        {
+          "check_id": "confidence_unknown",
+          "detail": "No held-out calibration or explicit abstention behavior is available.",
+          "status": "fail"
+        },
+        {
+          "check_id": "export_format",
+          "detail": "Qualcomm publishes a v0.57.3 universal ONNX float archive.",
+          "status": "pass"
+        },
+        {
+          "check_id": "io_contract",
+          "detail": "Resolution/class count are published, but exact archive tensor names and preprocessing are not.",
+          "status": "fail"
+        },
+        {
+          "check_id": "opset",
+          "detail": "The publisher records ONNX Runtime 1.25.0 but not the exported model opset.",
+          "status": "fail"
+        },
+        {
+          "check_id": "redistribution",
+          "detail": "No separately applicable weight/export license is identified.",
+          "status": "fail"
+        },
+        {
+          "check_id": "resource_feasibility",
+          "detail": "Relevant published memory results can exceed 128 MiB and no CPU host measurement exists.",
+          "status": "fail"
+        },
+        {
+          "check_id": "source_license",
+          "detail": "The pinned AI Hub Models source is BSD-3-Clause.",
+          "status": "pass"
+        },
+        {
+          "check_id": "source_revision",
+          "detail": "Release v0.57.3 resolves to an immutable commit.",
+          "status": "pass"
+        },
+        {
+          "check_id": "taxonomy_mapping",
+          "detail": "VOC2012 cannot represent substrate/leaf litter, wood decor, water, or glass obstruction.",
+          "status": "fail"
+        },
+        {
+          "check_id": "weight_license",
+          "detail": "The repository license file points only to the original implementation's MIT license.",
+          "status": "fail"
+        },
+        {
+          "check_id": "weight_provenance",
+          "detail": "Pinned source identifies the exact AIMET release checkpoint used before export.",
+          "status": "pass"
+        }
+      ],
+      "preflight_decision": "rejected_preflight",
+      "rejection_gates": [
+        "arm64_runtime",
+        "checksum",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "signals": {
+        "glass_obstruction_quality": {
+          "adoption_decision": "rejected_not_adopted",
+          "adoption_reason": "candidate_rejected_preflight_inference_not_permitted",
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": false
+          },
+          "metrics": {
+            "calibration": null,
+            "capture_overlap": null,
+            "end_to_end_p95_latency_ms": null,
+            "false_alert_rate": null,
+            "model_only_median_latency_ms": null,
+            "model_only_p95_latency_ms": null,
+            "peak_memory_mib": null,
+            "precision": null,
+            "recall": null
+          },
+          "predictions_produced": false,
+          "rejection_gates": [
+            "arm64_runtime",
+            "checksum",
+            "confidence_unknown",
+            "io_contract",
+            "opset",
+            "redistribution",
+            "resource_feasibility",
+            "taxonomy_mapping",
+            "weight_license"
+          ],
+          "status": "not_applicable_preflight_rejected"
+        },
+        "semantic_label_presence": {
+          "adoption_decision": "rejected_not_adopted",
+          "adoption_reason": "candidate_rejected_preflight_inference_not_permitted",
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": true
+          },
+          "metrics": {
+            "calibration": null,
+            "capture_overlap": null,
+            "end_to_end_p95_latency_ms": null,
+            "false_alert_rate": null,
+            "model_only_median_latency_ms": null,
+            "model_only_p95_latency_ms": null,
+            "peak_memory_mib": null,
+            "precision": null,
+            "recall": null
+          },
+          "predictions_produced": false,
+          "rejection_gates": [
+            "arm64_runtime",
+            "checksum",
+            "confidence_unknown",
+            "io_contract",
+            "opset",
+            "redistribution",
+            "resource_feasibility",
+            "taxonomy_mapping",
+            "weight_license"
+          ],
+          "status": "not_applicable_preflight_rejected"
+        }
+      }
+    },
+    {
+      "candidate_id": "kalray-deeplabv3plus-mobilenetv2-voc2012-onnx",
+      "dependency_plan_accepted": false,
+      "future_preflight_prerequisites": [
+        {
+          "gate": "arm64_runtime",
+          "requirement": "An official ARM64 runtime wheel exists, but candidate inference has not been demonstrated."
+        },
+        {
+          "gate": "confidence_unknown",
+          "requirement": "No calibration or true unknown/abstention behavior is documented."
+        },
+        {
+          "gate": "io_contract",
+          "requirement": "Exact input/output names, layouts, dtypes, preprocessing, and score semantics are unpublished."
+        },
+        {
+          "gate": "opset",
+          "requirement": "The ONNX opset is not published and weights were not downloaded for inspection."
+        },
+        {
+          "gate": "redistribution",
+          "requirement": "The original Google checkpoint's separately applicable weight terms are not identified."
+        },
+        {
+          "gate": "resource_feasibility",
+          "requirement": "Artifact size is promising but does not prove the frozen CPU latency and VmHWM limits."
+        },
+        {
+          "gate": "taxonomy_mapping",
+          "requirement": "VOC2012 lacks four required terrarium concepts and background cannot safely supply them."
+        },
+        {
+          "gate": "weight_license",
+          "requirement": "Apache metadata on the converted repository does not verify separate upstream checkpoint terms."
+        }
+      ],
+      "inference_entered": false,
+      "model_artifact_accepted": false,
+      "model_configuration_accepted": false,
+      "preflight_checks": [
+        {
+          "check_id": "arm64_runtime",
+          "detail": "An official ARM64 runtime wheel exists, but candidate inference has not been demonstrated.",
+          "status": "fail"
+        },
+        {
+          "check_id": "checksum",
+          "detail": "The immutable publisher LFS record supplies the full ONNX SHA-256.",
+          "status": "pass"
+        },
+        {
+          "check_id": "confidence_unknown",
+          "detail": "No calibration or true unknown/abstention behavior is documented.",
+          "status": "fail"
+        },
+        {
+          "check_id": "export_format",
+          "detail": "The exact pinned publisher artifact is ONNX.",
+          "status": "pass"
+        },
+        {
+          "check_id": "io_contract",
+          "detail": "Exact input/output names, layouts, dtypes, preprocessing, and score semantics are unpublished.",
+          "status": "fail"
+        },
+        {
+          "check_id": "opset",
+          "detail": "The ONNX opset is not published and weights were not downloaded for inspection.",
+          "status": "fail"
+        },
+        {
+          "check_id": "redistribution",
+          "detail": "The original Google checkpoint's separately applicable weight terms are not identified.",
+          "status": "fail"
+        },
+        {
+          "check_id": "resource_feasibility",
+          "detail": "Artifact size is promising but does not prove the frozen CPU latency and VmHWM limits.",
+          "status": "fail"
+        },
+        {
+          "check_id": "source_license",
+          "detail": "The publisher declares Apache-2.0 for its immutable repository revision.",
+          "status": "pass"
+        },
+        {
+          "check_id": "source_revision",
+          "detail": "The publisher repository is pinned to an immutable revision.",
+          "status": "pass"
+        },
+        {
+          "check_id": "taxonomy_mapping",
+          "detail": "VOC2012 lacks four required terrarium concepts and background cannot safely supply them.",
+          "status": "fail"
+        },
+        {
+          "check_id": "weight_license",
+          "detail": "Apache metadata on the converted repository does not verify separate upstream checkpoint terms.",
+          "status": "fail"
+        },
+        {
+          "check_id": "weight_provenance",
+          "detail": "The card names the exact TensorFlow VOC2012 checkpoint and conversion relationship.",
+          "status": "pass"
+        }
+      ],
+      "preflight_decision": "rejected_preflight",
+      "rejection_gates": [
+        "arm64_runtime",
+        "confidence_unknown",
+        "io_contract",
+        "opset",
+        "redistribution",
+        "resource_feasibility",
+        "taxonomy_mapping",
+        "weight_license"
+      ],
+      "signals": {
+        "glass_obstruction_quality": {
+          "adoption_decision": "rejected_not_adopted",
+          "adoption_reason": "candidate_rejected_preflight_inference_not_permitted",
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": false
+          },
+          "metrics": {
+            "calibration": null,
+            "capture_overlap": null,
+            "end_to_end_p95_latency_ms": null,
+            "false_alert_rate": null,
+            "model_only_median_latency_ms": null,
+            "model_only_p95_latency_ms": null,
+            "peak_memory_mib": null,
+            "precision": null,
+            "recall": null
+          },
+          "predictions_produced": false,
+          "rejection_gates": [
+            "arm64_runtime",
+            "confidence_unknown",
+            "io_contract",
+            "opset",
+            "redistribution",
+            "resource_feasibility",
+            "taxonomy_mapping",
+            "weight_license"
+          ],
+          "status": "not_applicable_preflight_rejected"
+        },
+        "semantic_label_presence": {
+          "adoption_decision": "rejected_not_adopted",
+          "adoption_reason": "candidate_rejected_preflight_inference_not_permitted",
+          "frozen_gate": {
+            "maximum_false_alert_rate": 0.05,
+            "maximum_latency_ms": 250,
+            "maximum_peak_memory_mib": 128,
+            "minimum_precision": 0.9,
+            "minimum_recall": 0.8,
+            "required_splits": [
+              "validation",
+              "test"
+            ],
+            "requires_calibration": true,
+            "requires_partial_shot_robustness": true
+          },
+          "metrics": {
+            "calibration": null,
+            "capture_overlap": null,
+            "end_to_end_p95_latency_ms": null,
+            "false_alert_rate": null,
+            "model_only_median_latency_ms": null,
+            "model_only_p95_latency_ms": null,
+            "peak_memory_mib": null,
+            "precision": null,
+            "recall": null
+          },
+          "predictions_produced": false,
+          "rejection_gates": [
+            "arm64_runtime",
+            "confidence_unknown",
+            "io_contract",
+            "opset",
+            "redistribution",
+            "resource_feasibility",
+            "taxonomy_mapping",
+            "weight_license"
+          ],
+          "status": "not_applicable_preflight_rejected"
+        }
+      }
+    }
+  ],
+  "classical_baseline": {
+    "fixture_count": 12,
+    "full_frame_baseline_updates_from_partial_shots": 0,
+    "measurement_coverage": 1.0,
+    "partial_shots_kept_separate": true,
+    "quality_qualified_frame_count": 0,
+    "semantic_metrics": {
+      "calibration": null,
+      "false_alert_rate": null,
+      "precision": null,
+      "recall": null
+    },
+    "semantic_metrics_status": "not_applicable_classical_non_classifier",
+    "split_summaries": {
+      "test": {
+        "expected_label_count": 4,
+        "fixture_count": 4,
+        "partial_shot_count": 1,
+        "quality_qualified_count": 0,
+        "unknown_reference_count": 2
+      },
+      "train": {
+        "expected_label_count": 4,
+        "fixture_count": 4,
+        "partial_shot_count": 1,
+        "quality_qualified_count": 0,
+        "unknown_reference_count": 1
+      },
+      "validation": {
+        "expected_label_count": 4,
+        "fixture_count": 4,
+        "partial_shot_count": 0,
+        "quality_qualified_count": 0,
+        "unknown_reference_count": 1
+      }
+    },
+    "status": "completed_approved_committed_fixture_pack"
+  },
+  "cross_reference_validation": {
+    "classical_benchmark_reproduced": true,
+    "classical_fixture_count": 12,
+    "criteria_canonical_inputs": "verified",
+    "dataset_audit_reproduced": true,
+    "dataset_preflight_binding": "verified",
+    "isolated_runtime_evidence_sha256": "16841b54af55b6a3682066723f88761d58708b36cb4601c0be6cb29626c9e788",
+    "preflight_canonical_sha256": "b3d2e68066fc00fb91d07624663be1ed11136daba2b46c8ecfeb672ec8575472",
+    "preflight_criteria_binding": "verified",
+    "runtime_preflight_binding": "verified"
+  },
+  "cycle_date": "2026-07-13",
+  "dataset_gate": {
+    "approved_candidate_signal_pairs": [],
+    "future_real_data_prerequisites": {
+      "allowed_labels": [
+        "animal_candidate",
+        "glass_obstruction",
+        "substrate_leaf_litter",
+        "unknown",
+        "vegetation",
+        "water",
+        "wood_decor"
+      ],
+      "annotation_geometry": "normalized_xywh_bbox_or_mask",
+      "annotation_review": "keeper_reviewed",
+      "coverage_required_in_each_held_out_split": {
+        "capture_types": [
+          "fixed_camera",
+          "keeper_upload"
+        ],
+        "conditions": [
+          "blur",
+          "condensation",
+          "dirty_glass",
+          "glare",
+          "lighting_transition",
+          "occlusion",
+          "planted",
+          "reflection",
+          "unplanted"
+        ],
+        "framing": [
+          "full_frame",
+          "partial"
+        ],
+        "illumination": [
+          "day",
+          "night",
+          "transition"
+        ]
+      },
+      "every_real_frame_references": [
+        "consent_reference",
+        "license_reference",
+        "provenance_reference"
+      ],
+      "holdout_strategy": "grouped-contiguous-v1",
+      "holdout_units": [
+        "enclosure_id",
+        "camera_id",
+        "contiguous_time"
+      ],
+      "labels_required_in_each_held_out_split": [
+        "animal_candidate",
+        "glass_obstruction",
+        "substrate_leaf_litter",
+        "unknown",
+        "vegetation",
+        "water",
+        "wood_decor"
+      ],
+      "minimum_distinct_illumination_contexts_per_label": 2,
+      "minimum_negative_frames_per_label_per_split": 1,
+      "minimum_positive_geometries_per_label_per_split": 1,
+      "required_splits": [
+        "validation",
+        "test"
+      ],
+      "signal_labels": {
+        "glass_obstruction_quality": [
+          "glass_obstruction",
+          "unknown"
+        ],
+        "semantic_label_presence": [
+          "animal_candidate",
+          "glass_obstruction",
+          "substrate_leaf_litter",
+          "unknown",
+          "vegetation",
+          "water",
+          "wood_decor"
+        ]
+      },
+      "source_evidence": "real_keeper_frames_only",
+      "synthetic_or_generated_labels_eligible": false
+    },
+    "label_intake_item_count": 0,
+    "label_intake_status": "dormant_zero_approved_candidate_signals",
+    "status": "blocked",
+    "synthetic_adoption_gate_eligible": false,
+    "synthetic_fixture_purpose": "tooling_privacy_and_contract_validation_only",
+    "synthetic_or_generated_labels_eligible": false
+  },
+  "decision_time_provenance": {
+    "me15_model_card": {
+      "classification": "mutable_report_non_gating",
+      "current_bytes_gating": false,
+      "decision_time_sha256": "269e559a348a3a860e4678978d8917442d4bba4d11a258cfed56412bb2864390",
+      "path": "docs/projects/mind-eye-me15-model-card.md"
+    },
+    "mind_eye_operations": {
+      "classification": "mutable_report_non_gating",
+      "current_bytes_gating": false,
+      "decision_time_sha256": "4e2f26399cc5909ae2aaa4e420e69d64969199f0d2a564ae20ea5af37ee19782",
+      "path": "docs/operations/mind-eye.md"
+    },
+    "mind_eye_project_ledger": {
+      "classification": "mutable_report_non_gating",
+      "current_bytes_gating": false,
+      "decision_time_sha256": "e6a84d49853cfda5bdc11fbf46bed6bcfa150d473688ec99c098a14455d21b42",
+      "path": "docs/projects/project-mind-eye.md"
+    },
+    "semantic_adapter": {
+      "classification": "mutable_implementation_non_gating",
+      "current_bytes_gating": false,
+      "decision_time_sha256": "eec1468b81ace809762a7aea538c729ce3669e8023b531fd6290df3f432a38eb",
+      "path": "vision/semantic_model.py"
+    }
+  },
+  "evidence_schema_version": 2,
+  "evidence_sha256": "f48ef6e8f998a67b52da106cceed6541983e860fe2b08ad5430eb359fb47e9fa",
+  "fallback_evaluation": {
+    "corrupt_model": {
+      "expected_adapter_status": "corrupt_model",
+      "fallback": "classical",
+      "status": "validated_by_existing_adapter_test",
+      "test_evidence": "vision/tests/test_semantic_model.py::test_model_and_image_validation_fail_closed"
+    },
+    "invalid_output": {
+      "expected_adapter_status": "invalid_output",
+      "fallback": "classical",
+      "status": "validated_by_existing_adapter_test",
+      "test_evidence": "vision/tests/test_semantic_model.py::test_runner_failures_timeout_clock_and_invalid_output_fail_closed"
+    },
+    "missing_model": {
+      "expected_adapter_status": "missing_model",
+      "fallback": "classical",
+      "status": "validated_by_existing_adapter_test",
+      "test_evidence": "vision/tests/test_semantic_model.py::test_model_and_image_validation_fail_closed"
+    },
+    "slow_model": {
+      "expected_adapter_status": "timeout",
+      "fallback": "classical",
+      "status": "validated_by_existing_adapter_test",
+      "test_evidence": "vision/tests/test_semantic_model.py::test_runner_failures_timeout_clock_and_invalid_output_fail_closed"
+    }
+  },
+  "freeze": {
+    "canonical_benchmark_config_sha256": "da4b410d4dee24fd3d431b3791f978ede4bcd360f70c35e7fba0011f6bee45bb",
+    "criteria_frozen_before_candidate_search": true,
+    "criteria_sha256": "78613acfbdcd83c10d2eae64a169f99e6ebb3959294ea05dec3ed4f1f3fce978",
+    "threshold_changes_after_results": 0,
+    "thresholds_frozen_before_evaluation": true
+  },
+  "immutable_decision_inputs": {
+    "benchmark_schema": {
+      "path": "vision/benchmarks/p1-frozen-benchmark-v1.schema.json",
+      "sha256": "8d6ee63277465e527679e48b14c371db451afe47a0af1eeeee308a1b652f69b3"
+    },
+    "benchmark_validator": {
+      "path": "vision/p1_frozen_benchmark.py",
+      "sha256": "9f09e11c58b4e98518b39c9f32b0e0ea3837e6bf626037c0eed86704687b2bf1"
+    },
+    "blocked_data_manifest": {
+      "path": "vision/fixtures/mind-eye-p1-readiness/blocked-data-manifest.json",
+      "sha256": "cfd7a3824ef358e42ea03bb7c94f60c46e2c06dfb8c4f71198f4b284ae1ffbfa"
+    },
+    "candidate_criteria": {
+      "path": "vision/benchmarks/p1-candidate-criteria-v1.json",
+      "sha256": "78613acfbdcd83c10d2eae64a169f99e6ebb3959294ea05dec3ed4f1f3fce978"
+    },
+    "candidate_criteria_schema": {
+      "path": "vision/benchmarks/p1-candidate-criteria-v1.schema.json",
+      "sha256": "60a41b5499269c8465f7bb90f16936a865263e43d81cadd033ab619e7c153ab6"
+    },
+    "candidate_preflight": {
+      "path": "vision/benchmarks/p1-candidate-preflight-v1.json",
+      "sha256": "94a1bf74e609062ea3ff29a9da6c915ff3a0a6a7adced49fed802e6f4d9fdd2b"
+    },
+    "candidate_preflight_schema": {
+      "path": "vision/benchmarks/p1-candidate-preflight-v1.schema.json",
+      "sha256": "fcf750c91cfc4b9fe463bb21c615d3cfadb718d03d50f0435cc6d31e22b46cb0"
+    },
+    "dataset_readiness_audit": {
+      "path": "vision/benchmarks/p1-dataset-readiness-audit-v1.json",
+      "sha256": "17836482af0ab9a3c22abbc39792f40b6f4af9eeddcaa461f714a59768c961d2"
+    },
+    "isolated_runtime_evidence": {
+      "path": "vision/benchmarks/p1-isolated-runtime-v1.json",
+      "sha256": "bd30b86e7411b1eb4b14ed1d450e3fb011e620e5062b67c25da42eab37856814"
+    },
+    "isolated_runtime_schema": {
+      "path": "vision/benchmarks/p1-isolated-runtime-v1.schema.json",
+      "sha256": "ed9dfc187512d537949cc5abd1522b5bb930df9db896e147bd3172d65c1a05c2"
+    },
+    "label_intake_queue": {
+      "path": "vision/fixtures/mind-eye-p1-readiness/label-intake-queue.json",
+      "sha256": "8d30e56e4ca9cdc17394122666f7d8106d67ee5e7ccad60454e9a8ee212a0e25"
+    },
+    "neutral_fixture_manifest": {
+      "path": "vision/fixtures/mind-eye-neutral/fixture-manifest.json",
+      "sha256": "cfc193ecce624102f534c0d044d5fa189e03923ef7e605d5cbf0b34a9bb2e1d1"
+    },
+    "readiness_fixture_manifest": {
+      "path": "vision/fixtures/mind-eye-p1-readiness/fixture-manifest.json",
+      "sha256": "5cda6ca670d85fcecbd6bfabf86cf84d6b7eb262917d5e7256bfbe2e49a7ddc5"
+    },
+    "semantic_benchmark_config": {
+      "path": "vision/benchmarks/semantic-segmentation-v1.json",
+      "sha256": "da4b410d4dee24fd3d431b3791f978ede4bcd360f70c35e7fba0011f6bee45bb"
+    },
+    "semantic_benchmark_evidence": {
+      "path": "vision/benchmarks/semantic-segmentation-v1.evidence.json",
+      "sha256": "67ed8dbb559d18f7ef40be44772ef8ea3419058ccc069fdfdf6769d00dc3e5e9"
+    }
+  },
+  "result": "complete_rejection_zero_preflight_candidates",
+  "runtime_and_packaging": {
+    "accepted_artifacts": [],
+    "accepted_candidates": [],
+    "accepted_configurations": [],
+    "allowed_optional_packaging": [
+      "optional_arm64_package",
+      "optional_arm64_sidecar_image"
+    ],
+    "arm64_candidate_checks": [
+      {
+        "check_id": "arm64_runtime",
+        "detail": "An official ARM64 wheel exists, but candidate install and inference on the deployment host are unverified.",
+        "status": "fail"
+      },
+      {
+        "check_id": "arm64_runtime",
+        "detail": "The runtime wheel exists, but publisher results are NPU-only and no deployment-host CPU inference exists.",
+        "status": "fail"
+      },
+      {
+        "check_id": "arm64_runtime",
+        "detail": "An official ARM64 runtime wheel exists, but candidate inference has not been demonstrated.",
+        "status": "fail"
+      }
+    ],
+    "default_classical_image": "classical_image_unchanged",
+    "inference_attempted": false,
+    "linux_arm64_install_and_inference_evidence_required": true,
+    "optional_runtime_dependencies_installed": [],
+    "optional_runtime_packages_built": [],
+    "packaging_status": "not_applicable_preflight_rejected",
+    "semantic_adapter_default": {
+      "enabled": false
+    },
+    "weights_downloaded": []
+  }
+}

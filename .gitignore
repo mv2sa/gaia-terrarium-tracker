@@ -1,0 +1,34 @@
+node_modules/
+docker-compose.override.yml
+.env
+.env.*
+!.env.example
+data/
+timelapse/
+public/timelapse.mp4
+public/timelapse/
+*.log
+coverage/
+dist/
+.coverage
+.coverage.*
+__pycache__/
+*.pyc
+.local-ci-tmp/
+.node-coverage.lock/
+.jest-tmp/
+.pytest-vision-tmp/
+
+tests/server/temp_env/
+tests/temp_env/
+tests/temp_env_diag/
+tests/.tmp/
+tests/visual/.tmp/
+test-results/
+.resident-parity-private/
+.slim/deepwork/
+
+# BEGIN oh-my-opencode-slim worktrees
+.slim/worktrees/
+.slim/worktrees.json
+# END oh-my-opencode-slim worktrees

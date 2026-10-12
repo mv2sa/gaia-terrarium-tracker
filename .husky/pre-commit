@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+set -e
+unset NODE_OPTIONS NODE_PATH
+node scripts/local-ci/commit-checks.js

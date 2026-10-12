@@ -1,0 +1,4174 @@
+---
+project: "Blue Whale"
+description: "Scalable backup, storage, and disaster recovery."
+status: active
+current: "BW-C20:F care reviews and native acceptance verified; exact local validation and delivery in progress"
+next: "Complete care release/merge, then remaining unblocked Foundation adapters; production holds retained"
+updated: "2026-10-11"
+---
+
+# Project Blue Whale — Execution Tracker
+
+## Current execution brief (2026-10-11)
+
+**Status:** the bounded tools-only, default-off native WEIGHT care increment merged in PR #918; this
+does not complete all of BW-C20:F or authorize production adoption. **Evidence:** source
+`683b6fadc61064105651a1b4f37e50fdbec26ea1`, merge `b5d51a39e09b6b3a0c2984dc63c1894526497714`,
+and accepted/merged tree `4605ef51632ded2de6a6efcce56625f0255ec98d`; exact run
+`6e3d1674-e1a7-4578-8bae-9dd7e78323e0` passed all 39 commands, with merged-source verification
+passing 33/33. This is the completed tools-only increment, not whole-F completion, production
+authorization, or a new grant from the historical F proposal or holds.
+
+Tracker metadata and the index predate the #918 merge; their closeout belongs to the care owner.
+The care owner's publication handoff verifies retained evidence and merged-source checks, with the
+clean worktree temporarily retained for attached-tool handoff and the dirty original preserved.
+
+The Owner's Server as Sole Source of Truth (Server SoT) and **20-workpackage Option B roadmap** remain
+in force: **BW-C20** is the shared app/sensor incremental capture, repository, and reconstruction
+coordinator (Slice F foundation, then Slice I integrated proof). **Holds:** production auth/signer
+participation and process-local restore ownership; provisioning; migration/schema and production
+engine adoption; archive format selection or activation; production F/I implementation/adoption,
+restore, deployment, media, or live Pi operations; credential operations; deletion/retention/GC;
+positive native-point admission; and Slice I. Archive authority remains unset/default-off. **Next
+allowed action:** the care owner retains any remaining evidence/cleanup closeout and authorized
+lengths/preferences, N/R witness coordination, and uncertainty follow-ons; this brief neither narrows
+their order nor reopens any hold.
+
+- Actual decisions and contracts remain: event key `(producer, generation, sequence)` plus payload
+  hash; one active producer per scoped `(terrarium, label, generation)`; unknown explicit terrariums
+  fail closed; append-only history is preserved; BW-C08 exports the shipped capacity utility against
+  generated fixtures only.
+- Contracts: [F authorization proposal](../features/blue-whale-bw-c20-foundation-native-witness.md),
+  [BW-07 authority](../features/blue-whale-bw07-authority.md),
+  [backup-restore semantics](../backup-restore-semantics.md), and the
+  [BW-C08 capacity preflight](../features/blue-whale-bw-c08-capacity-preflight.md).
+- Focused tests: `npm run test:backup-restore`; `npx jest tests/blue-whale-bw-c20-*.test.js
+  tests/backup-export*.test.js --coverage=false --runInBand`.
+
+## 3.12.0 app-only delivery complete (2026-10-09)
+
+PR #884 delivered the documentation-only native-witness authorization proposal and the independent,
+partial BW-C08 selective-export capacity slice at application source
+`8651781dc893a796cf41378769710ed5fdd061ac`. Its exact accepted tree
+`9094f934b196fd84a15f0be773e5ff540303480d` passed all 39 local commands (run
+`10cdd977-48d5-49a2-8973-58d2b9c98061`), including 659 Node suites / 11,781 passing tests
+(one existing skipped test), strict/expanded coverage and all blocking browser/visual stages.
+Hosted run `37869563689` passed all four jobs on the exact merged application source. Independent
+architecture, general and security reviews approved their respective bounded scopes.
+
+PR #885 appended the immutable 3.12.0 reservation and preparation evidence at
+`4c6ae29c884c33be0b63350aa03ee1eef61604ca`. The prior ledger bytes were preserved. Its accepted
+tree `6b4f935e362ba792f498e11a9ca44bed8bc2ef78` passed all 39 local commands (run
+`db7e1d86-e21e-4003-855b-c831a5704d16`), and hosted run `37871969061` passed all four jobs on
+the exact merge. Both feature branches were removed only after ancestry verification; both
+checkouts remain on current clean master.
+
+The non-publishing multi-architecture rehearsal passed. The published dual-GHCR image index is
+`sha256:487cd1ec04466ad5455b056c4014ff3549a3bfe08264d5c30bf99f31c7b8ec9e`, with amd64 child
+`sha256:58afa0d19df8bef9a935eb82b99e6cc9d82bcc8dfc8dd369183e3d29a781ed3a` and arm64 child
+`sha256:32247b5ae0da402b0b1219f6b1a9e24597db21210e804e4b5fa8abbdd2a65a1c`. Repository and
+published-metadata verification bound both namespaces to source `8651781d`, version 3.12.0 and
+app-data format 2. Later documentation commits do not rebuild or retarget that immutable payload.
+
+The authorized app-only rollout completed using the canonical three-file Compose invocation,
+`--no-build --no-deps --pull never --wait --wait-timeout 180 app`. The live container is healthy,
+reports 3.12.0 / full source `8651781d` / format 2, and retains all ten exact mounts, `10001:10001`,
+`unless-stopped` and actual network MTU 1280. Only the `TERRARIUM_IMAGE_REF` value changed in the
+host environment file; every other byte, UID/GID and mode was independently verified preserved.
+The actual render matched the approved prospective configuration after normalizing only the image
+and its environment mirror. Archive authority remains unset/default-off.
+
+A rejected broad rollout controller was never executed against the live app. The integration owner
+used the repository's reviewed preflight commands and a narrowly bounded env-only transaction;
+independent security review approved that boundary, with ten generated-fixture transaction tests
+passing. A durable mode-0600 original configuration backup and append-only private transaction
+evidence remain retained; the verified owner lock was released. Rollback remains pinned to the
+prior healthy 3.11.1 image index
+`sha256:bae752d2024de90a582002dbfe42ee19fdbb7d620722558cea3262b1c50c24b0`, not a mutable tag.
+
+Post-deployment generated-fake checks executed the shipped capacity utility without reading any
+live care data or filesystem payload. The shipped module SHA-256
+`3e8a25f40edcc12cb534920f053ff982efd0f36a70fc4ecb8c78c6fb9439df74` matches the immutable source.
+Exact large-byte arithmetic, non-root zero-space rejection and root advisory treatment passed.
+Manual read-only inspection and fixture test instructions are in the
+[C08 feature contract](../features/blue-whale-bw-c08-capacity-preflight.md).
+
+This closes only the requested bounded delivery: the
+[F authorization proposal](../features/blue-whale-bw-c20-foundation-native-witness.md) remains an
+Owner decision deliverable, not permission for production F/I, schema migration, engine/format
+selection or native positive admission. BW-C08 restore/legacy/protected-export/destination rollout
+and full package completion remain pending. No Pi/hardware, credential, production restore,
+data/schema rewrite, scheduling, retention or GC operation occurred. C04/C17 bootstrap ownership,
+the 20-package Option B graph, all earlier research evidence and D1/R1 history remain unchanged.
+This documentation closeout requires its own exact local/hosted publication acceptance, recorded
+with the closeout PR; it does not redeploy the application or complete the Blue Whale project.
+
+## 3.11.0 app-only delivery complete (2026-10-06)
+
+[PR #863](https://github.com/mv2sa/terrarium-tracker/pull/863) delivered the reviewed application
+source `60807391fc53c9a281e409c1e4e7cf258c2f45a8`. [PR #864](https://github.com/mv2sa/terrarium-tracker/pull/864)
+merged the immutable release reservation and test-portability correction; [hosted CI run 37386797749](https://github.com/mv2sa/terrarium-tracker/actions/runs/37386797749)
+passed all four jobs. [PR #865](https://github.com/mv2sa/terrarium-tracker/pull/865) merged the host
+preflight extension at `e63db0c927bccb0a55ba43ebbf76be82b2edc608`; [hosted CI run
+37402869261](https://github.com/mv2sa/terrarium-tracker/actions/runs/37402869261) passed all four
+jobs. The exact local integrated gate passed 601 suites / 11,122 Node tests with 100% backend
+coverage and expanded-policy acceptance, 1,063 Python tests (93.84%), 2,361 frontend tests, smoke (177), Arcadia (2),
+Evergreen (12), Owner (7), and blocking visual stages (60/2/13).
+
+The already-published Gaia 3.11.0 artifact is `ghcr.io/mv2sa/gaia-terrarium-tracker@sha256:2b6726c7406d83d78d6c6d37ed5ea0fb1876829a47e6ff69395a946d3fd5ed59`,
+reserved to application source `60807391fc53c9a281e409c1e4e7cf258c2f45a8` (app-data format 2).
+The immutable artifact was not rebuilt or retargeted by the host-preflight follow-up. The host used
+the exact three-file preflight and its actual merged-render binding was
+`b4078d23c0c43d3689cd7b87aa14a3df363ad292fea92098a4a8a644125b5cc8`. The app-only,
+`--no-build --no-deps` deployment preserved all nine existing mounts and added only the approved
+writable bind at `/data/sensor-recovery`; MTU remained 1280. The app reports 3.11.0 / source `60807391`
+/ data format 2, is healthy with zero restarts, and runs as `10001:10001`.
+
+The approved checkout-local host root is exactly `<checkout>/data/sensor-recovery`; it was created
+exclusively empty, canonical, mode `0700`, and owned by `10001:10001`. Deployment verification found
+zero entries. Routine preflight remains metadata-only and must not enumerate retained contents. `.env`
+changed only the three approved image/recovery values; all other bytes were preserved and its mode
+remains `0600`. Existing sensor authority, history source, purpose/edit/controls/publication values
+were preserved. `SENSOR_AUTHORITY_ARCHIVE_ENABLED` remains unset/default-off: the mounted recovery
+root is dormant storage, not archive enablement or restore authorization.
+
+This delivery performed no production restore/apply/resume, authority activation, credential
+operation, Pi rollout or actuation, deletion, retention, or GC. Such actions remain unauthorized.
+Synthetic two-server/daemon tests
+do not establish physical Pi qualification. The broader Blue Whale project remains active; any
+future recovery or physical qualification phase requires separate owner authorization. This
+documentation receipt records the verified deployment; its publication acceptance is recorded by
+the normal PR and hosted-CI records. It does not alter the deployed application.
+
+For a bounded manual live check, request only the read-only version route and confirm the UI's
+backup/data-protection settings still render **Canonical sensor history** with a disabled checkbox
+and an **Unavailable** tag under the default-off archive configuration; unrelated existing
+backup/control settings should remain available. Do not click Apply/Resume or enable recovery. Offline
+synthetic verification instructions are in the [deployment runbook](../features/blue-whale-bw07-deployment-runbook.md);
+never point those tests at live databases or credentials.
+
+## Historical pre-deployment PR #863 / 3.11.0 preparation checkpoint (2026-10-05; superseded)
+
+The following records the genuine pre-deployment sequence and failure states. Its open-gate and
+host-blocked descriptions are historical; the completed app-only receipt above is current.
+
+> **Historical checkpoint.** The release-pending and hosted-CI-failure state below was accurate
+> before PR #864. Current publication, hosted acceptance, and completed host preflight/deployment are
+> recorded above; retain this section as the sequence of evidence, not as current deployment status.
+
+PR #863 ([review](https://github.com/mv2sa/terrarium-tracker/pull/863)) merged at
+`60807391fc53c9a281e409c1e4e7cf258c2f45a8`. Its approved source commit is
+`528b141690b1f9ffa76e68c5c03fd23744be1640`, based on `master` `7ff85502`; the merge application
+source is unchanged from that reviewed head. Independent review approved the source; the subsequent
+receipt/index and exact-count inventory follow-up passed the complete gate on head `6d7da151`.
+All 600 suites and 11,041 Node tests pass with 100% backend coverage and expanded coverage-policy
+acceptance; 1,063 Python tests (93.84%); 2,361 frontend tests; smoke (177),
+Arcadia (2), Evergreen (12), Owner (7), and blocking visual stages (60/2/13). Hosted CI run
+37378093269 failed: two R1 fixture suites assumed the local `/tmp/opencode` directory exists on
+GitHub runners, producing 48 setup failures rather than runtime failures. The follow-up replaces
+that host-specific root with `os.tmpdir()`, preserves mode `0700`, and initializes cleanup state
+before fallible setup. All 48 existing cases and two new portability assertions pass in private
+scratch. Hosted success is still required before publication/deployment.
+
+The merged feature worktree and local/remote branch are removed. Private rehearsal records,
+gate receipts, execution notes, generated verifier fixtures and the original controlled toolset
+are retained in a private evidence archive with an explicit relocation map; nothing was purged.
+
+The append-only release ledger now reserves `3.11.0` to merged application revision
+`60807391fc53c9a281e409c1e4e7cf258c2f45a8` (`reserved_by: mv2sa`). It follows released `3.10.0`
+and is a reservation only: this release-preparation candidate still needs exact-tree acceptance,
+review, and merge before any build or publication. No release artifact has been built or published;
+publication remains pending under the authorized app-only deployment workflow. The owner authorized
+deployment of the application service only after hosted CI succeeds; no deployment has occurred.
+Restore/activation, live Pi rollout,
+credential operations, deletion, retention, and GC remain unauthorized.
+
+The retained private-copy evidence remains bounded to `materialized`: DLA root
+`7ecf639cab23f418eab747f7f43a237ee3f5391b13d7e92895218d659fafffa9`, 146,811 physical events,
+146,315 canonical events, and 496 exact premap exclusions. The source hash is unchanged.
+`materialized` is not `READY`; synthetic two-server/daemon tests are not physical Pi qualification
+and do not establish live activation.
+
+## Historical intermediate PR6a/Gate6b checkpoint (2026-10-05; before PR #863 merge)
+
+The dated test, review, and failure observations below are retained as history. Statements about an
+open PR, outstanding review, or unpassed integrated gate describe that earlier checkpoint only and
+are superseded by the merged-source status above.
+
+- DLA export: 24 tests at strict full coverage, including a real held G2 snapshot fixture.
+- Dormant restore/open: 64 tests at strict full coverage; the broader DLA regression set passed
+  302 tests when reconciled.
+- Upload-once Apply/Resume: 78 focused tests, with strict full helper coverage and real archive
+  ordering/revalidation evidence. UI: 105 tests, official frontend build and design check passed.
+- Shared v1 transport: 187 Node and 124 Python tests at strict full new-helper coverage.
+  Review findings were corrected without changing the nine-key ACK wire contract.
+- Pi recovery: combined 145 tests at strict full coverage across eight modules after signed-control,
+  exclusive credential publication, Owner-pinned binding, real-schema history/crash, reserved-row,
+  overlapping-coverage and tail-gap fixes. This is
+  approved for the **bounded Pi foundation only** by the final planned security review, which
+  reproduced reserved-row, orphan-history and tail-gap cases against the real schema. This does not
+  approve R1 readiness, two-server recovery, real hardware or live daemon rollout. A test SQLite
+  resource warning remains to investigate.
+- R1 acceptance passes 248 tests across twenty-five suites at strict full runtime/CLI coverage.
+  The final planned independent R1 review approved the bounded foundation after reproducing
+  cross-node active/historical pointer rejection and honest two-node activation. Subsequent
+  behavior-preserving import/export cleanup passed the complete 590-test DLA/protocol/R1 matrix
+  and the zero-baseline Knip gate; final integrated review remains owed.
+- The real two-server lifecycle reaches READY through actual Python Pi control artifacts and
+  shared v1 HTTP replay. The fixture preserves three archived physical identities (one premap
+  exclusion), adds five tail identities, and finishes with eight physical/seven canonical rows.
+  Prefix replay adds no rows, the exclusion remains, a missing sequence 7 blocks readiness,
+  and a dropped response followed by server restart/Pi reopen resumes idempotently. This uses
+  synthetic hardware, not physical Pi qualification. A separate test now drives the real daemon
+  acquisition/dry-down-heater loop through signed recovery apply, outage and delayed replay: samples
+  progress from 1 to 5 while the heater turns on/off at its scheduled boundaries and no value reads
+  occur while energized. The owner-scoped fixture has no heater assignment, so its heater marker is
+  local history/cache evidence, not a canonical heater-marker outbox claim.
+- Server composition now explicitly supplies its existing SQLite constructor. The default-off
+  recovery config and actual server composition passed 43 tests with strict full config coverage.
+  The real-server proof covers export/download, upload-once preview, restart-persisted jobs,
+  SHA-confirmed dormant apply before notes writes, and disabled-source rejection. The optional mount
+  overlay requires an explicitly configured existing private host directory and does not create it.
+
+The authorized read-only Backup API capture succeeded with 146,811 physical events, 496 premap
+exclusions, 23 config and 23 calibration revisions, and zero coordinator rows. Its private
+0700/0600 retained copy transferred with an identical SHA-256. Scratch-only export/restore/R1
+materialization rehearsal passed; parent independently reran the Python verifier against the retained
+artifacts. No live domain writes, maintenance hold, or Pi contact occurred.
+
+- Private-copy DLA root: `7ecf639cab23f418eab747f7f43a237ee3f5391b13d7e92895218d659fafffa9`.
+- Staged-inventory SHA-256: `7009ceea653a5fcfd4cb852980e6fb19a65af26bd5344e3619a9715ab6d19864`.
+- Both DLA and materialized R1 pass integrity/FK checks. R1 retains 146,811 physical events and
+  146,315 canonical events, with the same 496 archived exclusion identities and exact revision parity.
+- Independent verification checks 42 Class A roots and 146,877 Class B hashes; 299,539 Class C
+  references remain explicitly opaque, with no historical-signer authenticity claim.
+- This private-copy proof stops at `materialized`. Synthetic two-server tests establish fresh-trust
+  activation/replay/READY separately; neither proves real Pi hardware or authorizes live rollout.
+
+Still owed: integrated release
+gates/security review, PR approval and merge, hosted merged-SHA checks, app-only deployment/test
+instructions, and merged-branch/worktree cleanup. This checkpoint does not close the broader Blue
+Whale portfolio. Production restore/activation, live Pi rollout, credential changes, hardware
+actuation, deletion/retention/GC and a broad PR7 remain unauthorized.
+
+Final integrated review required and subsequent focused corrections established: the routine Pi
+deploy copy list includes the shared v1 transport dependency (no rollout performed); completed
+selective restores recover their own retained lock on restart, including dormant DLA jobs; reviewed
+rehearsal-tool commands replace the old non-operational runbook draft. The local-CI scratch utility
+now creates private `0700` directories even under a group-writable umask, with a subprocess
+regression test; recovery/snapshot ancestry guards remain unchanged. The Owner additionally
+authorized a standalone default-off, literal-loopback replay launcher; parent acceptance passes
+12 tests with strict full launcher coverage. It opens only an existing verified R1, defaults to
+read-only dry-run, requires exact persisted confirmation to listen, and never activates authority.
+
+The integrated disk-backed gate exposed a file-incarnation issue: on ext4, an immediately replaced
+file reused its numerical inode in 30/30 synthetic measurements; retaining the original descriptor
+prevented reuse in 30/30 controls. Operation-scoped data/sidecar descriptor pins and finite inspection
+seals now pass 113 tests at strict full path-module coverage, including post-validator leased-data
+fsync and descriptor closure on uncertain outcomes. These do not establish durable incarnation
+ownership after process death or comprehensive same-UID adversarial isolation. The Owner explicitly
+authorized a versioned stronger restart contract; anchor-backed v2 is now implemented. Its final
+changed-risk review left one precise warm-handle reconciliation condition, reproduced and closed by
+the parent with a two-handle/descriptor-closure regression, without another unchanged review loop.
+The combined disk-backed paths/DLA acceptance passes 361 tests at strict full coverage. Partial v1
+and unknown-version residues require manual resolution, while completed target-binding v1 files
+remain compatible. No archive format, DLA schema, application ID, quota or projection changes occur.
+The full release gate remains unpassed and no feature PR has been opened. Its latest run exposed
+two test-isolation defects: synthetic daemon hardware adapters depended on sensor-suite import
+order, and an inherited concurrent-note test disabled the production mutation lock protecting
+history reads. Both fixtures are corrected without changing production behavior or weakening
+their assertions; parent reruns pass all 1,063 sensor tests and all 39 resident-note cases.
+The next full run confirmed sensor/frontend success but exceeded the real notes lock's bounded
+wait under host load. The concurrent-note fixture now injects a deterministic keyed queue instead
+of bypassing serialization or relying on wall-clock lock acquisition. All 53 focused notes and
+filesystem-lock cases pass; production locking remains unchanged.
+Subsequent runs exposed only real disk-backed backup tests exceeding their default five-second
+Jest deadline under full-gate host contention. Four cases now have explicit bounded 30-second
+I/O allowances, without altered assertions or global timeouts. The latest integrated run passes
+all 11,019 Node, 1,063 sensor and 2,361 frontend tests, but exposes small backend coverage gaps.
+Focused closure adds genuine lease/constructor/storage and composition/terminal-persistence
+regressions; parent matrices pass 151 and 873 tests respectively at full coverage. Unreachable
+private helper defaults and a duplicate post-enum comparison are removed with public API defaults
+unchanged. Both DLA openers retain pre/post-construction opaque lease assertions.
+The subsequent exact run passes all 11,041 Node tests and backend coverage, all 1,063 sensor tests,
+all 2,361 frontend tests and Markdown/static checks. Browser smoke exposes an inherited readiness
+race: the Measurements replacement test clicks while a unit-preference write is pending, when
+replacement is deliberately blocked. Its fixture now waits for visible saved/enabled/dirty states
+before the same two synchronous clicks, preserving cancel/discard assertions and strengthening
+single-dialog checks. Three parent browser repeats pass; production UI remains unchanged. Full
+acceptance still requires the smoke and three blocking visual stages in one exact gate receipt.
+The combined v2 matrix also passes 362 cases at full coverage on private tmpfs after the restore
+test split. A new integrated gate run is required. The private-copy v2
+rerun passed after a longer bounded allowance; the parent independently rechecked the retained
+source hash. It confirms the same DLA root, 146,811 physical/146,315 canonical rows and 496 exact
+exclusions, zero FK violations and clean integrity through `materialized`. The original source
+remains read-only and all private artifacts are retained rather than pruned. No activation or Pi
+contact was part of this private-copy rerun.
+
+> **Historical execution state (2026-10-05):** This records the intermediate, pre-merge checkpoint
+> above and is superseded by the PR #863 merge and release-preparation state at the top of this
+> tracker. Hosted CI, release-reservation candidate acceptance, and deployment remain pending.
+
+Blue Whale is the subordinate project under [Amora 2.0](project-amora-2.md) that owns portable
+backup, large-archive generation/consumption, backup encryption, destinations and scheduling,
+storage visibility and retention policy, authoritative sensor-history backup/restore, raw
+fixed-camera-media incremental backup, first-run restore, and disaster-recovery evidence. This
+tracker is the canonical, durable record for that scope; the Amora 2.0 session plan that produced
+it is not durable and is superseded by this document once merged.
+
+Read [`docs/agent/review-planning-guide.md`](../agent/review-planning-guide.md) and
+[`docs/projects/README.md`](README.md) before executing any milestone below. Read
+[`docs/backend-architecture.md`](../backend-architecture.md),
+[`docs/frontend-architecture.md`](../frontend-architecture.md), and
+[`DESIGN.md`](../../DESIGN.md) before touching their respective layers. Backup/restore
+implementation must also treat [`docs/backup-restore-semantics.md`](../backup-restore-semantics.md)
+as binding unless a milestone below explicitly supersedes one of its rules (it does not — Blue
+Whale extends that document with v2 manifest, category selection, and streaming behavior; it does
+not relax the auth-exclusion, Room Reference merge, sensor-buffering, legacy-path, or
+timelapse-freeze rules already frozen there).
+
+## Remaining milestone assessment (2026-10-04)
+
+> **Historical assessment (2026-10-04; superseded).** The assessment baseline and next-step
+> options below reflect the pre-3.11.0 deployment state and are superseded by the 3.11.0 delivery
+> receipt above and the [2026-10-06 Owner plan amendment and 19 workpackages](#owner-plan-amendment-server-only-completion-roadmap-and-19-workpackages-2026-10-06)
+> below. Retained for historical continuity.
+
+Assessment baseline: merged application/documentation source `31e5fa5a`; deployed release
+is Gaia 3.10.0 from functional source `e63c84cb` (`e63c84cb7188e17b1c27c47ef7c68ff93cba2fd5`).
+
+BW-00, BW-01, BW-02, and BW-03 are complete and deployed. BW-07 read, logical-configuration, and
+Purpose authority are operational on schema V10 since 2.1.29. Everything below is unstarted and
+requires explicit owner authorization. The milestone ledger's dependency order remains the planned
+delivery order; where a foundation could technically be split out, it is labelled a proposal, not an
+approved policy change.
+
+| Milestone | Implemented foundation today | Remaining outcome | Technical prerequisite vs planned delivery dependency | Runnable future acceptance evidence | Owner gate |
+| --- | --- | --- | --- | --- | --- |
+| BW-04 | None: no AES or ZIP encryption code, dependency, or key service exists in the tree. | AES-256 encrypted portable archives with protected key management and recovery-key UX. | The AES library/interoperability spike is open; no ZipCrypto path and no manual-passphrase persistence is implemented. Planned dependency BW-03 is complete. | AES round-trips across 7-Zip, WinZip, Keka, and this app; ZipCrypto rejected in code and docs; explicit irreversible lost-key UX. | AES library selection is an explicit hard-pause; requires owner authorization before implementation. |
+| BW-05 | None: no destinations, scheduler, or local backup-policy state exists. No schedule is enabled by default and restore never activates destination or schedule state. | Filesystem/NAS destinations, scheduling, integrity results, and local policy state. | Planned dependency BW-04. Unencrypted destination foundations could technically be built separately, but that is a proposal, not an approved policy change; the BW-04 encrypted-schedule recovery-key acknowledgment policy remains. | Disabled by default; configured runs and retention are explicit and atomic; restoring an archive never activates destination or schedule state. | Owner authorization; decoupling from BW-04 would be a separate approved policy decision. |
+| BW-06 | Existing `ENOSPC` classification in `lib/backup-export-jobs.js` and `lib/restore-jobs.js` is the foundation. The `statfs` use in `lib/timelapse-frame-staging.js` is unrelated to backup. No dashboard, preflight, or retention preview exists. | Storage dashboard, per-category usage, free-space warnings, disk-full preflight, and retention previews. | Free-space observability and preflight are technically independent of BW-05; policy/retention integration comes later. Planned dependency BW-05. | Free-space and usage visible per category; no automatic deletion; disk-full preflight blocks an export or apply before it can corrupt partial state. | Owner authorization. |
+| BW-07 | Live read, logical-configuration, and Purpose authority on schema V10. Companion logical-series v2 export/import (`lib/sensor-logical-series-v2-export.js`, `lib/sensor-logical-series-import-recovery.js`) carries **metadata only**, not canonical event lineage; a physical Backup API snapshot is **not** a logical recovery proof. | PR6a logical history export/restore, then Gate6b independent scratch recovery proof, then PR6c retention/GC, in that order. Owner resumed PR6a/Gate6b isolated recovery; Gate 0 approved; implementation active. | BW-03 is required only for PR6a. No live Pi rollout, production activation, deletion, or GC is authorized. | Canonical server sensor history restores with exact event identity/hash and replays idempotently; independent scratch recovery proof passes. | Owner resumed PR6a/Gate6b isolated recovery; PR6c retention/GC and live activation remain unauthorized. |
+| BW-08 | No restic implementation or runtime integration; references in this tracker describe planned work. | Restic-based incremental raw-media backup with a scratch-merge restore. | Planned dependency BW-05 destination and secret-storage contract; raw frames restore to a separate scratch path, never a direct overwrite. | Independent scratch recovery and checksum evidence passes; the restic credential is separate from the portable-backup key and its rotation is proven recoverable. | Owner authorization after the restic viability spike. |
+| BW-09 | Upload-once restore already exists for v1/v2 with preview, one confirmation, **Finish restore**, and **Resume restore** (`public/app/features/backup-restore/staged-restore.js`). First-run onboarding restore is absent (`public/app/features/core/onboarding.js`). | First-run and unified restore UX. | A foundational first-run using the completed BW-02 plus BW-03 is technically satisfied; broader encrypted, sensor, and raw-media modality integration depends on BW-04, BW-07 Gate6b, and BW-08. | Keeper can start from a backup during first run; one primary CTA per view; accessible preview/confirm/error states. | Owner authorization. |
+| BW-10 | Some checksum, restart, and disk-full primitives exist, but there is no complete drill evidence. | Disaster-recovery drills and project close. | Depends on actual BW-04, BW-07 Gate6b, and BW-08 capabilities for a whole-project exit. A legacy notes-v1 snapshot or a synthetic packaged check is not sufficient evidence. | Amora 2.0 Stage 3 exit gate: v1 and logical v2 archives restore through the same safe reader; encrypted and unencrypted recovery drills pass; authoritative sensor history restores idempotently; raw media restores to scratch and verifies checksums; interrupted, disk-full, restart, conflict, and wrong-key scenarios fail visibly and safely. | Owner authorization to run the drills and close. |
+
+**Recommended next options (historical note; superseded):** The 2026-10-04 options below are
+superseded by the 2026-10-06 Owner Plan Amendment. The Owner decision established Server as Sole
+Source of Truth (Server SoT), removed physical Raspberry Pi backup / hardware qualification from
+the required completion criteria, and decomposed remaining work into 19 granular workpackages
+(BW-C01 through BW-C19). The next authorized step is BW-C01 only.
+
+## Current status and clean handoff
+
+*(Historical snapshot pointer: The narrative subsections below record progressive handoff states
+from early PR0/PR1b through Phase E. BW-07 read, configuration, and Purpose authority are operational
+on schema V10 since release 2.1.29 with evidence through 2.1.36. Gaia 3.11.0 app-only deployment is
+complete and verified healthy from reserved source `60807391` with empty private mount
+`./data/sensor-recovery` mode `0700` (PR #863/#864/#865, final receipt PR #867 / commit `008c6ccb`).
+Dormant recovery archive remains default-off (`SENSOR_AUTHORITY_ARCHIVE_ENABLED` unset). On 2026-10-06,
+the Owner established Server as Sole Source of Truth (Server SoT), removed physical Raspberry Pi
+backup/qualification milestones, and approved a 19-workpackage completion roadmap (BW-C01 through BW-C19)
+detailed below. See
+[Owner plan amendment: Server-only completion roadmap and 19 workpackages (2026-10-06)](#owner-plan-amendment-server-only-completion-roadmap-and-19-workpackages-2026-10-06)
+and [BW-C01 milestone delivery receipt: Coverage and disaster recovery contract (2026-10-06)](#bw-c01-milestone-delivery-receipt-coverage-and-disaster-recovery-contract-2026-10-06)
+below for current authorized direction).*
+
+### BW-07 PR0 reviewed authority contract
+
+PR0 supersedes the old Pi-authoritative snapshot/import plan. The reviewed future train is
+documented in [`docs/features/blue-whale-bw07-authority.md`](../features/blue-whale-bw07-authority.md):
+PR0; PR1 dormant target (immutable revisions/fencing, isolated machine-auth planes, shared writer
+coordinator); PR1c generation/revision provisioning acknowledged by the Pi; PR2a transactional
+outbox; PR2b delivery/ACK; PR3-0 contract amendment; PR3-1 Pi atomic identity map/epoch
+prerequisite; PR3a immutable snapshot/dry-run; PR3b dormant import/apply (never live apply before
+Gate3c); PR3c independent verifier; Gate3c parity and live apply; PR4 read cutover; PR5a logical
+configuration authority cutover; PR5b UI/API cutover with generation reset and no assignment-time
+purge; PR6a logical backup/restore; Gate6b recovery proof; PR6c proof-bound retention/deletion;
+PR7 operations/close. This is documentation only: current Pi authority remains until PR4, v1 JSONL
+archives remain readable forever, and hardware/heater control remains Pi-local.
+
+Approved decisions freeze event key `(producer, generation, sequence)` plus payload hash, UTC and
+original timestamps with IANA timezone/DST migration policy, typed heater/gap events, raw and
+calibrated values/revisions, one active producer per scoped `(terrarium, label, generation)` /
+node assignment, dedicated node-ingest/app-control/Owner-
+enrollment auth planes, exact authenticated ACKs, bounded DoS limits, credential exclusion, shared
+maintenance-writer coordination, v1 compatibility, deterministic legacy ids/high-water, a
+configurable 30-day acknowledged Pi cache, hard-cap unacknowledged gaps, no Pi pruning before
+Gate6b, and no automatic deletion of server canonical history. Unknown explicit terrariums fail
+closed.
+
+**PR0 done definition:** the ordered train and these decisions are frozen; later gates must prove
+server-only canonical history after PR4, fencing, replay-safe delivery, migration/parity/recovery,
+lineage, fail-closed terrarium handling, bounded limits, and explicit audited retention.
+
+### BW-07 landed so far (2026-08-01)
+
+| Unit | PR | Merge |
+| --- | --- | --- |
+| PR0 authority contract | #396 | `58f7a59` |
+| PR1a dormant storage/domain layer | #400 | `315b244` |
+| Accepted-write drain counter (PR1b prerequisite) | #401 | `580c606` |
+| Signed request v1 verification | #402 | `642f756` |
+| Machine-auth route, credential, nonce, and zero-commit batch boundary (PR1b) | #405 | `de9fda6` |
+| Composition-root classification fix | #406 | `5d43bb6` |
+| Cross-language canonical payload v1 | #407 | `439f129` |
+| Train amendment: PR1c before PR2a; provisioning route frozen | #408 | `cdd2168` |
+| PR1c provisioning storage | #409 | `320a9ee` |
+| PR1c provisioning route | #410 | `1522ca3` |
+| `PROVISIONING_LIMIT` fix restoring master | #411 | `970ea46` |
+| PR1c Pi provisioning client | #412 | `79166f8` |
+| PR2a slice 1 dormant Pi outbox store | #413 | `b1c65d7` |
+| PR2a slice 2 outbox quota, gap coalescing, hard-cap fault | #414 | `61047ee` |
+| Owner enrollment and issuance API | #417 | `b653351` |
+| PR2a slice 3 daemon outbox wiring | #416 | `fecdd41` |
+| PR2b Pi outbox sender worker | #418 | `c499dff` |
+| PR2b whole-batch ingest and signed ACK | #419 | `e96bae7` |
+| Authority persistence and delivery observability | #421 | `6f66328` |
+| Pi provisioning and sender controls | #422 | `564d938` |
+| Deployment runbook | this PR | Landed; production bind-mount ownership and mixed host-path failures documented |
+| PR3-0 contract amendment | bw07-pr3-contract | Projection multiplicity, versioned deterministic identity, predecessor mapping proof, premap retirement, future local map, unknown provenance, approved PR3 train (PR3-0 → PR3-1 → PR3a → PR3b → PR3c → Gate3c → PR4) frozen in feature contract |
+| PR3-1a authority schema v2 and runtime compatibility | #429 | `263875b`; exact v1/version-0 → v2/version-2 migration; active boolean mapped to explicit active/retired states; one-active and one-staged uniqueness pinned; Provisioning v1 behavior unchanged |
+| PR3-1b atomic Owner generation staging | #430 | `b95e381`; one transaction binds staged generation identity, higher fence, exact immutable config/calibration bytes and hashes, and generation-revision relation; active generation remains unchanged |
+| PR3-1c Provisioning v2 and durable activation authorization | #431 | `6521050`; exact v2 staged fetch/ack bytes and signatures; isolated Pi staged state; complete-scope immutable authorization retained durably; v1 active capture/sender unchanged |
+| PR3-1d Pi mapping boundary and dormant fence | #432 | `f3a7866`; atomic local sample-event identity map, SQLite capture/sender assignment authority, sealed generation ranges, staged-pointer loading, and crash-recoverable dormant fence receipt; deployed without invoking the fence |
+| PR3-1e dormant server receipt and epoch transition | #433 | Exact schema v4 receipt/transition storage and strict transaction-composable epoch primitive; merged `d4a60fa` |
+| PR3a immutable snapshot and dry-run | #434–#437 | Online SQLite backup, pre-map evidence v2, clean verifier-approved rehearsal, and artifact/performance hardening |
+| PR3b schema-v5 capture-purpose firewall | landed | Exact v4→v5 migration and capture-only runtime generation paths; zero legacy rows created |
+| PR3b-1 schema-v6 foundation | landed | Exact additive migration tables, append-only triggers, canonical anti-join view, and physical/canonical/excluded observability |
+| PR3b-2 dormant import/apply | landed | Strict opaque-artifact verification, independent source enumeration, exact phase transactions, fixed-500 resume, and offline-only CLI |
+| PR3c independent Gate3c verifier | implemented | Independent post-fence verifier compares exact expected/actual roots and aggregates, validates drain/checkpoint evidence, and records `gate3c-verified` plus eight watermark children only under the exact held importer coordinator and explicit offline confirmation; status/verify/record CLI is inert until live Gate3c |
+| Gate3c maintenance release | implemented - pending review | `release-maintenance --authority-db <absolute-v6-file> --operation-id <id> --apply --offline-confirmation=app-gracefully-stopped` releases only from the exact completed five-checkpoint Gate3c state; it does not rerun verification; live Gate3c has not started |
+| Gate3c authorization-expiry recovery | approved - pending merge | Durable signed `bw07-fence-grant-v1` is committed with `premap-retired`; receipt v2 binds the exact grant; authorization expiry is checked at grant commit, transition reconstructs from durable state, and cancellation is allowed only for an exact zero-mutation graph. Oracle approved the final diff. Final evidence: exact 100% Node coverage with 306 suites / 5,239 tests, secondary Node coverage pass, Python 549 tests at 90.13%, frontend pass, browser 9 tests, and visual 16 tests. Live staging/fence remains blocked until merge and deployment. |
+| Gate3c live fault-accounting recovery | ready to land | Live operation `bw07-gate3c-20260805` is safely held at `premap-retired` with 496 exclusions and a durable grant; Pi remains `gen-1` with zero epochs/seals. Recovery adds a Pi-owned append-only 14-fault/22-projection manifest, atomic accounting+resolution+fence, final metadata-v3/dry-run-v4, and independent importer/Gate3c lineage proof without changing authority schema v6 or the five-phase graph. Final evidence: Oracle approved the three independent bound-row rehash implementations and coverage simplification; Jest passed 306 suites / 5,338 tests at exact 100% backend coverage; Python passed 586 tests at 90.16% and vision passed 447 tests at 100%; frontend passed 90 files / 984 tests; structure, lint, browser, visual, and Arcadia visual gates passed. |
+| Gate3c later-fault subset hotfix | ready to land | Held maintenance continued to produce unrelated heater faults 15–20 after the reviewed manifest froze faults 1–14. Oracle approved subset validation: every reviewed fault must remain unresolved and pass all exact source/hash/map/boundary checks, while later faults remain byte-for-byte unchanged, unresolved, and absent from recovery bindings. Evidence: full sensors suite 591 tests at 90.20%; Ruff passed. |
+| Gate3c mapped-tail schema v7 | ready to land | Final artifacts contain 5,744 mapped projections; 2,128 old-generation projections at sequences 515–780 were frozen on the Pi but absent from the server because maintenance blocked ingest. Schema v7 adds append-only, pre-apply-artifact-bound `compare_existing`/`insert_missing` baseline evidence and permits chunk insertion counts from legacy count through total entries. Evidence: Oracle approval; 78 focused schema/store tests; architecture, complexity, size, dead-code, and ESLint pass; migration of a private live v6 DB backup preserved all 24 pre-existing tables byte-for-byte with zero FK violations and integrity OK. |
+| Gate3c live completion | complete | Production imported 56,315 lineage rows in 113 chunks with 52,699 event inserts; baseline evidence records 3,616 compare-existing and 2,128 insert-missing mapped entries. Independent Gate3c recorded durable root `336185d622c9db68d516adf967791dd43ae57de91950cbf893d5a627406df28c`, eight receipt-watermark children, exact physical/canonical counts 56,811/56,315, and drains through sequence 780 for all eight old generations. Zero-drift import and record retries passed; maintenance released; app and Pi services are healthy. |
+| Post-transition acknowledgment repair | complete | PR #454 added forward atomic staged-ack promotion and an explicit offline repair bound to the complete Gate3c graph, canonical receipt-v2, reconstructed fence grant, immutable authorization/expiry, and exact generation/revision/staged evidence. Production previewed 8, applied 8, reran with 0, preserved staged evidence/timestamps, and restored signed gen-2 replay across all eight scopes. Old gen-1 rows 515–780 remain unacknowledged durable evidence; no synthetic ACK or GC occurred. |
+| PR4 server-history read cutover | complete | PR #455 merged as `d929863`. The Pi normalization-preview endpoint was deployed byte-for-byte with the merged source while acquisition remained active with zero restarts. The app was rebuilt from the clean merged tree and recreated with `SENSOR_HISTORY_SOURCE=server`; startup readiness passed against the live schema-v7 authority DB and Docker MTU remained 1280. Authenticated production checks returned server-sourced Gaia history (97 grouped rows) with timestamps exactly matching a direct authority query, canonical all-time history presence, and HTTP 200 trends. Logs showed no Pi-history fallback. Rollback is the timestamped pre-cutover `.env` backup or setting `SENSOR_HISTORY_SOURCE=pi` and recreating the app; neither changes ingest, ACK state, or either history store. |
+| PR5a logical configuration authority cutover | complete | PR #457 merged as `00cd5d7`; Oracle approved the final runtime contract and implementation. Live preflight rehashed all eight active gen-2/fence-2 config/calibration payloads, reconstructed the current map exactly, and confirmed retained offsets equal the empty Pi calibration defaults. Dormant Pi-mode deployment preserved both local JSON files byte-for-byte. Two server-mode activation attempts then failed closed at legacy outbox boundaries: first the immutable assignment wrapper, then storage-only assignment fields. Each attempt retained all readings locally, wrote no wrong-generation canonical event, preserved gen-2/fence-2, and was rolled back immediately; Pi-mode ACK progression resumed. Hotfix PRs #458 (`9c64201`) and #459 (`fd3a67a`) added exact runtime-shape regressions. Final activation succeeded with both services healthy and zero restarts, server source selected, local files unchanged, zero new capture faults, map PUT rejected with 409, gen-2 canonical events advancing through sequence 104 (832 total), and Pi acknowledged rows advancing from 4,928 to 4,944. Rollback remains `SENSOR_CONFIG_SOURCE=pi` plus restart of both services; no generation, fence, ACK, outbox, history, assignment, or calibration rewrite is involved. |
+| PR5b Phase A contract amendment | Complete | Oracle-approved durable contract freeze: node-scoped CAS, operation state/idempotency/no-change records, global reservations, exact browser/v3 machine boundaries, reset semantics, closing watermarks, fair drain, Pi crash ledger, offline scan merge, audit/privacy/default-off rollback, deployment order, first Owner checkpoint, and full evidence matrix. |
+| PR5b Phase B schema addendum | contract addendum | Frozen V8 schema/domain boundary: producer uniqueness rebuild with exact V7 row preservation, blocked-phase overlays and same-transaction state events, operation-lifetime singleton artifacts, UUID/channel/map bounds, universal credential-pin ordering, canonical BLOB/hash storage, separate V8/schema/canonical/domain modules, one FULL V7→V8 migration, exact crash states, immutable V7 inspectors, and the expanded evidence matrix. No runtime/schema implementation or live transition is authorized by this addendum. |
+| PR5b migration-only compatibility amendment | Owner-approved; documentation-only | Oracle `ora-80` freezes the inseparable `pr5a-active-config-v1` + `pr5a-active-calibration-v1` pair: exact acknowledged active V7 lineage/hashes/scope/channel/count, exact config and finite-number calibration bytes/id/hash preservation, stored-pointer use for V7→V8 seed/inspection/retained/start-fresh, mixed-pair and normal authoring rejection, canonical bytes for add/relabel/channel change, and PR6a byte preservation with forward-only recovery. |
+| PR5b Phase B merge | Merged PR #463 (`e5f7214`) | V8 schema/domain foundation merged; runtime remains V7 and no sidecar, copy, or shadow database is permitted. |
+| PR5b Phase C contract correction | Complete; merged through PR #466 | Oracle `ora-92` froze V7-until-reviewed-migration behavior, secure request scope, exact browser projections/routes, credential pin errors, composition owner, Lane A→B split, rollout/recovery, cumulative provisioning plus fetch limits, exact redacted audit events, no-store, V7/no-creation evidence, request closure, v1/v2 golden parity, V8 runtime parity, full CI, and sensor pytest. |
+| PR5b Phase C Lane A1 | Merged via PR #466 | Oracle-approved request-scoped V8 opener, active-to-overlap pin rotation, public-neutral map projection, publication/ACK/receipt lifecycle, receipt-derived commit watermarks, active/closed ingest authorization, and V7-compatible service injection. Core domain/schema/store suites passed 137 tests at 100% coverage; 94 service/integration tests passed. |
+| PR5b Phase C Lane A2 + B | Merged via PR #466 | Oracle-approved exact v3 provisioning modes and signed artifacts, cumulative/fetch limits, legacy-pointer recovery, rotated receipt signer replay, request-scoped V8 auth/nonce/assignment, explicit V7/V8 runtime selection, eager V8 validation, Owner browser GET/PUT/cancel, redacted lifecycle audits, and universal no-store. |
+| PR5b Phase C merge | Merged PR #466 (`4cae66b`) | Phase C Node APIs and machine contract landed; unreachable legacy PUT was removed while preserving default-off V7/V8 assignment ownership. Runtime remains default-off and no Pi transition has run. |
+| PR5b Phase D Pi transition | Complete; merged through PR #471 | Independent default-off D1 canonical/client → D2 transition store → D3 sender → D4 worker. SQLite sole authority; immutable transition operations/events/artifacts/receipts/proofs/sealed assignments plus mutable cursor. Exact ACK/receipt subsets, u64 inner signatures, receipt-first reconciliation, one FULL immediate transaction, fair sealed drain, crash matrix, and pytest gates are frozen. |
+| PR5b Phase D D1 | Merged PR #468 (`7fa62cd`) | Oracle-approved byte-exact Python v3 canonical model and provisioning-v1 client transport for fetch/ACK/receipt. Includes strict and approved legacy pointer profiles, exact operation/set/artifact/receipt binding, signer keyring/rotation, caps, and cross-language Node vectors. Sixty-nine tests passed; the new canonical module had 100% statement/branch coverage and all D1 client branches were covered. |
+| PR5b Phase D D2 | Merged PR #470 (`08b4354`) | Oracle-approved SQLite transition store with transactional/idempotent stage/ACK/switch/commit, immutable evidence and generation seals, and zero-active-map authority support. SQLite remains the unresolved/sealed authority. Focused Phase D validation passes 215 tests; Ruff, `py_compile`, and diff-check pass. |
+| PR5b Phase D D3 | Merged PR #469 | Oracle-approved sealed-envelope sender and durable fair scheduler. Frozen V1 batch shape is preserved; malformed/mismatched/above-bound rows remain unsent with immutable typed faults; cursor advances before each attempt; at most eight sealed scopes run before every active scope. |
+| PR5b Phase D D4 | Merged PR #471 (`6cb1111`) | Platform implementation is merged; production V7→V8 migration is complete, app V8 is healthy, controls/publication remain off, and acquisition is healthy. |
+| PR5b integrated canary implementation | Merged PR #474 (`938f4e4`) | Offline V7→V8 dry-run/apply operator and minimal Owner canary UI/server enforcement merged. Hosted master CI was terminal green. Private production-shaped rehearsal exposed retained WAL header mode `2/2`; production migration later completed after PR #475. |
+| PR5b WAL-header rehearsal hotfix | Merged PR #475 (`93b5cb1`) | Accepts only SQLite header modes `1/1` or `2/2`, normalizes only a private in-memory `2/2` copy, and rejects mixed modes. Production migration is forward-only and remains untouched during ACK recovery. |
+| PR5b transition-fetch pacing hotfix | Merged PR #476 (`a1733ef`) | Adds the required one-second separation between reconciliation and publication fetches while preserving receipt-first recovery and Pi-local acquisition/heater behavior. |
+| PR5b publication canonical-order hotfix | Merged PR #477 (`d1a8728`) | Reorders the durable publication projection to the exact V3 canonical operation key order; the production operation then advanced from requested through published to acknowledged. |
+| PR5b ACK response bound hotfix | Merged PR #478 (`30d6eba`) | Raises the accepted ACK response ceiling to 64 KiB while retaining the 64 KiB boundary and rejecting larger responses. |
+| Phase E routine assignment parity | Merged PR #480 (`e8bddc3`); deployed dormant | Batched add/remove/relabel/channel move, separate start-fresh, explicit two-step cross-node moves, semantic dirty-state and stale-CAS recovery, strict registry validation, and durable exact retry are deployed. Oracle approved the final backend and UI corrections. Full `npm run ci:all` passed: 5,822 Jest tests at exact backend coverage, 1,143 frontend tests, 800 sensor tests at 91.72%, 447 vision tests at 100%, and all smoke/Arcadia/visual gates. Production file hashes matched merged source; app health was green with zero restarts and MTU 1280; Pi map returned eight probes. Controls/publication remained `0`, enabled sync remained unset/off, and assignment state stayed exactly one operation, five state events, 15 producers, 32 generations, and zero unresolved before and after deployment. No transition, reset, generation, or pointer mutation occurred. |
+| Phase E activation fetch-limiter hotfix | Merged PR #482 (`a1327fe`); deployed and activated | Enabling Pi sync exposed `SENSOR_NODE_RATE_LIMITED`: each mandatory V3 reconciliation/publication fetch pair consumed both the dedicated one-per-second fetch limiter and the legacy 10-per-15-minute provisioning quota. The failed attempt was restored to all flags off with no mutation. The Oracle-approved hotfix keeps signed V3 fetches on the dedicated per-node limiter only; legacy provisioning and V3 ACK/receipt retain the general quota. Full `npm run ci:all` passed, including 5,824 Jest tests at exact backend coverage; focused machine-route coverage passed 99 tests at 100%. Production source hash matched the merged file. Sync, publication, then controls were enabled in order; app/Pi services remained healthy with zero restarts, MTU 1280, eight live probes, no post-activation sync errors, and unchanged assignment state: one operation, five state events, 15 producers, 32 generations, and zero unresolved. No assignment change was submitted. |
+| Schema V9 Foundation | Merged PR #538 | V9 logical sensor identity schema foundation, deterministic series ID, name reservations, memberships, intents, and canonical logical series model merged. |
+| V8 dashboard compatibility hotfix | Merged PR #545 (`150bb44`) | Restored V8 Dashboard/Trends/Sensor Settings compatibility after V9-aware code was rolled back before any database migration. |
+| V9 Phase 1 UI Readiness | Merged PR #564 | Phase 1 V8/V9 Sensor Assignment UI readiness, persistent semantic labels, Redline validation, unique repeated actions, preserved review edits, and projection contract. |
+| V9 Phase 2 Migration Operator | Merged PR #565 (`4dc5b6b`) | Reviewed dry-run/apply/forward-verification operator, coherent V8/V9 operational audit, immutable-image runbook, and bounded typed migration evidence merged after complete local gates, final security approval, and an Owner-authorized exceptional final Oracle review. No live migration occurred. |
+| V8/V9 audit snapshot hotfix | Merged PR #566 (`07f60ef`) | Bounded all-pages snapshot transfer on production-sized authorities; completes in ~1s and unblocks production-scale rehearsal. |
+| V9 Phase 3 protected rehearsal | Complete | Protected production-shaped rehearsal executed under immutable rehearsal image digest `sha256:089010f53a5152065a43fc6a0832f231cbaa26385166e6580dbee2d6ebe6b170` at revision `07f60ef` (`07f60eff09cf29a8b4e03a555df4db3e7f0f8987`) as UID/GID 10001. Dry-run, apply, and post-startup forward-verification succeeded against private production-shaped V8 authority with V8 token `58a236f46e8c2e016ae9360adf78d0e8e20aa57d18022cf7d571a9e6498b64df` and retained backup digest `4ddd4d3012c9e533f565140db0046be157be235d1b1d050a7de33177bfe1e2d5`. V9 integrity, foreign-key checks, logical invariants, and controls-off operational audit passed (12 series, 12 reservations, 12 memberships). Isolated V9 app ran with zero restarts and proved Map (one node/eight probes), Logical Series (12 total: eight active/four retired), and Latest/History/Trends V2 (four Gaia logical series; history 50 rows; trends 24 buckets/zero diagnostics). Mutation denied with HTTP 503 `SENSOR_ASSIGNMENT_V8_UNAVAILABLE`. Private evidence files mode `0600`. The rehearsal digest is evidence, not the eventual registry index digest. Production live environment remained untouched and unchanged on 2.1.22 revision `0d1ac48977adc7107a3564b5fe6520ed5e426139` schema V8 healthy, zero restarts, quick_check ok, zero FK, zero unresolved. Gate 3 approves publishing/deploying a verified multi-arch release (2.1.23 reserved) built from exact source revision `07f60eff09cf29a8b4e03a555df4db3e7f0f8987` while production remains schema V8 and preserves already-enabled V8 Phase E publication/controls. Production V8→V9 migration remains NO-GO pending explicit Owner authorization; before V9 restart, publication/controls must be set to 0; V9 reactivation is separately Owner-gated. |
+| Release 2.1.23 multi-arch deployment | Complete | Release 2.1.23 published to both GHCR namespaces at verified multi-arch index digest `sha256:a7d73ba85f27e4715fa04663472848ab04064a87051b0f831f750cbe7ec57ed8`, amd64 child `sha256:9e915ec3cbb4b1846cce83b16ce67589a5decfdf2248907dd308629067a5471f`, arm64 child `sha256:6bd50074bb42238637e48057523e79632e3d4972d285cfed24e056b7207b6c94`, source revision `07f60eff09cf29a8b4e03a555df4db3e7f0f8987`, metadata/app-data-format verified. Deployed app-only via digest with schema V8, existing V8 Phase E publication/controls and sender/sync preserved. Live: image 2.1.23/07f60ef, UID/GID 10001, ten mounts, restart policy on-failure (existing user-local compose change; record observed state, do not edit compose), MTU 1280, healthy, zero restarts. Full operational audit expected-schema v8/expect-phase-e exited 0 with no findings, exact eight-scope Pi/server parity and fresh telemetry. Authority remained V8 with quick_check ok, zero FK, 1 request/1 committed operation/5 state events/15 producers/32 generations/8 active captures/max fence 3/zero unresolved/zero staged/zero V9 logical tables; events count stayed 93,579 across deployment snapshot. Strict Compose render passed, hash `1a9a212fe213cbb04abd7dc8cd14e91cb5f250b425ef383308931ed311115603`. Retained rollback: 2.1.22 digest `sha256:f15b9847526e46d8345f67bc4a29224d12bad15c473c2ee07051bd751e0849f4` and private mode-0600 env backup hash `a9d02c6d80e82a3a1a00c44b2a545f2989872c55ceabd4ca500ba46d66fe0e4d`. Production correctly returned 401 to unauthenticated reads. A credential-free isolated browser run used the exact deployed digest with Local Auth disabled only in the disposable container and a private V8 backup: the dashboard shell, Reports, Trends, and Settings rendered; all eight Sensor Assignment rows retained visible Channel/Terrarium/Label labels; the clean action area remained hidden; zero mutation requests, browser errors, or horizontal overflow occurred. The isolated container was removed. Production V8→V9 migration remains NO-GO pending explicit Owner authorization; V9 controls activation remains separately gated. |
+| Production V8→V9 migration | Complete | Authorized live migration executed under release 2.1.23 (`07f60ef`) image digest `sha256:a7d73ba85f27e4715fa04663472848ab04064a87051b0f831f750cbe7ec57ed8`. Pi sender disabled via protected `/etc/terrarium-sensors/sensor-authority.env`; daemon/API healthy zero restarts (local acquisition 46,698→46,706 samples, unacknowledged outbox 2,128→2,144). App stopped and sender-off observed. Production dry-run token `4b170e3d6aa71c93ab6d01ad4642d61067fce9156243f9646ed7415e5c2db4ed`, V8 fingerprint `e25300ae631bc6f289af36f24fa1ec2bb5238d0ff3cb83352d99a7f633f69e05`, preflight 93,659 sensor events, zero unresolved/staged, clean integrity/FKs. Apply and independent forward verification succeeded; retained mode-0600 V8 backup digest `e91c3a28dae3814c35eff82449cf4a79b9612a546b3c1751661a71466ba8876a`. Mode-0600 evidence hashes: dry-run `fb37085d2c58afea860e8d53dbcbf1f26681aa68823bd15cdbe4050ea33b7a63`, apply `0dc7a06261da53e8c6b6a4d5d88d67f6f077b502808861e4e272c394385d5f41`, forward `06dfd32c35fe2545ea8c7459c1699b55feca4f9a0aadc0982eeb61e5911e79a8`. Production started V9 with `SENSOR_ASSIGNMENT_PUBLISH_ENABLED=0` and `SENSOR_ASSIGNMENT_CONTROLS_ENABLED=0`; live controls-off audit exited 0 with no findings, clean fingerprint/integrity/FKs, 12 series/reservations/memberships (8 active/4 retired), exact eight-scope parity, fresh Pi acquisition, sender off. Exact-image isolated V9 browser proof: Reports/Trends/Settings visible; controls-off message; eight logical names; refresh visible; zero mutation controls/requests, zero browser errors/overflow; fixture removed. Sender restored to 1 (both Pi services healthy zero restarts); fresh samples reached 46,714, canonical V9 events advanced 93,659→93,691, unacknowledged outbox drained 2,144→2,128 known historical floor, zero terminal faults. Final live V9 audit exited 0: sender on, app healthy zero restarts, schema V9, controls/publication off, exact parity, fresh telemetry, zero unresolved/staged, clean integrity/FKs. Private root `/tmp/opencode/v9-production-20260831` and backups/evidence are mode 0700; artifacts and env backups mode 0600 (pre-V9 app env backup hash `c4d49016f4c5e8160f1da7ec49b643dd2405339ebc15f897529a1082e8e4c7c8`, Pi env backup hash `7bf46d393ba7119f050f6c26d9ab8840126d4fef83f7621cdba31099023bfd6f`, current `.env` hash `3cee460620f577f2a68d075f99b37630d32c6a95a5b20907b3ed6b34698d1653`). Production is live V9 controls-off with sender on and healthy; V9 publication and assignment controls remain separately Owner-gated. |
+| V9 assignment controls activation | Complete | Owner-authorized V9 publication and controls activated after production migration. Pre-activation baseline had requests 1, operations 1, state events 5, publications 1, receipts 1, zero unresolved/staged with sender and config sync on across eight scopes. Enabled `SENSOR_ASSIGNMENT_PUBLISH_ENABLED=1` first (`SENSOR_ASSIGNMENT_CONTROLS_ENABLED=0`); atomic env hash `8e21aa11f13b35a9f5927ffb235c29acb35742dc6a33c49195d460397fd61ac2`, strict Compose render hash `9126301c0ce4b1dab9c9472490079a383d80b9a852ce3e6125e6787a9d12d8f7`; app restarted healthy with zero restarts; V9 operational audit passed with exact parity, fresh telemetry, clean fingerprint/integrity/FKs, and all assignment ledger counts unchanged. Then enabled `SENSOR_ASSIGNMENT_CONTROLS_ENABLED=1`; current env hash `fb064e7210fd5a878e96953535591c3a126912bdda86267f6367df3a1499da12`, strict Compose render hash `5f7f25fac412f2137ac21fb037974e30e7b4e5bdf07d1477e05e41f853dc72c6`; app restarted healthy with zero restarts. Final `--expected-schema v9 --expect-phase-e` audit exited 0 with no findings, exact eight-scope parity, fresh telemetry, sender/config sync/publication/controls on, clean V9 fingerprint/integrity/FKs, 12 logical series/reservations/memberships, zero unresolved/staged. Assignment ledger remained exactly 1 request, 1 committed operation, 5 state events, 1 publication, 1 receipt (activation itself submitted no assignment). Exact-image isolated controls-on browser proof showed headers logical=available/controls=enabled, four active Gaia names, and eight visible controls for each of Rename, Reassign, Change connection, Move, Remove across the installation; zero mutation requests, browser errors, or horizontal overflow; fixture removed. Production currently runs 2.1.23 revision `07f60ef` digest `sha256:a7d73ba85f27e4715fa04663472848ab04064a87051b0f831f750cbe7ec57ed8` on V9, healthy with zero restarts. Future actual assignment changes require explicit Owner operation; no assignment change was submitted. |
+| V9 UI and chart tick corrections | Complete - Merged PR #574 (`ff3b45f`) and deployed in 2.1.24 | Release 2.1.24 published to both GHCR namespaces at multi-arch index digest `sha256:67c365775bf83a6c60d94d68f6033b748dc144b91e89d238a96c1905a5ffd78c` (amd64 child `sha256:a3e7ae7743e767c3c1a127a2b1d7c2099fbd83562906b68ff9f0926283d0856f`, arm64 child `sha256:3eb2fb5e9fb1c439d362848af230d4a6e38c858cff56befdd59ebd938dc87f9b`, revision `ff3b45f2ce7b3023dd3fd9341cf7447f00ccd849`); metadata and non-publishing rehearsal verified. Deployed app-only while preserving V9 and sender/sync/publication/controls on. Current env hash `f3d656f731f16b582ab5b5ab613878222ad286460b8200d4e960b7d2b78392fd`; Compose render hash `6af77a3c438ac849775472505e8f1fd5d622161416f725d4ab69a55145905faa`. Retained mode-0600 2.1.23 pre-update env backup hash `fb064e7210fd5a878e96953535591c3a126912bdda86267f6367df3a1499da12`. Live 2.1.24 healthy zero restarts, schema V9, exact eight-scope parity, sender/sync/publication/controls enabled, clean integrity/FKs, 12 series/reservations/memberships, zero unresolved/staged; assignment ledger unchanged at 1 request/1 committed operation/5 state events/1 publication/1 receipt; no assignment submitted. Exact-image isolated browser proof on 2.1.24: eight visible Purpose rows (e.g. `Purpose: Terrarium room`, `Purpose: Gaia Forest Floor`, `Purpose: Gaia Bask`), final data label and rendered tick both `23:00`, final bucket mean 23.06°C (8 samples), zero mutation requests and browser errors; fixture removed. |
+| Draft DOM identity loss hotfix | Complete - Merged PR #577 (`6e7c9c7`) and deployed in 2.1.25 | Live 2.1.24 regression: navigating to Rename/Reassign or connection review then clicking Back serialized rows via `readDraftRowsFromDom` but dropped `seriesId`/`name`/`purpose`/`nameVersion`, causing false 'Logical identity unavailable' and disappearing actions (confirmed client-only; page refresh restored server state). Hotfix preserves all metadata attributes on roundtrip and does not invent IDs for genuinely identity-less rows. Oracle review attempts 1–2 additionally identified focus and stale-lifecycle risks; remediation focuses review confirmation, invalidates map/legacy-scan completions after reinitialization, resets cross-node state, and prevents an in-flight clearance response from mutating a fresh lifecycle. Final evidence: 50 focused lifecycle/assignment tests, 205 sensor frontend tests, eight desktop/mobile browser tests including Rename→Back zero mutation, bundle 549,885/549,888 bytes, full `npm run ci:all`, and Oracle Gate 1 approval. Merged as PR #577 (`6e7c9c7`; merge `b9c556e`). Release 2.1.25 was rehearsed, published, deployed, and verified at exact revision `b9c556e12a10f60f42e6601cd058e8eb4d2abf9f`; details are in the milestone ledger below. Production is healthy on 2.1.25 with schema V9 and controls enabled. |
+| Daily report legacy string compatibility | Complete - Merged PR #580 (`9dde6ba`) and deployed in 2.1.26 | Post-2.1.25 logs exposed an inherited compiler incompatibility: legacy rows store `observation` and `insect_activity` as strings, while the report compiler expected dictionaries. Seven of eight initially observed string-valued `observation` rows predated 2.1.25, and no report/compiler source changed in the sensor hotfix. The bounded read-time correction treats active-context legacy observation strings as generic prose only after existing safety validation with explicit empty evidence, treats non-dictionary insect activity as no structured CUC evidence, and removes string observation prose from non-active historical row contexts so it cannot be attributed to a current resident. It never rewrites JSONL; malformed JSON remains fail-closed and structured rows retain existing behavior. Focused unit plus real Node→staging→Python process evidence passes 24 tests. A refreshed private production-shaped copy of all 12 affected-day rows compiled successfully in `--dry-run` mode; the copied and live JSONL SHA-256 remained identical, no report artifact was written, and the private proof copy was removed. Full `npm run ci:all` passed and independent security re-review approved the corrected row-context boundary. PR #580 merged as `9dde6ba` (merge `67e919b`). Release 2.1.26 was rehearsed, published, deployed, and verified at exact revision `67e919b5217c5f3de08662238bfa40cf64911778`; details are in the milestone ledger below. Production is healthy on 2.1.26. |
+| Release 2.1.27 app-only V10 deployment | Complete | Merged PR #583 (`2303046`) / PR #584 (`2f190cb`), deployed release 2.1.27 at multi-arch index digest `sha256:667cac12626736f9d2bddc3d1559d5c6371c895a6bb51fef3872a0acd1956ec0` on V9 with dormant V10 backend and Manage UI. |
+| Release 2.1.28 visual alignment | Complete | Merged PR #586 (`d2e5fac`) / PR #587 (`c63e0e4`), deployed release 2.1.28 at multi-arch index digest `sha256:19071b63ffb23578e6570a4132a9448e0d12b585bc7f0c040ef5537d7b977cad` on V9 with Picasso Manage design-system alignment. |
+| Release 2.1.29 controls polish | Complete | Merged PR #590 (`2f7f4b4`) / PR #591 (`57c1eba`), deployed release 2.1.29 at multi-arch index digest `sha256:c08742e6ea5b6dce1d4812aac72e7141bfe4a293b47c99e2d85823fd10a48c3f` on V9 with chevron controls and quality governance. |
+| Durable V9→V10 production procedure | Complete - procedure documented, audit gate verified, and Owner-authorized | Durable production runbook section 12 freezes the exact 2.1.29 digest `sha256:c08742e6ea5b6dce1d4812aac72e7141bfe4a293b47c99e2d85823fd10a48c3f` (`2f7f4b4`), UID/GID 10001:10001, `--network none --read-only`, private evidence, SQLite Backup API rehearsal, sender-off/app-stop quiescence, unique timestamped backup apply, forward verification, Purpose-off startup, serial capability restoration, and forward-only recovery. The executable `--expect-v10-controls-off` audit requires healthy zero-restart V10, Purpose/publication/controls off, server history, sender-off Pi continuity, exact parity/timestamp ordering, clean schema/integrity/FKs, zero unresolved/staged/Purpose ledgers, and every series at `purpose_version=1`; 18 focused tests and the full `npm run ci:all` gate passed. Owner authorization for migration and subsequent Purpose activation after verified V10 was recorded, and Oracle approved the corrected live plan with no blockers. |
+| Production-shaped V9→V10 rehearsal | Complete - independently approved | Exact release 2.1.29 image and a coherent SQLite Backup API snapshot of production V9 produced token `2638cfe782d832332283ae86c0c711b3cc994422026a4ac6ed7fffa025a55930` and backup hash `7701f9aae61d7983416b6dd35585e836423159e80c5219537a1db74ffadcd7fd`. Dry-run, private apply, and forward verification passed with V9 roots/counts preserved, V10 integrity/FKs clean, 12 series (8 active/4 retired), 12 memberships/reservations, every Purpose version 1, and empty Purpose/import ledgers. The isolated exact-image V10-off app ran as 10001:10001 on MTU 1280, healthy with zero restarts; map was 1 node/8 probes, V1/V2 had 12-series prefix parity, and the disabled Purpose header was exact. Settings rendered eight active read-only rows with visible Purpose values, no Manage/Edit Purpose controls, no alerts or browser errors, and no mutation ledger changes. The live Pi sender intentionally remained on during this non-mutating rehearsal, so the strict controls-off audit failed only with `V10_CONTROLS_OFF_NOT_READY`; app/authority/Pi/parity/timestamps/MTU/Purpose evidence was otherwise clean. Disposable runtime resources were removed; private mode-0600 evidence and databases are retained. Oracle subsequently approved the production migration plan with no blockers. |
+| Production V9→V10 migration and Purpose activation | Complete | Release 2.1.29 migrated production under the approved offline sequence. Live V9 audit hash `9d975dd20460069aacf5f5fc61225d211c2cffa3611d65ade8f1246eba7b7326` passed. Pi sender-off continuity proved samples `48,632→48,640`, unacknowledged outbox `2,128→2,144`, advancing timestamps/config sync, healthy heaters, and zero terminal or hard-cap faults. App stop and quiescence proved no read-write authority mount or process and zero coordinator/unresolved/staged state. The final live token was `67d72b3c1ac57d50d0dc403cb6a6a7642c5c3d7c83f1a84a2baf72cc626a5e28` over 97,515 events; dry-run/apply/forward report hashes were `67311242e4984ae845981c9824cdcdae21ff8c33efa830fb0e6b32589d8bf1a2`, `2ca4d5d3b2b244622c2030084941ce850f60b2c663d83ec0565da55456b6e41a`, and `517af4a2dce0f401a83fe56ffe4969bb7af99e52002b42d537f434a3cb74d8f4`. Retained mode-0600 V9 backup hash is `a16332156185511d88f17f6811984e1e3b26954415ad95970ae950a775cf24a2`. V10 started with all mutations off; strict audit hash `f47e2e3dc10b114bcd97dc220fb3d2d07d3d22a3271d2db7368a2c424691d651` passed. Sender restoration drained `2,144→2,128`, acknowledgments advanced `44,816→44,848`, samples reached 48,648, and V10 events advanced `97,515→97,547` with zero faults. Publication and controls were restored serially; audit hashes `322a807acaee386b14a9c36791bf43322df0af62e3b5fae3f9eddce051949218` and `11b6e6d23dc0674276b1125ee164d98547af74895db65d5d7732bb438ee22387` passed. After the verified V10-off checkpoint, the separately authorized Purpose flag was enabled. Final audit hash `4ba5d34ec388a061c1981c0b141f07baf318e8ec5d74363fcddc6ac6b62aefd0` passed with schema V10, sender/sync/publication/controls/Purpose on, exact eight-scope parity, 12 series/reservations/memberships, every Purpose version 1, empty Purpose/import ledgers, and unchanged assignment ledger (1 request, 1 committed operation, 5 state events, 1 publication, 1 receipt). Exact-image non-mutating proof showed `X-Sensor-Purpose-Edit: enabled`, eight active rows, visible Edit purpose, and zero mutation requests/browser errors. Final environment hash is `6485bd74d877978f12fa04d5f4c1795f2aabc0627c1171a55f1415bbfb3a65da`; Compose render hash is `b54cafa560cf1bd9027a7bfeb990282d99a21b36c2bc256a7c74cd51a4bea2fb`. App and Pi services are healthy with zero restarts; recovery is forward-only. |
+
+### Current canary handoff (2026-08-08; historical and superseded)
+
+The PR5b one-scope production canary is complete. Production V7→V8 migration completed forward-only
+with final preflight hash `cc4a3ed...` and postflight hash `60107bbb...`; the retained V7 backup
+remained mode `0600`. The operation is recorded only as `e30e...`, scoped to ambient/Terrarium room,
+and advanced `requested → published → acknowledged → switched → committed`. The old gen-2/fence-2
+identity was retired; the new generation UUID is intentionally omitted and fence 3 is active.
+
+Closing evidence recorded `server_max=final=416`. The pre-migration 384 identities/hash root
+`eb1bb...` was preserved exactly with zero mismatches; the 32-event closing tail was sequences
+385–416 and the final old count/root was `416`/`544dc...`. At least twelve new reading events
+(sequences 1–12)
+were acknowledged. Server, Pi integrity, and foreign-key checks were clean. No new faults occurred
+(the 22 observed faults predate restoration); hostile-ACK, hard-cap, and capture faults were absent.
+App/Pi services, acquisition, local history, and heaters were healthy.
+
+The canary handoff is complete and superseded by activated Phase E. Receipt/commit recovery
+completed, then one disabled reconciliation replay returned idle. Remediation is merged through PR #478: #475 WAL header
+(`93b5cb1`), #476 pacing (`a1733ef`), #477 canonical order (`d1a8728`), and #478 64 KiB ACK limit
+(`30d6eba`). The Owner chose to finish the canary safely before activating Phase E routine
+assignment parity. Assignment changes still require explicit Owner confirmation. BW-03, PR6a,
+Gate6b, retention, and GC remain unauthorized.
+
+### BW-07 deployment hardening: preserve Pi-local history
+
+The daemon now keeps writing Pi-local sensor samples and heater markers when provisioning,
+revision validation, or outbox capacity blocks canonical capture. Durable capture-fault and
+local-storage gap records make omitted lineage explicit; ordinary outbox failures retain
+reservations while the local write is retried independently. This preserves PR2a/PR1c rollback
+postures and heater safety.
+
+PR1b constructs exactly one `createSensorAuthorityService` in
+`lib/server-wiring/sensor-authority-group.js` and injects that instance into the machine-auth
+routes. Exactly two POST routes are mounted at `/api/node/v1/sensor-batches` and
+`/api/node/v1/credentials/proof`, before CORS and every browser middleware. They accept only
+authenticated signed requests, with durable credential-scoped nonce replay state.
+
+The credential lifecycle supports one active and one pending credential per node: the pending
+credential is proof-gated before activation, and Owner control can revoke or abort it. *(PR1b
+historical note: at merge the batch route committed zero telemetry pending PR2b's signed ACK.
+PR2b is now merged as PR #419; authenticated ingest and signed ACK are active in dual-running.
+The Pi remains read-authoritative until PR4.)*
+
+### BW-07 remaining work and handoff (historical PR1b snapshot)
+
+*(Historical note: This section records the early PR1b/PR2b handoff state. BW-07 read,
+logical-configuration, and Purpose authority have since become operational on schema V10
+(migrated in 2.1.29; evidence through 2.1.36); PR6a, Gate6b, and PR6c remain paused — see the
+milestone ledger and the Portfolio reconciliation section).*
+
+PR1b is implemented. Its two exact POST routes are isolated from browser authority: they emit no
+CORS headers and never accept a session or cookie as authority. Disabled or dormant routes, and
+maintenance, return retryable `503`. The proof route implements the credential lifecycle, while
+the batch route authenticates and fully validates. *(At PR1b merge: committed no telemetry
+pending PR2b's signed ACK. PR2b is now merged; ingest commits telemetry.)*
+
+Binding constraints carried from review into that work:
+
+- Routes must release ingest admission in a `finally` across every exit path — success, rejection,
+  timeout, and client disconnect — or a leaked admission wedges maintenance until restart.
+- Composition must construct exactly **one** sensor-authority service and inject it everywhere; a
+  second instance would keep its own drain counter and silently defeat the drain guarantee.
+- The route adapter, not the signed-request module, must enforce POST-only; the module pins only
+  the signed `method` field.
+- `req.headers` must be passed through as Node normalizes them (lowercased); a reconstructed
+  arbitrary-case object would bypass the exact `X-TT-*` allowlist.
+- The owner-approved PR1b route contract mounts/authenticates the batch route *(committed zero
+  telemetry until PR2b's signed ACK; PR2b is now merged and ingest is active)*; disabled or
+  dormant exact node routes return retryable `503` without CORS, and maintenance blocks every
+  node route with retryable `503`.
+- The owner-approved PR1b limits are a 30-second body timeout, 60 ingest requests per minute per
+  credential and node, 10 proof requests per 15 minutes per credential and node, and a 30-second
+  proof challenge TTL. Each node has one active and one pending credential; only active initiates
+  proof, authenticated semantic failures consume the nonce, and machine identifiers are URL-safe
+  ASCII `[A-Za-z0-9_-]` with a maximum length of 64.
+
+Execution guidance that materially affected this session: land BW-07 in **small independently
+reviewable units**. Every attempt that spanned the whole auth contract in one change produced an
+untested sketch; every bounded unit passed review and merged. Verify delegated work against
+contract behavior rather than coverage percentage — several rejected attempts reported 100%
+coverage while accepting contract-invalid telemetry.
+
+**Current merged summary (contrast with the historical PR1b narrative above):**
+
+- **Merged state:** BW-00, BW-01, BW-02, and BW-03 are complete. BW-00 is PR #208, BW-01 is
+  PR #215, and BW-02 is PR #220 on `master`; BW-03 selective manifest v2 merged as PR #859
+  (`e63c84cb`) and is deployed in Gaia 3.10.0.
+- **BW-00:** Merged after rebasing its v1 export/restore characterization and future v2 fidelity
+  requirements onto the Amora handoff. It changes no production behavior.
+- **BW-01:** Merged after rebasing onto the current Amora foundation. It adds bounded-memory,
+  file-backed export jobs using private immutable staging; staging-writer failures explicitly
+  destroy the source readable so source descriptors cannot leak across failed jobs.
+- **BW-02:** Merged as PR #220 after a serial rebase onto BW-01. It adds upload-once restore
+  jobs, immutable hash binding, mandatory preview, one explicit confirmation, durable private
+  staging, a lock/journal, restart recovery, and TTL cleanup.
+- **BW-03:** Delivered selective category/terrarium export (manifest v2) with an exact JSONL
+  transformer, explicit exclusion reasons, keeper-uploaded photo selection, and a safe v1/v2
+  reader; the archive is not encrypted. Deployed app-only in Gaia 3.10.0.
+- **Later scope:** BW-04 through BW-10 runtime work has not started except BW-07. Encryption,
+  schedules, destinations, storage UI, raw-media restic recovery, and first-run restore do not
+  exist yet. BW-07 server authority is operational on schema V10 for read, logical configuration,
+  and Purpose authority (migration in 2.1.29; evidence through 2.1.36). Following BW-03 delivery,
+  the Owner explicitly resumed BW-07 PR6a logical backup/restore and Gate6b independent scratch
+  recovery proof as a default-off isolated capability, with private read-only Backup API rehearsal
+  and dedicated `./data/sensor-recovery` mount. Gate 0 technical direction is approved;
+   the candidate implements and tests the isolated scope described in the current checkpoint.
+   Integrated release gates and final approval are still required before merge or deployment.
+   PR6c retention/GC and live Pi activation
+  remain deferred, and future scope (BW-04 through BW-06, BW-08 through BW-10) is paused pending
+  owner direction.
+
+PRs #208 -> #215 -> #220 merged serially with final-SHA local CI and automatic post-merge
+`master` CI between milestones. BW-03 was subsequently authorized and delivered as PR #859
+(`e63c84cb`) in Gaia 3.10.0. On 2026-10-03, the Owner resumed BW-07 PR6a/Gate6b isolated recovery;
+all other remaining future expansion milestones remain paused pending further authorization.
+
+## Problem and proposed approach
+
+*(Original historical baseline — pre-BW-01/BW-02/BW-03. This problem statement was written during
+initial Amora 2.0 planning. Its whole-archive-in-memory buffering, independently re-uploaded
+dry-run and apply, and all-or-nothing no-selection claims describe the original v1 implementation,
+not current state. BW-01/BW-02 landed file-backed streaming and upload-once restore jobs, and BW-03
+landed selective manifest v2; see the
+[Remaining milestone assessment](#remaining-milestone-assessment-2026-10-04) for current truth.)*
+
+The current backup/restore implementation (`lib/backup-export.js`, `lib/restore-preview.js`,
+`routes/backup.js`, `lib/services/backup.js`, `lib/archive-helper.js`) proved the safe archive
+primitives — atomic registry/manifest writes, auth-path exclusion, symlink/zip-slip/size/count
+limits, checksum verification, additive-by-default restore, and explicit overwrite with
+role-conflict blocking. It does not yet scale to real installation sizes or disaster-recovery
+needs:
+
+- Export and restore buffer the **whole archive in memory**; restore additionally caps uploads at
+  512 MB and requires dry-run and apply to each re-upload the archive independently.
+- There is **no category or terrarium selection** — an export is all-or-nothing, and CV/AI
+  observation content is interleaved with the rest of the append-only JSONL rather than
+  separable.
+- **Raw fixed-camera frames** under `TIMELAPSE_DIR/YYYY/MM/DD/` are explicitly out of portable
+  backup scope (`docs/backup-restore-semantics.md`) and can grow by tens or hundreds of GB per
+  camera-year; a monolithic ZIP cannot carry that data.
+- **Historical current-state fact:** the sensor hub (`sensors/sensor_api.py`,
+  `sensors/sensor_daemon.py`, `sensors/sensor_config.py`) has no snapshot/import API and its current
+  Pi-authoritative SQLite history has no retention policy. This is not an active API requirement;
+  PR0 supersedes it with server-authority migration while retaining `(terrarium, label)` identity.
+- Backups have **no encryption**, no configurable destination beyond browser download, no
+  schedule, and no storage/retention visibility.
+
+Blue Whale's approach is incremental and format-versioned rather than a rewrite: freeze current
+behavior in fixtures first (BW-00), then land file-backed streaming primitives (BW-01/BW-02)
+before any selective-category, encryption, destination, or UI work depends on them. Raw-media
+backup is deliberately a **separate incremental repository** (restic-first), not an extension of
+the portable ZIP, because its growth and recovery semantics differ fundamentally from
+identity/config/observation data. The superseded Pi snapshot/import proposal is historical only;
+the active BW-07 contract is the server-authority train in the feature contract, with Python and
+Node ownership boundaries preserved.
+
+## Confirmed product decisions
+
+These decisions were approved during Amora 2.0 planning and are binding on every Blue Whale
+milestone. A milestone that needs to deviate from one of these must record the deviation and
+rationale in the [decision log](#decision-log) before proceeding, not silently drift.
+
+| Area | Decision |
+| --- | --- |
+| Program relationship | Blue Whale is a subordinate project under Amora 2.0; Amora 2.0 tracks the shared Stage 3 (migrator beta) gate and links here for scope, decisions, milestones, and evidence. |
+| Default schedule | No backup schedule is enabled by default. Onboarding asks the keeper to choose a schedule or explicitly defer — there is no silent default cadence. |
+| Automatic deletion | Never automatic. Any retention/deletion policy is explicit opt-in, dry-run/previewed, category-scoped, and logged. This applies to portable-backup retention, raw-media restic `forget`/`prune`, and sensor-history retention alike. |
+| Generated media | Generated timelapse video is excluded from both the portable archive and the raw-media repository; it is always regenerated locally after restore, per the existing timelapse-rewrite freeze. |
+| Raw media separation | Raw fixed-camera source frames are never included in the portable ZIP. They are backed up through a dedicated incremental repository (restic-first) and restored to a scratch path for keeper-controlled merge, never a direct overwrite of live camera storage. |
+| Branding identity | Mugshot (uploaded terrarium icon images) is core terrarium identity, not an optional add-on. Blue Whale's core-media classification work in the data taxonomy must leave room for Mugshot's icon category and never file it under "generated" or "disposable" media. |
+| Object storage | Deferred. Only browser download and a configured local/NAS filesystem mount ship initially; S3-compatible storage is a recorded [follow-up](#high-need-deferred-follow-ups) behind a destination interface, not a BW-05 requirement. |
+| Terrarium remapping | Deferred. Restore always preserves the archived terrarium id; remapping one terrarium's data onto a different id during restore is a recorded follow-up, not in scope for BW-00 through BW-10. |
+| CV/AI schema split | Deferred to a joint Blue Whale/Mind Eye follow-up. Observation JSONL categories in the v2 manifest are additive filters over the existing schema, not a new persisted schema. |
+| Sensor channel identity | Sensor history, calibration, and reference metadata are always keyed by `(terrarium, label)`. Restored or imported channel-map metadata is reference-only and is never automatically applied to new hardware. |
+| Encryption scope | AES (not ZipCrypto) is the only supported encrypted-ZIP mode. ZipCrypto is explicitly rejected regardless of convenience, because it is not a real confidentiality guarantee. |
+
+## Requirement refinements from implementation
+
+| Original need | Binding interpretation after BW-00 through BW-03 |
+| --- | --- |
+| Support large backup files | Exports and restore uploads stream to private disk staging; they are not retained as whole-archive memory buffers. Existing archive safety limits remain until a separately reviewed format change. |
+| Dry-run before restore | Preview is mandatory and server-derived from the staged archive. Apply re-runs preview rather than trusting client preview data. |
+| One restore confirmation | The archive uploads once. Apply requires one explicit confirmation bound to the staged file's immutable SHA-256, so confirmation cannot authorize different bytes. |
+| Preserve current users | V1's blank-line removal and final-newline addition are frozen as compatibility evidence, not silently changed. Manifest v2 preserves retained blank/malformed/untouched lines and final-newline state exactly; this is implemented and deployed in BW-03 (Gaia 3.10.0). |
+| Select backup contents | Delivered by BW-03: category and terrarium selection with exact scope, explicit exclusion reasons, and a safe v1/v2 reader; deployed in Gaia 3.10.0. |
+| Back up photos and large camera history | Keeper-uploaded photos are now a delivered selectable portable category in BW-03. Raw fixed-camera frames remain outside the portable ZIP and use the separate BW-08 incremental-media path, which is not implemented. |
+| Start from backup during setup | Still absent and owned by BW-09. BW-02/BW-03 supply the upload/preview/apply and selective-v2 contract but there is no first-run onboarding restore UI (`public/app/features/core/onboarding.js`). |
+| Safe interrupted restore | Each durable record is private and atomic; the restore-wide lock and per-file journal survive restart. A resumed apply uses the same id/hash/mode and immutable staged bytes. |
+
+## Current-state evidence
+
+*(Original historical baseline — pre-BW-01/BW-02/BW-03. These findings anchored the original
+milestone ledger. The whole-memory export/restore buffering, independently re-uploaded dry-run and
+apply, and no category or terrarium selection described below were the pre-BW-01/BW-02/BW-03 state;
+BW-01/BW-02/BW-03 superseded them. Line counts are point-in-time evidence for sequencing and should
+be re-checked, not treated as a frozen contract. See the
+[Remaining milestone assessment](#remaining-milestone-assessment-2026-10-04) for current state.)*
+
+Findings below anchor the milestone ledger in what exists today, not assumption. Line counts are
+point-in-time evidence for sequencing and should be re-checked, not treated as a frozen contract.
+
+1. `lib/backup-export.js` (288 lines) builds the export manifest, reads each selected source file
+   into a `Buffer`, then calls `createZipBuffer()` in `lib/archive-helper.js` (492 lines). The
+   archive helper already implements the shared `archiver`/`yauzl` symlink, zip-slip, and
+   size/count-limit primitives referenced in [`project-amora.md`](project-amora.md), but the
+   current caller retains every file plus the assembled archive in memory instead of using the
+   available streaming/file-path seams.
+1. `routes/backup.js` (519 lines) hosts `GET /api/backup/export`,
+   `POST /api/backup/restore/dry-run`, and `POST /api/backup/restore/apply`. Dry-run and apply
+   each independently accept a multipart archive upload (`parseRestoreArchiveUpload`) with a
+   512 MB limit; there is no shared "upload once, preview, then apply against the same immutable
+   staged file" contract yet.
+1. `lib/restore-preview.js` (203 lines) implements `buildRestorePreview()`, manifest/version
+   validation, checksum verification, Room Reference change detection, and
+   `assertRestoreManifestPathAllowed()` reserved-root rejection. This is the safe-reader contract
+   BW-01/BW-02 must extend, not replace.
+1. `lib/auth-data-protection.js` (66 lines) is the single source of truth for auth/secret-path
+   exclusion (`setup-token.txt`, `safety-acceptance.json`, `onboarding-checklist.json`, everything
+   under `NOTES_DIR/auth/`, future `auth.db`, interim `local-auth.json`). Blue Whale must continue
+   to route every export/restore/backup-key path through this module rather than duplicating an
+   exclusion list.
+1. `lib/source-ownership.js` (285 lines) maintains `APPROVED_PLATFORM_EXECUTABLES` and per-target
+   `classification` metadata for every live child-process target. A restic subprocess wrapper
+   (BW-08) must be added to this classification, not invoked as an unclassified process call, per
+   [`docs/operations/source-ownership.md`](../operations/source-ownership.md).
+1. `docs/backup-restore-semantics.md` freezes auth exclusion, Room Reference merge behavior,
+   sensor-hub write buffering during restore, legacy-path correction limited to known JSON string
+   value fields, the timelapse no-rewrite rule, and the pending-candidate JSONL drop rule for
+   export. Every rule there remains binding; Blue Whale's v2 manifest and streaming work extend it
+   with category/terrarium selection and file-backed jobs.
+1. `backupContentForFile()` in `lib/backup-export.js` currently removes blank lines while dropping
+   candidate-tier sighting rows. BW-00 must characterize this discrepancy explicitly; manifest v2
+   filtering preserves every retained blank/malformed/untouched line and the source file remains
+   byte-for-byte unchanged.
+1. No `restic` reference exists anywhere in the repository today (`lib/`, `scripts/`, `Dockerfile`,
+   `docker-compose.yml`). BW-08 is a genuine new-dependency spike, not an integration of existing
+   tooling.
+1. `sensors/sensor_api.py` (273 lines), `sensors/sensor_daemon.py` (378 lines), and
+   `sensors/sensor_config.py` (67 lines) expose the current FastAPI sensor hub and daemon. The
+   older snapshot/export or dry-run import proposal is not implemented and is superseded by the
+   BW-07 server-authority API contract.
+1. The frontend sensor-assignment module already encodes the `(terrarium, label)` identity
+   contract (`docs/frontend-architecture.md` → "Sensor history identity"): history-reuse warnings
+   compare normalized `(terrarium, label)` pairs, and purge targets come only from confirmed
+   hub-reported conflicts. BW-07 preserves this identity model end-to-end; assignment-time purge
+   and hub-authoritative import are not active requirements.
+1. `TIMELAPSE_DIR` (`server.js`) resolves the canonical `TIMELAPSE_DIR/YYYY/MM/DD/` raw-frame tree
+   that BW-08 targets; it is independent of Project Silly Eye's camera-ingestion work, so raw-media
+   backup does not block on Silly Eye landing first.
+
+## Data taxonomy
+
+This table is the authoritative classification for what belongs in the portable ZIP, in the
+incremental raw-media repository, or in neither. It resolves the [high-need
+deferred](#high-need-deferred-follow-ups) CV/AI schema split by treating "observations &
+analysis" as one indivisible optional category for now — splitting it further is out of scope
+until Mind Eye's protocol stabilizes and a real user need is shown.
+
+| Category | Portable ZIP | Incremental media repository | Restore behavior |
+| --- | --- | --- | --- |
+| Selected terrarium identity/config/baseline/care/branding (including resident reference/profile media and Mugshot icon media) | Always for selected terrarium | No | Additive or explicit overwrite |
+| Observations & analysis | Optional indivisible category | No | Preserve untouched/blank/unparseable lines exactly; omit only policy-defined candidate rows (see [`docs/backup-restore-semantics.md`](../backup-restore-semantics.md) pending-candidate drop rule) |
+| Reports | Optional | No | Restore files and lineage; no regeneration during restore |
+| Keeper observation/photo uploads | Optional portable media category | No | Restore scoped files and references |
+| Sensor history/calibration/reference metadata | Optional | No | Restore logical server history via BW-07 PR6a; channel metadata remains reference-only |
+| Raw fixed-camera frames and ingestion provenance | No | Yes, restic-first | Restore to scratch, verify, then keeper-controlled merge |
+| Generated timelapse video | No | No | Regenerate after restore |
+| Auth, setup tokens, backup keys, SMTP/provider credentials | Never | Never | Refuse inclusion and overwrite (`lib/auth-data-protection.js`) |
+| Demo workspaces and live service state | Never | Never | Recreate locally; never import |
+
+## Portable archive/restore architecture
+
+- Introduce a backup manifest **v2** while retaining read support for **v1** in the same safe
+  reader (`lib/restore-preview.js`'s successor). A v1 archive must still restore correctly; v2 is
+  additive, not a breaking migration.
+- Use a dedicated bind-mounted staging directory outside `NOTES_DIR` for export/restore work
+  files, so staging churn never lives inside the directory that backup itself protects.
+- Hash unchanged files with streams. For candidate-filtered JSONL, create a staging transform
+  while hashing so source files are **never rewritten or fully buffered** — this is required to
+  keep the append-only JSONL contract in [`AGENTS.md`](../../AGENTS.md) intact under selective
+  export.
+- Candidate filtering must preserve original line endings, blank lines, malformed lines, unrelated
+  fields, and final-newline state for **every retained line**, matching the existing legacy-path
+  correction discipline in `docs/backup-restore-semantics.md`.
+- Export jobs write an atomic temporary file, then rename to ready. Job state stores
+  path/hash/size, **never a whole archive buffer** — this replaces the current
+  `backupExportJobs`-adjacent in-memory approach with a bounded-memory contract. Any change here
+  must keep threading the existing `backupExportJobs` Map singleton described in
+  [`docs/backend-architecture.md`](../backend-architecture.md) ("Stateful singletons") rather than
+  forking a second job-state store.
+- Downloads use file streams and bounded TTL cleanup.
+- Restore upload occurs **once** into a mode-restricted staged file — this replaces today's
+  independent dry-run and apply uploads.
+- Durable restore-job metadata records id, hash, size, owner, created/expiry time, preview state,
+  mode, and a transaction journal.
+- Preview verifies format, checksums, categories, paths, symlinks, encryption, entry/total limits,
+  conflicts, disk requirements, sensor actions, and exclusions.
+- Apply requires the preview id and hash, re-runs server-side preview against the same immutable
+  staged file, then requires exactly one user confirmation — this closes the current gap where
+  dry-run and apply can silently diverge because they parse independently uploaded archives.
+- Additive remains the default. Overwrite is explicit. Identity/role conflicts hard-block.
+  Terrarium remapping is deferred (see [decisions](#confirmed-product-decisions)).
+- Lock writes for affected terrariums and the registry during apply.
+- Stage each replacement before atomic rename, write the registry last, and keep a durable journal
+  so an interrupted apply resumes or reports a partial state without corrupting a file.
+- Handle `ENOSPC`, wrong password/key, checksum mismatch, stale job, process restart, symlink,
+  traversal, zip bomb, and weak encryption as distinct, visible failures — not a generic 500.
+
+## Encryption and key management
+
+- Spike `@zip.js/zip.js` as the primary symmetric streaming AES-256 reader/writer candidate.
+- Compare against `archiver-zip-encrypted` for writing plus `zip.js` for reading as a fallback
+  combination.
+- Use independent 7-Zip create/read interoperability fixtures — do not trust only the chosen
+  library's own round trip.
+- Reject any candidate that uses ZipCrypto, buffers the full archive, exposes passwords through
+  process arguments, cannot preserve reviewed archive validation (symlink/zip-slip/size/count
+  checks), or lacks arm64 support (arm64 is required for the installer's supported architectures
+  per the Amora 2.0 release contract).
+- Required interoperability: Terrarium Tracker, 7-Zip, WinZip, and Keka. Document clearly that
+  stock Windows Explorer and common `unzip` versions may not support AES ZIP, so keepers are not
+  surprised when a double-click extraction fails.
+- Disclose in the UI/docs that encrypted ZIP still leaks filenames and central-directory metadata
+  — encryption protects content, not the archive's file listing.
+- Manual encrypted backup accepts a transient passphrase and **never stores it**.
+- Scheduled encrypted backup uses a generated high-entropy key stored in a mode-`0600` protected
+  host file that is itself excluded from every archive (never self-referential).
+- Enabling scheduled encryption is **blocked** until the keeper exports and acknowledges a
+  recovery-key file — an unrecoverable scheduled backup is worse than no backup.
+- Key rotation affects only future backups; old recovery keys remain necessary to open old
+  archives, and this must be stated plainly wherever rotation is offered.
+
+## Destinations, scheduling, retention, and storage dashboard
+
+- Initial destinations: browser download and a configured local/NAS filesystem mount.
+- S3-compatible object storage is a recorded [follow-up](#high-need-deferred-follow-ups) behind a
+  destination interface so it can be added later without a rewrite.
+- No schedule is enabled by default (see [decisions](#confirmed-product-decisions)). Onboarding
+  asks the keeper to choose a schedule preset or explicitly defer.
+- Provide schedule presets, but persist the explicit selected policy rather than an implicit
+  default.
+- Backup destination/schedule/retention settings are installation-local operational state and are
+  **not** activated by restore — restoring an archive must never silently start scheduling backups
+  on the restored install.
+- Show last success, last integrity check, next run, archive size, encryption/key state, and
+  failure in the storage dashboard.
+- Calculate free space and per-category usage for notes, uploads, sensor cache, raw camera media,
+  backup staging, and backup destinations.
+- Warn early on low free space. **Never auto-delete by default.**
+- Any retention/deletion policy is explicit opt-in, dry-run/previewed, category-scoped, and logged
+  — this applies uniformly to portable-backup retention and restic `forget`/`prune`.
+- Restore drills use scratch paths and never target current data by default.
+
+## BW-07 server-authority protocol
+
+The old Pi-authoritative snapshot/import design is superseded. The implementation-ready authority,
+auth, signed-delivery/ACK, event, outbox, limits, migration, parity, configuration-generation,
+logical-recovery, retention, dependency, rollback, and done contracts live in
+[`docs/features/blue-whale-bw07-authority.md`](../features/blue-whale-bw07-authority.md). BW-03 is
+required only for BW-07 PR6a logical backup/restore; it does not block PR1 through PR5. Current
+runtime behavior remains unchanged and Pi-authoritative until PR4.
+
+## Raw-media backup (restic path)
+
+- Evaluate `restic` first, using official multi-architecture binaries or a pinned package —
+  no `restic` reference exists in the repository today (see [current-state
+  evidence](#current-state-evidence)), so this is a genuine new-dependency spike, not an
+  integration.
+- Invoke it through an injected subprocess wrapper and `RESTIC_PASSWORD_FILE`, **never** through
+  argv, and register the wrapper in `lib/source-ownership.js`'s executable classification per
+  [`docs/operations/source-ownership.md`](../operations/source-ownership.md) so the contract test
+  does not reject it as an unclassified process call.
+- Use a local/NAS restic repository that is separate from the portable ZIPs — raw media is never
+  folded into the portable archive format.
+- Generate a dedicated restic credential, store it in a mode-`0600` protected host secret, and
+  require a separate recovery export before enabling scheduled raw-media backups (mirroring the
+  portable-backup recovery-key gate, but as an independent secret).
+- Never derive the restic password from the rotatable portable-backup key. Restic credential
+  rotation must use `restic key add`/`restic key remove` semantics and must prove the existing
+  repository remains recoverable before retiring an old key.
+- Prove backup, interrupted-resume, `forget`, `prune`, `check`, and scratch restore on a
+  JPEG-heavy, append-mostly fixture that approximates the real `TIMELAPSE_DIR/YYYY/MM/DD/` shape.
+- Benchmark memory/CPU on supported small-host hardware (the same class of host the installer
+  targets).
+- If packaging, resource, or recovery evidence fails, record an rsync/snapshot fallback decision
+  in the [decision log](#decision-log) — do not implement custom deduplication as a substitute.
+- Raw-media backup targets the existing canonical `TIMELAPSE_DIR/YYYY/MM/DD/` tree and is
+  independent of Project Silly Eye. When Silly Eye lands, its ingestion-provenance ledger is
+  included as optional metadata, but Blue Whale does not block on it.
+
+## Milestone ledger
+
+Every milestone below records a stable ID, scope, main surfaces, explicit dependency, and a
+concrete, testable acceptance statement. No milestone carries a time estimate; sequencing is
+dependency- and evidence-driven, matching the Amora 2.0 program tracker convention.
+
+| ID | Status | Milestone | Main surfaces | Depends on | Acceptance |
+| --- | --- | --- | --- | --- | --- |
+| BW-00 | Merged - PR #208 | Characterization and format freeze | This tracker, v1 backup/restore behavior fixtures, real-shaped JSONL fidelity fixtures | Amora 2.0 planning tracker merged | Current v1 export/restore behavior is captured in fixtures before any refactor; v2 data taxonomy and archive limits are approved and recorded above |
+| BW-01 | Complete - PR #215 | File-backed export jobs | `lib/backup-export.js`, new archive/staging helpers, `routes/backup.js` | BW-00; Amora 2.0 backend composition headroom (A2-01) | Large export has bounded memory, immutable staged hashes, atomic ready files, descriptor-bound source containment and cleanup on staging failure, and TTL cleanup; existing `backupExportJobs` singleton is threaded, not forked |
+| BW-02 | Complete - PR #220 | Upload-once restore jobs | disk-backed upload service, durable job index, preview/apply routes, restore lock/journal | BW-01 | The same immutable upload hash moves preview -> one confirmation -> apply; process-restart resume is tested |
+| BW-03 | Complete — deployed in 3.10.0 | Selective manifest v2 contract freeze and format implementation | category/terrarium filters, exact JSONL transformer, v1/v2 reader | BW-02 | Selected scope is exact; excluded reasons are explicit in the preview; source JSONL files are provably untouched byte-for-byte outside the selected transform; v1/v2 reader preserves byte fidelity |
+| BW-04 | Planned | AES ZIP and key management | spike-approved archive adapter, protected key service, recovery-key UI | BW-03; encryption spike decision recorded in the [decision log](#decision-log) | AES round-trips across all required tools (7-Zip, WinZip, Keka, this app); ZipCrypto is rejected in code and docs; lost-key UX is explicit and never silently drops data |
+| BW-05 | Planned | Filesystem/NAS destinations and scheduling | destination adapter, scheduler, local policy state, integrity results | BW-04 | Disabled by default; configured runs/retention are explicit and atomic; restoring an archive never activates destination/schedule state |
+| BW-06 | Planned | Storage dashboard and retention previews | storage service/routes/UI, `statfs`, category sizing | BW-05 | Free-space/usage is visible per category; no automatic deletion; disk-full preflight blocks an export/apply before it can corrupt partial state |
+| BW-07 | Dormant foundation deployed in 3.11.0; production recovery handover open; archive off; PR6c deferred; 19 workpackages planned | Server-authority sensor history and configuration train | Feature contract, tracker, Pi/FastAPI/app surfaces, DLA and R1 recovery surfaces | Routine production operations; assignment changes require Owner confirmation | Server canonical history and logical configuration authority remain fenced and auditable on V10. The 2026-10-06 delivery receipt verified Gaia 3.11.0 from source `60807391` (PR #863), release reservation `983200f5` (PR #864), and host preflight `e63db0c9` (PR #865); PR #867 / `008c6ccb` records the closeout, not the reservation. Mount root `./data/sensor-recovery` was empty with mode `0700`. Recovery archive remains default-off. Fresh-install production handover is future BW-C04; retention/deletion and live activation remain unauthorized. The 19 server-only completion workpackages remain the approved roadmap. |
+| BW-07-ops-audit | Complete - PR #485 (`ba95efd`) and UTC hotfix PR #486 (`1f571a5`) | Shared read-only sensor operational audit integration | `audit:sensor-operations`, Pi operational endpoint, source ownership, BW-07 and Pi operational docs | Phase E operational deployment | Oracle approved the Node and Pi boundaries; exact focused coverage and a real V8 DB/WAL/SHM immutability proof passed; full `npm run ci:all` passed. Production audit exited `0` with no findings: exact eight-scope Pi/server parity, fresh readings, zero unresolved operations, Phase E enabled, healthy services, and MTU 1280. |
+| BW-07-cleanup | Complete | Retire obsolete Node migration/operator code and instructions | Node migration/import/verifier modules and tests; BW-07 docs | Completed canary and Phase E activation | Removed 4,000+ lines of obsolete Node V7/import/verifier code and tests; runtime checkpoint enforcement and durable evidence remain; Python fault/fence pipeline remains supported. Oracle approved the boundary and full `npm run ci:all` passed with 5,104 Jest tests at exact coverage. |
+| BW-07-v9-phase1 | Merged - PR #564 | V8/V9 Sensor Assignment UI readiness and projection contract | Sensor Assignment UI, domain, tests, docs | BW-07 Phase E operational baseline; PR #538, PR #545 | V8/V9-ready Settings requires persistent semantic labels, Redline validation, unique repeated actions, preserved review edits, exact fail-closed capability metadata, runtime desktop/mobile evidence, and truthful V9 projection-only controls-off state. Gate 1 approved and merged via PR #564. |
+| BW-07-v9-phase2 | Merged - PR #565 (`4dc5b6b`) | Production-safe V8→V9 sensor authority migration operator | `scripts/sensor-authority-migration-v9-lib.js`, `scripts/migrate-sensor-authority-v9.js`, V8/V9 audit, tests, runbook | Phase 1 (PR #564), schema V9 (PR #538), V8 compatibility hotfix (PR #545) | Merged after complete gates, final security approval, and the Owner-authorized exceptional Oracle finalization review. The operator is dry-run by default, backup/token bound, bounded, forward-verifiable, and immutable-image operated. Phase 3 rehearsal and live migration remain separately gated. |
+| BW-07-v9-audit-snapshot | Merged - PR #566 (`07f60ef`) | Make coherent V8/V9 audit snapshots bounded on production-sized authorities | V8/V9 snapshot openers and active-WAL tests | Phase 2 merged (PR #565); protected production-shaped rehearsal | Default incremental Backup API stepping looped on the 30,754-page private V9 copy. The approved hotfix requests all pages after the initial progress callback, preserves injected concurrency tests, completes the same coherent snapshot in about 1 second, passes 134 focused tests, five race burn-in runs, full `ci:all`, and independent correctness review, and does not touch live authority data. Merged as PR #566 (`07f60ef`). |
+| BW-07-v9-phase3 | Complete | Protected production-shaped V9 rehearsal and Gate 3 evidence | Protected rehearsal environment, migration operator, V9 authority runtime, operational audit | Phase 2 (PR #565), audit snapshot hotfix (PR #566) | Protected production-shaped rehearsal executed under immutable rehearsal image digest `sha256:089010f53a5152065a43fc6a0832f231cbaa26385166e6580dbee2d6ebe6b170` at revision `07f60ef` (`07f60eff09cf29a8b4e03a555df4db3e7f0f8987`) as UID/GID 10001. Migration apply and post-startup forward verification succeeded (V8 token `58a236f46e8c2e016ae9360adf78d0e8e20aa57d18022cf7d571a9e6498b64df`, retained backup digest `4ddd4d3012c9e533f565140db0046be157be235d1b1d050a7de33177bfe1e2d5`). V9 integrity/FK checks, logical invariants, and controls-off operational audit passed (12 series, 12 reservations, 12 memberships). Isolated V9 app ran with zero restarts and proved Map (one node/eight probes), Logical Series (12 total: eight active/four retired), Latest/History/Trends V2 (four Gaia logical series; history 50 rows; trends 24 buckets/zero diagnostics), and mutation rejection HTTP 503 `SENSOR_ASSIGNMENT_V8_UNAVAILABLE`. Private evidence files mode `0600`. The rehearsal digest is evidence, not the eventual registry index digest. Live environment remained untouched on 2.1.22 revision `0d1ac48977adc7107a3564b5fe6520ed5e426139` schema V8 healthy with zero restarts, quick_check ok, zero FK, zero unresolved. Gate 3 approves publishing/deploying a verified multi-arch release (2.1.23 reserved) built from exact source revision `07f60eff09cf29a8b4e03a555df4db3e7f0f8987` while production remains schema V8 and preserves already-enabled V8 Phase E publication/controls. Production V8→V9 migration remains NO-GO pending explicit Owner authorization; before V9 restart, publication/controls must be set to 0; V9 reactivation is separately Owner-gated. |
+| BW-07-v9-deploy-2.1.23 | Complete | Multi-arch release 2.1.23 publication and V8 app deployment | GHCR release image, Compose, V8 authority DB, operational audit | Gate 3 approval (BW-07-v9-phase3) | Release 2.1.23 published to both GHCR namespaces at verified multi-arch index digest `sha256:a7d73ba85f27e4715fa04663472848ab04064a87051b0f831f750cbe7ec57ed8`, amd64 child `sha256:9e915ec3cbb4b1846cce83b16ce67589a5decfdf2248907dd308629067a5471f`, arm64 child `sha256:6bd50074bb42238637e48057523e79632e3d4972d285cfed24e056b7207b6c94`, source revision `07f60eff09cf29a8b4e03a555df4db3e7f0f8987`, metadata/app-data-format verified. Deployed app-only via digest with schema V8, existing V8 Phase E publication/controls and sender/sync preserved. Live: image 2.1.23/07f60ef, UID/GID 10001, ten mounts, restart policy on-failure (existing user-local compose change; record observed state, do not edit compose), MTU 1280, healthy, zero restarts. Full operational audit expected-schema v8/expect-phase-e exited 0 with no findings, exact eight-scope Pi/server parity and fresh telemetry. Authority remained V8 with quick_check ok, zero FK, 1 request/1 committed operation/5 state events/15 producers/32 generations/8 active captures/max fence 3/zero unresolved/zero staged/zero V9 logical tables; events count stayed 93,579 across deployment snapshot. Strict Compose render passed, hash `1a9a212fe213cbb04abd7dc8cd14e91cb5f250b425ef383308931ed311115603`. Retained rollback: 2.1.22 digest `sha256:f15b9847526e46d8345f67bc4a29224d12bad15c473c2ee07051bd751e0849f4` and private mode-0600 env backup hash `a9d02c6d80e82a3a1a00c44b2a545f2989872c55ceabd4ca500ba46d66fe0e4d`. Production correctly returned 401 to unauthenticated reads. A credential-free isolated browser run used the exact deployed digest with Local Auth disabled only in the disposable container and a private V8 backup: the dashboard shell, Reports, Trends, and Settings rendered; all eight Sensor Assignment rows retained visible Channel/Terrarium/Label labels; the clean action area remained hidden; zero mutation requests, browser errors, or horizontal overflow occurred. The isolated container was removed. Production V8→V9 migration remains NO-GO pending explicit Owner authorization; V9 controls activation remains separately gated. |
+| BW-07-v9-migration | Complete | Production V8→V9 sensor authority migration | Authority DB, migration operator, Pi sender, operational audit | Release 2.1.23 deployed (BW-07-v9-deploy-2.1.23); Owner authorization | Authorized live migration executed under release 2.1.23 (`07f60ef`) image digest `sha256:a7d73ba85f27e4715fa04663472848ab04064a87051b0f831f750cbe7ec57ed8`. Pi sender disabled via protected `/etc/terrarium-sensors/sensor-authority.env`; daemon/API healthy zero restarts (local acquisition 46,698→46,706 samples, unacknowledged outbox 2,128→2,144). App stopped and sender-off observed. Production dry-run token `4b170e3d6aa71c93ab6d01ad4642d61067fce9156243f9646ed7415e5c2db4ed`, V8 fingerprint `e25300ae631bc6f289af36f24fa1ec2bb5238d0ff3cb83352d99a7f633f69e05`, preflight 93,659 sensor events, zero unresolved/staged, clean integrity/FKs. Apply and independent forward verification succeeded; retained mode-0600 V8 backup digest `e91c3a28dae3814c35eff82449cf4a79b9612a546b3c1751661a71466ba8876a`. Mode-0600 evidence hashes: dry-run `fb37085d2c58afea860e8d53dbcbf1f26681aa68823bd15cdbe4050ea33b7a63`, apply `0dc7a06261da53e8c6b6a4d5d88d67f6f077b502808861e4e272c394385d5f41`, forward `06dfd32c35fe2545ea8c7459c1699b55feca4f9a0aadc0982eeb61e5911e79a8`. Production started V9 with `SENSOR_ASSIGNMENT_PUBLISH_ENABLED=0` and `SENSOR_ASSIGNMENT_CONTROLS_ENABLED=0`; live controls-off audit exited 0 with no findings, clean fingerprint/integrity/FKs, 12 series/reservations/memberships (8 active/4 retired), exact eight-scope parity, fresh Pi acquisition, sender off. Exact-image isolated V9 browser proof: Reports/Trends/Settings visible; controls-off message; eight logical names; refresh visible; zero mutation controls/requests, zero browser errors/overflow; fixture removed. Sender restored to 1 (both Pi services healthy zero restarts); fresh samples reached 46,714, canonical V9 events advanced 93,659→93,691, unacknowledged outbox drained 2,144→2,128 known historical floor, zero terminal faults. Final live V9 audit exited 0: sender on, app healthy zero restarts, schema V9, controls/publication off, exact parity, fresh telemetry, zero unresolved/staged, clean integrity/FKs. Private root `/tmp/opencode/v9-production-20260831` and backups/evidence are mode 0700; artifacts and env backups mode 0600 (pre-V9 app env backup hash `c4d49016f4c5e8160f1da7ec49b643dd2405339ebc15f897529a1082e8e4c7c8`, Pi env backup hash `7bf46d393ba7119f050f6c26d9ab8840126d4fef83f7621cdba31099023bfd6f`, current `.env` hash `3cee460620f577f2a68d075f99b37630d32c6a95a5b20907b3ed6b34698d1653`). Production is live V9 controls-off with sender on and healthy; V9 publication and assignment controls remain separately Owner-gated. |
+| BW-07-v9-activation | Complete | Owner-authorized V9 publication and assignment controls activation | App environment, Compose, V9 authority DB, operational audit, browser proof | Production migration (BW-07-v9-migration); Owner authorization | Pre-activation baseline had requests 1, operations 1, state events 5, publications 1, receipts 1, zero unresolved/staged with sender and config sync on across eight scopes. Enabled `SENSOR_ASSIGNMENT_PUBLISH_ENABLED=1` first (`SENSOR_ASSIGNMENT_CONTROLS_ENABLED=0`); atomic env hash `8e21aa11f13b35a9f5927ffb235c29acb35742dc6a33c49195d460397fd61ac2`, strict Compose render hash `9126301c0ce4b1dab9c9472490079a383d80b9a852ce3e6125e6787a9d12d8f7`; app restarted healthy with zero restarts; V9 operational audit passed with exact parity, fresh telemetry, clean fingerprint/integrity/FKs, and all assignment ledger counts unchanged. Then enabled `SENSOR_ASSIGNMENT_CONTROLS_ENABLED=1`; current env hash `fb064e7210fd5a878e96953535591c3a126912bdda86267f6367df3a1499da12`, strict Compose render hash `5f7f25fac412f2137ac21fb037974e30e7b4e5bdf07d1477e05e41f853dc72c6`; app restarted healthy with zero restarts. Final `--expected-schema v9 --expect-phase-e` audit exited 0 with no findings, exact eight-scope parity, fresh telemetry, sender/config sync/publication/controls on, clean V9 fingerprint/integrity/FKs, 12 logical series/reservations/memberships, zero unresolved/staged. Assignment ledger remained exactly 1 request, 1 committed operation, 5 state events, 1 publication, 1 receipt (activation itself submitted no assignment). Exact-image isolated controls-on browser proof showed headers logical=available/controls=enabled, four active Gaia names, and eight visible controls for each of Rename, Reassign, Change connection, Move, Remove across the installation; zero mutation requests, browser errors, or horizontal overflow; fixture removed. Production currently runs 2.1.23 revision `07f60ef` digest `sha256:a7d73ba85f27e4715fa04663472848ab04064a87051b0f831f750cbe7ec57ed8` on V9, healthy with zero restarts. Future actual assignment changes require explicit Owner operation; no assignment change was submitted. |
+| BW-07-v9-ui-corrections | Complete - PR #574 (`ff3b45f`); deployed in 2.1.24 | Post-activation logical series purpose and chart tick corrections | `public/app/domain/sensor-assignment.js`, `public/app/domain/chart-options.js`, CSS, tests, docs | V9 activation (BW-07-v9-activation) | Merged via PR #574 (`ff3b45f`) and deployed in release 2.1.24 at multi-arch index digest `sha256:67c365775bf83a6c60d94d68f6033b748dc144b91e89d238a96c1905a5ffd78c` (amd64 child `sha256:a3e7ae7743e767c3c1a127a2b1d7c2099fbd83562906b68ff9f0926283d0856f`, arm64 child `sha256:3eb2fb5e9fb1c439d362848af230d4a6e38c858cff56befdd59ebd938dc87f9b`, revision `ff3b45f2ce7b3023dd3fd9341cf7447f00ccd849`); metadata and non-publishing rehearsal verified. Deployed app-only while preserving V9 and sender/sync/publication/controls on. Current env hash `f3d656f731f16b582ab5b5ab613878222ad286460b8200d4e960b7d2b78392fd`; Compose render hash `6af77a3c438ac849775472505e8f1fd5d622161416f725d4ab69a55145905faa`; retained mode-0600 2.1.23 pre-update env backup hash `fb064e7210fd5a878e96953535591c3a126912bdda86267f6367df3a1499da12`. Live 2.1.24 healthy zero restarts, schema V9, exact eight-scope parity, sender/sync/publication/controls enabled, clean integrity/FKs, 12 series/reservations/memberships, zero unresolved/staged; assignment ledger unchanged at 1 request/1 committed operation/5 state events/1 publication/1 receipt; no assignment submitted. Exact-image isolated browser proof on 2.1.24 verified eight visible Purpose rows (e.g. `Purpose: Terrarium room`, `Purpose: Gaia Forest Floor`, `Purpose: Gaia Bask`), final data label and rendered tick both `23:00`, final bucket mean 23.06°C (8 samples), zero mutation requests and browser errors; fixture removed. |
+| BW-07-v9-identity-hotfix | Complete - PR #577 (`6e7c9c7`); deployed in 2.1.25 | Draft DOM roundtrip metadata preservation and lifecycle isolation hotfix | `public/app/features/settings/sensors.js`, `public/app/features/settings/sensors-cross-node.js`, focused Vitest and Playwright tests, immutable release and production audit | Release 2.1.24 deployment (BW-07-v9-ui-corrections) | Fixes client-side DOM draft serialization in `readDraftRowsFromDom` to preserve `seriesId`, `name`, `purpose`, and `nameVersion` on Back navigation without inventing IDs for identity-less rows. Gate 1 remediation restores logical review focus, invalidates stale map, logical annotation, and legacy scan completions, resets cross-node polling during module initialization, and prevents an in-flight clearance response from mutating a fresh lifecycle. Final implementation evidence passed 50 focused lifecycle/assignment tests, all 205 sensor frontend tests, eight desktop/mobile runtime/spacing tests with a zero-mutation Rename→Back journey, bundle 549885/549888, full `npm run ci:all`, and Oracle Gate 1 approval. PR #577 merged as `6e7c9c7` (merge `b9c556e`). Release 2.1.25 was reserved at exact revision `b9c556e12a10f60f42e6601cd058e8eb4d2abf9f` and passed a non-publishing amd64/arm64 OCI rehearsal plus metadata/parity verification. It was published to both GHCR namespaces at index digest `sha256:e81703b5036abeed1948eb0f8955a7894d8c871dfe2bf22e87cecb48e55452a2` (amd64 child `sha256:d253d5f3d1f59b76e5619907d28e08899aee97df589cec8fd6ee59236c99a85f`, arm64 child `sha256:641f72653d79b0403f4331d6788c3c6122d86c7769fe76f970a81e973c6b76fa`); dual-image and embedded version/revision/format metadata verification passed. App-only deployment changed only `TERRARIUM_IMAGE_REF`; retained mode-0600 2.1.24 environment backup hash is `f3d656f731f16b582ab5b5ab613878222ad286460b8200d4e960b7d2b78392fd`, current environment hash is `0e79a67122116ba69f56189daa0a38d14df78c06599384efcc4941321b94dd3b`, and strict Compose render hash is `ea385e61ae1429f6094e3d16ce38d630ad04e0e0583295d66b1bdedfba3f0e35`. Live `/api/version` reports 2.1.25, exact revision `b9c556e`, and app-data format 2; the app is healthy with zero restarts, V9 sender/config sync/publication/controls remain enabled, and MTU remains 1280. A post-deployment coherent SQLite Backup API snapshot audit passed with clean V9 fingerprint/integrity/FKs, 12 logical series/reservations/memberships (8 active/4 retired), exact eight-scope Pi parity, fresh telemetry, zero unresolved/staged operations, and unchanged assignment ledger: 1 request, 1 committed operation, 5 state events, 1 publication, and 1 receipt. Exact-image desktop/mobile browser proof against the published digest showed eight Purpose rows and eight visible controls for each action, preserved all four logical identity fields through Rename → Back, rendered no false unavailable state, and sent zero mutation requests with zero browser errors. Desktop had no overflow. Mobile retained the exact pre-existing 2.1.24 geometry (document 484/390 and Sensor section 468/358), traced to the unchanged raw 64-character node-version line; this was not caused by the hotfix and remains explicit V10 progressive-disclosure redesign work rather than being misreported as fixed. Both isolated pre/post proof ledgers remained unchanged and all disposable artifacts were removed. Two post-deployment report-compiler errors were separately classified: no report/compiler file changed from 2.1.24, disk and staging permissions were healthy, and a sanitized read-only scan found eight string-valued `observation` fields while the compiler expects an object; seven predate deployment and one came from unchanged behavior. This inherited report compatibility defect does not invalidate the sensor hotfix evidence, but remains owed and must not be mistaken for full report-system health. |
+| BW-07-report-string-compat | Complete - PR #580 (`9dde6ba`); deployed in 2.1.26 | Read-time compatibility for legacy report string fields | `scripts/daily_report_pkg/daily.py`, `scripts/daily_report_pkg/data.py`, focused compiler and real staged-process tests, immutable release and scheduled production proof | 2.1.25 production log classification | Active-context legacy string `observation` values compile as generic safety-filtered prose with explicit empty evidence; string `insect_activity` never creates structured CUC evidence. Non-active historical row contexts remove string observation prose before compilation, preventing current-resident misattribution. Structured dictionary behavior remains unchanged, unsupported field values add no prose, malformed JSON remains fail-closed, and source JSONL is never rewritten. Twenty-four focused tests pass, including active-current/non-active-row attribution and the real Node→staging→Python manifest process. A refreshed private copy of the 12-row affected production day completed dry-run compilation with copied/live source hashes unchanged and no report write. Full `npm run ci:all` passed and independent security re-review approved the corrected boundary with no remaining material findings. PR #580 merged as `9dde6ba` (merge `67e919b`). Release 2.1.26 passed non-publishing amd64/arm64 OCI rehearsal and was published to both GHCR namespaces at index digest `sha256:2d93143e999108fa35abda26790c1e9740ce3a06a654935a5a629f848cbe16db` (amd64 child `sha256:045942fb4be38b75a5675e997869104f1a0a57fda437b9573d5da8cd6f9cf7db`, arm64 child `sha256:f6e8935f619c19f89c1787921fc19ac46254c8181f2d4eaab138b36cb023fb10`); dual-image and embedded version/revision/format verification passed. A network-isolated exact-image dry run compiled all 16 then-current affected-day rows with copied/live JSONL hashes unchanged and no report write. App-only deployment changed only `TERRARIUM_IMAGE_REF`; retained mode-0600 2.1.25 environment backup hash is `0e79a67122116ba69f56189daa0a38d14df78c06599384efcc4941321b94dd3b`, current environment hash is `cd8bd11a55cb70862929edb0c0728159e5221099defb87b5af465725b767c0db`, and strict Compose render hash is `3f7cb0fb30676830751a378080cac13cd6283c49af545c9f0062a15ae301a409`. Live `/api/version` reports 2.1.26, exact revision `67e919b`, and app-data format 2; the app is healthy with zero restarts. Post-deployment V9 operational audit passed with clean fingerprint/integrity/FKs, exact eight-scope Pi parity, fresh telemetry, zero unresolved/staged operations, and unchanged assignment ledger. The first scheduled `*/15` automation cycle compiled Gaia and Bicho reports successfully and completed two image tasks with zero failures. Gaia's pre-deployment 184,885-byte observation file remains an exact SHA-256-matching prefix after one append; regenerated Gaia/Bicho reports are structurally valid and omit the tested instruction-injection and forbidden-certainty strings. No post-deployment report compiler failure occurred. |
+| BW-07-v10-stage-a | Complete - Oracle-approved dormant foundation | V10 Purpose schema, secure store openers, and production-safe V9→V10 migration/recovery operator | Parallel V10 schema/store/operator modules and focused adversarial, preservation, and process-kill tests | V9 production baseline and frozen V10 Purpose contract | Oracle approved Stage A after remediation. V10 adds strict Purpose request/event ledgers, canonical redacted import-application recovery proofs, exact request/event chronology, fail-closed read-only openers, dry-run/token/offline-confirmed migration, coherent private backup, exact V9 typed-root preservation, and pre/post-commit crash recovery. The final candidate passes 92 focused tests at exact coverage and 240 V8–V10 regressions; all new files satisfy the 1,200-line hard cap, and the full `npm run ci:all` release gate passes every structure, lint, Node, frontend, Python, browser, and visual stage. V10 remains unwired and dormant: production stays healthy on schema V9 release 2.1.26, and this milestone authorizes neither production migration, Purpose activation, runtime wiring, nor UI implementation. |
+| BW-07-v10-backend | Complete - Oracle Gate 2 approved | Purpose CAS/replay, projection v2, companion archive v2, runtime/capability/routes, startup recovery, audit, and operational evidence | Focused V10 domain/canonical/recovery modules; composition, browser routes, authorization, audit, and operational audit | Oracle-approved Stage A and frozen companion v2 contract | Stage B/C implementation preserves default V9 behavior and adds explicit V10 runtime selection with independently default-off Purpose editing. The initial Gate 2 review found three bounded integration defects; corrections bind both draining cleanup states to exact recovery metadata, keep the browser Purpose body to its frozen three fields with server-owned protocol selection, and attach the contemporaneous Purpose capability header to logical-series reads. Evidence passes 382 focused tests at exact coverage plus 329 integration regressions, including two-connection CAS, root invariance, V1/V2 prefix/conflict matrices, transaction-local proof counts, real pre/post-commit process kills, exact coordinator recovery, Owner-only no-store routes, Assign/Reassign on the ten-column schema, redacted audit, and aggregate-only V10 operational audit. The corrected integrated `npm run ci:all` passes every structure, lint, Node, frontend, Python, browser, and visual stage. Oracle re-review approved Gate 2 with no remaining blockers and permits the accepted Manage UI implementation; production V9→V10 migration and Purpose activation remain unauthorized. |
+| BW-07-v10-manage-ui | Complete - integrated candidate independently approved | Compact progressive-disclosure Sensor Manage rows, independent Purpose capability, Purpose CAS review flow, technical details, responsive and keyboard behavior | V10 capability/request model, summary/Purpose controllers, sensor Settings integration, sensor CSS/style guide, focused Vitest and Playwright evidence | BW-07-v10-backend Gate 2 approval | Normal V9/V10 rows now show Name, Purpose, connection/detection, and one Manage trigger; Assign/Refresh remain card-level, heaters remain read-only, and exact technical identity stays in a closed disclosure while normal row DOM carries only an opaque lookup key. Purpose Edit → Review → Confirm sends only the frozen three-field body at final confirmation, remains independently available when assignment controls are off, and fails closed unless exact browser-v2, integer `purpose_version`, and matching capability headers agree. Generation plus exact-state guards prevent post-reset refetches, stale-conflict reloads, manual/concurrent retries, late request rejection, and pending lazy imports from mutating a new lifecycle. Final evidence passes 91 focused lifecycle/sensor tests, 1,798 frontend tests with thresholds at 94.01% statements, 85.78% branches, 95.70% functions, and 97.49% lines, 11 focused desktop/mobile/320px browser journeys, bundle limits at 549,116/549,888 JS and 151,524/151,552 CSS, and the complete `npm run ci:all` structure, lint, Node, frontend, Python, browser, and visual gate. Oracle approved the corrected integrated candidate with no blockers. Production remains healthy on release 2.1.26/schema V9; V10 migration and Purpose activation remain unauthorized. |
+| BW-07-v10-release-2.1.27 | Complete - published and deployed app-only on V9 | App-only release of the approved V10 backend and Manage UI with dormant V10 runtime | Release ledger, multi-arch image, dual-namespace verification, V9 deployment and operational evidence | PR #583 merged as `2303046`; integrated Oracle approval and full local release gate | Release 2.1.27 was reserved for exact source revision `23030468cadbc915c2238591dce7227d9bb0d358` at `2026-09-02T01:25:24.946Z` and merged through PR #584 (`2f190cb`). The non-publishing amd64/arm64 OCI rehearsal and embedded metadata verification passed. Both GHCR namespaces were published at index digest `sha256:667cac12626736f9d2bddc3d1559d5c6371c895a6bb51fef3872a0acd1956ec0`, with amd64 child `sha256:47a769217eb2cc9606c26ce4473a3843f347f14e184325b82559bd1af8a03cbe` and arm64 child `sha256:b77f56db5e5e2c58e676f3266cc9ec58f12f10a78e1af9727909a680bc05953a`; dual-image and published-metadata verification passed. App-only deployment atomically changed only `TERRARIUM_IMAGE_REF`; the retained mode-0600 rollback environment has hash `cd8bd11a55cb70862929edb0c0728159e5221099defb87b5af465725b767c0db`, the current environment hash is `018c7e0d76bf997187113cf75a31f3230d9069fdf7d3d8d5ccf400ab6e129e30`, and the strict Compose render binding is `a75fcc2230509a313b5f66faf0ed7a8aa2fc4ba1746d65cdeead4786fc05b4f6`. Live `/api/version` reports 2.1.27, exact revision `2303046`, and app-data format 2; the app is healthy with zero restarts and MTU 1280. Two complete post-cutover read-only audits exited 0 with no findings: schema V9 fingerprint/integrity/FKs clean, Purpose editing false, sender/config sync/publication/controls enabled, exact eight-scope Pi/server parity, fresh telemetry, 12 logical series/reservations/memberships, zero unresolved/staged operations, and unchanged assignment ledger at 1 request, 1 committed operation, 5 state events, 1 publication, and 1 receipt. Protected sensor routes still return 401 without authentication. No assignment, migration, Purpose edit, or authority rewrite was submitted. V9→V10 migration and Purpose activation remain unauthorized. |
+| BW-07-v10-manage-picasso | Implemented - independent visual approval complete | Restore the Sensor Manage surface to the Picasso design-system standard after live mobile review | Sensor summary markup, dedicated sensor CSS, style guide, bundle budget rationale, geometry/browser evidence | Release 2.1.27 live review | Live screenshots showed a release-quality visual defect: labels and values visually concatenated, Manage actions read as plain text, sensors lacked boundaries, expanded actions blended into the next sensor, section rhythm collapsed, and Technical details became an undifferentiated metadata wall. The correction restores compact glass sensor sub-cards, deliberate key/value spacing, unmistakable 44px action controls, nested Identity/Connection/Assignment groups, separated card-level actions, and a full-width Technical details disclosure with distinct capability, node, and series cards. Generated CSS measures 161,895 bytes; its budget is intentionally reset to 180,224 bytes (11.3% headroom) rather than sacrificing required Picasso states. Focused evidence passes 38 frontend tests, 12 desktop/mobile/320px browser tests, and 14 visual tests. Geometry asserts sensor surfaces, 4px+ key/value gaps, 12px+ card spacing, 8px+ action spacing, 44px+ targets, tray-before-next-card containment, nested technical borders, hash containment, and zero overflow. Independent visual observers approved desktop, 390px mobile, and 320px narrow captures with no blockers. No backend, lifecycle, assignment, migration, or Purpose capability behavior changed. |
+| BW-07-v10-picasso-release-2.1.28 | Complete - published and deployed app-only on V9 | App-only release of the approved Sensor Manage visual correction | Release ledger, multi-arch image verification, V9 app deployment, visual and operational evidence | Picasso correction merged through PR #586 as `d2e5fac` | Release 2.1.28 was reserved for exact source revision `d2e5fac72b9c7206fea3123f05292f31195ffc31` at `2026-09-02T06:45:51.315Z` and merged through PR #587 (`c63e0e4`). The non-publishing amd64/arm64 OCI rehearsal and embedded metadata verification passed. Both GHCR namespaces were published at index digest `sha256:19071b63ffb23578e6570a4132a9448e0d12b585bc7f0c040ef5537d7b977cad`, with amd64 child `sha256:bcbd45d15e3288032aca62f7f37b12df3c9bdb9c3356da8bb9588e5155973945` and arm64 child `sha256:0310aa573333e817403fd58e24682dea5aaadd8e8a07e331ed142e3b5191f397`; dual-image and published-metadata verification passed. App-only deployment atomically changed only `TERRARIUM_IMAGE_REF`; the retained mode-0600 2.1.27 rollback environment has hash `018c7e0d76bf997187113cf75a31f3230d9069fdf7d3d8d5ccf400ab6e129e30`, the current environment hash is `a5676769b740117bbbeb07058cf19501a863d721b749946f74da7aacd08618f2`, and the strict Compose render binding is `a11718ae9bd1ddaa1cf791bf97d55bc8600d252df9df41671303918fba6ae676`. Live `/api/version` reports 2.1.28, exact revision `d2e5fac`, and app-data format 2; the app is healthy with zero restarts and MTU 1280. Post-cutover read-only audit exited 0 with no findings: schema V9 fingerprint/integrity/FKs clean, Purpose editing false, sender/config sync/publication/controls enabled, exact eight-scope Pi/server parity, fresh telemetry, 12 logical series/reservations/memberships, zero unresolved/staged operations, and unchanged assignment ledger at 1 request, 1 committed operation, 5 state events, 1 publication, and 1 receipt. The corrected desktop, 390px mobile, and 320px captures received independent visual approval with no blockers before release. No assignment, migration, Purpose edit, or authority rewrite was submitted. V9→V10 migration and Purpose activation remain unauthorized. |
+| BW-07-v10-manage-controls-polish | Implemented - independent mobile/narrow visual approval complete | Refine Manage disclosure geometry, make card-level mobile actions consume the intended width, and prevent budget pressure from degrading required quality | Sensor summary SVG markup, Sensor Assignment CSS, geometry tests, quality-first agent/gate instructions, bundle-check messaging, tooltip follow-up issue | Release 2.1.28 live review | Live screenshots exposed two smaller defects: the Manage state used optically misaligned ASCII-style arrows, and the mobile Assign/Refresh row left a dead zone instead of filling the card width. The correction uses one centered 16×16 inline SVG chevron with `aria-expanded`-driven rotation and expanded-state styling; at 390px the secondary actions form equal full-width columns above the full-width primary CTA, while at 320px every action stacks full width. Focused evidence passes 38 Sensor frontend tests, five spacing/geometry browser tests, 14 visual tests, and independent 390px/320px visual review with no blockers. Repository and frontend instructions plus the executable bundle-gate message now make product, UX, accessibility, safety, data integrity, and test quality fixed acceptance criteria: optimize accidental waste first, then update measured budgets with precise rationale and about 10% headroom rather than shipping inferior behavior or design. Eleven focused bundle-gate tests pass. Unified accessible contextual help is tracked in issue #589; critical, destructive, validation, consent, and welfare information must remain persistent rather than tooltip-only. |
+| BW-07-v10-controls-release-2.1.29 | Complete - published and deployed app-only on V9 | App-only release of the approved Sensor control polish and quality-first budget governance | Release ledger, multi-arch image verification, V9 app deployment, visual and operational evidence | Control/policy correction merged through PR #590 as `2f7f4b4` | Release 2.1.29 was reserved for exact source revision `2f7f4b4161c913f1337c47c4ee473109da683ede` at `2026-09-02T08:28:16.318Z` and merged through PR #591 (`57c1eba`). The non-publishing amd64/arm64 OCI rehearsal and embedded metadata verification passed. Both GHCR namespaces were published at index digest `sha256:c08742e6ea5b6dce1d4812aac72e7141bfe4a293b47c99e2d85823fd10a48c3f`, with amd64 child `sha256:4cbb722117b9651180768d0c93910240747d41de431f40fc2cce999966a6a05a` and arm64 child `sha256:86cb34b226d15ca12bf16ab0249469c66ea152811e7a336098b7672b7f92c1a8`; dual-image and published-metadata verification passed. App-only deployment atomically changed only `TERRARIUM_IMAGE_REF`; the retained mode-0600 2.1.28 rollback environment has hash `a5676769b740117bbbeb07058cf19501a863d721b749946f74da7aacd08618f2`, the current environment hash is `a0284b95416ee863ff0370754896fb9f5aa56254a8ad45bdeb403e97f4d454de`, and the strict Compose render binding is `a17c366602d45ded54e1c660fccf1da132676137060274a624d2def139df34dc`. Live `/api/version` reports 2.1.29, exact revision `2f7f4b4`, and app-data format 2; the app is healthy with zero restarts and MTU 1280. Post-cutover read-only audit exited 0 with no findings: schema V9 fingerprint/integrity/FKs clean, Purpose editing false, sender/config sync/publication/controls enabled, exact eight-scope Pi/server parity, 12 logical series/reservations/memberships, zero unresolved/staged operations, and unchanged assignment ledger at 1 request, 1 committed operation, 5 state events, 1 publication, and 1 receipt. The polished 390px and 320px control captures received independent visual approval with no blockers before release. No assignment, migration, Purpose edit, or authority rewrite was submitted. V9→V10 migration and Purpose activation remain unauthorized. |
+| BW-07-v10-procedure | Complete - procedure and audit gate verified, Owner-authorized | Durable V9→V10 sensor authority migration procedure and executable startup assertion | `docs/features/blue-whale-bw07-deployment-runbook.md`, `scripts/sensor-operational-audit-lib.js`, `tests/sensor-operational-audit.test.js`, `docs/projects/project-blue-whale.md` | Release 2.1.29 deployed (BW-07-v10-controls-release-2.1.29); Owner authorization | Section 12 contains the exact-image production procedure and protected rehearsal. `--expect-v10-controls-off` fails closed unless the app is healthy with zero restarts; runtime is V10 with Purpose/publication/controls off and server history; the Pi is fresh, sender-off, server-configured and synchronized; Pi/server maps and timestamp ordering are exact; V10 integrity/FKs/fingerprint and idle-state invariants are clean; Purpose/import ledgers are empty; and every series is at Purpose version 1. Evidence: 18 focused audit tests, complexity/lint/docs checks, full `npm run ci:all`, and Oracle approval with no blockers. |
+| BW-07-v10-rehearsal | Complete - independently approved | Protected exact-image production-shaped V9→V10 rehearsal | Private Backup API snapshot, migration reports, forward verification, isolated V10-off app, V1/V2 and Settings evidence | BW-07-v10-procedure | Release 2.1.29 migrated only a coherent private V9 snapshot under UID/GID 10001. Token `2638cfe...`, backup `7701f9a...`; dry-run/apply/forward all passed. V10 retained exact V9 roots/counts, 12 series/reservations/memberships, all Purpose versions 1, empty Purpose/import ledgers, and clean integrity/FKs. Isolated app was healthy at zero restarts with exact map/V1/V2/disabled-header evidence and eight active read-only Settings rows. The strict audit intentionally observed the untouched live sender as on and failed only its sender-off assertion; all other components were clean. Disposable container/network removed, private evidence retained, production V9 unchanged. Oracle approved the live plan with no blockers. |
+| BW-07-v10-production | Complete - migrated and activated | Production V9→V10 migration, sender/capability restoration, and Purpose activation | Live V9/V10 audits, final token and backup, migration reports, Compose hashes, Pi continuity, isolated Purpose-on proof | BW-07-v10-rehearsal; Oracle approval; Owner authorization | Final live token `67d72b3c...` bound apply and forward verification; retained V9 backup hash `a1633215...`. V10-off audit passed before any delivery/capability restoration. Pi samples advanced `48,632→48,648`, outbox buffered `2,128→2,144` sender-off then drained to `2,128`, ACK rows advanced `44,816→44,848`, V10 events advanced `97,515→97,547`, and zero terminal/hard-cap/heater faults appeared. Publication and controls were restored serially with clean audits. Purpose was enabled only after the verified V10-off Phase-E checkpoint. Final live state: release 2.1.29, V10, Purpose/publication/controls/sender/config sync on, server history, UID/GID 10001, MTU 1280, healthy app/Pi services with zero restarts, exact parity, clean integrity/FKs, zero unresolved/staged state, all Purpose versions 1, empty Purpose/import ledgers, and unchanged assignment ledger. Non-mutating exact-image UI proof showed enabled Purpose header and Edit purpose with zero requests. Recovery is forward-only. |
+| BW-07-v10-lan-request-id | Implemented - release pending | Restore Sensor mutation compatibility on plain-HTTP trusted-LAN/Tailscale origins | Shared Sensor operation-id helper and focused frontend tests | BW-07-v10-production live feedback | Live Purpose confirmation failed closed before sending because `crypto.randomUUID()` is secure-context-only and therefore absent on ordinary HTTP LAN origins. The shared Sensor operation-id helper now prefers native `randomUUID`, securely falls back to one 16-byte `crypto.getRandomValues` call with RFC UUID-v4 version/variant bits, and still refuses to use `Math.random` or send when neither secure source exists. The fix covers Purpose, rename, reassign, assignment, map save, and cross-node move callers. Evidence: 98 focused helper tests, 92 affected Purpose/assignment integration tests, build/bundle/complexity checks, and full `npm run ci:all` pass. The failed live Purpose attempt sent no request and changed no ledger state. |
+| BW-07-v10-lan-request-id-release-2.1.30 | Complete - published and deployed app-only | App-only release of the secure LAN Sensor request-ID compatibility fix | Release ledger, multi-arch image verification, V10 app deployment, browser and operational evidence | BW-07-v10-lan-request-id merged through PR #602 as `e274ef3` | Release 2.1.30 was reserved for exact source revision `e274ef34f1755b1323083ff71b293231f1d79f07` at `2026-09-02T17:16:34.126Z` and merged through PR #603. The non-publishing amd64/arm64 OCI rehearsal and embedded metadata verification passed. Both GHCR namespaces were published at index digest `sha256:760185fd11639e9355bcd65724e6a6f46b61ba7c6fd1beeb427a1597a4f8ccb6`, with amd64 child `sha256:be05d16b451016c0f843cff38e14e619481421b71cdaa3cb95b5ead63b2bd4ee` and arm64 child `sha256:edf87c8649b1b572d8ab3ba320525b2585b6df9210196c2429713fdf1e97c914`; dual-image and published-metadata verification passed. App-only deployment atomically changed only `TERRARIUM_IMAGE_REF`; retained mode-0600 2.1.29 environment hash `6485bd74d877978f12fa04d5f4c1795f2aabc0627c1171a55f1415bbfb3a65da`, current environment hash `6a4684dad62feecd07d2e01db59b707ef0bf7cc79838d918dea68b6ce3555fe5`, and Compose render hash `3ebf7a4fb10eda9c6530251fbf393c8763f2906302bb79978d27dc6910b6809b`. Pre/post-deploy V10 audit hashes `e3d9e9f73dcf906d070e489e1e325d6ab4aeefb574f2f3b9161ebd36a0e691d5` and `ba281b21ba48c99d39536022d1de13836e4b0cf9ea4f5b52df6f0933fbbeb6ae` passed with exact parity, clean integrity/FKs, zero unresolved/staged state, empty production Purpose/import ledgers, and unchanged assignment ledger. Live 2.1.30 reports exact revision `e274ef3`, V10, Purpose/publication/controls/sender/config sync on, server history, UID/GID 10001, MTU 1280, and zero restarts. From actual plain HTTP `http://192.0.2.181:33005`, `isSecureContext` was false, `crypto.randomUUID` was absent, `crypto.getRandomValues` was available, and the shipped helper generated 20 unique valid UUID-v4 values (evidence hash `21b7c5cd47d692a5f3ec6653b6e9ea4b96bba566879c15532db5c72a71ff7233`). The complete private Purpose confirmation path then committed one successful update with a valid UUID-v4 operation id and clean V10 integrity/FKs; the disposable container/network were removed. Production Purpose request/event/import counts remained `0/0/0`, proving no live test mutation. |
+| BW-07-v10-rename-spacing | Implemented - release pending | Match Rename Edit/Review rhythm to the established Purpose flow | Sensor Assignment CSS, generated CSS, and focused geometry/runtime browser evidence | Live 2.1.30 mobile feedback | The global reset removes default element margins, while only `.sensor-purpose-flow` restored vertical rhythm; `.sensor-logical-flow` therefore collapsed its kicker, heading, impact callout, field/review, and actions. Rename and all logical action flows now share Purpose's grid and exact `var(--space-3)` 12px direct-child gap, with the Rename label's legacy margin removed to avoid an 18px double gap. Geometry evidence at 1440px, 390px, and 320px proves every visible adjacent Edit/Review child gap is 12px, no page/flow overflow, and mobile actions remain full-width with 44px minimum touch targets. Six spacing tests, eight runtime tests, build/design/bundle checks pass. Copy, action order, focus, and mutation behavior are unchanged. |
+| BW-07-v10-rename-spacing-release-2.1.31 | Complete - published and deployed app-only | App-only release of the approved Rename-flow spacing correction | Release ledger, multi-arch image verification, V10 deployment, visual and operational evidence | BW-07-v10-rename-spacing merged through PR #605 as `8a17882` | Release 2.1.31 was reserved for exact source revision `8a178824aa22c7cc668d38e1a5af8c5e44931d1d` at `2026-09-02T19:21:51.744Z` and merged through PR #606. The non-publishing amd64/arm64 OCI rehearsal and embedded metadata verification passed. Both GHCR namespaces were published at index digest `sha256:618d3cdc3c62638041ec5c50512873a35ba4b204446bd3fe997ce7c68d361259`, with amd64 child `sha256:76a9cb3f5036e9b282cbd4508c9e7eb659575f170c6ed383cd0113e602f343a1` and arm64 child `sha256:309081105e23bcf836aae533ae74c667af051a2f9fdecb23912446468a86332c`; dual-image and published-metadata verification passed. App-only deployment atomically changed only `TERRARIUM_IMAGE_REF`; retained mode-0600 2.1.30 environment hash `6a4684dad62feecd07d2e01db59b707ef0bf7cc79838d918dea68b6ce3555fe5`, current environment hash `f9231dd59fecd2650faa6721622fcb4dc1501a44d4cdd55892d677941a27348d`, and Compose render hash `b88bfe7ee466e993fb956c8c0f68c6a76e511ed3666267ba35d53a5ea31e9c87`. Post-deploy V10 audit hash `978d9c1ee6358be6474512705fb3d1422e76737ab3f07ca1a6830c0cacfbe104` passed with exact parity, clean integrity/FKs, zero unresolved/staged state, and unchanged assignment ledger; Purpose ledger advancement was correctly attributed to concurrent Owner testing rather than deployment. Live 2.1.31 reports exact revision `8a17882`, V10, Purpose/publication/controls/sender/config sync on, server history, UID/GID 10001, MTU 1280, and zero restarts. Exact shipped-image 390px geometry proved five 12px gaps, no page/flow overflow, and two 308×44px full-width actions; JSON evidence hash `e15311dc9c067dd7320634eb1db835fc53ee73d5aa82ffdf0f05610a98c4c592`, screenshot hash `ba9245437fe2974316f057ab3e382d3dc0e71d3778c1345c0a860b19c95f20ae`. Independent visual review approved the shipped screenshot with no blockers. The disposable proof container/network were removed. |
+| issue-397-release-2.1.32 | Complete - published and deployed app-only | App-only release of explicit NOTES_DIR validation and standalone catch-up root isolation | Release ledger, dual-namespace image, V10 deployment and operational evidence | Issue #397 merged through PR #608 as `63acecc`; reservation PR #610 merged as `0c06071` | Release 2.1.32 was reserved for exact payload revision `63aceccc17860321ff02c43d01613155ec93d638`; the committed reservation is at `0c0607134ac6d65b625d1f0087c57d70cde4cff3`. After fresh local and hosted full-CI passes plus a non-publishing amd64/arm64 rehearsal, both GHCR namespaces were published and independently verified at index digest `sha256:2afd677bc1bdc237815e878c844a3aff3a89437c4c876d0ed74c52fa5f62ca81`, with amd64 child `sha256:f194090a5fefd94bfd58e641030eee487fb65bef2bfd7b5e14aebcc460e60e62` and arm64 child `sha256:27426e107df29379b5b8025ed72cc3a3447c7f16819b92f900076f60cfc71aec`; embedded metadata is exactly 2.1.32, `63acecc`, and app-data format 2. Networkless, volume-free exact-image checks proved both server and standalone catch-up reject missing `NOTES_DIR`, with catch-up returning nonzero actionable stderr. Coherent pre/post authority snapshots used SQLite Backup API and private 0700/0600 evidence; audit hashes `180292df4cb51930d2d6e12b25f413e9dd55d256e3d2157c5cccf45023f6a20c` and `80301158467c5d1d1b7e2f43b55a2cdf741c822a1381b867dd6fe210b7167c4e` both passed with no findings. The mode-0600 rollback environment hash is `f9231dd59fecd2650faa6721622fcb4dc1501a44d4cdd55892d677941a27348d`; the mode-0600 current environment hash is `08d2d75afde5b84ef29625508f8d03f8322acdef2dfd9827d907715c85aab458`. Byte and sanitized-render proofs showed only `TERRARIUM_IMAGE_REF` / `services.app.image` changed; strict Compose render binding `7e0f9564dd61b6226945378d1a00b2a06cd6a312e5efe559c6afec8928305f28` passed. App-only recreate used no dependencies, build, Compose down, volume operation, Pi restart, migration, schema/data rewrite, or sensor mutation. Live 2.1.32 reports exact `63acecc`, format 2, V10 with Purpose/publication/controls/sender/config sync enabled and server history, healthy with zero restarts, UID/GID 10001, ten mounts, port 3003, and MTU 1280. Assignment ledger, Purpose authority (7 requests, 7 events, 0 imports, 6 advanced series), logical-series inventory, authority inventory, and Pi transition were identical before and after. The installation's inherited runtime restart policy remains `on-failure` although repository Compose renders `unless-stopped`; the prior runtime policy was restored after recreate, and reconciliation remains separate follow-up work. Oracle Gate 3 accepted the deployment with no blockers. |
+| issue-601-whitespace-normalization | Complete - merged PR #613 (`e05ac2c`) | Normalize accidental ASCII edge whitespace in ordinary app-shell text fields without changing sensitive or significant-whitespace values | Shared form policy, Sensor Purpose and logical-series review flows, observation/upload edits, significant-whitespace exclusions, compatibility-safe server boundaries, focused and full-gate evidence | Release 2.1.32 live; issue #601 | Ordinary text controls normalize leading/trailing ASCII space, tab, CR, and LF on blur and submit/review boundaries while preserving internal and non-ASCII whitespace. Purpose, Rename, Assign, and Reassign review values match submitted bytes; ASCII- and Unicode-whitespace-only required names and Purposes fail. Passwords, passphrases, one-time codes, provider keys/tokens, file/hidden/readonly/disabled controls, and Markdown/prompt editors remain byte-exact under policies tested against static and generated app markup. New Assign/Reassign/Rename/Purpose writes reject invisible values, while explicit compatibility paths preserve historically accepted immutable V9/V10 intents, Purpose requests/events, and v2 archive restore bytes and hashes; archive apply remains one immediate transaction. Observation/upload updates normalize only edited fields and do not bulk rewrite JSONL. Focused evidence includes 156 final frontend corrections, 125 canonical/archive regressions, and 74 final compatibility tests; frontend bundle is 551,152/607,232 bytes with measured ~10% headroom. The complete local, pre-commit, pre-push, manual hosted branch CI, and automatic merged-master CI gates passed. Independent correctness and security reviews approved the final compatibility reconstruction. PR #613 merged as `e05ac2c19d278e618b6f8d2b689b0312bd6e437f`; issue #601 closed. |
+| issue-601-release-2.1.33 | Complete - published and deployed app-only | App-only release of ordinary-text whitespace normalization | Release ledger, dual-namespace image, V10 deployment and operational evidence | Issue #601 merged through PR #613 as `e05ac2c`; reservation PR #614 merged as `e136620`; CI stabilization PR #615 merged as `0ca30fe` | Release 2.1.33 was reserved at `2026-09-03T18:00:31.351Z` for exact payload revision `e05ac2c19d278e618b6f8d2b689b0312bd6e437f`. The non-publishing amd64/arm64 OCI rehearsal passed. Both GHCR namespaces were published and independently verified at index digest `sha256:20a4cab2f82a377215d86819f174312e547c5819e2847117bbfe81e1b5c757a4`, with amd64 child `sha256:0091b4f748936a33d3e9af801bbc5f1ce027f129b4e5fb7505d5f97508455fde` and arm64 child `sha256:5e2432086cb6a90eda226f76092b4194dcc023429b50e37dc9a0f07b3f49fd93`; embedded metadata is exactly 2.1.33, payload revision `e05ac2c`, and app-data format 2. Before deployment, a read-only production scan found zero whitespace-only current, prior, or new Purpose values. Pre/post read-only V10 Phase E audit hashes `90feea38ef0fb6018cc16b229fed8b57bdea540b3b2d82c3cb1e68d624b754f9` and `5fa8bd40ec2a36ef3b8a393e587f9f9bd61dbdf56c7c2f1aea0ccda520fdc8d1` passed with no findings, exact eight-scope Pi/server parity, fresh telemetry, Purpose/publication/controls/sender/config sync enabled, server history, and MTU 1280. The mode-0600 rollback environment hash is `08d2d75afde5b84ef29625508f8d03f8322acdef2dfd9827d907715c85aab458`; the mode-0600 current environment hash is `60250695f3c6ce7f941310ab736ffdb56e6626c41ed5a14a4e5fbb963423a350`. Byte and sanitized-render checks proved only `TERRARIUM_IMAGE_REF` / `services.app.image` changed; strict Compose render binding `c8adfd7b9820033e353cdaa729cd2c0eafcb79318e1c8a353e2efa7e8d494d09` passed. App-only recreation used no dependencies, build, Compose down, volume operation, Pi restart, migration, schema/data rewrite, or sensor mutation. The inherited `on-failure` restart policy was restored without restarting the container. Every assignment, operation, state event, publication, artifact, receipt, watermark, scope reservation, logical intent, name/Purpose event and request, import application, logical series, membership, and name-reservation row was byte-identical across private SQLite Backup API snapshots. Live 2.1.33 is healthy with zero restarts, ten mounts, MTU 1280, and exact container/source `app.js` and `index.html` hashes; Local Auth redirects unauthenticated root access and protected sensor routes return 401. PR #615 separately stabilized hosted Chromium sub-pixel geometry and full-coverage performance timing without changing the reserved payload or production image; exact branch and merged-master hosted CI passed all jobs. |
+| issue-596-release-2.1.34 | Complete - published and deployed app-only | App-only release of immediate accessible Trends loading and truthful terminal chart states | Release ledger, dual-namespace image, V10 deployment and operational evidence | Issue #596 merged through PR #617 as `ebbe86e`; reservation PR #618 merged as `0d23a59` | Release 2.1.34 was reserved for exact payload revision `ebbe86e0c3295557b0d746b447335a0f0d99e2a0` merged through PR #617; reservation PR #618 merged as `0d23a59ff4fce251a8b23594f03130d7025681b3`. Feature master CI 33893833405 passed. Reservation master CI 33901188037 attempt 2 passed after attempt 1 had one inherited V10 fault-injection test exceed generic 5s timeout; rerun full Node job passed. Non-publishing amd64/arm64 OCI rehearsal passed. Owner explicitly authorized dual-GHCR publication and shared app restart. Both GHCR namespaces were published and verified at index digest `sha256:317ff93cf51bc702932060355c0333928f384ae1831e443e078953da8532717d`, with amd64 child `sha256:06fd02314f19d38d089d031fee577249030f0d832a4f9d55290546fbeb4f06fa` and arm64 child `sha256:592e8366a699256cb4b0039fb8e63cd859cac59e70ec9cfd751f3e336453dc42`; embedded metadata is exactly 2.1.34, payload revision `ebbe86e`, and app-data format 2. Private coherent pre/post SQLite Backup API snapshots were taken in mode 0600; pre-audit hash `06d5808d725c9041c0a332af61f1c75838f38b8628840fd4b5a90d0b6188db98` and post-audit hash `94b8df2abf8262015c65432e27981116d18f9e22e6aad9b3da35ad90f87d2412`. Both read-only V10 Phase E audits passed with zero findings, exact eight-scope Pi/server parity, fresh telemetry, Purpose/publication/controls/sender/config sync enabled, server history, and MTU 1280. Pre/post assignment ledger, inventory, node maps, logical series, and Purpose ledgers were exactly unchanged across snapshots (sensor event bytes naturally advance). Rollback environment hash is `60250695f3c6ce7f941310ab736ffdb56e6626c41ed5a14a4e5fbb963423a350`; current environment hash is `d5d103a8385cf43b1c6acbd316f16ef71a17195adf149b9b03557bfe0424f147`; both mode 0600. Byte proof confirmed only `TERRARIUM_IMAGE_REF` changed; rendered Compose confirmed only `services.app.image`; target preflight render hash `6da5a29d8f5ada94a0f4959ca9539961a3d65e5627e108a5948d392559727e8d`; final strict current Compose render hash `a815a900b51aa0982a1cf52c4c1d5ba373d9edaf48fe91b61f42f979dd7f026c`. App-only recreate used `--no-deps --force-recreate app`; no build, Compose down, volume operation, Pi restart, migration, schema/data rewrite, or sensor mutation occurred. Existing local restart policy `on-failure` was restored via `docker update` without restarting the container after Compose reapplied repository `unless-stopped`. Live container runs exact digest, version 2.1.34, revision `ebbe86e`, app-data format 2, UID/GID 10001:10001, 10 mounts, health healthy, zero restarts, restart policy `on-failure`; `/api/version` returns HTTP 200 and protected operational endpoints return HTTP 401. The browser panel was unavailable in the headless deployment lane, but exact feature browser and visual suites were already passed before merge; no live authenticated browser inspection is claimed. Git tags and GitHub releases remain intentionally absent; ledger is authority. |
+| issue-609-release-2.1.35 | Complete - published and deployed app-only | App-only release of corrected rolling-24-hour lights-on/off extrema classification | Release ledger, dual-namespace image, V10 deployment and operational evidence | Issue #609 section 3 merged through PR #620 as `d8de1e5`; reservation PR #621 merged as `bc38b47` | Release 2.1.35 was reserved for exact payload `d8de1e53184f88131b0aea00d65bdc744b11c89e`; local and merged-master gates, independent reviews, and the non-publishing amd64/arm64 rehearsal passed. Both GHCR namespaces verified index `sha256:734aec5b7f0005eeaedb61ac6774dc3ae76345b444e6dd12f493b08938f6f565`, amd64 child `sha256:a5e23e5e30e1d45e85aee41d53b80582a7a04be9ebdc33523d70df04a443ded0`, arm64 child `sha256:8c0d1d058a6817751f029db5f59119951117af85933ed4cac6e55837601e5e5a`, and embedded version/revision/format metadata. App-only recreation changed only `TERRARIUM_IMAGE_REF`; rollback/current environment hashes are `d5d103a8385cf43b1c6acbd316f16ef71a17195adf149b9b03557bfe0424f147` and `e52bfe5865bd1806fb9973cab267386eaa4772da53f625f2259a8f0c75088353`; strict Compose render hash is `124a01249e1a73f8926abae8bfa0d6954b137c6c68d631192bc8c863dd2614c8`. No migration, schema or data rewrite, volume operation, Pi restart, assignment mutation, or sensor configuration mutation occurred. Private coherent pre/post authority snapshots and audits are mode 0600; audit hashes `8b7a2fe84541e6b74686ab6a8039c9bf580f547be035e830e1bc0bb3c5b982b5` and `5331df33840cb50011b8b8a7fb62175478793b1e11a43b3ab74edb30a0cae34b` passed with clean V10 integrity/FKs, exact eight-scope parity, fresh telemetry, Purpose editing, assignment publication and controls, sender, configuration sync, and server history enabled, zero unresolved/staged state, and unchanged control-state aggregates. Live is healthy on exact 2.1.35 / `d8de1e5`, app-data format 2, UID/GID 10001, ten mounts, zero restarts, `on-failure`, and MTU 1280. Aggregate live report verification covered four Gaia temperature series and proved exclusive phase assignment, extrema/duration consistency, and unchanged clipped schedule serialization. Issue #609 remains open for exclusion explanations and event-response analysis. |
+| issue-609-release-2.1.36 | Complete - published and deployed app-only | App-only release of sensor-exclusion provenance and schedule-aligned environmental event-response evidence | Release ledger, dual-namespace image, V10 deployment and operational evidence | Issue #609 phases merged through PRs #623, #636, and #637; reservation PR #638 merged as `9abbea2` | Release 2.1.36 was built from exact payload `1dbbf61137dae873a2ed113e2c5335cd78ede590` after merged-master CI and a non-publishing amd64/arm64 rehearsal passed. Both GHCR namespaces verified index `sha256:ad171b0d16b1d416a7e4c51740af405d4bbadb6b7455a005ccb55924179b72d3`, amd64 child `sha256:83ef29a299ac32ba67a77ec233f1eaf02ef033974f0833c02e0d210b1b7c9595`, arm64 child `sha256:19275a2cdb8a2215b60be4230a69365f53f12a1965ed2b8a535a115c179ffd48`, and embedded version/revision/format metadata. App-only recreation changed only `TERRARIUM_IMAGE_REF` and rendered `services.app.image`; rollback/current environment hashes are `e52bfe5865bd1806fb9973cab267386eaa4772da53f625f2259a8f0c75088353` and `fa4c26872c30d32026a85a518cc047d61b55dd80a663d554b7a79f00d57afc4c`, with Compose hashes `600d30901e7a7e6f4a4b4d9d018b64924d8cd944452e475823e24c65af47efc7` and `f365c48c43f21e66af53484d464fc92351f0eb6f7af435e2fbca58a71d49fae6`. Pre/post read-only V10 Phase E audit hashes `c8f701e2110eb549e9c4130c0228feeb754dd7215cdeed97badb3b14b13bb6f0` and `7028af9416e93f62f2161374f29a566f104ad48c292b0e42f230f5f4e9de2126` passed with zero findings, clean integrity/FKs, exact eight-scope parity, fresh telemetry, all controls enabled, and unchanged aggregate control state. Live is healthy on exact 2.1.36 / `1dbbf61`, app-data format 2, UID/GID 10001, ten mounts, zero restarts, `on-failure`, and MTU 1280. A private exact-image report proof hash `b940a2a8f986c52984531e07b634e1ab7c336bf52e42420eb134750dccec3f53` verified one event section, 120 signature rows, 72 compound/confounded markers, 24 report-truncated markers, all required disclosures, and no missing contract markers. Disposable resources were removed. No migration, schema/data rewrite, volume operation, Pi restart, assignment mutation, or sensor configuration mutation occurred. |
+| BW-08 | Planned | Raw-media restic integration | restic dependency spike, subprocess wrapper, job/status UI, docs, `lib/source-ownership.js` classification entry | BW-05 filesystem/NAS destination and secret-storage contract; independent of BW-07 | Independent scratch recovery and checksum evidence passes; restic credential is separate from the portable-backup key and its own rotation is proven recoverable |
+| BW-09 | Planned | First-run and unified restore UX | onboarding and data-protection feature modules, `/style-guide`, `DESIGN.md` | BW-02 through BW-08 | Keeper can start from a backup during first run; one primary CTA per view; accessible preview/confirm/error states per [UX/accessibility](#ux-and-accessibility) |
+| BW-10 | Planned | Disaster-recovery drills and close | recovery runbook, real-shaped sanitized fixtures, tracker evidence | BW-09 | Amora 2.0 Stage 3 (migrator beta) exit gate passes; high-need deferrals are recorded and linked from this tracker |
+
+### Dependencies and cross-project notes
+
+- Requires Amora 2.0's structural/local-CI foundations (backend composition headroom below the
+  800-line soft target, and the complete local-CI orchestrator) before BW-01 lands, so new
+  archive/staging modules do not immediately breach the file-size ceiling documented in
+  [`docs/backend-architecture.md`](../backend-architecture.md).
+- Auth v2 paths (once Amora 2.0 lands them) must remain protected by
+  `lib/auth-data-protection.js` before any category expansion widens what a backup can touch.
+- Raw-media backup targets the existing canonical camera tree and is independent of Project Silly
+  Eye. Silly Eye consumes Blue Whale storage/media status (BW-06, BW-08) without blocking the
+  migrator stage.
+- Mugshot branding lives in core terrarium identity; Mugshot's implementation depends on Blue
+  Whale's core-media classification (part of BW-03's category work), not the reverse.
+- Object storage, terrarium remapping, CV/AI schema split, generated-video backup, and automatic
+  deletion remain explicit [follow-ups](#high-need-deferred-follow-ups), not silent scope creep
+  into BW-03 through BW-10.
+
+## UX and accessibility
+
+Applying the 🧭 UX designer and 🎨 Designer personas from
+[`docs/agent/review-planning-guide.md`](../agent/review-planning-guide.md):
+
+- Backup/restore/storage surfaces must reuse `renderEmptyState()`/`renderErrorState()` and existing
+  modal/overlay primitives (`hidden` attribute, not `style.display`) rather than hand-rolled markup,
+  per `DESIGN.md` → "Modals, overlays, and components" and "Empty and error states".
+- Every backup/restore view keeps exactly **one** `.primary` CTA — for example "Start restore from
+  backup" during first run, not a competing pair of green primary buttons.
+- Encrypted-backup and recovery-key flows must never rely on `outline: none` without a
+  `:focus-visible` override; keyboard focus must stay visible through every preview/confirm step,
+  since these are consequential, hard-to-undo actions.
+- Storage-dashboard numbers (free space, per-category usage, archive size) use existing chart/data
+  tokens and must not introduce magic font sizes, spacing, or colors outside `--text-*`,
+  `--space-*`, `--radius-*`, and `--z-*` tokens.
+- Disk-full, wrong-key, checksum-mismatch, and interrupted-apply states must be visually distinct
+  from a generic error and must give the keeper an actionable next step (retry, re-enter key,
+  contact support) rather than a bare failure message.
+- New components appear at `/style-guide` before shipping, and `DESIGN.md` is updated in the same
+  PR as any new UI pattern (recovery-key export dialog, storage dashboard cards, restore
+  preview/confirm flow).
+- Restore progress and job state must be legible without polling faster than necessary; long-running
+  export/restore/restic operations need a visible, accessible progress affordance rather than a
+  silent spinner with no state.
+
+## Security, data-integrity, crash, and disk-full contracts
+
+Applying the 🛠 Engineer and 📊 Data scientist personas:
+
+- **Append-only JSONL is inviolable.** Selective export's candidate-filtering transform must never
+  rewrite, truncate, or reorder a source JSONL file; it reads and hashes via streams and writes
+  only to a staging copy. This directly extends the repository-wide contract in
+  [`AGENTS.md`](../../AGENTS.md) and the existing "preserve unrelated fields and untouched, blank,
+  or unparseable lines verbatim" rule.
+- **Crash safety.** Every write that changes durable state (export ready-file, restore-job journal,
+  registry update, key-file rotation) uses temp-file-plus-atomic-rename. A process crash between
+  steps must leave the system in a well-defined, resumable, or safely-reportable state — never a
+  half-written file that looks valid.
+- **Disk-full (`ENOSPC`) handling.** Export, restore apply, and restic operations must detect
+  `ENOSPC` distinctly from other I/O errors and fail visibly before partially writing durable
+  state. BW-06's storage dashboard must let a keeper avoid `ENOSPC` proactively via free-space
+  warnings, but the write path must not assume the warning was seen.
+- **Lost or wrong encryption key.** There is no backdoor recovery for a lost passphrase or lost
+  recovery key — this is an inherent property of real encryption, not an implementation gap or a
+  data corruption; BW-04's UX must make the lost-key state explicit and irreversible rather than
+  implying support can recover it.
+- **Checksum mismatch and stale job.** A restore job's staged file hash is re-verified at apply
+  time against the same immutable upload used at preview time; a mismatch (stale job, tampered
+  file, or re-upload under the same id) is rejected, not silently re-previewed.
+- **Zip bomb, symlink, and traversal protection.** BW-01 through BW-04 must retain and test the
+  existing `lib/archive-helper.js` symlink/zip-slip/size/count-limit primitives; a new archive
+  adapter (AES ZIP spike) must be validated against the same fixtures before replacing or wrapping
+  the existing reader.
+- **Restic credential isolation.** The restic repository password must never be derivable from, or
+  interchangeable with, the portable-backup recovery key; a compromise or loss of one must not
+  compromise or strand the other.
+- **No silent data loss on conflict.** Identity/role conflicts during restore apply hard-block
+  rather than silently picking a side; Room Reference conflicts require explicit keeper
+  confirmation per the existing frozen semantics.
+
+Applying the 🦎 Biologist and 🧑‍🔬 Zoologist personas: a keeper managing multiple enclosures must be
+able to trust that a backup taken today can be restored months later without silently losing a
+sighting, a care note, or sensor history for any one terrarium — partial or ambiguous restores are
+an animal-welfare risk, not just a data-integrity nuisance, because they can hide a real husbandry
+signal (a missed feeding note, a mis-restored humidity target) behind an apparently successful
+restore.
+
+## Validation
+
+Applying the 🛠 Engineer persona's testing bar and the repository's existing gates:
+
+### Every Blue Whale PR
+
+- `npm test`
+- `npm run test:backup-restore`
+- focused Jest tests for the changed module(s)
+- `npm run test:coverage:js` (100% branch/function/line/statement threshold on `lib/**` +
+  `routes/**`)
+- structure, lint, architecture, size, dead-code, complexity, and coverage-ignore gates from the
+  complete local-CI orchestrator once it lands (Amora 2.0 A2-03)
+- module-load contract tests (`tests/server-wiring-contract.test.js`) when a route or composition
+  file changes
+
+### Milestones touching archive/encryption/restore logic (BW-01 through BW-04, BW-09, BW-10)
+
+- file-path and encrypted-archive security fixtures (symlink, zip-slip, traversal, zip-bomb,
+  weak-encryption rejection)
+- large real-shaped synthetic archive benchmark, run with a writable staging path
+- interrupted/restart/disk-full/wrong-key drills
+- independent 7-Zip/WinZip/Keka interoperability fixtures for BW-04
+
+### Milestones touching BW-07 server-authority migration
+
+- signed-header, credential-overlap, ACK-body, and constant-time comparison tests
+- whole-batch duplicate/conflict and gap-marker contiguous-ACK tests
+- immutable snapshot/hash, migration fence/watermark, projection identity, unmapped/mapped boundary,
+  premap retirement, tail/resume, and exact projection/hash parity tests (PR3a through Gate3c)
+- independent source-verifier and server-verifier implementation confirmed non-shared
+
+### Milestones touching raw-media backup (BW-08)
+
+- restic scratch backup/`check`/restore evidence against a JPEG-heavy append-mostly fixture
+- interrupted-resume, `forget`, and `prune` evidence
+- credential-rotation recoverability proof before retiring an old restic key
+
+### Milestones touching UI (BW-06, BW-09)
+
+- focused Vitest
+- `npm run build:frontend`
+- `npm run test:coverage:frontend`
+- `npm run check:design`
+- `npm run check:bundle`
+- `npm run test:smoke`
+- minimal canonical viewport checks and relevant standard/Arcadia visual tests
+
+### BW-10 close
+
+- Amora 2.0 Stage 3 exit gate: v1 and logical v2 archives restore through the same safe reader; a
+  selected-terrarium migration preserves append-only observations and unrelated content; encrypted
+  and unencrypted recovery drills pass independently of the source installation; authoritative
+  server-authoritative sensor history restores with event identity/hash and replays idempotently;
+  raw media
+  restores to a scratch destination and verifies checksums before keeper-controlled merge;
+  interrupted, disk-full, restart, conflict, and wrong-key scenarios fail visibly and safely.
+
+## Execution, review, and worktree protocol
+
+Blue Whale follows the shared Amora 2.0 implementation protocol; this section restates the parts
+that apply directly to Blue Whale milestones so this tracker is self-sufficient during execution.
+
+1. Fetch `origin` and confirm the latest `master` before starting any milestone.
+2. Create each PR from a new worktree outside the active checkout, for example
+   `git worktree add <worktree-path> -b blue-whale/<milestone> origin/master`. Never modify or
+   clean a different, currently active checkout.
+3. The Blue Whale core worker is the sole owner of the archive manifest, staging, restore-job, and
+   key/destination contracts (BW-00 through BW-06, BW-09, BW-10). The Blue Whale sensor worker owns
+   `sensors/**` for BW-07 and does not touch the archive format; app-side restore integration for
+   BW-07 waits for the core contract to freeze. The Blue Whale media worker owns the restic
+   benchmark/wrapper for BW-08 and never edits the archive format.
+4. A milestone that touches a shared surface (`server.js`, `lib/server-route-wiring.js`,
+   `package.json`/lockfiles, `Dockerfile`, Compose files, `DESIGN.md`, or the project index) is
+   coordinated through the Amora 2.0 integration owner, rebased, and re-validated before merge —
+   Blue Whale does not edit those files unilaterally.
+5. Implement one milestone at a time. Run focused tests while iterating, then the full
+   [validation](#validation) set for that milestone's category before opening a PR.
+6. Update this tracker's milestone ledger and, when the change affects Amora 2.0's Stage 3 gate or
+   dependency graph, update the Amora 2.0 tracker in the same PR.
+7. Inspect the complete diff and self-review through all seven personas in
+   [`docs/agent/review-planning-guide.md`](../agent/review-planning-guide.md) before requesting
+   review.
+8. Run a read-only code-review agent for every PR; run the security-review specialist for BW-01
+   through BW-04, BW-07, and BW-08 (archive format, encryption/key handling, sensor-authority
+   migration and machine-auth boundaries, and restic credential handling are security-sensitive).
+9. Resolve findings and rerun affected gates before opening the PR as ready for review, with local
+   evidence, rollback notes, this tracker's link, and any known deferrals stated explicitly.
+10. After merge, refresh dependent worktrees from `master` and wait for the automatic `master` CI
+    result before starting the next shared-contract-touching milestone.
+11. Never use destructive git commands, modify live data, restart the shared server, or exercise
+    real credentials without the matching Amora 2.0 hard-pause approval (this applies directly to
+    the AES ZIP dependency selection, the recovery-key/restic-key export UX approval, and any
+    coordinated shared-runtime restart needed for a disaster-recovery drill).
+
+## Risk register and rollback
+
+| Risk | Mitigation | Rollback posture |
+| --- | --- | --- |
+| Archive refactor (BW-01–BW-03) weakens existing security checks | Characterization fixtures (BW-00) captured before refactor; retain and re-test path/symlink/size/checksum checks at every step; security review required | Feature-flag or revert the file-backed job path; the existing whole-buffer export/restore remains the fallback until the new path's fixtures pass |
+| Encrypted backups become unrecoverable | Recovery-key export blocks scheduling; required external-tool compatibility fixtures; documented key rotation | Do not enable scheduled encryption until BW-04's recovery-key acknowledgment flow is proven; manual encrypted backup remains passphrase-only and never persisted |
+| Restore partially applies mid-crash | Immutable staged upload, write lock, atomic per-file writes, registry written last, durable journal/resume | A partial apply must resume or report a clearly bounded partial state; never silently continue as if complete |
+| BW-07 migration duplicates or miskeys history | Immutable snapshot/hash, migration fence and frozen watermarks, projection-level deterministic legacy identities, map-verified outbox identity reuse, premap retirement evidence manifest, independent Gate3c verifier, and exact projection/hash parity | Keep Pi reads/authority; preserve target DB and checkpoints; disable cutover and GC until the mismatch is resolved |
+| BW-07 authority schema v2 rollout fails after upgrade | Exact fingerprinted v1→v2 transaction with `synchronous=FULL`, real rollback/crash/lock tests, and all runtime state-query conversions in the same release | Old binaries intentionally reject v2. Disable authority ingest and the Pi sender, preserve the v2 DB and Pi outbox, and fix forward. Never restore a pre-upgrade DB after new telemetry has entered v2, because that would discard acknowledged canonical history. |
+| Raw media backup fills disk | Blue Whale usage/free-space warnings (BW-06) and explicit, opt-in retention; no silent deletion | If restic is not viable after the BW-08 spike, record the rsync/snapshot fallback decision in the decision log rather than shipping unproven custom deduplication |
+| Restic credential compromise or loss | Dedicated credential separate from the portable-backup key; mode-`0600` storage; required recovery export before scheduling; rotation proven recoverable before retiring an old key | Restic repository remains independently recoverable from its own credential; portable-backup recovery is unaffected by a restic credential incident, and vice versa |
+| Structural files breach the 800/1200-line size ceiling | New Blue Whale modules land only after Amora 2.0's backend composition headroom (A2-01); size-gate checks run on every PR | A milestone that cannot fit stops and splits/extracts before merging rather than requesting a grandfathered size exception |
+| Blue Whale milestone drifts ahead of Amora 2.0 structural/CI foundations | BW-01 explicitly depends on A2-01/A2-03 in the milestone ledger; BW-00 (fixtures/characterization) may start earlier as read-only evidence work | If a dependency is not yet merged, the milestone remains in fixture/spike form until it lands, rather than merging against an unready foundation |
+
+## Decision log
+
+Record every approved deviation, spike outcome, or hard-pause resolution here as it happens, so
+this tracker stays the single durable record instead of scattering decisions across PR
+descriptions.
+
+- Plan approved: Blue Whale scope, data taxonomy, archive/restore architecture, encryption/key
+  management approach, destination/scheduling/storage-dashboard design, server-authority sensor
+  history, raw-media restic path, and the BW-00 through BW-10 milestone ledger are frozen as
+  described in this tracker. BW-00/BW-01/BW-02 are merged; later milestones have not started.
+- AES ZIP dependency selection (`@zip.js/zip.js` versus `archiver-zip-encrypted` + `zip.js` read
+  fallback) is an explicit hard-pause point and remains **open** pending BW-04's compatibility and
+  security evidence.
+- restic viability (packaging, resource, and recovery evidence) is an explicit spike outcome and
+  remains **open** pending BW-08; if it fails, the fallback decision is rsync/snapshot-based, not
+  custom deduplication.
+- BW-00 freezes exact v1 candidate filtering, root exclusions, archive limits, restore actions,
+  blank-line loss, and final-newline behavior. V2 must not inherit the two line-fidelity defects.
+- BW-01 stages each source once into mode-0600 immutable scratch, hashes and archives those exact
+  bytes, validates the opened Linux descriptor against the canonical `NOTES_DIR` root after
+  `O_NOFOLLOW`/regular-file checks, streams downloads, distinguishes disk-full, and retries failed
+  artifact cleanup without touching source data. A staging-writer failure destroys the source
+  readable before cleanup, preventing descriptors from accumulating across disk-full or other
+  destination-write failures.
+- BW-02 preserves the original synchronous endpoints while adding the preferred upload-once job
+  path. Its integration and security reviews are complete, including immutable hash binding,
+  mandatory preview, one confirmation, durable lock/journal recovery, disk-full behavior, and
+  Demo isolation.
+- BW-07 train amended: identity provisioning is pulled ahead of the Pi outbox as a new **PR1c**,
+  leaving the configuration *authority cutover* in PR5a after PR4. Every buffered event must carry
+  the generation and revision ids in effect when it was captured; stamping them at send time would
+  relabel outage-buffered events into whatever generation is current then, which PR5b forbids. PR2a
+  now depends on PR1c rather than on PR1 alone.
+- BW-07 canonical payload v1 amended before any telemetry exists: it hashes exact code points,
+  never calls host Unicode normalization, and rejects lone surrogates plus a frozen set of combining
+  ranges. Node and Python disagreed three separate ways — `json.dumps` versus `JSON.stringify`
+  number formatting, lone-surrogate escaping, and NFC itself, which depends on each runtime's
+  Unicode version (Python 3.14 ships Unicode 16, Node 24 ships Unicode 17). Substituting `\p{M}`
+  for NFC did not help because that is also a host lookup. Normalization now happens once at the
+  authoring boundary and travels to the Pi in the config revision.
+- BW-07 PR3-0 contract amendment approved (Oracle plan review, 2026-08-02; final must-fix
+  resolutions applied 2026-08-02): frozen migration contract resolves all prerequisite ambiguities
+  before implementation. Key decisions: (1) source row ≠ canonical identity — emission rules and
+  all 11 frozen projection names frozen in feature contract. (2) Legacy identity: lowercase 64-char
+  SHA-256 hex; preimage 6 length-prefixed u64-BE components: domain `bw07-legacy-event-v2`,
+  namespace, table, pk-kind, pk bytes, projection name. (3) All 7 `sensor_readings` rows in scope;
+  per-table coverage summary (no raw values) at PR3a. (4) PR3-1 introduces `staged`/`retired`
+  generation states (current `registerProducer()` immediately deactivates old generation; current
+  provisioning only works on active generations — PR3-1 must add staged lifecycle and extend the
+  provisioning protocol); PR3-1 installs mapping, staged provisioning, activation authorization
+  artifact, Pi fence command with crash-recoverable receipt, and server epoch-transition commit —
+  all tested but no live transition during deployment. Epoch transition is a single event during
+  Gate3c live-apply: freeze old generation → verify/retire 496 pre-map canonical events → Pi fence command+receipt →
+  server epoch-transition commit → apply/resume through receipt watermarks. (5) Canonical event_id:
+  lowercase 64-char SHA-256 hex over 4 length-prefixed u64-BE components: domain
+  `bw07-canonical-event-id-v1`, producer_id UTF-8, generation_id UTF-8, sequence minimal decimal
+  ASCII; lineage and mapping manifest carry same triple; verifier blocks any mismatch. (6) Premap
+  retirement: exact 496-identity evidence manifest; no premap→sample pairing; all pre-map rows use
+  legacy identity. (7) Mapping manifest canonical UTF-8 JSON with trailing LF, array sorted by
+  legacy_id, exact key order including event_id, enumerating canonical triple + sentinel revision
+  IDs and hashes; SHA-256 over exact artifact bytes. Expected ledger canonical JSONL sorted by
+  legacy_id, keys `legacy_id`/`event_id`/`payload_hash`, SHA-256 over exact bytes. (8) Lineage
+  table: full legacy identity ↔ canonical triple + projection + snapshot/dry-run binding + payload
+  hash + raw/revision statuses. Checkpoint table: operation id, snapshot SHA-256, dry-run id,
+  policy, manifest SHA-256, all watermarks, activation id (where applicable), required phase
+  identifier. Phases: `pre-apply`, `premap-retired`, `epoch-transitioned`, `import-complete`,
+  `gate3c-verified`. Sentinel revisions scoped per `(terrarium,label)`. (9) Source verifier and
+  importer share no code; dry-run id: lowercase SHA-256 hex over 8 length-prefixed u64-BE
+  components in fixed order: contract version `bw07-pr3-dry-run-v3`, snapshot SHA-256 hex,
+  timezone, DST policy, allocation-policy SHA-256, pre-map-evidence SHA-256,
+  mapping-manifest SHA-256, expected-ledger-root SHA-256. (10) PR3b:
+  disabled apply only; no live apply before Gate3c. (11) Train: PR3-0 → PR3-1 → PR3a → PR3b →
+  PR3c → Gate3c/live apply → PR4 only on exact pass. Evidence:
+  `docs/features/blue-whale-bw07-authority.md` §"Legacy migration and Gate3c" and §"Ordered train".
+- BW-07 PR5b Phase A amendment approved by Oracle (`ora-62 / ses_023e312eaffeG4Je71jKEKqj0z`):
+  freezes the complete node-scoped operation, exact v3 boundary, map/reset rules, closing replay,
+  bounded fairness, Pi recovery, offline scan merge, Room Reference staging, privacy-safe audit,
+  default-off forward-only rollout, deployment order, first Owner checkpoint, and evidence matrix.
+  This milestone changes documentation only; no schema/runtime implementation or live transition is
+  authorized. PR4 and PR5a production evidence above remains unchanged.
+- BW-07 Phase E routine assignment parity is Owner-authorized for implementation and dormant
+  deployment after the completed one-scope canary. The approved scope is batched save,
+  add/remove/relabel/channel move, separate start-fresh, and explicit two-step non-atomic cross-node
+  moves. Heater rows remain immutable, unknown terrariums fail closed, and deployment must leave
+  controls, publication, and enabled sync off. This authorization does not permit another live
+  assignment transition. Browser retries of an already accepted exact operation must reach its
+  durable replay before mutable registry/history/reference dependencies are consulted; genuinely
+  new or conflicting requests still pass every current fail-closed validation.
+- BW-07 V3 ACK forward-recovery amendment: operation `e30e...` is acknowledged/unblocked with durable
+  artifacts; the Pi remains staged with no switch or receipt. Cancellation is forbidden. Node and Pi share
+  a 65536-byte ACK response cap; a reachable near-cap eight-scope start-fresh shape produces a
+  32528-byte ACK while every persisted/publication/artifact intermediate remains within 16384 bytes.
+  Request, fetch, and receipt limits remain unchanged.
+- BW-07 V10 Purpose Authority & Progressive Disclosure implementation is complete and independently
+  approved. Purpose correction is backed by V10 versioning and immutable request/event ledgers;
+  true repurposing remains Reassign/new series. The accepted Manage redesign replaces stacked row
+  actions with one progressive-disclosure trigger, keeps exact authority in JavaScript state, and
+  binds every Purpose request/refetch/import continuation to its exact lifecycle. Production V9→V10
+  migration and Purpose activation remain separately unauthorized.
+
+### PR5b Phase A evidence matrix
+
+| Evidence area | Required proof | Owner |
+| --- | --- | --- |
+| Contract/domain | V7→V8 preservation; no-op and durable operation-id replay with no transition/pending slot/version advance; add/remove/relabel; channel replacement; calibration inheritance/defaulting; start-fresh; stale CAS; idempotency/conflict; cancel boundary; invalid reset subset; `preserve` policy; remove-all; re-add retired scope creates fresh producer/generation/fence 1 and never reactivates old identity; cross-node move is committed old-node removal then new-node add with no cross-node atomicity; global same-scope reservation race; independent-node concurrency | Node |
+| Exact protocol | Cross-language v3 exact shapes; maximum escaped 64-code-point label proves config <=512 bytes; encoded fetch/ACK/receipt caps; complete nullable map/set hashes; authorization/grant/receipt vectors; credential rotation and signer binding | Node + Pi |
+| Crash/recovery | Publication crash before local persistence with disabled reconciliation; byte staging; ACK and authorization loss/refetch; receipt-first restart/disable; switch/receipt; receipt storage/commit; exact lost-response replay | Pi + Node |
+| Closing/fairness | Server maximum includes gap `range_end`; exact/missing retries through watermark; terminal above-bound; sealed old backlog globally bounded round-robin fairness | Node + Pi |
+| UX/privacy | Offline scan merge/removal; Room Reference failure retention; no browser IDs/hashes/purge; audit identifier/hash-only; default-off controls; disable/rollback at every phase | Frontend |
+| Rollout | Dormant parity; ordered deployment; first explicit Owner transition checkpoint; forward-only old binary/DB/fence/JSON boundaries; post-commit compensating generation; preserve PR4/PR5a evidence | Operations |
+
+### PR5b Phase B evidence matrix
+
+| Evidence area | Required proof | Owner |
+| --- | --- | --- |
+| V7 preservation and migration | Private production V7 backup table roots; exact row preservation; producer uniqueness rebuild; canonical node-version seeding; integrity/FK checks; one FULL `BEGIN IMMEDIATE` migration; SIGKILL before/after producer rebuild and migration commit; lock contention; exact pre/post crash states | Node + Operations |
+| Inspector compatibility | V7 inspectors remain unchanged, preserve historical behavior, and reject V8; separate V8/current inspectors accept V8; old-binary rejection after migration | Node |
+| Producer and operation domain | Fresh re-add never rebinds a retired producer; active-generation ownership plus pending reservations; complete 0–8 desired map, channel 0–7, UUID v4/variant, start-fresh exact revision-byte reuse; blocked overlay resumes unchanged phase and every phase/block/clear has a same-transaction state event | Node |
+| Artifacts and credentials | Exact `9007199254740991` operation-lifetime validity; immutable singleton authorization/grant pair; unresolved published credential pins block revoke/finalize/delete; DB revoke/prove-unpinned → idempotent file delete → durable finalize; crash ordering never deletes a pinned secret | Node + Operations |
+| Storage boundary | Canonical BLOB plus verified hash; table-category separation; schema-v8/canonical/domain module separation; no reconstruction of stored artifact bytes; prior Phase A and production evidence retained without private-value disclosure | Node + Operations |
+| Migration-only compatibility | Oracle `ora-78` approval; `pr5a-active-config-v1` accepted only by V7→V8 migration with exact active capture acknowledgment and complete lineage/channel/scope/count validation; exact legacy revision id/payload bytes/hash carried into the seeded pointer; retained/start-fresh reuse; canonical bytes for add/relabel/channel change; normal V8/browser/machine/domain rejection; PR6a byte-preservation and post-V8 forward-only recovery | Node + Operations |
+
+Phase B implementation evidence: B1 canonical boundary approved by Oracle `ora-76`; B2 V8 schema,
+migration, inspectors, and secure dormant store approved by `ora-88`; B3 assignment storage and
+credential lifecycle approved by `ora-90`. Owner approved strict paired revision conversion for a
+channel change originating from a migrated legacy pair: both revision ids are new and calibration
+numeric values are preserved under strict compact encoding. The five new Phase B modules pass 190
+focused tests at 100% statement, branch, function, and line coverage; the combined authority suites
+pass 261 tests. Dead-code, lint, size, architecture, complexity, project/docs, and diff gates pass. The
+full repository suite passes all 5,575 tests and the separate broad coverage gate passes; the inherited
+`npm test` global 100% threshold also fails unchanged on exact base `4884be1` because unrelated
+pre-existing files remain below 100%. A private production
+V7 copy migrated to V8 with all 25 V7 table roots and active pointer identities preserved, integrity
+`ok`, and zero FK violations. Normal runtime remains V7; no live migration or transition is enabled.
+
+## High-need deferred follow-ups
+
+These are intentionally out of initial Blue Whale scope. Each must remain visible here — not
+silently dropped — until its trigger condition is met.
+
+| Follow-up | Trigger to revisit |
+| --- | --- |
+| S3-compatible backup destination | Filesystem/NAS adapter (BW-05) is stable |
+| Terrarium id remapping during restore | Migrator-stage conflict evidence shows real keeper need |
+| CV versus AI observation schema split | Mind Eye's protocol stabilizes and a real user need exists (joint Blue Whale/Mind Eye follow-up) |
+| Automatic deletion defaults | Remains prohibited unless a later explicit product decision changes it |
+| Generated-video backup | Remains excluded by design (regenerate after restore); revisit only if regeneration cost becomes a proven keeper burden |
+| Split server backup/restore integration suite | Before BW-02 or BW-03 grows the existing near-soft-cap server suite |
+
+## Related trackers
+
+- [Amora 2.0](project-amora-2.md) — program tracker owning shared release-stage gates, structural
+  foundations, and cross-project sequencing.
+- [Project Amora](project-amora.md) — completed predecessor; established the current backup/restore
+  primitives Blue Whale extends.
+- [Project Mind Eye](project-mind-eye.md) — joint owner of the deferred CV/AI observation schema
+  split follow-up.
+
+## Portfolio reconciliation (2026-10-02)
+
+> **Historical — superseded.** This 2026-10-02 reconciliation records the paused state before the
+> BW-03 delivery. BW-03 selective manifest v2 is now complete and deployed in Gaia 3.10.0, and the
+> owner's latest direction is BW-03-only with BW-07 deferred. See the
+> [BW-03 integrated candidate review](#bw-03-integrated-candidate-review-2026-10-03) and the
+> [Remaining milestone assessment](#remaining-milestone-assessment-2026-10-04) for current state.
+
+- **Status:** Paused.
+- **Delivered scope:** BW-00 (characterization), BW-01 (file-backed export jobs), BW-02 (upload-once restore jobs); BW-07 read, logical configuration, and Purpose authority are operational on schema V10 since release 2.1.29 with sync, publication, controls, and Purpose enabled (evidence through 2.1.36).
+- **Deferred / paused scope:** Remaining BW-07 milestones (PR6a logical backup/restore, Gate6b recovery proof, PR6c retention/GC) remain unauthorized and paused; future backup expansion scope (BW-03 selective manifest v2, BW-04 AES ZIP encryption, BW-05 destinations and scheduling, BW-06 storage dashboard, BW-08 raw-media restic, BW-09 first-run restore, BW-10 disaster recovery drills) is paused pending owner direction.
+- **Next trigger:** Explicit owner direction authorizing remaining BW-07 backup/recovery milestones or future backup expansion work.
+
+## Execution reactivation and scope authorization (2026-10-03)
+
+> **Historical — superseded.** This 2026-10-03 authorization event remains a durable record that
+> BW-03 and BW-07 recovery were authorized. The BW-07 recovery part was subsequently deferred by the
+> owner; the latest direction is BW-03-only. See the
+> [BW-03 integrated candidate review](#bw-03-integrated-candidate-review-2026-10-03) and the
+> [Remaining milestone assessment](#remaining-milestone-assessment-2026-10-04) for current state.
+
+- **Status:** Active (Contract freeze and initial implementation phase).
+- **Authorized scope:** Explicit owner direction authorized execution of selected backup, recovery,
+  and operational scope:
+  1. `BW-03`: Selective manifest v2 export and restore (category/terrarium filtering, line-exact JSONL
+     preservation, safe v1/v2 reader).
+  2. `BW-07` recovery and operations: PR6a logical backup/restore tooling and Gate6b independent scratch
+     recovery proof.
+- **Deferred scope decision:** PR6c retention policy, automated deletion, and Pi-side garbage
+  collection are explicitly **deferred** and prohibited in this phase. The retention question is
+  formally decided as deferred rather than an open blocker.
+- **Paused scope:** All other future expansion milestones remain paused pending subsequent authorization:
+  BW-04 (AES-256 ZIP encryption and key management), BW-05 (destinations and scheduling), BW-06 (storage
+  dashboard and retention previews), BW-08 (raw-media restic incremental backup), BW-09 (first-run restore
+  UX), and BW-10 (disaster recovery drills and exit gate).
+- **Adjacent project status:** Project Babylon remains active under its own hardware provisioning phase
+  without live actuation; Blue Whale reactivation operates independently and does not mutate Babylon.
+
+### Architectural contracts and portable scope bounds
+
+- **Archive safety limits:** The existing archive safety quotas remain strictly enforced: maximum 5,000
+  files, 50 MB per-entry uncompressed limit, 512 MB total uncompressed extraction limit, and 512 MB
+  multipart upload ceiling.
+- **Streaming and upload-once foundation:** Disk-backed streaming export jobs (BW-01) and upload-once
+  restore jobs with immutable SHA-256 hash binding and journaled staging (BW-02) are already implemented
+  on `master`; they will not be re-implemented or replaced.
+- **Reader compatibility:** The safe reader retains backward compatibility with v1 archives; v1 bytes
+  and checksum verification remain operational. Protected resident profiles (v2) and keeper
+  continuity (v2) retain their distinct formats and schemas outside the general archive manifest.
+- **Portable data taxonomy:**
+  - *Current care records:* Resident weights, length measurements, logbook notes, lifecycle protected
+    profiles, and manual keeper photo uploads.
+  - *Historical artifacts:* Original AI evaluations and historical report JSON/HTML artifacts are
+    restored as original records; they are never re-generated during restore.
+  - *Sensor telemetry:* Logical server history restored through a strict positive allowlist only. No
+    live SQLite database files, WAL/SHM temporary files, machine authentication credentials, replay nonces,
+    active lease tokens, writer coordinator states, or runtime process imports are permitted.
+- **Scope claims constraint:** This phase does not claim activated storage scheduling, automated calendars,
+  archive encryption, or restic raw-media backups.
+- **Observable recovery outcome:** Execution targets a proven end-to-end flow from selective archive
+  generation to dormant authority scratch recovery, verified by exact SHA-256 payload hashes, lineage
+  records, and idempotent replay checks. No live database restoration, node generation activation, or
+  data pruning may execute without separate explicit operator confirmation.
+- **Deployment and migration boundaries:** Future deployment remains app-only following completed reviews
+  and gates under user authorization. No code regime migration claim is made.
+
+### Operational evidence and planning governance
+
+- **Repository baseline:** Initial branch `feat/blue-whale-bw03` branched from `master` (`eb28f655`) with
+  staged documentation updates from the preceding Babylon research pass.
+- **Focused test evidence:** The parent test suite `npm run test:backup-restore` passed with 18 suites
+  and 459 tests, plus a secondary filtered run passing 24 tests across 2 suites (with 47 tests and 1 suite
+  skipped by explicit pattern), confirming 483 passing tests across the active backup/restore domain.
+  Full 39-suite primary baseline validation remains qualified and running in the background.
+- **Oracle planning guidance:** Initial review recommends two functional PRs (PR1: BW-03 selective
+  manifest v2 and safe reader; PR2: BW-07 PR6a tooling and Gate6b scratch recovery proof) rolling into
+  one combined release candidate. Active contract follow-up must avoid prematurely freezing internal field
+  names before review.
+- **Required validation gates:**
+  - *Gate 1:* Archive format v2, v1/v2 safe reader, JSONL untouched line/whitespace byte fidelity,
+    restore journal, and UI preview contract.
+  - *Gate 2:* Sensor writer coordinator, coherent point-in-time export, credential exclusion, dormant
+    authority target isolation, higher-fence enforcement, and replay risk verification.
+- **Outstanding architectural determinations:** The exact physical mount path for the dormant scratch
+  authority and the choice between real hardware vs simulated environment for Gate6b proof remain
+  recorded as open architectural items to be validated during execution.
+- **Specification placement:** The detailed technical feature contract for selective v2 archives will be
+  authored separately in `docs/features/blue-whale-selective-backup.md`; it is not created in this project
+  tracker update.
+
+## BW-03 integrated candidate review (2026-10-03)
+
+### Merge and release delivery
+
+- PR #859 merged as `e63c84cb7188e17b1c27c47ef7c68ff93cba2fd5`, source tree
+  `e781759e338f7d33c6547916b2d1a48ade5995f6`. Independent review approved the final completion-recovery
+  delta; its exact full-gate condition passed all 39 commands and was independently reused
+  (run `19fea524-9fc8-48ea-80d8-052f1ca92632`).
+- Full smoke passed 177 tests; main visual passed 60 tests, with other blocking browser and visual
+  suites passing. Runtime staging survives synthetic workspace resets; no gate was waived.
+- The original Babylon provisioning documentation landed in the same functional PR. Its status
+  remains hardware provisioning; this change does not purchase or actuate hardware.
+- Release reservation PR #860 merged as `b5094a500cc6046036b823e511e3afc462c9ad04`; its exact-tree
+  full gate passed all 39 commands (run `67eac893-c483-4c23-8a94-d192a64d57cc`). The append-only
+  ledger binds 3.10.0 to the functional source above, not the later documentation commit.
+- The BW-03 implementation branch and clean worktree were removed after exact merged-ancestor proof.
+  The reservation branch/worktree were likewise removed. Hosted CI `37172050257` on the functional
+  merge and `37174429104` on the reservation merge both passed all four jobs. Documentation
+  closeout PR #861 merged as `31e5fa5ac709032c5c2060cd151d18450800f0bd`; its hosted CI
+  `37179647224` also passed all four jobs. BW-07 remains deferred.
+
+### Production delivery evidence (2026-10-04 UTC)
+
+- Official non-publishing OCI rehearsal passed for `linux/amd64` and `linux/arm64`, including
+  source/version/data-format metadata verification. Its disposable source and output were cleaned.
+- Both legacy and Gaia (`mv2sa/gaia-terrarium-tracker`) GHCR namespaces published
+  3.10.0 at index digest `sha256:4ae17a8c442d64300e947415f33ac0d965859f4dee617cd96e8237bb7c66b20c`.
+  Independent dual-image and published-metadata checks passed. Platform children are amd64
+  `sha256:82c734a3c4ca6bd4a5ce9b938d08889ca42cac1dc9660bc9d67341ceace3155a` and arm64
+  `sha256:dd540b1900db53ada77ee38c8572a3f1da4fceb723efb97eae93a2619c7db196`.
+- An isolated, network-disabled run of the exact published image proved selective archive v2,
+  byte-exact malformed/invalid-UTF8 retained observation rows, unchanged source bytes, exclusion
+  of an unselected enclosure, retained uploads despite disabled camera capability, checksum-verified
+  selective restore planning, and packaged **Finish restore** recovery controls. All data was synthetic;
+  this was not a live restore or a canonical sensor-recovery drill.
+- Private pre-deployment notes ZIP and coherent SQLite Backup API authority snapshots were checksum
+  verified and retained with restrictive permissions, alongside the unchanged private configuration
+  backup. The notes ZIP is legacy v1, not a lossless BW-07 logical recovery proof.
+- Fresh pre/post operational audits passed with schema V10, integrity OK, no FK violations,
+  exact Pi/server parity, fresh telemetry and zero unresolved operations. The initial audit of an older
+  backup failed its freshness check; a newly captured snapshot passed without relaxing the threshold.
+- Deployed only Compose service `app` through the existing base/internal pair using the Gaia namespace
+  digest above. Graceful stop exited 0 without OOM. Only `TERRARIUM_IMAGE_REF` changed; unrelated
+  configuration, credentials, sensor authority and Pi runtime were preserved. Compose preflight passed
+  with render binding `9313e244a79a1f1ef362558144be05570901f1559913893f1c87f3c55a559b11`.
+- Live app reports 3.10.0 / `e63c84cb7188e17b1c27c47ef7c68ff93cba2fd5` / data format 2, healthy,
+  zero restarts, UID/GID 10001:10001. No restore jobs or restore lock were present. Unauthenticated
+  backup options and resident measurements returned 401; `/` redirected to authentication and
+  `/api/version` returned 200. These checks do not claim an authenticated live keeper journey.
+- Rollback target remains the prior 3.9.2 Gaia digest
+  `sha256:f302fc40d2bd4da7b728c30d16e2f4c69ebaad9540cb727cbb657e7c21c25bf9`, using the retained
+  private pre-update configuration and app-only recreation. Do not restore old data as part of image rollback.
+
+### Keeper acceptance steps (download-only on live Gaia)
+
+1. Sign in as Owner, refresh Gaia and confirm version **3.10.0**. Open Settings → Data & Support →
+   Backup & Restore outside Demo Mode. Selection is global, not limited to the header enclosure.
+2. Select one enclosure and leave mandatory Enclosure records enabled. For a small first download,
+   deselect optional categories. Create/download the ZIP and check its completed coverage summary.
+3. Create a second backup with Observations and, if wanted, Uploaded photos/Historical reports.
+   Verify the summary reflects the chosen scope and omissions. Deselecting Observations excludes
+   daily caretaker/resident notes; uploads can be included even when camera capability is disabled.
+4. Keep the ZIP private: it is **not encrypted**. Sensor cache is not canonical server sensor history;
+   raw camera media, timelapses, credentials and account state are outside this portable backup.
+5. Do not upload/apply a restore on live Gaia for this acceptance check. Restore testing belongs in
+   a disposable installation with synthetic data or an explicitly authorized private copy. There,
+   preview the staged archive, check selection/checksums, then explicitly confirm the chosen mode.
+   If completion persistence is pending, use **Finish restore** for the same job; do not re-upload.
+
+Keeper execution of these steps is optional and not claimed as completed evidence. BW-03 delivery
+is complete; the wider Blue Whale project is paused pending owner direction.
+
+**Latest scope decision:** The owner deferred BW-07 until later. This delivery now ends with
+BW-03 review, merge, release, deployment and keeper instructions. No logical sensor recovery,
+Gate6b drill, authority activation or retention implementation is part of this wave. Earlier
+combined-release planning below is historical and superseded by this decision.
+
+### Historical pre-merge review checkpoint (superseded by delivery above)
+
+The selective archive, upload-once restore adapter and keeper controls are implemented locally;
+none is merged or deployed yet. The original Babylon hardware-provisioning documentation remains
+part of the first functional change, without purchases or actuation.
+
+- The baseline full gate passed all 39 commands and its exact-tree receipt was independently reused.
+  The first attempt's prepared-toolset fingerprint race was resolved by serializing profile consumers;
+  no integrity guard or repository policy was weakened.
+- Independent focused evidence establishes v1 compatibility, exact retained observation bytes,
+  registry-subset privacy, source descriptor containment, core care snapshots and staged restore.
+  Keeper Vitest: 66 passed; focused visual: 3 passed across 12 normal/error/empty/limit baselines;
+  isolated real export/preview/confirmed restore: 3 passed at desktop, 390px and 320px.
+  These checks are not the final candidate's full-gate evidence.
+- Oracle Gate 1 round 1 returned **Changes required**. Corrections in progress cover terminal applied
+  state persistence, real quota-error details, uploadable and restorable archive closure, unchanged
+  v1 preview/apply timing, qualified registry preservation and a verified observation-writer inventory.
+- Daily caretaker/resident observation logs belong to the optional Observations category. The core
+  description was corrected accordingly; no source records or selection policy were changed.
+- Numeric precision is guarded at the archive boundary rather than introducing a registry-wide
+  lexeme-preserving publisher. Unsupported archived values must fail visibly rather than round.
+- Gate 1 approval, final exact-tree full gate, PR approval/merge and deployment remain owed.
+  Canonical sensor history remains unavailable in this BW-03-only candidate.
+
+### Gate 1 non-blocking follow-ups
+
+These findings are recorded, not absorbed into the current milestone:
+
+1. Reduce repeated full manifest/preview serialization in restore job checkpoints
+   (`lib/restore-job-routes.js`, `lib/restore-job/apply-pipeline.js`): roughly quadratic record writes
+   can amplify storage wear for thousands of files. Keep hash-bound reconstruction and durable resume.
+2. Refresh cached selective previews when the keeper explicitly previews again; apply must continue
+   to revalidate conflicts (`lib/restore-job-routes.js`).
+3. Map excessive JSON nesting failures to a structured conflict without losing fail-closed behavior
+   (`lib/json-number-exactness.js`, `lib/backup-registry-subset.js`).
+4. Report odd Linux filenames and non-regular sources as explicit exclusions instead of failing the
+   whole export (`lib/backup-v2-categories.js`, `lib/backup-selective-export.js`).
+5. Aggregate deselected-file omissions by category/enclosure to bound manifest growth.
+6. Avoid buffering an entire large download in the browser (`selective-export.js`); the existing
+   Blob-based download pattern remains unchanged in this milestone.
+7. Record the frozen v1 compressed-size/upload-cap mismatch separately; do not silently alter its
+   established semantics while correcting v2 restorability.
+
+## Resumption of BW-07 PR6a and Gate6b isolated recovery (2026-10-04)
+
+> **Historical implementation checkpoint.** The authorization and default-off scope below remain
+> durable decisions; the then-pending merge, deployment, and gate statements are superseded by the
+> current delivery section at the top of this tracker.
+
+The Owner has explicitly resumed full PR6a (logical backup and restore) and Gate6b (independent
+scratch recovery proof). This latest Owner direction supersedes the earlier temporary BW-07 deferral
+recorded during BW-03 delivery, while preserving all historical decisions and context.
+
+### Approved scope and capability boundaries
+
+1. **Default-off isolated capability:** Recovery operates strictly default-off on the dedicated
+    private host mount `./data/sensor-recovery` (mapped to `/data/sensor-recovery` by the opt-in app
+    overlay).
+2. **Private read-only Backup API rehearsal:** Production-shaped rehearsals use coherent read-only
+   Backup API snapshots into private scratch paths; while the Backup API may take read locks, it takes
+   no agent domain writes and live production authority databases are never held for application maintenance.
+3. **No live Pi rollout or activation:** No code is deployed to the Raspberry Pi, no live capture
+   generation is switched, no production authority is activated, and no live credentials are created
+   or mutated.
+4. **No deletion or garbage collection:** PR6c retention policy, automated pruning, and Pi-side
+   outbox garbage collection remain explicitly deferred and prohibited.
+5. **No broad expansion:** BW-04 (AES-256 ZIP encryption), BW-05 (destinations and scheduling),
+   BW-06 (storage dashboard), BW-08 (raw-media restic), BW-09 (first-run restore UX), BW-10 (disaster
+   recovery drills), and broad PR7 remain paused.
+6. **Implementation claim constraint:** The isolated candidate is implemented and has focused software
+   and private-copy evidence; it is not yet merged, deployed, or closed. Gate 0 approved direction,
+   not production activation. Final integrated approval and the full release gate remain required.
+
+### Technical contract highlights
+
+- **DLA positive projection:** Exhaustive classification of all 47 source V10 tables/columns into
+  include (with codec), opaque_digest, or drop via `source-spec.js` and `spec.json`. Exact source tables
+  include `sensor_events`, `sensor_gap_markers`, `sensor_migration_premap_exclusions`, `sensor_producers`,
+  `sensor_generations`, `sensor_config_revisions`, `sensor_calibration_revisions`, `sensor_generation_revisions`,
+  `sensor_staged_acknowledgments`, `sensor_migration_checkpoints`, `sensor_migration_checkpoint_watermarks`,
+  `sensor_migration_premap_exclusions`, `sensor_migration_allocations`, `sensor_migration_lineage`,
+  `sensor_migration_chunk_checkpoints`, and `sensor_migration_mapped_baseline`. Zero credentials, nonces,
+  proofs, or signatures are exported.
+- **Typed format representations:** Null `["N"]`, signed int64 INTEGER `["I", minimal_decimal]`,
+  finite IEEE 754 REAL `["R", exact_16_lower_hex_binary64_bits]`, fatal UTF-8 TEXT `["T", canonical_base64]`,
+  and BLOB `["B", base64]`. Framed domain-separated SHA-256 roots (not Merkle trees).
+- **Three digest classes:** Recomputable projection roots, recomputable event/revision content hashes,
+  and opaque source-artifact hashes (without authenticity claims).
+- **Snapshot stability:** Exports require stable snapshots with zero unresolved assignment operations
+  and zero staged capture generations or logical series.
+- **Shared coordinator lock:** Maintenance export uses type `import`, owner `v10-logical-authority-export`,
+  scope `all`, binds canonical metadata atomically before `held`, drains boundedly, captures snapshots through
+  the SQLite Backup API with the exact coordinator row retained in the snapshot, and releases the live lock
+  before encoding. Startup dispatcher positively releases only exact export states matching started identity.
+- **Recovery Runtime (R1):** Dedicated scratch runtime (`application_id`/`user_version`) that rejects
+  V10 and is rejected by V10 openers. Re-pairs existing nodes via fresh trust, Pi-attested atomic
+  tail seals, and strictly higher fences. No invented `sensor_recovery_credentials` table (uses existing
+  `sensor_node_credentials` and `sensor_recovery_nodes`).
+- **Premap exclusion binding invariant:** The materializer copies ALL physical events into R1. Table
+  `sensor_recovery_event_exclusions` (5-field FK, reading/1–62 CHECKs) is populated strictly during the
+  materialized phase, and R1's canonical view anti-joins it as the sole deliberate V10 view difference.
+  Retained prefix replay must add zero physical and zero canonical rows.
+- **Historical seals and revisions:** Historical seals resolve from Gate 3 old watermarks
+  (`sensor_activation_old_watermarks`) or V8 closing watermarks (`sensor_assignment_closing_watermarks`);
+  both must agree when present, and absence of both blocks recovery.
+  Historical revisions are stored and transferred strictly as read-only bytes/hash, not parsed as current
+  profiles.
+- **Fail-closed missing tails (D1):** Missing sequence intervals fail closed and block readiness
+  without inventing gaps or fake ACKs. Uses real identity row counts and separate complete interval coverage.
+- **Independent verification:** Python stdlib verifier (`tools/gate6b/verify_dla.py`) and real loopback
+  harness are implemented; focused results and private-copy parity are recorded in the current checkpoint.
+- **Feature specifications:** The full technical contract is in
+  [`docs/features/blue-whale-bw07-recovery.md`](../features/blue-whale-bw07-recovery.md) and the security wire
+  protocol is frozen in [`docs/features/blue-whale-bw07-recovery-protocol.md`](../features/blue-whale-bw07-recovery-protocol.md).
+
+### Recovery execution block and handoff (2026-10-04)
+
+- The roadmap refresh is already merged as PR #862 at `7ff85502`. Its local full gate and hosted
+  CI run `37181861650` passed; the primary checkout remains clean on that `master` baseline.
+- Gate 0 architecture and the G5 protocol contract are approved, not implementation acceptance.
+  G2 snapshot/coordinator work passed 156 focused tests with strict full coverage, including the
+  required compatibility corrections. G1 still requires constraint-audit and closure-validation fixes.
+- Writer tasks repeatedly returned `No Antigravity account available (all rate-limited or disabled)`.
+  Audit, closure and Python acceptance each exhausted three bounded attempts. Owned-artifact checks
+  at 15 and 45 seconds confirmed no delayed edits; no further identical retries were launched.
+  Stale final attempts were cancelled without deleting files or waiving required validation.
+- Direct bounded fixes preserve unrelated partial files, remove a signature-only verification bypass,
+  prevent internal channel metadata entering wire scopes, and enforce canonical envelope bytes for
+  Buffer input. The latest Node/path focused run passed 82 tests; incomplete coverage and remaining
+  security findings mean this is **not** a release candidate.
+- Recovery publication still needs verified allocation/binding identity, positive DLA validation and
+  complete durability checks. Node context and replay helpers need full digest/map/seal/pending-attempt
+  binding. Python acceptance has four failing tests and an unverified new context module. These
+  findings remain must-fix; no logical archive, dormant restore, R1 cutover or Gate6b proof is claimed.
+- All new work remains uncommitted in the isolated integration worktree. No new feature PR, merge,
+  release, deployment, production snapshot, recovery mount provisioning, live Pi change, production
+  activation, credential mutation or deletion occurred during this execution.
+- Resume after writer-provider access is restored: reconcile preserved artifacts, complete the
+  outstanding foundation/security fixes, obtain final G1 and implementation approvals, then build
+  streaming archive/job integration and isolated R1/Pi proof. Independent verification, qualified
+  private-copy rehearsal, final exact-candidate gates, PR/merge, app-only deployment and test
+  instructions remain owed in that dependency order. Authorization boundaries are unchanged.
+
+### Recovery execution resumed after provider recovery (2026-10-04)
+
+The Owner reported provider readiness and requested continuation after Build mode was restored.
+The preserved integration worktree was rechecked without discarding changes or repeating unchanged
+approvals. Fresh bounded writers own disjoint DLA constraint auditing, closure validation,
+Node/Python conformance, and private target publication security. Failed or cancelled sessions are
+not reused. The original evidence requirements and remaining review budgets are unchanged.
+
+The provider pause is no longer the current execution state. Material G1 and recovery-security
+findings still require implementation and independent verification before dependent archive/restore
+and R1/Pi proof work. The shared coordinator remains verified; no production restore, Pi rollout,
+live activation, credential change, deletion, feature merge or deployment is implied by resumption.
+
+### Retired pre-implementation rehearsal draft
+
+The following section is retained solely as the historical draft, superseded by runbook section 13.
+**Do not execute these old commands:** they contain placeholders, unsupported verifier arguments,
+and incomplete ownership/capture checks. They confer no runtime authorization.
+
+#### Historical draft: dormant recovery rehearsal
+
+This section provides operational procedures for non-destructive rehearsal of the Dormant Logical
+Authority (DLA) export and isolated recovery verification. This procedure is strictly non-destructive:
+it creates no live Pi generation, deploys no code to the Pi, activates no production authority,
+modifies no live credentials, and executes no data deletion or garbage collection.
+
+### Rehearsal safety boundaries
+
+1. **Mount isolation**: The recovery target is mounted exclusively at the dedicated host directory
+   `./data/sensor-recovery` (mapped to `/data/sensor-recovery` inside maintenance containers). It must
+   be owned by UID/GID `10001:10001` with mode `0700`. It must be distinct from `./data/sensor-authority`,
+   `./data/notes`, and all other production mount roots.
+2. **Read-only live authority**: When testing export against a production-shaped dataset, the live
+   authority database must be opened read-only through the SQLite Backup API (`db.backup()`) into a
+   disposable private rehearsal directory. The live database is never held or mutated directly.
+3. **No production activation**: DLA artifacts are inert evidence. The isolated Recovery Runtime (R1)
+   must use disposable scratch files on `/data/sensor-recovery` and must never point to the active
+   `sensor-authority.db`.
+4. **No live credentials**: All rehearsal workflows use mock or freshly generated disposable test
+   credentials. Live node credentials are never exported, staged, or passed to rehearsal containers.
+
+### Step 1: Pre-flight the recovery mount
+
+Verify the dedicated recovery directory exists with correct mode and ownership on the host:
+
+```bash
+umask 077
+recovery_host="./data/sensor-recovery"
+mkdir -p "$recovery_host"
+chmod 0700 "$recovery_host"
+# Confirm ownership matches the application container UID/GID (10001:10001 in production).
+stat -c '%a %u %g %n' "$recovery_host"
+```
+
+### Step 2: Coherent read-only snapshot for rehearsal
+
+To rehearse export against current authority data without interrupting writers or stopping services,
+capture a coherent read-only snapshot into a private rehearsal workspace using the SQLite Backup API.
+While the read-only Backup API may take SQLite read locks during page copying, it executes no agent
+domain writes or live application maintenance:
+
+```bash
+image_ref="ghcr.io/mv2sa/gaia-terrarium-tracker@sha256:<reviewed-digest>"
+authority_host="<absolute-production-sensor-authority-directory>"
+rehearsal_host="<absolute-private-rehearsal-directory>"
+
+docker run --rm --network none --read-only --user 10001:10001 \
+  --mount type=bind,src="$authority_host",dst=/source/sensor-authority,readonly \
+  --mount type=bind,src="$rehearsal_host",dst=/rehearsal/sensor-recovery \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700 \
+  "$image_ref" node - /source/sensor-authority/sensor-authority.db \
+    /rehearsal/sensor-recovery/snapshot.db <<'NODE'
+'use strict';
+const Database = require('better-sqlite3');
+const source = process.argv[2];
+const dest = process.argv[3];
+const db = new Database(source, { readonly: true, fileMustExist: true });
+try {
+  db.backup(dest);
+} finally {
+  db.close();
+}
+NODE
+```
+
+### Step 3: Execute non-destructive DLA export drill
+
+Run the export operator against the coherent rehearsal snapshot. The coordinator lock is acquired
+under coordinator type `import`, owner `v10-logical-authority-export`, and scope `all`, binding
+canonical metadata atomically before draining. The held snapshot retains the exact coordinator row,
+which is omitted only during subsequent DLA logical projection:
+
+```bash
+docker run --rm --network none --read-only --user 10001:10001 \
+  --mount type=bind,src="$rehearsal_host",dst=/data/sensor-recovery \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=0700 \
+  "$image_ref" node - <<'NODE'
+'use strict';
+// Export drill invokes exportDla against the rehearsal snapshot.
+// Validates positive projection, NDJSON serialization, and manifest checksums.
+// Emits sanitized summary omitting private host paths.
+NODE
+```
+
+### Step 4: Run independent verifier drill
+
+Run the independent Python verifier against the generated rehearsal archive (planned Gate 6
+acceptance requirement; does not claim pre-existing verifier implementation):
+
+```bash
+python3 tools/gate6b/verify_dla.py \
+  --archive "<path-to-rehearsal-archive.zip>" \
+  --spec lib/sensor-authority-dla/spec.json \
+  --expect-dormant
+```
+
+Confirm that all projection roots match, zero credential artifacts are present, and opaque artifact
+hashes are recorded as unverified references.
+
+## Owner plan amendment: Server-only completion roadmap and 19 workpackages (2026-10-06)
+
+On 2026-10-06, the Owner established a binding plan amendment restructuring the completion roadmap
+for Project Blue Whale. This decision establishes the server as the definitive source of truth for
+canonical sensor history and durable application state, removes physical Raspberry Pi qualification
+and rollout from the completion requirements of Blue Whale, and decomposes the remaining macro
+milestones (`BW-04` through `BW-10`) into 19 granular, dependency-aware workpackages (`BW-C01`
+through `BW-C19`).
+
+### Owner decision: Server as Sole Source of Truth (Server SoT)
+
+The amendment below defines required completion/security boundaries, not a claim that every current
+export already achieves them. BW-C01's source characterization and open gaps are recorded in the
+[coverage contract](../features/blue-whale-bw-c01-coverage-recovery-contract.md), including the current
+nested-secret exclusion gap in Section 4.6. Remediation ownership is open; no live leakage was inspected
+or established.
+
+1. **Server-only completion boundary:** The server is the sole Source of Truth (Server SoT) for
+   canonical sensor history and durable application data (care records, observations, notes, resident
+   profiles, core branding, and uploaded media). Raw camera photos and image provenance stored on
+   canonical `TIMELAPSE_DIR` roots (including external or dedicated mounts) remain part of the complete
+   data inventory and are backed up separately through the raw-media pipeline. The Raspberry Pi local
+   outbox is a delivery buffer, not a source of truth; Pi outbox preservation is an optional stronger
+   RPO guarantee. No Raspberry Pi operating-system backup, hardware qualification, physical sensor
+   node rollout, or hardware re-enrolment milestone/dependency is required for Blue Whale disaster
+   recovery completion.
+2. **Physical operations decoupled:** Raspberry Pi reinstallation, hardware provisioning, and active
+   sensor trust re-enrolment are separate, optional, owner-gated operational procedures outside the
+   19 Blue Whale disaster recovery workpackages. No Pi milestone sneaks back into the completion scope.
+3. **Backup completion guarantee:** Disaster recovery backup completion requires that all intended
+   durable server and application data, canonical sensor history, and managed media are fully recoverable
+   **as of the backup snapshot timestamp**, without requiring the original physical Raspberry Pi or any
+   retained Pi-side cache. Achieving complete backup status guarantees historical data restorability;
+   it does not claim live hardware or physical production sensors are already reconnected and active.
+4. **Post-snapshot telemetry disclosures:** If the Raspberry Pi survives an incident and its local
+   outbox contains unacknowledged telemetry recorded after the backup snapshot, that post-snapshot tail
+   may optionally be replayed to recover additional readings (an optional stronger guarantee). However,
+   any telemetry gap or data loss occurring after the backup snapshot timestamp must be explicitly
+   disclosed. The system must never invent missing data, synthesize dummy gap markers, or emit synthetic
+   ACKs, and must never present a false `READY` state.
+   **BW-C01 clarification:** The optional retained tail may also contain readings previously acknowledged
+   by the lost server. The reference to unacknowledged telemetry above is not an exhaustive replay scope;
+   neither kind of retained cache becomes a completion prerequisite.
+5. **Current R1 strict full-tail D1 runtime remains untouched:** The deployed 3.11.0 Recovery Runtime
+   (R1) and its strict full-tail fail-closed contract (contract Section 6.6) remain valid and completely
+   untouched in production. The current runtime does not permit missing tails; any sequence gap between
+   archive and replay strictly blocks readiness. A proposed "backup-point historical/read readiness" mode
+   (separating historical query readiness from live ingest readiness) is a future reviewed implementation
+   (`BW-C04`); the current runtime must not be described as already supporting this mode.
+6. **Open Milestone BW-07 production recovery handover:** Gaia 3.11.0 delivers an isolated, dormant DLA
+   and R1 recovery foundation. The host profile currently enforces this off state; enabling export is not
+   a simple flag flip. Restored Dormant Logical Authority (DLA) databases cannot simply be renamed to
+   `sensor-authority.db` or mounted as active V10 databases. Production recovery handover to an active,
+   queryable state on a newly installed server is planned, reviewed work (`BW-C02` and `BW-C04`), leaving
+   live production data unaffected.
+7. **Unchanged security and credential boundaries:** Restoring a backup never activates authority,
+   never imports live credentials, and never replays heater or environmental control commands. Fresh
+   authentication credentials, secrets, and pairing tokens require separate, manual reprovisioning and
+   remain strictly excluded by the frozen archive contract. Existing strict live recovery guards and
+   historical decisions are preserved without weakening.
+
+### Architecture invariants and non-negotiables
+
+- **Implementation baseline:** No BW-04 encryption, restic integration, or automated backup runtime
+  is currently implemented in the codebase. All remaining outcomes require deliberate, reviewed delivery.
+- **Append-only JSONL:** Persisted `*-observations.jsonl` data remains strictly append-only. Export
+  and restore operations must never rewrite, reorder, or truncate source records.
+- **Media separation:** Raw original camera media is backed up incrementally and stored separately from
+  the portable ZIP archive; generated timelapse videos are never backed up because they can be
+  regenerated deterministically from raw frames.
+- **Data inclusion boundaries:** Core branding, resident profiles, and uploaded media are included
+  according to the registry; observations and analysis remain an indivisible format.
+- **Security exclusion boundaries:** Passwords, passkeys, `.env` files, server session secrets, machine
+  keys, and provider SMTP/API credentials are never portable and never included in backups. Restoring
+  an archive must never silently activate schedules, destinations, or automated deletion.
+  This is a required invariant. Current path-based exclusions do not detect every misplaced secret in
+  a registered terrarium; the coverage contract's Section 4.6 records that gap with remediation owner
+  open and no evidence of live leakage. It does not weaken the invariant or authorize a wildcard policy.
+- **Domain extensibility:** Arbitrary terrariums and generic resident fields (`resident_sighted`,
+  `resident_notes`) remain non-negotiable repository contracts.
+- **Deferred items preserved:** Object storage (S3), terrarium remapping, and computer-vision schema
+  splits remain deferred follow-ups; they are not required for Blue Whale completion.
+- **Fault domain realism:** A NAS or secondary destination mounted on the same physical disk or failure
+  domain does not constitute disaster protection; operational instructions must acknowledge the need
+  for an independent copy.
+- **Archive size quotas:** Current limits (maximum 5,000 entries, 50 MiB chunk size, 512 MiB total upload
+  payload) remain binding. Future adjustments for growing datasets require measured, reviewed rationale
+  and must not remove safety protections.
+
+### 19 Workpackages (BW-C01 through BW-C19)
+
+> **Historical 19-workpackage baseline (2026-10-06; superseded by 20-package amendment below):** The original 19-workpackage table below is preserved verbatim as dated planning history. The Owner has since approved dedicated package `BW-C20`, selected Option B roadmap dependencies, resolved format marker bootstrap responsibility to `BW-C04` (consumed by `BW-C17`), and authorized a bounded synthetic feasibility spike; see the [Owner decision: BW-C20 shared package approval, Option B roadmap amendment, and synthetic evaluation spike (2026-10-06)](#owner-decision-bw-c20-shared-package-approval-option-b-roadmap-amendment-and-synthetic-evaluation-spike-2026-10-06) and the [Current 20-workpackage dependency table (Option B)](#4-current-20-workpackage-dependency-table-option-b) below.
+
+Each workpackage below represents an AI orchestration planning unit targeted at **4–6 hours** per block
+(this is an orchestration planning unit, not a guaranteed deadline; work may finish sooner or carry
+review/risk findings further; baseline 76–114 hours + 2–4 contingency blocks of 4–6 hours; approval,
+library spikes, or human availability can extend).
+
+Approved macro milestone IDs (`BW-04` through `BW-10`) are preserved; the 19 packages map directly into
+those legacy containers without deleting or renaming them.
+
+| ID | Macro ID | Workpackage Name | Scope summary | Dependencies | Concrete observable done condition |
+| --- | --- | --- | --- | --- | --- |
+| BW-C01 | BW-03, BW-10 | Coverage + snapshot RPO/DR contract inventory | Inventory all server data roots/sources (observations, care records, notes, photos, sensor authority DB, config/calibration revisions, migrations, exclusions); define inclusions/exclusions, size budgets, support matrix, formal RPO/RTO targets, fault matrix (server crash, host loss, disk failure, Pi offline, network partition), and baseline data scale. | None (foundation) | Comprehensive data inventory table; formal RPO/RTO specification; disaster fault matrix; documented read-only proof methodology requiring zero current production inspection. |
+| BW-C02 | BW-07 | Operational canonical history BACKUP profile | Review and implement safe runtime export profile for canonical sensor history from live V10 schema without active authority or hardware activation; archive currently OFF and host profile enforces OFF (not a simple flag flip). | BW-C01 | Safe, reviewed configuration profile allowing server canonical history export; export operates with `SENSOR_AUTHORITY_ARCHIVE_ENABLED=1` in non-destructive, read-only mode; live authority and acquisition unaffected; host profile validation ensures no active authority/hardware activation; unit/integration tests prove export succeeds without Pi interaction. |
+| BW-C03 | BW-07 | Historical + repeat recovery coverage privately | Rehearse repeatable export and DLA materialization against actual production-scale historical dataset in private scratch without hardware deployment; assert 100% preservation of physical events, canonical views, revisions, and exclusion identities matching the snapshot (the 146,811 events and 496 exclusions from Gate 6b remain historical receipt metadata, not a universal requirement for arbitrary datasets). | BW-C01, BW-C02 | Repeatable export and DLA materialization on private production-shaped dataset; exact event count, revision hashes, and exclusion identities matching selected snapshot verified; zero data loss; zero hardware deployment or live Pi interaction. |
+| BW-C04 | BW-07, BW-09, BW-10 | Backup-point authority restore / readiness and new install handover | Implement backup-point authority restore and read-only query readiness on a fresh installation without original Pi dependency; decouple historical query readiness from live ingest readiness; no UI "Activate" by default; active sensor trust beyond backup completion is separate ops. | BW-C01, BW-C03 | Restored database serves historical queries, charts, trends, and reports up to the backup timestamp; readiness API exposes backup-point read readiness; live sensor ingest remains disabled/pending fresh sensor re-enrolment; no UI "Activate" button by default; no original Pi or Pi cache needed. |
+| BW-C05 | BW-04 | AES interoperability spike | Evaluate AES-256 ZIP libraries/adapters against external tools (Gaia app, 7-Zip, WinZip, Keka; investigate and document stock Linux unzip / Windows Explorer compatibility where unsupported, which is not mandatory success per original contract); identify streaming and bounded-memory capabilities; decision hard pause before implementation. | BW-C01 | Spike report with empirical tool-compatibility matrix; ZipCrypto explicitly rejected in code and documentation; stock unzip limitations documented; bounded-memory proof; formal decision-gate document awaiting Owner authorization. |
+| BW-C06 | BW-04 | Encrypted safe bounded-memory export / restore codec | Implement streaming AES-256 ZIP export and restore codec adhering to bounded-memory rules (streaming/chunking, no full archive in memory, <=50 MiB chunks, <=512 MiB total size). | BW-C05 (Owner authorization) | Streaming encryption/decryption round-trip tests pass; memory usage remains bounded during 512 MiB archive creation/extraction; corrupt or invalid ciphertexts fail cleanly without partial corruption. |
+| BW-C07 | BW-04 | Protected keys, recovery-export ack, rotation | Implement key management for encrypted archives: generate protected keys, require explicit operator acknowledgment of recovery keys on export, handle key rotation, enforce transient-only manual passphrase handling (never persisted to disk or logs). | BW-C06 | Recovery key generation and export acknowledgment UX verified; manual passphrase never stored in plaintext, DB, or logs; lost-key flow is explicit and irreversible; rotation tests pass. |
+| BW-C08 | BW-06 | Capacity / free-space preflight + growing size quotas | Implement non-destructive free-space preflight (`statfs`) and capacity validation before export or restore; handle growing size quotas without silent omissions or truncation (technically parallel with BW-C05; macro dependency BW-06). | BW-C01 | `statfs` preflight verifies adequate destination/staging space before initiating export/restore; `ENOSPC` detected and handled gracefully; zero partial file residue on abort; existing quotas (5k entries, 50 MiB chunk, 512 MiB upload) enforced and audited. |
+| BW-C09 | BW-05 | Local / NAS atomic verified destinations / separate fault domain | Support secondary backup destinations (local directories, mounted NAS) in separate fault domains; enforce atomic writes (temp file + rename), post-write checksum verification, and fault domain acknowledgment (warning when destination is on same physical disk). | BW-C07, BW-C08 | Configured destination receives atomic backup copies; SHA-256 checksum verified after copy; destination failures report clearly; UI/CLI acknowledges whether destination is in a separate fault domain. |
+| BW-C10 | BW-05 | Explicit opt-in restart-safe scheduling / missed run / idempotency | Implement scheduled automated backups: disabled by default, explicit opt-in only, restart-safe job tracking, missed-run handling, idempotent execution; restore does NOT activate scheduling or destinations. | BW-C09 | Scheduler disabled by default; survives application restarts without duplicate runs; missed runs caught up safely; restoring an archive leaves schedules and destinations disabled. |
+| BW-C11 | BW-06 | Backup health / storage UX | Backup health and storage dashboard: display last success timestamp, integrity check results, next scheduled run, key failure alerts, per-category storage usage breakdown (care notes, media, sensor history, database). | BW-C08, BW-C10 | Storage UX renders category breakdown, free disk space, backup health status, and key/schedule alerts using Picasso design tokens; accessible empty/error states; no unreviewed styling. |
+| BW-C12 | BW-08 | Restic viability JPEG heavy benchmark | Benchmark restic viability on JPEG-heavy camera media directories; evaluate deduplication ratio, snapshot performance, repository initialization, and memory bounds on target hardware; fallback decision gate. | BW-C01, BW-C09 | Benchmark report with empirical timings and storage metrics on raw camera photos; decision gate document recommending proceed with restic or fallback to standard rsync / snapshot-based copy (no custom deduplication or proprietary archiver). |
+| BW-C13 | BW-08 | Incremental raw camera / provenance backup | Implement incremental raw camera media backup using isolated repository secrets (never derived from portable backup encryption keys); separate original raw media from ZIP; preserve image provenance and metadata; exclude generated timelapses (regenerated on demand). | BW-C12 (Owner authorization) | Incremental camera backups capture raw frames and provenance without re-uploading existing files; timelapse videos excluded; restic password stored in isolated protected secret; password rotation verified. |
+| BW-C14 | BW-08 | Checksummed raw media SCRATCH restore explicit merge | Raw media restore into dedicated scratch directory; verify checksums of restored frames; explicit confirmation before merging into live media directories; never directly overwrite live files without validation. | BW-C13 | Restored media staged to isolated scratch directory; SHA-256 integrity verified; dry-run merge preview shows added/conflicting files; explicit merge copies files non-destructively; no silent overwrites. |
+| BW-C15 | BW-05, BW-06, BW-08 | Opt-in portable / media retention preview + audit | Retention policy engine for portable backup archives and raw media snapshots: opt-in only, no automatic deletion by default; provide dry-run retention preview and explicit audit trail before any prune. | BW-C10, BW-C11, BW-C14 | Default policy is NO automatic deletion; configured retention rules display exact candidates in preview; pruning requires explicit confirmation and logs an audited event; pinned/latest backups protected from deletion. |
+| BW-C16 | BW-07 PR6c | Proof-bound SENSOR retention / GC | Server-side sensor authority event retention and pruning: preserve all unacknowledged tails, preserve needed historical migration evidence (Gate3c lineage, exclusions); require independent proof before pruning canonical events; no automated deletion. | BW-C04, BW-C15 | Retention operator requires validated backup proof before candidate pruning; unacknowledged sequences, active generations, and historical exclusion rows protected; dry-run preview shows exact row counts; audit log recorded. |
+| BW-C17 | BW-09 | First-run / unified restore UX | First-run onboarding restore and unified restore interface: support restoring portable archives (v1, v2, encrypted), handle conflicts, unsupported versions, corrupted archives, and resumable uploads gracefully (technically can run parallel to retention once BW-C04, BW-C07, and BW-C14 are satisfied). | BW-C04, BW-C07, BW-C14 | Keeper can restore from backup during initial onboarding; unified restore handles v1/v2 plain and encrypted archives; accessible error handling for bad passphrases, conflicting terrarium IDs, and corrupted files; single primary CTA per view. |
+| BW-C18 | BW-10 | Fresh-install disaster drill | End-to-end disaster recovery drill on a fresh server instance without access to old server or original Raspberry Pi: restore both encrypted and unencrypted backups; recover all intended care records, observations, photos, and sensor history as of snapshot; verify application operates normally with freshly created credentials. | BW-C17 | Documented drill receipt proving 100% recovery of intended application data on a clean host; zero dependence on old server files or Pi; historical sensor data queryable; new credentials provisioned manually. |
+| BW-C19 | BW-10 | Failure / restart / disk full / corrupt / wrong key / missing destination drill evidence | Comprehensive negative-scenario disaster recovery drills: process crash/restart during export and restore, simulated disk-full (`ENOSPC`), corrupted archive payloads, incorrect encryption keys, missing destination paths, and terrarium ID conflicts; final project closure verification. | BW-C18 | Drills prove system fails safely and cleanly in all negative scenarios without data corruption or hung locks; actionable error messages in UI/logs; final Blue Whale project closure sign-off evidence compiled. |
+
+### Delivery sequencing and recommended tranches
+
+1. **Tranche 1 (Operational Encrypted Scheduled Off-Host Server/Application Backup Foundation):**
+   - Blocks: `BW-C01`, `BW-C02`, `BW-C05`, `BW-C06`, `BW-C07`, `BW-C08`, `BW-C09`, `BW-C10` (8 planning blocks).
+   - Rationale: Establishes a solid server and application backup foundation: comprehensive inventory,
+     safe canonical history export profile, AES-256 encryption, capacity preflight, off-host NAS
+     destinations, and opt-in automated scheduling. This is a functional server/application backup
+     foundation, not complete production-grade disaster recovery (which requires subsequent media pipelines,
+     retention, and end-to-end drills).
+   - Note on `BW-C08`: Capacity preflight is technically independent of the AES spike and could proceed
+     in parallel; however, macro dependency `BW-06` remains the documented approved sequence.
+2. **Tranche 2 (Historical/Repeated Recovery, Backup-Point Readiness, Storage Health, and Raw Media):**
+   - Blocks: `BW-C03`, `BW-C04`, `BW-C11`, `BW-C12`, `BW-C13`, `BW-C14` (6 planning blocks).
+   - Rationale: Proves repeated historical dataset preservation, implements backup-point authority
+     restoration and read-only readiness, adds storage dashboard visibility, benchmarks and implements
+     the incremental raw camera media backup pipeline, and delivers scratch-merge restoration for photos.
+3. **Tranche 3 (Retention Governance, Unified Restore UX, Disaster Drills, and Project Close):**
+   - Blocks: `BW-C15`, `BW-C16`, `BW-C17`, `BW-C18`, `BW-C19` (5 planning blocks).
+   - Rationale: Introduces audited, opt-in retention governance for archives (`BW-C15`) and proof-bound
+     sensor retention (`BW-C16`, executed after `BW-C04` and `BW-C15`), integrates first-run onboarding
+     restore (`BW-C17`, which can technically proceed in parallel once `BW-C04`, `BW-C07`, and `BW-C14`
+     are satisfied), and executes full positive and negative disaster drills on clean hardware (`BW-C18`,
+     `BW-C19`) to achieve final Project Blue Whale sign-off.
+4. **Execution rule:** The next session starts on **`BW-C01` ONLY**. Starting `BW-C01` does not authorize
+   archive enablement, writing encryption code, or beginning `BW-C02`.
+
+> **Historical execution brief retained:** The original Owner-approved BW-C01 handoff below is
+> preserved as planning evidence. Its next-session instruction is superseded by the dated BW-C01
+> milestone receipt that follows; it does not authorize a second execution or any later package.
+
+## Clean handoff to next session: BW-C01 execution brief
+
+This section provides the ready-to-execute brief for the next agent session.
+
+- **Next workpackage:** `BW-C01` — Coverage + snapshot RPO/DR contract inventory.
+- **Planning unit:** 1 block targeted at 4–6 hours (planning unit, not a guaranteed deadline; work may
+  finish sooner or carry review/risk findings further).
+- **Scope:**
+  1. Complete inventory of all server-side data roots, databases, files, and stateful directories
+     derived strictly from code and configuration contracts (configurable `NOTES_DIR`, sensor authority
+     database, registered terrarium photos, project branding, uploaded media, and external canonical
+     `TIMELAPSE_DIR` roots).
+  2. Explicit inclusion vs. exclusion classification (documenting why auth, session tokens, machine
+     credentials, and `.env` files are excluded).
+  3. Propose owner-chosen Recovery Point Objective (RPO) and Recovery Time Objective (RTO) targets for
+     each data category. The snapshot recovery point guarantee is already approved; backup frequency
+     and RTO options require an explicit Owner decision rather than silent assumptions.
+  4. Comprehensive disaster fault matrix covering: total host loss, server crash mid-export, disk
+     corruption, missing Raspberry Pi, network partition, and storage exhaustion.
+  5. Baseline data scale metrics (row counts, file sizes, chunk quotas, memory limits) derived from
+     existing code, fixtures, and sanitized receipts, without opening live production databases.
+- **Inputs:**
+  - Concrete codebase contracts: `lib/services/backup.js`, `lib/backup-v2-categories.js`,
+    `lib/source-ownership.js`, `lib/sensor-authority-dla/source-spec.js`, `lib/backup-registry-subset.js`,
+    current archive category classifications, and `docs/backup-restore-semantics.md`.
+  - Existing database schemas (V10 sensor authority, notes JSONL format).
+- **Outputs:**
+  - Formal inventory specification.
+  - Concrete support matrix and sizing budgets.
+  - Proposed RPO/RTO decision options for owner selection.
+- **Acceptance criteria:**
+  - Inventory accounts for all known data roots without omission.
+  - Proposed RPO/RTO targets clearly defined per category for owner decision.
+  - Fault matrix covers all identified failure modes.
+  - Read-only proof methodology documented; strictly **no current production inspection** or live
+    environment mutations.
+- **Owner gates:**
+  - Documentation-only planning analysis; NO production code changes, NO archive flag activation,
+    NO credentials operations, and NO Raspberry Pi rollout authorized.
+
+## BW-C01 milestone delivery receipt: Coverage and disaster recovery contract (2026-10-06)
+
+> **Historical delivery receipt (PR #869 merged):** The milestone receipt below records the initial
+> completion of workpackage BW-C01 merged in PR #869 (`60f940afcc8a2c1045eb03eab1be0dc50feecb6c`;
+> hosted CI run [37479478559](../features/blue-whale-bw-c01-coverage-recovery-contract.md#12-delivered-bw-c01-inventory-evidence)).
+> At delivery time, the RPO/RTO target options and schedule policies were recorded as unselected
+> pending Owner choice. The subsequent Owner decision approving ONE daily 24-hour backup start cadence
+> with all-category routine incremental capture and RTO undecided is recorded in the follow-up section
+> below; retain this receipt as original milestone evidence, not active policy.
+
+Workpackage `BW-C01` delivers the foundational server-side data inventory, inclusion/exclusion matrix,
+and disaster recovery specification conforming to the 2026-10-06 Owner Plan Amendment. The formal
+contract specification is published in
+[`docs/features/blue-whale-bw-c01-coverage-recovery-contract.md`](../features/blue-whale-bw-c01-coverage-recovery-contract.md).
+
+- **Deliverable:** Documentation-only contract covering all server data roots (`N`, `T`, `R`, `A`, `P`,
+  `S_rec`, `E_state`, staging/demo roots), 47 V10 sensor authority tables (41 included, 6 dropped), exact
+  system quotas (5,000 entries, 50 MiB per-entry/chunk/row, 512 MiB total/upload), and a 14-scenario
+  disaster fault matrix.
+- **Architectural Findings & Open Roadmap Gaps:**
+  - Standard v1/v2 archives omit Keeper Continuity (`N/keeper-continuity/events.json`) and Resident
+    Profile Authority (`R/<tid>/<resident>.json`); integration owner assignment remains **OPEN** within
+    the approved roadmap (no new package, no automatic C02 assignment).
+  - Walk-and-classify filters do not inspect nested terrarium paths for misplaced secrets (`.env`, `.key`);
+    recorded as an architectural contract gap for future export hardening review.
+  - Snapshot contract gap: sequential staging and descriptor-only locking vs. multi-root referential skew
+    identified; "complete as of snapshot" requirement retained; resolution owner assignment remains **OPEN**.
+  - Populated server startup requires Evergreen format 2 marker (`app-data-format.json`); fresh destination
+    recovery handling must be reviewed.
+- **RPO/RTO Decision Options:** Three concrete target choices (Option 1 Economy, Option 2 Balanced, Option 3
+  Stronger) defined with explicit Class P and Class M metrics; all unproven and **unselected** pending
+  Owner decision. No backup schedule or destination activated.
+- **Scope & Boundaries Unchanged:** Strictly no production code changes, no archive flag activation
+  (`SENSOR_AUTHORITY_ARCHIVE_ENABLED` remains unset), no credentials operations, no live Pi rollout, and
+  no start of `BW-C02`.
+- **Focused acceptance:** Parent verified all 47 DLA appendix rows against source table actions, targets,
+  dropped columns and digest classes; project-index, context-budget, whitespace and Markdown checks pass.
+  The five focused synthetic suites pass **71 tests**. The first run had eight DLA setup failures because
+  an existing scratch directory was mode `0775`; changing only that isolated directory to `0700` allowed
+  the 10-test DLA suite and then the full five-suite command to pass without source/test changes. Private
+  scratch/ancestry requirements are documented in contract Section 10.3.
+- **Publication acceptance:** This is a documentation-only candidate, not a completed disaster-recovery
+  capability. Independent review, exact-tree `npm run ci:all` and hosted merged-SHA acceptance are required
+  through the normal PR/gate records before landing. This receipt records scope and focused evidence;
+  it neither claims an unexecuted full gate nor requires selecting a target to describe the options.
+  Owner RPO/RTO choices and coverage-gap assignments remain open; later execution requires explicit
+  authorization. No application redeploy is needed for this documentation-only change.
+
+## Owner follow-up decisions: Daily incremental backup policy and next milestone planning (2026-10-06)
+
+On 2026-10-06, following the merge of workpackage `BW-C01` in [PR #869](../features/blue-whale-bw-c01-coverage-recovery-contract.md#12-delivered-bw-c01-inventory-evidence)
+(commit `60f940afcc8a2c1045eb03eab1be0dc50feecb6c`, accepted tree `631c9c4d4f13f8219ab90b41dda09ffed619899c`,
+[hosted CI run 37479478559](../features/blue-whale-bw-c01-coverage-recovery-contract.md#12-delivered-bw-c01-inventory-evidence)), the Owner
+established binding policy decisions resolving the backup schedule cadence, capture mode, resource optimization
+targets, and subsequent planning steps.
+
+This section records that follow-up decision ledger and establishes next-milestone planning proposals.
+**This amendment is documentation only:** it implements no runtime code, enables no archive flags, activates
+no schedules, and changes no production configuration. It does not repeat BW-C01 delivery or re-use the
+retained planning stash (`6979b9cde862b255ef2b8565d4d1761c2d0f7efe`).
+
+### Approved Observable Policy (Owner Decisions)
+
+1. **One Backup Cadence for Everything (Daily 24-Hour Start):**
+   - The Owner approved exactly **one daily, 24-hour backup start cadence** covering every intended durable category:
+     application configuration and active baselines (`N`), care logs and observations (`N`), reports and diagnostic records (`N`),
+     resident reference photos, custom icons, and branding assets (`N`), keeper observation photos and manual media uploads (`N`),
+     versioned resident profile authority (`R`) and keeper continuity authority (`N/keeper-continuity/events.json`),
+     server-canonical sensor history, revision evidence, and logical series metadata (`A`), and canonical raw camera originals
+     and ingestion provenance on `TIMELAPSE_DIR` roots (`T`), including dedicated or externally mounted host filesystems.
+   - Earlier proposed splits (e.g. hourly application backups vs. daily media backups) and separate periodic-full backup schedules
+     are explicitly rejected. There is no split category policy.
+2. **Incremental Routine Capture for Every Category:**
+   - Routine scheduled runs must be **incremental across every data category**, reusing verified unchanged content and capturing
+     new, appended, or modified data.
+   - This applies uniformly across notes JSONL, resident profiles, media files, sensor history tables, and raw camera frames.
+3. **True Resource and I/O Optimization:**
+   - The Owner's core concern is bounding and minimizing actual host resource consumption: source reads, hashing/encoding overhead,
+     staging and validation disk writes, process memory, and recurring processing.
+   - **Deduplicating a newly rebuilt full ZIP at the destination does NOT satisfy this policy** if the routine capture pipeline
+     still reads, hashes, or buffers the full historical dataset every day.
+4. **Restoration Time (RTO) Explicitly Undecided:**
+   - When explicitly asked whether 24 hours also applied to restoration, the Owner selected **“Backup timing only.”**
+   - RTO remains open and undecided. No 24-hour restoration deadline is adopted, and earlier 2/4/8-hour or 12/24/48-hour proposals
+     are neither selected nor silently inherited.
+5. **Infrastructure Placement Deferred:**
+   - Local filesystem, networked NAS, and cloud placement choices, as well as hardware procurement, are deferred.
+   - Existing destination boundaries remain in effect (browser download and configured local/NAS filesystem mounts). No cloud provider
+     is selected or authorized for implementation by this policy.
+6. **Schedule Default-Off:**
+   - Scheduled backup automation remains strictly **default-off** until separate implementation and activation authorization.
+7. **Honest Timing Semantics, Freshness, and Lag Accounting:**
+   - Daily start cadence does not prove a hard $\le$24h recovery point age.
+   - The exact age of the newest verified independent complete recovery point is formally:
+     $$\text{Exact Recovery Point Age} = t_{\text{current}} - t_{\text{cutoff}}$$
+     where $t_{\text{current}}$ is current wall-clock time and $t_{\text{cutoff}}$ is the proven coherent cutoff timestamp
+     of the latest successfully verified, independent complete recovery point.
+   - Phase durations (cadence interval, source capture duration, transfer/copy lag, verification duration, retries, and
+     missed-run delays) explain why the cutoff lags behind real time and form a conditional operational planning envelope
+     ($\text{Planning Envelope} \approx \text{Schedule Interval} + \text{Capture Duration} + \text{Transfer Lag} + \text{Verification Lag} + \text{Retry/Outage Delay}$),
+     not an exact mathematical equality (due to potential run overlaps, early execution triggers, retry backoffs, or missed runs).
+   - A hard maximum recovery-point age remains explicitly **UNDECIDED** by the Owner (the Owner approved backup start timing only).
+     Daily starts do not guarantee an upper bound on age, and no additional or more frequent schedule may be silently inferred.
+   - Coverage cutoffs, completion lag, retries, and missed runs must be reported honestly without inventing timestamps, hiding lag,
+     or claiming strict bounds without empirical evidence.
+   - Failed or missed runs increase effective recovery-point age; if no verified complete point exists, the state is
+     **unprotected / unknown**.
+8. **All-Category Success and Coherent Point Closure:**
+   - Complete-cycle success is published **only after ALL intended categories have been successfully captured, independently
+     copied off-host, and verified as ONE COHERENT COMPLETE recovery point**.
+   - Separate physical pipelines are permissible (e.g. portable application/sensor archives alongside an incremental raw media repository),
+     but they must share a common daily cadence and a unified closure boundary.
+   - Partial progress across categories is retained for retry and disclosed in operational status, but does not constitute complete success.
+   - The old verified point remains current (and its age increases) until all categories succeed together.
+   - `min(category_time)` does NOT prove common point-in-time closure across disparate data roots.
+9. **Incremental Integrity, Lineage, and Verification Rules:**
+   - Initial seed: existing historical data is captured once.
+   - Metadata full-capture exceptions require an explicit necessity and reason (bounded mutable authority replacement, such as
+     `terrariums.json` registry or active baseline JSON), a named measured byte and I/O envelope, and reviewed acceptance—not merely
+     being labelled "small".
+   - Standalone portable full exports on-demand do not make routine snapshots full.
+   - Triggered resynchronizations, checkpoints, or deeper integrity reads must have justified triggers (e.g. detected destination
+     corruption or an authorized major format upgrade), measured source/staging I/O budgets, and prior review; no periodic full-revalidation
+     cadence may be silently introduced or assumed.
+   - Change detection, graph verification, and verification limits:
+     - The routine no-change path must prove safe unchanged identity, incarnation, and change-detection rather than blindly trusting
+       `mtime`/size alone or existing destination hashes.
+     - Bounded metadata enumeration is permitted and measured separately; the incremental contract bans redundant full content re-reading
+       and rebuilding, not every filesystem directory stat.
+     - Every recovery point requires fail-closed graph verification across all required bases, chunks, and manifests, failing closed on
+       any missing or corrupt component.
+     - Newly written objects require independent readback verification.
+     - Reusing previously verified chunk hashes during routine runs requires documented evidence and explicit limitations: hash reuse does
+       **not** detect arbitrary silent bitrot on destination storage without a readback scrub. Arbitrary bitrot detection cannot be
+       promised without an explicit readback scrub.
+   - Exact hashes, event identities, revision fidelity, and credential-free positive projections are preserved.
+   - Sensor deltas cannot use observation timestamps alone; capture logic must handle delayed commits, multiple producers and
+     generations, revisions, logical metadata, exclusions, and gap evidence while preserving exact event identity and historical interpretation.
+   - Lineage, destination contents, and key recovery:
+     - The protected backup destination holds complete content, required bases, chunks, and recovery-point manifests.
+     - Decryption keys and secrets must be separately recoverable without relying on the original server, physical Raspberry Pi,
+       or Pi cache, using separately Owner-held recovery material or protected escrow consistent with `BW-C07` and `BW-C13`.
+     - Decryption keys must never be stored in plaintext alongside encrypted data or within the same trust domain. Key-wrapping
+       headers or encrypted metadata envelopes on destination artifacts are permitted only when cryptographically useless without
+       the separately held secret. No new escrow provider is selected by this policy.
+     - Machine and authentication credentials (`.env`, session secrets, machine keys, node credentials, database connection strings,
+       pairing tokens) remain strictly nonportable; separately held backup key recovery does **not** authorize or imply embedding
+       machine credentials into backups.
+     - Logical replacement or removal of files must be captured without enabling automated deletion or garbage collection. A retained
+       recovery point must **never lose referenced content** because a shared base or chunk was pruned.
+     - All required bases, chunks, and manifests in the destination must remain fully recoverable without relying on the original server,
+       physical Raspberry Pi, or Pi cache.
+   - Baseline SQLite and DLA costs acknowledged: SQLite Backup API copies the full database before DLA encoding, and DLA iterates and
+     hashes full history. These are current operational costs, not an incremental capability; the proven safe path is retained until
+     a future reviewed design demonstrates efficient incremental sensor capture and recovery.
+   - Quotas remain strictly unchanged: 5,000 entries, 50 MiB per entry/chunk/row, 512 MiB aggregate uncompressed payload, and 512 MiB
+     uploaded/archive cap; no silent truncation or omission.
+10. **Open Coverage Gaps Carried Forward:**
+    - Standard archives omit keeper continuity (`N/keeper-continuity/events.json`) and resident profiles (`R/<tid>/<resident>.json`).
+      Explicit source profile and keeper continuity capture integration remains pending under open roadmap assignment.
+      Capture must protect source intended durable records, not ephemeral auth/role state. Late auth-side continuity publication
+      must be explicitly disclosed; implementations must **never** include the `NOTES_DIR/auth/` directory or in-flight reservation outbox
+      (`N/keeper-continuity/reservations.json`) as a shortcut around clean data capture or exclusion contracts.
+    - Walk-and-classify does not inspect nested terrarium directories for misplaced secrets (Section 4.6).
+    - Multi-root referential skew / closure gap remains open.
+    - Populated startup requires Evergreen format 2 marker (`app-data-format.json`); fresh destination recovery handling requires review.
+    - Integration ownership for these items remains **OPEN** requiring Owner review, never automatically assigned to `BW-C02`.
+
+### Next Milestone Planning Proposal: Incremental Contract Gate and Architecture Options
+
+Following the Owner's approval of the daily incremental direction, the user selected two coordinated planning tracks:
+an **incremental contract gate** and a **dedicated package proposal**. This section documents a bounded, next-step
+proposal for Owner review and authorization.
+
+> **Historical planning proposal (2026-10-06; superseded by Owner authorization):** The initial planning proposal below
+> is superseded by the formal [Owner decision: Incremental contract gate authorization and shared package proposal (2026-10-06)](#owner-decision-incremental-contract-gate-authorization-and-shared-package-proposal-2026-10-06)
+> and the feature contract [`docs/features/blue-whale-incremental-contract-gate.md`](../features/blue-whale-incremental-contract-gate.md).
+> Retained as historical proposal context; see below for current authorization status.
+>
+> **Status of this proposal (historical):** This is an unnumbered, tentative proposal originally drafted for Owner review.
+> It does **NOT** add an approved 20th package to the 19-package roadmap, does **NOT** alter the approved dependency
+> graph in the workpackage table, and does **NOT** authorize starting gate implementation or package execution.
+> The next milestone yields specification contract acceptance, an evidence plan, and Owner-reviewed proposed assignments;
+> empirical benchmarking evidence is executed later during separately authorized implementation.
+> Existing AES codec responsibilities (`BW-C05`, `BW-C06`, `BW-C07`) remain preserved; this proposal coordinates the capture/codec
+> seam without choosing or implementing an AES library or provider. The user only chose a dedicated package proposal; there is
+> no approval of scope extension, 20th package addition, or `BW-C02` execution.
+
+#### 1. Recommended Shared Incremental Capture and Repository Contract
+
+Rather than coupling incremental backup to a specific vendor library (e.g. restic) or splitting application logic from
+sensor logic, the recommended next step is establishing **one shared application and sensor incremental capture,
+repository, and lineage contract** before making library or provider selections:
+
+- **Technology-Neutral Full-Point Manifest:** Every incremental backup must yield a verifiable, complete recovery-point
+  manifest referencing all required content chunks, bases, and metadata records across all intended categories.
+- **Independent Reconstruction & Efficiency Requirements:** The contract must specify the requirements and verification
+  methodology proving that any recovery point can be reconstructed independently in empty scratch without the original
+  server, physical Pi, or source cache, and define the benchmark criteria for demonstrating genuine I/O reduction during
+  routine capture.
+- **Coordinated Modality Architecture:**
+  - *Modality 1 (Application & Sensor History):* A neutral shared adapter and full-point lineage contract preserving append-only
+    JSONL records, metadata mutations, and sensor event lineage without full-history re-reading or redundant full SQLite copying.
+    The underlying application and sensor storage engine remains an OPEN Owner decision; no custom deduplication or proprietary
+    archiver is authorized. Existing restic-first raw media spike and fallback gate (`BW-C12`/`BW-C13`/`BW-C14`) and AES codec
+    (`BW-C05`–`BW-C07`) boundaries remain unchanged unless explicitly amended by the Owner. The proposal may evaluate mature,
+    proven tools without prematurely selecting any.
+  - *Modality 2 (Raw Camera Media):* File-level or chunk-level deduplicated blob store (evaluated via the approved restic spike or
+    reviewed fallback) capturing raw frames and camera provenance into dedicated scratch-merge targets.
+  - *Unification:* A shared orchestration and manifest layer that binds both modalities into one coherent daily recovery point.
+
+#### 2. Proposed Ownership Mapping Across Workpackages
+
+To address the incremental requirements cleanly across the roadmap without creating cyclic dependencies, ownership is
+proposed as follows:
+
+| Layer / Responsibility | Proposed Owning Workpackage | Role in Incremental Architecture |
+| --- | --- | --- |
+| **Shared Capture / Repo Layer** | Unnumbered dedicated package proposal (linked to shared contract gate) | Specifies technology-neutral requirements for change detection, base lineage, full-point manifest, and verification; the storage/deduplication engine remains an OPEN Owner decision, with no custom deduplication or proprietary archiver authorized. |
+| **Safe Sensor Source Adapter** | `BW-C02` | Provides snapshot-consistent, credential-free positive extraction of canonical sensor events and revisions using a safe, reviewed source boundary; NO raw live DB, WAL, or page-copy backup shortcut. Existing SQLite Backup API + DLA path remains the safe baseline until an efficient alternate is reviewed and approved. |
+| **Verified Destinations** | `BW-C09` | Manages off-host storage targets (local/NAS), atomic transfers, post-write checksum verification, and fault domain checks. |
+| **Historical & Repeat Proofs** | `BW-C03` | Private production-scale rehearsal proving 100% preservation of physical events, canonical views, and exclusion identities. |
+| **Backup-Point Readiness** | `BW-C04` | Restores historical database and enables read-only historical queries without original Pi or live sensor re-enrolment; historical readiness != activation; live sensor ingest remains disabled, and no UI "Activate" button by default. |
+| **Raw Media Adapter** | `BW-C13` | Incremental raw camera frame capture preserving timestamps, directory hierarchy, and provenance. |
+| **Raw Media Scratch Restore** | `BW-C14` | Checksummed scratch-merge restoration for raw camera media without direct live overwrites. |
+| **All-Category Daily Cadence & Catch-Up** | `BW-C10` | Implements the single 24-hour scheduler, replaces missed daily cycles idempotently, and enforces all-category completion gating; no added more frequent cadence or silently assumed periodic full policy; exact behavior on overlaps or multiple missed runs is deferred to reviewed scheduler design. |
+| **Honest Health & Visibility** | `BW-C11` | Storage dashboard reporting last complete verified point age, lag, category breakdowns, and key alerts. |
+| **Clean-Host & Fault Drills** | `BW-C18`, `BW-C19` | End-to-end positive disaster recovery and negative failure drills proving full reconstruction on clean hardware. |
+
+#### 3. Proposed Roadmap Dependency Adjustments (Separate from Approved Table)
+
+The approved 19-package dependency table above remains unmodified. If the Owner authorizes the dedicated shared incremental
+contract, the following dependency adjustments are proposed:
+
+- **`BW-C02` (Sensor Backup Profile):** Should depend on the reviewed shared incremental capture contract, ensuring its export
+  adapter matches the reviewed shared incremental capture and lineage contract.
+- **`BW-C09` (Verified Destinations):** Should build upon the shared repository foundation to handle atomic transfers of chunked
+  and manifest-based recovery points.
+- **`BW-C03` (Repeat Recovery Coverage):** Should depend on the shared repository contract + `BW-C02` + `BW-C09` to rehearse
+  end-to-end incremental export, transfer, and materialization.
+- **`BW-C10` (Opt-in Scheduler):** Must depend on `BW-C02`, `BW-C09`, and `BW-C13`, enforcing the prerequisite that all intended
+  categories (application, sensor, and raw media) have verified capture adapters before automated scheduling can be activated.
+- **`BW-C11` (Storage Health UX):** Aligned with `BW-C10` to report all-category unified recovery point freshness and health.
+- **`BW-C04` (Readiness Handover):** Incorporates base lineage and chunk reassembly into fresh-install restoration.
+- **`BW-C18` / `BW-C19` (Disaster Drills):** Exercises recovery against missing, corrupted, or delayed incremental bases.
+
+*Sequencing and tranche impacts:* The proposal acknowledges that requiring `BW-C10` to depend on `BW-C13` shifts all-category
+success beyond the original Tranche 1 (the original Tranche 1 remains a foundation-only milestone providing server and application
+category coverage, not full all-category policy completion). Furthermore, having `BW-C03` depend on `BW-C09` places independent
+copied recovery proof behind the hard-paused `BW-C05`/`BW-C06`/`BW-C07` AES chain. Owner review must explicitly resolve this
+sequencing and scope versus synthetic foundation evidence. This proposal does not bypass current dependencies, imply Owner
+approval, or claim the proposed graph is already optimal. Shared specification gate deliverables are distinct from implementation
+foundations, and unresolved shared-package dependencies remain held until explicit Owner assignment.
+
+#### 4. Planned Synthetic Test Matrix for Incremental Proof
+
+Future implementation of the incremental contract must be evaluated against a comprehensive synthetic matrix before any
+claim of resource savings is accepted:
+
+1. **Initial Seed Run:** Capture baseline installation from empty destination; measure baseline bytes, elapsed time, and I/O.
+2. **Zero-Mutation Run:** Re-run incremental capture with zero source mutations; assert near-zero transfer bytes, zero new chunk
+   writes (excluding bounded point manifest and justified mutable metadata writes), bounded source read I/O, and verify that the
+   no-change path proves safe unchanged identity, incarnation, and change-detection rather than blindly trusting `mtime`/size or destination hash.
+3. **Small Append Observation Run:** Append a small batch of care records and observation JSONL rows; allow bounded mutable tail,
+   chunk boundary, and line filter state handling (CRLF, blank, malformed, invalid UTF-8, unterminated lines), preserve approved v1/v2
+   positive projection, and preserve captured prefix. Unexpected truncation or file replacement must fail closed, with reseeding under review.
+4. **Delayed Sensor Row Ingestion:** Simulate sensor readings with timestamps predating the last run but committed after the cutoff;
+   assert delta capture correctly identifies and preserves the delayed rows.
+5. **Metadata & Profile Revision:** Mutate an enclosure baseline JSON and resident profile authority file; assert exact version
+   tracking and selective revision capture.
+6. **Media Rename, Replacement, and Same-Metadata Mutation:** Add new photos, test filename rename/replacement, and same-metadata
+   content mutation; assert addition and replacement update references correctly, and logical removal does not prune historical recovery points.
+7. **External Timelapse Roots:** Incrementally append raw frames across date-structured directories on external mounts; verify
+   capture without full-content re-reading (directory enumeration for date paths is permitted and measured separately).
+8. **Crash & Mid-Operation Interruption:** Terminate worker during staging and transfer; assert resumption cleans only owned partial
+   recovery artifacts, preserves unknown residues, atomically publishes the recovery point upon completion, and leaves prior recovery
+   points unchanged (no automatic broad deletion or cleanup).
+9. **Missing or Corrupt Base Detection:** Invalidate a prior chunk or base in destination; assert incremental verifier detects the fault
+   and fails closed with no source mutation, no automatic repair, reseed, or deletion, preserving prior recovery points and forensic
+   evidence; triggered resynchronization requires a separate reviewed exception. Unknown roots or failure defaults must likewise fail closed.
+10. **Cross-Root Referential Verification:** Assert that multi-root references (notes referencing photos and sensor series) resolve
+    consistently within the generated recovery-point manifest.
+11. **Clean Scratch Reconstruction:** Reconstruct complete installation from scratch using ONLY protected repository content PLUS
+    separately held recovery keys, a fresh compatible application/tooling installation, and fresh credentials, without access to the
+    original server or source cache (does not imply tool binaries or operating system are contained in the backup); verify 100% data fidelity and integrity.
+12. **Defensive Exclusions, Explicit Terrariums, and Boundary Fixtures:** Include synthetic placeholder fixtures verifying:
+    - Exclusion of misplaced credentials and secrets (`.env`, `.key`, `.pem`, `support.log`) within terrarium paths.
+    - Fail-closed behavior on unknown explicit terrarium identifiers (rejecting queries and backups with zero fallback to default real data).
+    - Distinction between a missing authoritative root (which must fail closed) versus a legitimate empty root or category-disabled enclosure.
+    - Preservation of approved v1/v2 positive projection across candidate-filtering, retained blank lines, CRLF line endings, invalid UTF-8,
+      and malformed or unterminated byte boundaries.
+
+*Measurement requirement:* Evaluations must measure deterministic byte, read, hash, and staging counters, distinguishing physical
+filesystem and SQLite Backup API read/write I/O operations from logical rows, and directory enumeration overhead separately.
+Planned proofs must be distinguished from existing historical receipts; no arbitrary numerical savings, process RSS, or RTO claims
+may be asserted without runnable benchmark measurements. No code, tests, or scripts are created in this documentation amendment;
+all verification is documentation-only, with strictly no physical or private data reads.
+
+## Owner decision: Incremental contract gate authorization and shared package proposal (2026-10-06)
+
+On 2026-10-06, the Owner established binding decisions authorizing a bounded incremental backup contract gate and
+approving in principle a single dedicated shared application/sensor package:
+
+1. **Authorization of Bounded Incremental Contract Gate:**
+   - The Owner explicitly authorized delivery of a documentation-only contract gate specifying reviewed engineering
+     requirements, a synthetic evidence plan, and a concrete roadmap proposal.
+   - The complete technical contract specification is published in
+     [`docs/features/blue-whale-incremental-contract-gate.md`](../features/blue-whale-incremental-contract-gate.md).
+   - This milestone is documentation-only: strictly no runtime implementation, no archive flag activation
+     (`SENSOR_AUTHORITY_ARCHIVE_ENABLED` remains unset/off), no automated schedule activation, and no execution of `BW-C02`.
+2. **Approval of Shared Package in Principle Only:**
+   - The Owner approved in principle a **single dedicated shared application and sensor package** to own incremental
+     capture, repository management, projection lineage, and reconstruction coordination.
+   - **Final scope, stable package ID, and formal dependencies remain held for Owner review.**
+   - The approved 19-workpackage table (`BW-C01` through `BW-C19`) remains unmodified; no 20th package is added to the
+     approved table at this time.
+   - Internal acceptance slices are structured as **Slice F (Foundation)** and **Slice I (Integrated Proof)** rather than
+     creating extra numbered workpackages.
+3. **Concrete Gap Ownership Proposals:**
+   - *Keeper Continuity (`N/keeper-continuity/events.json`) & Resident Profiles (`R`):* Proposed for explicit capture integration
+     under Slice F; ephemeral auth/role state and in-flight reservations remain excluded. Reconciling or boundedly disclosing
+     pending continuity must not weaken proven complete recovery points; no portable pending auth outbox or `NOTES_DIR/auth/` backup.
+   - *Misplaced Secrets in Terrarium Paths:* Proposed for negative path-filtering and admission checks under Slice F.
+   - *Evergreen Format Marker (`app-data-format.json`):* Proposed bootstrap owner `BW-C04`, consumed by `BW-C17`, subject to final
+     Owner scope approval; no history fabrication or replayed old journal markers.
+   - *Multi-Root Referential Skew / Closure:* Proposed for coherent cut coordination under Slice F via two unselected options:
+     a short coordinated writer barrier across all relevant writers (registry, care baselines, resident profiles, keeper continuity,
+     uploaded photos, raw ingestion, and sensor maintenance) with lock-bounded failure and zero Pi/sensor control interference;
+     OR versioned publication journals.
+4. **Comparison of Sequencing Alternatives (Option A vs. Option B):**
+   - *Slice I Proof Scope:* Headless clean reconstruction from protected repository data with separately held keys and fresh tooling,
+     supported source and post-cut gaps disclosed, requiring `BW-C04` backup-point historical read readiness (not current live ingest
+     activation; no false R1 `READY`).
+   - *Option A (Sequential Foundation):* Adds `G -> F`, `F -> BW-C02, BW-C09, BW-C03`, `BW-C09 -> BW-C03`, `BW-C02, BW-C13, I -> BW-C10`,
+     `I -> BW-C17`. While sound, requiring `BW-C09 -> BW-C03` serializes private historical rehearsal behind the `BW-C05`–`BW-C07`
+     AES hard-pause chain. `F` must NOT carry a `BW-C09 -> F` dependency (avoiding an `F <-> BW-C09` cycle).
+   - *Option B (Recommended for Review — Decoupled Rehearsal):* Adds `G -> F, BW-C02, BW-C09`, `F -> BW-C03` (with NO `BW-C09 -> BW-C03`
+     edge), `BW-C02, BW-C13, I -> BW-C10`, `I -> BW-C17`. Unblocks private production-scale rehearsal (`BW-C03`) without claiming
+     premature off-host proof, while preserving strict prerequisites for scheduled automation (`BW-C10`) and drills (`BW-C17`).
+   - *Scheduling Invariant across Both Options:* Both options enforce that `BW-C10` waits for `BW-C02`, `BW-C13`, and `I`; NO
+     partial-category daily schedule is authorized. Original Tranche 1 is foundation-only, not complete all-category policy execution.
+   - Option B is an engineering proposal recommendation, not an Owner selection. Final DAG selection remains held for Owner review.
+5. **Discrete Downstream Owner Approval Gates:**
+   - Subsequent implementation choices require evidence-backed approval gates:
+     - Final package scope, ID, and dependency bindings.
+     - Storage engine selection (mature proven tools only; no custom deduplication or proprietary archivers).
+     - AES encryption library selection (hard pause following `BW-C05` spike).
+     - Key management and recovery UX approval (`BW-C07`).
+     - Raw-media backup tooling selection (following `BW-C12` restic spike).
+   - RTO, hard maximum recovery-point age, and cloud/hardware infrastructure choices remain deferred. Daily 24-hour cadence and
+     all-category incremental capture remain frozen approved policy.
+   - Internal SQL indexing, cursor buffering, and lock primitives are engineering implementation details owned under reviewed scope.
+
+## Owner decision: BW-C20 shared package approval, Option B roadmap amendment, and synthetic evaluation spike (2026-10-06)
+
+On 2026-10-06, following the delivery of the incremental backup contract gate (PR #871, commit `525ed396`, hosted CI run `37535002325`), the Owner established binding decisions approving all five core responsibilities for the shared package, assigning stable identifier `BW-C20`, selecting roadmap delivery **Option B (Decoupled Rehearsal)**, resolving format-marker bootstrap ownership, and authorizing a bounded synthetic feasibility and evidence spike.
+
+> **Governance boundary:** This decision records approved policy, roadmap DAG dependencies, and authorization for a bounded synthetic evaluation spike (`tools/blue-whale/bw-c20-synthetic-evaluation`). It does **NOT** select a final storage engine, archive format, AES encryption library, or raw-media tool. It authorizes **NO** production code changes, **NO** archive flag activation (`SENSOR_AUTHORITY_ARCHIVE_ENABLED` remains default-off), **NO** production service restart or deployment, and **NO** execution of `BW-C02` operational export profiles. RTO, hard maximum recovery-point age, and cloud/hardware infrastructure choices remain deferred.
+
+### 1. Approved Responsibilities and Stable Package ID (BW-C20)
+
+The Owner approved all five proposed core responsibilities under stable package identifier **`BW-C20`** (*Shared application and sensor incremental capture, repository, and reconstruction coordinator*):
+
+1. **Incremental capture, source witness, and projection:** Tracks proven file incarnations and completed line boundaries for JSONL care records and observation logs without blind suffix concatenation, preserving candidate-filtering projections. For sensor authority, integrates change detection across all 47 V10 tables without relying on full-history copying or naive timestamp queries.
+2. **Recovery-point integrity, lineage validation, and reconstruction:** Assembles immutable content chunks, base references, and point-in-time manifests into a verifiable DAG. Enforces fail-closed graph integrity within declared verification scopes, ensures independent readback of newly written objects, and coordinates headless clean-host scratch reconstruction.
+3. **Cross-root coordination:** Orchestrates referentially coherent cuts across disparate roots (`N`, `T`, `R`, `A`) under declared writer models, ensuring multi-root consistency without silent skew.
+4. **Resident profile and keeper continuity authority integration:** Explicitly captures versioned resident profiles (`R/<tid>/<resident>.json`) and durable keeper continuity events (`N/keeper-continuity/events.json`) as intended durable records, while strictly excluding ephemeral authentication/role state, session secrets, and in-flight reservation outboxes (`N/keeper-continuity/reservations.json`).
+5. **Secret exclusion matching restore admission:** Hardens negative path-filtering and admission checks to ensure misplaced secrets (`.env`, `.key`, `.pem`, `support.log`) within terrarium paths are strictly excluded from capture, matching restore admission rejection.
+
+**Macro Container Alignment:** `BW-C20` cross-cuts existing approved macro containers: portable backup (`BW-03`), destination/repository (`BW-05`), sensor authority (`BW-07`), and disaster recovery proof (`BW-10`). No new macro milestone ID is created, and completed delivery claims for `BW-00`–`BW-03` are not reopened.
+
+**Internal Acceptance Slices (Phase-Aware Dependencies):**
+
+- **`BW-C20:F` (Foundation Slice):** Implements source witness contracts, change-aware positive capture, projection lineage, incremental validation, profile/continuity adapters, misplaced secret exclusion, and cross-root coordination. Prerequisite: delivered contract gate `G` (PR #871) plus separately held engine/format approval before production Slice F implementation (this authorization permits synthetic evaluation only, not production code).
+- **`BW-C20:I` (Integrated Proof Slice):** Executes end-to-end multi-category integration, clean-host scratch reconstruction proof, cross-root closure verification, and failure drills. Prerequisites: `BW-C20:F`, `BW-C02`, `BW-C03`, `BW-C04`, `BW-C09`, `BW-C13`, and `BW-C14`.
+- Full completion of `BW-C20` requires Slice I. Consumers requiring foundational capture contracts (such as `BW-C03`) depend strictly on `BW-C20:F`, avoiding false cyclic dependencies. `BW-C20` is **NOT** marked complete upon completion of the feasibility spike; implementation remains pending downstream engine/format approval and bounded implementation authorization.
+
+### 2. Format Marker Bootstrap Ownership Resolved
+
+The Owner resolved open gap ownership for the fresh-install format marker (`app-data-format.json`):
+
+- **Owner:** `BW-C04` owns the reviewed fresh format marker bootstrap procedure during fresh-install authority restoration and readiness setup.
+- **Consumer:** `BW-C17` consumes this bootstrap procedure during unified first-run onboarding restore.
+- **Invariant:** Bootstrap responsibility governs clean initialization only; the system must **never** fabricate format markers from unrelated operations or replay old journal markers.
+
+### 3. Approved Roadmap Sequencing: Option B (Decoupled Rehearsal)
+
+The Owner evaluated the two proposed DAG structures and formally selected **Option B (Decoupled Rehearsal)**. Old Option A is retained in contract documentation as unselected planning history.
+
+**Exact Additive Edges of Option B (Over Original 19-Package Graph):**
+
+- Prerequisite gate `G` (delivered incremental contract gate, PR #871) is satisfied.
+- `G -> BW-C20:F` (Slice F depends on delivered gate G, plus separately held engine/format approval before production code).
+- `G -> BW-C02` (adds reviewed contract prerequisite).
+- `G -> BW-C09` (adds reviewed contract prerequisite).
+- `BW-C20:F -> BW-C03` (unblocks private historical rehearsal in scratch; original `BW-C01` and `BW-C02` prerequisites kept; **NO** `BW-C09 -> BW-C03` edge added).
+- `BW-C20:F, BW-C02, BW-C03, BW-C04, BW-C09, BW-C13, BW-C14 -> BW-C20:I` (Slice I prerequisite set).
+- `BW-C02, BW-C13, BW-C20:I -> BW-C10` (adds all-category capture prerequisites to scheduler; original `BW-C09` kept).
+- `BW-C20:I -> BW-C17` (adds integrated proof prerequisite to unified restore; original `BW-C04`, `BW-C07`, `BW-C14` kept).
+- All other original edges are retained verbatim.
+- `BW-C11` follows `BW-C08` and `BW-C10` normally; retention milestones `BW-C15` and `BW-C16` retain original edges.
+- No cyclic dependencies: `BW-C20:F` does not depend on `BW-C09` or `BW-C03`, and `BW-C20:I` is downstream of both.
+
+**Tranche and Cadence Invariants:**
+
+- Original Tranche 1 remains a server/application foundation-only milestone; `BW-C10` scheduling requires `BW-C02`, `BW-C13`, and `BW-C20:I`. **No partial-category daily backup schedule is enabled.**
+- The hard-pause chain `BW-C05` -> `BW-C06` -> `BW-C07` and prerequisites `BW-C07`/`BW-C08` for `BW-C09` remain binding.
+- Raw-media progression `BW-C12` -> `BW-C13` -> `BW-C14` remains intact; synthetic small-media tests in the feasibility spike do **NOT** satisfy the `BW-C12` hardware/JPEG-year benchmark requirement.
+
+### 4. Current 20-Workpackage Dependency Table (Option B)
+
+The table below reflects the active 20-workpackage roadmap under approved Option B dependencies. Original scope descriptions and macro container identities are preserved from the [original 19-workpackage table](#19-workpackages-bw-c01-through-bw-c19).
+
+| ID | Macro ID | Workpackage Name | Option B Dependencies (Current) | Phase / Gate Status |
+| --- | --- | --- | --- | --- |
+| **BW-C01** | BW-03, BW-10 | Coverage + snapshot RPO/DR contract inventory | None (foundation) | Complete (delivered in PR #869 / commit `60f940af`) |
+| **BW-C02** | BW-07 | Operational canonical history BACKUP profile | BW-C01, G | Pending Owner operational authorization; archive remains default-off |
+| **BW-C03** | BW-07 | Historical + repeat recovery coverage privately | BW-C01, BW-C02, BW-C20:F | Requires delivered BW-C01, safe operational profile BW-C02, Slice F foundation (BW-C20:F), and separate Owner approval before private production-dataset rehearsal; NO operational C02 permission conferred by synthetic prototype. |
+| **BW-C04** | BW-07, BW-09, BW-10 | Backup-point authority restore / readiness and new install handover | BW-C01, BW-C03 | Planned; owns fresh format marker bootstrap procedure |
+| **BW-C05** | BW-04 | AES interoperability spike | BW-C01 | Explicit hard-pause point; requires Owner authorization before implementation |
+| **BW-C06** | BW-04 | Encrypted safe bounded-memory export / restore codec | BW-C05 (Owner authorization) | Planned; bounded-memory streaming codec |
+| **BW-C07** | BW-04 | Protected keys, recovery-export ack, rotation | BW-C06 | Planned; recovery-key acknowledgment and rotation |
+| **BW-C08** | BW-06 | Capacity / free-space preflight + growing size quotas | BW-C01 | Selective-export slice delivered in PR #884 and deployed on 3.12.0 with exact acceptance. Restore/destination integration and full package completion remain pending |
+| **BW-C09** | BW-05 | Local / NAS atomic verified destinations / separate fault domain | BW-C07, BW-C08, G | Planned; secondary fault domain verification |
+| **BW-C10** | BW-05 | Explicit opt-in restart-safe scheduling / missed run / idempotency | BW-C02, BW-C09, BW-C13, BW-C20:I | Planned; single daily 24h schedule across ALL categories; default-off |
+| **BW-C11** | BW-06 | Backup health / storage UX | BW-C08, BW-C10 | Planned; unified freshness, category breakdown, storage alerts |
+| **BW-C12** | BW-08 | Restic viability JPEG heavy benchmark | BW-C01, BW-C09 | Planned; empirical hardware benchmark and fallback gate |
+| **BW-C13** | BW-08 | Incremental raw camera / provenance backup | BW-C12 (Owner authorization) | Planned; separate media repository with isolated credentials |
+| **BW-C14** | BW-08 | Checksummed raw media SCRATCH restore explicit merge | BW-C13 | Planned; scratch restore and verified non-destructive merge |
+| **BW-C15** | BW-05, BW-06, BW-08 | Opt-in portable / media retention preview + audit | BW-C10, BW-C11, BW-C14 | Planned; opt-in retention governance; no auto-delete |
+| **BW-C16** | BW-07 PR6c | Proof-bound SENSOR retention / GC | BW-C04, BW-C15 | Planned; independent proof-bound event pruning |
+| **BW-C17** | BW-09 | First-run / unified restore UX | BW-C04, BW-C07, BW-C14, BW-C20:I | Planned; onboarding restore; consumes BW-C04 format bootstrap |
+| **BW-C18** | BW-10 | Fresh-install disaster drill | BW-C17 | Planned; positive clean-host recovery drill |
+| **BW-C19** | BW-10 | Failure / restart / disk full / corrupt / wrong key / missing destination drill evidence | BW-C18 | Planned; comprehensive negative failure drills and project closeout |
+| **BW-C20** | BW-03, BW-05, BW-07, BW-10 | Shared app/sensor incremental capture, repository, and reconstruction coordinator | **Slice F:** G<br>**Slice I:** BW-C20:F, BW-C02, BW-C03, BW-C04, BW-C09, BW-C13, BW-C14 | **F continuation active:** trusted cold-restart component bootstrap is the first bounded implementation slice. Prior research evidence retained; complete F/I, production adoption/migration/activation and native admission remain unaccepted/held. Engine/format comparison occurs inside F before adoption approval. |
+
+*Note on Gate G:* Gate `G` represents the incremental backup contract gate delivered in PR #871 (commit `525ed396`, CI run `37535002325`); it is a satisfied specification milestone, not a numbered runtime workpackage.
+
+### 5. Delivery and Recording of Bounded Synthetic Feasibility Evidence (2026-10-07)
+
+Following authorization of the synthetic evaluation spike, the parent integration lane executed independent measurements across three dataset scales (128, 512, and 2,048 events) comparing Restic 0.19.1 and BorgBackup 1.4.5 against existing SQLite Backup API + DLA and projected ZIP controls:
+
+- **Measurement Timeline & Provenance:** Executed on 2026-10-07 (`2026-10-07T02:26:21.241Z` to `02:28:49.154Z`). Raw report SHA-256 is `be7a4eda8fa196694a57fcb6d844c93281c4db7a793bcf9cfe8b14e0dd56018b`, and harness aggregate SHA-256 is `eb1b6b72936f0e64ff2173c579b81ac1f716bd4669f3b12b41e548e9d2016a1a`. Original Owner decision dates of 2026-10-06 are preserved as historical; tracker `updated` date is set to 2026-10-07 for measurement evidence.
+- **Procedural Status:** **`PASS`**. Across all three scales and both candidate engines, all 18 targeted fault injection outcomes passed (corrupted bases, invalid passphrases on application-repository list/snapshots—restore and media not tested—and active-process `SIGKILL` with observed lock handling). Application/authority files were verified by size and SHA-256; media files additionally by modification time within 2,000 ms.
+- **Policy Conformance:** **`NOT DEMONSTRATED`**. The current whole workflow does **NOT** satisfy the Owner's incremental I/O policy. For a constant 32-row committed sensor delta, source read bytes grew with history: 886,173 bytes at scale 128, 1,331,381 bytes at scale 512, and 3,114,165 bytes at scale 2048. Root cause: full V10 source validation (`PRAGMA integrity_check`, foreign key checks), growing metadata table rewrites, observation re-filtering, and Class A count prefix hash replaying.
+- **Reports and Disclosures:** The full evaluation report with all four mandatory disclosures is published in [`docs/features/blue-whale-bw-c20-synthetic-evaluation.md`](../features/blue-whale-bw-c20-synthetic-evaluation.md), and curated numeric metadata is recorded in companion receipt [`docs/features/blue-whale-bw-c20-synthetic-evaluation-receipt.json`](../features/blue-whale-bw-c20-synthetic-evaluation-receipt.json).
+- **Holdings Preserved:** Neither Restic nor BorgBackup is selected for production; no archive format is adopted; and all Slice F (Foundation) and Slice I (Integrated Proof) actual implementation remains strictly **HELD** pending Owner evidence-based review of source witness, validation, and commitment strategies.
+- **PR #872 Integration and Closeout:** [PR #872](https://github.com/mv2sa/terrarium-tracker/pull/872) merged the evaluated feasibility spike at `932e26dc3c57a65697f3c2782bc76fbcd45a78e9`. The original measured harness SHA-256 `eb1b6b72936f0e64ff2173c579b81ac1f716bd4669f3b12b41e548e9d2016a1a` and raw SHA-256 `be7a4eda8fa196694a57fcb6d844c93281c4db7a793bcf9cfe8b14e0dd56018b` are preserved. General and security reviews approved the research diff. The local 39-command full gate passed (609 Node suites, 11,271 tests); exact hosted CI run [37565133118 attempt 1](https://github.com/mv2sa/terrarium-tracker/actions/runs/37565133118) passed all four jobs. The merged tree was identically accepted locally as `619dd44080c08997520ac1843ad2219252953dc8`. Feature branches and scratch worktrees were cleaned up with master current; no application deployment occurred.
+
+## Owner decision: Source-side scaling design and proof authorization, candidate retention, and research harness extension (2026-10-07)
+
+Following the closeout of PR #872, the Owner reviewed the empirical findings of the first feasibility evaluation and established binding decisions authorizing a second conditional source-side design and proof, retaining both engine candidates for continued research, and commissioning a separate evaluation harness:
+
+1. **Design and Proof of Source-Side Scaling:** Authorized a dedicated research spike to design and prove a source-side delta capture mechanism that decouples routine capture from historical data volume. New research code is placed in `tools/blue-whale/bw-c20-source-proof/`, leaving the completed first evaluation harness untouched.
+2. **Retain Both Engine Candidates:** Retained both Restic 0.19.1 and BorgBackup 1.4.5 as active research candidates for downstream repository storage during the source proof.
+3. **Governance and Production Holdings:** Research executes strictly against generated synthetic fixtures and disposable keys. Strictly **no production engine adoption**, no archive format selection, and no production `BW-C20:F` or `BW-C20:I` implementation is authorized. No new manual gate is required for already-authorized research, but production adoption requires subsequent explicit Owner decisions.
+4. **Preservation of Roadmap Graph:** The 20-workpackage dependency graph (Option B) and original milestone descriptions remain unchanged; no 21st package is created, and `BW-C20` is not marked complete.
+
+### Research design hypothesis (not production adoption)
+
+The architecture lane proposed, and the parent integration lane selected for bounded evaluation, a research design hypothesis defining the smallest conditional claim (Owner authorized "Design + proof" and retaining both candidate engines, not production protocol or per-routine validation policy adoption):
+
+> *Under a fully validated seed and a controlled fixture writer, a fixed committed delta can avoid rebuilding historical payloads while reconstruction matches an independently observed source cut.*
+
+The specification establishes strict preconditions:
+
+- **Trusted Seed:** Full current V10 integrity, foreign key validation, and DLA closure verified once at seed time; routine cycles avoid full scans.
+- **Controlled Publisher:** A single coordinated fixture writer issues write transactions.
+- **Stable Invariants:** Authority schema (V10), file incarnations, and capture admission filters remain unchanged between seed and delta.
+- **Complete Key Observer Evidence:** Ephemeral SQLite temporary triggers (`TEMP`) monitor primary keys during write transactions and rollback automatically if the write transaction aborts; fixture coordinator derives witnesses from TEMP observer log; admission does not authenticate witness provenance.
+- **Absence of Unobserved External Writes:** The supported cut assumes no unobserved external writes; incomplete publisher cuts must be rejected, while crash and drift conditions remain testable fail-closed negative drills. Unread-history corruption detection requires a separately metered full reconstruction/scrub experiment; routine path does not guarantee it.
+- **Seven Exercised Included Tables:** Exactly `sensor_events`, `sensor_logical_series`, `sensor_logical_purpose_requests`, `sensor_logical_purpose_events`, `sensor_logical_rename_requests`, `sensor_logical_name_events`, and `sensor_logical_name_reservations`. All 41 included and 6 dropped tables are accounted for in seed/proof, but writer discovery across all 47 authority tables remains unproven.
+- **Workload Profile:** Purpose, name, observation, and care histories grow across scales 128, 512, and 2,048 events; current series and resident profile counts remain fixed. The delta applies 32 committed sensor rows (exactly 16 late rows with older observed timestamps and int64 rowids below earlier maximums, and 16 later rows with higher rowids; all rowids exceed $2^{53}$), real Purpose and rename API changes, valid resident profile API updates, keeper continuity schema events, appended care log bytes, observation tail increments, and new generated media (actual-row prototype fixture, not universal client timestamp cursor proof).
+
+### Architectural Alternatives
+
+The alternatives below represent comparative research proposals, not binding decisions:
+
+| Architecture Alternative | Capture Mechanism | Validation Cost | Scalability & Limitations | Policy Alignment |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Controlled TEMP Observers + Trusted Seed + Fragments (Proposed)** | Transactional TEMP triggers log primary keys; indexed reads emit 64 KiB typed fragments | Full seed once; routine cycles verify changed Class B hashes | Scales with delta size; relies on controlled writer and trusted seed baseline | Recommended research path; production writer coverage unproven |
+| **2. Supplied Witness Segmentation Only** | External caller supplies list of modified tables/ranges; no triggers | Validates only supplied ranges; skips untracked tables | Vulnerable to unmonitored writes, transaction aborts, and schema drift | Weaker discovery; production use not approved |
+| **3. Retain Full Validation & Class A Re-Hashing (Counterexample)** | Full table scans, `PRAGMA integrity_check`, and sequential prefix re-hashing | Full database scan and total hash rebuild every run | Source work scales with total history; identical to first spike | Counterexample; fails Owner incremental I/O policy |
+
+*Note on Periodic Full Validation:* No production periodic full validation policy has been selected.
+
+### Next Steps
+
+If the conditional proof succeeds, next investigation focuses on durable writer coverage and cross-root admission within BW-C20; BW-C04 bootstrap/readiness remains a future downstream dependency, NOT premature storage engine selection.
+
+### Owner decision: Controlled classic-I/O measurement environment (2026-10-07)
+
+The real Node trace established successful `io_uring` setup even with `UV_USE_IO_URING=0`; syscall read attribution therefore remains incomplete in the default runtime. The Owner explicitly authorized the **controlled classic-I/O** alternative for this generated-fixture experiment:
+
+- Fault only research-child `io_uring_setup` calls with `ENOSYS` through `strace`; do not change kernel controls, global environment, user configuration or production behavior.
+- Keep the unknown-I/O guard fail-closed: any successful ring or other unobservable source I/O makes attribution incomplete and prevents a verified receipt.
+- Require a fresh, complete 42-byte calibration under the explicit mode and label every resulting measurement as controlled fallback behavior, **not default Node/runtime performance**.
+- Default-runtime source-I/O attribution remains `NOT_MEASURED`. This decision does not adopt an engine, format, production validation policy or `BW-C20:F`/`BW-C20:I` implementation.
+
+### Delivery and Recording of Source-Side Conditional Proof Evidence (2026-10-07)
+
+Following authorization of the second conditional source-side design and proof, the parent integration lane executed independent measurements across scales 128, 512, and 2,048 events comparing Restic 0.19.1 and BorgBackup 1.4.5 across two shared 32-event delta cuts per scale, each consumed by both engines:
+
+- **Measurement Timeline & Provenance:** Executed on 2026-10-07 (`2026-10-07T10:11:37.974Z` to `10:16:27.684Z`). Raw report SHA-256 is `f92dd045fa9d1611cfbea2d77bc646a914ddae81d3466302b8ed284efc6fad8e`, and harness aggregate SHA-256 is `5c6acba0166d55079574e059d3c3d8441fb875a268577405c2804a33ee98c017`. Calibrated strace probe returned exactly 42 probe bytes under `--trace-mode classic` (`CONTROLLED_CLASSIC_IO: io_uring_setup faulted ENOSYS per child; not default Node/runtime performance`). Default-runtime source-I/O attribution remains incomplete/`NOT_MEASURED`.
+- **Procedural Status:** **`PASS`**. Across all three scales and both candidate engines, all 76 measured execution phases per scale completed. All 18 targeted fault injection outcomes passed: corrupted bases (pack/segment header detection only; source files not rehashed during fault drills), wrong passphrases on application-repository list/snapshots only (restore/media/memory-wipe not evaluated), and active-process `SIGKILL` under observed lock with explicit disposable-copy unlock (not automated recovery). Same-host clean-environment reconstruction (clean HOME, cache, and keys; not a fresh server or BW-C18 drill) restored 0 source read bytes under measured classic I/O (`sourceRead0: COMPLETE`), source database files remained immutable across capture (`source_immutability: true`), and reconstructed files matched independent SQL typed oracle expectations (49–56 files).
+- **Policy Conformance:** **`NOT DEMONSTRATED`**. The conditional hypothesis is supported in this fixture: routine delta capture avoids rebuilding historical payloads (~205 KB to ~218 KB source read bytes across a 16x history increase in sensor events; Purpose/name history capped at 16 steps; series/profiles fixed; staging writes ~61.9–62.7 KB; 38 database rows selected each cut, with profile/continuity file replacements separately measured by the same worker). However, whole-workflow logical work, startup overhead, and flat admission index structures continue to scale with accumulated history (sum of 76 complete phases source reads: 21.46 MB → 40.06 MB → 114.04 MB; pipeline totals logical read: 651.7 MB → 686.4 MB → 824.0 MB; logical write: 980.8 MB → 996.2 MB → 1,056.8 MB). This is not literal $O(1)$ scaling and does not satisfy production incremental policy.
+- **Reports and Disclosures:** The full evaluation report with all mandatory disclosures is published in [`docs/features/blue-whale-bw-c20-source-proof.md`](../features/blue-whale-bw-c20-source-proof.md), and curated numeric metadata is recorded in companion receipt [`docs/features/blue-whale-bw-c20-source-proof-receipt.json`](../features/blue-whale-bw-c20-source-proof-receipt.json).
+- **Holdings Preserved:** Neither candidate storage engine is adopted for production; no wire format or commitment is approved; writer coverage across all 47 live authority tables remains unproven (7 exercised); and all Slice F (Foundation) and Slice I (Integrated Proof) actual implementation remains strictly **HELD**. `BW-C20` is **NOT** marked complete.
+- **Release and CI Evidence:** At research capture time, the full integrated gate (`npm run ci:all`) and hosted GitHub CI run remain owed following documentation integration. New PR logging and hosted SHA verification will be performed by the parent integration owner. No production code changes or application deployments occurred.
+
+### PR #874 integration and closeout (2026-10-07)
+
+PR #874 merged the second conditional source-side scaling proof report and receipt into `master` at commit `e26a6b6830a5fe5c22d406262ff23dccc4f6736c`.
+The accepted tree matched `de256c478a32ff6569bb9bc1361bbf0a8d38482b` exactly.
+The full local 39-command release gate passed across all 618 Node suites and 11,400 tests, alongside blocking browser and visual stages (receipt `271fdcf8-5a66-4e02-9171-5eeaedff7730`).
+Hosted GitHub CI run `37615776946` (attempt 1) passed all four jobs on the exact merged commit.
+The feature branch and integration worktree were cleaned up with `master` current.
+No application deployment occurred.
+Evidence was supplied via Owner handoff and parent-verified base SHA; no fresh live production inspection was conducted.
+
+## Owner authorization: Durable writer coverage, cross-root admission research, and generated proof lane (2026-10-07)
+
+Following the closeout of PR #874, the Owner reviewed the empirical findings of the source-side proof and established binding decisions authorizing a third research increment:
+
+1. **Scope and Research Boundary:** Authorized investigation of durable writer coverage across all 47 authority tables, cross-root change admission across application roots (`N`, `T`, `R`), and generated adversarial proof harnesses. All work is accepted strictly as **research design and evaluation**; no new package is created, and the approved 20-workpackage roadmap (Option B) remains unchanged.
+2. **Production Implementation Holdings Retained:** Production Slice F (Foundation) and Slice I (Integrated Proof) actual implementation, storage engine selection (Restic vs. Borg), wire format commitment, and external tool interoperability remain strictly **HELD**. No production code modifications, no archive flag activation (`SENSOR_AUTHORITY_ARCHIVE_ENABLED` remains default-off), and no application deployment are authorized.
+3. **Mapped Design vs. Exercised Reality:** The complete 47-row SQLite authority mapping and non-authority root classification establish the static structural design and boundary requirements for change tracking. Guard coverage does not claim that all production workflows are exercised.
+4. **Current Status (IN PROGRESS):** Research implementation is currently **IN PROGRESS**, not complete:
+   - *Database Lane:* Implemented persistent transaction-coupled recorder (`db-recorder.js`), V10 test fixture (`db-fixtures.js`), runner (`db-run.js`), and test suites retaining all 98 native schema triggers while installing 270 experimental guards, blocking all 7 historical migration tables, recording payload-free touches for 6 dropped tables, and enforcing safe int64 rowids above $2^{53}$.
+   - *Files Lane:* Implemented isolated publication journal and admission coordinator (`file-store.js`, `file-admission.js`, `file-jsonl.js`, `file-fixtures.js`, `file-run.js`) across application roots (`N`, `T`, `R`), supporting immutable publication, bounded carry, and fail-closed secret exclusion.
+   - *Focused Validation Passed:* Focused parent suites pass 10 test suites and 86 tests covering database and file lanes across scales 16, 128, 512, and 2048.
+   - *Deliverables Still Owed:* Planned shared cross-root integration barrier, native-engine two-cut reconstruction proof, full release gate (`npm run ci:all`), peer review, and publication documentation remain **OWED**. No optimistic completion is asserted.
+5. **Next Step:** Owner review of durable writer and admission findings, shared integration proof, and held engine/format decision F; canonical next step remains an Owner decision, not automatic authorization.
+
+### Durable writer/admission functional research delivery (2026-10-07)
+
+The third BW-C20 research increment adds the [complete writer map](../features/blue-whale-bw-c20-writer-coverage.md),
+[durable admission contract](../features/blue-whale-bw-c20-durable-admission-design.md) and
+[functional proof / Owner decision record](../features/blue-whale-bw-c20-durable-admission-proof.md).
+The separate harness is `tools/blue-whale/bw-c20-durable-admission/`; both earlier
+harnesses, reports and receipts remain unchanged, including their capture-time limitations.
+
+All 47 V10 tables have explicit dispositions: 34 active included witness tables, seven
+historical tables blocked and six payload-free dropped-table touches. The 98 native
+triggers remain alongside 270 experimental guards. Structural coverage does not mean
+every production workflow has been exercised or instrumented. Production adapters
+for uncoordinated/non-durable writers remain held obligations.
+
+Focused acceptance covers 22 suites / 163 tests, including durable rollback/replay,
+source/version drift, JSONL EOF privacy/preservation, dependency owner/version hybrids,
+missing authorities, actual SIGKILL publication windows and independent-review
+regressions for competing lock recovery and empty-file reconciliation. General review
+approved the repaired research code; security review closed the integrity race and
+conditionally approved after its qualification-field correction, which is tested.
+
+Native three-scale evidence and the [curated final receipt](../features/blue-whale-bw-c20-durable-admission-receipt.json)
+record the 256,014 ms full-scope prepared-runtime run: nine publications, both engines, two cuts after
+each trusted seed and Cut 1 checked after Cut 2. Class A means actual table-root equality, not container interoperability;
+Class B means source equality/preservation, not universal hash recomputation or signer
+authentication. Whole-workflow accounting is incomplete: logical output/metadata,
+writer/full-oracle and native traced phases are distinguished; routine capture syscall,
+physical source I/O and default runtime I/O are not claimed measured.
+
+**Owner gate remains HELD:** research acceptance does not authorize BW-C20:F/I,
+engine/format adoption, interoperability, activation, deployment, retention or GC.
+BW-C04 owns fresh format-marker/bootstrap readiness; BW-C17 consumes it. No new
+workpackage is created. At capture time final local full-gate and exact merged-SHA
+hosted closeout remain owed and will be appended, not substituted for historical evidence.
+
+### PR #875 local acceptance and hosted portability correction (2026-10-07)
+
+PR #875 merged the generated-only milestone at `6b436e1a030058d22f8d1e09f33e56dbbc5c8cd9`.
+The merged tree exactly matches accepted tree `ea9ee92999e28befe5b6a4d7a9ca2cf7c85f71d0`.
+All 39 local commands passed, including 640 Node suites / 11,563 tests and the blocking
+browser/visual stages; receipt `800f9a37-33e4-4460-93b0-adb53c02825b` is retained privately.
+General, security and final document reviews approved the bounded research handoff.
+
+Hosted run `37688246058` attempt 1 on that exact merged SHA passed lint/docs, Python and
+visuals, but Node tests failed: one native integration case lacked its vendor-availability
+guard, and an unchanged DOM test exceeded its five-second timeout. The test-only follow-up
+uses the same explicit prerequisite guard for both vendor-dependent cases. It preserves
+all assertions, ordinary library/source tests, actual process-crash suites and strict
+native CLI qualification; missing vendor binaries never silently select simulation.
+`BW_C20_TEST_ENGINE_DIR` allows explicit fixture selection and absent-vendor regression checks.
+The final follow-up exact-tree/hosted acceptance is recorded with its delivery closeout.
+No production behavior, previous research evidence or protected assets changed.
+
+## Owner authorization: Writer-boundary and routine-cost qualification in progress (2026-10-07)
+
+Following the closeout of PR #875, the Owner authorized a fourth research phase: bounded generated
+writer-boundary and routine-cost qualification across three coordinated tracks. The following scope
+records that authorization; measured evidence is recorded in the delivery section below. Production
+F/I authorization remains held, and release acceptance is separate from measurement qualification.
+
+### Approved Qualification Tracks and Scope Boundaries
+
+1. **Track 1 — Native Boundary Enforcement & Functional Invariants:**
+   - Enforces a four-dimensional accounting model: structural accounting across all 47 tables, functional
+     methods exercised in isolation, supported research recorded cohorts only, and native incremental admission
+     strictly blocked.
+   - Evaluates independent pristine native SQLite V10 database opened via unchanged
+     `openSensorAuthorityRequestV10` with strict operational constraints (directory mode `0700`,
+     database file mode `0600`, strict WAL/FULL pragmas, and schema fingerprint matching
+     `expectedV10Fingerprint()`). Installing permanent recorder tables (`_bw_meta`, `_bw_journal`, `_bw_tx_touches`)
+     or triggers mutates `sqlite_master`, causing `openSensorAuthorityRequestV10` to fail closed with
+     `'Sensor authority V10 fingerprint is invalid.'`. In-memory `TEMP` triggers are connection-local, while
+     proxies and attached journals fail to provide durable cross-process transaction coupling.
+   - Structural table accounting maps all 47 tables defined in `source-spec.js` and canonical writer inventory
+     ([`docs/features/blue-whale-bw-c20-writer-coverage.md`](../features/blue-whale-bw-c20-writer-coverage.md)):
+     34 active authority tables, 7 blocked migration tables (`sensor_migration_allocations`,
+     `sensor_migration_checkpoint_watermarks`, `sensor_migration_checkpoints`, `sensor_migration_chunk_checkpoints`,
+     `sensor_migration_lineage`, `sensor_migration_mapped_baseline`, `sensor_migration_premap_exclusions`), and
+     6 dropped touch markers (`sensor_assignment_credential_finalizations`, `sensor_credential_nonces`,
+     `sensor_credential_proofs`, `sensor_credential_terrariums`, `sensor_node_credentials`, `sensor_writer_coordinator`).
+     Structural classifications represent accounting categories within the research model, not 47 functional positive admissions.
+   - Genuine functional runtime methods are exercised in isolation: `admitIngest -> ingest` valid batches and gap
+     markers, exact idempotent replay, conflicting payload rejection, draining and hold maintenance,
+     separate-process concurrency (2 separate Node processes committing distinct events), and process
+     interruption (committed data survives `SIGKILL` and reopening; native admission remains blocked).
+     This is process-interruption evidence, not physical power-loss or storage-controller qualification.
+   - Assignment transitions exercise `domain.assign` with logical series staging, cancellation verifying
+     non-zero pre-state and absent post-state, `machine.fetch`, premature commit rejection, cancel after
+     publish rejection, `machine.acknowledge` and `machine.receipt` using canonical HMAC signatures (`v3.hmac`),
+     staged cleanup before ingest, insufficient watermark rejection, and trigger-created state events verified across close and reopen.
+   - File cohorts exercise genuine service entrypoints: weights record/preferences/targets, lengths record/preferences
+     (target explicitly blocked), profile put/delete with epoch and revision validation, keeper continuity
+     reserve/publish/cancel, registry `saveRegistry` CAS and baseline persistence CAS, and observation
+     controlled replacement + append with exact byte preservation across preceding, unrelated, blank,
+     malformed, and invalid UTF-8 bytes.
+   - **Incremental Native Admission Blocked:** Functional runtime methods are exercised in isolation,
+     but incremental admission for native database (Root `A`) and native file roots (`N`, `T`, `R`) is
+     strictly **BLOCKED**. Coordinator seam (`assertSourceContextEligible`) evaluates nonforgeable
+     `sourceContext` registered via `WeakMap` bound to `db.name`, canonical `realpath`, and root identity,
+     refusing uncoupled native cuts before cursor, barrier, seal, oracle snapshot, transport, or publication.
+     Native positive admitted cut remains **`UNMET/HELD`**. Borrowing another cohort's recorder or incarnation
+     is rejected with `BORROWED_RECORDER_BINDING_MISMATCH`. Arbitrary terrariums (`forest-1`) are
+     dependency-injected with zero fallback to default `'terra'`.
+   - Missing contracts explicitly documented as blocked: `care-partial-append-uncertainty`,
+     `pending-continuity-reservations`, `baseline-regeneration-marker`, `lengths-target`, and
+     `unsupported-categories-nonfsync`. Actual coordinator negative cut refusal counts for Roots `A`, `N`, `T`,
+     and `R` are recorded directly from the qualified run (9 refusals per scale; positive native admission remains `UNMET/HELD`).
+2. **Track 2 — Measured Routine-Cost Qualification Matrix:**
+   - Evaluates scaling, CPU, RSS, and attributed syscall I/O across scales 128, 512, and 2,048 events.
+   - Evaluates two workload profiles: fixed-change (identical 4 care + 4 obs cohort + committed 32-row database
+     delta across 2 successive cuts + Cut 1 after Cut 2 for both Restic and BorgBackup) versus idle run
+     (replaces final changed cut with a zero-change cut; does not claim two changes in idle case).
+   - Evaluates fresh-process versus reused-process conditions across 2 repeats. No kernel cache coldness,
+     hardware operations, or privileged commands are assumed.
+   - Measurement instrumentation: outer strace `-f -b execve` traces root and non-exec threads; native backup
+     and readback have independent traces and GNU time; disjoint role buckets (`source`, `fileWitness`,
+     `sharedAuthorityDb` + WAL, `staging`, `metadata`); coordination SHM extent mapped as coordination metadata
+     extent (not payload bytes); fresh observed 42-byte calibration probe (`CALIBRATION_PROBE_EXACT_42`);
+     source syscall bytes separated from logical bytes; writer-with-witness physically coupled added overhead
+     is `NOT_SEPARATELY_MEASURED`; bare actual native writer baseline reported separately.
+   - Reused-process group envelopes: startup and unassigned I/O belong to the overall group envelope and are
+     explicitly **NON-ADDITIVE** with trial marker windows.
+   - Disclosures: Child namespace CPU/RSS, physical source I/O, and defaultRuntime are `NOT_MEASURED`; whole
+     workflow is `INCOMPLETE`, not an efficiency `PASS`. Dataset context is disclosed as tiny generated event
+     databases and fixture files. Numerical quotas (1 MiB registry/baseline/prefs, 256 KiB profile/config,
+     5,000 entries / 50 MiB per-entry / 512 MiB aggregate) are preserved without inventing universal ceilings.
+     Full run measurements are recorded below in the delivery section; no placeholder numbers are inserted.
+3. **Track 3 — Origin Hardening & Verification:**
+   - Enforces bubblewrap (`bwrap`) child namespace isolation, source path denial, and anti-tamper checks across
+     all 41 included authority tables and application roots within the cooperative same-UID model. Source/signer
+     authenticity and container interoperability remain strictly `NOT_CLAIMED`.
+   - Targeted security review approved after denial alias fix; final whole-code/docs reviews and hosted merge
+remain owed.
+
+### Governance Holdings and Roadmap Invariants
+
+- **Production implementation HELD:** Actual implementation of production `BW-C20:F` (Foundation) and
+  `BW-C20:I` (Integrated Proof), storage engine selection (Restic vs. BorgBackup), wire format commitment,
+  production activation, scheduling automation, retention policy, and automated deletion/GC remain strictly
+  **HELD** pending Owner decision.
+- **Roadmap graph preserved:** No fourth harness or 21st numbered workpackage is created. The 20-workpackage
+  Option B dependency graph is preserved verbatim (`BW-C04` owns format marker bootstrap, `BW-C17` consumes it),
+  governed by a single daily 24-hour start cadence across all intended categories.
+- **Current status (QUALIFIED EVIDENCE RECORDED):** All 24 legacy generated cases executed, but their source fingerprints
+  omitted imported code outside the durable harness, including a modified fixture helper. Those historical captures
+  remain preliminary (`PRELIMINARY_UNQUALIFIED`), distinct from the final source-qualified dataset; no retroactive hash credit
+  is assigned. Versioned source provenance (`sha256-root-relative-v2+scope`) covering `lib`, `tests/helpers`,
+  and all three harnesses, artifact-bound analysis caching, and fail-closed receipt validation are implemented and verified.
+  Whole-code general and security reviews approved capture. The fresh frozen-source qualification matrix completed all 24
+  trials and three measured native writer cohorts under identical recorded full source (`05301271...`) and HEAD (`c9398c2b...`).
+  The original background driver stopped after 22 cases completed; its completed outputs were preserved, and the missing
+  reused 2048 idle pair was completed under the same source manifest and HEAD. The GNU-time log-mode compatibility fix
+  (`allowPrivateTimingLog0644`) was implemented and approved by security review, preserving raw mode `0644` artifacts in `0700`
+  directories without native reruns. Measured numbers and receipt
+  ([`docs/features/blue-whale-bw-c20-qualification-receipt.json`](../features/blue-whale-bw-c20-qualification-receipt.json),
+  empirical receipt pending final review) are recorded below. Earlier generated captures and analyses remain preserved.
+- **Documentation & tooling only:** Governs offline evaluation tooling and documentation only; no runtime
+  application deployment or live production mutation is warranted. Full technical feature contract is published in
+  [`docs/features/blue-whale-bw-c20-qualification.md`](../features/blue-whale-bw-c20-qualification.md).
+
+## Delivery and recording of writer-boundary and routine-cost qualification evidence (2026-10-08)
+
+Measured evidence recorded; release verification in progress for the fourth research phase (writer-boundary and
+routine-cost qualification). All 24 matrix cases (12 fresh trials, 12 reused trials across 6 groups) and three bare native
+writer cohorts achieved `measurementStatus: 'COMPLETE'`. The complete empirical dataset is curated in companion receipt
+[`docs/features/blue-whale-bw-c20-qualification-receipt.json`](../features/blue-whale-bw-c20-qualification-receipt.json)
+(empirical receipt pending final review).
+
+### 1. Empirical Execution & Provenance Attribution
+
+- **Source Provenance Invariants:** Provenance capture uses algorithm `sha256-root-relative-v2+scope`, hashing all
+  `.js`, `.json`, and `.sql` source files across bounded roots: `lib`, `tests/helpers`, `tools/blue-whale/bw-c20-durable-admission`,
+  `tools/blue-whale/bw-c20-source-proof`, `tools/blue-whale/bw-c20-synthetic-evaluation`, `package.json`, and `package-lock.json`
+  (519 files). Measurement source digest is `05301271c7d55d193d4617cbe019ecfe073bf409d4ed3bfe30f7ecec9e91f6f5`, bound to
+  base commit `c9398c2bb28aaaf4276db23378e2ad41062f74ff`.
+- **Two Source-Qualified Runs Combined:** The final 24-case dataset combines two runs sharing the identical recorded
+  source digest `05301271...`: the primary run (22 cases: 12 fresh trials and 5 reused groups [10 cases], plus 3 separate
+  native writer cohorts) whose driver dropped before the missing reused 2048 idle group, and a separate completion run
+  (2 cases: reused 2048 idle pair). Both runs are fully validated via `readEvidenceContext` and
+  `determineEvidenceQualification(context, context)` (`status: 'QUALIFIED'`).
+- **Honest Dropped-Driver Reconciliation:** The original parent driver dropped silently; `parentEnvelope` is recorded as
+  `null` (`NOT_MEASURED`). No whole-workflow completion time or artificial phase grand total is fabricated.
+- **Postprocessing Analyzer Difference Disclosed:** Postprocessing analysis was performed by analyzer harness digest D
+  (`0e7497fb80b56579d6aacc83287887a8fc3516350ad65abe001faf0b116c469b`). The difference from capture digest `05301271...` is
+  safely disclosed as a timing-log mode compatibility fix in the postprocessing recovery helper (`{ allowPrivateTimingLog0644: true }`),
+  preserving raw timing log files with mode `0644` in `0700` directories without altering original measurements or requiring
+  native reruns.
+- **Legacy Runs Preserved:** Earlier runs A and C (outside-source not recorded) remain `PRELIMINARY_UNQUALIFIED`; no current hash
+  is retroactively credited to historical runs.
+
+### 2. Measured Findings & Numeric Summaries
+
+#### Fresh-Process Trials (12 Trials Across Scales 128, 512, 2048)
+
+| Scale | Workload | Repeat Range | Elapsed (s) | User CPU (s) | Sys CPU (s) | Max RSS (KB) | Source R/W (bytes) | Shared DB R/W (bytes) | Witness R/W (bytes) | Staging R/W (bytes) | Meta R/W (bytes) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 128 | fixed-change | 1–2 | 90.06–90.12 | 45.12–45.22 | 10.69–10.71 | 210,280–213,816 | 878,456 / 165,070 | 3,487,056 / 1,608,352 | 1,218,674 / 1,426,548 | 4,384,861 / 1,120,589 | 32,342 / 270,418 |
+| 128 | idle | 1–2 | 90.07–91.00 | 44.81–45.07 | 10.83–10.89 | 237,416–242,968 | 744,430 / 135,516 | 3,426,070 / 1,435,600 | 1,065,354–1,065,357 / 1,235,918–1,235,922 | 4,339,509–4,339,533 / 1,098,319–1,098,326 | 32,342 / 270,357–270,360 |
+| 512 | fixed-change | 1–2 | 107.59–108.13 | 50.00–50.13 | 14.05–14.23 | 341,464–379,376 | 3,307,640 / 602,446 | 4,035,920 / 1,833,752 | 4,398,657 / 5,153,006 | 14,231,354 / 3,539,876 | 32,342 / 913,237 |
+| 512 | idle | 1–2 | 108.06–108.65 | 50.27–50.28 | 14.13–14.22 | 308,636–314,400 | 2,826,478 / 498,780 | 3,962,646 / 1,636,352 | 3,874,770 / 4,498,492 | 14,185,996 / 3,517,603 | 32,342 / 913,176 |
+| 2048 | fixed-change | 1–2 | 176.80–177.13 | 70.72–70.83 | 27.51–27.64 | 604,424–646,104 | 13,087,256 / 2,362,432 | 6,182,224 / 2,591,512 | 17,178,326 / 20,125,939 | 53,744,747 / 13,243,660 | 32,417 / 3,484,519 |
+| 2048 | idle | 1–2 | 304.54–433.00 | 74.02–77.90 | 30.15–32.30 | 620,844–639,364 | 11,211,262 / 1,961,272 | 6,108,950 / 2,394,112 | 15,166,939 / 17,609,599 | 53,699,266 / 13,221,328 | 32,417 / 3,484,458 |
+
+*Idle Final Cut:* Across all idle trials, the final cut generated exactly zero delta payload bytes. The standalone trial
+GNU time duration (44.81–77.90 s user CPU) spans the entire trial lifecycle (seed setup, Cut 0, Cut 1, readback, and audit),
+not the isolated idle Cut 2 alone. The isolated idle Cut 2 `staging-io` window (detailed in
+[`docs/features/blue-whale-bw-c20-qualification.md`](../features/blue-whale-bw-c20-qualification.md#35-measured-empirical-qualification-findings)),
+measured 5.50–60.14 ms root CPU with zero delta payload bytes and nonzero metadata writes. This range
+excludes the other Cut 2 phases: seal pinning, oracle materialization, transport readback, namespace
+setup, and oracle comparison. It is not the whole idle-cut CPU cost; no zero-CPU claim is made.
+
+#### Reused-Process Shared Group Envelopes (6 Groups — Non-Additive)
+
+| Group ID | Scale | Workload | Process Scope | Elapsed (s) | User CPU (s) | Sys CPU (s) | Max RSS (KB) | Source R/W (bytes) | Shared DB R/W (bytes) | Witness R/W (bytes) | Staging R/W (bytes) | Meta R/W (bytes) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `group-128-fixed-change` | 128 | fixed-change | Whole group | 215.99 | 95.61 | 24.80 | 227,636 | 1,756,912 / 330,212 | 6,974,112 / 3,216,704 | 2,437,678 / 2,853,212 | 8,769,770 / 2,241,192 | 64,684 / 540,842 |
+| `group-128-idle` | 128 | idle | Whole group | 188.78 | 93.16 | 23.30 | 246,548 | 1,488,860 / 271,072 | 6,852,140 / 2,871,200 | 2,130,894 / 2,471,904 | 8,679,066 / 2,196,652 | 64,684 / 540,720 |
+| `group-512-fixed-change` | 512 | fixed-change | Whole group | 217.71 | 100.28 | 28.98 | 343,808 | 6,615,280 / 1,204,964 | 8,071,840 / 3,667,504 | 8,797,638 / 10,306,120 | 28,462,708 / 7,079,752 | 64,684 / 1,826,474 |
+| `group-512-idle` | 512 | idle | Whole group | 217.75 | 100.06 | 28.79 | 339,804 | 5,652,956 / 997,600 | 7,925,292 / 3,272,704 | 7,749,720 / 8,997,044 | 28,371,992 / 7,035,206 | 64,684 / 1,826,352 |
+| `group-2048-fixed-change` | 2048 | fixed-change | Whole group | 353.32 | 140.61 | 55.44 | 599,248 | 26,174,512 / 4,724,940 | 12,364,448 / 5,183,024 | 34,356,994 / 40,251,992 | 107,489,494 / 26,487,320 | 64,834 / 6,969,038 |
+| `group-2048-idle` | 2048 | idle | Whole group | 353.01 | 141.76 | 54.75 | 653,388 | 22,422,492 / 3,922,588 | 12,217,900 / 4,788,224 | 30,334,146 / 35,219,286 | 107,398,532 / 26,442,656 | 64,826 / 6,968,908 |
+
+#### Bare Native Writer Baselines
+
+| Scale | Status | Source R/W (bytes) | Shared DB R/W (bytes) | Witness R/W (bytes) | Staging R/W (bytes) | Metadata R/W (bytes) | Other R/W (bytes) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 128 | COMPLETE | 102,043 / 41,465 | 7,136,592 / 1,806,288 | 0 / 656 | 0 / 0 | 0 / 0 | 4,036,337 / 2,199,412 |
+| 512 | COMPLETE | 254,107 / 117,497 | 8,635,728 / 2,027,544 | 0 / 656 | 0 / 0 | 0 / 0 | 4,036,042 / 2,199,150 |
+| 2048 | COMPLETE | 868,651 / 424,769 | 14,685,520 / 2,760,656 | 0 / 659 | 0 / 0 | 0 / 0 | 4,036,051 / 2,199,200 |
+
+*Physically coupled witness overhead:* Added overhead of writer-with-witness coupling is `NOT_SEPARATELY_MEASURED`.
+
+### 3. Native Boundary Enforcement & Dual-Engine Verification
+
+- **Native Coordinator Refusals (9 per scale):** In every scale, 9 actual coordinator actions were refused before cursor, drain,
+  or seal creation (`actual-prepare-pristine-refused`, `actual-prepare-recorded-cohort-refused`,
+  `actual-seal-before-drain-cursor-oracle-refused`, `actual-prepare-N-refused`, `actual-seal-N-refused`, `actual-prepare-T-refused`,
+  `actual-seal-T-refused`, `actual-prepare-R-refused`, `actual-seal-R-refused`). Downstream calls = 0, seals created = false,
+  publications created = false, and positive native admission remains strictly `UNMET/HELD`.
+- **Supported Model Matrix (47 Tables):** 34 active authority tables, 7 blocked migration tables, and 6 dropped touch markers
+  account for the full schema defined in `source-spec.js`. Structural coverage establishes accounting bounds, not positive admission.
+- **File Roots Blocked:** Roots `N`, `T`, and `R` have admission strictly `BLOCKED` with 5 missing contracts noted.
+- **Dual-Engine Retention:** 24 trials, 72 logical recovery points (72 per engine / 144 engine points); all 41 included tables verified equal
+  to SQL oracle expectations; Cut 1 verified after Cut 2 commit without corruption.
+
+### 4. Explicit Evidence Ledger & Governance Holdings
+
+| Category / Invariant | Status | Finding / Evidence Scope |
+| :--- | :--- | :--- |
+| Functional Service & Domain Methods | PASS | Exercised in isolation: ingest, assignments, concurrency, SIGKILL survival, file cohort APIs. |
+| Generated Routine-Cost Matrix | PASS | 24 trials completed (12 fresh + 12 reused across 6 groups); `measurementStatus: 'COMPLETE'`. |
+| Root Trace Calibration Probe | PASS | Classic strace probe measured exactly 42 bytes (`CALIBRATION_PROBE_EXACT_42`). |
+| Native Archive Binding & Dual-Engine Readback | PASS | Restic and Borg snapshots verified across Cuts 0–2; Cut 1 verified after Cut 2; 41 tables equal. |
+| Negative Cuts & Coordinator Seam Refusal | PASS | 9 coordinator refusals per scale; 0 downstream calls; 0 seals; 0 publications. |
+| Source Code Provenance | QUALIFIED | Algorithm `sha256-root-relative-v2+scope`, base `c9398c2b`, 519 files; measurement digest `05301271...`. |
+| Default Runtime & io_uring Attribution | NOT_MEASURED | No qualifying default-runtime evidence; controlled classic fallback evaluated. |
+| Physical Source & Storage I/O | NOT_MEASURED | Hardware page cache, storage controller buffers outside cooperative model. |
+| Namespace Child Process CPU & RSS | NOT_MEASURED | Child process cgroups and namespace-internal resource overhead not isolated. |
+| Parent Driver Execution Envelope | NOT_MEASURED | Original parent driver dropped silently; envelope is `null` (reconciled honestly). |
+| Coupled Witness Overhead | NOT_SEPARATELY_MEASURED | Bare native baselines reported separately; witness coupling delta not isolated. |
+| Positive Native Incremental Admission (A, N, T, R) | BLOCKED / UNMET/HELD | Incremental native admission blocked; schema fingerprint immutable; positive admission UNMET. |
+| Production Implementation (BW-C20:F / BW-C20:I) | HELD | Production engine, wire format, automated scheduling, and retention/GC remain strictly HELD. |
+
+- **Work Scaling Caveat:** Source reads and staging work grow with accumulated history across the three evaluated scales
+  (fresh fixed-change source reads: 878 KB -> 3.31 MB -> 13.09 MB; staging reads: 4.38 MB -> 14.23 MB -> 53.74 MB). The isolated
+  Cut 2 windows also show growing writer reads, staged metadata, and logical hash work. These three tiny scales do not establish
+  an asymptotic bound; literal $O(1)$ scaling is **NOT CLAIMED**, no engine ranking is asserted, and no production adoption
+  recommendation is made.
+- **Validation Status:** 37 integration test suites (304 tests) passed prior to the timing repair; 26 focused repair tests passed
+  and received security approval; structural gates pass. Release acceptance requires exact candidate full-CI,
+  PR approval, and merged-SHA verification; the delivery PR and its checks record the actual results.
+  Receipt publication does not confer release-gate acceptance.
+- **Owner F Recommendation:** Production implementation of `BW-C20:F` and `BW-C20:I` remains strictly **HELD**; positive native
+  admission is **UNMET/HELD** without silent approval.
+- **Roadmap Invariant:** The 20-workpackage Option B dependency graph is preserved verbatim. No fourth harness or 21st workpackage
+  is created. Full technical feature contract is published in [`docs/features/blue-whale-bw-c20-qualification.md`](../features/blue-whale-bw-c20-qualification.md).
+
+### 5. Hosted Validation Follow-Up (2026-10-08)
+
+PR #882 merged after all 39 local gate commands
+passed. Hosted CI run 37820670427 then found one incorrect assertion in the verification-origin test
+when bubblewrap was unavailable. The implementation correctly failed closed with
+`IntegrationContractError.code === 'BWRAP_UNAVAILABLE'`; the test matched that code against the
+human-readable message instead. The locally available bubblewrap capability left that branch untested.
+
+The test-only follow-up asserts the typed error and deterministically exercises unavailable isolation,
+allowing only the capability probe and rejecting extraction or an unisolated fallback. Native runtime
+source, captured measurements, receipts and engine pins are unchanged; `BW-C20:F/I` remain HELD.
+The follow-up requires full local acceptance and exact merged-SHA hosted validation, with results
+recorded in its delivery PR. The other original hosted jobs (lint, Python and visual) passed.
+
+## Owner handoff: F readiness proposal and independent C08 capacity slice (2026-10-08)
+
+The Owner authorized parallel advancement of two bounded deliverables: a documentation-only
+native-witness readiness/authorization proposal within BW-C20, and the smallest coherent,
+non-destructive, engine-neutral BW-C08 capacity/free-space and growing-quota slice. The delivered
+BW-C01 prerequisite permits C08 to proceed independently of held production F and engine/format
+choices. No fourth research harness, 21st package, or new Option B dependency is introduced.
+
+The Owner selected explicit advisory treatment of unavailable capacity and unknown demand estimates
+for this first C08 slice. Only demonstrable insufficient space may block a phase; a metadata estimate
+is not proof of complete-operation sufficiency. No fixed/relative reserve, bypass flag, or quota
+increase is adopted. Existing runtime disk-full handling and archive admission limits remain binding.
+
+The F proposal must retain native A/N/T/R admission as BLOCKED and positive native admission as
+UNMET/HELD, with schema/migration compatibility, witness strategy, writer envelope, routine commitment
+compatibility and engine/format interoperability presented for explicit Owner approval. Publication
+of the proposal does not grant production F/I implementation authority. BW-C04 retains fresh format
+marker bootstrap ownership; BW-C17 consumes it.
+
+Current delivery scope is selective-export capacity assessment/preflight plus existing growing-quota
+regression coverage, not a claim that all C08 export/restore/destination integration is complete.
+Legacy/protected export, restore phases and future destination integration remain explicit follow-up
+scope. Storage health/dashboard UX belongs to BW-C11; scheduling, retention/GC, live restore,
+credential/hardware operations and production data/schema rewriting remain outside this handoff.
+
+Implementation, independent review and frozen exact-candidate local/hosted acceptance are in progress.
+The Owner subsequently authorized deployment after reviewed PR integration and acceptance; any
+app-only release must preserve current data format, mounts, non-root identity, archive default-off
+configuration and Docker/Tailscale MTU at 1280 or lower. No deployment is claimed at this checkpoint.
+
+The [native witness proposal](../features/blue-whale-bw-c20-foundation-native-witness.md) compares
+same-database positive ledger and transaction-coupled identity/exact-cut staging strategies, and
+explicit new schema versus versioned witness-opener compatibility options. Independent architecture
+review approved the documentation-only proposal after reconciliation against published evidence and
+native source contracts. This is proposal review, not Owner implementation/migration/engine approval.
+Publication acceptance remains part of the integrated delivery gate.
+
+### Integrated candidate review and focused evidence (2026-10-09)
+
+The [C08 selective-export contract](../features/blue-whale-bw-c08-capacity-preflight.md) adds
+configured-staging `statfs` metadata to existing Owner-only export options and phase assessments to
+job status. BigInt byte counts remain exact decimal strings; unavailable or estimated demand remains
+advisory. The initial rejection envelope is deliberately narrow: nonempty upcoming output with zero
+reported available bytes, a verified non-root process, valid nonzero filesystem accounting, and an
+established destination. Root/reserved-block uncertainty, unverified identity and provisional ancestor
+measurements cannot establish rejection. Neither metadata estimates nor a passed check guarantee
+complete-operation space, mount stability, write permission, physical I/O or a storage reservation.
+
+Independent general and security reviews approved the repaired integrated candidate. Parent-run
+focused acceptance passed seven suites / 117 tests; capacity utility and selective exporter coverage
+is 100% in the broader focused backup corpus. The growth regressions append only after planning,
+at the source's staging boundary, and verify per-chunk rejection before a trailing retained row is
+fully staged. Existing manifest, per-entry, aggregate and compressed-upload limits are retained.
+The tested successful cleanup path preserves source bytes and foreign scratch residues; cascading
+cleanup faults retain the existing retry contract, not a universal zero-residue claim.
+
+An earlier diagnostic Node run was intentionally terminated when review required candidate repairs;
+it establishes no acceptance. Final frozen full local acceptance, PR integration, exact merged-SHA
+hosted success and subsequent app-only release/deployment remain owed at this publication checkpoint.
+No full BW-C08, BW-C20:F/I, secondary destination, scheduling or broader Blue Whale completion is claimed.
+
+The first frozen full-gate attempt failed the staged new-file complexity check: the original capacity
+probe exceeded the 120-line own-function cap. Its 659 Node suites / 11,781 passing tests satisfied
+the unchanged strict/expanded coverage contracts, but only 23 commands executed before the failed
+early lane prevented the remaining release stages; this is not full acceptance. The integration
+owner split probing into cohesive typed-path, ancestor, metric and result helpers without changing
+the public contract. Focused tests and 100% utility coverage remain green; the staged complexity
+check now passes. The failed run is retained as history, and a fresh exact-candidate full gate is owed.
+
+### PR #884 integration and 3.12.0 release preparation (2026-10-09)
+
+PR #884 merged the bounded C08 implementation and F decision proposal at
+`8651781dc893a796cf41378769710ed5fdd061ac`, exactly matching locally accepted tree
+`9094f934b196fd84a15f0be773e5ff540303480d`. The repaired full-gate run
+`10cdd977-48d5-49a2-8973-58d2b9c98061` passed all 39 commands: 659 Node suites / 11,781
+passing tests (one existing skipped test), unchanged strict/expanded coverage, sensor/Python and
+frontend checks, browser journeys and all three blocking visual suites. Architecture, general and
+security review approved their respective bounded scopes. The feature branch was removed after
+ancestry verification, and both checkouts were synchronized to clean master.
+
+Exact merged-source hosted CI run `37869563689` remains in progress at this checkpoint. The Owner's
+subsequent deployment request authorizes preparation of additive-feature release **3.12.0** against
+that immutable source revision. Dry-run checks found no existing reservation, origin release tag or
+tag in either registry namespace; the release ledger candidate appends one reservation without
+altering prior entries. This does not claim publication, deployment or hosted success.
+
+Publication remains gated on accepted release-reservation integration and exact-source hosted
+success. The app-only rollout must retain format 2, the current ten mounts, user `10001:10001`,
+restart policy, archive default-off state and MTU 1280. It must not run Pi rollout, production restore,
+schema migration, credential changes, scheduling or retention/GC. Generated-fixture and manual
+read-only capacity inspection instructions are retained in the C08 feature contract.
+
+## Owner decision: bounded fixture-only native-ledger pilot (2026-10-09)
+
+After review of the F proposal, the Owner selected all six recommended research directions through
+explicit multiple-choice decisions and instructed the integration owner to continue:
+
+| Decision | Authorized research direction | Boundary retained |
+| --- | --- | --- |
+| Schema compatibility | Investigate an explicitly new runtime-schema-version design with an exact research fingerprint. | No production schema version is adopted, no live migration occurs, and pristine V10 openers/validation remain unchanged. |
+| Durable database witness | Evaluate a same-database credential-free positive ledger containing transaction-final postimages and tombstones, including trigger side-effects. | No claim that TEMP observers, proxies or attached journals solve native durable coupling; no production writer instrumentation is authorized. |
+| First proof scope | A narrowly bounded generated-fixture research pilot using the existing third durable-admission harness. | No fourth harness, 21st workpackage, production-module change, complete F/I point, C03 unblocking, private production-data rehearsal or native A/N/T/R admission upgrade. |
+| Routine verification | Compare incremental/composable verification candidates against independent reconstruction/oracles while preserving legacy DLA/selective-reader semantics. | No commitment scheme or archive format is adopted; count-prefixed Class A compatibility and historical hash costs remain explicit. |
+| Support/cost limits | Measure paired bare/coupled writers and fixed-delta/idle fresh/reused paths before proposing numerical limits. | Writer, capture, hashing, metadata, startup and oracle costs stay separately accounted; tiny fixtures do not establish universal ceilings or asymptotic guarantees. |
+| Repository candidates | Retain both Restic and Borg as research candidates. | No production engine selection, ranking, format adoption or bypass of the raw-media benchmark gate. |
+
+The authorized write envelope is research tooling within
+`tools/blue-whale/bw-c20-durable-admission/`, focused generated-fixture tests and feature-specific
+research documentation. Application composition roots, runtime modules, production openers,
+persisted data, credentials and deployment configuration are outside that envelope. The parent
+alone owns shared research-contract integration, canonical tracker/index changes and release
+acceptance. Native-writer compatibility and existing dependency-injection seams were assessed
+before bounded implementation lanes are assigned.
+
+The canonical 47-row inventory remains authoritative: 34 active included tables, seven historical
+migration tables with explicit blocked mutation dispositions, and six dropped payload-free table
+touches; 41 tables are projected. Structural accounting, exercised workflows, supported research
+cohorts and current native BLOCKED dispositions remain distinct. A generated candidate-schema
+proof must not be relabeled as positive admission under unchanged pristine V10 production openers.
+
+Use published reports and sanitized receipts only. Preserve prior harnesses/reports/receipts and their
+source-bound historical qualification; do not rerun the old 24-case / 936-phase matrix merely to
+establish this new bounded proof. Default-runtime/physical I/O, power-loss durability, namespace
+resource attribution and source/signer authenticity remain unclaimed unless independently qualified.
+Unknown measurements remain unavailable/null, never zero or a passing efficiency claim.
+
+Production F/I, live schema migration, archive activation, operational C02 exports, production
+restore, key/credential operations, hardware/deployment, scheduling and retention/GC remain held.
+C04 retains fresh format-marker bootstrap ownership and C17 consumes it; the approved 20-package
+Option B graph and daily cadence/deferred RTO/infrastructure decisions are unchanged. The previously
+delivered partial C08 slice is not expanded by this research authorization.
+
+### Pilot implementation checkpoint: qualification not yet established
+
+The [pilot contract](../features/blue-whale-bw-c20-native-ledger-pilot.md) and the F proposal's
+authorization ledger now distinguish the six research decisions from the continuing production holds.
+The clean coding clone was fast-forwarded to baseline `7581fca0173aae8ece57fd7b2848841fc9905818`
+before creating `bw-c20-native-ledger-pilot`; the unrelated primary-checkout changes were not used.
+
+Focused checks are iterative evidence, not a frozen qualification receipt:
+
+- The research schema/transaction-ledger lane passed 55 new focused tests plus its existing
+  recorder/refusal regressions at its pre-integration checkpoint. Exact production V10 rejection
+  remains binding; instance-provenance additions still need final integrated verification.
+- Parent corrections passed 22 file tests, including genuine native-lock append/profile execution,
+  filtered candidate publication after process interruption, explicit EOF supersession, durable
+  replay after reopen, and rejection of a changed profile that retains its old revision. Full raw-prefix
+  recovery scans are separately metered; routine controlled append checks do not claim unread bitrot
+  detection or universal coverage of unmanaged file writers.
+- The initial component tests passed, but independent review and a parent-generated reproduction
+  showed that empty base metadata could become a verified capability. Typed seed coverage, source
+  instance binding, semantic fragment validation, parent continuity and independent object readback
+  require correction. Component qualification remains rejected despite those passing tests.
+- The initial cost tests passed, but artifact review found labelled rather than actual process reuse,
+  estimated logical bytes, missing-metric zero substitution and unmatched generated-SQL workloads.
+  Real matched native-method/process measurements and fail-closed validity checks are being corrected;
+  no performance or efficiency result is qualified or published.
+
+Component trust-boundary corrections and cost corrections have disjoint writer ownership. Final
+integration must independently verify both terminal artifacts, reconstruct two changed cuts through
+both retained engines against independent 41-table/file expectations, and recheck the earlier cut
+after the later cut. Only then may a fresh source-frozen capture, sanitized evidence, independent
+review, exact-candidate full local gate and exact merged-source hosted gate qualify this pilot.
+No research deployment, production migration, native admission upgrade or F/I completion follows.
+
+### Pilot implementation checkpoint — not qualification evidence
+
+Subsequent parent corrections passed 28 focused component/seed tests: actual zero-tip-only capture,
+all 41 typed tables within a read snapshot, retained initial observation/profile/static file bytes,
+pure public validation and source-bound staging provenance. Tests also reject a self-shaped receipt
+file as a verified base. Positive fresh-process base hydration is not qualified; genuine existing
+capability reuse and native writer process-continuity measurements are separate outcomes.
+
+The integration branch contains fixture-only schema/ledger tooling and real native database and
+observation/profile method exercises. Before subsequent component integration edits, the parent
+independently verified 55 schema/ledger/native-database tests and the preserved database refusal
+regressions. The parent then corrected the file lane's routine full-prefix read, raw recovery
+publication, lost replay identity and revision-only unchanged-preimage inference. Its three focused
+file suites passed 22 tests, including real subprocess interruption, candidate-filtered recovery,
+explicit projected EOF supersession, persistent replay and separately metered full-prefix recovery.
+These are iterative local checks, not a frozen source-qualified receipt or production admission.
+
+Component and cost qualification remain **unaccepted**. Independent review found that empty saved
+component metadata could mint a verified capability; a parent-generated `{}` metadata reproduction
+confirmed that false positive despite passing component tests. The correction lane must establish
+exact recoverable 41-table seed evidence, source-instance/context provenance, strict fragment and
+parent validation, immutable capabilities, protected independent readback and verified persisted
+lineage before any positive component result is accepted. No complete recovery point is claimed.
+
+The initial cost implementation also passed focused tests but did not establish the declared process
+lifecycle or workload comparison: fresh/reused were labels, direct generated SQL was described as
+native ingest, and missing/estimated metrics could produce optimistic totals. The correction must
+execute matched real native calls, prove actual process/handle conditions and identical public seed
+and poststate, measure the declared windows and preserve unavailable metrics. Neither test count
+nor a self-shaped `QUALIFYING` result substitutes for this evidence.
+
+Owed integration remains: independently reconcile both corrections; compare two changed cuts and
+the earlier cut after later changes through both pinned engines against full independent 41-table
+and file oracles; freeze and qualify bounded paired measurements; complete general/security review,
+exact-candidate local release acceptance, linked PR integration and exact merged-source hosted
+success. No research deployment, live database migration or production engine adoption is authorized.
+
+### Pilot review checkpoint — source-frozen capture remains blocked
+
+Later independent security review accepted the bounded file-history remedies: a missing or shortened
+publication log is checked against its durable tip and private observation state, and loss of the
+entire journal cannot silently reseed source roots that retain their incarnation markers. Recovery
+repairs a lagging tip under serialization. This does not qualify rollback of all metadata/markers,
+power loss, source authentication or native root admission.
+
+Iterative engine/procedure checks passed before the latest corrections, but general review still
+rejected source-T fixture fabrication, insufficient seed/cut bindings, misleading injected-run
+receipts, unsafe control-directory reuse and phase labels that did not enclose the actual work.
+The correction keeps any empty-media transport artifact in the control namespace only; actual T
+remains outside the positive observation/profile cohort. Test counts do not close these findings.
+
+Independent cost reviews likewise rejected self-labelled/stale calibration, mutable or borrowed
+worker branding, discarded raw measurement bindings, incomplete-trace numeric deltas, lost fresh
+idle metrics, insufficient public-request/state comparison and misleading HEAD/process labels.
+The acceptance contract now requires separately charged real warm-up followed by the same second
+delta in fresh and reused conditions, with complete supported-file state and actual process evidence.
+Native ACK scans remain part of ingest unless genuinely instrumented otherwise; no separated-cost
+claim follows merely from a metadata label.
+
+Correction artifacts and focused failures are still being reconciled. No frozen six-cell capture,
+source-qualified pilot receipt, exact integrated full-gate acceptance, new pilot PR or production
+deployment has been accepted. Existing historical reports and receipts remain unchanged.
+
+### Historical initial pilot capture (pre-normalization baseline 7581fca; 2026-10-09)
+
+The frozen non-injected parent candidate run executed the default durable-admission comparison CLI
+with exit code 0 (`node tools/blue-whale/bw-c20-durable-admission/run.js --component-comparison --execute --scratch-root <freshprivate> --tools-dir <verified> --scales 128,512,2048 --cuts 2 --engines restic,borg --trace-mode classic`).
+Its authoritative code-tree digest was `dc4508c697201ac9e403e023542e6c6267489f374dc7613e736374b50d98fd57`
+over 559 files under algorithm `sha256-root-relative-v2+scope`, based descriptively on Git base
+HEAD `7581fca0173aae8ece57fd7b2848841fc9905818` (`dirty: true`; descriptive only — the code-tree digest
+is the sole authoritative identity and is not commit-qualified). Code was unchanged and pre-run and
+post-run source closures and manifests were identical.
+
+Independent security reviews (two reviews) and oracle reviews approved their respective bounded scopes:
+the corrected component trust boundaries, child bubblewrap (`bwrap`) source-denied namespace isolation,
+exact-cut recovery, and paired writer measurement methodology under classic I/O tracing. This approves
+bounded mechanisms only, NOT a dataset-wide full gate. Full local release gates and hosted CI are not
+yet run; this checkpoint does not claim that the PR is merged, CI is accepted, or the full 936-phase
+legacy matrix is qualified.
+
+Curated numeric metadata from this initial capture is preserved in companion receipt
+[`docs/features/blue-whale-bw-c20-native-ledger-pilot-capture-7581fca-receipt.json`](../features/blue-whale-bw-c20-native-ledger-pilot-capture-7581fca-receipt.json).
+Exact raw artifact SHA-256 hashes were independently verified:
+
+- Raw comparison report: `b06134a1ffc383f3636973fcfa01b64bde5af473fafc7c187220c99eaba877cf`
+- Pre-run source manifest: `ef533d8206755e90b5f4a587db8add25c7d82c93cf24d27ca3333f3a5671cc9a`
+- Paired cost receipt: `6e89c0e02293de25c069141cf5f8fb34a369367adefb04f96effe32185fc9d71`
+- Pre-run and post-run provenance manifests: both `83a81a0a34846a3013099e6fdde0d6d09b0acbf171adcefbac6d895ccb862af7`
+
+The factual scope accounting preserved all structural boundaries:
+
+- **Structural coverage:** Canonical 47 tables (34 active included, 7 historical migration tables with
+  blocked mutation dispositions, 6 dropped table touches contributing names only without payload).
+  All 41 projected typed tables and 98 original V10 triggers were preserved verbatim.
+- **Candidate schema:** Experimental schema V11 was a tools research variant only; the unchanged production
+  opener rejects research schema V11. No production schema migration or adoption was authorized.
+- **Named DI cohorts:** Structural 47 tables; runner exercised ingest batches, Purpose updates,
+  observation appends, and resident-profile put/delete; focused test suites qualified rename, assignment,
+  ingest gaps, and accepted-receipt versus blocked-commit transaction boundaries.
+- **Dual-engine reconstruction:** Retained candidate engines Restic 0.19.1 (`20d41426...`) and BorgBackup
+  1.4.5 (`1410e286...`), ranking `NOT_RANKED`. Reconstructed Cut 1 (41 tables, 7 files) and Cut 2 (41
+  tables, 6 files due to profile delete) under bubblewrap source-denied namespace isolation (`allDeniedInChild: true`),
+  matching legacy Class A and Class B roots for both engines. Re-extracted Cut 1 after Cut 2 matched all
+  41 tables and 7 files, with archive IDs matching original C1 IDs exactly for both engines (Restic: app
+  `8ff0a2d4`, media `3af976e7`; Borg: app `b1e8acb6`, media `9f3754af`). Verification checked against source
+  oracle `oracle-81f0d336952be41ee4d451ea374361edbb16df7c20eda9b801ef5e476323eb7f`, independently pinned
+  before Cut 2 was materialized in the repository from held handles.
+- **Entity boundaries:** The neutral control-media artifact was not a source T entity.
+  Source private `.bw-research-incarnation` was excluded from portable
+  content and separate from the control-media-only sentinel. Idle cut C3 produced unchanged cursors
+  (`authority seq 4`, `files seq 5`) and null fragments; carried metadata only. Fresh positive component
+  base hydration remained UNQUALIFIED pending trusted handoff; separate from fresh native writer continuity.
+- **Paired writer costs (six cells):** Evaluated across scales 128, 512, 2,048 in fresh (three distinct
+  worker processes) and reused (single process) conditions (12 matched variant streams). Step 1 warm-up
+  was charged separately; Step 2 measured delta evaluated a fixed 32-event ingest batch, Purpose update,
+  observation append, and profile put; profile delete was exercised separately in control C2.
+  Ingest included its ACK-history scan explicitly. PublicIntentBytes
+  measured request input size (16,587 B for 128/512; 16,619 B for 2048), not physical writes. Every window
+  verified against a 42-byte calibration probe. In all six cells, signed source reads were exactly 827 B,
+  signed DB/WAL reads were 7,738 B, and signed DB/WAL writes were 70,040 B. Original receipt summary
+  (`qualifyingCells: 0`, `qualificationScope: "Local matched write-window observations only; syscall I/O is not qualified by this receipt"`)
+  was preserved without alteration. Physical source I/O, default runtime I/O, namespace child CPU-RSS
+  remained NOT_MEASURED; parent setup syscalls UNKNOWN; whole workflow INCOMPLETE.
+- **Production holdings:** Native admission remained BLOCKED (`fullPointAdmission: false`). Production `BW-C20:F`
+  (Foundation) and `BW-C20:I` (Integrated Proof) implementation, live database schema migration, archive
+  activation, production restore, engine/format selection, power-loss durability guarantees, machine
+  authentication, RTO commitments, Pi/hardware operations, automated backup scheduling, and retention/GC
+  remained strictly HELD.
+
+### Integrated pilot evidence captured — release acceptance and PR integration pending (2026-10-09)
+
+Following fast-forward of `master` to revision `df65aca72a7022a15d8bc867dfd8664151309145` (incorporating
+seven frontend commits outside bounded research inputs) and git stash restoration that normalized 42
+source file modes to `0644` with all 559 file content hashes identical, the parent re-ran the exact
+default non-injected durable-admission CLI (`node tools/blue-whale/bw-c20-durable-admission/run.js --component-comparison --execute --scratch-root <freshprivate> --tools-dir <verified> --scales 128,512,2048 --cuts 2 --engines restic,borg --trace-mode classic`).
+Execution completed with exit code 0.
+
+The new authoritative code-tree digest is `9dfc89ef3271551d898e00931642468d167c7ddcbe1cbd07d2211b7aea9da7b1`
+over 559 files under algorithm `sha256-root-relative-v2+scope`, based descriptively on integrated Git
+HEAD `df65aca72a7022a15d8bc867dfd8664151309145` (`dirty: true`; descriptive only — the code-tree digest
+is the sole authoritative identity and is not commit-qualified). Code is unchanged and pre-run and
+post-run source closures and manifests are identical. Declared report, source manifests, and measurement
+references were checked; credentials and live keys were never inspected.
+
+Curated numeric metadata for this integrated candidate is recorded in current receipt
+[`docs/features/blue-whale-bw-c20-native-ledger-pilot-receipt.json`](../features/blue-whale-bw-c20-native-ledger-pilot-receipt.json)
+and detailed evaluation in [`docs/features/blue-whale-bw-c20-native-ledger-pilot-evidence.md`](../features/blue-whale-bw-c20-native-ledger-pilot-evidence.md),
+governed by the [pilot contract](../features/blue-whale-bw-c20-native-ledger-pilot.md).
+Exact raw artifact SHA-256 hashes from the integrated run were independently verified:
+
+- Raw comparison report: `b504b273a2ea3fc7b438ce6808607b96bbd51375d9e384ae022a29aa075fa26e`
+- Pre-run source manifest: `ffd8fae81054d3750b11815ae02d92f951bfdb33a6d637b628e0f553e7bb5164`
+- Paired cost receipt: `41ff25d46ccd291918f79f2dc92a2af6c43881ce300aee6fc2ed0bb878391d42`
+- Pre-run and post-run provenance manifests: both `4f56b1d6e4319ee3299e8ca5686a63f53ad355727cc8999a53c12a39ffbffcdd`
+
+The integrated capture establishes the following bounded research evidence:
+
+- **Structural coverage:** Canonical 47 tables (34 active included, 7 historical migration tables with
+  blocked mutation dispositions, 6 dropped table touches contributing names only without payload).
+  All 41 projected typed tables and 98 original V10 triggers remain preserved verbatim.
+- **Candidate schema:** Experimental schema V11 is a tools research variant only; the unchanged production
+  opener rejects research schema V11. No production schema migration or adoption is authorized.
+- **Named DI cohorts:** Structural 47 tables; runner exercises ingest batches, Purpose updates,
+  observation appends, and resident-profile put (profile delete is exercised in control cut C2); focused
+  test suites qualify rename, assignment, ingest gaps, and accepted-receipt versus blocked-commit
+  boundaries.
+- **Dual-engine reconstruction:** Retains candidate engines Restic 0.19.1 (`20d41426...`) and BorgBackup
+  1.4.5 (`1410e286...`), ranking `NOT_RANKED`. Reconstructs Cut 1 (41 tables, 7 files) and Cut 2 (41
+  tables, 6 files due to profile delete) under bubblewrap source-denied namespace isolation (`allDeniedInChild: true`),
+  matching legacy Class A and Class B roots for both engines. Re-extracted Cut 1 after Cut 2 matches all
+  41 tables and 7 files, with archive IDs matching original C1 IDs exactly for both engines:
+  - Restic C1: application `87cd58a27896f07e99227c6843103aada92d0310e93456c0ba33ce3f190765d8`, media `b46e9dc308d4ee722f7201842af18412a589bbc19df9de141c10609a9abc71c8`
+  - Borg C1: application `501f2ef343b7bec611c58de4ceb054d2f0d7de2407251313f6fa1d63fdcfeaf6`, media `1e62d8aa16024aee27cc7cc8a80bf8a9b19e1029b36d863a144f5e6492489222`
+  - Restic C2: application `638e54e9f9d55035f209e4b57e04f938d74b1b0d746e703a9831bc8c65f27dd5`, media `5999c18845751bf0f413bb47367e69ccad7f7b7846ef92b176325b534f6f7070`
+  - Borg C2: application `1ce8fb4c95f2a5167d2b1e5aa066c06c56ad4df570e8e804736f0423841c5461`, media `1f916b61ecdfbb62702b29327b2c044ef011282808ba86063f4eef6c4efb9f58`
+  Verification checked against source oracle `oracle-bb96580562230881a00500c6df73cbc3bf2857d7b888cff2310602a53eab4fa4`,
+  pinned at C2's source state. C1's separate oracle was pinned before C2 mutations; both were
+  materialized later from their held SQL and file handles.
+- **Entity boundaries:** Source private `.bw-research-incarnation` is excluded from portable content, and
+  the separate neutral control-media artifact manifest carries no source T entity, publication, or
+  cursor; the private source incarnation marker and control-media artifact are not conflated. Idle cut C3
+  produces unchanged cursors (`authority seq 4`, `files seq 5`) and null fragments; carries metadata only.
+  Fresh positive component base hydration remains UNQUALIFIED pending trusted handoff; separate from fresh
+  native writer continuity.
+- **Paired writer costs (six cells):** Evaluated across scales 128, 512, 2,048 in fresh (three distinct
+  worker processes) and reused (single process) conditions (12 matched variant streams). Step 1 warm-up
+  is charged separately; Step 2 measured delta evaluates a fixed 32-event ingest batch, Purpose update,
+  observation append, and profile PUT only (profile delete is exercised in control cut C2). Ingest includes
+  its ACK-history scan explicitly. PublicIntentBytes measures request input size (16,587 B for 128/512;
+  16,619 B for 2048), not physical writes. Every window verified against a 42-byte calibration probe.
+  In all six cells, signed source reads are exactly 827 B (coupled 2,530 B minus bare 1,703 B), signed
+  DB/WAL reads are 7,738 B, and signed DB/WAL writes are 70,040 B. An exhaustive audit verified 180 total
+  window artifact references (36 windows × 5 artifact refs: config, output, trace, time, calibration)
+  and 102 unique physical artifact hashes (96 worker files: 24 workers × 4, plus 6 calibration probe traces)
+  under known cell roots. Original receipt summary (`qualifyingCells: 0`, `qualificationScope: "Local matched write-window observations only; syscall I/O is not qualified by this receipt"`)
+  is preserved without alteration; curation records controlled local observations (`CLASSIC_TRACED_COMPLETE`),
+  not whole-workflow qualification. Physical source I/O, default runtime I/O, namespace child CPU-RSS
+  remain NOT_MEASURED; parent setup syscalls UNKNOWN; whole workflow INCOMPLETE.
+- **Production holdings:** Native admission is BLOCKED (`fullPointAdmission: false`). Production `BW-C20:F`
+  (Foundation) and `BW-C20:I` (Integrated Proof) implementation, live database schema migration, archive
+  activation, production restore, engine/format selection, power-loss durability guarantees, machine
+  authentication, RTO commitments, Pi/hardware operations, automated backup scheduling, and retention/GC
+  remain strictly HELD.
+
+## Bounded research delivery complete: PR #895 merged; hosted CI blocked on account billing (2026-10-09)
+
+PR #895 ([delivery](https://github.com/mv2sa/terrarium-tracker/pull/895)) merged into `master` at
+`1bfb4000f6ce6b0560221bfccb7cd2cbbe769963` at 2026-10-09T17:17:22Z from reviewed head
+`0253a75d64c8787c733e72f51d4cc84c82ecde55`.
+
+Pre-merge local gate validation executed the exact canonical command:
+
+```sh
+npm run ci:all -- --scratch-parent <approveddiskbacked>
+```
+
+The run passed all 39 blocking gate commands and all three visual test suites with exit code 0.
+Intermediate iteration failures (expected rename
+wire registration, new CLI TMPDIR requirements, scoped migration timeouts, and Markdown formatting)
+were corrected cleanly before final local acceptance without altering the frozen research implementation.
+
+The merged source-tree fingerprint was independently re-verified against the post-merge tree:
+`9dfc89ef3271551d898e00931642468d167c7ddcbe1cbd07d2211b7aea9da7b1` over 559 files under algorithm
+`sha256-root-relative-v2+scope`, matching the captured code tree exactly. Raw integrated research hashes
+and receipts remain untouched (`component-comparison.raw.json` hash `b504b273...`, `source-manifest.pre.json`
+hash `ffd8fae8...`, `costs/paired-cost-receipt.json` hash `41ff25d4...`, provenance hash `4f56b1d6...`).
+The original source HEAD `df65...` (`dirty: true`) capture record is preserved as descriptive history;
+merged head content matches the captured scope, distinguishing source-tree verification from capture
+identity.
+
+Post-merge focused verification on exact merged HEAD `1bfb4000f6ce6b0560221bfccb7cd2cbbe769963`
+was executed by the parent with the real pinned engines environment configured: 22/22 tests passed
+across four focused suites (`comparison-native`, `control-native`, `bridge-security`, and
+`cost-evidence-security`) with zero source changes. This establishes positive merged-source execution
+evidence, distinct from the pre-merge full gate and the externally blocked hosted CI run.
+
+**Hosted CI Real Block:** [Hosted CI run 37965207634](https://github.com/mv2sa/terrarium-tracker/actions/runs/37965207634)
+on exact merge commit `1bfb4000f6ce6b0560221bfccb7cd2cbbe769963` failed all four workflow jobs before
+runner initialization (`steps: []`, `runner_name: ""` empty) with the exact annotation:
+
+> "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings."
+
+No application or test suite ran, so this provides no hosted pass or failure evidence for the code. This is an external
+GitHub account billing limit that only the repository Owner can resolve. At that checkpoint no hosted
+CI waiver had been given, and no
+production deployment, release publication, or archive activation is claimed or authorized. Merged-source
+hosted qualification remains **BLOCKED** pending Owner billing/spending-limit resolution and an exact-SHA
+hosted re-run.
+
+Branch cleanup completed: the owned feature branch `bw-c20-native-ledger-pilot` was deleted locally and
+remotely after verifying that its head commit `0253a75d` is an ancestor of `origin/master`. The current
+checkout is a standalone validation clone with independent Git metadata (not a git worktree of the
+primary checkout); prepared toolsets, ignored dependency links, and private raw research captures are
+retained. The primary repository checkout has unrelated staged R1 changes and project documentation and
+remains untouched. No personal host paths are committed. No separate owned worktree remains.
+
+All production holdings remain strictly **HELD**: native A/N/T/R admission is BLOCKED (`fullPointAdmission: false`),
+fresh positive component base hydration is UNQUALIFIED, and production `BW-C20:F` (Foundation) and
+`BW-C20:I` (Integrated Proof) implementation, live database schema migration, archive activation,
+production restore, engine/format selection, power-loss durability guarantees, machine authentication,
+RTO commitments, Pi/hardware operations, automated backup scheduling, and retention/GC remain held.
+Research remains strictly within the existing third harness; no fourth harness or 21st workpackage is
+introduced.
+
+## Owner acceptance: local validation is sufficient (2026-10-09)
+
+The Owner instructed this session not to use GitHub Actions and accepted the local pass as sufficient.
+This supersedes the hosted-CI delivery requirement above: no Actions rerun or billing resolution is
+required to accept this bounded research delivery. Historical failed-to-start runs remain recorded;
+they are not relabelled as hosted passes.
+
+The pilot and delivery record are merged through #895 and #896, with final delivery merge
+`7b77eb605bff180ed1dfe3fbf0c756563e57ee45`. Both exact local full gates passed all 39 blocking commands
+and all three visual suites. The 559-file research fingerprint remains
+`9dfc89ef3271551d898e00931642468d167c7ddcbe1cbd07d2211b7aea9da7b1`; captured receipts, raw artifact
+bindings, six-cell observations, and independent reconstruction evidence remain unchanged.
+
+The bounded research delivery is accepted and complete. Local acceptance does not authorize
+production F/I, native A/N/T/R admission, a positive fresh component bootstrap, live migration,
+archive activation, engine/format adoption, or deployment. Those existing holds remain unchanged.
+
+## Owner continuation: BW-C20:F and trusted cold restart (2026-10-09)
+
+Following locally accepted pilot delivery through PRs #895–#897, the Owner directed continuation
+into the existing **BW-C20:F Foundation** work set. This is not another pre-project, research harness,
+milestone, or workpackage. Historical authorization records above remain unchanged; this continuation
+supersedes the prior instruction to await authorization for the bounded first Foundation slice.
+
+The first implementation slice must establish trusted component bootstrap after **all participating
+processes terminate**, not only worker restart under a surviving coordinator. Receipt-shaped JSON,
+source-owned incarnation markers, self-hashes, and inode/mtime alone cannot establish authority.
+The contract binds genuine source allocations, explicit arbitrary terrarium, canonical source paths
+and roots, epoch, schema/spec/projection contracts, exact seed bytes, cut lineage, cursors, and required
+history. Replay, cloned/replaced sources, stale epochs, changed seed bytes, relabelled roots, missing
+history, and forged/replaced capabilities must fail closed before capture/publication effects.
+The [component bootstrap contract](../features/blue-whale-bw-c20-component-bootstrap.md) records the
+bounded behavior and evidence path; delivery acceptance is still pending.
+
+The bounded implementation uses generated fixtures and independently provisioned durable trust
+state outside source/cache rollback. Qualification must state that protection assumption explicitly:
+separate directories and private modes do not establish comprehensive same-UID/admin isolation, and
+signatures alone cannot detect rollback of the trusted authority itself. Production trust provisioning
+and protection remain an explicit Owner gate, not permission to install a privileged service.
+
+Execution inside F proceeds from cold bootstrap to shared source/capture/lineage, profile/continuity
+and exclusion adapters, and cross-root coordination. Engine/format comparison belongs **inside F**
+when the intended production workflow and target constraints make the comparison meaningful;
+comparison does not authorize adoption. Restic 0.19.1 and BorgBackup 1.4.5 remain unranked candidates.
+The approved Option B edges and C04 format-marker bootstrap ownership, consumed by C17, are unchanged.
+
+Focused tests and exact full local validation using the prepared Node 22.22.1 toolset and approved
+disk-backed scratch are required. **Do not query, trigger, wait for, or require GitHub Actions.**
+Application/repository public assets are outside Blue Whale backup payloads; ordinary canonical
+repository validation may fingerprint/snapshot them. No logo modification is part of Foundation.
+
+No positive cold-bootstrap acceptance is claimed yet. The first slice does not complete F, unblock
+C03, or admit a complete native A/N/T/R recovery point. Production instrumentation/migration,
+archive activation, engine/format adoption, complete positive recovery, and deployment remain held
+at their explicit acceptance/authorization boundaries. Existing captured evidence is retained verbatim;
+new implementation requires its own exact-candidate evidence. Work stays in the isolated validation
+checkout; the primary checkout's unrelated staged work and live data/configuration remain untouched.
+
+### Foundation work in progress and acceptance boundaries
+
+- Trusted cold bootstrap: independent architecture, general, and security reviews approve the
+  bounded first component slice after trust/custody/source-validation findings were corrected.
+  Parent focused and real three-process dual-engine execution passes, including earlier-cut
+  preservation; final exact-candidate full local acceptance remains pending. This does not complete F.
+- [Selective v2 misplaced-secret exclusion](../features/blue-whale-bw-c20-selective-secret-exclusion.md):
+  the bounded safety implementation uses one shared filename policy for selective capture and
+  restore admission. Independent policy/security review approved that exact scope with no must-fix
+  findings; parent verification passed 70 cases in the four reviewed suites (73 in the five-suite
+  focused matrix). Integrated local acceptance remains pending. Legacy v1 behavior and specialized
+  positive formats remain frozen; older selective archives with newly prohibited paths reject whole.
+- Remaining Foundation work includes source-writer coverage, profile/continuity integration,
+  lineage/validation, cross-root coordination, and workflow/target-based engine comparison.
+  Source T is not assumed empty in production; the fixture-only empty-T/control-sentinel proof
+  does not satisfy raw-media integration. C02/C09 remain independent G branches, while C03 waits
+  for accepted F and its existing prerequisites. No new dependency edge is introduced.
+
+## Foundation first-slice delivery and local validation follow-up (2026-10-10)
+
+PR #901 merged the independently reviewed cold component bootstrap and selective v2 safety slice
+at `a4ca9a9e118a287971729f826e074bd37e017c9a`, from head
+`516e0b5f35d61cf710ccab4b8e094511d806d2d8`. Its exact accepted pre-merge tree is
+`78783d6ed0876a5a33590e0dcce0547af21eb3e1`. Local run
+`d5b5a1e0-d860-4791-acf1-a421e57f17aa` passed all 39 commands in 1,485.390 seconds:
+690 Node suites / 12,202 passing tests with strict backend and expanded coverage, 1,063 sensor
+Python tests, 33 vision tests, 2,392 frontend tests, browser journeys 188/2/12/7 and blocking
+visual suites 60/2/13. Three environment-conditioned native suites/eight tests were skipped in
+that full run; separately declared real-engine acceptance passed seven tests in three suites,
+including both-engine C1/C2 and original-ID C1 preservation. Parent also reproduced private
+capability, source/epoch, raw checkpoint, and native-lock/in-flight refusal evidence.
+
+Architecture, general and security reviews approved only that bounded first Foundation slice.
+No full F/I, native A/N/T/R point, production trust provisioning, migration, archive activation,
+engine/format adoption, scheduling/retention or deployment authorization follows. Existing research
+receipts, the captured 559-file fingerprint, 47=34+7+6 accounting, 41 projected tables and all
+98 original triggers remain unchanged. The primary checkout and live records were not touched.
+
+Master gained unrelated idle-refresh/release changes while the PR was in flight, so merged tree
+`c0e25df1752cf085b281560702b5ccfe8bf81fd5` differs from the accepted pre-merge tree. Its full
+local attempts failed only inherited disk-backed deadlines: the Evergreen snapshot case (5 s),
+the V10 snapshot-parent matrix (5 s), and one real backup-composition case (30 s). Focused unchanged
+cases passed. A quiet full attempt, with no additional session verification running, still exceeded
+the V10 matrix's five-second deadline. These are failed receipts, not exact merged acceptance.
+
+The validation follow-up changes only that test's explicit bounded allowance to 30 seconds, matching
+adjacent real snapshot cases. Its entire path-safety assertion matrix, native backup, query-only
+snapshot, fingerprint and parent-permission assertions remain unchanged. No runtime deadline,
+opener, coverage threshold, test selection, worker count or gate policy is weakened. The new exact
+candidate still requires its own passing full local gate and review before delivery.
+
+Native installation-scoped continuity work continues in an independent validation worktree inside
+F, using the existing native service and lock. Its ordinary merge, reserved-publication ownership,
+daily-file allocation, broader writer coverage and workflow-based comparison remain distinct
+remaining obligations; first-slice delivery is not Foundation completion. Both storage candidates
+remain unranked/unadopted. C04 format-marker ownership, consumed by C17, and Option B edges are
+unchanged. GitHub Actions is not queried, triggered, awaited or required.
+
+PR #902 completed the bounded validation follow-up at
+`0f09db7db42e9de56076c9bbe71a75013a6b5de3`. Its merged tree
+`66688af44bfc0e33b4429f71a6fd1a644c493922` exactly matches the candidate accepted by all
+39 local commands in run `ad9198b9-c9e0-4147-9320-c9c419d1c317` (1,811.456 seconds).
+Parent merged-source verification passed all 19 affected V10 tests and project-document checks.
+A later receipt-reuse attempt unexpectedly started a fresh run after the comparison base changed
+and was interrupted; that attempt is not a pass or reusable receipt. The historical exact-tree
+full pass remains retained. New outgoing candidates require their own fresh acceptance.
+
+The next unblocked F unit is installation-scoped native continuity. Ordinary unreserved merge is
+the first named operation; owned reservation publication requires its separate explicit ownership
+protocol and is not inferred from ordinary merge. Reservations/auth-side outboxes remain nonportable,
+and unresolved state blocks point admission. One source per authority, initial observation
+allocations and one successor per fresh session remain the first-slice envelope; new-day allocation
+and broader writer/cross-root qualification are still owed within F. No production adoption or
+deployment permission follows from either receipt.
+The [native continuity adapter contract](../features/blue-whale-bw-c20-continuity-adapter.md) records
+its exact installation/lock/custody envelope, pending recovery limits and required acceptance.
+
+### Native continuity Foundation slice: qualification in progress
+
+The tools-only continuity-enabled cohort now invokes the existing native unreserved merge under
+its actual installation lock. Source capture, handoff, cold bootstrap and independent oracle pinning
+use the same coherent lock cadence. Signed opt-in contracts and private current-version allocation
+anchors bind source identity; protected pending state blocks uncertain operation recovery. Historical
+anchors remain retained, reservations never enter portable payload, and source-owned NOOP JSON
+cannot independently establish prior completion.
+
+Parent focused qualification passed 285 cases across 19 suites, plus the later 76-case custody,
+interruption, context and reopen matrix covering canonical/path-alias ownership refusal. Ten focused
+interruption cases prove authority-bound pending refusal, initial absence/present-empty distinction,
+cross-process NOOP replay/conflicts, old signed contract refusal and missing/forged/stale cadence
+rejection. Separately declared real Restic/Borg three-process C1/C2/idle proof and original-C1
+preservation passed; final reviewed-candidate full local acceptance remains pending.
+
+General and security findings about immutable request input, operation-ID namespace, genesis
+fencing, policy closure, original installation allocations and unverified source NOOP receipts were
+corrected with focused regressions. Final architecture and security reviews approved the canonical
+installation/path-alias correction, with parent verification passing all 76 custody/interruption/
+context/reopen cases. The final declared real-engine proof passed after that correction. Exact
+integrated full local acceptance remains pending; earlier runs do not qualify this new candidate.
+
+This unit qualifies completed unreserved continuity operations only. Reserved publication/auth-side
+outbox integration, positive recovery of unresolved protected pending operations, new daily-file
+allocation and complete production writer/cross-root coverage remain owed within F. Both engines
+remain unranked candidates; no format marker, production migration/activation, engine adoption,
+complete native recovery point or deployment follows from this in-progress qualification.
+
+## Native continuity delivery and next Foundation allocation slice (2026-10-10)
+
+PR #903 merged the bounded native unreserved continuity adapter at
+`66fc3784bf8d0655541f39f9639199f8b352413c`, from head
+`0db311d54af5ddea957a1b23bba5a1cca186287b`. Its merged tree exactly matches accepted
+candidate `4928bf1640782c051eb41cbf347729d72cf4df90`. Full local run
+`41ea7b54-e7b4-413a-b30a-d7bf56edf4c1` passed all 39 commands in 1,351.867 seconds:
+695 Node suites / 12,253 passing tests with backend and expanded coverage, all Python/frontend
+checks, browser journeys 188/2/12/7 and blocking visuals 60/2/13. Four environment-conditioned
+suites/nine tests were skipped in the full corpus; the separately declared native continuity
+three-process proof passed through both pinned engines after the final converter change (66.375 s).
+Parent merged-source verification passed 48 focused cases and project-document checks.
+
+Independent architecture, security and general reviews approved the bounded adapter after
+installation ownership/path-alias, genesis allocation, source NOOP completion, mutable request
+input and shared operation-ID findings were corrected. The first full attempt's legacy array-seed
+compatibility regression was fixed with strict explicit legacy validation while preserving native
+authority-document checks; its narrow correction review and 57 focused cases passed. Other deadline
+failures passed all 66 unchanged cases in isolation. The corrected exact full run above is the
+accepted evidence; failed attempts remain retained as failures.
+
+Owned merged branches were removed locally/remotely after ancestry verification. Validation master
+is on the latest merged source. Private logs/toolset/evidence are retained before plain removal of
+session-owned merged worktrees; the primary checkout and live records remain untouched.
+
+The next unblocked F unit is protected native observation-file birth for arbitrary valid UTC days,
+inside the same third harness. It must retain the original new-file allocation independently,
+record pending state before creation, bind the first append/publication and signed birth inventory,
+and validate cold C2 with the new day without reseeding C1. Unknown present files, missing/replaced
+prior allocations and uncertain residues must refuse before adoption or mutation. Present-empty
+enrolled files remain ordinary appends, not births. This is an explicit tools v3 opt-in, not a
+source schema migration or permission for old capability JSON to adopt a broader writer.
+
+Reserved publication/auth-side outboxes, positive unresolved-operation recovery, broader writer
+and cross-root qualification and production-workflow/target-based engine comparison remain owed
+within F. Full F/I, native A/N/T/R point admission, production provisioning/migration/activation,
+engine or format adoption and deployment remain held at their explicit Owner gates. No fourth
+harness, extra workpackage, format marker or hosted-CI requirement is introduced.
+
+### Daily-file birth validation in progress
+
+Initial implementation passed the seven-suite focused matrix and a real-engine three-process
+execution path, but **daily-birth qualification is not accepted**. Independent security and
+boundary evidence found unbound new-day regressions, replay side effects before refusal, unchecked
+birth mutation/owner exports, missing effective observation-lock inventory, invalid time-of-day
+acceptance and shallow request freezing. The separate boundary suite preserves those findings
+as six failing acceptance cases; production correction is active. Existing nonempty-file and
+success-only tests are not proof of present-empty or interrupted-allocation behavior. No passing
+receipt from an earlier slice or engine reconstruction substitutes for closing these boundaries.
+
+Subsequent reconciliation rejected the first corrective delivery despite 189 selected passing cases:
+a test-stack-sensitive getter hid the bridge during an absence assertion, raw operation issuance
+remained public, and completion/lock proof ordering was incomplete. The integration owner removed
+that surface and completed the capability boundary directly. Genuine native-lock operations now
+drive private birth phases; mandatory durable publication/tip/checkpoint/intent/raw-prefix evidence
+precedes pending clearance. The protected first publication must match inventory identity and extent.
+Privately retained immutable lock-acquisition records prevent empty-cadence mutation and refuse
+foreign filesystem/lock-path overrides. No test-sensitive implementation is accepted as evidence.
+
+Concurrency and serialization regressions were also corrected: allocation is rechecked under the
+real lock so two first-day requests yield one birth and ordinary successor append; JSON snapshotting
+preserves own `__proto__` fields, Date serialization and unrelated nested data. The security reviewer
+approved those corrections, and parent verification passed all 57 related regression cases.
+The latest declared real Restic/Borg three-process proof passed after completion corrections
+(64.218 seconds). Final architecture/general review and a fresh exact full local gate remain owed.
+Interruption tests are being strengthened to verify actual persistence boundaries and retained
+uncertainty rather than merely asserting that a named fault threw. Daily allocation is not yet accepted.
+
+The corrected protocol matrix now passes all 72 cases across three suites, including genuine
+post-C1 faults: PENDING blocks capture, staging, handoff and cold bootstrap, the signed C1 head is
+unchanged, and checkpoint/intent/anchor/inventory states match each persistence boundary. Completion
+refuses a surviving matching intent or false raw-prefix verification. Immutable cadence records and
+exact protected first-publication correspondence are enforced. The last architecture finding—caller
+append lock overrides—was closed by rejecting filesystem, alternate-path, clock and lease overrides
+before any source effects; its independent security review approved the narrow correction.
+The final declared native three-process proof passed on that code (64.721 seconds). General review
+of the protocol evidence and a fresh exact full local candidate gate remain pending; no earlier
+selected test or happy-path pass is promoted to final daily-allocation acceptance.
+
+## Protected daily birth delivery and owned publication continuation (2026-10-10)
+
+PR #905 merged the completed native daily-file birth slice at
+`5d79b53f993e5bc232fa9c3d814dec944b2cdb42`, from head
+`07736e8ba64c13cb5d42644e7c8460580b693ba7`. Its exact accepted candidate tree is
+`51559c48bd50b3791caf8ca7d3fa24163685e52f`: run
+`eaf3bfa4-7e22-4cc0-bdee-b56798bc19e2` passed all 39 local commands in 1,329.557 seconds,
+including 699 Node suites / 12,330 tests, strict backend/expanded coverage, all Python/frontend
+checks, browser journeys 188/2/12/7 and visuals 60/2/13. Five conditional suites/ten cases were
+skipped in that corpus; separately declared real Restic/Borg new-day cold proof passed after the
+final lock guard (64.721 seconds). Parent protocol verification passed all 72 cases with exact
+retained-state and all-consumer refusal assertions.
+
+All enumerated architecture findings were corrected. The last canonical mutation-lock override
+finding received independent security approval; general review approved the corrected protocol
+evidence and bounded completed-birth slice. Initial selected-test claims, test-sensitive getter,
+missing lock/operation/completion proof and misleading fault evidence were rejected rather than
+grandfathered. An earlier full attempt passed commands but correctly failed toolchain integrity
+when Python/Pillow generated 27 cache files inside the private prepared toolset. After independently
+verified warm-up stability, the fresh exact run above passed without exclusions or policy waiver.
+
+The merged tree is `8bd79fa1d2e325caac78755d6d4ba6dc34c9b3d8`, different because unrelated
+TS-00 qualification changes landed on master concurrently. Exact merged-SHA validation passed
+all 39 commands at `5d79b53f993e5bc232fa9c3d814dec944b2cdb42`, run
+`dcf24974-f754-441c-9da3-cf305167a092` (1,318.508 seconds), including 700 Node suites /
+12,338 tests with strict/expanded coverage and all browser/visual stages. The candidate receipt
+and this merged-source receipt remain distinct evidence. Owned merged branches were removed
+after ancestry proof; validation master is on merged source, with private evidence retained before
+plain worktree removal. The primary checkout, live records and protected logo remained untouched.
+
+The next unblocked F unit is completed **owned continuity reserve → publish** inside the existing
+third harness. Native `reserveEvent()` and `publishReservedEvent()` remain distinct phases; events
+are written before removal of only the matching reservation. Opaque protected tickets bind genuine
+installation/cohort/source/session and exact event/request ownership. Unrelated reservations block
+publication/capture and remain nonportable. An unfinished or uncertain ticket blocks ordinary
+admission even after source/cache rollback; no blind cancellation or source-JSON ownership adoption
+is allowed. The [continuity contract](../features/blue-whale-bw-c20-continuity-adapter.md) carries this
+new in-progress v4 envelope. Positive interrupted publication recovery, auth-side role outboxes,
+full writer/cross-root qualification and workflow-based comparison remain owed within F.
+
+Completed reserve/publication is tools-only qualification, not production setup or full F/I.
+Production trust provisioning, schema migration, archive activation, engine/format adoption,
+complete native A/N/T/R point admission and deployment remain held at their explicit gates.
+
+### Owned reserve/publication qualification in progress
+
+The initial reserved-publication implementation passed its selected tests and two real-engine
+paths, but independent review rejected raw phase/ticket issuance, unknown reservation adoption,
+changed-content replay and weaker owner fencing. The integration owner replaced that surface with
+private native-lock operation provenance, exact sidecar/event poststate readback, protected completion
+records, signed reservation-state commitments and all-consumer pending readiness. Source-owned JSON
+cannot mint ownership or clear uncertainty. An unrelated prepared file intent blocks both reserve
+and publication; its source bytes, cursor, sidecar and protected state remain unchanged on refusal.
+
+Parent verification passed 277 focused cases across 20 suites, including the corrected reserved
+protocol, security, recovery-barrier, existing continuity/birth and authority regressions. Separately
+declared real Restic/Borg paths passed with completed P1 replay verified after its process exits.
+General review found a predictable capacity refusal occurring after protected preparation; the
+native 10,000-event limit is now checked before PENDING. Capacity and exact interruption-state
+evidence, final architecture/general approval, a fresh native rerun and the exact full local gate
+remain pending. This record does not qualify the current reserved-publication candidate or full F.
+
+Final architecture and general reviews approve the bounded completed reserve/publication protocol
+after current-source root/request/checkpoint/replay-verifier findings were corrected. The capacity
+guard now rejects before protected preparation inside the native lock, with a genuine 10,000-event
+enrollment test proving unchanged source/sidecar bytes, cursor, ticket and pending state, and intact
+readiness/staging. The interruption matrix requires exact named faults and checks their respective
+protected phase, events/sidecar, intent, cursor and checkpoint state. Parent verification passed all
+67 reserved cases across seven suites. Security approved the restored unrelated-intent recovery
+barrier, while the final declared native run and fresh exact full local gate remain release evidence
+still owed. No complete Foundation or production authorization follows from review approval.
+
+### Completed owned publication and next restricted recovery (2026-10-10)
+
+PR #906 merged at `531ae3a689b01a624595c7875efe25e8cc5c28ff`, exact head
+`4735128fbe88eb6a5ac580dac9d8e517f138d085`, matching accepted tree
+`880509308de5b8fe40d785589ae0aaf186fbc920`. Full local run
+`3dcb32cd-36c3-4413-b572-28c05b1b9ebd` passed all 39 commands in 1,323.803 seconds:
+707 Node suites / 12,405 passing tests, backend/expanded coverage and all browser/visual stages.
+Five conditional suites/eleven cases were skipped in the corpus; the separately declared native
+matrix passed both real Restic/Borg paths after final corrections (131.688 seconds), including
+completed P1 replay after process exit, fresh C2 publication, original-ID C1 repeat and cold idle.
+Independent architecture, security and general reviews approved the bounded completed-publication
+scope. Identical merged tree and 47 merged-source cases were verified without relabelling evidence.
+Owned local/remote branches were removed after ancestry proof; validation master is current, with
+worktree artifacts retained for archive/plain removal. The primary checkout and live records were
+untouched. No hosted Actions, production deployment or activation was performed.
+
+The next integrated F slice is [restricted v5 owned continuity recovery](../features/blue-whale-bw-c20-owned-recovery.md):
+one sealed predecessor, one protected operation, genuine process termination, restricted phase
+resume and exact one-tail successor sealing. V4 pending records lack the necessary owner, cursor,
+pre-effect publication and original-allocation evidence; they remain blocked rather than being
+retroactively adopted. V5 must retain native-created temporary allocation provenance before rename,
+and recovery cannot manufacture trust from matching source bytes or receipt-shaped JSON. Ordinary
+bootstrap remains strict, and reserve recovery alone never authorizes publication.
+
+Remaining native DB lifecycle evidence is being reconciled against actual public service/domain
+APIs. Whole-47-table recorder coverage and payload-free dropped-table touches already exist; new
+qualification must exercise genuinely missing native paths rather than duplicate those witnesses.
+The generated credential/coordinator lane now exercises primary enrollment, scoped nonce claims,
+active/pending proof and credential transitions, finalization/abort and held/stale coordinator CAS
+through real public factories under the existing ledger. Its six dropped-table touch witnesses remain
+payload-free. Parent focused verification passes 54 cases, including native-write rollback, independently
+recomputed journal digests, nonce/challenge/secret exclusion and caller-owned secret preservation.
+Independent review and integrated recovery/full-gate acceptance remain pending; this is not live
+credential provisioning, complete native-writer coverage or a production schema qualification.
+The focused independent lifecycle review subsequently approved these two files, and parent rerun
+again passed all 54 cases. The proof is limited to the exercised success/rejection paths and generated
+memory-store fixtures; it is not a claim that every credential/coordinator failure mode is qualified.
+Integrated recovery and exact full candidate acceptance remain outstanding.
+The first v5 recovery implementation passed 38 selected cases, but artifact reconciliation rejected
+its trust claims pending correction: public capability issuers and caller-shaped tail/admission
+inputs, insufficient mutation ownership and a duplicated recovery writer remain unresolved. Tests
+that rewrite protected owner/fence or witness records cannot establish genuine process-death
+recovery. The unchanged native engine tests remain v4 regression evidence only, not v5 acceptance.
+Independent architecture/security review and separately owned genuine-process refusal tests are
+underway. No recovery PR, full-gate qualification or production activation follows from this attempt.
+Both independent gate-1 reviews rejected that implementation, including a parent-reproduced main
+registry capability forgery. One integration specialist is replacing the recovery fork with the
+reviewed private basis, shared native phase executor, exact pre-effect allocation witnesses and
+apply/seal ownership scope. The independent test lane retains separate files and genuine process
+death/no-write refusal criteria. Legacy v4 uncertainty remains blocked; no positive provenance may
+be manufactured by changing trusted owner/fence or witness records.
+The separately owned refusal suite now uses explicit v5/v4 policy, a child exiting at the exact
+native fault while retaining its locks, and genuine C2 handoff. Parent reruns preserve the failing
+criteria; these are not release evidence against a moving implementation. A prior apparent missing-
+witness pass was rejected because it was only a lock-busy error and had removed no original witness.
+The corrected case deletes the recorded original allocation and requires a specific integrity
+refusal with unchanged residue. Recovery requalification remains dependent on the integration
+rewrite, independent re-review and real process/native-engine acceptance.
+The first remediation now passes 47 focused cases and a parent-declared three-case Restic/Borg
+matrix (190.435 seconds), including the new real-process v5 worker path. It remains unaccepted:
+current-source inspection still questions the recovery basis authentication, exact source floors,
+shared executor and witness provenance. Independent architecture/security/general re-review and
+broader regression verification are underway; no selected or happy-path pass substitutes for those
+boundaries or the later exact full local gate.
+Gate-2 reviews reject the first remediation despite those passes. Generated-source reproductions
+showed altered witnessed events, unrelated reservations and unrecorded DB drift reaching protected
+completion; replacement raw authority APIs, normal v5 publication failure and lock/source-guard
+regressions also remain material. The path-sensitive fixture policy was removed and default-off
+restored, with 46 genuine legacy regression cases passing separately. One integration correction
+and separately owned adversarial invariant tests are active. Existing happy-path/native passes
+remain limited evidence, not v5 recovery acceptance or permission to relax retained holds.
+After repeated specialist under-delivery of the same recovery invariants, the integration owner
+took over the private protocol boundaries directly. The revised basis authenticates the signed
+enrollment/head/C1 closure, retains exact pre-effect plans and whole-table source-state commitments,
+shares one publication executor, and verifies original temporary allocations and durable completion
+before clearing uncertainty. Parent focused verification passes 70 cases, including real original-
+owner and recoverer interruption, source-integrity refusal, retained legacy birth behavior and the
+separately approved lifecycle evidence. Earlier direct native failures remain failed evidence; a
+stable-source native rerun and independent nonempty-C1/optional-birth/fresh-C2 envelope tests are
+underway. Final independent review and exact integrated local acceptance are still required.
+The subsequent stable-source native rerun passed all three declared Restic/Borg cases in 190.895
+seconds, including v5 original-process interruption, recovery/sealing and ordinary cold idle.
+Current direct-source security and regression reviews are underway on frozen production, while a
+separate test-only lane checks nonempty C1, optional-birth policy and fresh C2 cleanup. The final
+architecture gate and exact full local candidate gate remain owed; these passes do not complete F.
+The current direct-source security review approved the bounded one-operation/C1 envelope after
+re-running all seven prior attacks and additional source/capability cases. Parent verified all
+33 corresponding process/security/invariant cases. Independent envelope evidence then exposed an
+optional-birth cadence omission; it was corrected without relaxing policy. All five envelope cases
+now pass, including nonempty C1 original-anchor preservation, signed birth policy, fresh C2 cleanup
+after a real recoverer exits post-seal, and refusal of a legitimate extra observation tail. General
+review identified a public guard-removal API; its export was removed in favor of a one-shot owned
+admission cleanup closure, with the handoff-race regression retained. Parent verified 45 cases after
+these corrections. Final architecture/general correction reviews and a fresh declared native run
+are underway on frozen production; full exact local candidate acceptance remains outstanding.
+The final declared native rerun passed all three cases in 193.888 seconds after the optional-birth
+and private guard-cleanup corrections. The source-guard correction is independently approved,
+with a parent rerun of 26 handoff-race/bootstrap-security cases. Final architecture review and the
+integrated focused corpus remain pending before exact full local candidate acceptance; no recovery
+PR or complete Foundation claim has been made.
+The final integrated focused corpus subsequently passed 404 cases, and test-helper dead-code
+cleanup passed with zero findings and no baseline waiver. Final architecture review confirmed the
+broader rewrite but rejected three narrower residue/ownership classifiers: matching sidecar bytes
+without original native allocation proof, conflicting same-ID intent cleanup, and publisher-owner
+reclamation lacking boot identity. Those were corrected directly, with 47 existing cases passing.
+Independent classifier negatives, focused security re-review and a fresh declared native run are
+underway on frozen production. The exhausted architecture review budget is not represented as an
+approval; exact full local acceptance and PR publication remain outstanding.
+Focused independent security review subsequently approved all three classifier corrections after
+reproducing native-sidecar allocation refusal, conflicting same-ID intent preservation and strict
+publisher boot/PID/start ownership checks. Parent rerun passed 30 security/process/envelope cases,
+and the fresh declared native matrix passed all three cases in 193.97 seconds. Production remains
+unchanged while the separately owned classifier regression suite finishes. The prior architecture
+rejection is retained as history, not relabelled as an approval; exact full local acceptance and PR
+publication remain owed.
+The independent classifier suite's initial six cases pass in the parent rerun with zero dead-code
+findings. Its boot-identity case targeted the installation lock, not the publisher owner named by
+the final finding; exact missing/malformed publisher boot identity and cleared-sidecar clone cases
+are being added without changing production. The independently reviewed production is frozen;
+the exact full local gate will run only after this final evidence is reconciled.
+The completed nine-case classifier suite was reconciled against its artifacts and rerun by the
+parent: all nine pass, including the exact missing/malformed publisher boot identity cases and
+cleared-sidecar allocation clone refusal. Dead-code findings remain zero. All writer lanes are
+terminal, production is frozen, and the final declared native run passed three cases (193.97
+seconds). The integrated candidate is ready for its exact full local gate; no full F/I or production
+authorization is implied, and no recovery PR has been opened before that gate's acceptance.
+Non-authority writer boundaries, auth-side outboxes, other uncertainty/recovery and workflow-based
+engine/format comparison remain owed. Full F/I and every retained production gate remain unqualified.
+
+### Restricted recovery delivery and native workflow continuation (2026-10-10)
+
+PR #907 merged at `2a1d03cdb4a822a20f39c317fd5cbb02a0358b39`, exact head
+`b46587144abc2ecd6a8aa72ed9cb3b621344134c`, both matching accepted tree
+`c40ca9f3f2d841ff1d7ec96e699bcb39a01bf0d6`. The exact full local gate
+`2af8670e-67c2-474c-b7e3-7c349ddea6b0` passed all 39 commands in 1,501.457 seconds,
+including 713 Node suites / 12,460 passing tests, backend/expanded coverage and every browser and
+blocking visual stage. Five conditional suites/twelve cases were skipped in that corpus; separately
+declared native acceptance passed all three real Restic/Borg cases after final production corrections
+(193.97 seconds). Parent merged-source verification passed 38 cases and confirmed the identical
+accepted tree; no duplicate merged-SHA full run is claimed or required for unchanged tree evidence.
+
+Independent security review approved the direct rewrite and the three final classifier corrections;
+general review approved private source-guard cleanup. The final architecture rejection is retained:
+its broader findings were closed, while three residue/ownership defects were subsequently corrected
+directly, independently security-reviewed and covered by nine exact classifier regressions. It is not
+relabelled as an architecture approval. Parent confirmed zero dead-code findings without baseline
+waivers, genuine process-death/temporary-allocation provenance, nonempty C1, optional birth policy,
+fresh owned C2 cleanup and refusal of extra legitimate source tails. Initial selected passes and
+fabricated owner/witness evidence remain rejected, distinctly recorded in the delivery history.
+
+The bounded delivery qualifies one v5 owned operation after a sealed predecessor, not genesis,
+legacy v4 pending, general observation/profile/database/unreserved recovery or full Foundation.
+The separate native credential/coordinator lane exercises real public factories under ledger
+transactions with all six payload-free dropped-table touches; it is fixture evidence, not live
+credential provisioning. Owned local/remote branches were deleted after ancestry proof; validation
+master is current. Private evidence and the clean merged worktree await archiving/plain removal
+after readers finish. The primary checkout, live records and protected logo were untouched.
+
+The next unblocked native evidence lane exercises actual machine-receipt transport, logical
+reassignment/move, block/unblock and companion metadata preview/apply. Existing direct domain
+`acceptReceipt`/`commitAcceptedReceipt` calls are native evidence—not DML bypasses—but do not
+establish the additional public machine transport boundary. Whole-47-table recorder coverage and
+payload-free dropped-table witnesses already exist; no duplicate recorder or automatic migration
+is introduced. Auth-side continuity outbox coupling is being planned separately against actual
+native APIs. These complementary lanes remain in the existing third harness/20-workpackage
+roadmap. No Actions was queried, triggered, awaited or required, and no production provisioning,
+schema migration, archive activation, engine/format adoption or deployment is authorized here.
+
+The [native auth-outbox contract](../features/blue-whale-bw-c20-auth-outbox.md) defines the next
+tools-only v6 demotion/remove-access envelope. Read-only planning established sufficient injected
+native seams, and parent baseline verification passed 90 retained auth tests. The first envelope
+uses real Local Auth v3 repository writes, the Owner Authority coordinator and reauthentication
+grants, with auth storage disjoint from portable roots. Promotion and unwitnessed native-write
+recovery remain named limitations rather than implicit admissions. Auth and native assignment
+implementation lanes have non-overlapping ownership; neither is accepted before artifact review.
+
+The new worktree's first private toolset preparation failed while NumPy compilation exhausted
+system temporary storage. Its incomplete installation was explicitly retired and retained. A
+preparation-only wrapper now uses the existing programmatic seam to add private disk-backed
+scratch to controlled subprocesses, without changing requirements or validation policy. Preparation
+is not test acceptance; the final integrated candidate still needs its own exact local gate.
+
+Parent reconciliation of the native assignment evidence passed 73 cases across six suites. The
+new lane exercises machine receipt with authenticated nonce/credential transport, native logical
+reassign/move and block/unblock, and rollback after a real transition. Independent review is pending.
+Its companion metadata apply case reached the legacy V9 gate and refused without journal advance;
+that is not positive current-import qualification. The current V10 companion-import path is being
+investigated without changing production guards or narrowing existing import safety. Auth-outbox
+implementation continues independently; these partial results do not complete the workflow slice or F.
+
+Current import API inspection confirms that the V10 companion-v2 operator requires pristine V10
+and rejects recorder-added research schemas. Parent baseline verification passed 22 native-apply
+and assignment cases. No production validator or schema version is being relaxed. A separately
+owned test lane now pairs an explicit pristine-V10 native rehearsal with exact current-API refusal
+under the pilot recorder, preserving them as distinct claims rather than manufacturing a positive
+witness-coupled import. Native assignment review and auth-outbox implementation continue on
+non-overlapping scopes; all remaining Foundation and production holds remain explicit.
+Independent assignment review rejected three overstated evidence claims despite passing selected
+tests: calibration carry was not distinguished from default values, typed journal states were
+checked only by table names, and nonce replay lacked unchanged-state assertions. A bounded
+two-file correction now verifies exact ledger ranges and typed old/new generation states, replay
+rollback, credential-bound fixture signing and owned secret cleanup. Calibration carry remains
+unqualified until non-default native fixture evidence exists; current-import application under the
+recorder remains a separate explicit boundary, not permission to relax production guards. Auth
+outbox, current-import boundary and assignment correction lanes have non-overlapping ownership.
+
+The paired current-import test lane is reconciled: the parent rerun passes the two new cases plus
+13 retained V10 apply cases. Both evidence paths use the identical canonical companion document.
+Pristine V10 performs native preview/application, canonical proof verification and idempotent
+replay; the recorder schema rejects that same input through the current V10 API without advancing
+rows, journal, cursor, touches or schema. No source/schema-version spoofing or production validator
+change is involved. This is a pristine-native rehearsal plus a recorder refusal boundary, not a
+positive witness-coupled import or completion of F. Auth-outbox and assignment corrections remain
+active, with integrated candidate validation still owed.
+
+Parent reconciliation of the assignment evidence correction passes 77 cases across six suites.
+The exact machine-receipt ledger range verifies digests and typed old/new generation states;
+nonce replay preserves cursor, journal and rows. Fixture signing is bound to the native active
+credential identity, and owned-secret disposal preserves unrelated caller entries. Parent corrected
+the reader's ownership filter and ensured fault-fixture cleanup runs in `finally`; focused tests
+and scoped lint still pass. Bounded independent re-review is underway. Calibration carry remains
+unqualified beyond the observed fresh-config path, and paired current-import evidence is still a
+pristine native rehearsal plus recorder refusal. Auth-outbox implementation continues separately;
+integrated validation, remaining Foundation obligations and production holds are unchanged.
+The bounded assignment correction review subsequently approved both files. Parent rerun again
+passed all 77 cases, confirming exact typed receipt witnesses, nonce replay rollback, credential-
+bound fixture signing and owned-secret cleanup. Non-default calibration carry and positive
+recorder-coupled current import remain unqualified, not silently completed by this approval.
+Auth-outbox implementation is still active; its artifacts and the integrated release gate remain owed.
+
+The initial auth-outbox delivery was reconciled against its actual artifacts and the parent reran
+the planned seven suites: 125 tests pass. It remains unaccepted: signed auth source binding,
+private authority composition, exact write/witness checks, native recovery acknowledgment and the
+full genuine interruption envelope are not yet established. Architecture and security reviews are
+underway before bounded correction; the declared native matrix is execution evidence, not a waiver
+of these trust requirements. No workflow PR or full local candidate gate has begun.
+
+The separate non-authority boundary test lane is verified by 51 passing cases. It exercises the
+operative component inventory/native seed refusals for generated unsupported care/config/baseline,
+upload/reference, safe-unclassified and raw-T files, preserving source bytes and cursors. Native care
+functional execution is explicitly separated from blocked admission. These are refusal boundaries,
+not positive writer admission or full Foundation acceptance. Non-default calibration carry evidence
+continues independently, without modifying production calibration or installed source history.
+
+The non-default calibration evidence lane is now reconciled: parent verification passes 45 cases
+and scoped lint. Its generated calibration is seeded before native node-map derivation, followed by
+the genuine migration chain and recorder installation. The public reassignment/receipt/move paths
+carry two non-default offset sets into fresh revisions, checked against native operation sets,
+physical rows and decoded typed ledger changes while preserving historical calibration and events.
+This establishes fixture-native carry beyond the earlier default-only test; production calibration
+adoption and full F remain unqualified. Independent review of this evidence and the refusal-only
+non-authority boundaries is underway alongside the auth custody reviews.
+
+Independent review approved the nondefault calibration and refusal-only non-authority evidence;
+the parent integrated rerun passes 96 cases. Their bounded claims remain distinct from production
+admission or complete Foundation. Initial auth security review rejected the delivery after real
+child-process probes reproduced publication before role commitment, publication while auth stayed
+pending, and manual completion with unacknowledged audit events. Writable private authority
+exposure and missing signed source/write custody remain must-fix. Independent auth invariant tests
+are being added before correction; selected passing auth/native paths cannot waive those findings.
+The parent declared native matrix passed all four current Restic/Borg cases in 256.724 seconds.
+That is limited execution evidence, not auth-custody acceptance: the independently reproduced
+precommit/pending false-publication and manual-acknowledgment failures remain unresolved. The
+architecture review and independent invariant test lane precede bounded remediation; no full
+local candidate gate or workflow PR is justified by the native happy-path pass alone.
+
+Initial architecture review also rejected the auth delivery, identifying private issuer exposure,
+missing signed source custody, unsafe admission/fencing, premature write certification, non-native
+recovery acknowledgment and incomplete shared-executor/fault evidence. These findings are retained
+as acceptance blockers despite passing selected tests. A bounded correction now implements the
+existing native coordinator and private main-registry composition; independently owned invariants
+verify actual apply effects and unchanged refusal residue and cannot be weakened by that writer.
+
+The [workflow comparison evidence path](../features/blue-whale-bw-c20-engine-comparison.md) reuses
+the existing component/control/paired-cost harness. Parent comparison baseline verification passes
+33 cases. A separate pure report lane projects existing measurements without ranking an engine or
+promoting receipt-shaped input into trust. The new assignment/auth workflows and target-device CPU
+are not measured by the existing cost grid; engine/cut metrics cannot be replicated as per-scale
+measurements without actual execution. Native benchmarks wait for settled reviewed tools, and engine/
+format adoption remains held. Auth correction, independent invariant tests and report construction
+have disjoint ownership; no full candidate gate or workflow PR has started.
+
+Expanded independent auth invariants now exercise actual apply effects and preserved semantic
+residue, not preview alone. Parent reconciliation initially reproduced 15 failures among 16 cases;
+test-only corrections removed a spurious private-capability error-code failure and fixed pending JSON
+reading and opener capture. The corrected result is 14 failing cases and two passing baselines,
+with lint passing. The failures still demonstrate early false publication, incomplete native audit
+ACK, replay rewrites, weak source custody and privacy checks. They are mandatory correction evidence,
+not accepted or weakened to match the delivery. Auth remediation and comparison report construction
+continue on disjoint scopes; full local acceptance and PR publication remain pending.
+
+The initial pure comparison report passed 49 focused cases but remains unaccepted after producer
+inspection: mocked aggregate fields did not match actual cost output, negative signed differences
+were lost, incomplete objects could imply full namespace coverage, unknown engine labels could leak
+raw keys and a valid lower MTU was rejected. A bounded correction now grounds projection in actual
+producer shapes with per-field completeness and strict privacy. These report changes remain
+diagnostic, unranked and separate from auth remediation; no benchmark or full Foundation claim is
+made from the initial unit passes.
+The corrected report passes 45 focused cases and scoped lint in parent verification. It preserves
+negative signed differences, uses actual producer-shaped diagnostic fixtures, accepts MTU values
+at or below 1280 and keeps unknown labels/private fields out of the profile. Independent review
+now checks metric fidelity and completeness against the retained producer. Engine/target/auth and
+assignment cost gaps remain labelled unmeasured; actual comparative execution and the integrated
+release gate remain pending alongside auth-custody remediation.
+Independent report review found three remaining projection defects: idle duration was read from
+the wrong field, rejected cells were still included in startup output and incomplete I/O was
+labelled measured. The integration owner corrected those bounded requirements directly after
+repeated under-delivery, adding producer-shaped regressions and explicit missing-memory/reported-
+metadata labels. Parent verification passes 46 cases with lint; narrow independent re-review is
+underway. No measured comparative benchmark, full Foundation acceptance or engine adoption is
+inferred from this diagnostic projection work.
+The narrow report re-review subsequently approved the corrections; parent verification again
+passes all 46 cases. The report is accepted only as a pure diagnostic projection with honest
+measurement granularity and missing fields. It is not engine-cost, target-device or full-Foundation
+qualification. Auth-custody remediation remains active; real comparative execution and integrated
+release validation await verified auth artifacts and required reviews.
+
+The first auth correction is reconciled on the current worktree: the parent exact ten-suite
+acceptance passes 168 cases, including all 16 independently owned invariants. The earlier failure
+logs remain historical evidence, not a claim that current code was tested through stale resolution.
+Further inspection still identifies unclosed acceptance boundaries, including public recovery-token
+minting, optional signed source checks, unfenced recovery writes and incomplete ordinary/late-phase
+custody validation. Architecture gate two and corrective security review are underway on frozen
+code, alongside the declared native rerun and additional independent admission canaries. This is
+not full auth-custody acceptance or permission to start the integrated release gate.
+Corrective security review remains a rejection. It confirms improved official phase refusal and
+native audit ACK, but reproduces public-token bypass with false publication and ordinary cold-open
+acceptance of replaced same-revision auth state. Mandatory auth ownership and retained v6 late-phase
+plans are still incomplete. Parent selected auth reruns pass 25 cases but do not cover those defects.
+Architecture review and the separate admission canaries remain in progress before final correction;
+no full local release gate or workflow PR is justified by these partial passes.
+
+Gate-two architecture review also rejected the surviving auth boundaries. After two deliveries
+missed the same required custody/ownership contracts, the integration owner took over the protocol
+correction directly rather than issuing another overlapping writer. Registry-local authorization,
+mandatory signed initial/current allocation custody, native coordinator ordering and scoped auth
+ownership are now implemented; parent focused verification passes 43 cases with structural guards.
+The original test fixtures, independent admission attacks and genuine late-fault/recoverer-death
+matrix are being reconciled separately. This is not final auth acceptance. The un-injected native
+Local Auth login write path is explicitly refused in this tools-only envelope; seeded-session use
+does not qualify login/startup writing, and that remaining requirement stays visible.
+The new independent admission canaries pass all six cases in parent verification, covering public
+authorization bypass, foreign enrollment, cloned files/replaced directories, forged outboxes and
+ordinary cold pending refusal. Combined admission/invariant verification passes 22 cases after
+direct audit/current-custody checks. Unknown private auth entries, activation/recovery markers and
+unowned audit changes are refused. This remains partial evidence: original fixture alignment and
+genuine late-fault/recoverer-death checks are active, and final risk reviews, native comparison and
+exact integrated release acceptance are still required.
+The original auth test alignment is verified by 29 passing parent cases. Generated native auth
+state precedes signed enrollment, all four role transitions execute through real password/session/
+grant checks, and the save-before-witness negative uses an actual child fault rather than editing
+protected records. Declared staged bytes are scanned for private canaries. Focused request-lifecycle
+and genuine late-fault/recoverer-death test lanes remain active; the integration owner retains
+production ownership and will not use partial passes as final auth acceptance.
+Final security review approved the bounded late-auth coupling/refusal envelope after re-running the
+previous public token, early false-publication, live-owner and cold-source attacks. Parent verification
+passes 30 independent auth/request cases. Mechanical helper cleanup passes 43 cases with zero
+dead-code findings and no baseline waiver. The fresh declared native Restic/Borg matrix passes all
+four cases in 325.19 seconds on frozen direct production. Final architecture review still awaits
+claimant-cleanup evidence; general integration review and the integrated focused corpus are underway.
+Private historical auth custody is non-portable fixture evidence and needs retention/cleanup policy
+before production use. No full F/I, production adoption, schema migration or archive activation follows.
+General integration review approved the bounded runtime and baseline guard preservation. Its own
+temporary-filesystem run failed with I/O errors, so parent verification reran the five relevant
+guard suites on approved disk-backed scratch with headroom: 67 cases pass. Those infrastructure
+failures are not relabelled as production failures or passes. Final architecture review still waits
+on genuine claimant-cleanup evidence, and exact integrated release acceptance remains outstanding.
+The parent integrated focused corpus passes 329 cases across 25 suites on frozen direct production,
+covering the new workflow evidence and retained source/runtime guards. The active test-only
+claimant-cleanup extension was intentionally excluded until terminal reconciliation. Final
+architecture approval, comparative execution and the exact full local candidate gate remain owed;
+this integrated pass is not complete Foundation or production qualification.
+Final claimant-cleanup evidence passes 20 cases in the parent rerun, including genuine recoverer
+death after native completion before sealing and after C2 commitment before cleanup. The exact
+owned successor and semantic state remain unchanged; only owned stale claims are cleaned, and
+ordinary cold idle succeeds. Original C1 allocation bytes and event serializations and strict
+publication ancestry are checked. All writer lanes are terminal; final architecture review runs on
+the frozen integrated candidate. The existing dual-engine comparison is declared with a 128/2048
+paired-cost grid, while reconstruction uses its first source scale and auth/assignment/target-device
+costs remain unmeasured. Release acceptance and PR publication remain pending final reconciliation.
+The declared comparison retry completed and was reconciled: both native engines matched 41 typed
+tables/class-A roots, repeated original C1 after C2 and denied isolated-child source access. Four
+128/2048 fresh/reused paired-cost cells completed with classic-traced qualification. The routed
+comparison contract records the numerical observations, stable dirty-candidate source digest and
+private raw-report hash; no monotonic scaling, device-performance or engine ranking claim follows.
+Auth/assignment and engine-specific cost gaps remain unmeasured. Final architecture approval and
+the exact integrated full local gate are still required before publishing the workflow PR.
+
+### Reviewed integrated workflow candidate (2026-10-10)
+
+Final architecture, security and general integration reviews approve the bounded v6 late-auth
+coupling/refusal envelope on the direct corrected source. Parent final architecture reconciliation
+passes 26 admission/claimant cases; the 20-case phase matrix includes genuine original and recoverer
+death through publication, audit/ACK, complete-but-unsealed and post-C2 cleanup. Earlier review
+rejections, failed selected runs and the syntax-failed pre-execution comparison are retained, not
+relabelled as approvals or passing evidence. The final 26-file architecture readback confirmed the
+intended restored parser line without a reviewed protocol change.
+
+The candidate also includes independently approved assignment/fixture-native nondefault calibration,
+pristine-V10 import rehearsal plus exact recorder refusal, non-authority refusal boundaries and the
+diagnostic comparative profile. Parent integrated focused verification passes 329 cases across
+25 suites, supplemented by the final 20-case phase matrix, 67 baseline guards on disk-backed scratch
+and the four-case declared native Restic/Borg proof (325.19 seconds). Knip has zero findings, all
+changed JavaScript passes explicit lint, and structural/documentation gates pass without waivers.
+
+The candidate is now frozen for its exact 39-command local gate. Neither reviewed source nor focused/
+native tests substitute for that receipt; no workflow PR has been opened before full local acceptance.
+This is not complete Foundation: direct login/startup writing, promotion's embedded outbox, early
+auth recovery, other uncertainty/native-writer boundaries and production topology remain explicit
+limits or remaining obligations. No C03/I prerequisite, full-point admission, production provisioning,
+schema migration, archive activation, engine/format adoption or deployment is implied.
+
+### Workflow delivery and care-foundation continuation (2026-10-10)
+
+PR #910 merged at `20749d55376025b265ebe1fe4886bb4b9b0a6b55`, from exact head
+`6fa215d11b4c083c02d4c1062ddac82da12d9f1c`; both match accepted tree
+`de085232855bc0cba6f3ca83caa1097f095dc28c`. Exact local run
+`2893de1d-ce5d-4203-81fb-60e910a76bdd` passed all 39 commands in 2,114.520 seconds:
+724 Node suites / 12,569 tests, strict backend/expanded coverage, browser journeys and every
+blocking visual stage. Five conditional suites/thirteen cases were skipped; the separately
+declared four-case native Restic/Borg proof passed in 325.19 seconds. The first full-gate attempt
+failed on six deadlines in five unchanged suites. Focused reproduction passed all 73 cases, then
+the unchanged exact candidate passed the canonical retry without modified deadlines, concurrency,
+baselines or quality criteria. Failed logs remain failed evidence.
+
+Parent merged-source verification passes 96 cases: 46 assignment/calibration/import/refusal/report
+cases and 50 auth-admission/invariant/phase/request cases. An earlier combined command exceeded its
+execution limit and produced no result; it was confirmed stopped and the bounded reruns are the
+verified evidence. The merged tree is identical to the accepted tree, not a claim of another full
+merged-SHA run. Local/remote branches were deleted after ancestry proof and validation master is
+current. Fifty-one delivery evidence files and the private comparison raw report were archived and
+byte-verified; the clean prior worktree remains only until reader/toolset handoff finishes. The
+primary checkout, live data and protected logo remain untouched.
+
+The standing 47-table responsibility is change detection with explicit included/dropped/retired
+behavior, not reintroduction of seven retired writers or export of six secret tables. Complete
+pristine-native point admission and integrated I stay held. Raw T is not assumed empty: its positive
+tooling remains on C12/C13/C14's authorized path, and unqualified media is refused by Foundation.
+The documented hardware constraints and existing unranked comparative measurements are retained;
+unmeasured target CPU is not relabelled as device performance. Native login/promotion lack a top-level
+witnessed repository seam; library changes are not authorized implicitly, and that blocked lane
+does not halt unblocked tools-only Foundation work.
+
+The next [care adapter](../features/blue-whale-bw-c20-care-adapter.md) is explicit weight-append-first:
+real native records/corrections, exact byte/EOF projection, private original-allocation and immutable
+history custody, shared baseline-lock capture and cold C1/C2/idle evidence. Architecture/native API
+planning is reconciled against the original Foundation contract and 80 passing parent baseline
+cases. The implementation owns only tools, required third-harness composition and generated tests;
+parent documentation/integration/acceptance ownership is separate. Native lengths/preferences,
+remaining N/R witness coordination and uncertainty follow-ons remain owed. This increment alone
+does not complete F, unblock C03 or authorize production libraries, schema migration, archive
+activation, engine/format adoption or deployment. No fourth harness or additional workpackage exists.
+
+The first broad care dispatch returned reconnaissance without implementation; that was a scope-
+routing failure, not a technical or external blocker. The same care slice is now dependency-split
+into pure raw-byte projection, a per-instance native anchored-I/O adapter and subsequent single-owner
+authority/cold-cut integration. Parent verification passes 40 independent projection cases on the
+care worktree's own prepared Node 22.22.1 toolset, with explicit lint clean. The unit preserves exact
+raw bytes, completed LF boundaries and superseded EOF once; it creates no source authority and does
+not qualify native custody or engine reconstruction by itself. The native-I/O adapter and stable
+integration mapping remain active, followed by the original focused/native/review acceptance path.
+Independent unit review approved the byte projection but rejected the filesystem adapter after
+reproducing destructive-open, retained-alias write, failed-prepare retry and incomplete-suffix
+certification bypasses with real files. Parent verification still passes 119 existing unit/native
+anchor cases, demonstrating why selected green tests do not close these missing safeguards. A
+bounded adapter-only correction is underway alongside disjoint v7 policy/wire support. Authority,
+shared care cadence, cold-cut integration and release acceptance remain pending; no positive care
+admission or production writer change is claimed.
+
+Recovery-delivery cleanup is complete: 43 log/deepwork evidence files were copied and byte-verified
+with the exact acceptance receipt, and the historical toolset was retained as archival evidence,
+not asserted as a relocated valid runtime. After checking merged ancestry and clean status, the
+merged recovery worktree was removed without force. Its local and remote branches were already
+deleted. The workflow lane retains its own verified toolset; validation master remains current and
+the primary checkout and live records are untouched.
+
+### Care unit reconciliation and current-base integration (2026-10-11)
+
+The weight-append increment remains tools-only and incomplete. Independent adapter review
+reproduced destructive sibling-file deletion, prepared/written-byte divergence, incomplete poisoning,
+duplicate certification and insufficient allocation normalization despite the earlier passing tests.
+The integration owner added 18 real-filesystem regressions: 17 failed before remediation. The
+corrected adapter then passed 151 cases across five focused projection/native-anchor suites, with
+explicit lint clean, and independent re-review approved the compatibility unit only. Native writes
+use the privately copied planned buffer; all unlink operations are refused; append/sync failures
+poison the operation; parent certification is delivered once. Immutable history and main-registry
+authority are not established by these callbacks.
+
+The strict default-off v7 policy/wire unit has 55 cases and passed the integration owner's exact
+132-case, four-suite focused command with explicit lint. It names only native weight recording,
+refuses unsupported optional-feature combinations, preserves legacy v1–v6 contracts, and exercises
+raw-byte seed/append folding and EOF supersession without changing observation filtering. Legacy
+length-ledger reconstruction remains compatibility behavior, not admitted v7 length recording.
+Independent Gate 1 rejected four additional wire-validation gaps despite those passing tests:
+completed predecessor bytes were not compared with their raw prefix; supplied seed size/hash/offset
+metadata could produce inconsistent output; alternate base64 encodings passed as canonical; and
+native care append could carry contradictory seed metadata. Bounded remediation must demonstrate
+unchanged state on refusal and preserve legacy observation/length readability before Gate 1
+re-review. The earlier 132-case result remains unit evidence for that rejected candidate, not approval.
+
+Integration is based on current master `f5883741768518029bed4005ae6d83459a59a83d`. Explicitly owned
+care artifacts were copied and byte-verified into a fresh validation worktree; the stale generated
+index was not copied. The shared documentation owner agreed to care-first tracker/index publication
+on the current base, preserving its separately held execution-brief insertion. A five-minute read-only
+watchdog reports authoritative session status and pending-input checks; a server restart reactivated
+obsolete writer sessions, which were interrupted without discarding partial files.
+
+Private custody, actual baseline-lock cadence, immutable prefix/suffix history, cold C1/C2/idle,
+both pinned engines, original-C1 reconstruction after C2, independent integration reviews and the
+exact integrated 39-command gate remain owed. No care PR, merge, full Foundation completion,
+production-library change, deployment or adoption is claimed by this checkpoint.
+
+The current-base worktree's own private Node 22.22.1 toolset completed ordinary preparation and
+independent runtime/dependency resolution. Its initial four-unit command passed 147 cases; this
+does not supersede Gate 1's adversarial findings or establish exact integrated release acceptance.
+No previously prepared or relocated toolset receipt was reused as current-base full-gate evidence.
+
+Gate 1 remediation added 16 wire-regression cases; 14 failed against the pristine rejected source
+while two existing compatibility guards already passed. Parent acceptance of the corrected
+current-base files passed 205 cases in eight focused suites in 142.625 seconds, with explicit lint
+and whitespace checks clean. The first 120-second command was interrupted without a result and
+was confirmed stopped; the unchanged background command provided the verified result. Independent
+Gate 1 re-review remains pending. This focused evidence does not establish care custody or cold
+continuation, and no release/merge/deployment acceptance is claimed.
+
+The second Gate 1 review closed three finding groups but reproduced an explicit-null EOF hash
+being silently replaced for a nonempty tail. Three additional projection/state/seed-hash regressions
+failed before the integration owner's one-line correction; 74 wire cases then passed in two suites
+with scope lint clean. The final bounded Gate 1 re-review is pending. This preserves omitted legacy
+hashes and genuine empty-tail null hashes without accepting contradictory declared boundaries.
+
+Final Gate 1 re-review approved the bounded byte/policy/wire units, with 74 independent review
+cases and explicit-null/legacy compatibility probes passing on matching artifacts. No unresolved
+material unit finding remains. One implementation owner now begins the real native weight
+record/correction/replay custody path, immutable-history retention and baseline-lock admission.
+Cold C1/C2/idle, dual-engine reconstruction, integrated independent review and release acceptance
+remain later obligations; Gate 1 approval is not a Foundation or native-care qualification.
+
+The first live-care implementation passes the parent's 320-case, 11-suite focused command
+(27.226 seconds), scope lint and architecture/complexity/size checks. It drives native weight
+record/correction/replay and retains initial/suffix bytes outside the mutable source. Inspection
+nevertheless found unclosed private-authority boundaries: public protocol/registry access, lock
+cadence authenticated by a path rather than pinned real ownership, missing current/history/fence
+admission checks, and completion not yet tied to the cohort publication cursor. Independent
+security review precedes corrective work and cold integration; passing tests do not qualify those
+missing safeguards. Full care custody, C1/C2/idle, both engines and integrated release acceptance
+remain pending, with no care PR opened.
+
+Independent security review rejected that first live-care implementation and reproduced each bypass
+with generated fixtures: the public module surface exposed the authority signing key, database and
+custody issuers; a caller could forge a COMPLETE custody record and protected-history suffix while
+the source never changed; protected history was not chained to the source or current custody
+(source-ahead, deleted-suffix and orphan-suffix states were accepted); initial history was captured
+from the live source rather than the signed seed; and completion was a metadata digest, not a
+durable cohort publication. The 320-case focused evidence is retained as a valid baseline but does
+not qualify those safeguards. A bounded correction keeps the authority protocol and operation
+issuer private, binds custody to the real lock and chained history, and withholds completion until a
+durable publication exists; cold C1/C2/idle, both engines and integrated release acceptance remain
+later obligations.
+
+The corrected Phase 2A authority now passes the integration owner's exact 12-suite focused command
+(328 cases, 30.257 seconds) with scope lint and architecture/complexity/size checks clean. The live
+protocol and operation registry are closure-held behind three narrow entry points; immutable history
+is a cumulative chain tied to current custody and the live source; initial history comes from the
+signed seed under the real baseline lock; the final private phase is honestly `NATIVE_COMMITTED`
+with no durable-publication claim. Independent security re-review of the corrected artifacts is
+pending. Cohort publication/cursor consumption, cold C1/C2/idle, real process/PID fault evidence,
+metering, both pinned engines and live-source denial remain 2B obligations; no production
+qualification, PR or deployment is claimed.
+
+Independent security re-review approved the bounded Phase 2A corrections: every reproduced bypass
+now refuses with unchanged source and protected history, the approved unit hashes are unchanged,
+and the final private state is honestly `NATIVE_COMMITTED`. One must-fix remains for the cold
+phase — the handoff check and rebind must not skip care custody — alongside disclosed follow-ups
+(pre-write lock-pin check, custody-view label, reverse operation-id direction, real lifecycle
+repair fence). The single integration owner now runs Phase 2B: care cohort publication, cursor and
+checkpoint consumption in capture/stage/handoff/bootstrap, cold C1/C2/idle worker runs, real
+process/PID fault evidence, metering, and both pinned engines with original-C1 readback and denied
+live sources. Independent security review of the cold vertical and the exact integrated local gate
+remain owed; no PR or production qualification is claimed.
+
+Phase 2B then closed the fails-open handoff/rebind gap, wired the real cohort `care_append`
+publication, cursor and checkpoint through the approved care projection and wire, threaded care
+custody through cold reopen/bootstrap/verify/fold/handoff, added care and process-fault modes to the
+existing worker, and extended the existing dual-engine test with a care case. The integration
+owner's exact 14-suite focused command passed 338 cases in 356 seconds with the declared engine
+directory, plus scope lint and architecture/complexity/size checks. Real process faults exit 42 with
+the child PID dead, preserve the exact byte prefix, and leave a pending intent that blocks cold
+bootstrap; both pinned engines reconstruct C1/C2 and the original C1 after C2 with live source and
+cache denied. Disclosed gaps remain: only three of the process-fault boundaries are separately
+injectable without touching the approved adapter; care metering is per-operation rather than a
+standalone cost report; the pilot lifecycle/repair/restore fence and actor identity stay
+unqualified; and stage/capture rely on the fold, handoff and cold gates rather than a dedicated
+consumer refusal. Independent cold-vertical security review is pending, and the exact integrated
+local release gate, PR, merge and cleanup remain owed. No production qualification, migration,
+engine adoption or deployment is claimed.
+
+### Integrated care qualification candidate (2026-10-11)
+
+Independent review rejected the initial cold-publication path because a caller could supply a
+journal response that was not a durable publication. The corrected path uses a one-shot cohort
+channel, re-reads the publication/checkpoint before updating protected custody, and derives rebind
+scope from signed state. Parent acceptance passes 345 cases across 14 suites (365.533 seconds),
+including the declared engine case; bounded independent review approves those corrections.
+
+Native scope now uses the genuine resident-lifecycle loader and checks real repair journals,
+regeneration markers and the durable restore lock before invoking repair-clear logic. Generated
+records identify a local generated-pilot actor, not an authenticated keeper. Operation-local host
+IO measures actual full-ledger reads/hashes separately from append, journal and post-native work;
+real process tests cover short writes, file/parent sync boundaries and pre-seal failure. Parent
+acceptance passes 252 cases in ten suites (360.252 seconds), with scope/static checks clean.
+
+The coherent consumer candidate adds FIFO read reservations before awaiting locks, named care
+wrappers, baseline/observation cadence and guarded synchronous cores, plus materialized C1 source
+expectations. Parent focused evidence passes 81 cases across seven suites (34.628 seconds) and
+17 process/declared-engine cases across two suites (350.074 seconds). Independent tools-only
+data-integrity review finds no reproduced authority/history/publication bypass, but identifies
+four corrections before release validation: await lifecycle checks in read consumers; remove
+caller-controlled cold-core inputs; meter/disclose repeated custody/history verification; and
+use the real baseline lock for the pre-enrollment generator. Architecture and general reviews
+remain active. This is an implemented qualification candidate, not merged or release-accepted.
+
+The integration owner missed an earlier terminal-result reconciliation and allowed the scheduled
+watchdog to create excessive monitoring sessions. The recovered result was independently checked;
+monitoring now reuses one session and reports only new material events. No session count or
+passing unit count is substituted for delivery evidence. Exact integrated local validation,
+linked PR/merge, merged-source verification and safe cleanup remain owed. Production process-local
+restore ownership, LocalAuth/signer adoption, native-point admission and deployment stay held;
+length/preferences and other unblocked Foundation follow-ons remain explicit.
+
+The independent process/declared-engine cadence rerun passes 17 cases across two suites
+(350.074 seconds), preserving the unchanged candidate hashes. General review subsequently
+reproduced two release-blocking consumer failures: an async lifecycle assertion was not awaited,
+allowing staging before its rejection; and failed cold bootstrap transferred resource ownership
+too early, leaving the reopened publisher lock held. The candidate remains unmerged. These
+findings join the pending lifecycle-await, private cold-core, custody-cost and genesis-lock
+corrections in one integration-owned corrective pass after architecture review completes.
+Existing passing checks are retained as evidence for the reviewed candidate, not a substitute
+for the failed boundaries. No release gate or care PR is claimed.
+
+Gate 2 architecture review also rejected the integrated candidate: lower-level care inventory
+and public rebind needed mandatory read admission; actual care enablement needed comparison with
+signed enrollment; stage/enrollment lacked the required synchronous source SQL snapshot and
+pre-wait active-transaction checks; and the original genesis owner was not invalidated after C1
+sealed. It confirmed that pre-enrollment native generation already holds the actual baseline
+lock, so that earlier proposed correction is unnecessary. One integration-owned corrective pass
+addresses all material architecture/general findings and custody cost accounting, followed by
+independent focused/native acceptance and re-review. The original passing candidate remains
+unapproved at those failed boundaries; no production operation or scope waiver is implied.
+
+The corrective candidate passes the integration owner's seven-suite focused command: 88 cases
+in 43.338 seconds, with scope lint and architecture/complexity/size checks clean. General re-review
+approves the awaited lifecycle checks and post-ticket cold-resource cleanup, including a successful
+same-process retry after refusal. Data-integrity re-review approves the corrected admission/source
+pairing, transaction prechecks, publication checks and actual additive custody cost accounting.
+Both approvals match the tested candidate hashes. Gate 2 architecture re-review and the final
+process/declared-engine rerun remain pending; no full release gate, care PR or merge is claimed.
+
+The same corrected candidate also passes the integration owner's final process/declared-engine
+command: 17 cases across two suites in 352.308 seconds, including existing legacy modes. Source
+hashes remain identical to the general and data-integrity review artifacts. Gate 2 architecture
+re-review is the only outstanding review; the exact 39-command local gate has not run for this
+candidate. No care commit, PR, merge or production outcome is claimed by these focused checks.
+
+Gate 2's second review closed the asynchronous lifecycle, cold cleanup, admission/source-pair and
+stale-genesis findings, but reproduced a transaction opening after reservation and before the next
+filesystem acquisition. It also found missing-checkpoint metering masking the care-specific refusal,
+and an enablement test reaching the wrong guard through an undefined payload. The integration owner
+completed these narrow corrections directly: transaction assertions precede each baseline and
+observation acquisition attempt; absent checkpoints are classified before accounting; and the test
+uses a genuine signed enrollment with matching reopened scope. Four new acquisition-boundary
+regressions plus the coherence suite pass 14 cases with scope lint clean. Final Gate 2 review and
+broader focused/native acceptance are pending. No acceptance criterion or production hold changed.
+
+The final ordinary Gate 2 review found a local wrapper dropping the private retry assertion on
+fresh/cold paths. Its two-line forwarding correction and new fresh seed/enrollment and cold-path
+regressions pass the integration owner's 95 cases across eight suites (57.289 seconds). After the
+Owner authorized one exceptional confirmation limited to that correction, the same architecture
+reviewer independently reproduced zero acquisition attempts during genuine fresh-source SQL
+transactions and verified cold forwarding/owner cleanup. Gate 2 approves the bounded tools-only
+architecture; general and data-integrity approvals remain valid for their unchanged scopes. Final
+candidate process/declared-engine acceptance and the exact 39-command local release gate remain
+pending. No care commit, PR, merge, production participation or whole-Foundation completion is
+claimed; the existing roadmap and all production authorization holds are unchanged.
+
+The integration owner's final reviewed candidate passes 17 process/declared-engine cases across
+two suites in 356.503 seconds, including the legacy modes and weight-care cold continuation and
+reconstruction. Consumer and acquisition-regression hashes match the final architecture approval;
+the eight-suite 95-case focused receipt remains valid. All required bounded reviews are reconciled.
+The exact isolated 39-command local release gate is now the next acceptance boundary; its success
+is not inferred from these focused checks. Normal linked-PR delivery, merged-source verification,
+evidence retention and safe cleanup remain owed, followed by lengths/preferences and N/R work.
+
+The first exact local release attempt failed the dead-code gate on an unused test-helper export;
+it is retained as failed evidence, not partial release acceptance. All 13,101 executed Node tests
+passed with both coverage policies, as did frontend and sensor coverage, but 16 later commands
+were not executed after structural failure. Removing the unused helper import/re-export changes
+no native implementation or approval artifact and does not waive the zero-finding dead-code
+criterion. Focused verification and the exact integrated release command are rerun before delivery;
+the final release receipt and PR record carry the terminal result for this candidate.

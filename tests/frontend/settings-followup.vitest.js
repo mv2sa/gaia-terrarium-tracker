@@ -1,0 +1,73 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import dashboard from '../../public/html/09-tab-settings-shell-setup-dashboard.html?raw';
+import timelapse from '../../public/html/11-tab-settings-sensors-sighting-timelapse.html?raw';
+import nav from '../../public/html/04-banners-sidebar-nav.html?raw';
+import uploads from '../../public/html/07-tab-observations-uploads.html?raw';
+import { loadApp, loadAppModules } from './helpers/load-app.js';
+
+let modules, app;
+beforeEach(async () => {
+  app = await loadApp('?terrarium=custom');
+  modules = await loadAppModules();
+  document.body.innerHTML = `${dashboard}${timelapse}</div></div>`;
+  app.__setSettingsReadyForTest('custom');
+});
+
+it('keeps exactly one temperature control in Dashboard Configuration and saves through the existing scoped config endpoint', async () => {
+  const { appState } = await import('../../public/app/app-state.js');
+  appState.currentConfig = { temperatureUnit: 'c' };
+  modules.setupSystemSettingsControls();
+  modules.markSettingsFormClean('systemEngine');
+  modules.markSettingsFormClean('dashboardConfig');
+  expect(document.querySelectorAll('#temperature-unit')).toHaveLength(1);
+  expect(document.getElementById('dashboard-config-section').contains(document.getElementById('config-form'))).toBe(true);
+  expect(document.getElementById('system-engine-section')).toBeNull();
+  document.getElementById('temperature-unit').value = 'f';
+  expect(modules.isSettingsFormDirty('systemEngine')).toBe(true);
+  expect(modules.isSettingsFormDirty('dashboardConfig')).toBe(false);
+  window.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ temperatureUnit: 'f' }) }));
+  document.getElementById('config-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(modules.isSettingsFormDirty('systemEngine')).toBe(false));
+  expect(window.fetch).toHaveBeenCalledWith('/api/config?terrarium=custom', expect.objectContaining({ method: 'POST', body: JSON.stringify({ temperatureUnit: 'f' }) }));
+  expect(appState.currentConfig.temperatureUnit).toBe('f');
+  expect(document.querySelector('#config-form button').textContent).toBe('Save Temperature Unit');
+});
+
+it('preserves failed unit edits and unrelated dashboard edits', async () => {
+  modules.setupSystemSettingsControls();
+  modules.markSettingsFormClean('systemEngine'); modules.markSettingsFormClean('dashboardConfig');
+  document.getElementById('temperature-unit').value = 'f';
+  document.getElementById('terrarium-display-name').value = 'Unsaved enclosure';
+  window.fetch = vi.fn(async () => ({ ok: false }));
+  document.getElementById('config-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(document.querySelector('#config-form button').disabled).toBe(false));
+  expect(modules.isSettingsFormDirty('systemEngine')).toBe(true);
+  expect(modules.isSettingsFormDirty('dashboardConfig')).toBe(true);
+  expect(document.getElementById('temperature-unit').value).toBe('f');
+});
+
+it('opens timelapse and date/time details initially, without re-collapsing on repeat setup or category navigation', () => {
+  modules.setupSettingsSubPages(); modules.setupSettingsCollapsibles();
+  modules.activateSettingsSubPage('timelapse-capture');
+  const section = document.getElementById('timelapse-settings-section');
+  expect(section.querySelector('.settings-section-toggle').getAttribute('aria-expanded')).toBe('true');
+  expect(section.querySelector('.settings-section-content').hidden).toBe(false);
+  expect(section.querySelector('.timelapse-range').open).toBe(true);
+  modules.setupSettingsCollapsibles(); modules.activateSettingsSubPage('setup-hardware'); modules.activateSettingsSubPage('timelapse-capture');
+  expect(section.classList.contains('collapsed')).toBe(false);
+  expect(document.getElementById('timelapse-mode').value).toBe('daily-best');
+  expect(document.getElementById('timelapse-dark-enabled').checked).toBe(true);
+  expect(document.getElementById('timelapse-blur-enabled').checked).toBe(true);
+  expect(document.getElementById('timelapse-condensation-enabled').checked).toBe(true);
+});
+
+it('retains navigation and gallery instructions without redundant headings or analysis copy', () => {
+  const doc = new DOMParser().parseFromString(`${nav}${uploads}`, 'text/html');
+  expect(doc.querySelectorAll('.tab-btn')).toHaveLength(4);
+  expect(doc.querySelector('.sidebar-logo')).toBeNull();
+  expect(doc.body.textContent).not.toContain('Control Panel');
+  expect(doc.body.textContent).not.toContain('Photos are not analyzed.');
+  expect(doc.body.textContent).toContain('Camera frames, keeper photos and caretaker notes.');
+  expect(doc.querySelector('#tab-timeline #timeline-upload-dropzone')).not.toBeNull();
+  expect(doc.querySelector('#tab-uploads')).toBeNull();
+});

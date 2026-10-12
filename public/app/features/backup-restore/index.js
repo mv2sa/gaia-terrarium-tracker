@@ -1,0 +1,770 @@
+/* v8 ignore start -- Backup/restore and demo-mode DOM orchestration extracted from public/app.js; covered by smoke and app integration tests. */
+import {
+  formatBackupExportJobSummary as formatBackupExportJobSummaryViewModel,
+  formatBytes,
+  formatRestorePreviewSummary as formatRestorePreviewSummaryViewModel,
+} from '../data-protection.js';
+import { currentRole } from '../auth/role.js';
+import { clearCarePreview, requestRestoreArchive } from './care-preview.js';
+import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { createSelectiveExportController } from './selective-export.js';
+import { createStagedRestoreController } from './staged-restore.js';
+let activeCtx = null;
+let selectiveExport;
+let stagedRestore;
+const dataProtectionBindings = new WeakMap();
+let protectedRestoreFeaturePromise;
+let protectedRestoreFeature;
+function loadProtectedRestoreFeature() {
+  protectedRestoreFeaturePromise ||= import('./protected-restore.js').then(feature => {
+    protectedRestoreFeature = feature;
+    return feature;
+  });
+  return protectedRestoreFeaturePromise;
+}
+
+// Shared with the file-input change guard below (`setupDataProtectionControls()`) -- one message,
+// one literal, for the one underlying reason a v1 restore action is ever refused: an active
+// protected-restore job already owns the durable upload-once staging slot and, once past
+// `previewed`, the single global apply/rollback lock too.
+const PROTECTED_RESTORE_JOB_ACTIVE_MESSAGE = 'Resume or abort the active protected restore first.';
+const RESTORE_ARCHIVE_FALLBACK_FILENAME = 'terrarium-tracker-backup.zip';
+
+// Shared guard for both v1 restore actions (Dry Run and legacy Apply Restore): starting a v1
+// restore while a protected-restore job is active (previewed, applying, interrupted, or aborting --
+// see `hasActiveProtectedRestoreJob()` in `protected-restore.js`, the same single source of truth
+// the file-input change guard below already uses) would attempt a second concurrent upload/apply
+// against that same job -- including when the keeper never changed the file input at all and it
+// still holds the original protected-archive selection. Neither Dry Run nor legacy Apply may
+// proceed in that case: no restore request is made, and the active job/pointer/panel are left
+// completely untouched.
+//
+// Deliberately synchronous (never awaits `loadProtectedRestoreFeature()` itself): the protected-
+// restore feature module is only ever dynamically imported once something could actually make a
+// job active -- the initial protected-archive detection catch path below, or the one-time reload-
+// rehydration call in `setupDataProtectionControls()` -- so if it has not loaded yet, no protected
+// job can possibly be active yet either, and Dry Run/Apply's own synchronous "uploading..." status
+// text must not be delayed by an otherwise-pointless await on every ordinary v1 restore click.
+function blockedByActiveProtectedRestoreJob() {
+  if (!protectedRestoreFeature?.hasActiveProtectedRestoreJob()) return false;
+  showToast(PROTECTED_RESTORE_JOB_ACTIVE_MESSAGE, 'error');
+  return true;
+}
+
+export function init(ctx) {
+  activeCtx = ctx;
+  return ctx;
+}
+
+function dep(name) {
+  return activeCtx?.deps?.[name];
+}
+
+function action(name) {
+  return activeCtx?.actions?.[name];
+}
+
+function call(name, ...args) {
+  const fn = dep(name) || action(name);
+  return typeof fn === 'function' ? fn(...args) : undefined;
+}
+
+function state() { return activeCtx?.state || {}; }
+function doc() { return dep('document') || (typeof document !== 'undefined' ? document : null); }
+function closeOnboarding(...args) { return call('closeOnboarding', ...args); }
+function fetchTerrariums(...args) { return call('fetchTerrariums', ...args); }
+function applyTerrariumSettings(...args) { return call('applyTerrariumSettings', ...args); }
+function fetchConfig(...args) { return call('fetchConfig', ...args); }
+function fetchData(...args) { return call('fetchData', ...args); }
+function loadOnboardingChecklist(...args) { return call('loadOnboardingChecklist', ...args); }
+function syncStateToUrl(...args) { return call('syncStateToUrl', ...args); }
+function getActiveTabId(...args) { return call('getActiveTabId', ...args); }
+function showToast(...args) { return call('showToast', ...args); }
+function setOnboardingError(...args) { return call('setOnboardingError', ...args); }
+function populateSwitcher(...args) { return call('populateSwitcher', ...args); }
+function openOnboarding(...args) { return call('openOnboarding', ...args); }
+function setSelectedDateAndSync(...args) { return call('setSelectedDateAndSync', ...args); }
+function switchTab(...args) { return call('switchTab', ...args); }
+function readJsonResponse(...args) { return call('readJsonResponse', ...args); }
+function showConfirmDialog(...args) { return call('showConfirmDialog', ...args); }
+function anySettingsFormDirty(...args) { return call('anySettingsFormDirty', ...args); }
+function confirmDiscardSettingsChanges(...args) { return call('confirmDiscardSettingsChanges', ...args); }
+function loadTrends(...args) { return call('loadTrends', ...args); }
+function refreshSettingsFormsForTerrarium(...args) { return call('refreshSettingsFormsForTerrarium', ...args); }
+function loadBaseline(...args) { return call('loadBaseline', ...args); }
+function loadSensorAssignment(...args) { return call('loadSensorAssignment', ...args); }
+function loadSetupValidation(...args) { return call('loadSetupValidation', ...args); }
+function checkRenderStatus(...args) { return call('checkRenderStatus', ...args); }
+function invalidateSettingsForms(...args) { return call('invalidateSettingsForms', ...args); }
+
+const DEMO_GLOBAL_SURFACES = Object.freeze([
+  {
+    liveIds: ['diagnostics-live-actions', 'diagnostics-live-content'],
+    unavailableId: 'diagnostics-demo-unavailable'
+  },
+  {
+    liveIds: ['data-protection-live-controls'],
+    unavailableId: 'data-protection-demo-unavailable'
+  },
+  {
+    liveIds: ['support-diagnostics-live-controls'],
+    unavailableId: 'support-diagnostics-demo-unavailable'
+  },
+  {
+    liveIds: ['manage-terrariums-live-controls'],
+    unavailableId: 'manage-terrariums-demo-unavailable'
+  },
+  {
+    liveIds: ['passkeys-live-controls'],
+    unavailableId: 'passkeys-demo-unavailable'
+  }
+]);
+
+function setDemoGlobalSurfaceAvailability(active) {
+  const documentRef = doc();
+  if (!documentRef) return;
+  for (const surface of DEMO_GLOBAL_SURFACES) {
+    for (const liveId of surface.liveIds) {
+      const live = documentRef.getElementById(liveId);
+      if (live) live.hidden = active;
+    }
+    const unavailable = documentRef.getElementById(surface.unavailableId);
+    if (unavailable) unavailable.hidden = !active;
+  }
+}
+
+function setDemoModeRibbon(active, availabilityKnown = true) {
+  state().demoModeActive = active === true;
+  state().backupAvailabilityKnown = availabilityKnown;
+  const ribbon = doc().getElementById('demo-mode-ribbon');
+  if (ribbon) ribbon.hidden = !state().demoModeActive;
+  setDemoGlobalSurfaceAvailability(state().demoModeActive);
+  selectiveExport?.reset();
+  stagedRestore?.reset();
+  selectiveExport?.sync();
+  stagedRestore?.sync();
+  if (!active && availabilityKnown) void stagedRestore?.recover();
+  // Owner-only change-review validation (issue #388) must never fetch or display live replay
+  // state in Demo Mode. Entering Demo: its own availability check hides/resets the card, stops
+  // polling, and invalidates any outstanding request. Exiting Demo: this resyncs it for a real
+  // Owner session already on the Setup & Hardware subpage instead of leaving it blank until the
+  // next unrelated navigation.
+  call('resetArchive');
+}
+
+function setDemoLauncherAvailability(available) {
+  const documentRef = doc();
+  const button = documentRef?.getElementById('btn-start-demo-mode');
+  if (!button) return;
+  const status = documentRef.getElementById('demo-launcher-status');
+  button.disabled = !available;
+  button.dataset.demoLauncherAvailable = available ? 'true' : 'false';
+  button.setAttribute('aria-describedby', 'demo-launcher-status');
+  button.removeAttribute('title');
+  if (status) {
+    status.textContent = available
+      ? ''
+      : 'Arcadia requires Local Auth to be enabled and an authenticated session.';
+  }
+  if (available) {
+    button.removeAttribute('aria-disabled');
+  } else {
+    button.setAttribute('aria-disabled', 'true');
+  }
+}
+
+function invalidateDemoTransitionState() {
+  call('invalidateEvidenceViews');
+  const current = state();
+  current.terrariumsRegistry = [];
+  current.defaultTerrarium = null;
+  current.configCacheByTerrarium?.clear();
+  call('populateSwitcher', null);
+  Object.values(current.trendCharts || {}).forEach(chart => chart?.destroy?.());
+  Object.assign(current, {
+    currentConfig: null,
+    currentConfigTerrarium: null,
+    currentBaseline: null,
+    baselineFormTerrarium: null,
+    currentObservations: [],
+    currentTrendBuckets: [],
+    currentEnvironmentEvents: null,
+    currentUploads: [],
+    currentCaretakerNote: null,
+    caretakerDrafts: new Map(),
+    caretakerNoteGeneration: (current.caretakerNoteGeneration || 0) + 1,
+    caretakerNoteReady: false,
+    lastSensorScanByChannel: {},
+    trendCharts: {},
+    hasExistingNote: false
+  });
+  const noteInput = doc().getElementById('txt-caretaker-note');
+  if (noteInput) { noteInput.value = ''; delete noteInput.dataset.noteScope; delete noteInput.dataset.noteDirty; }
+  invalidateSettingsForms();
+}
+
+async function refreshDemoDashboard() {
+  applyTerrariumSettings();
+  await fetchConfig();
+  await fetchData();
+  await loadOnboardingChecklist();
+  const activeTab = getActiveTabId();
+  if (activeTab === 'tab-trends') {
+    await loadTrends();
+  }
+  if (activeTab === 'tab-settings') {
+    await loadSetupValidation();
+    await loadBaseline();
+    await loadSensorAssignment();
+    await checkRenderStatus();
+  }
+}
+
+async function requireAuthenticatedDemoSession() {
+  const authResp = await fetch('/api/auth/status');
+  const auth = authResp.ok ? await authResp.json() : {};
+  if (auth.enabled !== true || auth.authenticated !== true) {
+    throw new Error('Arcadia requires Local Auth and an authenticated session.');
+  }
+}
+
+export async function refreshDemoModeRibbon(authStatus = null) {
+  try {
+    let auth = authStatus;
+    if (!auth) {
+      const authResp = await fetch('/api/auth/status');
+      if (!authResp.ok) throw new Error('auth status unavailable');
+      auth = await authResp.json();
+    }
+    if (auth.enabled !== true || auth.authenticated !== true) {
+      setDemoLauncherAvailability(false);
+      state().demoTerrariumId = null;
+      invalidateDemoTransitionState();
+      setDemoModeRibbon(false);
+      return;
+    }
+    setDemoLauncherAvailability(true);
+    const resp = await fetch('/api/demo/status');
+    if (!resp.ok) throw new Error('status unavailable');
+    const data = await resp.json();
+    const active = data.provisioned === true && data.expired !== true && data.oversized !== true;
+    state().demoTerrariumId = active ? data.terrariumId : null;
+    if (!active) invalidateDemoTransitionState();
+    setDemoModeRibbon(active);
+  } catch (_) {
+    setDemoLauncherAvailability(false);
+    state().demoTerrariumId = null;
+    invalidateDemoTransitionState();
+    setDemoModeRibbon(false, false);
+  }
+}
+
+export function demoAssetImageUrl(imageRef = '') {
+  const prefix = 'demo://assets/';
+  if (!String(imageRef).startsWith(prefix)) return '';
+  const assetId = String(imageRef).slice(prefix.length);
+  return `/api/images/timelapse/demo-asset/${encodeURIComponent(assetId)}`;
+}
+
+async function enterDemoSandbox() {
+  call('invalidateEvidenceViews');
+  const resp = await fetch('/api/demo/provision', { method: 'POST' });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || 'Failed to provision demo workspace');
+  state().demoTerrariumId = data.terrariumId;
+  setDemoModeRibbon(true);
+  invalidateDemoTransitionState();
+  state().selectedDate = data.anchorDate || state().selectedDate;
+  const dateInput = doc().getElementById('date-select');
+  if (dateInput) dateInput.value = state().selectedDate;
+  await fetchTerrariums();
+  await refreshDemoDashboard();
+  syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium);
+  return data;
+}
+
+export async function startDemoModeFromOnboarding() {
+  const btn = doc().getElementById('btn-start-demo-mode');
+  const originalText = btn?.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Preparing demo…';
+  }
+  try {
+    await requireAuthenticatedDemoSession();
+    await enterDemoSandbox();
+    state().onboardingInitial = false;
+    doc().body.classList.remove('onboarding-initial');
+    closeOnboarding();
+    showToast('Demo workspace is ready. Synthetic sample data is loaded in the dashboard.', 'success');
+  } catch (err) {
+    if (err.message.includes('requires Local Auth')) setDemoLauncherAvailability(false);
+    setOnboardingError(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = btn.dataset.demoLauncherAvailable === 'false';
+      btn.textContent = originalText || '🧪 Explore Demo';
+    }
+  }
+}
+
+export async function autoEnterDemoSandboxForDemoRole() {
+  if (currentRole() !== 'demo') return;
+  if (state().demoModeActive === true) return;
+  try {
+    await enterDemoSandbox();
+  } catch (err) {
+    console.error('Auto-enter demo sandbox failed:', err);
+    showToast(err.message || 'Could not enter demo sandbox.', 'error');
+  }
+}
+
+export async function resetDemoMode() {
+  const confirmed = await showConfirmDialog({
+    title: 'Reset Arcadia demo?',
+    message: 'This discards only your current Demo Mode edits and restores the pristine synthetic scenario.',
+    icon: '🧪',
+    confirmLabel: 'Reset Demo',
+    cancelLabel: 'Cancel',
+    variant: 'danger'
+  });
+  if (!confirmed) return;
+  const btn = doc().getElementById('btn-reset-demo-mode');
+  const originalText = btn?.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Resetting…';
+  }
+  call('invalidateEvidenceViews');
+  try {
+    const resp = await fetch('/api/demo/reset', { method: 'POST' });
+    const data = await readJsonResponse(resp, 'Failed to reset demo workspace.');
+    if (!resp.ok) throw new Error(data.error || 'Failed to reset demo workspace.');
+    state().demoTerrariumId = data.terrariumId || state().demoTerrariumId;
+    setDemoModeRibbon(true);
+    invalidateDemoTransitionState();
+    state().selectedDate = data.anchorDate || state().selectedDate;
+    const dateInput = doc().getElementById('date-select');
+    if (dateInput) dateInput.value = state().selectedDate;
+    await fetchTerrariums();
+    await refreshDemoDashboard();
+    syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium);
+    showToast('Arcadia was restored to its pristine synthetic scenario.', 'success');
+  } catch (err) {
+    showToast(err.message || 'Failed to reset demo workspace.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText || 'Reset Demo';
+    }
+  }
+}
+
+export async function exitDemoMode() {
+  call('invalidateEvidenceViews');
+  try {
+    const resp = await fetch('/api/demo', { method: 'DELETE' });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      throw new Error(data.error || 'Failed to clear demo workspace.');
+    }
+  } catch (err) {
+    showToast(err.message || 'Failed to clear demo workspace.', 'error');
+    return;
+  }
+  state().demoTerrariumId = null;
+  setDemoModeRibbon(false);
+  invalidateDemoTransitionState();
+  const { needsSetup } = await fetchTerrariums();
+  if (needsSetup) {
+    state().activeTerrarium = null;
+    state().defaultTerrarium = null;
+    state().terrariumsRegistry = [];
+    populateSwitcher(null);
+    syncStateToUrl(state().selectedDate, getActiveTabId(), '');
+    showToast('Demo workspace cleared. Create your first terrarium to continue.', 'info');
+    openOnboarding(true);
+    return;
+  }
+  await refreshDemoDashboard();
+  syncStateToUrl(state().selectedDate, getActiveTabId(), state().activeTerrarium, { replace: true });
+  showToast('Demo workspace cleared.', 'info');
+}
+
+function setRestorePreviewOutput(value) {
+  const output = doc().getElementById('restore-preview-output');
+  if (output) output.textContent = value;
+  const actions = doc().getElementById('restore-audit-actions');
+  if (actions) {
+    actions.hidden = true;
+    actions.innerHTML = '';
+  }
+}
+
+function setDataProtectionBusy(busy) {
+  state().dataProtectionBusy = busy === true;
+}
+
+function formatBackupBytes(bytes) {
+  return formatBytes(bytes);
+}
+
+function formatBackupExportJobSummary(job, options = {}) {
+  return formatBackupExportJobSummaryViewModel(job, options);
+}
+
+function formatRestorePreviewSummary(data) {
+  return formatRestorePreviewSummaryViewModel(data);
+}
+
+export function showRestoreAuditActions(audit) {
+  const actions = doc().getElementById('restore-audit-actions');
+  if (!actions) return;
+  actions.innerHTML = '';
+  if (!audit?.view_latest_data_date) {
+    actions.hidden = true;
+    return;
+  }
+  const button = doc().createElement('button');
+  button.type = 'button';
+  button.className = 'btn secondary small';
+  button.textContent = `View latest restored data (${audit.view_latest_data_date})`;
+  button.addEventListener('click', () => {
+    setSelectedDateAndSync(audit.view_latest_data_date, 'tab-timeline');
+    switchTab('tab-timeline');
+  });
+  actions.appendChild(button);
+  actions.hidden = false;
+}
+
+function selectedRestoreArchiveFile() {
+  const input = doc().getElementById('restore-archive-file');
+  const file = input?.files?.[0];
+  if (!file) throw new Error('Choose a backup ZIP first.');
+  return file;
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function backupJobIsComplete(job) {
+  return job?.status === 'ready' || job?.status === 'failed' || job?.phase === 'failed';
+}
+
+function backupJobFailed(job) {
+  return job?.status === 'failed' || job?.phase === 'failed';
+}
+
+async function startBackupExportJob() {
+  const resp = await fetch('/api/backup/export/jobs', { method: 'POST' });
+  const data = await readJsonResponse(resp);
+  if (resp.status === 409 && data.active_job_id) {
+    setRestorePreviewOutput(`Backup export progress\nStatus: Running\nPhase: existing job\nAction: Attached to the backup export already in progress.`);
+    return { job_id: data.active_job_id, status: 'running', phase: 'existing' };
+  }
+  if (!resp.ok) throw new Error(data.error || 'Failed to start backup export.');
+  return data;
+}
+
+async function fetchBackupExportJob(jobId) {
+  const resp = await fetch(`/api/backup/export/jobs/${encodeURIComponent(jobId)}`);
+  const data = await readJsonResponse(resp);
+  if (!resp.ok) throw new Error(data.error || 'Failed to refresh backup export progress.');
+  return data;
+}
+
+async function pollBackupExportJob(job, onProgress) {
+  let current = job;
+  if (typeof onProgress === 'function') onProgress(current);
+  setRestorePreviewOutput(formatBackupExportJobSummary(current));
+  while (!backupJobIsComplete(current)) {
+    await sleep(750);
+    current = await fetchBackupExportJob(current.job_id);
+    if (typeof onProgress === 'function') onProgress(current);
+    setRestorePreviewOutput(formatBackupExportJobSummary(current));
+  }
+  return current;
+}
+
+async function downloadReadyBackupExportJob(jobId) {
+  const resp = await fetch(`/api/backup/export/jobs/${encodeURIComponent(jobId)}/download`);
+  if (!resp.ok) {
+    const data = await readJsonResponse(resp);
+    throw new Error(data.error || 'Backup export finished but download was not ready.');
+  }
+  const blob = await resp.blob();
+  const url = URL.createObjectURL(blob);
+  const link = doc().createElement('a');
+  const disposition = resp.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  link.href = url;
+  link.download = match ? match[1] : 'terrarium-tracker-backup.zip';
+  doc().body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function downloadBackupArchive() {
+  const btn = doc().getElementById('btn-download-backup');
+  const originalText = btn?.textContent;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Starting…';
+  }
+  setDataProtectionBusy(true);
+  let lastJob = null;
+  try {
+    const started = await startBackupExportJob();
+    lastJob = started;
+    if (btn) btn.textContent = 'Preparing…';
+    lastJob = await pollBackupExportJob(started, job => { lastJob = job; });
+    if (backupJobFailed(lastJob)) {
+      throw new Error(lastJob.error?.message || 'Backup export failed.');
+    }
+    if (btn) btn.textContent = 'Downloading…';
+    await downloadReadyBackupExportJob(lastJob.job_id);
+    setRestorePreviewOutput(`${formatBackupExportJobSummary(lastJob)}\nDownload started.`);
+    showToast('Backup archive downloaded.', 'success');
+  } catch (err) {
+    const failureSummary = lastJob
+      ? formatBackupExportJobSummary({
+          ...lastJob,
+          status: backupJobFailed(lastJob) ? lastJob.status : 'failed',
+          phase: backupJobFailed(lastJob) ? lastJob.phase : 'download',
+          error: lastJob.error || { message: err.message }
+        })
+      : `Backup export failed\nStatus: Failed\nPhase: start\nError: ${err.message}\nAction: Try Download Backup again. If it fails again, download diagnostics or check server logs.`;
+    setRestorePreviewOutput(failureSummary);
+    showToast(err.message, 'error');
+  } finally {
+    setDataProtectionBusy(false);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText || 'Download Backup';
+    }
+  }
+}
+
+export async function restoreArchiveRequest(apply = false) {
+  const mode = doc().getElementById('restore-mode')?.value || 'additive';
+  let archiveFile;
+  try { archiveFile = selectedRestoreArchiveFile(); }
+  catch (error) { clearCarePreview(state()); throw error; }
+  return requestRestoreArchive({ state: state(), deps: { fetch: (...args) => fetch(...args) } }, archiveFile, mode, apply,
+    () => (doc().getElementById('restore-mode')?.value || 'additive') === mode ? doc().getElementById('restore-archive-file')?.files?.[0] : null,
+    RESTORE_ARCHIVE_FALLBACK_FILENAME);
+}
+
+export async function dryRunRestoreArchive() {
+  if (blockedByActiveProtectedRestoreJob()) return;
+  clearCarePreview(state());
+  const btn = doc().getElementById('btn-restore-dry-run');
+  const originalText = btn?.textContent;
+  setDataProtectionBusy(true);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Previewing…';
+  }
+  try {
+    const file = selectedRestoreArchiveFile();
+    setRestorePreviewOutput(`Restore dry-run progress\nStatus: Uploading backup ZIP\nArchive: ${file.name || 'selected backup.zip'} (${formatBackupBytes(file.size || 0)})\nAction: Keep this page open while the archive uploads and the server validates checksums.`);
+    showToast('Uploading backup ZIP for dry-run preview…', 'info');
+    const data = await restoreArchiveRequest(false);
+    setRestorePreviewOutput(formatRestorePreviewSummary(data));
+    showToast('Restore dry-run complete. Review the preview before applying.', 'success');
+  } catch (err) {
+    if (err.code === 'PROTECTED_RESTORE_JOB_REQUIRED') {
+      setRestorePreviewOutput('Protected resident archive detected. Switching to the protected restore preview below…');
+      const feature = await loadProtectedRestoreFeature();
+      feature.init(activeCtx);
+      await feature.handleProtectedRestoreDetected(selectedRestoreArchiveFile());
+      return;
+    }
+    setRestorePreviewOutput(`Restore dry-run failed\nError: ${err.message}`);
+    showToast(err.message, 'error');
+  } finally {
+    setDataProtectionBusy(false);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText || 'Dry Run';
+    }
+  }
+}
+
+export async function applyRestoreArchive() {
+  if (blockedByActiveProtectedRestoreJob()) return;
+  const proceed = await showConfirmDialog({
+    title: 'Apply restore?',
+    message: 'This can write terrarium data. Run and review Dry Run first. Additive mode refuses conflicts; overwrite mode replaces explicit conflicting files.',
+    icon: '⚠️',
+    confirmLabel: 'Apply restore',
+    cancelLabel: 'Cancel',
+    variant: 'danger'
+  });
+  if (!proceed) return;
+  if (anySettingsFormDirty()) {
+    const discard = await confirmDiscardSettingsChanges({ reason: 'apply a restore' });
+    if (!discard) return;
+  }
+  const btn = doc().getElementById('btn-restore-apply');
+  const originalText = btn?.textContent;
+  setDataProtectionBusy(true);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Applying…';
+  }
+  try {
+    const file = selectedRestoreArchiveFile();
+    setRestorePreviewOutput(`Restore apply progress\nStatus: Uploading backup ZIP\nArchive: ${file.name || 'selected backup.zip'} (${formatBackupBytes(file.size || 0)})\nAction: Keep this page open while the archive uploads, validates, and applies.`);
+    showToast('Uploading backup ZIP for restore apply…', 'info');
+    const data = await restoreArchiveRequest(true);
+    const previewWithAudit = { ...(data.preview || {}), restore_audit: data.restore_audit };
+    setRestorePreviewOutput(`${formatRestorePreviewSummary(previewWithAudit)}\n\nApplied restore: ${data.files_written?.length || 0} file(s) written.`);
+    showRestoreAuditActions(data.restore_audit);
+    showToast(`Restore applied: ${data.files_written?.length || 0} file(s) written.`, 'success');
+    await fetchTerrariums();
+    setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
+    applyTerrariumSettings();
+    fetchConfig();
+    fetchData();
+    call('resetArchive');
+    if (getActiveTabId() === 'tab-trends') loadTrends();
+    await refreshSettingsFormsForTerrarium(state().activeTerrarium, { confirmDirty: false });
+  } catch (err) {
+    clearCarePreview(state());
+    if (err.code === 'PROTECTED_RESTORE_JOB_REQUIRED') {
+      setRestorePreviewOutput('Protected resident archive detected. Preview it below before applying.');
+      const feature = await loadProtectedRestoreFeature();
+      feature.init(activeCtx);
+      await feature.handleProtectedRestoreDetected(selectedRestoreArchiveFile());
+      return;
+    }
+    setRestorePreviewOutput(err.message);
+    showToast(err.message, 'error');
+  } finally {
+    setDataProtectionBusy(false);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = originalText || 'Apply Restore';
+    }
+  }
+}
+
+async function refreshAfterStagedRestore(data) {
+  showRestoreAuditActions(data.restore_audit);
+  selectiveExport?.reset();
+  await fetchTerrariums();
+  setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
+  applyTerrariumSettings();
+  await fetchConfig();
+  await fetchData();
+  call('resetArchive');
+  if (getActiveTabId() === 'tab-trends') loadTrends();
+  await refreshSettingsFormsForTerrarium(state().activeTerrarium, { confirmDirty: false });
+  selectiveExport?.sync();
+}
+
+function setupSelectiveBackupControls(signal) {
+  const ctx = activeCtx;
+  selectiveExport = createSelectiveExportController(ctx, {
+    document: doc(), window: ctx.deps.window || window,
+    fetch: (...args) => fetch(...args), currentRole, showToast,
+    isRestoreActive: () => Boolean(stagedRestore?.active() || protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
+    syncRestore: () => stagedRestore?.sync(),
+    navigateProtectedProfile: async () => {
+      if (anySettingsFormDirty() && !await confirmDiscardSettingsChanges({ reason: 'open Residents & Care' })) return;
+      ctx.deps.activateSettingsSubPage?.('residents-care', { focusPanel: true, syncUrl: true });
+    }
+  });
+  stagedRestore = createStagedRestoreController(ctx, {
+    document: doc(), window: ctx.deps.window || window,
+    fetch: (...args) => fetch(...args), currentRole, showToast, showConfirmDialog,
+    anySettingsFormDirty, confirmDiscardSettingsChanges,
+    onApplied: refreshAfterStagedRestore,
+    isProtectedActive: () => Boolean(protectedRestoreFeature?.hasActiveProtectedRestoreJob()),
+    adoptProtectedJob: async job => {
+      const feature = await loadProtectedRestoreFeature();
+      feature.init(ctx);
+      feature.adoptStagedProtectedRestoreJob(job);
+    },
+    syncExport: () => selectiveExport?.sync()
+  });
+  selectiveExport.bind({ signal });
+  stagedRestore.bind({ signal });
+}
+
+// An active protected-restore job (previewed, applying, interrupted, or aborting) has durable
+// server-side state -- an owner-token lock, a staged upload, and possibly already-published media
+// or a baseline. Silently resetting that job just because the keeper picked a different file in
+// the plain v1 file input would abandon it in a recoverable-but-now-invisible state, with its
+// localStorage reload-recovery pointer and the panel both gone. So a new selection while a
+// protected job is active is rejected outright: only the newly chosen file is discarded (the input
+export function setupDemoControls({ signal } = {}) {
+  const options = signal ? { signal } : undefined;
+  const d = doc();
+  const btnStart = d?.getElementById('btn-start-demo-mode');
+  const btnExit = d?.getElementById('btn-exit-demo-mode');
+  if (btnStart) {
+    btnStart.addEventListener('click', startDemoModeFromOnboarding, options);
+    if (currentRole() === 'demo') btnStart.hidden = true;
+  }
+  d?.getElementById('btn-reset-demo-mode')?.addEventListener('click', resetDemoMode, options);
+  if (btnExit) {
+    btnExit.addEventListener('click', exitDemoMode, options);
+    if (currentRole() === 'demo') btnExit.hidden = true;
+  }
+}
+
+// itself is cleared), and the existing job/pointer/panel are left completely untouched with normal
+// guidance to Resume or Abort it first. `dryRunRestoreArchive()`/`applyRestoreArchive()` above
+// guard against the same active job through the identical `hasActiveProtectedRestoreJob()` source
+// of truth (`blockedByActiveProtectedRestoreJob()`), including when the keeper never changes the
+// file input at all and it still holds the original protected-archive selection.
+export function setupDataProtectionControls({ signal } = {}) {
+  if (signal?.aborted) return;
+  const bindingCtx = activeCtx;
+  const root = doc()?.getElementById('data-protection-live-controls');
+  if (root && dataProtectionBindings.get(root)) return;
+  if (root) {
+    dataProtectionBindings.set(root, true);
+    signal?.addEventListener('abort', () => dataProtectionBindings.delete(root), { once: true });
+  }
+  const options = signal ? { signal } : undefined;
+  const selective = Boolean(doc()?.getElementById('backup-selective'));
+  if (selective) setupSelectiveBackupControls(signal);
+  doc()?.getElementById('restore-mode')?.addEventListener('change', () => clearCarePreview(state()), options);
+  if (!selective) {
+    doc()?.getElementById('btn-download-backup')?.addEventListener('click', downloadBackupArchive, options);
+    doc()?.getElementById('btn-restore-dry-run')?.addEventListener('click', dryRunRestoreArchive, options);
+    doc()?.getElementById('btn-restore-apply')?.addEventListener('click', applyRestoreArchive, options);
+  }
+  doc()?.getElementById('restore-archive-file')?.addEventListener('change', async () => {
+    clearCarePreview(state());
+    const feature = protectedRestoreFeature || await loadProtectedRestoreFeature();
+    if (signal?.aborted || activeCtx !== bindingCtx) return;
+    feature.init(bindingCtx);
+    if (!feature.hasActiveProtectedRestoreJob()) return;
+    const input = doc()?.getElementById('restore-archive-file');
+    if (input) input.value = '';
+    showToast(PROTECTED_RESTORE_JOB_ACTIVE_MESSAGE, 'error');
+  }, options);
+  loadProtectedRestoreFeature().then(feature => {
+    if (signal?.aborted || activeCtx !== bindingCtx) return;
+    feature.init(bindingCtx);
+    feature.setupProtectedRestoreControls({ signal });
+    // Reload recovery: a protected restore job durably exists server-side even after the browser
+    // reloads mid-recovery, so rehydrate any persisted job id/hash through the existing GET-by-id
+    // status endpoint once, here, at initialization -- never inside `init()` itself, which is
+    // re-invoked every time a protected archive is (re-)detected.
+    feature.rehydrateProtectedRestoreJob();
+  });
+  registerUnloadGuard('data-protection', () => Boolean(state().dataProtectionBusy));
+}
+
+export function bindBackupRestoreControls(ctx, ports = {}, { signal } = {}) {
+  if (ctx) init(ctx);
+  setupDemoControls({ signal });
+  setupDataProtectionControls({ signal });
+}

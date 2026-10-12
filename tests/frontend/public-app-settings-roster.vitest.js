@@ -1,0 +1,371 @@
+import { describe, expect, it, vi } from 'vitest';
+import { loadApp, loadAppModules } from './helpers/load-app.js';
+let careProfileDownloadFilename;
+let collectResidentsForBaseline;
+let downloadCareProfileMarkdown;
+let renderCareProfiles;
+let renderResidentRoster;
+let setupResidentRosterControls;
+let appState;
+
+async function boot(search = '') {
+  const app = await loadApp(search);
+  ({ careProfileDownloadFilename, collectResidentsForBaseline, downloadCareProfileMarkdown, renderCareProfiles, renderResidentRoster, setupResidentRosterControls } = await loadAppModules());
+  // `loadApp()` calls `vi.resetModules()`, so a stale top-level `appState` import would be a
+  // different instance from the one the freshly (re)loaded app graph actually reads/writes.
+  // Re-import after boot to get the same live instance `roster.js`/`terrarium-manager` use.
+  ({ appState } = await import('../../public/app/app-state.js'));
+  return app;
+}
+describe('Settings resident roster', () => {
+    it('renders multiple residents and collects the selected primary resident for save', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.innerHTML += `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+
+      const baseline = {
+        primary_resident_id: 'picasso',
+        residents: [
+          {
+            id: 'picasso',
+            name: 'Picasso',
+            species: 'Correlophus ciliatus',
+            gender: 'female',
+            gender_confirmed: true,
+            diet: ['Pangea'],
+            identity_notes: 'Bright eye ring and green dorsal markings',
+            false_positive_notes: 'Cork bark shadows near the side branch',
+            photo: 'residents/picasso/profile.jpg',
+            reference_photos: { head: 'residents/picasso/head.jpg', body: 'residents/picasso/body.jpg', side: 'residents/picasso/side.jpg' },
+            reference_photo_quality: { profile: 'excellent', head: 'usable', body: 'needs_replacement' },
+            reference_photo_scores: {
+              profile: { overall: 88, animal_visibility: 92, slot_fit: 85, recognition_helpfulness: 87, notes: 'Clear profile reference.' },
+              head: { overall: 64, animal_visibility: 70, slot_fit: 60, recognition_helpfulness: 62, notes: 'Head is partly obscured.' }
+            },
+            active: true
+          },
+          { id: 'mango', name: 'Mango', species: 'Correlophus ciliatus', gender: 'male', active: true },
+          { id: 'retired', name: 'Retired', species: 'Correlophus ciliatus', active: false }
+        ]
+      };
+
+      renderResidentRoster(baseline);
+      expect(document.querySelectorAll('.resident-card')).toHaveLength(2);
+      expect(document.getElementById('res-name').value).toBe('Picasso');
+      expect(document.querySelector('[data-resident-photo-preview]')).toBeNull();
+      expect(document.querySelector('[data-resident-field="identity_notes"]')).toBeNull();
+      expect(collectResidentsForBaseline(baseline).residents[0].reference_photos).toEqual(baseline.residents[0].reference_photos);
+
+      document.querySelector('.resident-card[data-resident-id="mango"] .resident-primary').checked = true;
+      document.querySelector('.resident-card[data-resident-id="picasso"]').remove();
+
+      const collected = collectResidentsForBaseline(baseline);
+      expect(collected.primary_resident_id).toBe('mango');
+      expect(collected.resident).toMatchObject({ id: 'mango', name: 'Mango', active: true });
+      expect(collected.residents.find(r => r.id === 'picasso')).toMatchObject({ active: false });
+      expect(collected.residents.find(r => r.id === 'retired')).toMatchObject({ active: false });
+    });
+
+    it('always renders the remove button visible-but-disabled and the primary radio disabled (EV-01A2 topology lock)', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.innerHTML += `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+
+      renderResidentRoster({
+        primary_resident_id: 'picasso',
+        residents: [
+          { id: 'picasso', name: 'Picasso', species: 'Correlophus ciliatus', active: true }
+        ]
+      });
+      expect(document.querySelector('.resident-remove').hidden).toBe(false);
+      expect(document.querySelector('.resident-remove').disabled).toBe(true);
+      expect(document.querySelector('.resident-primary').disabled).toBe(true);
+      expect(document.getElementById('btn-add-resident').disabled).toBe(true);
+
+      renderResidentRoster({
+        primary_resident_id: 'picasso',
+        residents: [
+          { id: 'picasso', name: 'Picasso', species: 'Correlophus ciliatus', active: true },
+          { id: 'mango', name: 'Mango', species: 'Correlophus ciliatus', active: true }
+        ]
+      });
+      // Still disabled regardless of how many active residents exist -- unlike a plain
+      // "hide when only one remains" capacity rule, topology stays locked at every count.
+      document.querySelectorAll('.resident-remove').forEach(button => {
+        expect(button.hidden).toBe(false);
+        expect(button.disabled).toBe(true);
+      });
+    });
+
+    it('renders an exact "No active residents" empty state without fabricating a blank card', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.innerHTML += `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+
+      renderResidentRoster({ primary_resident_id: null, resident: null, residents: [] });
+
+      expect(document.querySelectorAll('.resident-card')).toHaveLength(0);
+      const empty = document.querySelector('#resident-roster .empty-state');
+      expect(empty).not.toBeNull();
+      expect(empty.textContent).toContain('No active residents');
+      expect(empty.textContent).not.toContain('This enclosure currently has no active resident');
+      expect(empty.textContent).not.toContain('Environment, sensors, schedules');
+      expect(document.getElementById('resident-roster-status').textContent).toBe('No active residents configured.');
+      expect(document.getElementById('btn-add-resident').disabled).toBe(true);
+    });
+
+    it('renders up to five active residents and keeps Add disabled at the cap (topology stays locked either way)', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.innerHTML += `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+
+      renderResidentRoster({
+        primary_resident_id: 'resident-1',
+        residents: [1, 2, 3, 4, 5].map(n => ({
+          id: `resident-${n}`,
+          name: `Resident ${n}`,
+          species: 'Correlophus ciliatus',
+          active: true
+        }))
+      });
+
+      expect(document.querySelectorAll('.resident-card')).toHaveLength(5);
+      expect(document.getElementById('resident-roster-status').textContent).toBe('5/5 active residents configured.');
+      expect(document.getElementById('btn-add-resident').disabled).toBe(true);
+    });
+
+    it('renders shared care profiles and resident profile selections', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.innerHTML += `
+        <h3 id="care-sheet-title"></h3>
+        <p id="care-sheet-description"></p>
+        <button type="button" id="btn-generate-care-sheet"></button>
+        <p id="sighting-profile-description"></p>
+        <label id="sighting-profile-label"></label>
+        <form id="baseline-form">
+          <div id="resident-roster"></div>
+          <div id="care-profiles"></div>
+          <div id="care-reconciliation"></div>
+          <textarea id="care-sheet"></textarea>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+
+      const baseline = {
+        primary_resident_id: 'picasso',
+        care_profiles: [
+          { id: 'correlophus-ciliatus', species: 'Correlophus ciliatus', common_name: 'Crested gecko', care_sheet: 'Shared care', source: 'keeper' }
+        ],
+        residents: [
+          { id: 'picasso', name: 'Picasso', species: 'Correlophus ciliatus', care_profile_id: 'correlophus-ciliatus', care_overrides: { diet: ['extra insects'], health_notes: 'Monitor weight' }, active: true },
+          { id: 'mango', name: '', species: 'Correlophus ciliatus', care_profile_id: 'correlophus-ciliatus', active: true }
+        ]
+      };
+      renderResidentRoster(baseline);
+      renderCareProfiles(baseline);
+      setupResidentRosterControls();
+      expect(document.getElementById('care-sheet-title').textContent).toBe('📋 Care Profiles');
+      expect(document.getElementById('care-sheet-description').textContent).toContain('Care profiles are shared');
+      expect(document.querySelectorAll('.care-profile-card')).toHaveLength(1);
+      expect(document.querySelector('.care-profile-download').textContent).toContain('Download .md');
+      expect(document.querySelector('[data-care-profile-field="care_sheet"]').value).toBe('Shared care');
+      expect(document.querySelector('.resident-card[data-resident-id="picasso"] [data-resident-field="care_profile_id"]').value).toBe('correlophus-ciliatus');
+      expect(document.querySelector('.resident-card[data-resident-id="picasso"] [data-resident-field="care_profile_id"] option[value=""]').textContent).toBe('None / no care profile');
+      expect(document.querySelector('.resident-card[data-resident-id="picasso"] [data-resident-field="override_diet"]').value).toBe('extra insects');
+      expect(document.querySelector('.resident-card[data-resident-id="picasso"] [data-resident-field="override_health_notes"]').value).toBe('Monitor weight');
+      expect(document.getElementById('sighting-profile-description').textContent).toBe('');
+      expect(document.getElementById('sighting-profile-label').textContent).toBe('');
+
+      document.querySelector('.resident-card[data-resident-id="mango"] .resident-primary').checked = true;
+      document.querySelector('.resident-card[data-resident-id="mango"] .resident-primary').dispatchEvent(new Event('change', { bubbles: true }));
+      expect(document.getElementById('care-sheet-description').textContent).toContain('Correlophus ciliatus uses the selected profile');
+      expect(document.getElementById('sighting-profile-description').textContent).toBe('');
+
+      document.querySelector('.resident-card[data-resident-id="mango"] input[data-resident-field="name"]').value = '   ';
+      document.querySelector('.resident-card[data-resident-id="mango"] input[data-resident-field="name"]').dispatchEvent(new Event('input', { bubbles: true }));
+      expect(document.getElementById('care-sheet-description').textContent).toContain('Correlophus ciliatus uses the selected profile');
+    });
+
+    it('downloads the current unsaved care profile Markdown with a safe filename', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.innerHTML += `
+        <div id="care-profiles">
+          <div class="care-profile-card" data-care-profile-id="crestie">
+            <input data-care-profile-field="species" value="Correlophus ciliatus">
+            <input data-care-profile-field="common_name" value="Crested Gecko!">
+            <textarea data-care-profile-field="care_sheet"># Draft care\n\nUnsaved keeper note.</textarea>
+          </div>
+        </div>
+      `;
+      const originalCreate = window.URL.createObjectURL;
+      const originalRevoke = window.URL.revokeObjectURL;
+      const originalClick = window.HTMLAnchorElement.prototype.click;
+      const OriginalBlob = global.Blob;
+      let blob;
+      global.Blob = vi.fn(function Blob(parts, options) { return { parts, options }; });
+      window.URL.createObjectURL = vi.fn(value => {
+        blob = value;
+        return 'blob:care-profile';
+      });
+      window.URL.revokeObjectURL = vi.fn();
+      window.HTMLAnchorElement.prototype.click = vi.fn(function click() {
+        this.dataset.clicked = 'true';
+      });
+
+      const card = document.querySelector('.care-profile-card');
+      expect(careProfileDownloadFilename(card)).toBe('crested-gecko-care-profile.md');
+      expect(downloadCareProfileMarkdown(card)).toBe(true);
+
+      expect(window.URL.createObjectURL).toHaveBeenCalledTimes(1);
+      expect(blob).toEqual({
+        parts: ['# Draft care\n\nUnsaved keeper note.'],
+        options: { type: 'text/markdown;charset=utf-8' }
+      });
+      expect(window.URL.revokeObjectURL).toHaveBeenCalledWith('blob:care-profile');
+      expect(document.querySelector('a[download]')).toBeNull();
+
+      global.Blob = OriginalBlob;
+      window.URL.createObjectURL = originalCreate;
+      window.URL.revokeObjectURL = originalRevoke;
+      window.HTMLAnchorElement.prototype.click = originalClick;
+    });
+
+    it('does not download a blank care profile', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.insertAdjacentHTML('beforeend', `
+        <div class="care-profile-card" data-care-profile-id="empty-profile">
+          <input data-care-profile-field="species" value="">
+          <input data-care-profile-field="common_name" value="">
+          <textarea data-care-profile-field="care_sheet">   </textarea>
+        </div>
+      `);
+      const originalCreate = window.URL.createObjectURL;
+      window.URL.createObjectURL = vi.fn();
+      const card = document.querySelector('.care-profile-card');
+
+      expect(careProfileDownloadFilename(card)).toBe('empty-profile-care-profile.md');
+      expect(downloadCareProfileMarkdown(card)).toBe(false);
+      expect(window.URL.createObjectURL).not.toHaveBeenCalled();
+      expect(document.getElementById('toast-container').textContent).toContain('Add care sheet text');
+
+      window.URL.createObjectURL = originalCreate;
+    });
+
+    it('preserves sanitized normalized Oracle provenance on resident reference-photo scores across render and collect', async () => {
+      const app = await boot('?terrarium=gaia');
+      document.body.innerHTML = `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+
+      const baseline = {
+        primary_resident_id: 'picasso',
+        residents: [
+          {
+            id: 'picasso',
+            name: 'Picasso',
+            species: 'Correlophus ciliatus',
+            photo: 'residents/picasso/profile.jpg',
+            reference_photos: { profile: 'residents/picasso/profile.jpg' },
+            reference_photo_scores: {
+              profile: {
+                overall: 88,
+                generation_source: 'llm',
+                oracle_provider: { id: 'gemini', label: 'Gemini', model: 'gemini-2.0-flash', task: 'vision', generated_at: '2026-01-15T12:00:00.000Z' },
+                safety_outcome: 'partial_safety_fallback',
+                cached: true
+              }
+            },
+            active: true
+          }
+        ]
+      };
+
+      renderResidentRoster(baseline);
+      const collected = collectResidentsForBaseline(baseline);
+      const score = collected.residents[0].reference_photo_scores.profile;
+      expect(score.generation_source).toBe(baseline.residents[0].reference_photo_scores.profile.generation_source);
+      expect(score.oracle_provider).toEqual(baseline.residents[0].reference_photo_scores.profile.oracle_provider);
+      expect(score.safety_outcome).toBe(baseline.residents[0].reference_photo_scores.profile.safety_outcome);
+      expect(score.cached).toBe(baseline.residents[0].reference_photo_scores.profile.cached);
+    });
+
+    it('does not restore sighting controls when the active roster changes', async () => {
+      const app = await boot('?terrarium=gaia');
+      appState.terrariumsRegistry = [{ id: 'gaia', name: 'Gaia', has_camera: true }];
+      appState.activeTerrarium = 'gaia';
+      document.body.innerHTML += `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+        <div class="settings-section" id="sighting-profile-section">
+          <select id="sighting-profile"></select>
+        </div>
+      `;
+
+      renderResidentRoster({ primary_resident_id: null, resident: null, residents: [] });
+
+      const section = document.getElementById('sighting-profile-section');
+      const empty = section.querySelector('.settings-capability-empty');
+      expect(empty).toBeNull();
+      expect(document.getElementById('resident-roster').textContent).toContain('No active residents');
+
+      renderResidentRoster({
+        primary_resident_id: 'picasso',
+        residents: [{ id: 'picasso', name: 'Picasso', species: 'Correlophus ciliatus', active: true }]
+      });
+      expect(section.classList.contains('capability-disabled')).toBe(false);
+      expect(section.querySelector('.settings-capability-empty')).toBeNull();
+    });
+
+    it('keeps manual resident details available without a camera or sighting controls', async () => {
+      const app = await boot('?terrarium=gaia');
+      appState.terrariumsRegistry = [{ id: 'gaia', name: 'Gaia', has_camera: false }];
+      appState.activeTerrarium = 'gaia';
+      document.body.innerHTML += `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+        <div class="settings-section" id="sighting-profile-section">
+          <select id="sighting-profile"></select>
+        </div>
+      `;
+
+      renderResidentRoster({
+        primary_resident_id: 'picasso',
+        residents: [{ id: 'picasso', name: 'Picasso', species: 'Correlophus ciliatus', active: true }]
+      });
+
+      const empty = document.getElementById('sighting-profile-section').querySelector('.settings-capability-empty');
+      expect(empty).toBeNull();
+      expect(document.getElementById('res-name').value).toBe('Picasso');
+    });
+
+});

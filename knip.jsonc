@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  // `npm run check:deadcode` wraps knip with a committed baseline ratchet:
+  // current CommonJS namespace-access false positives are grandfathered, but new findings fail.
+  "ignore": [
+    // Byte-verified vendored third-party source (scripts/verify-vendor-simplewebauthn.js).
+    // Its unused re-exports (e.g. startAuthentication, platformAuthenticatorIsAvailable) are
+    // upstream API surface we deliberately keep byte-identical to @simplewebauthn/browser, not
+    // first-party dead code to prune.
+    "public/vendor/simplewebauthn-browser/**"
+  ],
+  "entry": [
+    "server.js",
+    "scripts/**/*.js",
+    // Classic browser scripts are loaded by public/index.html, not imported.
+    "public/app.js",
+    "public/components.js",
+    "public/app/module-entry.js",
+    "public/vendor/chart.umd.min.js",
+    "vite.config.mjs",
+    "vitest.config.mjs",
+    "playwright.config.js",
+    "tests/**/*.test.js",
+    "tests/frontend/**/*.vitest.js",
+    "tests/visual/**/*.spec.js",
+    // Only the dynamically-imported ESM adapter is an entrypoint; do not treat every lib/*.mjs as one.
+    "lib/auth-v2/auth-v2-adapter.mjs"
+  ],
+  "project": [
+    "server.js",
+    "lib/**/*.js",
+    "lib/**/*.mjs",
+    "scripts/**/*.js",
+    "public/**/*.js",
+    "vite.config.mjs",
+    "vitest.config.mjs",
+    "playwright.config.js",
+    "tests/**/*.js"
+  ],
+  "ignoreBinaries": [
+    // Python coverage is intentionally driven by the system interpreter.
+    "python3",
+    // Ruff (lint:py) is installed via pip/uvx, not as an npm dependency.
+    "ruff",
+    // Warn-only config/docs linters installed outside npm: yamllint (pip),
+    // shellcheck (preinstalled on the runner), hadolint (release binary).
+    "yamllint",
+    "shellcheck",
+    "hadolint"
+  ]
+}

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#050d05">
+<style>html,body{background:#050d05;color:#f1f8f1}</style>
+<title>Gaia shape review — brand/gaia/full.svg</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <span class="brand">Gaia shape review</span>
+  <span class="mode-switch" role="group" aria-label="View mode">
+    <button type="button" id="mode-review" class="active">Review</button>
+    <button type="button" id="mode-compare">Compare</button>
+  </span>
+  <span class="meta ver">
+    <label for="version-select">version</label>
+    <select id="version-select" aria-label="Version under review"></select>
+  </span>
+  <span class="pill" id="version-pill">…</span>
+  <span class="meta">source <code id="src">brand/gaia/full.svg</code></span>
+  <span class="meta">sha256 <code id="sha">…</code></span>
+  <span class="pill" id="path-count">paths …</span>
+  <span class="pill" id="circle-count">circles …</span>
+  <span class="pill advisory-pill" id="suspect-count" title="Paths with advisory findings">suspects …</span>
+  <span class="meta" id="status" role="status">loading…</span>
+</header>
+
+<main>
+  <section id="viewport-wrap">
+    <div id="canvas-area">
+      <div id="viewport" tabindex="0" aria-label="Review artwork. Arrow keys step shapes; f fits the canvas."><div id="stage"></div></div>
+      <div id="overlay"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="toolbar">
+      <button id="btn-fit" type="button">Fit</button>
+      <button id="btn-100" type="button">100%</button>
+      <button id="btn-in" type="button" title="Zoom in">＋</button>
+      <button id="btn-out" type="button" title="Zoom out">−</button>
+      <button id="btn-labels" type="button" title="Toggle index labels">Labels</button>
+      <button id="btn-anchors" type="button" class="active" title="Show anchors/handles for the selected shape">Anchors</button>
+      <button id="btn-zoom-select" type="button" class="active" title="Re-frame the canvas on the selected shape">Zoom on select</button>
+      <button id="btn-prev" type="button" title="Previous shape (ArrowUp)">↑</button>
+      <button id="btn-next" type="button" title="Next shape (ArrowDown)">↓</button>
+    </div>
+  </section>
+
+  <aside id="sidebar">
+    <div id="detail"><div class="empty">Click a shape on the canvas or a row below to review it.</div></div>
+    <div id="list-controls">
+      <input id="search" type="search" aria-label="Filter shapes by index or id" placeholder="Filter by #index or id…" autocomplete="off">
+      <span class="flag-count" id="flag-count">0 annotated</span>
+    </div>
+    <div class="suspect-controls"><button type="button" id="btn-suspects" aria-pressed="false" aria-controls="shape-list">Suspect geometry</button><span>Advisory checks, not human annotations</span></div>
+    <div id="shape-list"></div>
+  </aside>
+
+  <section id="compare">
+    <div class="cmp-bar">
+      <span class="cmp-pick"><span class="cmp-tag a">A</span><select id="cmp-a-select" aria-label="Version A"></select></span>
+      <span class="cmp-pick"><span class="cmp-tag b">B</span><select id="cmp-b-select" aria-label="Version B"></select></span>
+      <label class="cmp-link"><input type="checkbox" id="cmp-link" checked> Link pan &amp; zoom</label>
+      <button type="button" id="cmp-fit">Fit both</button>
+      <div class="blink-controls" role="group" aria-label="Manual A/B blink" aria-describedby="cmp-blink-help">
+        <button type="button" id="cmp-blink" aria-pressed="false" aria-controls="cmp-grid">Manual blink</button>
+        <button type="button" id="cmp-blink-switch" disabled>Show B</button>
+        <span id="cmp-blink-status" role="status">Side by side</span>
+      </div>
+      <span class="blink-help" id="cmp-blink-help">Blink shares one canvas. Switch A/B by hand; nothing flashes automatically.</span>
+    </div>
+    <div class="cmp-note" id="cmp-note" role="status">Pick a shape on either side to compare it.</div>
+    <div class="cmp-grid" id="cmp-grid">
+      <section class="cmp-pane" id="cmp-a" data-pane="A">
+        <div class="cmp-head">
+          <span class="cmp-tag a">A</span>
+          <span class="cmp-id" id="cmp-a-id">—</span>
+          <span class="cmp-meta" id="cmp-a-meta"></span>
+          <span class="cmp-selection" id="cmp-a-selection">No shape selected</span>
+        </div>
+        <div class="cmp-canvas">
+          <div class="cmp-viewport" id="cmp-a-viewport" tabindex="0" aria-label="Comparison A artwork. Arrow keys step aligned shapes; f fits both."><div class="cmp-stage" id="cmp-a-stage"></div></div>
+          <div class="cmp-overlay" id="cmp-a-overlay"></div>
+          <div class="cmp-tools">
+            <button type="button" id="cmp-a-fit">Fit</button>
+            <button type="button" id="cmp-a-in" title="Zoom in">＋</button>
+            <button type="button" id="cmp-a-out" title="Zoom out">−</button>
+          </div>
+        </div>
+      </section>
+      <section class="cmp-pane" id="cmp-b" data-pane="B">
+        <div class="cmp-head">
+          <span class="cmp-tag b">B</span>
+          <span class="cmp-id" id="cmp-b-id">—</span>
+          <span class="cmp-meta" id="cmp-b-meta"></span>
+          <span class="cmp-selection" id="cmp-b-selection">No shape selected</span>
+        </div>
+        <div class="cmp-canvas">
+          <div class="cmp-viewport" id="cmp-b-viewport" tabindex="0" aria-label="Comparison B artwork. Arrow keys step aligned shapes; f fits both."><div class="cmp-stage" id="cmp-b-stage"></div></div>
+          <div class="cmp-overlay" id="cmp-b-overlay"></div>
+          <div class="cmp-tools">
+            <button type="button" id="cmp-b-fit">Fit</button>
+            <button type="button" id="cmp-b-in" title="Zoom in">＋</button>
+            <button type="button" id="cmp-b-out" title="Zoom out">−</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<script src="path-utils.js"></script>
+<script src="analysis-ui.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

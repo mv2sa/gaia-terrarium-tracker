@@ -1,0 +1,101 @@
+            <form id="baseline-form" novalidate>
+              <div class="settings-header">
+                <h2 id="baseline-settings-title">⚙️ Enclosure Care &amp; Setup</h2>
+                <p id="baseline-settings-description">Keep the resident, enclosure, environment, camera, plants, and care notes up to date. Save when you're done.</p>
+              </div>
+              <p id="baseline-validation-error" class="visually-hidden" role="alert"></p>
+              <!-- Section: Resident -->
+              <div class="settings-section glass-card" id="settings-residents-section" data-collapsible="false">
+                <div class="resident-roster-header">
+                  <div>
+                    <h3>🦎 Residents</h3>
+                    <p class="section-desc">Residents support up to 5 active entries. Archiving the primary resident while others remain active asks you to choose the new primary.</p>
+                  </div>
+                  <div class="resident-roster-header-actions">
+                    <button type="button" class="btn secondary small" id="btn-start-succession" hidden>🔁 Start Succession</button>
+                    <button type="button" class="btn secondary small" id="btn-add-resident" disabled aria-describedby="resident-roster-topology-note">➕ Add Resident</button>
+                  </div>
+                </div>
+                <div class="settings-capability-empty" id="resident-roster-topology-note">
+                  <strong>Editing the resident roster is coming soon</strong>
+                  <span>Adding, removing, and changing the primary resident isn't available yet. Profile, care, and photo details below stay fully editable.</span>
+                </div>
+                <div id="resident-roster" class="resident-roster" aria-live="polite"></div>
+                <p id="resident-roster-status" class="section-desc resident-roster-status"></p>
+                <div class="resident-roster-archived-section" id="resident-roster-archived-section" hidden>
+                  <h4>Archived residents</h4>
+                  <p class="section-desc">Historical Timeline and Reports keep the correct resident for evidence recorded during their occupancy.</p>
+                  <div id="resident-roster-archived" class="resident-roster-archived" aria-live="polite"></div>
+                </div>
+              </div>
+              <!-- Section: Care Sheet -->
+              <div class="settings-section glass-card" id="settings-care-profiles-section">
+                <h3 id="care-sheet-title">📋 Care Profiles</h3>
+                <p id="care-sheet-description" class="section-desc section-desc-spaced">Care sheets are shared by species/profile. Individual resident details belong in roster overrides; enclosure targets remain keeper-reviewed settings below.</p>
+                <button type="button" class="btn secondary small care-profile-add-action" id="btn-add-care-profile">➕ Add Care Profile</button>
+                <div id="care-profiles" class="care-profiles"></div>
+                <textarea id="care-sheet" data-preserve-whitespace="true" rows="10" hidden></textarea>
+                <input type="file" id="care-sheet-file" accept=".txt,.md,text/plain,text/markdown" class="visually-hidden" aria-label="Upload a care sheet file (.txt or .md)">
+              </div>
+              <!-- Section: Enclosure Specs -->
+              <div class="settings-section glass-card" id="settings-hardware-section">
+                <h3>🏠 Enclosure</h3>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="enc-dim">Dimensions / Material</label>
+                    <input type="text" id="enc-dim" placeholder="e.g. Dimensions, material, and enclosure style">
+                  </div>
+                  <div class="form-group">
+                    <label for="enc-door">Door Style</label>
+                    <input type="text" id="enc-door" placeholder="e.g. Door style and access notes">
+                  </div>
+                </div>
+              </div>
+              <!-- Section: Camera Setup -->
+              <div class="settings-section glass-card" id="settings-camera-setup-section">
+                <h3>📷 Camera Setup</h3>
+                <p class="section-desc section-desc-spaced">Tell the app where the camera is and how it views this enclosure.</p>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="enc-camera">Camera Model / Mount Notes</label>
+                    <input type="text" id="enc-camera" placeholder="e.g. Reolink Lumus Pro mounted outside the front glass">
+                  </div>
+                  <div class="form-group">
+                    <label for="enc-camera-location">Camera Placement</label>
+                    <select id="enc-camera-location" class="custom-select">
+                      <option value="unknown">Not specified</option>
+                      <option value="outside_glass">Outside enclosure, through glass/acrylic</option>
+                      <option value="inside_enclosure">Inside enclosure</option>
+                      <option value="room_view">Room/stand view, not through enclosure glass</option>
+                    </select>
+                    <p class="section-desc">Used to avoid mistaking internal glare or night-vision washout for glass condensation.</p>
+                  </div>
+                </div>
+              </div>
+              <section class="settings-section glass-card" id="settings-bioactive-section" data-collapsible="false">
+                <h3>🌱 Bioactive Inventory</h3>
+                <label class="form-check">
+                  <input type="checkbox" id="baseline-bioactive" class="switch-input" role="switch" aria-describedby="baseline-bioactive-help" aria-controls="settings-substrate-section settings-cleanup-crew-section settings-plant-inventory-section" checked>
+                  Bioactive
+                  <span class="switch-state" aria-hidden="true"></span>
+                </label>
+                <p id="baseline-bioactive-help" class="section-desc">Show Substrate, Cleanup Crew, and Plants for this enclosure. Turning this off keeps saved inventory and unsaved edits. Save below to keep your choice.</p>
+              </section>
+              <!-- Section: Soil -->
+              <div class="settings-section glass-card" id="settings-substrate-section" data-bioactive-inventory>
+                <h3>🌱 Substrate &amp; Soil</h3>
+                <div class="form-grid">
+                  <div class="form-group">
+                    <label for="soil-litter">Leaf Litter Layer</label>
+                    <input type="text" id="soil-litter" placeholder="e.g. Leaf litter type and approximate depth">
+                  </div>
+                  <div class="form-group">
+                    <label for="soil-deep">Soil Depth</label>
+                    <input type="text" id="soil-deep" placeholder="e.g. Substrate mix and depth">
+                  </div>
+                  <div class="form-group">
+                    <label for="soil-drainage">Drainage Layer</label>
+                    <input type="text" id="soil-drainage" placeholder="e.g. Drainage layer and access notes">
+                  </div>
+                </div>
+              </div>

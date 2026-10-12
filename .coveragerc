@@ -1,0 +1,3 @@
+[run]
+omit =
+    sensors/test_*.py

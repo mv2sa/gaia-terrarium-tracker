@@ -1,0 +1,201 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://terrarium-tracker.local/schemas/resident-parity-v1.evaluation.schema.json",
+  "title": "Public aggregate resident parity evaluation evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_version",
+    "status",
+    "evaluation_mode",
+    "split",
+    "test_split_use",
+    "candidate_commits",
+    "provider_calls_made",
+    "provider_prompt_parity_claimed",
+    "source_integrity",
+    "implementation_sources",
+    "privacy",
+    "old_recorded_output_replay",
+    "candidate_deterministic_contract",
+    "accounting",
+    "per_enclosure",
+    "by_capture_source",
+    "frozen_acceptance",
+    "additional_required_gates",
+    "calibration",
+    "historical_operational_baseline",
+    "blockers",
+    "corrections_without_gate_weakening",
+    "limitations"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "contract_version": { "const": "resident-parity-v1" },
+    "status": { "enum": ["passed", "blocked"] },
+    "evaluation_mode": { "const": "offline_recorded_output_post_processing_replay" },
+    "split": { "const": "frozen_test_only" },
+    "test_split_use": { "const": "one_final_evaluation_no_tuning" },
+    "candidate_commits": {
+      "const": ["fb204f7", "151f4a8"]
+    },
+    "provider_calls_made": { "const": false },
+    "provider_prompt_parity_claimed": { "const": false },
+    "source_integrity": { "$ref": "#/definitions/sourceIntegrity" },
+    "implementation_sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "legacy_normalizer_commit",
+        "legacy_normalizer_sha256",
+        "candidate_normalizer_commit",
+        "candidate_normalizer_sha256"
+      ],
+      "properties": {
+        "legacy_normalizer_commit": { "const": "fb204f7" },
+        "legacy_normalizer_sha256": { "$ref": "#/definitions/sha256" },
+        "candidate_normalizer_commit": { "const": "151f4a8" },
+        "candidate_normalizer_sha256": { "$ref": "#/definitions/sha256" }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "aggregate_only",
+        "frames_copied",
+        "paths_emitted",
+        "names_emitted",
+        "raw_notes_emitted",
+        "row_labels_emitted",
+        "credentials_emitted"
+      ],
+      "properties": {
+        "aggregate_only": { "const": true },
+        "frames_copied": { "const": 0 },
+        "paths_emitted": { "const": 0 },
+        "names_emitted": { "const": 0 },
+        "raw_notes_emitted": { "const": 0 },
+        "row_labels_emitted": { "const": 0 },
+        "credentials_emitted": { "const": 0 }
+      }
+    },
+    "old_recorded_output_replay": { "$ref": "#/definitions/metrics" },
+    "candidate_deterministic_contract": { "$ref": "#/definitions/metrics" },
+    "accounting": { "type": "object" },
+    "per_enclosure": {
+      "type": "object",
+      "patternProperties": {
+        "^neutral-enclosure-[0-9]{2}$": { "$ref": "#/definitions/comparison" }
+      },
+      "additionalProperties": false
+    },
+    "by_capture_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fixed_camera", "keeper_upload"],
+      "properties": {
+        "fixed_camera": { "$ref": "#/definitions/comparison" },
+        "keeper_upload": { "$ref": "#/definitions/comparison" }
+      }
+    },
+    "frozen_acceptance": { "type": "object" },
+    "additional_required_gates": { "type": "object" },
+    "calibration": { "type": "object" },
+    "historical_operational_baseline": { "type": "object" },
+    "blockers": { "type": "array", "items": { "type": "string" } },
+    "corrections_without_gate_weakening": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "file_count", "ordered_digest_set_sha256"],
+      "properties": {
+        "algorithm": { "const": "sha256" },
+        "file_count": { "type": "integer", "minimum": 0 },
+        "ordered_digest_set_sha256": { "$ref": "#/definitions/sha256" }
+      }
+    },
+    "sourceIntegrity": {
+      "type": "object",
+      "required": [
+        "before",
+        "after",
+        "unchanged",
+        "frozen_manifest_sha256_before",
+        "frozen_manifest_sha256_after",
+        "frozen_manifest_unchanged",
+        "frozen_record_consistency"
+      ],
+      "properties": {
+        "before": { "$ref": "#/definitions/snapshot" },
+        "after": { "$ref": "#/definitions/snapshot" },
+        "unchanged": { "const": true },
+        "frozen_manifest_sha256_before": { "$ref": "#/definitions/sha256" },
+        "frozen_manifest_sha256_after": { "$ref": "#/definitions/sha256" },
+        "frozen_manifest_unchanged": { "const": true },
+        "frozen_record_consistency": {
+          "type": "object",
+          "properties": {
+            "frozen_records_unchanged": { "const": true }
+          },
+          "required": ["frozen_records_unchanged"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "frames",
+        "reviewed",
+        "reviewed_abstentions",
+        "positive_abstentions",
+        "negative_abstentions",
+        "confusion",
+        "precision",
+        "recall",
+        "false_positive_rate",
+        "abstention_rate",
+        "coverage"
+      ],
+      "properties": {
+        "frames": { "type": "integer", "minimum": 0 },
+        "reviewed": { "type": "integer", "minimum": 0 },
+        "reviewed_abstentions": { "type": "integer", "minimum": 0 },
+        "positive_abstentions": { "type": "integer", "minimum": 0 },
+        "negative_abstentions": { "type": "integer", "minimum": 0 },
+        "confusion": {
+          "type": "object",
+          "required": ["true_positive", "false_positive", "false_negative", "true_negative"]
+        },
+        "precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "recall": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "false_positive_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "abstention_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "coverage": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["old", "candidate"],
+      "properties": {
+        "old": { "$ref": "#/definitions/metrics" },
+        "candidate": { "$ref": "#/definitions/metrics" },
+        "no_regression": { "enum": ["passed", "failed", "not_evaluable"] },
+        "strength_preserved": { "enum": ["passed", "failed", "not_evaluable"] }
+      }
+    }
+  }
+}

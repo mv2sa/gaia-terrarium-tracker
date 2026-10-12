@@ -1,0 +1,35 @@
+# Fixture: dry-run workflow with bad trigger (push instead of manual).
+# This is a committed test fixture, not a real workflow.
+
+name: Release Dry Run (fixture - bad perms)
+
+on:
+  push:
+    branches: [master]
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate ledger reservation
+        run: |
+          node -e "
+            const { isVersionReserved } = require('./lib/services/release-ledger');
+          "
+
+      - name: Build
+        run: |
+          DRY_RUN_OUTPUT="$(mktemp -d)"
+          trap 'rm -rf "${DRY_RUN_OUTPUT}"' EXIT
+          docker buildx build \
+            --target "runtime" \
+            --platform "linux/amd64,linux/arm64" \
+            --output "type=oci,dest=${DRY_RUN_OUTPUT}/image.tar" \
+            --tag "ghcr.io/mv2sa/terrarium-tracker:1.0.0" \
+            --build-arg "IMAGE_REVISION=abc123" \
+            --build-arg "IMAGE_VERSION=1.0.0" \
+            --attest type=sbom \
+            --attest type=provenance,mode=max \
+            .

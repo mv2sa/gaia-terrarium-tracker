@@ -1,0 +1,94 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { sourceIdentity } = require('./candidate-inputs');
+
+function inside(parent, child) { return child === parent || child.startsWith(parent + path.sep); }
+
+function snapshotEnvironment(candidate, origin, cwd) {
+  const { execution, environment } = candidate;
+  if (!execution || !path.isAbsolute(execution.node || '') || !path.isAbsolute(execution.browserRoot || '') || inside(origin, cwd)) {
+    throw new Error('Controlled toolset execution paths and external snapshot are required.');
+  }
+  // Only the captured toolset's search path is admitted. Its private installations
+  // may live in the origin Git directory, but arbitrary origin/ancestor bins may not.
+  const admitted = new Set([execution.launcherDir, '/usr/bin', '/bin',
+    ...['node', 'npm', 'npx', 'python', 'ruff', 'yamllint', 'git', 'shellcheck', 'hadolint', 'docker']
+      .filter(name => execution[name]).map(name => {
+        if (!path.isAbsolute(execution[name])) throw new Error('Relative captured executable is forbidden.');
+        return path.dirname(execution[name]);
+      })]);
+  const dirs = environment.PATH.split(path.delimiter);
+  if (dirs.some(dir => !path.isAbsolute(dir) || !admitted.has(dir) || dir.split(path.sep).includes('node_modules'))) {
+    throw new Error('Uncaptured gate tool PATH is forbidden.');
+  }
+  const home = path.join(path.dirname(cwd), 'runtime');
+  for (const dir of ['', 'config', 'cache', 'data', 'npm', 'pycache', 'tmp']) {
+    fs.mkdirSync(path.join(home, dir), { recursive: true, mode: 0o700 });
+  }
+  const userConfig = path.join(home, 'npm-user.conf'), globalConfig = path.join(home, 'npm-global.conf');
+  // npm rejects double-loading the same config filename as both user and global.
+  for (const file of [userConfig, globalConfig]) fs.writeFileSync(file, '', { flag: 'wx', mode: 0o600 });
+  // Knip constructs Jiti even for ordinary configuration discovery. Its default
+  // filesystem cache creates node_modules/.cache/jiti. Jiti 2.7 parses its env
+  // option as boolean (path strings become true), so disable only the disk cache.
+  // Config execution/module caching remain enabled; no inherited JITI switches survive.
+  // This fixed policy is bound by the candidate's scripts/source policy digest.
+  const controlled = Object.fromEntries(Object.entries(environment).filter(([key]) => !key.startsWith('JITI_')));
+  return { ...controlled, CI: '1', PATH: dirs.join(path.delimiter), HOME: home,
+    JITI_FS_CACHE: 'false',
+    XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CACHE_HOME: path.join(home, 'cache'), XDG_DATA_HOME: path.join(home, 'data'),
+    npm_config_userconfig: userConfig, npm_config_globalconfig: globalConfig, npm_config_cache: path.join(home, 'npm'),
+    PYTHONPYCACHEPREFIX: path.join(home, 'pycache'), TMPDIR: path.join(home, 'tmp'),
+    PLAYWRIGHT_BROWSERS_PATH: execution.browserRoot };
+}
+
+function runSnapshotProcess({ cwd, origin, candidate, signal, mode }) {
+  const env = snapshotEnvironment(candidate, origin, cwd);
+  // This control value is coordinator-owned, never inherited from user environment.
+  delete env.EX02_PYTHON_SNAPSHOT;
+  if (mode === 'run') {
+    const bindingPath = path.join(path.dirname(cwd), 'python-source.json');
+    const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
+    const source = sourceIdentity(cwd);
+    if (binding.version !== 1 || binding.root !== cwd || binding.origin !== origin || binding.tree !== candidate.candidateTree ||
+        source.candidateTree !== candidate.candidateTree || source.sourceDigest !== candidate.sourceDigest) throw new Error('Python snapshot source binding differs.');
+    env.EX02_PYTHON_SNAPSHOT = bindingPath;
+  }
+  const node = candidate.execution.node;
+  fs.accessSync(node, fs.constants.X_OK);
+  if (node.split(path.sep).includes('node_modules')) throw new Error('Unsafe Node executable.');
+  if (signal.aborted) throw new Error('Snapshot run interrupted.');
+  return new Promise((resolve, reject) => {
+    const child = spawn(node, [path.join(cwd, 'scripts/local-ci/snapshot-runner.js'), mode], {
+      cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'pipe']
+    });
+    let output = '', failure = null;
+    const stop = () => {
+      failure = new Error('Snapshot run interrupted or invalid output.');
+      try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') child.kill('SIGKILL'); }
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    child.stdio[3].on('data', data => {
+      if (output.length + data.length > 1024 * 1024) stop();
+      else output += data.toString('utf8');
+    });
+    child.stdio[3].on('error', stop);
+    child.on('error', () => { failure = new Error('Snapshot runner could not start.'); });
+    child.on('close', code => {
+      signal.removeEventListener('abort', stop);
+      if (failure || code !== 0 || signal.aborted) return reject(failure || new Error('Snapshot runner failed.'));
+      try {
+        const result = JSON.parse(output);
+        if (!Array.isArray(result.commands) || !result.commands.length || result.commands.some(id => typeof id !== 'string') ||
+            new Set(result.commands).size !== result.commands.length) throw new Error('Invalid snapshot command manifest.');
+        resolve(result);
+      } catch (_) { reject(new Error('Invalid snapshot runner result.')); }
+    });
+    if (signal.aborted) stop();
+  });
+}
+
+module.exports = { runSnapshotProcess, snapshotEnvironment };

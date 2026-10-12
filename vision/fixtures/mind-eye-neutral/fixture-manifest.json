@@ -1,0 +1,381 @@
+{
+  "annotation_schema": "annotation-schema.json",
+  "annotation_schema_sha256": "7630a1d3e5343babaf7febabf3c59a3eadc56e962d88fb9c4ce9944b76af21f8",
+  "budget": {
+    "max_asset_count": 12,
+    "max_ci_validation_seconds": 5,
+    "max_total_bytes": 20000
+  },
+  "consent": {
+    "rationale": "generated-sanitized-fixture",
+    "status": "not_applicable"
+  },
+  "dataset_id": "mind-eye-neutral-fixture-pack",
+  "dataset_schema_version": 1,
+  "fixtures": [
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "vegetation",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-001.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-001",
+      "framing": "full_frame",
+      "illumination": "day",
+      "sequence": 1,
+      "sha256": "dd4129460f7dccd0f9e8969720f547cab6da49ca2eaaec7f024b825bf988a197"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "wood_decor",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-002.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-002",
+      "framing": "full_frame",
+      "illumination": "day",
+      "sequence": 2,
+      "sha256": "36edac88adb9b3e73b24cb2620c22dc98f6f593fdc5ed1cee05f6ae29408e57c"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "substrate_leaf_litter",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-003.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-003",
+      "framing": "partial",
+      "illumination": "day",
+      "sequence": 3,
+      "sha256": "10231e6d7fa84a172bac2fc028a6ee1510fa03fcdac94b27ea8fd940b2d1a1d4"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "unknown",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-004.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable"
+      ],
+      "enclosure_id": "enclosure-a",
+      "fixture_id": "fixture-a-004",
+      "framing": "full_frame",
+      "illumination": "night",
+      "sequence": 4,
+      "sha256": "75d7cc77e846d6ac77d9ed041a13a027f406178dce6a06dfb5d86a43cf045000"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "substrate_leaf_litter",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-005.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-001",
+      "framing": "full_frame",
+      "illumination": "day",
+      "sequence": 1,
+      "sha256": "6dcf521d3556fa8facd97e1dd652b4ef2224f6683f9346d096052b187aa02f8a"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "unknown",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-006.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "lighting_transition"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-002",
+      "framing": "full_frame",
+      "illumination": "transition",
+      "sequence": 2,
+      "sha256": "eea6ed51e6c526c52d9247e0b53c022be27190ec4135c00eb547fe2b9c375694"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "glass_obstruction",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-007.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "fog"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-003",
+      "framing": "full_frame",
+      "illumination": "day",
+      "sequence": 3,
+      "sha256": "4d12c48e9200ee7a2ab7edcdb67bf8e89ae6836d0793d9bdfc2f00c0910865a3"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "wood_decor",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-008.png",
+      "camera_id": "camera-1",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "blur"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-b-004",
+      "framing": "full_frame",
+      "illumination": "day",
+      "sequence": 4,
+      "sha256": "9b8ae877daa2da46227ad7aac1d1524e9ba68719e1ab80868bb90096e8bd0a36"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "water",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-009.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "reflection"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-c-001",
+      "framing": "full_frame",
+      "illumination": "day",
+      "sequence": 1,
+      "sha256": "f8c1b78dc8e245b3458f92473c361ac31fbf08ddf88ee526df790725afc44465"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "unknown",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-010.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "occlusion"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-c-002",
+      "framing": "full_frame",
+      "illumination": "day",
+      "sequence": 2,
+      "sha256": "3e939df04f5e7db6d8af3df73af10de2e0a5c497555c610147ca677440d41625"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "vegetation",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-011.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-c-003",
+      "framing": "partial",
+      "illumination": "day",
+      "sequence": 3,
+      "sha256": "c52cfed696bd464577648b3f177c08c5548ed5bdb50382cd5221ef5e0f207b21"
+    },
+    {
+      "annotations": [
+        {
+          "bbox": [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          "label": "unknown",
+          "review_status": "keeper_reviewed"
+        }
+      ],
+      "asset": "frame-012.png",
+      "camera_id": "camera-2",
+      "capture_type": "fixed_camera",
+      "conditions": [
+        "stable"
+      ],
+      "enclosure_id": "enclosure-b",
+      "fixture_id": "fixture-c-004",
+      "framing": "full_frame",
+      "illumination": "night",
+      "sequence": 4,
+      "sha256": "c31eeea43d4157740610a8b0ff32111df85d4c7393c9ea53188ffe0ac3fd3001"
+    }
+  ],
+  "license": {
+    "scope": "fixture-only",
+    "spdx": "CC0-1.0"
+  },
+  "provenance": {
+    "kind": "generated",
+    "source_data_committed": false
+  },
+  "splits": {
+    "strategy": "grouped-contiguous-v1",
+    "units": [
+      {
+        "camera_id": "camera-1",
+        "enclosure_id": "enclosure-a",
+        "fixture_ids": [
+          "fixture-a-001",
+          "fixture-a-002",
+          "fixture-a-003",
+          "fixture-a-004"
+        ],
+        "sequence_end": 4,
+        "sequence_start": 1,
+        "split": "train"
+      },
+      {
+        "camera_id": "camera-1",
+        "enclosure_id": "enclosure-b",
+        "fixture_ids": [
+          "fixture-b-001",
+          "fixture-b-002",
+          "fixture-b-003",
+          "fixture-b-004"
+        ],
+        "sequence_end": 4,
+        "sequence_start": 1,
+        "split": "validation"
+      },
+      {
+        "camera_id": "camera-2",
+        "enclosure_id": "enclosure-b",
+        "fixture_ids": [
+          "fixture-c-001",
+          "fixture-c-002",
+          "fixture-c-003",
+          "fixture-c-004"
+        ],
+        "sequence_end": 4,
+        "sequence_start": 1,
+        "split": "test"
+      }
+    ]
+  }
+}
