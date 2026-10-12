@@ -2,8 +2,102 @@ const { expect, test } = require('./smoke-server-fixture');
 const { seedTrendsWorkspace, createSmokePage } = require('./trends-loading-helpers');
 const path = require('path');
 
+const customRangeValues = {
+  'timelapse-start-date': '2026-10-01',
+  'timelapse-end-date': '2026-10-05',
+  'timelapse-start-time': '08:00',
+  'timelapse-end-time': '20:00'
+};
+
+async function measureRange(range) {
+  return range.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const summary = el.querySelector('summary');
+    const summaryBox = summary.getBoundingClientRect();
+    const summaryStyle = getComputedStyle(summary);
+    const grid = el.querySelector('.timelapse-range-grid');
+    const gridBox = grid.getBoundingClientRect();
+    const helpBox = el.querySelector('small').getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(summary);
+    const token = name => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+    return {
+      tokens: { touch: token('--touch-target-min'), fine: token('--space-hairline'), space2: token('--space-2'), space3: token('--space-3'), space4: token('--space-4') },
+      height: box.height,
+      summaryHeight: summaryBox.height,
+      lineCount: text.getClientRects().length,
+      lineHeight: parseFloat(summaryStyle.lineHeight),
+      summaryPadding: { top: parseFloat(summaryStyle.paddingTop), bottom: parseFloat(summaryStyle.paddingBottom) },
+      marker: summaryStyle.display,
+      topInset: summaryBox.top - box.top,
+      bottomInset: box.bottom - summaryBox.bottom,
+      actionGap: el.nextElementSibling.getBoundingClientRect().top - box.bottom,
+      fieldGap: gridBox.top - summaryBox.bottom,
+      gridGap: parseFloat(getComputedStyle(grid).gap),
+      helperGap: helpBox.top - gridBox.bottom,
+      helperBottomInset: box.bottom - helpBox.bottom,
+      fields: [...grid.querySelectorAll('label')].map(label => {
+        const labelBox = label.getBoundingClientRect();
+        const inputBox = label.querySelector('input').getBoundingClientRect();
+        return { top: labelBox.top, bottom: labelBox.bottom, left: labelBox.left, right: labelBox.right, inputHeight: inputBox.height, inputRight: inputBox.right, labelGap: parseFloat(getComputedStyle(label).gap) };
+      })
+    };
+  });
+}
+
+async function assertCollapsedRange(range) {
+  await expect(range).toHaveJSProperty('open', false);
+  await expect(range).not.toHaveAttribute('open');
+  await expect(range.locator('.timelapse-range-grid')).toBeHidden();
+  await expect(range.locator('small')).toBeHidden();
+  for (const id of Object.keys(customRangeValues)) await expect(range.locator(`#${id}`)).toBeHidden();
+  const metrics = await measureRange(range);
+  const { touch, fine, space3, space4 } = metrics.tokens;
+  expect(metrics.marker, 'native disclosure marker remains available').toBe('list-item');
+  expect(metrics.summaryHeight, 'summary tap target').toBeGreaterThanOrEqual(touch);
+  expect(metrics.summaryPadding.top, 'balanced summary top padding').toBe(space3);
+  expect(metrics.summaryPadding.bottom, 'balanced summary bottom padding').toBe(space3);
+  // Only the summary and two borders occupy the closed card; hidden fields/help add no space.
+  expect(metrics.topInset, 'no blank band above the summary').toBeCloseTo(fine, 0);
+  expect(metrics.bottomInset, 'no reserved content below the summary').toBeCloseTo(fine, 0);
+  const compactHeight = Math.max(touch, metrics.lineCount * metrics.lineHeight + 2 * space3) + 2 * fine;
+  expect(metrics.height, 'closed card fits its wrapped caption and token padding').toBeLessThanOrEqual(compactHeight + 1);
+  expect(metrics.actionGap, 'Generate follows at the normal stack gap').toBeCloseTo(space4, 0);
+  return metrics;
+}
+
+async function assertExpandedRange(range, name) {
+  await expect(range).toHaveJSProperty('open', true);
+  await expect(range.locator('small')).toBeVisible();
+  for (const id of Object.keys(customRangeValues)) await expect(range.locator(`#${id}`)).toBeVisible();
+  const metrics = await measureRange(range);
+  const { touch, fine, space2, space3, space4 } = metrics.tokens;
+  expect(metrics.fieldGap, 'space between summary and expanded fields').toBeCloseTo(space2, 0);
+  expect(metrics.gridGap, 'expanded grid spacing').toBe(space4);
+  expect(metrics.helperGap, 'space before range help').toBeCloseTo(space3, 0);
+  expect(metrics.helperBottomInset, 'expanded bottom padding').toBeCloseTo(space4 + fine, 0);
+  expect(metrics.actionGap).toBeCloseTo(space4, 0);
+  for (const field of metrics.fields) {
+    expect(field.inputHeight, 'date/time tap target').toBeGreaterThanOrEqual(touch);
+    expect(field.labelGap, 'label/input spacing').toBe(space2);
+    expect(field.inputRight, 'date/time input stays inside its label').toBeLessThanOrEqual(field.right + 1);
+  }
+  const [fromDate, toDate, fromTime, toTime] = metrics.fields;
+  if (name === 'mobile') {
+    for (let index = 1; index < metrics.fields.length; index++) {
+      expect(metrics.fields[index].top - metrics.fields[index - 1].bottom, 'single-column field gap').toBeCloseTo(space4, 0);
+    }
+  } else {
+    expect(toDate.top).toBeCloseTo(fromDate.top, 0);
+    expect(toTime.top).toBeCloseTo(fromTime.top, 0);
+    expect(toDate.left - fromDate.right, 'desktop column gap').toBeCloseTo(space4, 0);
+    expect(fromTime.top - fromDate.bottom, 'desktop row gap').toBeCloseTo(space4, 0);
+  }
+  return metrics;
+}
+
 for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mobile', { width: 390, height: 844 }]]) {
-  test(`timelapse starts expanded with styled, reachable controls on ${name}`, async ({}, info) => {
+  test(`timelapse starts expanded with a compact closed custom range on ${name}`, async ({}, info) => {
     seedTrendsWorkspace();
     const { page, cleanup, consoleErrors } = await createSmokePage(test, info, { viewport });
     const probeRequests = [];
@@ -12,11 +106,27 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
     await page.route('**/api/sensors/scan*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ channels: [] }) }));
     await page.route('**/api/timelapse/render-status*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'idle', darkEnabled: true, blurEnabled: true, fogEnabled: true, mode: 'daily-best', stabilization: { status: 'bypassed', reason: 'crop_budget_exceeded' }, videoExists: true, videoUrl: '/settings-fixture.mp4', videoStats: { size: 1024, mtime: '2026-09-06T12:00:00Z' } }) }));
     await page.route('**/settings-fixture.mp4*', route => route.fulfill({ contentType: 'video/mp4', path: path.join(__dirname, '..', '..', 'public/demo/arcadia/media/arcadia-timelapse-clip.mp4') }));
+    const renderRequests = [];
+    await page.route('**/api/timelapse/render?*', route => {
+      const request = route.request();
+      renderRequests.push({ method: request.method(), terrarium: new URL(request.url()).searchParams.get('terrarium'), body: request.postDataJSON() });
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'started' }) });
+    });
     try {
-      await page.goto('/?tab=tab-settings&settings=timelapse-capture', { waitUntil: 'networkidle' });
+      const response = await page.goto('/?tab=tab-settings&settings=timelapse-capture', { waitUntil: 'networkidle' });
       const section = page.locator('#timelapse-settings-section');
       await expect(section.locator('.settings-section-toggle')).toHaveAttribute('aria-expanded', 'true');
-      await expect(section.locator('.timelapse-range')).toHaveAttribute('open', '');
+      const range = section.locator('.timelapse-range');
+      const summary = range.locator('summary');
+      // Check the served markup before runtime setup, not just a JS-modified disclosure state.
+      const nativeInitialState = await page.evaluate(html => {
+        const source = new DOMParser().parseFromString(html, 'text/html');
+        return { closed: !source.querySelector('.timelapse-range').open, outerExpanded: source.querySelector('#timelapse-settings-section').dataset.defaultExpanded === 'true' };
+      }, await response.text());
+      expect(nativeInitialState).toEqual({ closed: true, outerExpanded: true });
+      await expect(summary).toHaveText('📅 Custom date & time range (optional)');
+      const collapsedMetrics = await assertCollapsedRange(range);
+      await expect(range).toHaveScreenshot(`timelapse-range-collapsed-${name}.png`, { animations: 'disabled' });
       const stabilize = page.getByRole('switch', { name: 'Stabilize timelapse', exact: true });
       await expect(stabilize).toBeVisible();
       await expect(stabilize).toBeChecked();
@@ -31,9 +141,65 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await page.reload({ waitUntil: 'networkidle' });
       await expect(stabilize).not.toBeChecked();
       await expect(page.locator('#toast-container')).not.toContainText('Refresh was blocked');
+      await assertCollapsedRange(range);
       await page.locator('#timelapse-mode').selectOption('all');
       await expect(stabilize).toBeVisible();
       await page.locator('#timelapse-mode').selectOption('daily-best');
+      await expect(page.locator('#timelapse-output')).toHaveValue('overwrite');
+      for (const id of Object.keys(customRangeValues)) await expect(page.locator(`#${id}`)).toHaveValue('');
+      const defaultPayload = {
+        mode: 'daily-best', output: 'overwrite', downscaleHd: false,
+        darkEnabled: true, blurEnabled: true, fogEnabled: true,
+        crossfade: true, stabilize: false,
+        blurThreshold: 35, darkThreshold: 35, condensationThreshold: 25
+      };
+      // A generation with the unopened blank range retains the exact default selection payload.
+      await page.locator('#btn-generate-timelapse').click();
+      await expect.poll(() => renderRequests.length).toBe(1);
+      expect(renderRequests[0]).toEqual({ method: 'POST', terrarium: 'smoke-enclosure', body: defaultPayload });
+      await expect(page.locator('#btn-generate-timelapse')).toBeEnabled();
+      await summary.focus();
+      await summary.press('Space');
+      await expect(summary).toBeFocused();
+      expect(await summary.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0)).toBe(true);
+      const expandedMetrics = await assertExpandedRange(range, name);
+      expect(expandedMetrics.height - collapsedMetrics.height, 'expanded card contains actual fields and helper').toBeGreaterThan(2 * expandedMetrics.tokens.touch + expandedMetrics.tokens.space4);
+      // Keyboard Space opens and Enter closes the native disclosure.
+      await summary.press('Enter');
+      await assertCollapsedRange(range);
+      // Exercise real touch events at the mobile viewport without changing the shared fixture.
+      const touch = name === 'mobile' ? await page.context().newCDPSession(page) : null;
+      if (touch) await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      const toggleByPointer = async () => {
+        if (!touch) return summary.click();
+        await summary.scrollIntoViewIfNeeded();
+        const box = await summary.boundingBox();
+        const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      };
+      await toggleByPointer();
+      await expect(range).toHaveJSProperty('open', true);
+      for (const [id, value] of Object.entries(customRangeValues)) await page.locator(`#${id}`).fill(value);
+      await page.locator('#timelapse-mode').focus();
+      await expect(range).toHaveScreenshot(`timelapse-range-expanded-${name}.png`, { animations: 'disabled' });
+      await toggleByPointer();
+      await assertCollapsedRange(range);
+      await toggleByPointer();
+      await assertExpandedRange(range, name);
+      for (const [id, value] of Object.entries(customRangeValues)) await expect(page.locator(`#${id}`)).toHaveValue(value);
+      await toggleByPointer();
+      await assertCollapsedRange(range);
+      // Closing a filled disclosure must not discard or omit its selection from generation.
+      await page.locator('#btn-generate-timelapse').click();
+      await expect.poll(() => renderRequests.length).toBe(2);
+      expect(renderRequests[1]).toEqual({ method: 'POST', terrarium: 'smoke-enclosure', body: {
+        ...defaultPayload, startDate: '2026-10-01', endDate: '2026-10-05', startTime: '08:00', endTime: '20:00'
+      } });
+      await expect(page.locator('#btn-generate-timelapse')).toBeEnabled();
+      await toggleByPointer();
+      for (const [id, value] of Object.entries(customRangeValues)) await expect(page.locator(`#${id}`)).toHaveValue(value);
+      if (touch) await touch.detach();
       for (const id of ['timelapse-mode', 'timelapse-output', 'timelapse-start-date', 'timelapse-end-date', 'timelapse-start-time', 'timelapse-end-time', 'btn-generate-timelapse', 'link-ffmpeg-list']) await expect(page.locator(`#${id}`)).toBeVisible();
       const metrics = await section.evaluate(el => ({
         overflow: document.documentElement.scrollWidth > innerWidth,
@@ -59,6 +225,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: info.outputPath(`timelapse-${name}.png`), fullPage: true, animations: 'disabled' });
       await info.attach(`timelapse-${name}-metrics`, { body: JSON.stringify(metrics), contentType: 'application/json' });
+      await info.attach(`timelapse-range-${name}-metrics`, { body: JSON.stringify({ collapsed: collapsedMetrics, expanded: expandedMetrics, renderRequests }), contentType: 'application/json' });
       expect(probeRequests).toEqual([]);
       await page.locator('#settings-subpage-chip-setup-hardware').click();
       await page.locator('#dashboard-config-section .settings-section-toggle').click();

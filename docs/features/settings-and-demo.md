@@ -146,7 +146,7 @@ Hydra sub-pages (`public/index.html`, `#tab-settings`) use a top horizontal chip
 **Hydra order:**
 
 1. Setup & Hardware — Setup Validation, Dashboard Configuration (including camera prefix and temperature unit), Sensor Assignment, Add / Remove Terrarium. Temperature retains its scoped config save and dirty tracking within Dashboard Configuration; no separate Display preferences card.
-2. Timelapse & Capture — FTP Timelapse Configuration, expanded initially with open date/time details.
+2. Timelapse & Capture — FTP Timelapse Configuration, expanded initially, with the optional custom date/time range initially closed.
 3. Residents & Care — Residents and manual Care Profiles.
 4. Environmental Setup — Enclosure, Camera Setup, Environment Targets, Lighting Schedules, Fogger & Misting Schedules, Fans & Ventilation.
 5. Bioactive Inventory — Substrate & Soil, Clean Up Crew, Plant Inventory.
