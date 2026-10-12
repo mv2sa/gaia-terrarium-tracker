@@ -6,6 +6,7 @@ import {
   syncFilterControls
 } from '../../public/app/features/core/timelapse-controls.js';
 import { blockingReasons } from '../../public/app/core/unload-guard.js';
+import { init as initPlayer, updateTimelapsePlayer } from '../../public/app/features/core/timelapse-player.js';
 
 describe('features/core/timelapse-controls', () => {
   let ctx;
@@ -60,6 +61,38 @@ describe('features/core/timelapse-controls', () => {
     `;
   }
 
+  function setupPriorClip() {
+    document.getElementById('timelapse-controls-container').insertAdjacentHTML('beforeend', `
+      <div id="timelapse-player-card"><div class="timelapse-player-shell"></div>
+        <strong id="timelapse-player-title"></strong><span id="timelapse-player-meta"></span>
+        <div id="timelapse-source-coverage"></div>
+        <select id="timelapse-video-select"><option value="">Latest timelapse</option><option value="timelapse_saved.mp4">Saved clip</option></select>
+      </div><a id="link-watch-timelapse"></a><a id="link-download-timelapse"></a>`);
+    document.querySelector('.timelapse-player-shell').append(document.getElementById('timelapse-player'));
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    initPlayer(ctx);
+    const coverage = {
+      clock: 'camera_filename_wall_time', requested: { startDate: '2026-10-01', endDate: '2026-10-05', startMinute: 480, endMinute: 1200 },
+      available: { count: 20, firstTimestamp: '2026-09-30T08:00', lastTimestamp: '2026-10-06T20:00', unknownTimestampCount: 0 },
+      selected: { count: 2, firstTimestamp: '2026-10-01T08:15', lastTimestamp: '2026-10-05T17:40', unknownTimestampCount: 0 },
+      excludedRange: 10, encodedFrameCount: 60
+    };
+    updateTimelapsePlayer('/prior-fixture.mp4', { mtime: '2026-10-06T12:00:00Z', size: 1024 }, false, '/prior-poster.svg', coverage);
+    document.getElementById('timelapse-video-select').value = 'timelapse_saved.mp4';
+    document.querySelector('#timelapse-source-coverage details').open = true;
+    const range = { 'timelapse-start-date': '2026-10-01', 'timelapse-end-date': '2026-10-05', 'timelapse-start-time': '08:00', 'timelapse-end-time': '20:00' };
+    for (const [id, value] of Object.entries(range)) document.getElementById(id).value = value;
+    const snapshot = () => ({
+      hidden: document.getElementById('timelapse-player-card').hidden,
+      src: document.getElementById('timelapse-player').getAttribute('src'),
+      poster: document.getElementById('timelapse-player').getAttribute('poster'),
+      coverage: document.getElementById('timelapse-source-coverage').innerHTML,
+      savedChoice: document.getElementById('timelapse-video-select').value,
+      range: Object.fromEntries(Object.keys(range).map(id => [id, document.getElementById(id).value]))
+    });
+    return { snapshot, coverage };
+  }
+
   beforeEach(() => {
     setupDOM();
     abortController = new AbortController();
@@ -76,6 +109,7 @@ describe('features/core/timelapse-controls', () => {
       state: { activeTerrarium: 'tank-1', timelapseRendering: false, timelapseControlsLocked: false },
       deps: ports
     };
+    initPlayer(ctx);
   });
 
   afterEach(() => {
@@ -301,6 +335,77 @@ describe('features/core/timelapse-controls', () => {
     });
   });
 
+  it('does not broaden or retry an explicit range after a structured 400', async () => {
+    bindTimelapseControls(ctx, ports, { signal: abortController.signal });
+    document.getElementById('timelapse-start-date').value = '2026-10-01';
+    document.getElementById('timelapse-end-date').value = '2026-10-05';
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ message: 'The requested range is invalid.' }) })));
+    document.getElementById('btn-generate-timelapse').click();
+    await vi.waitFor(() => expect(document.getElementById('timelapse-render-status').textContent).toBe('The requested range is invalid.'));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ startDate: '2026-10-01', endDate: '2026-10-05' });
+    expect(ports.checkRenderStatus).not.toHaveBeenCalled();
+    expect(document.getElementById('timelapse-start-date').value).toBe('2026-10-01');
+    expect(document.getElementById('timelapse-end-date').value).toBe('2026-10-05');
+    expect(document.getElementById('btn-generate-timelapse').disabled).toBe(false);
+  });
+
+  it.each([400, 409, 503, 'network'])('preserves the prior clip before and after a rejected start (%s)', async outcome => {
+    const { snapshot } = setupPriorClip();
+    const before = snapshot();
+    expect(before.hidden).toBe(false);
+    expect(before.coverage).toContain('2 of 20');
+    expect(before.poster).toContain('/prior-poster.svg');
+    let resolveRequest;
+    let rejectRequest;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve, reject) => { resolveRequest = resolve; rejectRequest = reject; })));
+    bindTimelapseControls(ctx, ports, { signal: abortController.signal });
+    document.getElementById('btn-generate-timelapse').click();
+    expect(snapshot()).toEqual(before);
+    expect(isTimelapseControlsLocked(ctx.state)).toBe(true);
+    if (outcome === 'network') rejectRequest(new Error('Fixture connection failed'));
+    else resolveRequest({ ok: false, status: outcome, json: async () => ({ message: 'Render start rejected.' }) });
+    const expectedMessage = outcome === 'network' ? 'Error starting timelapse render.' : 'Render start rejected.';
+    await vi.waitFor(() => expect(document.getElementById('timelapse-render-status').textContent).toBe(expectedMessage));
+    expect(snapshot()).toEqual(before);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ startDate: '2026-10-01', endDate: '2026-10-05', startTime: '08:00', endTime: '20:00' });
+    expect(ports.checkRenderStatus).not.toHaveBeenCalled();
+    expect(document.getElementById('timelapse-render-status').hidden).toBe(false);
+    expect(document.getElementById('btn-generate-timelapse').disabled).toBe(false);
+    expect(isTimelapseControlsLocked(ctx.state)).toBe(false);
+    expect(document.getElementById('timelapse-controls-container').hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('preserves the prior clip until an accepted start, then hides and resets before checking status', async () => {
+    const { snapshot, coverage } = setupPriorClip();
+    const before = snapshot();
+    let resolveRequest;
+    let whenChecked;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { resolveRequest = resolve; })));
+    ports.checkRenderStatus.mockImplementationOnce(() => { whenChecked = snapshot(); });
+    bindTimelapseControls(ctx, ports, { signal: abortController.signal });
+    document.getElementById('btn-generate-timelapse').click();
+    expect(snapshot()).toEqual(before);
+    resolveRequest({ ok: true, json: async () => ({ status: 'started' }) });
+    await vi.waitFor(() => expect(ports.checkRenderStatus).toHaveBeenCalledTimes(1));
+    expect(whenChecked.hidden).toBe(true);
+    expect(whenChecked.savedChoice).toBe('');
+    expect(whenChecked.src).toBeNull();
+    expect(whenChecked.poster).toBeNull();
+    expect(whenChecked.coverage).not.toContain('2 of 20');
+    expect(whenChecked.range).toEqual(before.range);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // The subsequent published status can still replace the old media and its coverage.
+    updateTimelapsePlayer('/published-fixture.mp4', { mtime: '2026-10-07T12:00:00Z', size: 2048 }, false, '/published-poster.svg',
+      { ...coverage, selected: { ...coverage.selected, count: 3 }, encodedFrameCount: 90 });
+    expect(document.getElementById('timelapse-player-card').hidden).toBe(false);
+    expect(document.getElementById('timelapse-player').src).toContain('/published-fixture.mp4');
+    expect(document.getElementById('timelapse-player').poster).toContain('/published-poster.svg');
+    expect([...document.querySelectorAll('.timelapse-coverage-metrics dd')].map(el => el.textContent)).toEqual(['3 of 20', '90']);
+    expect(document.getElementById('timelapse-video-select').value).toBe('');
+  });
+
   it('handles render network error catch path with and without statusEl', async () => {
     bindTimelapseControls(ctx, ports, { signal: abortController.signal });
     const fetchMock = vi.fn(async () => { throw new Error('Network dropped'); });
@@ -357,6 +462,40 @@ describe('features/core/timelapse-controls', () => {
     xfade.checked = true;
     xfade.dispatchEvent(new Event('change'));
     expect(link.href).toContain('crossfade=true');
+  });
+
+  it('uses the render selection for the originals list, including closed range and live filter edits', async () => {
+    ports.apiPathForTerrarium.mockImplementation((url, id) => `${url}${url.includes('?') ? '&' : '?'}terrarium=${encodeURIComponent(id)}`);
+    bindTimelapseControls(ctx, ports, { signal: abortController.signal });
+    const values = { 'timelapse-mode': 'all', 'timelapse-start-date': '2026-10-01', 'timelapse-end-date': '2026-10-05', 'timelapse-start-time': '08:00', 'timelapse-end-time': '20:00', 'timelapse-dark-threshold': '45', 'timelapse-blur-threshold': '60', 'timelapse-condensation-threshold': '10' };
+    for (const [id, value] of Object.entries(values)) {
+      const el = document.getElementById(id);
+      el.value = value;
+      el.dispatchEvent(new Event('input'));
+    }
+    const dark = document.getElementById('timelapse-dark-enabled');
+    dark.checked = false;
+    dark.dispatchEvent(new Event('change'));
+    const link = document.getElementById('link-ffmpeg-list');
+    const listSelection = Object.fromEntries(new URL(link.href).searchParams);
+    expect(listSelection).toMatchObject({ mode: 'all', startDate: '2026-10-01', endDate: '2026-10-05', startTime: '08:00', endTime: '20:00', darkEnabled: 'false', blurEnabled: 'true', fogEnabled: 'true', darkThreshold: '45', blurThreshold: '60', condensationThreshold: '10', crossfade: 'false', terrarium: 'tank-1' });
+    expect(listSelection).not.toHaveProperty('stabilize');
+    expect(listSelection).not.toHaveProperty('output');
+    expect(listSelection).not.toHaveProperty('downscaleHd');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ status: 'started' }) })));
+    document.getElementById('btn-generate-timelapse').click();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    for (const [key, value] of Object.entries(listSelection)) {
+      if (key !== 'terrarium') expect(String(body[key])).toBe(value);
+    }
+    // A new scope and programmatic poll edits still refresh at activation, before navigation.
+    ctx.state.activeTerrarium = 'custom-tank';
+    document.getElementById('timelapse-crossfade').checked = true;
+    link.addEventListener('click', event => event.preventDefault(), { once: true });
+    link.dispatchEvent(new MouseEvent('click', { cancelable: true }));
+    expect(new URL(link.href).searchParams.get('terrarium')).toBe('custom-tank');
+    expect(new URL(link.href).searchParams.get('crossfade')).toBe('true');
   });
 
   it('cancels generation when confirmed and handles cancellation errors', async () => {

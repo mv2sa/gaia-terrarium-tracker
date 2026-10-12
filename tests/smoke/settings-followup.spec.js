@@ -9,6 +9,26 @@ const customRangeValues = {
   'timelapse-end-time': '20:00'
 };
 
+const sourceCoverage = {
+  clock: 'camera_filename_wall_time',
+  requested: { startDate: '2026-10-01', endDate: '2026-10-05', startMinute: 480, endMinute: 1200 },
+  available: { count: 120, firstTimestamp: '2026-09-30T08:00:00', lastTimestamp: '2026-10-06T20:00:00', unknownTimestampCount: 0 },
+  selected: { count: 5, firstTimestamp: '2026-10-01T08:15:00', lastTimestamp: '2026-10-05T17:40:00', unknownTimestampCount: 0 },
+  excludedRange: 20,
+  encodedFrameCount: 300
+};
+const sourceQuality = { enabled: true, considered: 100, included: 5, excluded_legacy: 2, excluded_quality: 3, unavailable: 4, excluded_sampling: 86, excluded_timestamp: 0 };
+
+async function revealCoverageForScreenshot(panel) {
+  await panel.evaluate(el => {
+    const stickyBottom = [...document.querySelectorAll('.app-header, .control-panel')]
+      .filter(item => getComputedStyle(item).position === 'sticky')
+      .reduce((bottom, item) => Math.max(bottom, item.getBoundingClientRect().bottom), 0);
+    const inset = stickyBottom + 16;
+    window.scrollBy(0, el.getBoundingClientRect().top - inset);
+  });
+}
+
 async function measureRange(range) {
   return range.evaluate(el => {
     const box = el.getBoundingClientRect();
@@ -42,6 +62,100 @@ async function measureRange(range) {
         return { top: labelBox.top, bottom: labelBox.bottom, left: labelBox.left, right: labelBox.right, inputHeight: inputBox.height, inputRight: inputBox.right, labelGap: parseFloat(getComputedStyle(label).gap) };
       })
     };
+  });
+}
+
+for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mobile', { width: 390, height: 844 }]]) {
+  test(`timelapse source coverage and original-photo list stay truthful on ${name}`, async ({}, info) => {
+    seedTrendsWorkspace();
+    const { page, cleanup, consoleErrors } = await createSmokePage(test, info, { viewport });
+    let status = { status: 'idle', mode: 'daily-best', videoExists: true, videoUrl: '/coverage-fixture.mp4', videoStats: { size: 1024, mtime: '2026-10-06T12:00:00Z' }, coverage: sourceCoverage, quality: sourceQuality };
+    const renderRequests = [];
+    await page.route('**/api/sensors/scan*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ channels: [] }) }));
+    await page.route('**/api/timelapse/render-status*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(status) }));
+    await page.route('**/api/timelapse/videos?*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ videos: [{ filename: 'timelapse_older.mp4', videoUrl: '/coverage-fixture.mp4', size: 1024 }] }) }));
+    await page.route('**/coverage-fixture.mp4*', route => route.fulfill({ contentType: 'video/mp4', path: path.join(__dirname, '..', '..', 'public/demo/arcadia/media/arcadia-timelapse-clip.mp4') }));
+    await page.route('**/api/timelapse/render?*', route => {
+      renderRequests.push(route.request().postDataJSON());
+      status = { ...status, status: 'rendering', phase: 'preparing', pct: 15, action: 'Selecting photos…', coverage: { ...sourceCoverage, encodedFrameCount: null } };
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'started' }) });
+    });
+    try {
+      await page.goto('/?tab=tab-settings&settings=timelapse-capture', { waitUntil: 'networkidle' });
+      const panel = page.getByRole('region', { name: 'Video source coverage', exact: true });
+      await expect(panel).toBeVisible();
+      await expect(panel.locator('.timelapse-coverage-metrics dd')).toHaveText(['5 of 120', '300']);
+      await expect(panel).toContainText('2026-10-01 08:15:00 → 2026-10-05 17:40:00');
+      await expect(panel).toContainText('no timezone conversion');
+      await expect(panel).toContainText('later arrivals need another render');
+      await expect(panel.locator('details')).toHaveJSProperty('open', false);
+      await revealCoverageForScreenshot(panel);
+      await expect(panel).toHaveScreenshot(`timelapse-coverage-${name}.png`, { animations: 'disabled' });
+      const disclosure = panel.locator('summary');
+      await disclosure.focus();
+      await disclosure.press('Space');
+      await expect(disclosure).toBeFocused();
+      expect(await disclosure.evaluate(el => getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0)).toBe(true);
+      await expect(panel.locator('details')).toHaveJSProperty('open', true);
+      await expect(panel).toContainText('Daily Best alternatives not selected');
+      await expect(panel).toContainText('08:00–20:00 each day · inclusive');
+      await page.locator('#timelapse-mode').focus();
+      await revealCoverageForScreenshot(panel);
+      await expect(panel).toHaveScreenshot(`timelapse-coverage-details-${name}.png`, { animations: 'disabled' });
+      await page.locator('.timelapse-range summary').click();
+      for (const [id, value] of Object.entries(customRangeValues)) await page.locator(`#${id}`).fill(value);
+      await page.locator('.timelapse-range summary').click();
+      await page.locator('#timelapse-mode').selectOption('all');
+      await page.locator('#timelapse-dark-enabled').uncheck();
+      await page.locator('#timelapse-blur-threshold').evaluate(el => { el.value = '60'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+      const params = await page.locator('#link-ffmpeg-list').evaluate(el => Object.fromEntries(new URL(el.href).searchParams));
+      expect(params).toMatchObject({ mode: 'all', startDate: '2026-10-01', endDate: '2026-10-05', startTime: '08:00', endTime: '20:00', darkEnabled: 'false', blurEnabled: 'true', fogEnabled: 'true', darkThreshold: '35', blurThreshold: '60', condensationThreshold: '25', crossfade: 'true', terrarium: 'smoke-enclosure' });
+      expect(params).not.toHaveProperty('stabilize');
+      await page.locator('#btn-generate-timelapse').click();
+      await expect(page.locator('#timelapse-progress-container')).toBeVisible();
+      await expect(panel).toBeHidden();
+      await expect(page.locator('#timelapse-render-status')).toContainText('Current render');
+      expect(renderRequests).toHaveLength(1);
+      for (const [key, value] of Object.entries(params)) if (key !== 'terrarium') expect(String(renderRequests[0][key])).toBe(value);
+      status = { ...status, status: 'idle', mode: 'all', coverage: { ...sourceCoverage,
+        available: null, excludedRange: null, availabilityReason: 'archive_budget',
+        selected: { ...sourceCoverage.selected, count: 91, firstTimestamp: '2026-10-01T08:15', lastTimestamp: '2026-10-05T17:40' }, encodedFrameCount: 91 },
+        quality: { ...sourceQuality, included: 91, excluded_sampling: 0 } };
+      await expect(panel).toBeVisible();
+      await expect(panel.locator('.timelapse-coverage-metrics dd')).toHaveText(['91', '91']);
+      await expect(panel).toContainText('Archive availability unavailable. Inventory scan limit reached.');
+      await expect(panel).toContainText('2026-10-01 08:15 → 2026-10-05 17:40.');
+      await expect(panel).not.toContainText('08:15:00');
+      await expect(panel).not.toContainText('2026-09-30');
+      await expect(panel).not.toContainText('Source coverage unavailable for this video');
+      await expect(panel.locator('details')).toHaveJSProperty('open', false);
+      await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+      await revealCoverageForScreenshot(panel);
+      await expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-${name}.png`, { animations: 'disabled' });
+      await panel.locator('summary').click();
+      await expect(panel.locator('details')).toHaveJSProperty('open', true);
+      const accounting = await panel.locator('.timelapse-coverage-details dl > div').evaluateAll(rows =>
+        Object.fromEntries(rows.map(row => [row.querySelector('dt').textContent, row.querySelector('dd').textContent])));
+      expect(accounting).toMatchObject({ 'Available photo range': 'Unavailable', 'Outside requested range': 'Unavailable',
+        'Photos considered in requested range': '100', 'Historical exclusions': '2', 'Quality exclusions': '3',
+        'Unavailable photos': '4', 'Daily Best alternatives not selected': '0', 'Cannot group by date': '0',
+        'Available photos with unknown timestamps': 'Unavailable', 'Selected photos with unknown timestamps': '0' });
+      await page.locator('#timelapse-mode').focus();
+      await revealCoverageForScreenshot(panel);
+      await expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-details-${name}.png`, { animations: 'disabled' });
+      await page.locator('#timelapse-video-select').selectOption('timelapse_older.mp4');
+      await expect(panel).toContainText('Source coverage unavailable for this video');
+      await expect(panel.locator('.timelapse-coverage-metrics')).toHaveCount(0);
+      await expect(page.locator('#timelapse-player-title')).toHaveText('Saved Timelapse');
+      await expect(page.locator('#timelapse-player-meta')).not.toContainText('Generated');
+      await expect(page.locator('#toast-container .toast')).toHaveCount(0);
+      await revealCoverageForScreenshot(panel);
+      await expect(panel).toHaveScreenshot(`timelapse-coverage-unknown-${name}.png`, { animations: 'disabled' });
+      const metrics = await panel.evaluate(el => ({ width: el.getBoundingClientRect().width, overflow: document.documentElement.scrollWidth > innerWidth }));
+      expect(metrics.overflow).toBe(false);
+      await info.attach(`timelapse-coverage-${name}-request`, { body: JSON.stringify({ params, renderRequests, accounting, metrics }), contentType: 'application/json' });
+      expect(consoleErrors).toEqual([]);
+    } finally { await cleanup(); }
   });
 }
 

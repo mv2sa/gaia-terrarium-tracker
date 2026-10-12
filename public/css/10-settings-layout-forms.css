@@ -353,6 +353,18 @@
 .timelapse-video-select-group select { flex: 1; min-width: 0; width: auto; }
 .timelapse-video-select-group .btn { width: auto; flex-shrink: 0; white-space: nowrap; }
 .timelapse-render-status { display: inline-flex; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.timelapse-source-coverage { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--card-border); border-radius: var(--radius-md); background: var(--card-bg); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.timelapse-source-coverage > strong { color: var(--forest-light); }
+.timelapse-source-coverage p, .timelapse-source-coverage dl { margin: 0; }
+.timelapse-coverage-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.timelapse-coverage-metrics dt, .timelapse-coverage-note { color: var(--text-secondary); font-size: var(--text-xs); }
+.timelapse-coverage-metrics dd { margin: var(--space-1) 0 0; font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.timelapse-coverage-details { border-top: 1px solid var(--card-border); }
+.timelapse-coverage-details summary { min-height: var(--touch-target-min); padding: var(--space-3) 0; cursor: pointer; }
+.timelapse-coverage-details dl { display: grid; gap: var(--space-2); font-size: var(--text-xs); }
+.timelapse-coverage-details dl > div { display: flex; justify-content: space-between; gap: var(--space-4); }
+.timelapse-coverage-details dt { color: var(--text-secondary); }
+.timelapse-coverage-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
 @media (max-width: 480px) {
   .timelapse-range-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -354,9 +354,12 @@ describe('stabilization result reporting', () => {
 
   it('keeps the next-render choice during idle polls and clears stale result text', async () => {
     mount();
+    // Exercise the footer fallback explicitly; the full player renders quality in Selection details.
+    document.getElementById('timelapse-source-coverage').remove();
     change(false);
     const quality = { enabled: true, considered: 2, included: 2, excluded_legacy: 0, excluded_quality: 0, unavailable: 0 };
-    fetch.mockResolvedValue(response({ status: 'idle', videoExists: true, videoStats: { size: 1024, mtime: '2026-10-10' }, quality, stabilization: { status: 'aligned', alignedFrames: 2, retainedArea: 1, enabled: true } }));
+    const coverage = { clock: 'camera_filename_wall_time', available: { count: 2, unknownTimestampCount: 0 }, selected: { count: 2, unknownTimestampCount: 0 }, requested: {}, excludedRange: 0, encodedFrameCount: 2 };
+    fetch.mockResolvedValue(response({ status: 'idle', videoExists: true, videoStats: { size: 1024, mtime: '2026-10-10' }, quality, coverage, stabilization: { status: 'aligned', alignedFrames: 2, retainedArea: 1, enabled: true } }));
     await checkRenderStatus();
     await checkRenderStatus();
     expect(input().checked).toBe(false);
@@ -382,7 +385,7 @@ describe('stabilization result reporting', () => {
     mount();
     fetch.mockResolvedValue(response({ status: 'idle', action: 'Generation cancelled.', stabilization: { status: resultStatus, alignedFrames: 9, retainedArea: 1 } }));
     await checkRenderStatus();
-    expect(status().textContent).toBe('');
+    expect(status().textContent).toBe('Generation cancelled. Any previous video is unchanged.');
     expect(ctx.state.timelapseRendering).toBe(false);
     expect(input().disabled).toBe(false);
   });
@@ -411,7 +414,7 @@ describe('stabilization result reporting', () => {
     await oldPoll;
     expect(input().disabled).toBe(false);
     expect(ctx.state.timelapseRendering).toBe(false);
-    expect(status().textContent).toBe('');
+    expect(status().textContent).toBe('Generation cancelled. Any previous video is unchanged.');
   });
 
   it.each(['enclosure', 'binding', 'failure'])('rejects stale %s responses without repainting or unlocking a newer render', async kind => {

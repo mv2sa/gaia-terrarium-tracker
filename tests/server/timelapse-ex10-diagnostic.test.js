@@ -18,7 +18,7 @@ const GIB = 1024 ** 3;
 const DEFAULT_MAX_STAGING_BYTES = 4 * GIB;
 const STAGING_LIMIT_MESSAGE = 'The selected date range contains too many photos to compile at once. Try narrowing the date range or selecting fewer hours per day.';
 const STAGING_SPACE_MESSAGE = 'Server storage is running low and cannot safely prepare this video. Please choose a narrower date range or free up space on the server.';
-const NO_MATCHING_FRAMES_MESSAGE = 'No camera photos were found matching the selected dates, times, and quality settings. (Note: continuous camera uploads on this server started on June 1, 2026).';
+const NO_MATCHING_FRAMES_MESSAGE = 'No camera photos were found matching the selected dates, times, and quality settings.';
 
 async function settleUntil(predicate) {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -244,6 +244,6 @@ describe('EX-10 empty selection copy names the upload start date', () => {
     await settleUntil(() => state.status === 'error');
     expect(state.status).toBe('error');
     expect(state.error).toBe(NO_MATCHING_FRAMES_MESSAGE);
-    expect(state.error).toContain('June 1, 2026');
+    expect(state.error).not.toContain('June 1');
   });
 });

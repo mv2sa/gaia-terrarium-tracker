@@ -1,0 +1,220 @@
+---
+project: "Timelapse Completeness"
+description: "Preserve selected timelapse frames and explain rendered range, exclusions, and sampling."
+status: active
+current: "Structural corrections independently verified; fresh exact-candidate gate and bounded review delta pending."
+next: "Complete the fresh full gate, then commit, merge, publish the reserved release and deploy app-only."
+updated: "2026-10-12"
+---
+
+# Timelapse Completeness — execution tracker
+
+## Objective and authority
+
+Issue #917 asks whether timelapses start too
+recently or omit available frames. The owner approved the investigation plan and authorized its
+implementation, verification, independent review, normal PR/merge workflow, app-only deployment,
+and safe cleanup. Production recordings and append-only keeper history remain read-only. No sensor
+recovery, backup/storage migration, credential, hardware, platform, or held operation is authorized.
+
+Observable outcome: every admitted source is represented in chronological order under the selected
+presentation mode; the UI explains the actual range and distinguishes exclusions from intentional
+Daily Best sampling. Output-frame counts alone cannot establish source-frame completeness.
+
+## Investigation evidence and limits
+
+Read-only inspection of the October 11 deployment (3.12.6) established:
+
+- The Gaia archive started June 1, 2026 at 08:00 camera wall time. At selection there were 2,810 owned
+  sources through October 10; 105 historical exclusions left 2,705 measured sources, 172 current
+  quality exclusions left 2,533 admitted sources. The encoder and MP4 both reported 2,533 frames.
+- The first decoded output matched June 1 08:30; the 08:00 source was historically excluded.
+  The final selected source was October 10 18:30, but the final decoded outputs matched 18:00.
+- Default JPEG concat timing is 25 fps while All Photos assigns 1/30 second per source and requests
+  30 fps output. A read-only concat probe found 422 adjacent timestamp collisions among 2,534 input
+  packets including the terminal repeat. Selected and output counts can agree despite substitutions.
+- Approximate grayscale matching suggested 425 missing source representations and 425 duplicates.
+  This is diagnostic evidence, **not an exact identity count**: similar adjacent photos and image
+  filters limit that method. Synthetic identifiable fixtures must decide regression acceptance.
+- A prior Daily Best render selected 131 dates. Its video was overwritten, so its decoded endpoints
+  cannot be established retrospectively. The selector's bounds were June 1 12:30–October 10 16:00.
+- The current archive had 22 newer October 11 sources; its first arrived after selection. June 14
+  had no source frames and June 13 had a shortened window. These are availability observations,
+  not proof of a capture cause. Other-enclosure sources were correctly rejected by ownership.
+- Blank ranges are unrestricted. Dates and minutes are inclusive; clock ranges apply every day,
+  not just at date endpoints. Camera filename wall time is compared directly without timezone
+  conversion. The investigated installation used America/Los_Angeles; this is not a universal default.
+
+The earlier claim that equal selected/output counts ruled out encoder loss was refuted by decoded
+endpoint and timestamp evidence. Retention loss and stale output were not found for the inspected
+render. Private images, observation records, paths, credentials, and raw transcripts are not retained here.
+
+## Execution brief
+
+- Integration owner and validation owner: parent session. Isolated branch based on `996b22fd`;
+  unrelated dirty sensor-recovery work in the primary checkout is preserved.
+- Read-only prerequisites completed and reconciled: oracle encoder qualification; explorer
+  gate/release/deployment map and bounded toolset failure diagnosis.
+- Frozen additive API: [coverage contract](../features/timelapse-coverage.md). Selection accounting
+  owns the service/selection helpers and tests; encoder owns concat, routes, preparation passthrough
+  and synthetic encoder tests; designer owns public UI and frontend/browser tests. Parent owns
+  shared contract decisions, tracker/index, integration, review, and release.
+- Acceptance: identifiable synthetic JPEG/PNG fixtures through real FFmpeg for both modes,
+  crossfade on/off, singleton/two-frame/long sequences, endpoints, chronology, exact duration/count,
+  failure retention and cancellation; focused selector/range/status tests; full exact-candidate
+  `npm run ci:all`; independent read-only review before merge/deployment.
+- Deployment cadence: one integrated app-only milestone after reviewed/gated merge; verify source
+  revision, health and rollback reference, then provide owner checks. Deployment is not acceptance.
+- Monitoring: OMOS logs confirm qualified status transport, enrolled parent/children and a
+  300,000-ms backstop. Cold-start unrelated lanes are not covered; a timed check has not yet been
+  observed. No recurring prompts, monitor sessions, config edits or provider reordering are used.
+
+### Implementation qualification and preparation
+
+The independently checked 90-test baseline passed three focused selector/Daily Best/route suites.
+An earlier focused invocation accidentally let Jest consume test paths as ignore-pattern arguments
+and timed out running unrelated suites; its result is not acceptance. Explicit `--runTestsByPath`
+and the ignore override last fix that diagnostic invocation without changing repository policy.
+
+The encoder contract uses image `option framerate 30000`, durations derived from rounded absolute
+microsecond boundaries, two terminal look-ahead source repeats, and the exact expected output cap.
+Successful exit must also report a valid exact terminal frame count and `progress=end` before
+publication. Padding is not source selection. At one source per 30-fps output frame, All Photos
+cannot promise a visibly resolved 10-ms dissolve without changing duration; preserve source IDs
+and existing duration rather than manufacturing extra transitions.
+
+The first selection implementation independently passed 73 tests across four suites. Integration
+inspection found two must-fix concerns despite those passes: invalid explicit dates were normalized
+to unrestricted selection, and globally counting availability removed the existing range-pruning
+guarantee, making narrow renders fail on more than 100,000 out-of-range entries. That consequence
+came from the parent's initial enumeration instruction, not a hidden specialist change. Restore
+bounded selected-range behavior and distinguish unavailable global metadata from empty availability;
+never weaken the prior large-archive acceptance test. Encoder and UI work remain independent.
+
+Independent advice confirmed the correction: authoritative range-pruned selection retains its
+original entry/depth budgets and zero-out-of-range-read default; render preparation explicitly
+opts into a separate bounded inventory probe. Global counts/bounds are nullable if budget/fault
+or in-range identity/membership reconciliation fails, while selected counts/bounds stay exact.
+Unrestricted/clock-only traversal reuses its inventory. Cancellation propagates, partial counts
+are discarded, and inventory is described as observed rather than an atomic publication snapshot.
+Invalid explicit limits must fail before archive work and return HTTP 400, never normalize to all.
+The parent amended the shared contract; selection and UI owners are correcting their existing lanes.
+The active encoder owner will receive the route/preparation amendment after its terminal handoff,
+not through a second overlapping writer. Missing filename seconds retain minute precision.
+
+The selection correction independently passed 108 focused tests and lib lint. The original
+`timelapse-archive-bounds` pruning test file is byte-identical to `origin/master`; optional inventory
+failures, races and cancellation, precision and fail-closed service ranges have dedicated cases.
+The corrected UI independently passed 52 frontend tests, six timelapse browser cases without
+snapshot updates, frontend build, documentation and bundle checks. Measured JS is 500,586/510,976
+bytes and CSS 146,571/156,672 bytes; no budget changed. Desktop/mobile known, unknown-old-video,
+and unavailable-inventory screenshots are undergoing separate read-only visual inspection.
+
+Exact-gate outer scratch is private disk-backed storage with safe ancestry. An initial candidate
+parent under an existing group-writable cache directory was rejected during preflight and the new
+empty child removed; no existing cache directory permissions were changed. The runtime logs
+still establish enrollment/arming, not an observed timed surveillance tick; do not overstate it.
+
+The encoder lane independently passed 176 tests across five suites, including 36 real-FFmpeg
+synthetic tests through the production list/encoder. The matrix verifies JPEG and derived PNG
+identities, endpoints and order; All Photos 2,533-source exact identity sequences; Daily Best
+37-source fractional-duration and 100/131-source minimum-duration cases; and failure retention.
+Host FFmpeg is 8.0.1; qualification against the deployment's Bookworm FFmpeg remains owed.
+Integration corrections are queued in the same encoder session: raw HTTP invalid-range rejection
+before render mutation, explicit render-preparation inventory opt-in, and rejection of records
+after terminal progress. No current encoder claim discharges these requirements.
+
+Independent static screenshot inspection found no material visual issue in known range, unknown
+old-video and incomplete-inventory desktop/mobile states. It does not establish interactions or
+keyboard accessibility; the browser tests provide that separate evidence. Independent read-only
+code review of stable selection/UI is in progress and excludes the active encoder scope until its
+terminal handoff, preventing approval of a moving candidate.
+
+The first independent code review found one must-fix UI regression: hiding the player before the
+Generate POST meant a rejected request hid a valid retained video until reload. The parent
+confirmed the code path and requested hiding/reset only after successful server acceptance, with
+400/busy/network failure regression tests. Approval remains pending that correction and final
+encoder review. Two non-blocking follow-ups are retained below rather than silently expanding scope.
+
+Extracting the production encoder moved its approved FFmpeg execution callsite. The parent found
+the source-ownership inventory still named the old route location, observed the inventory contract
+fail, changed only its callsite/source pointers to the shared encoder, and independently passed
+all 11 source-ownership tests. No executable privilege or allowlist was broadened.
+
+All writer lanes are terminal and reconciled. The encoder/route correction independently passed
+239 tests across six suites; raw invalid ranges fail closed, inventory enrichment is explicit,
+and records after terminal progress cannot certify an encode. The downloaded list carries portable
+cap instructions. The parent ran all 36 real-FFmpeg identity tests inside the pinned Bookworm
+runtime image, with read-only source/dependency mounts, no network and disposable synthetic
+scratch: all passed, including both source formats, modes, crossfade states and long sequences.
+The live application was not restarted or used to generate recordings during this qualification.
+
+The rejected-Generate regression has five before/after witness cases (reported failing before the
+fix, passing afterward). Parent inspection and a 130-test frontend run verify preserved prior
+video/coverage/selection on 400, 409, 503 and network failure, with reset only on server acceptance.
+An older stabilization-footer fixture still expected footer quality while mounting the new full
+coverage panel; it now explicitly exercises the panel-absent footer fallback without removing its
+quality assertion. Normal panel behavior is separately covered. Final build/bundle checks passed
+at JS 500,591/510,976 bytes and CSS 146,571/156,672 bytes. Full-gate and final review remain pending.
+
+Final independent read-only review approved the integrated 53-file candidate with no must-fix
+issues. The parent also passed 79 uploads/shutdown/source-ownership integration tests. The first
+full exact-candidate run on tree `e7952fa49d525954e99d97ecbad6e4c7f074916b` failed: the rename
+inventory rejected this new tracker's hardcoded repository URL, and dead-code analysis reported
+five new exports. The Node run passed 13,272 tests but failed the same live rename-inventory test;
+2,496 frontend and 1,063 sensor tests passed. Late browser/visual gates were not reached, so this
+is explicitly failed evidence, not acceptance. Preserve the issue identity through the project
+context/session link and remove the redundant hardcoded URL; correct export visibility/syntax,
+without adding baseline exceptions, dummy uses or gate waivers. A fresh full run remains required.
+
+The parent independently passed the corrected rename checker and 44 rename tests. Export cleanup
+removed genuinely unused visibility, used one supported literal helper export declaration and
+named real-test imports; the used range error constant remains shared with the route and actual
+response assertions. No route behavior or static-analysis configuration changed. Dead-code analysis
+reports zero findings against its unchanged empty baseline, and 192 focused tests passed. All four
+style-guide browser cases also passed without baseline updates. The fresh full gate must still run
+every declared command; previous partial passes are not a reusable acceptance receipt.
+
+Initial private toolset provisioning failed when GCC temporary writes hit `/tmp` user quota, not
+because the compiler was absent or the mount was noexec. A controlled compile in private disk
+scratch succeeded. The incomplete toolset was explicitly retired, preserving diagnostics. A first
+programmatic retry failed before preparation because its execution wrapper omitted UTF-8 output;
+the corrected retry retains official preparation checks and uses process-local umask `077` and
+disk-backed subprocess scratch. No dependency, policy or user configuration was changed.
+
+Provisioning then stopped because ShellCheck was not present in trusted system directories. The
+existing caller-owned ShellCheck 0.10.0 and Hadolint 2.14.0 Linux x64 executables were inspected and
+supplied through the supported explicit-tool preparation inputs. Re-preparation completed; the
+parent independently resolved the prepared toolset and confirmed readiness and cleared locks.
+Source-manifest digest: `81eaf6b79efe2d5b11d617b6cda17146087efa2ae2fb1d69990f387bf9b0aa27`.
+Toolchain digest: `cce8978ab33f585b699d4300e5f5df9e023a2777aca874402c6a4da6b3f3bbc9`.
+Dependency digest: `1e6d88b5a3492bd44e4c6cc95de1f420cd57ed32e8583c3bb1ff156c768b10de`.
+This is preparation evidence only; full candidate acceptance remains pending.
+
+## Milestone ledger
+
+| Milestone | State | Evidence / next step |
+| --- | --- | --- |
+| TC-00 investigation and qualification | Complete | Independent encoder contract and delivery map reconciled; 90 baseline tests passed. |
+| TC-01 integrated implementation | Complete | Parent verified 239 encoder/route tests, 108 selection tests, 130 frontend tests and 36 real-FFmpeg Bookworm cases. |
+| TC-02 verified repository delivery | Pending | Exact local full gate, independent review, linked PR and merged-tree verification. |
+| TC-03 app-only deployment and handoff | Pending | Authorized after TC-02; preserve rollback and operational holds; owner acceptance separate. |
+
+## Scope boundaries
+
+Keep quality thresholds, ownership, arbitrary terrarium support, source immutability, staging safety,
+stabilization fallback and cancellation intact. Do not reclassify an unavailable or unparseable
+timestamp as valid. Use synthetic fixtures for tests; no production regeneration or deletion is
+needed to implement the fix. Adjacent feature requests require separate scope authorization.
+
+## Follow-ups outside #917
+
+- `routes/timelapse.js`: an existing failed/cancelled job can leave its attempted poster on the
+  surviving previous video. Bind posters to published artifact identity in a separate follow-up,
+  as coverage is now bound; no old-video coverage is fabricated in this fix.
+- `public/app/features/core/render-status.js` / `timelapse-player.js`: saved videos without a poster
+  show “Camera preview unavailable” even when no poster was expected. Consider a separate saved-clip
+  no-preview state; current coverage already says generation details are unavailable.
+- `lib/timelapse-archive-availability.js`: inventory budget explanations classify the existing
+  enumerator's bounded error text. A structured budget code would reduce future copy coupling;
+  current failures remain safe null metadata and do not block requested-range rendering.

@@ -8,6 +8,7 @@ const os = require('os');
 const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
 const { createTimelapseRouter } = require('../routes/timelapse');
+const { closeEncodeSuccess } = require('./helpers/timelapse-encoding-fixtures');
 const { createTimelapseService } = require('../lib/services/timelapse');
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -197,7 +198,7 @@ describe('routes/timelapse.js stabilization contract', () => {
       expect(fs.readFileSync(listFile, 'utf8')).toContain('/staged/0.jpg');
 
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'newly encoded off video');
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
 
       expect(state.status).toBe('idle');
@@ -232,7 +233,7 @@ describe('routes/timelapse.js stabilization contract', () => {
       const spawnArgs = deps.spawn.mock.calls[0][1];
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'newly aligned video');
 
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
 
       expect(verifyFn).toHaveBeenCalledTimes(2);
@@ -283,7 +284,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
         const spawnArgs = deps.spawn.mock.calls[0][1];
         fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'committed video content');
-        child.emit('close', 0);
+        closeEncodeSuccess(child, deps.spawn);
         await tick();
 
         expect(state.status).toBe('idle');
@@ -347,7 +348,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
       const spawnArgs = deps.spawn.mock.calls[0][1];
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'output video');
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
     });
 
@@ -389,7 +390,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
       const spawnArgs = deps.spawn.mock.calls[0][1];
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'output video');
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
     });
 
@@ -412,7 +413,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
       const spawnArgs = deps.spawn.mock.calls[0][1];
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'new video bytes');
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
 
       expect(state.status).toBe('idle');
@@ -596,7 +597,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
       const spawnArgs = deps.spawn.mock.calls[0][1];
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'render output');
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
 
       expect(state.status).toBe('idle');
@@ -624,7 +625,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
       const spawnArgs = deps.spawn.mock.calls[0][1];
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'fresh aligned video');
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
 
       const firstStatus = await client.get('/api/timelapse/render-status');
@@ -787,7 +788,7 @@ describe('routes/timelapse.js stabilization contract', () => {
 
       const spawnArgs = deps.spawn.mock.calls[0][1];
       fs.writeFileSync(spawnArgs[spawnArgs.length - 1], 'render output');
-      child.emit('close', 0);
+      closeEncodeSuccess(child, deps.spawn);
       await tick();
       await tick();
 

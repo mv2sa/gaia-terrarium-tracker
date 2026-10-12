@@ -2,6 +2,7 @@ import { appState as defaultAppState } from '../../app-state.js';
 import { requirePorts } from '../../core/ports.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { bindTimelapseStabilizationPreference, syncTimelapseStabilizationPreference } from './timelapse-stabilization-controls.js';
+import { setTimelapsePlayerVisible } from './timelapse-player.js';
 
 const REQUIRED_PORTS = [
   'apiPathForTerrarium',
@@ -39,7 +40,38 @@ const RENDER_INPUT_IDS = [
 
 const MEDIA_ERR_ABORTED = 1;
 
+function selectionOptions() {
+  const value = id => document.getElementById(id)?.value;
+  const enabled = id => document.getElementById(id)?.checked !== false;
+  const slider = (id, fallback) => {
+    const n = Number(value(id));
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const range = {};
+  for (const [key, id] of [['startDate', 'timelapse-start-date'], ['endDate', 'timelapse-end-date'],
+    ['startTime', 'timelapse-start-time'], ['endTime', 'timelapse-end-time']]) {
+    if (value(id)) range[key] = value(id);
+  }
+  return {
+    mode: value('timelapse-mode') || 'daily-best',
+    crossfade: Boolean(document.getElementById('timelapse-crossfade')?.checked),
+    darkEnabled: enabled('timelapse-dark-enabled'),
+    blurEnabled: enabled('timelapse-blur-enabled'),
+    fogEnabled: enabled('timelapse-condensation-enabled'),
+    blurThreshold: slider('timelapse-blur-threshold', 35),
+    darkThreshold: slider('timelapse-dark-threshold', 35),
+    condensationThreshold: slider('timelapse-condensation-threshold', 25),
+    ...range
+  };
+}
+
 let currentUnloadGuard = null;
+
+export function syncTimelapseFfmpegLink(services, state = defaultAppState) {
+  const link = document.getElementById('link-ffmpeg-list');
+  if (!link) return;
+  link.href = services.apiPathForTerrarium(`/api/timelapse-candidates/ffmpeg-list?${new URLSearchParams(selectionOptions())}`, state?.activeTerrarium);
+}
 
 export function isTimelapseControlsLocked(state = defaultAppState) {
   return Boolean(state?.timelapseControlsLocked);
@@ -125,10 +157,8 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
         btnGenerateTimelapse.innerHTML = '🎬 Generate Timelapse Video';
         return;
       }
-      const startDate = document.getElementById('timelapse-start-date')?.value || '';
-      const endDate = document.getElementById('timelapse-end-date')?.value || '';
-      const startTime = document.getElementById('timelapse-start-time')?.value || '';
-      const endTime = document.getElementById('timelapse-end-time')?.value || '';
+      const selection = selectionOptions();
+      const { startDate, endDate, startTime, endTime } = selection;
       if (startDate && endDate && startDate > endDate) {
         services.showToast('Start date must be on or before the end date.', 'error');
         return;
@@ -152,37 +182,23 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
           renderStatusEl.textContent = 'Contacting render server...';
         }
 
-        const parseSlider = (id, def) => {
-          const n = Number(document.getElementById(id)?.value);
-          return Number.isFinite(n) ? n : def;
-        };
-        const filterEnabled = id => document.getElementById(id)?.checked !== false;
-
         const res = await fetch(services.apiPathForTerrarium('/api/timelapse/render', currentActiveTerrarium), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            mode: document.getElementById('timelapse-mode')?.value || 'daily-best',
+            ...selection,
             output: document.getElementById('timelapse-output')?.value,
             downscaleHd: Boolean(document.getElementById('timelapse-downscale-hd')?.checked),
-            darkEnabled: filterEnabled('timelapse-dark-enabled'),
-            blurEnabled: filterEnabled('timelapse-blur-enabled'),
-            fogEnabled: filterEnabled('timelapse-condensation-enabled'),
-            crossfade: Boolean(document.getElementById('timelapse-crossfade')?.checked),
-            stabilize: document.getElementById('timelapse-stabilize')?.checked !== false,
-            blurThreshold: parseSlider('timelapse-blur-threshold', 35),
-            darkThreshold: parseSlider('timelapse-dark-threshold', 35),
-            condensationThreshold: parseSlider('timelapse-condensation-threshold', 25),
-            ...(startDate && { startDate }),
-            ...(endDate && { endDate }),
-            ...(startTime && { startTime }),
-            ...(endTime && { endTime })
+            stabilize: document.getElementById('timelapse-stabilize')?.checked !== false
           })
         });
         const data = await res.json();
         if (!isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
 
         if (res.ok) {
+          setTimelapsePlayerVisible(false);
+          const videoSelect = document.getElementById('timelapse-video-select');
+          if (videoSelect) videoSelect.value = '';
           services.showToast('Timelapse generation started!', 'info');
           services.checkRenderStatus();
         } else {
@@ -232,31 +248,23 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
   }
 
   const timelapseModeSelect = document.getElementById('timelapse-mode');
-  const crossfadeToggle = document.getElementById('timelapse-crossfade');
-
   function updateFfmpegLink() {
-    const linkFfmpeg = document.getElementById('link-ffmpeg-list');
-    if (!linkFfmpeg) return;
-    const mode = document.getElementById('timelapse-mode')?.value || 'daily-best';
-    const xfadeEl = document.getElementById('timelapse-crossfade');
-    const xfade = xfadeEl ? xfadeEl.checked : (mode === 'daily-best');
-    const currentActiveTerrarium = ctx?.state?.activeTerrarium;
-    linkFfmpeg.href = services.apiPathForTerrarium(
-      `/api/timelapse-candidates/ffmpeg-list?mode=${encodeURIComponent(mode)}&crossfade=${xfade ? 'true' : 'false'}`,
-      currentActiveTerrarium
-    );
+    syncTimelapseFfmpegLink(services, ctx?.state);
   }
 
   if (timelapseModeSelect) {
     timelapseModeSelect.addEventListener('change', () => {
-      updateFfmpegLink();
       syncFilterControls(ctx?.state);
     }, listenerOptions);
   }
 
-  if (crossfadeToggle) {
-    crossfadeToggle.addEventListener('change', updateFfmpegLink, listenerOptions);
+  for (const id of RENDER_INPUT_IDS) {
+    const el = document.getElementById(id);
+    el?.addEventListener('input', updateFfmpegLink, listenerOptions);
+    el?.addEventListener('change', updateFfmpegLink, listenerOptions);
   }
+  // Refresh at activation too: status polls and enclosure switches can update controls without events.
+  document.getElementById('link-ffmpeg-list')?.addEventListener('click', updateFfmpegLink, listenerOptions);
   updateFfmpegLink();
 
   FILTER_CONTROLS.forEach(({ toggle }) => {

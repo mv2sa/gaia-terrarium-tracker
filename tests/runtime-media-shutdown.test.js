@@ -18,6 +18,7 @@ const { createUploadsService } = require('../lib/services/uploads');
 const { createUploadsRouter } = require('../routes/uploads');
 const { createTimelapseRouter } = require('../routes/timelapse');
 const { createTimelapseService } = require('../lib/services/timelapse');
+const { closeEncodeSuccess } = require('./helpers/timelapse-encoding-fixtures');
 const { isWithinPath } = require('../lib/path-safety');
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -298,7 +299,7 @@ describe('runtime media ownership through actual completion', () => {
     if (mode === 'error') child.emit('error', new Error('synthetic'));
     await tick(); expect(done.settled).toBe(false); expect(fs.existsSync(temporary)).toBe(true);
     if (mode === 'stubborn') { h.expire(); expect((await shutdown).status).toBe('timed_out'); }
-    child.emit('close', 0); await tick();
+    closeEncodeSuccess(child, spawn); await tick();
     expect(fs.readFileSync(output, 'utf8')).toBe(['success', 'cleanup-failure', 'cleanup-retry'].includes(mode) ? 'new video' : 'previous video');
     if (mode !== 'stubborn') expect(done.settled).toBe(false);
     cleanup.resolve(); await tick();

@@ -38,6 +38,47 @@ Frames that cannot be decoded or that change while measured report `unavailable`
 reason (`file_unavailable`, `file_changed`, `decode_unavailable`) and `metrics: null`. A frame is
 never reported as measured from a partially read file.
 
+## Coverage UI — #917
+
+The [coverage contract](timelapse-coverage.md) owns the additive status shape and final accounting.
+The player pairs **Selected photos** (admitted sources, compared with observed inventory when known) with a
+separate **Encoded video frames** count. Neither label promises unique-source completeness. The
+actual admitted photo bounds stay visible, using camera filename dates and clocks without browser
+timezone conversion. Filename minute/second precision is preserved without inventing absent seconds.
+Date-only bounds explicitly say “date only”; missing bounds and unknown
+timestamps are disclosed, never replaced by generation time.
+
+**Selection details** is a native, initially closed disclosure: available source bounds, inclusive
+requested dates and daily clock window, range exclusions, considered count, historical exclusions, quality exclusions,
+unavailable photos, Daily Best alternatives not selected, dates that cannot be grouped, and unknown
+timestamp counts. Sampling is intentional and is not described as bad quality. Older quality
+fixtures default sampling and timestamp exclusions to zero. Available counts describe sources observed
+in a completed, bounded inventory before range filtering, not an atomic selection/publication snapshot.
+The admitted selection is fixed for this video; later arrivals need another render. Output frames can
+repeat or blend photos.
+
+Global inventory is optional. When `available` and `excludedRange` are null, the player retains the
+exact selected count, admitted bounds, encoded count, requested range and quality accounting. It
+says **Archive availability unavailable** without a denominator, percentage or invented archive
+bound. `archive_budget` explains “Inventory scan limit reached”; `unavailable` (or an unknown reason)
+explains “Inventory could not be completed”. Raw reason/error strings never appear. Unknown global
+metadata is not unknown video coverage: entirely absent coverage still uses the older-video notice.
+
+Only published current-artifact coverage appears beside a video. Preparation/encoding counts are
+labeled **Current render** in the existing status area, never attributed to a surviving older video.
+Failed and cancelled attempts keep their own status and do not supply coverage for a retained video.
+Older saved videos say their photo range, selected count and encoded count are unknown; selecting one
+clears the latest video's poster, generation metadata and results. Switching enclosures clears the
+player and selector before loading the new scoped status; stale responses cannot repaint them.
+
+The optional custom range retains #916's native, initially collapsed disclosure and 44px targets.
+Its help explains inclusive daily clock windows and the camera filename clock. The FFmpeg file-list
+link uses the same active mode, range, filter switches, sensitivities and cross-fade settings as
+Generate, including values in a closed range disclosure. It refreshes on edits and activation;
+output naming, downscaling and stabilization do not change the original-photo list.
+Invalid explicit ranges are rejected by render/source-list APIs with a safe structured 400; the UI
+never retries them as unrestricted selections.
+
 ## Selection contract
 
 Selection behaves differently per mode.
@@ -83,7 +124,7 @@ A frame is excluded when any enabled gate holds:
 
 Excluded frames increment the reported `excluded_quality` count; the remainder are included in order.
 
-### Cinematic cross-fade
+### Cinematic cross-fade — EX-09 delivery record
 
 When `crossfade` is enabled (available in both Daily Best and All Photos):
 
@@ -92,6 +133,10 @@ When `crossfade` is enabled (available in both Daily Best and All Photos):
 - FFmpeg encodes with `minterpolate=fps=30:mi_mode=blend:scd=none`, producing smooth linear alpha
   dissolves between consecutive frames without requiring complex multi-input filter graphs or
   temporary intermediate files.
+
+This records the EX-09 implementation. #917's source/encoded-frame accounting and completeness
+checks are specified in the [coverage contract](timelapse-coverage.md); encoded frame counts are
+not counts of distinct camera photos.
 
 ## Stabilization UI contract
 

@@ -6,6 +6,8 @@ const {
   parseStabilizeOption,
   assertMatchingFrames,
   projectStabilization,
+  projectCoverage,
+  videoArtifactIdentity,
   sanitizeStabilizeProgress,
   executePrepareRenderFrames
 } = require('../lib/timelapse-stabilization-status');
@@ -159,6 +161,39 @@ describe('lib/timelapse-stabilization-status.js unit contract', () => {
     });
   });
 
+  describe('projectCoverage', () => {
+    const stats = { dev: 1, ino: 2, size: 3, mtimeMs: 4, ctimeMs: 5 };
+    const coverage = { clock: 'camera_filename_wall_time', encodedFrameCount: 12 };
+    const bound = (extra = {}) => ({
+      status: 'idle', coverage, coverageVideoIdentity: videoArtifactIdentity('/v.mp4', stats), ...extra
+    });
+
+    test('exposes current-job coverage only while rendering', () => {
+      expect(projectCoverage({ status: 'rendering', coverage: { encodedFrameCount: null } }))
+        .toEqual({ encodedFrameCount: null });
+      expect(projectCoverage({ status: 'rendering' })).toBeNull();
+    });
+
+    test('returns bound coverage only for the exact published artifact', () => {
+      expect(projectCoverage(bound(), '/v.mp4', true, stats)).toBe(coverage);
+      expect(projectCoverage(bound({ coverage: null }), '/v.mp4', true, stats)).toBeNull();
+    });
+
+    test.each([
+      ['error', { status: 'error' }, '/v.mp4', true, stats],
+      ['cancelled', { action: 'Generation cancelled.' }, '/v.mp4', true, stats],
+      ['deleted', {}, '/v.mp4', false, null],
+      ['replaced', {}, '/v.mp4', true, { ...stats, size: 99 }],
+      ['different latest output', {}, '/other.mp4', true, stats],
+      ['restart (never bound)', { coverageVideoIdentity: null }, '/v.mp4', true, stats]
+    ])('returns null and clears state: %s', (_name, extra, videoPath, exists, fileStats) => {
+      const state = bound(extra);
+      expect(projectCoverage(state, videoPath, exists, fileStats)).toBeNull();
+      expect(state.coverage).toBeNull();
+      expect(state.coverageVideoIdentity).toBeNull();
+    });
+  });
+
   describe('assertMatchingFrames', () => {
     test('is a no-op for a non-empty frame list', () => {
       expect(() => assertMatchingFrames(['/1.jpg'])).not.toThrow();
@@ -200,6 +235,51 @@ describe('lib/timelapse-stabilization-status.js unit contract', () => {
   });
 
   describe('executePrepareRenderFrames', () => {
+    test.each([
+      [{ stabilize: false }],
+      [{ stabilize: true }],
+      [{ stabilize: true, aligned: true }]
+    ])('explicitly opts into archive availability and tolerates null metadata: %j', async ({ stabilize, aligned }) => {
+      const select = jest.fn(async () => ({
+        photos: ['/1.jpg'], quality: {},
+        coverage: { available: null, excludedRange: null, availabilityReason: 'archive_budget', encodedFrameCount: null }
+      }));
+      const res = await executePrepareRenderFrames({
+        tPaths,
+        options: { stabilize, mode: 'daily-best' },
+        selectRenderFrames: select,
+        stageFrames: async () => ({ photos: ['/stage/1.jpg'], cleanup: jest.fn() }),
+        stabilizeStagedFrames: aligned ? async () => ({
+          encodingPhotos: ['/a/1.jpg'], stabilization: { status: 'aligned', alignedFrames: 1, retainedArea: 1 }
+        }) : undefined
+      });
+      expect(select).toHaveBeenCalledWith(tPaths, expect.objectContaining({
+        forEncoding: true, includeArchiveAvailability: true, mode: 'daily-best'
+      }));
+      expect(res.coverage).toMatchObject({ available: null, excludedRange: null, availabilityReason: 'archive_budget' });
+      expect(res.photos).toEqual(['/1.jpg']);
+    });
+
+    test('passes selector coverage through off, bypass and aligned branches', async () => {
+      const coverage = { clock: 'camera_filename_wall_time', selected: { count: 1 } };
+      const base = {
+        tPaths,
+        selectRenderFrames: async () => ({ photos: ['/1.jpg'], quality: {}, coverage }),
+        stageFrames: async () => ({ photos: ['/stage/1.jpg'], cleanup: jest.fn() })
+      };
+      expect((await executePrepareRenderFrames({ ...base, options: { stabilize: false } })).coverage).toBe(coverage);
+      expect((await executePrepareRenderFrames({ ...base, options: { stabilize: true } })).coverage).toBe(coverage);
+      const aligned = await executePrepareRenderFrames({
+        ...base,
+        options: { stabilize: true },
+        stabilizeStagedFrames: async () => ({
+          encodingPhotos: ['/aligned/1.jpg'], stabilization: { status: 'aligned', alignedFrames: 1, retainedArea: 1 }
+        })
+      });
+      expect(aligned.coverage).toBe(coverage);
+      expect(aligned.stabilization.status).toBe('aligned');
+    });
+
     test('bypasses runner when options.stabilize is false', async () => {
       const stagedCleanup = jest.fn();
       const res = await executePrepareRenderFrames({

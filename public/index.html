@@ -1182,7 +1182,7 @@
                       <label>From time<input type="time" id="timelapse-start-time"></label>
                       <label>To time<input type="time" id="timelapse-end-time"></label>
                     </div>
-                    <small>Leave blank to use the default selection. The time range applies within each day.</small>
+                    <small>Blank dates include all available dates. Times apply within each day, inclusively, using the camera filename clock (no timezone conversion).</small>
                   </details>
                   <div class="timelapse-actions-stack">
                     <button type="button" id="btn-generate-timelapse" class="btn primary full-width">🎬 Generate Timelapse Video</button>
@@ -1207,7 +1207,7 @@
                       </div>
                       <div class="timelapse-player-details">
                         <div>
-                          <strong>Latest Timelapse</strong>
+                          <strong id="timelapse-player-title">Latest Timelapse</strong>
                           <span id="timelapse-player-meta">Ready to watch after generation.</span>
                         </div>
                         <div class="timelapse-speed-controls" role="group" aria-label="Playback speed">
@@ -1218,6 +1218,7 @@
                           <button type="button" class="timelapse-speed-btn" data-speed="2">2×</button>
                         </div>
                       </div>
+                      <div id="timelapse-source-coverage" class="timelapse-source-coverage" role="region" aria-label="Video source coverage"></div>
                       <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row">
                         <label for="timelapse-video-select" class="form-label">Saved Videos:</label>
                         <div class="timelapse-video-select-group">

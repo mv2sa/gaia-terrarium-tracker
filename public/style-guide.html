@@ -232,6 +232,52 @@
     <section class="style-guide-section glass-card" aria-label="Settings information architecture"><h2>Settings information architecture</h2><div class="settings-subpage-nav" role="group" aria-label="Settings categories"><button type="button" class="settings-subpage-chip" aria-current="page">Setup &amp; Hardware</button><button type="button" class="settings-subpage-chip">Timelapse &amp; Capture</button><button type="button" class="settings-subpage-chip">Residents &amp; Care</button><button type="button" class="settings-subpage-chip">Environmental Setup</button><button type="button" class="settings-subpage-chip">Bioactive Inventory</button><button type="button" class="settings-subpage-chip">Data &amp; Support</button></div><p class="section-desc">One baseline form and its contextual save action remain shared across the three care/setup categories. Navigation and refresh preserve unsaved-edit confirmation.</p></section>
     <section class="style-guide-section glass-card" aria-label="Historical analysis archive"><h2>Historical analysis archive</h2><p class="section-desc">Owner only. Download original historical files for the selected enclosure. These files may contain private records. This is not a backup package.</p><p role="status">Page 1 · 1 historical file</p><ul class="archive-catalogue"><li><div><strong>2026-01-15-observations.jsonl</strong><span class="section-desc">observations · 4,096 bytes</span></div><button type="button" class="btn secondary small" aria-label="Download original example observations file">Download original</button></li></ul><nav class="archive-pagination" aria-label="Example archive pages"><button type="button" class="btn secondary" disabled>Previous page</button><button type="button" class="btn secondary">Next page</button></nav><details><summary>Loading, empty and error states</summary><p role="status">Loading historical files…</p><p>No historical files are available for this enclosure.</p><div class="error-state"><h3>Archive unavailable</h3><p>Historical files could not be loaded. Please retry.</p><button type="button" class="btn secondary">Retry</button></div></details></section>
     <section class="style-guide-section glass-card" aria-label="Timelapse player shell"><h2>Timelapse player shell</h2><p class="section-desc">Timelapse Configuration opens initially; its optional date/time range starts closed. Switches keep their labels separate; the video stays inside the card and Generate is the sole primary action.</p><div class="timelapse-threshold-controls"><div class="timelapse-slider-row"><div class="timelapse-filter-head"><label for="sg-timelapse-dark-enabled" class="timelapse-filter-name">Darkness filter</label><span class="switch-control"><input type="checkbox" id="sg-timelapse-dark-enabled" class="switch-input" role="switch" checked aria-controls="sg-timelapse-dark-threshold"><span class="switch-state" aria-hidden="true"></span></span></div><label for="sg-timelapse-dark-threshold"><span>Darkness filter sensitivity:</span> <span class="timelapse-slider-val"><span id="sg-timelapse-dark-value">35</span>%</span></label><input type="range" id="sg-timelapse-dark-threshold" class="custom-range" min="0" max="100" value="35" step="1"><small>Higher values require brighter daylight; 100% excludes all dusk or shadowed frames.</small></div><div class="timelapse-slider-row"><div class="timelapse-filter-head"><label for="sg-timelapse-blur-enabled" class="timelapse-filter-name">Blur filter</label><span class="switch-control"><input type="checkbox" id="sg-timelapse-blur-enabled" class="switch-input" role="switch" aria-controls="sg-timelapse-blur-threshold"><span class="switch-state" aria-hidden="true"></span></span></div><label for="sg-timelapse-blur-threshold"><span>Blur filter sensitivity:</span> <span class="timelapse-slider-val"><span id="sg-timelapse-blur-value">35</span>%</span></label><input type="range" id="sg-timelapse-blur-threshold" class="custom-range" min="0" max="100" value="35" step="1" disabled aria-disabled="true"><small>Higher values demand sharper focus; 100% excludes any camera softness.</small></div></div><div class="timelapse-player-card"><div class="timelapse-player-shell"></div><div class="timelapse-player-details"><div><strong>Latest Timelapse</strong><span>Ready to watch after generation.</span></div></div></div><p role="status">Preparing camera frames… · 2 omitted because unavailable.</p><div class="data-report-progress-container"><div class="data-report-progress-status"><span class="data-report-progress-pct">45%</span><span class="data-report-progress-elapsed">12s elapsed</span></div><div class="data-report-progress-desc">Encoding video with FFmpeg…</div><div class="data-report-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45"><div class="data-report-progress-fill" style="width: 45%;"></div></div><div class="timelapse-cancel-action"><button type="button" class="btn secondary">⏹️ Cancel generation</button></div></div></section>
+    <section class="style-guide-section glass-card" aria-label="Timelapse source coverage">
+      <h2>Timelapse source coverage</h2>
+      <p class="section-desc">Photo selection and encoded video frames are separate. Camera filename clocks preserve their precision without timezone conversion. Available counts are an observed inventory; missing inventory does not erase known video coverage.</p>
+      <div class="timelapse-source-coverage" role="region" aria-label="Example video source coverage">
+        <strong>Source coverage</strong>
+        <dl class="timelapse-coverage-metrics"><div><dt>Selected photos</dt><dd>5 of 120</dd></div><div><dt>Encoded video frames</dt><dd>300</dd></div></dl>
+        <p class="timelapse-coverage-range">Selected photo range: 2026-10-01 08:15:00 → 2026-10-05 17:40:00.</p>
+        <p class="timelapse-coverage-note">Camera filename dates and times; no timezone conversion. Available counts reflect photos observed during the inventory scan. Selection is fixed for this video; later arrivals need another render. Video frames can repeat or blend photos.</p>
+        <details class="timelapse-coverage-details"><summary>Selection details</summary><dl>
+          <div><dt>Available photo range</dt><dd>2026-09-30 08:00:00 → 2026-10-06 20:00:00</dd></div>
+          <div><dt>Requested range</dt><dd>2026-10-01 → 2026-10-05 · 08:00–20:00 each day · inclusive</dd></div>
+          <div><dt>Outside requested range</dt><dd>20</dd></div>
+          <div><dt>Photos considered in requested range</dt><dd>100</dd></div>
+          <div><dt>Historical exclusions</dt><dd>2</dd></div>
+          <div><dt>Quality exclusions</dt><dd>3</dd></div>
+          <div><dt>Unavailable photos</dt><dd>4</dd></div>
+          <div><dt>Daily Best alternatives not selected</dt><dd>86</dd></div>
+          <div><dt>Cannot group by date</dt><dd>0</dd></div>
+          <div><dt>Available photos with unknown timestamps</dt><dd>0</dd></div>
+          <div><dt>Selected photos with unknown timestamps</dt><dd>0</dd></div>
+        </dl></details>
+      </div>
+      <div class="timelapse-source-coverage" role="region" aria-label="Example unavailable archive inventory">
+        <strong>Source coverage</strong>
+        <dl class="timelapse-coverage-metrics"><div><dt>Selected photos</dt><dd>5</dd></div><div><dt>Encoded video frames</dt><dd>300</dd></div></dl>
+        <p class="timelapse-coverage-availability">Archive availability unavailable. Inventory scan limit reached.</p>
+        <p class="timelapse-coverage-range">Selected photo range: 2026-10-01 08:15 → 2026-10-05 17:40.</p>
+        <p class="timelapse-coverage-note">Camera filename dates and times; no timezone conversion. Selection is fixed for this video; later arrivals need another render. Video frames can repeat or blend photos.</p>
+        <details class="timelapse-coverage-details"><summary>Selection details</summary><dl>
+          <div><dt>Available photo range</dt><dd>Unavailable</dd></div>
+          <div><dt>Requested range</dt><dd>2026-10-01 → 2026-10-05 · 08:00–20:00 each day · inclusive</dd></div>
+          <div><dt>Outside requested range</dt><dd>Unavailable</dd></div>
+          <div><dt>Photos considered in requested range</dt><dd>100</dd></div>
+          <div><dt>Historical exclusions</dt><dd>2</dd></div>
+          <div><dt>Quality exclusions</dt><dd>3</dd></div>
+          <div><dt>Unavailable photos</dt><dd>4</dd></div>
+          <div><dt>Daily Best alternatives not selected</dt><dd>86</dd></div>
+          <div><dt>Cannot group by date</dt><dd>0</dd></div>
+          <div><dt>Available photos with unknown timestamps</dt><dd>Unavailable</dd></div>
+          <div><dt>Selected photos with unknown timestamps</dt><dd>0</dd></div>
+        </dl></details>
+      </div>
+      <p class="section-desc">Other incomplete inventories say: Archive availability unavailable. Inventory could not be completed.</p>
+      <div class="timelapse-source-coverage" role="region" aria-label="Example older video source coverage"><p>Source coverage unavailable for this video. Its photo range, selected photo count and encoded frame count are unknown.</p></div>
+      <div class="timelapse-source-coverage" role="region" aria-label="Example unknown camera timestamps"><p>Known selected photo range: 2026-10-01 (date only) → 2026-10-05 (date only). 2 selected photos have unknown timestamps.</p></div>
+    </section>
     <section class="style-guide-section glass-card" aria-label="Timelapse stabilization">
       <h2>Timelapse stabilization</h2>
       <p class="section-desc">An enclosure-local preference for the next render, not a result. Visible in Daily Best and All Photos; original photos stay untouched.</p>

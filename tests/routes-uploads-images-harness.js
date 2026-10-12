@@ -233,6 +233,9 @@ function timelapseDeps(overrides = {}) {
       if ((restOverrides.spawnCode || 0) === 0) {
         fs.mkdirSync(path.dirname(outputPath), { recursive: true });
         fs.writeFileSync(outputPath, 'video', 'utf8');
+        // Truthful terminal progress at the cap the production encoder requested.
+        const capIndex = args.indexOf('-frames:v');
+        if (capIndex >= 0) child.stdout.write(`frame=${args[capIndex + 1]}\nprogress=end\n`);
       }
       child.stderr.end(); child.stdout.end(); child.emit('close', restOverrides.spawnCode || 0);
     });
