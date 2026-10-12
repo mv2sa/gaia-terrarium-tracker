@@ -15,6 +15,7 @@ const {
 const { parseStrict } = require('./core-artifacts');
 const { validateRow, keyForChange } = require('./core-table-fold');
 const { convertCareAppendNative, resolveCareSeed } = require('./pilot-care-wire');
+const { convertLengthAppendNative } = require('./pilot-length-wire');
 const { normalizeAndAssertPath } = require('./file-path-security');
 const { assertNotSecretPath } = require('./file-admission');
 const { validateProfile } = require('../../../lib/resident-profile-schema');
@@ -163,7 +164,7 @@ function validateNativeFilePub(pub, expectedSeq, expectedParentDigest) {
     throw new IntegrationContractError('FILE_DIGEST_MISMATCH', `File pub digest mismatch: expected ${expectedHash}, got ${digest}`);
   }
   if (pub.kind) {
-    if (!['observation_append', 'profile_put', 'profile_delete', 'continuity_merge', 'care_append', 'append', 'replace', 'delete'].includes(pub.kind)) {
+    if (!['observation_append', 'profile_put', 'profile_delete', 'continuity_merge', 'care_append', 'care_length_append', 'append', 'replace', 'delete'].includes(pub.kind)) {
       throw new IntegrationContractError('UNKNOWN_FILE_PUB_KIND', `Unknown native file publication kind: ${kind}`);
     }
   } else if (pub.operation) {
@@ -189,10 +190,10 @@ function validateNativeFilePub(pub, expectedSeq, expectedParentDigest) {
     const merged = parseStrict(Buffer.from(pub.projectedBytes, 'base64'));
     validateAuthorityDocument(merged);
   }
-  if (pub.kind === 'care_append') {
+  if (pub.kind === 'care_append' || pub.kind === 'care_length_append') {
     // Strict care wire validation (exact field set, canonical base64 fragments,
     // exact raw range, no birth/tombstone/postimage) before any conversion.
-    require('./pilot-file-records').validatePublication(pub);
+    require('./pilot-file-records').validatePublication(pub, { allowLengthAppend: pub.kind === 'care_length_append' });
   }
   return true;
 }
@@ -449,7 +450,9 @@ function convertNativeFilePubToLegacy(nativePub, fileState, sealSha256, legacySe
   const operationId = nativePub.transactionId || `op-${nativePub.sequence}`;
 
   let converted;
-  if (nativePub.kind === 'care_append') {
+  if (nativePub.kind === 'care_length_append') {
+    converted = convertLengthAppendNative(nativePub, fileState, sealSha256, key, normalized, prior, afterVersion);
+  } else if (nativePub.kind === 'care_append') {
     converted = convertCareAppendNative(nativePub, fileState, sealSha256, key, normalized, prior, afterVersion);
   } else if (nativePub.kind === 'observation_append' || nativePub.kind === 'append') {
     converted = convertObsAppendNative(nativePub, fileState, sealSha256, key, normalized, prior, afterVersion);

@@ -33,7 +33,7 @@ function decodeCareBytes(value) {
   return bytes;
 }
 
-function validatePublication(pub) {
+function validatePublication(pub, { allowLengthAppend = false } = {}) {
   if (!pub || !/^(0|[1-9]\d*)$/.test(pub.sequence) || pub.sequence === '0' ||
       !/^[a-zA-Z0-9_-]{1,128}$/.test(pub.transactionId || '') ||
       !/^[0-9a-f]{64}$/.test(pub.requestDigest || '') || !/^[0-9a-f]{64}$/.test(pub.parentDigest || '') ||
@@ -43,6 +43,12 @@ function validatePublication(pub) {
   }
   const observation = /^([a-zA-Z0-9_-]+)\/observations\/\d{4}-\d{2}-\d{2}-observations\.jsonl$/;
   const profile = /^([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)\.json$/;
+  if (pub.kind === 'care_length_append') {
+    if (!allowLengthAppend) throw new IntegrityViolationError('Length append kind is outside the weight care validator');
+    try { require('./pilot-length-policy').validateLengthAppendPublication(pub); }
+    catch (error) { throw new IntegrityViolationError(error.message); }
+    return;
+  }
   if (pub.kind === 'continuity_merge') {
     const { validateEvent, validateAuthorityDocument } = require('../../../lib/keeper-continuity-schema');
     const op = pub.projectedOperation;

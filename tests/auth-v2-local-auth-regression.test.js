@@ -289,140 +289,185 @@ function findDb(dir) {
 }
 
 describe('Auth v2 + Local Auth regression', () => {
-  test('AUTH_V2_ENABLED=1 with LOCAL_AUTH_ENABLED=1 keeps Local Auth authoritative and v2 probe alive', async () => {
-    let dirs;
-    let server;
-    let port;
+  let dirs;
+  let server;
+  let port;
+  let startup;
 
-    try {
-      ({ port, server, dirs } = await startServerWithRetry());
-
-      const { child, stdout, stderr } = server;
-
-      // The real server process started and announced its listener.
-      expect(stdout()).toMatch(/Gaia Terrarium Tracker Backend listening on port \d+/);
-      // No unexpected startup errors are emitted on stderr.
-      expect(stderr()).not.toMatch(/AUTH_V2_UNAVAILABLE/);
-
-      // Local Auth status remains the authoritative source of auth state.
-      const status = await request(port, 'GET', '/api/auth/status');
-      expect(status.status).toBe(200);
-      expect(status.body).toMatchObject({ enabled: true, configured: false, authenticated: false });
-      expect(fs.existsSync(path.join(dirs.notesDir, 'setup-token.txt'))).toBe(true);
-
-      // The full setup flow still works end-to-end.
-      const setupToken = fs.readFileSync(path.join(dirs.notesDir, 'setup-token.txt'), 'utf8').trim();
-      const setup = await request(port, 'POST', '/api/auth/setup', {
-        body: {
-          setupToken,
-          username: 'Admin',
-          email: 'admin@example.com',
-          password: 'long-enough-password',
-          confirmPassword: 'long-enough-password'
-        }
-      });
-      expect(setup.status).toBe(200);
-      expect(setup.body).toMatchObject({
-        configured: true,
-        user: { username: 'admin', email: 'admin@example.com', role: 'owner' }
-      });
-      const cookie = setup.headers['set-cookie'][0];
-      expect(cookie).toContain('tt_session=');
-
-      const authedStatus = await request(port, 'GET', '/api/auth/status', { cookie });
-      expect(authedStatus.status).toBe(200);
-      expect(authedStatus.body).toMatchObject({ configured: true, authenticated: true, user: { username: 'admin' } });
-
-      // The login endpoint remains available and authoritative.
-      const logout = await request(port, 'POST', '/api/auth/logout', { cookie });
-      expect(logout.status).toBe(200);
-
-      const login = await request(port, 'POST', '/api/auth/login', {
-        body: { email: 'admin@example.com', password: 'long-enough-password' }
-      });
-      expect(login.status).toBe(200);
-      expect(login.headers['set-cookie'][0]).toContain('tt_session=');
-      const freshCookie = login.headers['set-cookie'][0];
-
-      // Auth v2 readiness probe initializes the persistent auth database on first probe, but
-      // legacy migration staging is blocked so the probe fails closed with a sanitized 503.
-      const authDbPath = path.join(dirs.notesDir, 'auth', 'auth.db');
-      expect(fs.existsSync(authDbPath)).toBe(false);
-      const probe = await request(port, 'GET', '/api/auth-v2/ok');
-      expect(probe.status).toBe(503);
-      expect(probe.body).toEqual({ error: 'Auth v2 unavailable', code: 'AUTH_V2_LEGACY_MIGRATION_BLOCKED' });
-      expect(probe.headers['cache-control']).toBe('no-store');
-
-      // A2-09.3a route matrix: with BOTH flags enabled, NO Better Auth handler is mounted, so the
-      // session-issuing passkey authentication/management routes never reach Better Auth — each
-      // (tested with its real HTTP method) is blocked by the authorization gate (403) with no
-      // handler behind it. A mounted handler would instead return a Better Auth 200/400 and could
-      // mint/verify a session. Local Auth account access is therefore unaffected by the passkey work.
-      const rawRoutes = [
-        ['GET', '/api/auth-v2/passkey/generate-authenticate-options'],
-        ['POST', '/api/auth-v2/passkey/verify-authentication'],
-        ['GET', '/api/auth-v2/passkey/list-user-passkeys'],
-        ['POST', '/api/auth-v2/passkey/delete-passkey'],
-        ['POST', '/api/auth-v2/passkey/update-passkey']
-      ];
-      for (const [method, rawPath] of rawRoutes) {
-        const raw = await request(port, method, rawPath, { cookie: freshCookie });
-        expect(raw.status).toBe(403);
+  // Real server startup, the business flow, and real shutdown/persistence verification run in
+  // separate hook/test phases, each with its own default 5s budget. startServerWithRetry keeps
+  // its own partial-setup cleanup contract.
+  //
+  // Each startup invocation owns a closure-local token. If the hook times out and afterEach has
+  // already run, a late-resolving startup must not publish a live child/temp dir to the describe
+  // variables (nothing would ever clean it up), so it cleans up what it started and returns.
+  beforeEach(async () => {
+    dirs = undefined;
+    server = undefined;
+    port = undefined;
+    const run = { cancelled: false };
+    startup = run;
+    const started = await startServerWithRetry();
+    if (run.cancelled) {
+      try {
+        started.server.child.kill('SIGKILL');
+      } catch (_err) {
+        // Already exited.
       }
-      // The Owner-gated registration proxy IS registered (flag on), but never mounts a raw handler;
-      // a request without an allow-listed Origin is refused before any Better Auth call.
-      const optionsProbe = await request(port, 'POST', '/api/auth-v2/passkey/registration/options', { cookie: freshCookie, body: {} });
-      expect(optionsProbe.status).toBe(403);
-      expect(optionsProbe.body.code).toBe('PASSKEY_ORIGIN_REJECTED');
+      fs.rmSync(started.dirs.root, { recursive: true, force: true });
+      return;
+    }
+    ({ port, server, dirs } = started);
+  });
 
-      expect(fs.existsSync(authDbPath)).toBe(true);
-      const dbStat = fs.lstatSync(authDbPath);
-      expect(dbStat.isFile()).toBe(true);
-      expect(dbStat.isSymbolicLink()).toBe(false);
-      expect((dbStat.mode & 0o777)).toBe(0o600);
+  afterEach(async () => {
+    if (startup) startup.cancelled = true;
+    startup = undefined;
+    const current = server;
+    const currentDirs = dirs;
+    server = undefined;
+    dirs = undefined;
+    try {
+      if (current) {
+        const { child, stdout, stderr } = current;
+        const authDbPath = path.join(currentDirs.notesDir, 'auth', 'auth.db');
+        const localStatePath = path.join(currentDirs.notesDir, 'auth', 'local-auth.json');
+        const stagingPath = path.join(currentDirs.notesDir, 'auth', 'legacy-import-staging.json');
+        const localState = fs.existsSync(localStatePath) ? fs.readFileSync(localStatePath) : null;
+        const migrationState = fs.existsSync(stagingPath) ? fs.readFileSync(stagingPath) : null;
 
-      // Local Auth state remains authoritative; legacy migration provenance is staged but
-      // migration is explicitly blocked rather than inventing private Better Auth table writes.
-      const stagingPath = path.join(dirs.notesDir, 'auth', 'legacy-import-staging.json');
-      expect(fs.existsSync(stagingPath)).toBe(true);
-      const staging = JSON.parse(fs.readFileSync(stagingPath, 'utf8'));
-      expect(staging.format).toBe('terrarium-tracker-auth-v2-legacy-staging');
-      expect(staging.users).toHaveLength(1);
-      expect(staging.users[0]).toMatchObject({ username: 'admin', migrated: false });
-      expect(staging.migration.status).toBe('AUTH_V2_LEGACY_MIGRATION_BLOCKED');
-
-      // A blocked staged migration stays blocked: the probe must remain 503 until a future
-      // supported migration completes. There is no unsafe 503 -> 200 transition.
-      const retry = await request(port, 'GET', '/api/auth-v2/ok');
-      expect(retry.status).toBe(503);
-      expect(retry.body).toEqual({ error: 'Auth v2 unavailable', code: 'AUTH_V2_LEGACY_MIGRATION_BLOCKED' });
-      expect(retry.headers['cache-control']).toBe('no-store');
-
-      // Shut the real server down and assert clean process exit.
-      const localStatePath = path.join(dirs.notesDir, 'auth', 'local-auth.json');
-      const localState = fs.readFileSync(localStatePath);
-      expect(JSON.parse(localState).users).toEqual([expect.objectContaining({ username: 'admin', role: 'owner' })]);
-      const migrationState = fs.readFileSync(stagingPath);
-      const { code, signal } = await stopServer(child);
-      expect({ code, signal }).toEqual({ code: 0, signal: null });
-      expect(stdout()).toMatch(/^\[runtime\] shutdown drained$/m);
-      expect(stdout()).not.toMatch(/\[runtime\] shutdown (?:failed|timed_out)/);
-      expect(fs.readFileSync(localStatePath)).toEqual(localState);
-      expect(fs.readFileSync(stagingPath)).toEqual(migrationState);
-      expect(fs.statSync(authDbPath).isFile()).toBe(true);
-      expect(stderr()).not.toMatch(/AUTH_V2_UNAVAILABLE/);
+        // Shut the real server down and assert clean process exit.
+        const { code, signal } = await stopServer(child);
+        expect({ code, signal }).toEqual({ code: 0, signal: null });
+        expect(stdout()).toMatch(/^\[runtime\] shutdown drained$/m);
+        expect(stdout()).not.toMatch(/\[runtime\] shutdown (?:failed|timed_out)/);
+        // Files captured before shutdown (present whenever the body got that far) must persist byte-exact.
+        if (localState) expect(fs.readFileSync(localStatePath)).toEqual(localState);
+        if (migrationState) expect(fs.readFileSync(stagingPath)).toEqual(migrationState);
+        if (migrationState) expect(fs.statSync(authDbPath).isFile()).toBe(true);
+        expect(stderr()).not.toMatch(/AUTH_V2_UNAVAILABLE/);
+      }
     } finally {
-      if (server) {
+      if (current) {
         try {
-          server.child.kill('SIGKILL');
+          current.child.kill('SIGKILL');
         } catch (_err) {
           // Already exited.
         }
       }
-      if (dirs) {
-        fs.rmSync(dirs.root, { recursive: true, force: true });
+      if (currentDirs) {
+        fs.rmSync(currentDirs.root, { recursive: true, force: true });
       }
     }
+  });
+
+  test('AUTH_V2_ENABLED=1 with LOCAL_AUTH_ENABLED=1 keeps Local Auth authoritative and v2 probe alive', async () => {
+    const { stdout, stderr } = server;
+
+    // The real server process started and announced its listener.
+    expect(stdout()).toMatch(/Gaia Terrarium Tracker Backend listening on port \d+/);
+    // No unexpected startup errors are emitted on stderr.
+    expect(stderr()).not.toMatch(/AUTH_V2_UNAVAILABLE/);
+
+    // Local Auth status remains the authoritative source of auth state.
+    const status = await request(port, 'GET', '/api/auth/status');
+    expect(status.status).toBe(200);
+    expect(status.body).toMatchObject({ enabled: true, configured: false, authenticated: false });
+    expect(fs.existsSync(path.join(dirs.notesDir, 'setup-token.txt'))).toBe(true);
+
+    // The full setup flow still works end-to-end.
+    const setupToken = fs.readFileSync(path.join(dirs.notesDir, 'setup-token.txt'), 'utf8').trim();
+    const setup = await request(port, 'POST', '/api/auth/setup', {
+      body: {
+        setupToken,
+        username: 'Admin',
+        email: 'admin@example.com',
+        password: 'long-enough-password',
+        confirmPassword: 'long-enough-password'
+      }
+    });
+    expect(setup.status).toBe(200);
+    expect(setup.body).toMatchObject({
+      configured: true,
+      user: { username: 'admin', email: 'admin@example.com', role: 'owner' }
+    });
+    const cookie = setup.headers['set-cookie'][0];
+    expect(cookie).toContain('tt_session=');
+
+    const authedStatus = await request(port, 'GET', '/api/auth/status', { cookie });
+    expect(authedStatus.status).toBe(200);
+    expect(authedStatus.body).toMatchObject({ configured: true, authenticated: true, user: { username: 'admin' } });
+
+    // The login endpoint remains available and authoritative.
+    const logout = await request(port, 'POST', '/api/auth/logout', { cookie });
+    expect(logout.status).toBe(200);
+
+    const login = await request(port, 'POST', '/api/auth/login', {
+      body: { email: 'admin@example.com', password: 'long-enough-password' }
+    });
+    expect(login.status).toBe(200);
+    expect(login.headers['set-cookie'][0]).toContain('tt_session=');
+    const freshCookie = login.headers['set-cookie'][0];
+
+    // Auth v2 readiness probe initializes the persistent auth database on first probe, but
+    // legacy migration staging is blocked so the probe fails closed with a sanitized 503.
+    const authDbPath = path.join(dirs.notesDir, 'auth', 'auth.db');
+    expect(fs.existsSync(authDbPath)).toBe(false);
+    const probe = await request(port, 'GET', '/api/auth-v2/ok');
+    expect(probe.status).toBe(503);
+    expect(probe.body).toEqual({ error: 'Auth v2 unavailable', code: 'AUTH_V2_LEGACY_MIGRATION_BLOCKED' });
+    expect(probe.headers['cache-control']).toBe('no-store');
+
+    // A2-09.3a route matrix: with BOTH flags enabled, NO Better Auth handler is mounted, so the
+    // session-issuing passkey authentication/management routes never reach Better Auth — each
+    // (tested with its real HTTP method) is blocked by the authorization gate (403) with no
+    // handler behind it. A mounted handler would instead return a Better Auth 200/400 and could
+    // mint/verify a session. Local Auth account access is therefore unaffected by the passkey work.
+    const rawRoutes = [
+      ['GET', '/api/auth-v2/passkey/generate-authenticate-options'],
+      ['POST', '/api/auth-v2/passkey/verify-authentication'],
+      ['GET', '/api/auth-v2/passkey/list-user-passkeys'],
+      ['POST', '/api/auth-v2/passkey/delete-passkey'],
+      ['POST', '/api/auth-v2/passkey/update-passkey']
+    ];
+    for (const [method, rawPath] of rawRoutes) {
+      const raw = await request(port, method, rawPath, { cookie: freshCookie });
+      expect(raw.status).toBe(403);
+    }
+    // The Owner-gated registration proxy IS registered (flag on), but never mounts a raw handler;
+    // a request without an allow-listed Origin is refused before any Better Auth call.
+    const optionsProbe = await request(port, 'POST', '/api/auth-v2/passkey/registration/options', { cookie: freshCookie, body: {} });
+    expect(optionsProbe.status).toBe(403);
+    expect(optionsProbe.body.code).toBe('PASSKEY_ORIGIN_REJECTED');
+
+    expect(fs.existsSync(authDbPath)).toBe(true);
+    const dbStat = fs.lstatSync(authDbPath);
+    expect(dbStat.isFile()).toBe(true);
+    expect(dbStat.isSymbolicLink()).toBe(false);
+    expect((dbStat.mode & 0o777)).toBe(0o600);
+
+    // Local Auth state remains authoritative; legacy migration provenance is staged but
+    // migration is explicitly blocked rather than inventing private Better Auth table writes.
+    const stagingPath = path.join(dirs.notesDir, 'auth', 'legacy-import-staging.json');
+    expect(fs.existsSync(stagingPath)).toBe(true);
+    const staging = JSON.parse(fs.readFileSync(stagingPath, 'utf8'));
+    expect(staging.format).toBe('terrarium-tracker-auth-v2-legacy-staging');
+    expect(staging.users).toHaveLength(1);
+    expect(staging.users[0]).toMatchObject({ username: 'admin', migrated: false });
+    expect(staging.migration.status).toBe('AUTH_V2_LEGACY_MIGRATION_BLOCKED');
+
+    // A blocked staged migration stays blocked: the probe must remain 503 until a future
+    // supported migration completes. There is no unsafe 503 -> 200 transition.
+    const retry = await request(port, 'GET', '/api/auth-v2/ok');
+    expect(retry.status).toBe(503);
+    expect(retry.body).toEqual({ error: 'Auth v2 unavailable', code: 'AUTH_V2_LEGACY_MIGRATION_BLOCKED' });
+    expect(retry.headers['cache-control']).toBe('no-store');
+
+    // Local Auth state is persisted with the owner account; shutdown and byte-exact
+    // persistence are verified in afterEach through the same stopServer path.
+    const localStatePath = path.join(dirs.notesDir, 'auth', 'local-auth.json');
+    const localState = fs.readFileSync(localStatePath);
+    expect(JSON.parse(localState).users).toEqual([expect.objectContaining({ username: 'admin', role: 'owner' })]);
   });
 });
 

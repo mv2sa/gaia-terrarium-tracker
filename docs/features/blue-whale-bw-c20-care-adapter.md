@@ -1,12 +1,13 @@
 # BW-C20:F native care-append witness
 
-Status: tools-only weight-append implementation and qualification pending. This extends the
+Status: bounded tools-only weight-append increment delivered in PR #918. This extends the
 existing Foundation/third-harness roadmap; it neither introduces a workpackage nor admits a
 complete native recovery point. Production data, libraries, schemas and activation remain untouched.
 
 The integrated tools candidate implements the envelope below. Architecture, general and
 data-integrity re-reviews approve their bounded scopes; focused and native/declared-engine
-acceptance pass. Exact local release acceptance remains pending. These approvals do not qualify production writer participation or
+acceptance pass. Exact local release acceptance passes all 39 commands; the merged tree equals
+the accepted tree, with separate merged-source checks. These approvals do not qualify production writer participation or
 complete Foundation.
 
 ## First positive envelope

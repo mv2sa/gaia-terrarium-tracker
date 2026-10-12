@@ -90,7 +90,7 @@ function verifyCandidateFileFragment({ fragBytes, candidate }) {
   let prevDigest = candidate.files.after.digest;
   let curSeq = BigInt(candidate.files.after.sequence) + 1n;
   for (const pub of frag.publications) {
-    validatePublication(pub);
+    validatePublication(pub, { allowLengthAppend: true });
     validateNativeFilePub(pub, String(curSeq), prevDigest);
     prevDigest = pub.digest;
     curSeq += 1n;
@@ -234,7 +234,8 @@ function validateExactLatestHistoryAndCheckpoints({
   stateDir,
   parsedLog,
   latestCandidate = null,
-  careEnabled = false
+  careEnabled = false,
+  lengthEnabled = false
 }) {
   const tipPath = path.join(pubsDir, 'publication-tip.json');
   const tip = readPrivateJson(tipPath);
@@ -317,6 +318,11 @@ function validateExactLatestHistoryAndCheckpoints({
   // Check that every file that has publications in parsedLog has an existing checkpoint in stateDir
   for (const [fileKey, latestPub] of latestPubByFile.entries()) {
     if (!checkedKeys.has(fileKey)) {
+      if (latestPub.kind === 'care_length_append') {
+        throw Object.assign(new Error(`Missing private length checkpoint for ${latestPub.path}`), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'LENGTH_CHECKPOINT_MISSING'
+        });
+      }
       throw new BlockedStateError(
         `Missing private file checkpoint for ${latestPub.path} in positive cold bootstrap`
       );
@@ -326,7 +332,7 @@ function validateExactLatestHistoryAndCheckpoints({
   return true;
 }
 
-function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandidate, authority = null, enrollmentOrState = null, continuityEnabled = false, careEnabled = false }) {
+function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandidate, authority = null, enrollmentOrState = null, continuityEnabled = false, careEnabled = false, lengthEnabled = false }) {
   const stateFiles = fs.readdirSync(stateDir);
   for (const entry of stateFiles) {
     if (!/^N_[0-9a-f]+\.json$/.test(entry)) throw new BlockedStateError('Unknown private observation checkpoint');
@@ -359,8 +365,9 @@ function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandi
     }
     if (state.category === 'care') {
       if (!careEnabled) throw new BlockedStateError('Undeclared care checkpoint cannot grant admission');
-      if (state.root !== 'N' || state.path !== relative ||
-          !/^[a-zA-Z0-9_-]+\/care\/resident-weights\.jsonl$/.test(relative) ||
+      const isWeight = /^[a-zA-Z0-9_-]+\/care\/resident-weights\.jsonl$/.test(relative);
+      const isLength = /^[a-zA-Z0-9_-]+\/care\/resident-lengths\.jsonl$/.test(relative);
+      if (state.root !== 'N' || state.path !== relative || !(isWeight || lengthEnabled && isLength) ||
           !Number.isSafeInteger(state.capturedRawSize) || state.capturedRawSize < 0 ||
           !Number.isSafeInteger(state.completedLfOffset) || state.completedLfOffset < 0 ||
           !/^(?:[0-9a-f]{2})*$/.test(state.rawCarryHex || '') ||
@@ -368,7 +375,8 @@ function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandi
         throw new BlockedStateError('Invalid private care checkpoint structure');
       }
       const carePubs = [...parsedLog.publicationsMap.values()]
-        .filter(pub => pub.root === 'N' && pub.path === relative && pub.kind === 'care_append');
+        .filter(pub => pub.root === 'N' && pub.path === relative &&
+          pub.kind === (isLength ? 'care_length_append' : 'care_append'));
       const latestCare = carePubs[carePubs.length - 1];
       if (!latestCare || state.publicationSequence !== latestCare.sequence ||
           state.publicationDigest !== latestCare.digest ||

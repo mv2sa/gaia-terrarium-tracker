@@ -12,6 +12,7 @@ const fs = require('fs');
 const { createCareFsAdapter } = require('./pilot-care-fs-adapter');
 const { createCareScope, createCareService } = require('./pilot-component-bootstrap-care');
 const { createNativeCareIo } = require('./pilot-care-native-io');
+const { createLengthService } = require('./pilot-length-native');
 
 const RESIDENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -38,7 +39,7 @@ function injectFault(point) {
 
 function validateRequest(request, terrariumId) {
   if (!request || typeof request !== 'object' || Array.isArray(request)) throw refusal('REQUEST_REQUIRED');
-  if (request.workflow !== 'weight_record') throw refusal('WORKFLOW_UNSUPPORTED', String(request.workflow));
+  if (!['weight_record', 'length_record'].includes(request.workflow)) throw refusal('WORKFLOW_UNSUPPORTED', String(request.workflow));
   if (request.terrariumId !== terrariumId) throw refusal('TERRARIUM_MISMATCH');
   if (typeof request.residentId !== 'string' || !RESIDENT_ID.test(request.residentId)) throw refusal('RESIDENT_INVALID');
   if (request.recordId !== null && request.recordId !== undefined &&
@@ -62,7 +63,10 @@ async function runCareAppend({ context, request, hooks, costs }) {
     sourcePath: context.sourcePath,
     onMetrics: snapshot => context.recordNativeMetrics(snapshot)
   });
-  const scope = createCareScope({ roots: context.roots, terrariumId: context.terrariumId, timezone: context.timezone });
+  const scope = createCareScope({
+    roots: context.roots, terrariumId: context.terrariumId, timezone: context.timezone,
+    errorPrefix: request.workflow === 'length_record' ? 'LENGTH' : 'WEIGHT'
+  });
   const adapter = createCareFsAdapter({
     sourcePath: context.sourcePath,
     retainedPath: context.retainedPath,
@@ -86,7 +90,9 @@ async function runCareAppend({ context, request, hooks, costs }) {
     hooks.assertBoundary('lock');
     return fn();
   };
-  const service = createCareService({ fs: adapter, lock: lockDelegate, scope, crypto: nativeIo.crypto });
+  const service = request.workflow === 'length_record'
+    ? createLengthService({ fs: adapter, lock: lockDelegate, scope, crypto: nativeIo.crypto })
+    : createCareService({ fs: adapter, lock: lockDelegate, scope, crypto: nativeIo.crypto });
   const input = Object.freeze({
     recordId: correction,
     body: request.body,
@@ -103,7 +109,7 @@ async function runCareAppend({ context, request, hooks, costs }) {
   if (!Number.isSafeInteger(preSize)) throw refusal('MISSING_PRESTATE');
   const appendedBytes = nativeIo.readAppendedBytes(preSize);
   injectFault('after_complete');
-  return Object.freeze({ replayed: false, record: result.record, appendedBytes, nativeCare: nativeIo.snapshot() });
+  return Object.freeze({ replayed: false, record: result.record, appendedBytes, nativeCare: nativeIo.snapshot(), ledgerFamily: request.workflow === 'length_record' ? 'length' : 'weight' });
 }
 
 module.exports = { runCareAppend, setCareTestFault, refusal };

@@ -170,24 +170,31 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
     const signedEnrollPayload = proof.signedEnrollment.payload;
     const careDeclared = Boolean(Array.isArray(signedEnrollPayload.enabledCohorts) &&
       signedEnrollPayload.enabledCohorts.includes('care_append'));
+    const lengthDeclared = Boolean(Array.isArray(signedEnrollPayload.enabledCohorts) &&
+      signedEnrollPayload.enabledCohorts.includes('care_length_append'));
     // Protected care pending wins before source allocation validation, reopening,
     // or owner cleanup. This preflight only authenticates the signed enrollment and
     // reads private authority metadata.
     if (careDeclared) require('./pilot-component-authority').assertCareColdPendingClear(authority, state.terrariumId);
     if (careDeclared) {
       if (!preopenedCare?.careReadAdmission || !fileCohort) {
-        throw Object.assign(new Error('Signed v7 care bootstrap requires a coherent private read admission'), {
+        throw Object.assign(new Error('Signed care bootstrap requires a coherent private read admission'), {
           code: 'CARE_READ_ADMISSION_REFUSED', reason: 'CARE_BOOTSTRAP_ADMISSION_REQUIRED'
         });
       }
       require('./pilot-component-authority').assertCareReadAdmission(
         preopenedCare.careReadAdmission, fileCohort, 'bootstrap', null, authority
       );
-      if (signedEnrollPayload.contractVersion !== 7 || signedEnrollPayload.enabledCohorts.some(name => ![
-        'observation_append', 'profile_put', 'profile_delete', 'care_append'
-      ].includes(name))) throw new BlockedStateError('Signed v7 care optional combination is not qualified');
+      const allowedCareCohorts = ['observation_append', 'profile_put', 'profile_delete', 'care_append',
+        ...(lengthDeclared ? ['care_length_append'] : [])];
+      if (![7, 8].includes(signedEnrollPayload.contractVersion) ||
+          (lengthDeclared !== (signedEnrollPayload.contractVersion === 8)) ||
+          signedEnrollPayload.enabledCohorts.some(name => !allowedCareCohorts.includes(name))) {
+        throw new BlockedStateError('Signed care optional combination is not qualified');
+      }
       const enrolledSource = require('./pilot-file-cohort').validateEnrolledPilotCohort(fileCohort);
-      if (!enrolledSource.careEnabled || enrolledSource.terrariumId !== state.terrariumId ||
+      if (!enrolledSource.careEnabled || Boolean(enrolledSource.lengthEnabled) !== lengthDeclared ||
+          enrolledSource.terrariumId !== state.terrariumId ||
           path.resolve(enrolledSource.journalRoot) !== path.resolve(state.journalRoot) ||
           ['N', 'T', 'R'].some(root => path.resolve(enrolledSource.roots[root]) !== path.resolve(state.roots[root])) ||
           ['N', 'T', 'R'].some(root => enrolledSource.incarnations[root] !== signedEnrollPayload.rootIncarnations[root])) {
@@ -266,12 +273,13 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       recoveryEnabled: recoveryDeclared,
       authOutboxEnabled: signedEnrollPayload.contractVersion === 6,
       careEnabled: careDeclared,
+      lengthEnabled: lengthDeclared,
       fault
     });
 
     const intents = listPreparedIntents(path.join(state.journalRoot, 'intents'));
     if (intents.length > 0) {
-      const careIntent = intents.find(entry => entry.intent && entry.intent.kind === 'care_append');
+      const careIntent = intents.find(entry => entry.intent && ['care_append', 'care_length_append'].includes(entry.intent.kind));
       if (careIntent) {
         throw new BlockedStateError('Cold bootstrap refused: an uncertain pending care append must be explicitly recovered',
           { reason: 'CARE_PENDING_UNCERTAIN_APPEND', operationId: careIntent.intent.transactionId });
@@ -388,7 +396,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         stateDir,
         parsedLog,
         latestCandidate,
-        careEnabled: careDeclared
+        careEnabled: careDeclared,
+        lengthEnabled: lengthDeclared
       });
 
       validateRawObservationsOnDisk({
@@ -399,7 +408,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         authority,
         enrollmentOrState: state,
         continuityEnabled: Boolean(continuity),
-        careEnabled: careDeclared
+        careEnabled: careDeclared,
+        lengthEnabled: lengthDeclared
       });
       require('./pilot-component-authority-files').assertSealedFileState({
         fileCohort, authority, enrollmentOrState: state, expected: proof.signedHead.payload.sealedFileState,
@@ -483,6 +493,7 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         journalRoot: state.journalRoot,
         incarnations: rootIncarnations,
         careEnabled: careDeclared,
+        lengthEnabled: lengthDeclared,
         cohort: careDeclared ? fileCohort : null,
         sourceLedger: careDeclared ? dbLedger : null
       };

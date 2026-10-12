@@ -9,6 +9,28 @@
 const { sha256Hex, IntegrationContractError } = require('./contracts');
 const { decodeBytes, decodeCareBytes } = require('./pilot-file-records');
 const { isCareFilePath } = require('./pilot-care-policy');
+const { createAppendWireCore } = require('./pilot-care-append-wire-core');
+
+const convertCareAppendWire = createAppendWireCore({
+  category: 'care',
+  pathAllowed: isCareFilePath,
+  decodeFragment: decodeCareBytes,
+  errorPrefix: 'CARE',
+  ledgerLabel: 'care',
+  missingCode: 'MISSING_CARE_PREDECESSOR',
+  pathCode: 'INVALID_CARE_APPEND_PATH',
+  pathDescription: 'an exact N/<tid>/care/resident-weights.jsonl path',
+  errorCodes: {
+    PREDECESSOR_STATE: 'CARE_PREDECESSOR_STATE',
+    PREDECESSOR_EOF: 'CARE_PREDECESSOR_EOF',
+    APPEND_REPLAY: 'CARE_APPEND_REPLAY',
+    RANGE_PREDECESSOR_MISMATCH: 'RANGE_PREDECESSOR_MISMATCH',
+    EOF_MISMATCH: 'EOF_MISMATCH',
+    EOF_PROVENANCE: 'CARE_EOF_PROVENANCE',
+    LF_OFFSET: 'CARE_LF_OFFSET',
+    RAW_SIZE: 'CARE_RAW_SIZE'
+  }
+});
 
 // Strict care split: the completed fragment ends at an LF (when nonempty), the
 // EOF fragment carries no LF, and the completed LF offset equals the completed
@@ -193,107 +215,12 @@ function resolveCareSeed(seedFile, bytes) {
 
 function convertCareAppendNative(nativePub, fileState, sealSha256, key, normalized, prior, afterVersion) {
   require('./pilot-file-records').validatePublication(nativePub);
-  if (!prior) {
-    throw new IntegrationContractError(
-      'MISSING_CARE_PREDECESSOR',
-      `MISSING_CARE_PREDECESSOR: care append requires an existing enrolled care file for ${key}`
-    );
-  }
-  // Validate the complete predecessor state (bytes/complete/EOF/raw-size/last-LF)
-  // BEFORE any candidate check or mutation, so a corrupt predecessor cannot be
-  // advanced and no portable output is produced for it. The stored completed
-  // prefix must be the exact byte prefix of the stored bytes and must end at the
-  // actual last LF, the saved EOF must carry no LF, its declared hash must be the
-  // exact real hash (null when empty), and the predecessor root/path must match
-  // this key. This is structural state validation, never source authority.
-  const priorComplete = prior.completeBytes;
-  const priorBytes = prior.bytes;
-  if (!Buffer.isBuffer(priorComplete) || !Buffer.isBuffer(priorBytes) ||
-      typeof prior.rawSize !== 'string' || !/^(0|[1-9]\d*)$/.test(prior.rawSize) ||
-      prior.rawSize !== String(priorBytes.length) ||
-      priorComplete.length > priorBytes.length ||
-      !priorBytes.subarray(0, priorComplete.length).equals(priorComplete) ||
-      (priorComplete.length && priorComplete[priorComplete.length - 1] !== 10) ||
-      prior.root !== 'N' || prior.path !== normalized) {
-    throw new IntegrationContractError(
-      'CARE_PREDECESSOR_STATE',
-      'Care predecessor bytes/complete/EOF/raw-size/last-LF state is inconsistent'
-    );
-  }
-  const priorEof = priorBytes.subarray(priorComplete.length);
-  const lastLf = priorBytes.lastIndexOf(10);
-  const expectedPrefixLength = lastLf >= 0 ? lastLf + 1 : 0;
-  if (priorComplete.length !== expectedPrefixLength || priorEof.includes(10)) {
-    throw new IntegrationContractError(
-      'CARE_PREDECESSOR_STATE',
-      'Care predecessor bytes/complete/EOF/raw-size/last-LF state is inconsistent'
-    );
-  }
-  if (priorEof.length ? prior.eofHash !== sha256Hex(priorEof) : prior.eofHash !== null) {
-    throw new IntegrationContractError('CARE_PREDECESSOR_EOF', 'Care predecessor EOF identity is inconsistent');
-  }
-  if (nativePub.root !== 'N' || !isCareFilePath(normalized)) {
-    throw new IntegrationContractError(
-      'INVALID_CARE_APPEND_PATH',
-      'Care append is restricted to an exact N/<tid>/care/resident-weights.jsonl path'
-    );
-  }
-  const range = nativePub.sourceRange;
-  if (BigInt(range.to) <= BigInt(range.from)) {
-    throw new IntegrationContractError('CARE_APPEND_REPLAY', 'Care append must advance the source with no replay or drop');
-  }
-  if (prior.rawSize !== range.from) {
-    throw new IntegrationContractError(
-      'RANGE_PREDECESSOR_MISMATCH',
-      `Care range from (${range.from}) does not follow prior size (${prior.rawSize})`
-    );
-  }
-  if ((range.supersedesEof || null) !== (prior.eofHash || null)) {
-    throw new IntegrationContractError('EOF_MISMATCH', 'EOF_MISMATCH: care supersession differs from prior EOF identity');
-  }
-  const op = nativePub.projectedOperation;
-  const completeBuf = decodeCareBytes(op.completeBytes);
-  const eofBuf = decodeCareBytes(op.eofBytes);
-  const prefix = priorComplete;
-  const projected = Buffer.concat([completeBuf, eofBuf]);
-  if (priorEof.length) {
-    // The exact superseded EOF bytes must be carried as the projection prefix, so
-    // a publication cannot replace the predecessor tail with arbitrary bytes even
-    // when it declares the correct old EOF hash.
-    if (!projected.subarray(0, priorEof.length).equals(priorEof)) {
-      throw new IntegrationContractError('CARE_EOF_PROVENANCE', 'Care projection does not carry the exact superseded EOF prefix');
-    }
-  }
-  if (BigInt(range.completedLfOffset) !== BigInt(prefix.length + completeBuf.length)) {
-    throw new IntegrationContractError('CARE_LF_OFFSET', 'Care completed LF offset does not match the carried prefix');
-  }
-  const newComplete = Buffer.concat([prefix, completeBuf]);
-  const newBytes = Buffer.concat([newComplete, eofBuf]);
-  if (BigInt(range.to) !== BigInt(newBytes.length)) {
-    throw new IntegrationContractError('CARE_RAW_SIZE', 'Care raw size does not match the reconstructed bytes');
-  }
-
-  const completeRelPath = `file-payloads/${sealSha256}/${nativePub.sequence}-complete.bin`;
-  const payloads = [{ path: completeRelPath, size: completeBuf.length, sha256: sha256Hex(completeBuf), role: 'complete' }];
-  const payloadBuffers = [{ path: completeRelPath, bytes: completeBuf, root: nativePub.root }];
-  if (eofBuf.length > 0) {
-    const eofRelPath = `file-payloads/${sealSha256}/${nativePub.sequence}-eof.bin`;
-    payloads.push({ path: eofRelPath, size: eofBuf.length, sha256: sha256Hex(eofBuf), role: 'eof' });
-    payloadBuffers.push({ path: eofRelPath, bytes: eofBuf, root: nativePub.root });
-  }
-
-  fileState.set(key, {
-    root: 'N',
-    path: normalized,
-    version: afterVersion,
-    completeBytes: newComplete,
-    eofHash: eofBuf.length > 0 ? sha256Hex(eofBuf) : null,
-    rawSize: range.to,
-    bytes: newBytes,
-    media: null
+  const converted = convertCareAppendWire({
+    nativePub, sealSha256, key, normalized, prior, afterVersion
   });
-
-  return { operation: 'append', category: 'care', payloads, payloadBuffers, range, media: null };
+  fileState.set(key, converted.nextState);
+  const { nextState, ...result } = converted;
+  return result;
 }
 
 module.exports = { assertCareSplit, convertCareAppendNative, resolveCareSeed };
