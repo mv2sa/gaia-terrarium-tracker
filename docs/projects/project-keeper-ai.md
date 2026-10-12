@@ -141,6 +141,29 @@ archive retirement, CV, sensor-authority changes, recovery, or data migration.
   and frontend independent approvals, image reviews and intentional baseline acceptance are complete.
   The integrated release candidate will bind one immutable application source and release identity
   before the exact full local gate; nothing is published or deployed by that reservation.
+- Release identity: application source `8a44b789504967659fb842fc4bbca57dc1ca556f` is frozen as
+  version **3.13.0**, app-data format **2**. The normal reservation utility checked both GHCR
+  namespaces and the Git tag, ran dry first, then appended the immutable ledger reservation.
+  Earlier ledger bytes are preserved. Publication waits for the integrated exact gate, merge and
+  applicable master CI; the source is not rebuilt from a mutable checkout or retargeted later.
+
+### Owner tests after authorized app-only delivery
+
+1. Open **Reports**. Confirm the current enclosure is selected, the header day picker is absent,
+   and the six presets plus custom range and eleven section controls are available.
+2. Generate a short known range. Review exact dates/timezone/partial-date metadata, source status,
+   coverage and exclusions. Missing measurements must stay explicit, not read as a welfare verdict.
+3. Expand **Full report details** and compare selected notes/measurements with their source records.
+   Deselect Notes and generate again: neither the details nor Markdown should include those notes.
+4. Download Markdown from the completed result. It must reflect that same generation without
+   another progress cycle. Celsius/Fahrenheit readings and changes must use the indicated units.
+5. If a reference zone is configured, select it: the header enclosure stays unchanged, and the
+   report is labeled ambient/reference evidence with resident-only material not applicable.
+6. Change scope or range during a slow request, then generate again. Old callbacks must not
+   replace the new result; retryable errors remain visible and no saved records are changed.
+
+These are human acceptance checks, not deployment authorization or veterinary validation. Do not
+enable AI, perform restore/recovery, change sensor authority, or operate hardware for these tests.
 
 ### Non-blocking review follow-ups
 
