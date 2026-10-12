@@ -2,8 +2,8 @@
 project: "Timelapse Visual Polish"
 description: "Consistent Timelapse action links and compact, balanced collapsed date-range controls."
 status: active
-current: "Rebase complete; composed source and four guide-crop deltas independently approved; stable-checkout full validation pending."
-next: "Validate the exact candidate with independent Git refs, then merge and deliver without dropping upstream Reports."
+current: "Owner quiet window confirmed; unchanged CLI tests now have headroom; Gaia composition and 3.13.3 reservation await exact validation."
+next: "Validate the integrated candidate, merge, verify applicable hosted checks and deliver the immutable 3.13.3 visual source."
 updated: "2026-10-12"
 ---
 
@@ -64,7 +64,7 @@ style-guide examples and legitimate baselines rather than reducing accessibility
 | --- | --- | --- |
 | VP-00 reproduction and qualification | Complete | Underlines reproduced; large gap not reproduced in fresh source and Owner confirms full page reload removed it on Firefox Android. |
 | VP-01 bounded UI correction | Complete | Parent verified 35 unit tests, 14 mode/state/browser cases, build/budget/style/HTML checks and four style-guide cases. |
-| VP-02 reviewed repository delivery | Pending | Focused evidence, independent review, exact local gate, linked PR and merged-tree verification. |
+| VP-02 reviewed repository delivery | In progress | Reviewed source and focused evidence; fresh integrated exact gate, linked PR and merged-tree verification remain owed. |
 | VP-03 visual deployment and handoff | Pending | App-only reviewed/gated slice under standing visual-delivery authority; holds and rollback preserved. |
 
 ## Reproduction and integrated candidate evidence
@@ -162,6 +162,40 @@ still wraps without clipping and native link/disclosure behavior is preserved. T
 the rebased commit/tree and a clean worktree. For the repeat exact gate, a standalone validation
 checkout with independent Git refs prevents another session's fetch from moving the comparison
 base during this run; normal candidate/toolset/receipt checks remain mandatory and unchanged.
+
+## Validation recovery and final release candidate
+
+The independent-ref run exposed a separate toolchain-identity mutation: 27 private Python bytecode
+files created during validation changed only the toolchain digest, not source, policy, dependencies,
+environment or Git refs. The parent verified the 766,190-byte delta and two stable official captures
+after those files existed. The warm official toolset was retained; no cache exclusion, policy change
+or fabricated acceptance was used. The likely isolated-child bytecode flag gap remains a tooling
+follow-up, not a change in this visual slice.
+
+A subsequent exact run failed six inherited sensor-migration CLI tests at their existing five-second
+deadlines under filesystem journal contention. Independent analysis and a focused unchanged pass
+found no reproduced correctness defect; fixture setup, FULL SQLite writes and backup fsyncs share
+the disk. The first focused command's global-coverage exit was not promoted as acceptance. The
+Owner selected a quiet I/O window rather than authorizing fixture changes. In that confirmed window,
+the parent reran all 14 cases successfully with their unchanged five-second deadlines; the slowest
+case took 685ms, versus 4,533ms during contention. Focused coverage collection alone was disabled
+for this diagnostic, not for the exact release gate. No timeout, worker, durability or assertion
+change was made; all sensor runtime and fixture sources remain untouched.
+
+While waiting, upstream advanced to the approved canonical Gaia artwork delivery `062e1bc4`
+(3.13.2). The Timelapse branch rebased cleanly, preserving that artwork, all Reports code and the
+same 43-file visual delta. Application source is now **`333b610956b874bf2cfaa5c197fef5ea27ac28df`**.
+The standard utility dry-checked both namespaces and appended **3.13.3** for exactly that source,
+with the entire ledger prefix preserved. Existing 3.13.0/3.13.1/3.13.2 reservations are unchanged;
+none is retargeted. Reservation is not publication or full-gate acceptance. If source changes become
+necessary, this immutable reservation remains retained rather than silently rewritten.
+
+The integrated reservation/documentation candidate still requires independent composition review,
+the exact full local gate, normal merge and applicable hosted/protected checks before publication
+and app-only deployment. Data format remains 2; no sensor, recovery, authority, care, credential,
+storage or hardware hold is lifted. Final deployment must preserve newer merged artwork and Reports,
+use verified dual-namespace/multiarchitecture image identity and capture a fresh private rollback
+baseline rather than assuming the earlier live image is still current.
 
 ## Follow-ups outside #925
 
