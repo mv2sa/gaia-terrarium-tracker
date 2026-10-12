@@ -2,24 +2,32 @@
 project: "Evergreen"
 description: "Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename."
 status: paused
-current: "Runtime healthy on 3.12.0/8651781d (format 2) with human v9 branding; Blue Whale app-only deploy complete; quarantine and repo rename holds retained."
-next: "Awaiting explicit repository rename and final owner acceptance to close EV-05; release artifact signing owned separately by Amora 2.0."
-updated: "2026-10-09"
+current: "Candidate implementation complete; integrated ci:all/review/merge and authorized publication/deployment pending; live 3.12.7 human v9; EV-05 holds."
+next: "Complete integrated ci:all/review/merge; then execute authorized immutable publication/app-only deployment; repo rename, signing, quarantine remain held."
+updated: "2026-10-12"
 ---
 
 # Project Evergreen — Execution Tracker
 
-## Current execution brief (2026-10-10)
+## Current execution brief (2026-10-12)
 
 **Status:** paused. **Authorized scope:** the resident-lifecycle, keeper-continuity, and
-compatibility-safe Gaia rename program through its merged foundation; the tracker records the runtime
-at 3.12.0 / source `8651781d` (format 2) with the existing human v9 branding unchanged, and later
-app-only releases are tracked in their own project trackers. **Holds:** the repository rename,
-release artifact signing (owned separately by Amora 2.0), any branding change, EV-05 closure, and
-every quarantine hold. **Next allowed action:** await an explicit repository rename and final owner
-acceptance to close EV-05; no code, release, or migration work is authorized in the meantime.
+compatibility-safe Gaia rename program through its merged foundation. The current runtime is 3.12.7 /
+source `393cff99f9f9b93a62282abad97b01ceb1bc3856` (format 2), healthy with zero restarts as
+`10001:10001`, and still carries the previously released human v9 marks; see the [Timelapse
+Completeness deployed receipt](project-timelapse-completeness.md#published-and-deployed-milestone).
+On 2026-10-12 the owner explicitly authorized full implementation, review, necessary PRs/merges,
+immutable publication, and app-only milestone deployment for the corrected-source slice. Publication
+and deployment follow the required gates, review, and merge; execution remains pending. **Holds:** repository rename, release artifact signing
+(owned separately by Amora 2.0), quarantine, and Pi, migration, data, and credential operations.
+**Next allowed action:** complete integrated gates, independent review, and merge, then execute the
+authorized publication and app-only milestone deployment. EV-05 remains paused awaiting repository
+rename and final acceptance.
 
-- Actual decisions: human v9 brand geometry remains retained. The dated Evergreen receipts' 108px
+- Actual decisions: the corrected full, compact, and micro sources share the owner's corrected
+  viewBox/path geometry, each with 152 paths and the approved eight-color palette; this does not claim
+  curve-for-curve parity with the deployed human v9 artwork. The supplied `new.svg` is provenance input,
+  not a fourth canonical source or a required tracked candidate file. The dated Evergreen receipts' 108px
   splash and 64px discrepancy are historical; current splash sizing is 160px in `DESIGN.md` and
   the identity contract, with current navigation delivery owned by Gaia Logo Navigation. The recorded
   app-only deployment changes only
@@ -27,7 +35,7 @@ acceptance to close EV-05; no code, release, or migration work is authorized in 
   default-off recovery archive preserved.
 - Contracts: [Evergreen identity](../features/evergreen-identity.md),
   [GHCR cutover](../features/evergreen-ghcr-cutover.md), and the
-  [Blue Whale 3.12.0 receipt](project-blue-whale.md#3120-app-only-delivery-complete-2026-10-09).
+  [current 3.12.7 deployment receipt](project-timelapse-completeness.md#published-and-deployed-milestone).
 - Focused tests: `npm run test:evergreen:browser` and `npm run test:evergreen-owner:browser`;
   `npx jest tests/evergreen-rollback-restore.test.js --coverage=false --runInBand`.
 
@@ -919,6 +927,28 @@ Structure, lint, Python/vision, and independent review evidence complete the mil
   `3cdce0ad` passed all 39 local commands, and hosted run 37742756117 passed all four jobs on exact
   `0bad78ea`. The immutable 3.11.1 source payload remained `e4fbd6b0`.
 - 2026-10-08: Release 3.11.1 app-only deployment completed to live production on image index digest `sha256:bae752d2024de90a582002dbfe42ee19fdbb7d620722558cea3262b1c50c24b0` (exact source `e4fbd6b0200713a60c280c878427312d3d04d0fe`). Live container runs healthy with zero restarts on app-data format 2 as user 10001:10001 with all ten mounts, restart policy, and MTU 1280 preserved. Twelve brand/Auth files match source hashes; Playwright live Auth tests passed across desktop, mobile, and narrow viewports with 152-path v9 geometry and favicon parity. Independent visual review approved public Auth captures (verdict APPROVE; no layout shift, clipping, or overflow; parent `--verify-v9` live verification passed). Rollback `.env` backup retained. EV-05 closeout remains paused awaiting explicit repository rename and final owner acceptance.
+
+- 2026-10-12: Promoted sanitized canonical sources from the owner's hand-edited `new.svg` artwork
+  input; the raw input remains provenance evidence, not a fourth live source or a required tracked
+  candidate file. The corrected full, compact, and micro marks share the owner's corrected `0 0 1024
+  1024` viewBox/path geometry, with 152 paths and eight palette colors; this is not curve-for-curve
+  parity with the former human v9 mark. The parent independently confirmed pixel-identical rendering
+  against the supplied artwork input at 16, 32, 48, 128, 512, and 1024px. Current source pins are `full.svg`
+  51,964 bytes / `ff8ebb9123b2c60851a6b6bfe16a43a86d4bc3bd17fbf950cb07f537fbf4c666`, `compact.svg`
+  51,972 bytes / `95ffebcc23be5f928396fdea69d6da1d3e3ebc5e29f3c8a81e1f80655606031b`, and `micro.svg`
+  51,970 bytes / `f0e1c8e66c03e2d6721795752d3faeacddd979665b30a4e66a2380d35e9ddf48`. The generated
+  compact inline mark is 50,778 bytes; deterministic favicon pins are 16px
+  `573cf08829a1798af9f0a74fd77aedfe1634295037f37d7c732732d627d8af9c`, 32px
+  `b56671a461c6fa4c5ac311afac878b926c9a20373e91e32295ef9b30ebc18254`, and ICO
+  `7e93a09b7edbb3c9fcf8bfeca895a01b3a1a528493c44c38877c0fe51f8249ad`. The previous human v9
+  source family remains byte-exact in [`brand/snapshots/human-v9/`](../../brand/snapshots/human-v9/README.md).
+  Brand generation, HTML generation, `npm run build:frontend`, and 58 focused tests across three
+  suites passed locally; docs-size and project-doc checks also pass. On this date the owner explicitly
+  authorized full implementation, review, necessary PRs/merges, immutable publication, and app-only
+  milestone deployment for this slice. Integrated `npm run ci:all`, independent review, and PR/merge
+  must pass before the authorized publication/deployment; all remain pending execution. The current
+  3.12.7 runtime still carries human v9. This scoped authorization does not reopen EV-05 or release
+  repository rename, signing, quarantine, Pi, migration, data, or credential holds.
 
 ## Portfolio reconciliation (2026-10-08)
 
