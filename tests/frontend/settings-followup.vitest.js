@@ -46,19 +46,34 @@ it('preserves failed unit edits and unrelated dashboard edits', async () => {
   expect(document.getElementById('temperature-unit').value).toBe('f');
 });
 
-it('opens timelapse and date/time details initially, without re-collapsing on repeat setup or category navigation', () => {
+it('expands timelapse configuration with date/time details initially closed, without re-collapsing on repeat setup or category navigation', () => {
   modules.setupSettingsSubPages(); modules.setupSettingsCollapsibles();
   modules.activateSettingsSubPage('timelapse-capture');
   const section = document.getElementById('timelapse-settings-section');
+  const range = section.querySelector('.timelapse-range');
   expect(section.querySelector('.settings-section-toggle').getAttribute('aria-expanded')).toBe('true');
   expect(section.querySelector('.settings-section-content').hidden).toBe(false);
-  expect(section.querySelector('.timelapse-range').open).toBe(true);
+  expect(range.open).toBe(false);
   modules.setupSettingsCollapsibles(); modules.activateSettingsSubPage('setup-hardware'); modules.activateSettingsSubPage('timelapse-capture');
   expect(section.classList.contains('collapsed')).toBe(false);
+  expect(range.open).toBe(false);
   expect(document.getElementById('timelapse-mode').value).toBe('daily-best');
   expect(document.getElementById('timelapse-dark-enabled').checked).toBe(true);
   expect(document.getElementById('timelapse-blur-enabled').checked).toBe(true);
   expect(document.getElementById('timelapse-condensation-enabled').checked).toBe(true);
+});
+
+it('preserves a keeper-opened or keeper-closed date/time range through repeat setup and category navigation', () => {
+  modules.setupSettingsSubPages(); modules.setupSettingsCollapsibles();
+  modules.activateSettingsSubPage('timelapse-capture');
+  const range = document.getElementById('timelapse-settings-section').querySelector('.timelapse-range');
+  range.open = true;
+  modules.setupSettingsCollapsibles(); modules.setupSettingsSubPages();
+  modules.activateSettingsSubPage('setup-hardware'); modules.activateSettingsSubPage('timelapse-capture');
+  expect(range.open).toBe(true);
+  range.open = false;
+  modules.setupSettingsCollapsibles(); modules.activateSettingsSubPage('setup-hardware'); modules.activateSettingsSubPage('timelapse-capture');
+  expect(range.open).toBe(false);
 });
 
 it('retains navigation and gallery instructions without redundant headings or analysis copy', () => {
