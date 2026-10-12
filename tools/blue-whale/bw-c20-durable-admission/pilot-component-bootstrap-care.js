@@ -15,6 +15,7 @@ const { withFileMutationLock } = require('../../../lib/fs-mutation-lock');
 const { createCareHistoryStore } = require('./pilot-care-history');
 const { BlockedStateError } = require('./file-errors');
 const { weightError } = require('../../../lib/resident-weight-values');
+const { lengthError } = require('../../../lib/resident-length-values');
 
 const DEFAULT_TIMEZONE = 'Etc/UTC';
 // Generated tools fixtures use a local actor, not an authenticated keeper.
@@ -28,10 +29,14 @@ function careDir({ roots, terrariumId }) {
   return path.join(roots.N, terrariumId, 'care');
 }
 
-function pathExistsStrict(file) {
+function careStateError(errorPrefix, code, status = 503) {
+  return errorPrefix === 'LENGTH' ? lengthError(code, status) : weightError(code, status);
+}
+
+function pathExistsStrict(file, errorPrefix = 'WEIGHT') {
   try {
     const stat = fs.lstatSync(file);
-    if (stat.isSymbolicLink()) throw weightError('CARE_STATE_PATH_UNSAFE', 503);
+    if (stat.isSymbolicLink()) throw careStateError(errorPrefix, 'CARE_STATE_PATH_UNSAFE');
     return true;
   } catch (error) {
     if (error && error.code === 'ENOENT') return false;
@@ -45,12 +50,12 @@ function createLifecycleService() {
   return createResidentLifecycleService({ fs });
 }
 
-function assertLifecycleDirectoryIfPresent(directory) {
+function assertLifecycleDirectoryIfPresent(directory, errorPrefix) {
   let stat;
   try { stat = fs.lstatSync(directory); }
   catch (error) { if (error && error.code === 'ENOENT') return false; throw error; }
   if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o700) {
-    throw weightError('CARE_LIFECYCLE_PATH_UNSAFE', 503);
+    throw careStateError(errorPrefix, 'CARE_LIFECYCLE_PATH_UNSAFE');
   }
   return true;
 }
@@ -64,23 +69,23 @@ function lifecyclePathsFor(roots, terrariumId) {
   };
 }
 
-function assertCareRepairClear({ lifecycleService, paths }) {
+function assertCareRepairClear({ lifecycleService, paths, errorPrefix = 'WEIGHT' }) {
   // The real lifecycle service enumerates these durable journals. Pin their
   // filesystem type/owner/mode first so an unknown symlink/path is never treated
   // as an absent repair set.
-  assertLifecycleDirectoryIfPresent(`${paths.baselineJsonFile}.lifecycle-journals`);
-  assertLifecycleDirectoryIfPresent(`${paths.baselineJsonFile}.restore-repair-journals`);
+  assertLifecycleDirectoryIfPresent(`${paths.baselineJsonFile}.lifecycle-journals`, errorPrefix);
+  assertLifecycleDirectoryIfPresent(`${paths.baselineJsonFile}.restore-repair-journals`, errorPrefix);
   lifecycleService.load(paths);
-  if (lifecycleService.hasPendingRepair(paths)) throw weightError('CARE_REPAIR_PENDING', 503);
-  if (pathExistsStrict(`${paths.baselineFile}.regeneration-required`)) {
-    throw weightError('CARE_REGENERATION_PENDING', 503);
+  if (lifecycleService.hasPendingRepair(paths)) throw careStateError(errorPrefix, 'CARE_REPAIR_PENDING');
+  if (pathExistsStrict(`${paths.baselineFile}.regeneration-required`, errorPrefix)) {
+    throw careStateError(errorPrefix, 'CARE_REGENERATION_PENDING');
   }
   const restoreLock = path.join(paths.restoreStagingDir, 'restore.lock');
-  if (pathExistsStrict(restoreLock)) throw weightError('CARE_RESTORE_LOCKED', 503);
+  if (pathExistsStrict(restoreLock, errorPrefix)) throw careStateError(errorPrefix, 'CARE_RESTORE_LOCKED');
   try {
     const st = fs.lstatSync(paths.restoreStagingDir);
     if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== process.getuid() || (st.mode & 0o777) !== 0o700) {
-      throw weightError('CARE_RESTORE_STAGING_UNSAFE', 503);
+      throw careStateError(errorPrefix, 'CARE_RESTORE_STAGING_UNSAFE');
     }
   } catch (error) {
     if (!error || error.code !== 'ENOENT') throw error;
@@ -92,7 +97,8 @@ function assertCareRepairClear({ lifecycleService, paths }) {
 
 // Native scope uses strict resident-lifecycle authority. Restore staging is
 // derived only from the protected generated N root, never request data.
-function createCareScope({ roots, terrariumId, timezone = DEFAULT_TIMEZONE, lifecycleService: injectedLifecycle = null }) {
+function createCareScope({ roots, terrariumId, timezone = DEFAULT_TIMEZONE, errorPrefix = 'WEIGHT', lifecycleService: injectedLifecycle = null }) {
+  if (!['WEIGHT', 'LENGTH'].includes(errorPrefix)) throw new TypeError('Care scope error prefix is invalid');
   const notesDir = path.join(roots.N, terrariumId);
   const lifecycleService = injectedLifecycle || createLifecycleService();
   const lifecyclePaths = lifecyclePathsFor(roots, terrariumId);
@@ -114,10 +120,11 @@ function createCareScope({ roots, terrariumId, timezone = DEFAULT_TIMEZONE, life
       baselineFile: path.join(roots.N, p.terrariumId, 'enclosure_baseline.txt')
     }),
     authorize: () => REVIEWED_CARE_ACTOR,
-    restoreBlocked: () => pathExistsStrict(restoreLock),
+    restoreBlocked: () => pathExistsStrict(restoreLock, errorPrefix),
     withDemoFence: (_p, work) => work(),
     assertRepairClearLocked: p => assertCareRepairClear({
       lifecycleService,
+      errorPrefix,
       paths: {
         ...lifecyclePaths,
         terrariumId: p.terrariumId,

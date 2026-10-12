@@ -129,6 +129,7 @@ function createCareConsumerProtocol(deps) {
     const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
     const validFresh = ['capture_seed', 'enroll'].includes(kind) && serialization.freshGenesis === true;
     const validCold = kind === 'bootstrap' && signedScope && binding.careEnabled === true &&
+      Boolean(binding.lengthEnabled) === Boolean(signedScope.lengthEnabled) &&
       binding.terrariumId === signedScope.terrariumId && path.resolve(binding.journalRoot) === path.resolve(signedScope.journalRoot) &&
       ['N', 'T', 'R'].every(root => path.resolve(binding.roots[root]) === path.resolve(signedScope.roots[root])) &&
       ['N', 'T', 'R'].every(root => binding.incarnations[root] === signedScope.incarnations[root]);
@@ -196,7 +197,8 @@ function createCareConsumerProtocol(deps) {
     const db = require('./pilot-context').validatePilotContext(dbContext, 'db', source.dbLedger);
     const files = require('./pilot-context').validatePilotContext(fileContext, 'file', source.fileCohort);
     const scope = record.signedScope;
-    if (!scope || files.careEnabled !== true || files.terrariumId !== scope.terrariumId ||
+    if (!scope || files.careEnabled !== true || Boolean(files.lengthEnabled) !== Boolean(scope.lengthEnabled) ||
+        files.terrariumId !== scope.terrariumId ||
         path.resolve(files.journalRoot) !== path.resolve(scope.journalRoot) ||
         ['N', 'T', 'R'].some(root => path.resolve(files.roots[root]) !== path.resolve(scope.roots[root])) ||
         ['N', 'T', 'R'].some(root => files.incarnations[root] !== scope.incarnations[root]) ||
@@ -227,7 +229,7 @@ function createCareConsumerProtocol(deps) {
         path.resolve(expected.journalRoot) !== path.resolve(binding.journalRoot) ||
         ['N', 'T', 'R'].some(root => path.resolve(expected.roots[root]) !== path.resolve(binding.roots[root])) ||
         ['N', 'T', 'R'].some(root => (expected.incarnations || expected.rootIncarnations)[root] !== cohortBinding.incarnations[root]) ||
-        !cohortBinding.careEnabled) {
+        !cohortBinding.careEnabled || Boolean(cohortBinding.lengthEnabled) !== Boolean(expected.lengthEnabled)) {
       throw Object.assign(new Error('Care inventory scope differs from its private read admission'), {
         code: 'CARE_READ_ADMISSION_REFUSED', reason: 'CARE_INVENTORY_SCOPE_MISMATCH'
       });
@@ -253,32 +255,35 @@ function createCareConsumerProtocol(deps) {
   function assertSeedMatchesLiveSource({ fileContext, seedRef, cohort, admission, readScope }) {
     assertAdmission(admission, cohort, 'enroll', readScope);
     const provenance = require('./pilot-component-seed').getSeedProvenance(seedRef);
-    const projection = provenance?.projections?.find(item => item.category === 'care');
-    if (!projection || projection.root !== 'N' || projection.path !== `${fileContext.terrariumId}/care/resident-weights.jsonl`) {
-      throw Object.assign(new Error('Care enrollment requires the exact signed seed projection'), { code: 'SOURCE_CONTRACT_MISMATCH' });
-    }
-    const expected = Buffer.from(projection.bytes, 'base64');
-    if (expected.toString('base64') !== projection.bytes) {
-      throw Object.assign(new Error('Care seed projection bytes are not canonical'), { code: 'SOURCE_CONTRACT_MISMATCH' });
-    }
-    const sourcePath = path.join(fileContext.roots.N, projection.path);
-    const before = fs.lstatSync(sourcePath, { bigint: true });
-    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n ||
-        (before.mode & 0o777n) !== 0o600n || before.uid !== BigInt(process.getuid())) {
-      throw Object.assign(new Error('Pre-enrollment care source is not a private single-link file'), { code: 'CARE_SOURCE_ALLOCATION_UNSAFE' });
-    }
-    const fd = fs.openSync(sourcePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    try {
-      const pinned = fs.fstatSync(fd, { bigint: true });
-      if (pinned.dev !== before.dev || pinned.ino !== before.ino) {
-        throw Object.assign(new Error('Care source changed before enrollment read'), { code: 'CARE_SOURCE_AHEAD_OF_SEED' });
+    const files = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
+    const names = ['weights', ...(files.lengthEnabled ? ['lengths'] : [])];
+    for (const name of names) {
+      const relative = `${fileContext.terrariumId}/care/resident-${name}.jsonl`;
+      const projection = provenance?.projections?.find(item => item.category === 'care' && item.root === 'N' && item.path === relative);
+      if (!projection) throw Object.assign(new Error(`Missing signed native care seed: ${relative}`), { code: 'SOURCE_CONTRACT_MISMATCH' });
+      const expected = Buffer.from(projection.bytes, 'base64');
+      if (expected.toString('base64') !== projection.bytes || expected.length === 0) {
+        throw Object.assign(new Error(`Native care seed is empty or noncanonical: ${relative}`), { code: 'SOURCE_CONTRACT_MISMATCH' });
       }
-      const live = fs.readFileSync(fd);
-      const after = fs.fstatSync(fd, { bigint: true });
-      if (after.dev !== before.dev || after.ino !== before.ino || after.size !== before.size || !live.equals(expected)) {
-        throw Object.assign(new Error('Care source changed between seed capture and enrollment'), { code: 'CARE_SOURCE_AHEAD_OF_SEED' });
+      const sourcePath = path.join(fileContext.roots.N, relative);
+      const before = fs.lstatSync(sourcePath, { bigint: true });
+      if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n ||
+          (before.mode & 0o777n) !== 0o600n || before.uid !== BigInt(process.getuid())) {
+        throw Object.assign(new Error('Pre-enrollment care source is not a private single-link file'), { code: 'CARE_SOURCE_ALLOCATION_UNSAFE' });
       }
-    } finally { fs.closeSync(fd); }
+      const fd = fs.openSync(sourcePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try {
+        const pinned = fs.fstatSync(fd, { bigint: true });
+        if (pinned.dev !== before.dev || pinned.ino !== before.ino) {
+          throw Object.assign(new Error('Care source changed before enrollment read'), { code: 'CARE_SOURCE_AHEAD_OF_SEED' });
+        }
+        const live = fs.readFileSync(fd);
+        const after = fs.fstatSync(fd, { bigint: true });
+        if (after.dev !== before.dev || after.ino !== before.ino || after.size !== before.size || !live.equals(expected)) {
+          throw Object.assign(new Error(`Care source changed between seed capture and enrollment: ${relative}`), { code: 'CARE_SOURCE_AHEAD_OF_SEED' });
+        }
+      } finally { fs.closeSync(fd); }
+    }
   }
 
   function observationFiles(cohort) {
@@ -298,17 +303,20 @@ function createCareConsumerProtocol(deps) {
 
   function careScopeFor(cohort) {
     const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
-    return createCareScope({ roots: binding.roots, terrariumId: binding.terrariumId });
+    return createCareScope({ roots: binding.roots, terrariumId: binding.terrariumId,
+      errorPrefix: binding.lengthEnabled ? 'LENGTH' : 'WEIGHT' });
   }
 
-  function createCareScopeForRead(roots, terrariumId) {
-    return createCareScope({ roots, terrariumId });
+  function createCareScopeForRead(roots, terrariumId, errorPrefix = 'WEIGHT') {
+    return createCareScope({ roots, terrariumId, errorPrefix });
   }
 
   async function assertLifecycleClear(cohort) {
     const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
     const scope = careScopeFor(cohort);
-    if (scope.restoreBlocked()) throw Object.assign(new Error('Restore operation is active'), { code: 'WEIGHT_RESTORE_BLOCKED' });
+    if (scope.restoreBlocked()) throw Object.assign(new Error('Restore operation is active'), {
+      code: binding.lengthEnabled ? 'LENGTH_RESTORE_BLOCKED' : 'WEIGHT_RESTORE_BLOCKED'
+    });
     await scope.assertRepairClearLocked({
       terrariumId: binding.terrariumId,
       baselineJsonFile: path.join(binding.roots.N, binding.terrariumId, 'enclosure_baseline.json')
@@ -568,13 +576,15 @@ function createCareConsumerProtocol(deps) {
       const proof = deps.readAuthenticatedProof({ authority, expectedTerrariumId: options.expectedTerrariumId });
       const enrollment = proof.signedEnrollment.payload;
       require('./pilot-component-authority-contract').assertSourceContractBindings(enrollment);
-      if (enrollment.contractVersion !== 7 || !enrollment.enabledCohorts?.includes('care_append')) {
-        throw refusal('SIGNED_CARE_V7_REQUIRED');
+      const lengthEnabled = enrollment.enabledCohorts?.includes('care_length_append') === true;
+      if (![7, 8].includes(enrollment.contractVersion) || !enrollment.enabledCohorts?.includes('care_append') ||
+          lengthEnabled !== (enrollment.contractVersion === 8)) {
+        throw refusal('SIGNED_CARE_V7_OR_V8_REQUIRED');
       }
-      // The first v7 increment is intentionally base observation/profile plus
-      // weight_record only. All other optional combinations refuse.
+      // V7 stays weight-only; v8 adds only the explicitly signed length writer.
       if (enrollment.enabledCohorts.some(name => ![
-        'observation_append', 'profile_put', 'profile_delete', 'care_append'
+          'observation_append', 'profile_put', 'profile_delete', 'care_append',
+          ...(lengthEnabled ? ['care_length_append'] : [])
       ].includes(name))) throw refusal('CARE_OPTIONAL_COMBINATION_UNQUALIFIED');
 
       deps.validateSourceAllocations({ authority, enrollmentOrState: state });
@@ -589,12 +599,12 @@ function createCareConsumerProtocol(deps) {
         registry: enrollment.registry,
         incarnations: enrollment.rootIncarnations,
         authenticatedSession: true,
-        careEnabled: true
+        careEnabled: true, lengthEnabled
       });
       allocationScope.release();
       allocationScope = null;
       const intents = require('./pilot-file-journal').listPreparedIntents(path.join(state.journalRoot, 'intents'));
-      const careIntent = intents.find(entry => entry.intent?.kind === 'care_append');
+      const careIntent = intents.find(entry => ['care_append', 'care_length_append'].includes(entry.intent?.kind));
       if (careIntent) throw refusal('PENDING_UNCERTAIN_APPEND', careIntent.intent.transactionId);
       if (intents.length) throw Object.assign(new Error('Other pending intent blocks care cold bootstrap'), { code: 'BLOCKED_STATE' });
 
@@ -605,7 +615,8 @@ function createCareConsumerProtocol(deps) {
         journalRoot: enrollment.journalRoot,
         epoch: enrollment.epoch,
         dbPath: state.dbPath,
-        incarnations: Object.freeze({ ...enrollment.rootIncarnations })
+        incarnations: Object.freeze({ ...enrollment.rootIncarnations }),
+        lengthEnabled
       });
       const bootstrapCore = deps.bootstrapCareColdCore;
       if (typeof bootstrapCore !== 'function') throw new TypeError('Private care cold core is unavailable');
@@ -645,8 +656,9 @@ function createCareConsumerProtocol(deps) {
           require('./pilot-component-authority').assertCareAuthorityTransactionClear({
             authority, cohort: fileCohort, lockBoundary: 'baseline'
           });
-          const scope = createCareScopeForRead(binding.roots, binding.terrariumId);
-          if (scope.restoreBlocked()) throw Object.assign(new Error('Restore operation is active'), { code: 'WEIGHT_RESTORE_BLOCKED' });
+          const errorPrefix = binding.lengthEnabled ? 'LENGTH' : 'WEIGHT';
+          const scope = createCareScopeForRead(binding.roots, binding.terrariumId, errorPrefix);
+          if (scope.restoreBlocked()) throw Object.assign(new Error('Restore operation is active'), { code: `${errorPrefix}_RESTORE_BLOCKED` });
           await scope.assertRepairClearLocked({
             terrariumId: binding.terrariumId,
             baselineJsonFile: path.join(binding.roots.N, binding.terrariumId, 'enclosure_baseline.json')

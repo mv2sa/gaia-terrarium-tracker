@@ -25,6 +25,7 @@ const {
 } = require('./pilot-cost-fixtures');
 
 async function runPhase1(config) {
+  require('./pilot-care-worker').assertCareLengthMode(config);
   if (config.authOutbox) {
     const auth = require('./pilot-auth-orchestration');
     return auth.runAuthPhase1(config);
@@ -46,22 +47,16 @@ async function runPhase1(config) {
     birthEnabled: Boolean(config.birth),
     reservedPublication: Boolean(config.reservedPublication),
     recoveryEnabled: Boolean(config.recoveryEnabled || config.recovery),
-    careEnabled: Boolean(config.care)
+    careEnabled: Boolean(config.care),
+    lengthEnabled: Boolean(config.length)
   });
 
   if (config.care) {
-    await require('./pilot-component-bootstrap-care').generateInitialCareLedger({
-      roots: fileFixture.roots,
-      terrariumId: config.terrariumId,
+    await require('./pilot-care-worker').generateInitialCareLedgers({
+      roots: fileFixture.roots, terrariumId: config.terrariumId,
       residentId: fileFixture.residentActive,
-      events: [{
-        operation_id: '00000000-0000-4000-8000-00000000c001',
-        context_epoch: fileFixture.registry.contexts[config.terrariumId],
-        source_value: '512',
-        source_unit: 'g',
-        measured_date: '2026-10-01',
-        note: 'Native C1 initial care weight'
-      }]
+      contextEpoch: fileFixture.registry.contexts[config.terrariumId],
+      lengthEnabled: config.length === true
     });
   }
 
@@ -172,16 +167,11 @@ async function runPhase1(config) {
     });
 
     if (config.care) {
-      const c1 = await fileFixture.cohort.appendCare({
-        workflow: 'weight_record', terrariumId: config.terrariumId, residentId: fileFixture.residentActive,
-        recordId: null,
-        body: {
-          operation_id: '00000000-0000-4000-8000-00000000c000',
-          context_epoch: fileFixture.registry.contexts[config.terrariumId],
-          source_value: '510', source_unit: 'g', measured_date: '2026-10-02'
-        }
+      await require('./pilot-care-worker').appendCareC1({
+        cohort: fileFixture.cohort, terrariumId: config.terrariumId,
+        residentId: fileFixture.residentActive,
+        contextEpoch: fileFixture.registry.contexts[config.terrariumId], lengthEnabled: config.length === true
       });
-      if (c1.status !== 'NATIVE_COMMITTED') throw new Error('Care C1 native weight record did not settle');
     }
 
     const stagingCut1 = path.join(stagingRoot, 'cut-1');
@@ -295,6 +285,7 @@ async function runPhase2Auth(config) {
 }
 
 async function runPhase2(config) {
+  require('./pilot-care-worker').assertCareLengthMode(config);
   if (config.authOutbox) return runPhase2Auth(config);
   const bootstrap = config.care
     ? await require('./pilot-component-authority').bootstrapCareComponent({
@@ -355,6 +346,9 @@ async function runPhase2(config) {
   const c1Control = config.care
     ? await bootstrap.source.fileCohort.bridgeCareCut(c1BridgeArgs)
     : await bridgeCut(c1BridgeArgs);
+  const careWorker = require('./pilot-care-worker');
+  const careC1Expectations = config.length === true
+    ? careWorker.materializeC1CareExpectations({ controlView: c1Control.controlView, config }) : null;
 
   const c1Oracle = (config.continuity || config.care) ? c1Control.controlView.oracleSnapshot : freezePilotControlSourceOracle({
     db: bootstrap.source.dbLedger.db,
@@ -510,22 +504,11 @@ async function runPhase2(config) {
   if (config.care) {
     const cohort = bootstrap.source.fileCohort;
     const contextEpoch = cohort.contextEvidence.contextEpoch;
-    const residentId = `resident-${config.terrariumId}-active`;
-    const correctionId = '00000000-0000-4000-8000-00000000c002';
-    const correctionBody = {
-      operation_id: correctionId, context_epoch: contextEpoch,
-      source_value: '515', source_unit: 'g', measured_date: '2026-10-02'
-    };
-    const correction = await cohort.appendCare({
-      workflow: 'weight_record', terrariumId: config.terrariumId, residentId,
-      recordId: '00000000-0000-4000-8000-00000000c000', body: correctionBody
+    await careWorker.appendCareC2({
+      cohort, terrariumId: config.terrariumId,
+      residentId: careWorker.residentFor(bootstrap.state.roots, config.terrariumId),
+      contextEpoch, lengthEnabled: config.length === true
     });
-    if (correction.status !== 'NATIVE_COMMITTED') throw new Error('Care C2 correction did not settle');
-    const replay = await cohort.appendCare({
-      workflow: 'weight_record', terrariumId: config.terrariumId, residentId,
-      recordId: '00000000-0000-4000-8000-00000000c000', body: correctionBody
-    });
-    if (!replay.replayed) throw new Error('Care C2 replay was not replayed');
   }
 
   const profileReader2 = createCostProfileService({ roots: bootstrap.state.roots, terrariumId: config.terrariumId });
@@ -583,14 +566,6 @@ async function runPhase2(config) {
     stagingRoot: stagingCut2
   });
 
-  // Phase 2B pre-seal crash point: a genuine care publication/current/checkpoint
-  // and a genuinely staged+verified C2 exist, but no handoff/head has been sealed.
-  if (config.care && config.careFaultPoint === 'pre_seal') {
-    require('./pilot-care-worker').crashAtCarePoint('pre_seal', {
-      cutSha256: verifiedCut2.sha256, ordinal: verifiedCut2.ordinal
-    });
-  }
-
   // Bind the exact C2 source expectation while the current cold session still
   // matches the predecessor head. A successful following handoff seals this same
   // cut; if it loses CAS, the staged control artifact is not treated as a commit.
@@ -608,6 +583,15 @@ async function runPhase2(config) {
   const c2Control = config.care
     ? await bootstrap.source.fileCohort.bridgeCareCut(c2BridgeArgs)
     : await bridgeCut(c2BridgeArgs);
+  const careC2PrefixesMatched = careC1Expectations
+    ? careWorker.assertC2CarePrefixes({ controlView: c2Control.controlView, expectations: careC1Expectations, config })
+    : null;
+
+  // A pre-seal process exit follows genuine C2 native writes, stage, and bridge,
+  // but precedes the authority handoff/head advancement.
+  if (config.care && config.careFaultPoint === 'pre_seal') {
+    careWorker.crashAtCarePoint('pre_seal', { cutSha256: verifiedCut2.sha256, ordinal: verifiedCut2.ordinal });
+  }
 
   const c2Oracle = (config.continuity || config.care) ? c2Control.controlView.oracleSnapshot : freezePilotControlSourceOracle({
     db: bootstrap.source.dbLedger.db,
@@ -644,11 +628,13 @@ async function runPhase2(config) {
   return {
     c2CutSha256: verifiedCut2.sha256,
     c2HeadSha256: head2.headSha256,
-    comparisonResult
+    comparisonResult,
+    ...(careC1Expectations ? { careC1Expectations, careC2PrefixesMatched } : {})
   };
 }
 
 async function runPhase3(config) {
+  require('./pilot-care-worker').assertCareLengthMode(config);
   const bootstrap = config.care
     ? await require('./pilot-component-authority').bootstrapCareComponent({
       authorityRoot: config.authorityRoot, trustedPin: config.trustedPin, expectedTerrariumId: config.terrariumId

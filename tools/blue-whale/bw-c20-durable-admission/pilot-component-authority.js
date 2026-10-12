@@ -114,6 +114,9 @@ function careAuthorityProtocol() {
 }
 
 const isCareCohortBound = cohort => Boolean(careProtocol && careProtocol.hasBinding(cohort));
+const careOperationIdAuthorityApi = require('./pilot-care-operation-ids').createAuthorityApi({
+  isBound: isCareCohortBound, protocol: careAuthorityProtocol
+});
 
 const careConsumers = require('./pilot-component-care-authority-entries').createAuthorityCareConsumers({
   isBound: isCareCohortBound,
@@ -189,6 +192,13 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
   }
 
   const sourceContracts = validateEnrollmentSources({ dbContext, fileContext, seedRef, source, readSeed: safeFdRead });
+  if (sourceContracts.enabledCohorts.includes('care_length_append')) {
+    require('./pilot-care-operation-ids').assertDistinctCareSeedProjections({
+      projections: require('./pilot-component-seed').getSeedProvenance(seedRef)?.projections,
+      terrariumId: dbContext.terrariumId,
+      costs: require('./pilot-file-cohort').getEnrolledPilotCohort(source.fileCohort)?.costCounters?.careCustody
+    });
+  }
   if (sourceContracts.contractVersion === 6) {
     if (!authSource) throw Object.assign(new Error('V6 requires genuine initial auth custody'), { code: 'SOURCE_CONTRACT_MISMATCH' });
     require('./pilot-auth-custody').assertDisjointAuthPaths(authSource.authFilePath,
@@ -208,7 +218,6 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
     throw Object.assign(new Error('This bounded authority already owns a source enrollment'), { code: 'AUTHORITY_ALREADY_ENROLLED' });
   }
 
-  // Retain inert allocation hardlink and sentinels
   const allocationRecord = createSourceAllocationRecord({
     authorityRoot: inst.authorityRoot,
     dbContext,
@@ -289,22 +298,16 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
   }
   if (sourceContracts.contractVersion === 6) authOwners.set(source.fileCohort, { authority, enrollment: cap });
   if (sourceContracts.enabledCohorts.includes('care_append')) {
-    const careAllocation = Array.isArray(allocationRecord.care) && allocationRecord.care.length
-      ? allocationRecord.care[0] : null;
-    if (!careAllocation) {
-      throw Object.assign(new Error('Care enrollment requires a retained native care allocation'), { code: 'SOURCE_CONTRACT_MISMATCH' });
-    }
-    const seedProv = require('./pilot-component-seed').getSeedProvenance(seedRef);
-    const careProjection = seedProv && Array.isArray(seedProv.projections)
-      ? seedProv.projections.find(p => p.category === 'care') : null;
-    if (!careProjection) {
-      throw Object.assign(new Error('Care enrollment requires a seed care projection'), { code: 'SOURCE_CONTRACT_MISMATCH' });
-    }
-    const seedBytes = Buffer.from(careProjection.bytes, 'base64');
+    const lengthEnabled = sourceContracts.enabledCohorts.includes('care_length_append');
+    const { careAllocations, initialBytesByFamily } = require('./pilot-care-source-bindings').initialCareBindingData({
+      allocationRecord, terrariumId: dbContext.terrariumId,
+      projections: require('./pilot-component-seed').getSeedProvenance(seedRef)?.projections, lengthEnabled
+    });
     // Revalidate the cadence; its real source locks are borrowed, never reacquired here.
     assertCareReadAdmission(careReadAdmission, source.fileCohort, 'enroll', careReadScope);
     careAuthorityProtocol().bind(source.fileCohort, {
-      authority, enrollment: cap, source, session: null, allocation: allocationRecord, careAllocation, fileContext, initialBytes: seedBytes
+      authority, enrollment: cap, source, session: null, allocation: allocationRecord,
+      careAllocations, fileContext, initialBytesByFamily
     });
   }
   return cap;
@@ -381,7 +384,6 @@ function commitLockedComponentHandoff({
     throw Object.assign(new Error('Contradictory source epoch/incarnation blocks handoff'), { code: 'SOURCE_MISMATCH' });
   }
 
-  // Validate allocations on every commit
   validateSourceAllocationRecord({ allocationRecord: enrolledPriv.allocationRecord });
   if (Array.isArray(enrolledPriv.payload.enabledCohorts) && enrolledPriv.payload.enabledCohorts.includes('care_append')) {
     // An unbound care cohort refuses rather than silently skipping custody validation.
@@ -792,5 +794,6 @@ module.exports = {
   createAuthCustody: options => authAuthorityProtocol().createAuthCustody(options),
   openAuthCustodyRecovery: options => authAuthorityProtocol().openAuthCustodyRecovery(options),
   attachCareCohortSerialization,
+  ...careOperationIdAuthorityApi,
   ...careConsumers.publicApi
 };

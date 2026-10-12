@@ -74,8 +74,10 @@ function createPilotFileCohort({
   reservedPublication = false,
   recoveryEnabled = false,
   authOutboxEnabled = false,
-  careEnabled = false
+  careEnabled = false,
+  lengthEnabled = false
 } = {}) {
+  if (lengthEnabled && !careEnabled) throw new TypeError('Native length append requires care enablement');
   const registry = inputRegistry || {
     version: 1,
     terrariums: [{ id: terrariumId, name: `Generated ${terrariumId}`, has_camera: false, has_sensors: false }],
@@ -156,7 +158,7 @@ function createPilotFileCohort({
     validateHistoryCheckpoint(pubsDir, stateDir, parsedLog);
   } catch (err) {
     journalLockHandle.release();
-    if (careEnabled && err.message === 'Publication history rolled back or changed behind its durable tip') {
+     if ((careEnabled || lengthEnabled) && err.message === 'Publication history rolled back or changed behind its durable tip') {
       throw Object.assign(new Error(err.message), {
         code: 'CARE_AUTHORITY_REFUSED', reason: 'PUBLICATION_TIP_LOG_MISMATCH'
       });
@@ -188,7 +190,7 @@ function createPilotFileCohort({
       lockEvents: {
         baselineAcquisitions: 0, observationCadences: 0,
         sourceTransactionsActive: 0, authorityTransactionsActive: 0
-      }
+      }, ledgers: { weight: {}, ...(lengthEnabled ? { length: {} } : {}) }
     };
   }
   costs.startup.count += 1;
@@ -203,6 +205,7 @@ function createPilotFileCohort({
   const positiveCohorts = ['observation_append', 'profile_put', 'profile_delete'];
   const blockedWorkflows = ['baseline', 'config', 'uploads', 'reference', 'rawT', 'unclassified'];
   if (careEnabled) positiveCohorts.push('care_append'); else blockedWorkflows.push('care');
+  if (lengthEnabled) positiveCohorts.push('care_length_append');
   if (continuityEnabled) positiveCohorts.push('continuity_merge'); else blockedWorkflows.push('continuity');
   if (birthEnabled) positiveCohorts.push('observation_birth');
   if (reservedPublication) positiveCohorts.push('continuity_reserved_publish');
@@ -325,6 +328,8 @@ function createPilotFileCohort({
 
     const obsLockKey = path.join(obsDir, fileName);
     return withEntityLock(relPath, async () => {
+      if (careEnabled) await require('./pilot-component-authority')
+        .assertCareOperationIdAvailable(cohort, transactionId);
       activeObsContextsByLock.set(obsLockKey, callCtx);
       try {
         return await observationStore.appendObservationEntry(obsDir, fileName, frozenRecord, { ...lockOptions, pilotContext: callCtx });
@@ -364,6 +369,8 @@ function createPilotFileCohort({
 
     const lockKey = path.join(roots.N, tid, 'enclosure_baseline.json.mutation-lock');
     return withEntityLock(relPath, async () => {
+      if (careEnabled) await require('./pilot-component-authority')
+        .assertCareOperationIdAvailable(cohort, transactionId);
       payloadPath(roots.R, relPath, true);
       activeProfileContextsByLock.set(lockKey, callCtx);
       try {
@@ -406,6 +413,8 @@ function createPilotFileCohort({
 
     const lockKey = path.join(roots.N, tid, 'enclosure_baseline.json.mutation-lock');
     return withEntityLock(relPath, async () => {
+      if (careEnabled) await require('./pilot-component-authority')
+        .assertCareOperationIdAvailable(cohort, transactionId);
       payloadPath(roots.R, relPath, true);
       activeProfileContextsByLock.set(lockKey, callCtx);
       try {
@@ -497,6 +506,7 @@ function createPilotFileCohort({
       const allowedKinds = ['observation_append', 'profile_put', 'profile_delete'];
       if (continuityEnabled) allowedKinds.push('continuity_merge');
       if (careEnabled) allowedKinds.push('care_append');
+      if (lengthEnabled) allowedKinds.push('care_length_append');
       if (!allowedKinds.includes(rec.kind)) {
         throw new IntegrityViolationError(`Invalid record kind: ${rec.kind}`);
       }
@@ -509,7 +519,7 @@ function createPilotFileCohort({
       if (rec.kind === 'continuity_merge') require('./pilot-file-continuity').assertInstallationScopeBound({
         roots, terrariumId, incarnation: incarnations.N, scopeSha256: rec.projectedOperation?.installationScopeSha256 });
 
-      validatePublication(rec);
+      validatePublication(rec, { allowLengthAppend: lengthEnabled });
       const wire = { ...rec };
       delete wire.digest;
       if (sha256(canonicalJson(wire)) !== rec.digest) throw new IntegrityViolationError('Mutable publication digest mismatch');
@@ -577,39 +587,14 @@ function createPilotFileCohort({
     });
   }
 
-  // Real native care weight append. The private authority protocol authenticates
-  // the operation, acquires the real baseline cadence and drives the actual native
-  // weight service; the cohort then writes the durable care_append publication.
   async function appendCareEnabled(args = {}) {
     assertOpen();
-    const tid = args.terrariumId;
-    assertTerrariumInRegistry(registry, tid);
-    // F7: clone/freeze the whole request on entry, before the serialization queue.
-    const request = require('./pilot-component-cut').deepCloneAndFreeze({
-      workflow: args.workflow, terrariumId: tid, residentId: args.residentId,
-      recordId: args.recordId ?? null, body: args.body
-    });
-    const operationId = request.body && request.body.operation_id;
-    const journal = require('./pilot-file-care-journal').createCareJournalSeam({
-      tid, operationId, request, roots, stateDir, pubsDir, intentsDir,
-      publicationsMap, processedTransactions, seqState, incarnations, costs, jsonlStates, registry
-    });
-    return withEntityLock('care', async () => {
-      if (typeof operationId === 'string' && processedTransactions.has(operationId) &&
-          processedTransactions.get(operationId).kind !== 'care_append') {
-        throw new BlockedStateError('Care operation id reuses a non-care journal transaction id', {
-          category: 'care', reason: 'CARE_OPERATION_ID_CONFLICT'
-        });
-      }
-      // Arm the private channel from inside the cohort serialization + writer-ready
-      // fence. The authority entry point consumes it one-shot; there is no public
-      // arm/set, so a caller cannot supply or forge a journal.
-      CARE_APPEND_CHANNELS.set(cohort, journal);
-      try {
-        return await require('./pilot-component-authority').executeCareAppend(cohort, request);
-      } finally {
-        CARE_APPEND_CHANNELS.delete(cohort);
-      }
+    return require('./pilot-file-care-execution-seam').appendCareEnabled({
+      args, cohort, registry, roots, stateDir, pubsDir, intentsDir, publicationsMap,
+      processedTransactions, seqState, incarnations, costs, jsonlStates, withEntityLock,
+      lengthEnabled,
+      channels: { arm: (target, journal) => CARE_APPEND_CHANNELS.set(target, journal),
+        clear: target => CARE_APPEND_CHANNELS.delete(target) }
     });
   }
 
@@ -654,6 +639,7 @@ function createPilotFileCohort({
   Object.assign(cohort, require('./pilot-component-care-consumers').createCohortCareConsumerMethods({
     cohort,
     careEnabled,
+    lengthEnabled,
     assertOpen,
     blockedCare: () => blockedUnsupported('care', 'CARE_PARTIAL_APPEND_UNCERTAINTY')
   }));
@@ -681,7 +667,7 @@ function createPilotFileCohort({
     isOpen: () => !closed, methods: cohortMethods,
     continuityEnabled: Boolean(continuityEnabled), birthEnabled: Boolean(birthEnabled),
     reservedPublication: Boolean(reservedPublication), recoveryEnabled: Boolean(recoveryEnabled),
-    authOutboxEnabled: Boolean(authOutboxEnabled), careEnabled: Boolean(careEnabled),
+    authOutboxEnabled: Boolean(authOutboxEnabled), careEnabled: Boolean(careEnabled), lengthEnabled: Boolean(lengthEnabled),
     freshCareGenesis: Boolean(careEnabled && freshBinding && seqState.lastSequence === '0'), enrolledAtMs: Date.now()
   }));
 

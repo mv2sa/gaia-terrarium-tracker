@@ -159,7 +159,7 @@ function parsePilotPublicationsLogStrict(publicationsLogPath) {
       throw new IntegrityViolationError(`Malformed JSON at line ${idx + 1} in publications log: ${err.message}`);
     }
 
-    validatePublication(pub);
+    validatePublication(pub, { allowLengthAppend: true });
     const seqBig = BigInt(pub.sequence);
     if (seqBig !== expectedSeq) {
       throw new IntegrityViolationError(
@@ -218,6 +218,7 @@ function buildPublicationRecord({
   hash = null,
   postimage = null,
   tombstone = false,
+  version = undefined,
   birth = undefined,
   birthCommitment = undefined,
   timestamp = new Date().toISOString()
@@ -242,6 +243,7 @@ function buildPublicationRecord({
   };
   if (birthCommitment !== undefined) record.birthCommitment = birthCommitment;
   if (birth !== undefined) record.birth = birth;
+  if (version !== undefined) record.version = version;
   const recordWithoutDigest = { ...record };
   record.digest = sha256(canonicalJson(recordWithoutDigest));
   return record;

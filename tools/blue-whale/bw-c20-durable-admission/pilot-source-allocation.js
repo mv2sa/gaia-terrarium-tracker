@@ -219,7 +219,7 @@ function createSourceAllocationRecord({
           });
         }
       }
-      // The enrolled native care ledger is a source/retained pair exactly like an
+      // Each enrolled native care ledger is a source/retained pair exactly like an
       // append observation file. It is retained ONLY for a care-enabled enrollment
       // so v1-v6 allocation records keep their exact byte shape.
       if (proj.category === 'care' && proj.root === 'N' && fileContext.careEnabled === true) {
@@ -257,7 +257,16 @@ function createSourceAllocationRecord({
     observations: observationAllocations,
     enrolledAtMs: Date.now()
   };
+  if (fileContext.lengthEnabled === true) record.lengthEnabled = true;
   if (fileContext.careEnabled === true) record.care = careAllocations;
+  if (fileContext.lengthEnabled === true) {
+    const requiredPaths = ['weights', 'lengths'].map(name => `${terrariumId}/care/resident-${name}.jsonl`);
+    if (!requiredPaths.every(relative => careAllocations.some(item => item.relPath === relative && BigInt(item.initialSize) > 0n))) {
+      throw Object.assign(new Error('V8 requires nonempty native weight and length allocations'), {
+        code: 'SOURCE_CONTRACT_MISMATCH'
+      });
+    }
+  }
   return record;
 }
 
@@ -359,8 +368,21 @@ function validateSourceAllocationRecord({ allocationRecord }) {
   }
 
   // 5. Verify care append files allocation pairs (present only for care v7)
+  if (allocationRecord.lengthEnabled === true && !Array.isArray(allocationRecord.care)) {
+    throw Object.assign(new Error('V8 allocation is missing its native care ledger pairs'), {
+      code: 'ALLOCATION_VALIDATION_FAILED', reason: 'CARE_ALLOCATION_MISSING'
+    });
+  }
   if (Array.isArray(allocationRecord.care)) {
+    const seen = new Set();
     for (const care of allocationRecord.care) {
+      if (!care.relPath || seen.has(care.relPath) ||
+          !/^[a-zA-Z0-9_-]+\/care\/resident-(?:weights|lengths)\.jsonl$/.test(care.relPath)) {
+        throw Object.assign(new Error('Invalid or duplicate native care allocation path'), {
+          code: 'ALLOCATION_VALIDATION_FAILED', reason: 'CARE_PATH_INVALID'
+        });
+      }
+      seen.add(care.relPath);
       const { statSource } = validateAllocationPair(care, `Care (${care.relPath})`);
       if (statSource.size < BigInt(care.initialSize)) {
         const err = new Error(`Care append file truncated: expected >= ${care.initialSize}, found ${statSource.size}`);
@@ -368,6 +390,12 @@ function validateSourceAllocationRecord({ allocationRecord }) {
         err.reason = 'CARE_FILE_TRUNCATED';
         throw err;
       }
+    }
+    if (allocationRecord.lengthEnabled === true &&
+        !['weights', 'lengths'].every(name => seen.has(`${terrariumId}/care/resident-${name}.jsonl`))) {
+      throw Object.assign(new Error('V8 enrollment is missing a native care ledger allocation'), {
+        code: 'ALLOCATION_VALIDATION_FAILED', reason: 'CARE_ALLOCATION_MISSING'
+      });
     }
   }
 

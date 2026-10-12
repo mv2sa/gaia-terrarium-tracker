@@ -2,8 +2,8 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "BW-C20:F care reviews and native acceptance verified; exact local validation and delivery in progress"
-next: "Complete care release/merge, then remaining unblocked Foundation adapters; production holds retained"
+current: "BW-C20:F v8 mixed-care tooling; reviews and native evidence verified, integrated release qualification in progress"
+next: "Atomic length preferences and N/R witness/uncertainty follow-ons after v8 release acceptance; production holds retained"
 updated: "2026-10-11"
 ---
 
@@ -4172,3 +4172,236 @@ were not executed after structural failure. Removing the unused helper import/re
 no native implementation or approval artifact and does not waive the zero-finding dead-code
 criterion. Focused verification and the exact integrated release command are rerun before delivery;
 the final release receipt and PR record carry the terminal result for this candidate.
+
+### BW-C20:F weight-care delivery and length continuation (2026-10-11)
+
+The bounded weight-care milestone landed in [PR #918](https://github.com/mv2sa/terrarium-tracker/pull/918),
+source `683b6fadc61064105651a1b4f37e50fdbec26ea1`, merge
+`b5d51a39e09b6b3a0c2984dc63c1894526497714`. Exact local receipt
+`6e3d1674-e1a7-4578-8bae-9dd7e78323e0` passes all 39 commands, including the three blocking
+visual commands. Accepted and merged trees both equal `4605ef51632ded2de6a6efcce56625f0255ec98d`;
+the integration owner separately verified 33 acquisition/coherence/integrity cases on the merged
+SHA. The first failed dead-code attempt remains failed evidence. Evidence was copied and verified
+outside source worktrees; local and remote merged branches were deleted after ancestry proof.
+The dirty original care handoff remains preserved. The Owner authorized reusing the clean merged
+validation checkout and its prepared tools for the next length branch rather than removing resources
+still used by attached tooling. Care tracker/index publication landed before the separate repository
+context collaborator's publication, and that collaborator's checkout and staging were untouched.
+
+The next observable milestone is explicit default-off tools v8: base observation/profile plus
+weight and length append. It calls the existing native length `record()` for creation, correction,
+replay and conflict; it does not change native event schemas or silently extend v7. Distinct signed
+ledger identities require per-ledger current/history/allocation, one shared blocking pending record
+and one cohort publication sequence. The same actual baseline/lifecycle/cadence, source cut and cold
+ownership rules apply. Pre-enrollment length history is generated natively; post-enrollment absence,
+replacement and unsupported feature combinations refuse rather than creating or adopting a ledger.
+Parent native length service/ledger/value baseline passes 100 cases across three suites.
+
+Length policy/wire is an independently owned pure unit; shared authority/native/cold integration
+waits verified unit handoff. Both ledgers must survive C1, cold C2, ordinary cold idle and repeated
+original-C1 reconstruction in the existing worker/dual-engine harness. Atomic length preferences
+follow as a separate explicitly signed milestone because native replacement has different temporary,
+rename, allocation, version-history and uncertainty semantics from append. No native length target
+API exists, so targets are excluded rather than invented. Remaining N/R witness/coordination and
+uncertainty work is still owed. These milestones remain within Option B and the existing twenty
+workpackages; no fourth harness, production auth/restore participation, provisioning, schema/engine
+adoption, archive activation, deployment, media or Slice I permission is implied. Foundation remains
+incomplete.
+
+The [native length adapter](../features/blue-whale-bw-c20-length-adapter.md) pure policy/wire unit
+implements a separately typed length publication and shared raw-byte predecessor conversion while
+retaining the strict weight facade. Parent acceptance passes 157 cases across four length/care
+wire/projection suites, with scoped lint, architecture and complexity checks clean. Independent
+Gate 1 review is in progress. No native length, signed v8 enrollment, mixed-ledger custody, cold
+reconstruction or release acceptance is inferred from this pure-unit result; shared integration
+waits the verified review handoff.
+
+Gate 1's first length-wire review rejected three pure-unit gaps: independent converter identity
+could relabel a valid publication, common digest fields accepted coerced arrays, and the proposed
+portable category did not match the existing raw-care fold. The existing weight extraction showed
+no material regression in independent base-versus-extracted probes. Corrections are confined to
+the new length policy/facade/test: exact path/key/predecessor identity, primitive hash-field types
+and actual existing-fold byte reconstruction. Native integration remains gated on parent focused
+acceptance and independent re-review; passing tests alone do not qualify this unit.
+
+The bounded length-wire corrections pass the integration owner's 164 cases across four suites.
+Conversion now binds the publication, normalized path, file key and predecessor to one exact ledger;
+hash fields require primitive strings; and the separately typed length publication converts into
+the existing raw-care category. Regression evidence includes unchanged state on relabelling/coercion
+refusal and actual seed-plus-append consumption by the established raw-care fold. Independent Gate 1
+re-review is underway; native length integration remains pending rather than inferred.
+
+Gate 1 approves the corrected length-wire unit and neutral weight extraction on matching artifacts;
+the 164-case parent acceptance remains valid. A single integration writer now owns explicit v8
+mixed-ledger source binding, private custody/history and native length execution, with parent
+documentation and acceptance ownership separate. Native stage/cold evidence precedes the existing
+worker/process/dual-engine extension; neither unit approval nor implementation dispatch establishes
+those outcomes. Preferences stay outside this append milestone.
+
+The first shared-integration dispatch returned the earlier pure-wire summary without native
+integration artifacts. Parent checks confirmed the required new suites were absent; that dispatch
+does not count as delivery. The same implementation lane is narrowed to genuine native length
+service composition and pre-enrollment history generation under the real baseline/lifecycle scope.
+Mixed-ledger protected custody and signed v8 cold integration remain owed after that bounded native
+fixture's verified handoff. The earlier pure-unit approval remains valid but does not cover this work.
+
+The bounded native length fixture now uses the genuine resident-length service, existing lifecycle
+scope and actual baseline mutation lock to generate pre-enrollment history. Parent acceptance
+passes 106 cases across the new six-case fixture suite and three native service/ledger/value suites.
+The fixture establishes native behavior only, not protected custody or v8 admission. Its independent
+review runs read-only while the single integration writer implements signed mixed-ledger authority
+in separate files; the native helper and its tests remain frozen during that review.
+
+Independent review approves the native fixture scope. Generated pending-lifecycle and unknown-
+terrarium probes preserve raw bytes and refuse without auto-repair or fallback. A domain-label
+follow-up remains for integration: the reused care scope emits weight-prefixed repair reasons, so
+length admission must use domain-correct reasons without altering existing v7 weight behavior.
+Focused negative coverage for pending repair, regeneration and unknown terrariums belongs in the
+new integration suite. This fixture approval is not source admission, custody or v8 qualification.
+
+The mixed-ledger integration candidate now implements explicit signed v8 enablement and genuine
+native length execution using the existing append adapter. Shared authority composition separates
+weight/length current records and immutable history scopes while retaining one pending blocker and
+publication cursor. Generated integration tests exercise mixed native appends, corrections/replay,
+cross-family UUID conflicts, shared pending refusal, source/checkpoint integrity and genuine pinned
+C1-to-cold-C2/idle continuation. Length repair/regeneration refusals are domain-correct while v7
+weight codes remain unchanged. Parent architecture, complexity and size checks pass; the exact
+focused integration rerun is underway. Same-process fixture continuation is not process-death,
+dual-engine or release proof. Those outcomes and independent final reviews remain owed before
+delivery; no production participation or complete Foundation claim follows.
+
+Parent mixed-ledger focused acceptance passes 256 cases across 13 suites in 77.15 seconds, with
+scope lint, architecture, complexity and size checks clean. The next implementation lane extends
+only the existing three-phase worker and declared dual-engine case, plus generated length process
+fault tests; shared authority source is frozen. Real child death, uncertainty residue, isolated
+original-C1 reconstruction after C2 and ordinary cold idle must pass before independent final
+reviews and the exact release gate. No process or engine result is claimed by this dispatch.
+
+The worker extension now implements explicit mixed-length mode inside the existing three phases,
+with independently materialized C1 ledger bytes before C2 and actual native length process-fault
+tests. Existing weight mode remains v7. Parent acceptance runs the new length and existing weight
+process suites together with the full declared-engine suite, including legacy cases. Architecture,
+general and data-integrity reviewers independently inspect the frozen integrated candidate; no
+source writer is active. The implementation lane's process/engine pass reports are not release
+acceptance until parent artifacts and results are reconciled. Exact local release validation and
+normal linked-PR delivery remain downstream obligations.
+
+General integrated review rejected a seeded operation-ID gap: journal collision tracking excludes
+IDs already present in pre-enrollment native history, so each family could reuse the other's
+initial ID. The parent reproduced both unintended committed writes in generated scratch. The
+required correction checks verified other-family history under baseline cadence before operation
+admission, refuses duplicate IDs at initial enrollment, meters the additional work and tests cold
+rebind behavior. A separate test-only regression lane runs while the remaining reviews finish;
+source remains frozen. This finding is not waived by the 256-case focused result or process reports.
+
+Data-integrity review independently confirms the seeded-ID gap, including reassignment of an
+initial weight ID to length causing a later genuine weight replay to conflict. Parent probes
+confirmed both the initial successful native replay and its rejection after unintended cross-family
+reuse. The corrective scope also protects observation/profile transaction IDs against initial care
+IDs and preserves same-ledger replay after cold rebind. These are one consolidated admission fix,
+not separate protocol copies. Source remains frozen for the outstanding architecture/process
+evidence; test-only regression work does not constitute that correction or qualification.
+
+Architecture Gate 2's first integrated review rejected four boundaries. Alongside seeded UUID
+ownership, native append lacked the transaction-idle checks already enforced by read consumers;
+the extracted raw append-wire core was absent from signed code inventory; and non-selected ledger
+checks authenticated source link count without its exact original retained anchor. Parent probes
+confirmed committed native writes during an active source transaction, unchanged contract digest
+when only unbound core bytes changed, and a weight write after length's retained anchor was replaced
+by an untrusted alias at the same source link count. A single corrective pass must close all four
+with precise unchanged-residue regressions, followed by parent acceptance and same-reviewer rechecks.
+No production authority or release qualification follows from the earlier passing subsets.
+
+The parent independently verified 31 process/declared-engine cases across three suites in 615.313
+seconds on the same reviewed source hashes, including legacy modes and the new mixed-length
+vertical. This establishes that candidate's bounded process and engine evidence, not approval of
+the four rejected admission/inventory/allocation boundaries. Regression baseline and one source
+correction precede same-reviewer rechecks, final changed-candidate native acceptance and the exact
+local release gate. Failed or rejected evidence is retained with its original disposition.
+
+The parent regression baseline now independently reproduces eleven seeded-ID collisions across
+care and N/R writers or enrollment, while genuine same-ledger initial replay passes for both
+families before and after cold rebind. Those failures reach unintended committed writes rather
+than invalid-input setup guards. One implementation owner is closing all four review findings
+with a new acquisition/inventory/allocation boundary suite; approved raw projection, append adapter,
+typed wire and native fixture files stay unchanged. Parent corrected-candidate acceptance and
+same-reviewer rechecks precede final native/process and exact release validation.
+
+The corrective source candidate now checks native source/authority transaction idleness at queue,
+lock retry and native effect boundaries; derives uncached operation ownership through native
+readers of verified histories; rejects conflicting seed IDs before enrollment effects; and protects
+N/R writers while retaining genuine same-family replay. Signed inventory now includes the actual
+shared wire core and operation-ownership helper. All-ledger admission validates both canonical
+source/retained allocation names rather than accepting any second link. Parent scope lint,
+architecture, complexity and explicit changed/new-file line counts pass (no file exceeds 800
+lines). The exact corrected-candidate focused rerun is underway; independent approvals, final
+changed-candidate process/engine proof and release acceptance remain pending.
+
+The corrected candidate passes the integration owner's exact 279 cases across 15 suites in 95.19
+seconds, including seeded UUID/N-R collision and acquisition/inventory/allocation regressions.
+Artifact hashes remain stable and no production-library, schema, configuration or package change
+was introduced. The same architecture, general and data-integrity reviewers recheck the corrected
+boundaries while parent final process/declared-engine acceptance runs on frozen source. Earlier
+31-case process evidence belongs to the pre-correction candidate and is not relabelled as final
+acceptance. The exact integrated release gate still waits those actual terminal results.
+
+The general corrective review approves on matching artifacts. Independent generated probes close
+seed-ID ownership across care/N-R, preserve genuine native replay, and reject duplicate initial
+ownership without allocations, history or enrollment rows. The parent 279-case receipt remains
+valid on unchanged source. Full history verification and native ID parsing on N/R admission grow
+with retained history and are metered explicitly; this is accepted tools-only behavior, not an
+indexed production or constant-time claim. Architecture/data-integrity rechecks and final corrected
+native acceptance remain pending before the exact release gate.
+
+The data-integrity corrective review also approves the bounded tools-only candidate on matching
+hashes. Independent probes confirm fresh v8 and v7 N/R seeded-ID protection, genuine native
+same-family replay, zero-effect duplicate enrollment and non-selected retained-anchor refusal
+despite a forged alias preserving source link count. Adding actual dependencies intentionally
+changes the code-pinned v7 digest without widening its writer policy or affecting live enrollment.
+General and integrity approvals do not replace the outstanding architecture recheck, corrected
+native acceptance or exact local release gate, and do not complete Foundation.
+
+Architecture Gate 2 now approves the corrected bounded v8 tools architecture on matching artifacts.
+Independent reruns close native transaction admission, seeded UUID ownership, signed core/helper
+coverage and exact all-ledger retained allocation proofs. All three required review scopes approve;
+the corrected 279-case parent acceptance remains valid. Final corrected process/declared-engine
+acceptance is still awaited. Subsequent local release validation will integrate the latest merged
+repository-context/licensing work, preserving its current brief, trackers and generated index;
+the licensed package metadata change requires honest validation-toolset re-preparation rather than
+rewriting fingerprints or reverting upstream metadata. No production adoption or whole-F completion
+is implied by review approval.
+
+Final corrected-source parent acceptance passes 31 process/declared-engine cases across three
+suites in 482.599 seconds, including legacy modes and the mixed-weight/length vertical. Source
+hashes match all three independent approvals; the 279-case focused receipt and isolated zero-
+finding dead-code precheck remain valid for that candidate. The exact integrated release gate
+has not yet run. Delivery will preserve the latest merged documentation/licensing changes and
+refresh the controlled toolset for the changed package metadata before release validation; no
+runtime deployment, archive activation or adoption is authorized.
+
+After integrating the latest merged licensing/documentation base, stock toolset preparation hit
+the host user's `/tmp` quota; the namespace alternative failed closed because root-owned system
+tools became unmapped UID 65534. Neither failure weakened ownership checks or prompted unrelated
+cleanup. The Owner explicitly authorized one reviewed, nonprivileged provisioning-only disk-temp
+adaptation. It delegates every installation command to the real stock provisioner and changes only
+child temporary-file location; default archive verification, native capture, source-stability and
+readiness publication remain intact. That single attempt completed successfully with no tracked
+source or gate-policy change. Default outside-toolset verification and exact release acceptance
+remain distinct pending evidence, not inferred from successful installation.
+
+Default toolset verification outside the preparation adaptation passes with stock capture and no
+runtime `TMPDIR` addition. The Node executable is byte-identical to the previously qualified one,
+and the dependency digest remains unchanged. The refreshed toolchain accounts for the actual
+compiled/runtime inputs rather than adopting old installation artifacts. Parent latest-base smoke
+passes 40 license, scoped-document-budget, admission-boundary and seeded-ID cases across four
+suites. Reviewed native source hashes remain unchanged after the approved rebase. The exact
+39-command integrated release gate is the remaining pre-delivery acceptance boundary; its actual
+receipt belongs to the delivery record, not a claim inferred from preparation or smoke checks.
+
+The first integrated release attempt is retained as failed evidence. Its only failure mechanism
+was exact rename-inventory count drift from the added historical care PR link: the standalone
+checker and its live-repository test both rejected the same mismatch. The curated count is updated
+from ten to eleven with classification, rationale and all strict checker logic unchanged; no
+identifier migration, inventory suppression or gate-policy waiver is introduced. Parent focused
+verification passes the checker and all 44 related tests. The 13,212 other Node tests passed, but
+that is not full release acceptance; the remaining integrated gate must pass on the corrected tree.

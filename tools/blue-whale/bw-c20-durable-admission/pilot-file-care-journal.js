@@ -24,8 +24,10 @@ const {
 const { BlockedStateError, TruncatedSourceError } = require('./file-errors');
 const { statSource, seedRawProof, nextRawProof } = require('./pilot-file-proof');
 
-function careRelPath(terrariumId) {
-  return `${terrariumId}/care/resident-weights.jsonl`;
+function careRelPath(terrariumId, workflow = 'weight_record') {
+  if (workflow === 'weight_record') return `${terrariumId}/care/resident-weights.jsonl`;
+  if (workflow === 'length_record') return `${terrariumId}/care/resident-lengths.jsonl`;
+  throw new TypeError('Signed native care workflow required');
 }
 
 function getOrInitCareState({ fullPath, relPath, stateDir, jsonlStates, costs, publicationsMap }) {
@@ -70,10 +72,10 @@ function getOrInitCareState({ fullPath, relPath, stateDir, jsonlStates, costs, p
   return state;
 }
 
-function writeCareIntent({ intentsDir, operationId, relPath, preSize, plannedBytesHash, requestDigest, incarnation, terrariumId, contextEpoch }) {
+function writeCareIntent({ intentsDir, operationId, relPath, publicationKind = 'care_append', preSize, plannedBytesHash, requestDigest, incarnation, terrariumId, contextEpoch }) {
   const intent = {
     transactionId: operationId,
-    kind: 'care_append',
+    kind: publicationKind,
     state: 'PREPARED',
     root: 'N',
     path: relPath,
@@ -91,7 +93,8 @@ function writeCareIntent({ intentsDir, operationId, relPath, preSize, plannedByt
 // processedTransactions entry. `preSize` is the exact pre-write source size.
 function publishCareCommitted({
   operationId, relPath, fullPath, preSize, appendedBytes, state, requestDigest, incarnation,
-  jsonlStates, stateDir, pubsDir, publicationsMap, processedTransactions, seqState, costs
+  jsonlStates, stateDir, pubsDir, publicationsMap, processedTransactions, seqState, costs,
+  publicationKind = 'care_append'
 }) {
   if (state.capturedRawSize !== preSize) throw new BlockedStateError('Care prestate differs from checkpoint boundary');
   const proj = appendCareProjection({ priorState: state, priorEofBytes: state.rawCarry, appendedBytes });
@@ -113,7 +116,8 @@ function publishCareCommitted({
     sequence: nextSeq,
     parentDigest: seqState.lastDigest,
     transactionId: operationId,
-    kind: 'care_append',
+    kind: publicationKind,
+    ...(publicationKind === 'care_length_append' ? { version: 1 } : {}),
     root: 'N',
     path: relPath,
     sourceIncarnation: incarnation,
@@ -145,7 +149,7 @@ function publishCareCommitted({
   jsonlStates.set(relPath, persisted);
 
   processedTransactions.set(operationId, {
-    transactionId: operationId, kind: 'care_append', path: relPath,
+    transactionId: operationId, kind: publicationKind, path: relPath,
     hash: requestDigest, requestDigest, sequence: nextSeq, digest: pubRecord.digest
   });
   return pubRecord;
@@ -159,20 +163,23 @@ function createCareJournalSeam({
   tid, operationId, request, roots, stateDir, pubsDir, intentsDir,
   publicationsMap, processedTransactions, seqState, incarnations, costs, jsonlStates, registry, path: pathImpl = path
 }) {
-  const relPath = careRelPath(tid);
+  const publicationKind = request.workflow === 'length_record' ? 'care_length_append' : 'care_append';
+  const relPath = careRelPath(tid, request.workflow);
   const fullPath = pathImpl.join(roots.N, relPath);
-  const requestDigest = sha256(canonicalJson({ kind: 'care_append', path: relPath, operationId, body: request.body }));
+  const requestDigest = sha256(canonicalJson({ kind: publicationKind, path: relPath, operationId, body: request.body }));
   return Object.freeze({
     recordNativeMetrics: snapshot => {
       // Per-operation native IO totals. This preserves the shared cost object and
       // makes the full-ledger read/hash distinct from emitted suffix bytes.
-      costs.nativeCare = Object.freeze({ ...snapshot });
+      const meter = Object.freeze({ ...snapshot });
+      if (request.workflow === 'length_record') costs.nativeLength = meter;
+      else costs.nativeCare = meter;
     },
     onPrepared: ({ preSize, plannedBytesHash }) => {
       const state = getOrInitCareState({ fullPath, relPath, stateDir, jsonlStates, costs, publicationsMap });
       if (state.capturedRawSize !== preSize) throw new BlockedStateError('Care prestate differs from checkpoint boundary');
       writeCareIntent({
-        intentsDir, operationId, relPath, preSize, plannedBytesHash, requestDigest,
+        intentsDir, operationId, relPath, publicationKind, preSize, plannedBytesHash, requestDigest,
         incarnation: incarnations.N, terrariumId: tid, contextEpoch: registry.contexts[tid] || null
       });
       costs.journal.count += 1;
@@ -181,7 +188,8 @@ function createCareJournalSeam({
       const state = getOrInitCareState({ fullPath, relPath, stateDir, jsonlStates, costs, publicationsMap });
       const publication = publishCareCommitted({
         operationId, relPath, fullPath, preSize, appendedBytes, state, requestDigest,
-        incarnation: incarnations.N, jsonlStates, stateDir, pubsDir, publicationsMap, processedTransactions, seqState, costs
+        incarnation: incarnations.N, jsonlStates, stateDir, pubsDir, publicationsMap, processedTransactions, seqState, costs,
+        publicationKind
       });
       removePreparedIntent(intentsDir, operationId);
       return publication;

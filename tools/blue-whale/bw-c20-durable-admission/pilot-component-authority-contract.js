@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { canonicalJson } = require('./db-projection');
 const { CARE_WEIGHT_WORKFLOWS } = require('./pilot-care-policy');
+const { LENGTH_WORKFLOWS } = require('./pilot-length-policy');
 
 const CONTRACT_FILES = Object.freeze({
   projection: ['../../../lib/sensor-authority-dla/spec.json', '../../../lib/sensor-authority-dla/codec.js',
@@ -18,17 +19,17 @@ const CONTRACT_FILES = Object.freeze({
     '../../../lib/sensor-logical-purpose-domain.js', '../../../lib/sensor-logical-series-domain.js',
     '../../../lib/sensor-assignment-domain.js', '../../../lib/services/sensor-assignment-machine.js']
 });
-// Care binds only already-written/owned units plus the native care library source
-// dependencies that actually exist. Missing/future integration files are added by
-// the integration owner, not referenced here.
+// Signed inventory covers the native weight and length append implementations and
+// every source contract that can affect their portable file custody.
 const CARE_FILES = Object.freeze(['pilot-care-policy.js', 'pilot-care-projection.js', 'pilot-care-wire.js',
+  'pilot-care-append-wire-core.js', 'pilot-care-operation-ids.js',
   'pilot-file-records.js', 'pilot-control-wire.js', 'core-file-fold.js',
   'pilot-file-care-operation.js', 'pilot-care-authority-protocol.js', 'pilot-care-custody.js',
   'pilot-care-history.js', 'pilot-care-baseline-lock.js', 'pilot-file-care.js', 'pilot-care-native-io.js', 'pilot-file-care-journal.js',
   'pilot-care-fs-adapter.js', 'pilot-care-worker.js', 'pilot-component-bootstrap-care.js',
   'pilot-care-fixtures.js', 'pilot-file-terrarium-baseline.js', 'pilot-file-fixtures.js', 'pilot-file-profile-service.js',
-  'pilot-file-cohort.js', 'pilot-file-cohort-serialization.js', 'pilot-component-care-consumers.js',
-  'pilot-component-care-authority-entries.js',
+  'pilot-file-cohort.js', 'pilot-file-cohort-serialization.js', 'pilot-file-care-execution-seam.js', 'pilot-component-care-consumers.js',
+   'pilot-component-care-authority-entries.js',
   'pilot-file-registry.js', 'pilot-file-security.js', 'pilot-file-proof.js',
   'pilot-context.js', 'pilot-source-allocation.js', 'pilot-component-authority-caps.js',
   'pilot-component-authority.js',
@@ -43,10 +44,16 @@ const CARE_FILES = Object.freeze(['pilot-care-policy.js', 'pilot-care-projection
   '../../../lib/resident-weight-ledger.js', '../../../lib/resident-weight-values.js',
   '../../../lib/resident-weight-storage.js', '../../../lib/resident-weight-snapshot-cache.js',
   '../../../lib/resident-measurement-core.js', '../../../lib/resident-care-scope.js',
-  '../../../lib/services/resident-weights.js', '../../../lib/services/resident-lifecycle.js',
-  '../../../lib/occupancy-authority.js', '../../../lib/resident-lifecycle.js',
+   '../../../lib/services/resident-weights.js', '../../../lib/services/resident-lifecycle.js',
+   'pilot-care-source-bindings.js', 'pilot-care-append-custody.js',
+   '../../../lib/occupancy-authority.js', '../../../lib/resident-lifecycle.js',
   '../../../lib/occupancy-persistence.js', '../../../lib/atomic-write.js',
   '../../../lib/fs-mutation-lock.js', '../../../lib/restore-jobs.js']);
+const LENGTH_FILES = Object.freeze([
+  'pilot-length-policy.js', 'pilot-length-wire.js', 'pilot-length-native.js', 'pilot-length-fixtures.js',
+  '../../../lib/resident-length-ledger.js', '../../../lib/resident-length-values.js',
+  '../../../lib/services/resident-lengths.js'
+]);
 const REVIEWED_WRITERS = Object.freeze(['assignment-domain', 'assignment-machine', 'sensor-authority', 'test-writer']);
 const BASE_COHORTS = Object.freeze(['observation_append', 'profile_put', 'profile_delete']);
 const CONTINUITY_FILES = Object.freeze(['pilot-file-continuity.js', 'file-continuity.js', 'pilot-control-wire.js',
@@ -91,11 +98,11 @@ function assertReviewedWriters(writers) {
   }
 }
 
-function computeSourceContractBindings({ continuityEnabled = false, birthEnabled = false, reservedPublication = false, recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false } = {}) {
-  // The first care increment is the base observation/profile cohort plus weight
-  // append only. Any other optional feature combination is rejected explicitly
-  // BEFORE any hash or file effect, never silently disabled.
-  if (careEnabled && (continuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled)) {
+function computeSourceContractBindings({ continuityEnabled = false, birthEnabled = false, reservedPublication = false, recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false, lengthEnabled = false } = {}) {
+  // V7 remains weight-only; length is a separate explicit v8 inventory requiring
+  // care enablement. Other optional feature combinations fail before hashing.
+  if (careEnabled && (continuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled) ||
+      lengthEnabled && !careEnabled) {
     throw Object.assign(new Error('careEnabled cannot combine with continuity/birth/reserved/recovery/authOutbox'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
   if (authOutboxEnabled && (!reservedPublication || !continuityEnabled)) {
@@ -113,7 +120,7 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
   if (birthEnabled) contracts = { ...contracts, birth: BIRTH_FILES };
   if (reservedPublication) contracts = { ...contracts, reserved: RESERVED_FILES };
   if (authOutboxEnabled) contracts = { ...contracts, auth: AUTH_FILES };
-  if (careEnabled) contracts = { ...contracts, care: CARE_FILES };
+  if (careEnabled) contracts = { ...contracts, care: [...CARE_FILES, ...(lengthEnabled ? LENGTH_FILES : [])] };
   for (const [kind, files] of Object.entries(contracts)) {
     const hash = crypto.createHash('sha256');
     hash.update(`bw-c20-source-contract:${kind}:v1\n`);
@@ -135,10 +142,15 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
   let enabledCohorts = [...BASE_COHORTS];
   let careWorkflows = null;
   if (careEnabled) {
-    contractVersion = 7;
-    writerEnvelope = 'native-research-component-observation-profile-care-v7';
+    contractVersion = lengthEnabled ? 8 : 7;
+    writerEnvelope = lengthEnabled
+      ? 'native-research-component-observation-profile-care-weight-length-v8'
+      : 'native-research-component-observation-profile-care-v7';
     enabledCohorts = [...BASE_COHORTS, 'care_append'];
-    careWorkflows = [...CARE_WEIGHT_WORKFLOWS];
+    careWorkflows = lengthEnabled
+      ? [...CARE_WEIGHT_WORKFLOWS, ...LENGTH_WORKFLOWS]
+      : [...CARE_WEIGHT_WORKFLOWS];
+    if (lengthEnabled) enabledCohorts.push('care_length_append');
   } else if (authOutboxEnabled) {
     contractVersion = 6;
     writerEnvelope = birthEnabled
@@ -180,7 +192,7 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
     enabledCohorts: Object.freeze(enabledCohorts),
     ...digests
   };
-  // v1-v6 keep their exact byte-shape: careWorkflows exists only for care v7.
+  // v1-v6 keep their exact byte-shape; v7 and v8 bind explicit care workflows.
   if (careWorkflows) bindings.careWorkflows = Object.freeze(careWorkflows);
   return Object.freeze(bindings);
 }
@@ -196,11 +208,12 @@ function assertSourceContractBindings(enrollment) {
   const recoveryEnabled = enrollment.contractVersion === 5;
   // Care is inferred from either the version or the cohort, so a missing cohort
   // (or a stray cohort on an old version) is a contradiction, not silence.
-  const careEnabled = enrollment.contractVersion === 7 || enrollment.enabledCohorts.includes('care_append');
+  const careEnabled = enrollment.contractVersion === 7 || enrollment.contractVersion === 8 || enrollment.enabledCohorts.includes('care_append');
+  const lengthEnabled = enrollment.contractVersion === 8 || enrollment.enabledCohorts.includes('care_length_append');
   if (!careEnabled && enrollment.careWorkflows !== undefined) {
     throw Object.assign(new Error('Care workflow inventory is present without care enablement'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
-  const expected = computeSourceContractBindings({ continuityEnabled, birthEnabled, reservedPublication, recoveryEnabled, authOutboxEnabled, careEnabled });
+  const expected = computeSourceContractBindings({ continuityEnabled, birthEnabled, reservedPublication, recoveryEnabled, authOutboxEnabled, careEnabled, lengthEnabled });
   if (authOutboxEnabled && (!enrollment.authSource || !enrollment.authSource.initialAllocation ||
       require('./pilot-component-cut').sha256Hex(canonicalJson(enrollment.authSource)) !== enrollment.authSourceDigest)) {
     throw Object.assign(new Error('V6 requires signed initial auth allocation custody'), { code: 'SOURCE_CONTRACT_MISMATCH' });

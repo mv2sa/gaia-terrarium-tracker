@@ -25,7 +25,10 @@ function captureSeedFile(root, relative, binding) {
   } finally { fs.closeSync(fd); }
   const observation = root === 'N' && relative.includes('/observations/');
   const continuity = root === 'N' && relative === 'keeper-continuity/events.json';
-  const care = root === 'N' && binding.careEnabled === true && relative === `${binding.terrariumId}/care/resident-weights.jsonl`;
+  const care = root === 'N' && binding.careEnabled === true && [
+    `${binding.terrariumId}/care/resident-weights.jsonl`,
+    ...(binding.lengthEnabled === true ? [`${binding.terrariumId}/care/resident-lengths.jsonl`] : [])
+  ].includes(relative);
   const projection = observation ? seedProjection({ sourceBuf: raw, category: 'observations' })
     : care ? require('./pilot-care-projection').seedCareProjection({ sourceBuf: raw })
       : null;
@@ -99,7 +102,10 @@ function captureSeedFiles(binding, {
   if (continuityEnabled) nAllowed.push('keeper-continuity/events.json');
   const allowed = (root, relative) => root === 'N' ?
     nAllowed.includes(relative) ||
-      (binding.careEnabled === true && relative === `${tid}/care/resident-weights.jsonl`) ||
+       (binding.careEnabled === true && [
+         `${tid}/care/resident-weights.jsonl`,
+         ...(binding.lengthEnabled === true ? [`${tid}/care/resident-lengths.jsonl`] : [])
+       ].includes(relative)) ||
       new RegExp(`^${tid}/observations/\\d{4}-\\d{2}-\\d{2}-observations\\.jsonl$`).test(relative) :
     root === 'R' && new RegExp(`^${tid}/[a-zA-Z0-9_-]+\\.json$`).test(relative);
   const walk = (root, directory, relative = '') => {
@@ -139,6 +145,13 @@ function captureSeedFiles(binding, {
     }
   };
   for (const root of ['N', 'T', 'R']) walk(root, binding.roots[root]);
+  if (binding.lengthEnabled === true) {
+    for (const name of ['resident-weights.jsonl', 'resident-lengths.jsonl']) {
+      const relative = `${tid}/care/${name}`;
+      const seed = files.find(file => file.root === 'N' && file.path === relative && file.category === 'care');
+      if (!seed || seed.size <= 0) throw new Error(`Nonempty generated native care ledger required before enrollment: ${relative}`);
+    }
+  }
   return files;
 }
 

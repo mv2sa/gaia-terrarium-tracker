@@ -304,7 +304,7 @@ function validateFileFragmentContent(bytes, candidate) {
   }
   let prevDigest = candidate.files.after.digest;
   for (const pub of frag.publications) {
-    validatePublication(pub);
+    validatePublication(pub, { allowLengthAppend: true });
     const { digest: pubStoredDigest, ...pubWire } = pub;
     const recomputed = sha256Hex(canonicalJson(pubWire));
     if (recomputed !== pubStoredDigest || pub.digest !== pubStoredDigest) {

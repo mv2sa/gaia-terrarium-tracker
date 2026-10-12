@@ -19,12 +19,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { withCareBaselineLock: acquireCareBaselineLock } = require('./pilot-care-baseline-lock');
-const { createCareHistoryStore } = require('./pilot-care-history');
 const custody = require('./pilot-care-custody');
 const { privateDirectory, readPrivateJson } = require('./pilot-file-security');
+const { createCareSourceBindings, careSourceForWorkflow } = require('./pilot-care-source-bindings');
+const careAppendCustody = require('./pilot-care-append-custody');
+const careOperationIds = require('./pilot-care-operation-ids');
 
-const CURRENT_KEY = 'care-custody-current-v1';
-const PENDING_KEY = 'care-custody-pending-v1';
+const { PENDING_KEY } = careAppendCustody;
 const RESIDENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
@@ -67,9 +68,11 @@ function deepFreezeClone(value) {
   return Object.freeze(clone);
 }
 
-function validateCareRequest(request, terrariumId) {
+function validateCareRequest(request, terrariumId, lengthEnabled = false) {
   if (!request || typeof request !== 'object' || Array.isArray(request)) throw refusal('REQUEST_REQUIRED');
-  if (request.workflow !== 'weight_record') throw refusal('WORKFLOW_UNSUPPORTED', String(request.workflow));
+  if (request.workflow !== 'weight_record' && !(lengthEnabled && request.workflow === 'length_record')) {
+    throw refusal('WORKFLOW_UNSUPPORTED', String(request.workflow));
+  }
   if (request.terrariumId !== terrariumId) throw refusal('TERRARIUM_MISMATCH');
   if (typeof request.residentId !== 'string' || !RESIDENT_ID.test(request.residentId)) throw refusal('RESIDENT_INVALID');
   if (request.recordId !== null && request.recordId !== undefined &&
@@ -89,39 +92,9 @@ function createCareAuthorityProtocol(deps) {
   }
   const bindings = new WeakMap();
   const lifecycle = new WeakMap();
-  const historyStores = new WeakMap();
   const custodyCosts = new WeakMap();
-
-  function readMeta(inst, key) {
-    const row = inst.db.prepare('SELECT value FROM authority_meta WHERE key = ?').get(key);
-    const costs = custodyCosts.get(inst);
-    if (costs) {
-      costs.currentReads.count += 1;
-      if (row) costs.currentReads.bytes += Buffer.byteLength(row.value);
-    }
-    if (!row) return null;
-    try { return JSON.parse(row.value); } catch (_) { throw refusal('CUSTODY_META_CORRUPT', key); }
-  }
-
-  function writeMeta(inst, key, value) {
-    inst.db.prepare('INSERT OR REPLACE INTO authority_meta (key, value) VALUES (?, ?)').run(key, JSON.stringify(value));
-    const readback = readMeta(inst, key);
-    if (JSON.stringify(readback) !== JSON.stringify(value)) throw refusal('CUSTODY_META_READBACK', key);
-    return readback;
-  }
-
-  function historyFor(inst) {
-    let store = historyStores.get(inst);
-    if (!store) {
-      store = createCareHistoryStore({ root: path.join(inst.authorityRoot, 'care-history') });
-      historyStores.set(inst, store);
-    }
-    return store;
-  }
-
-  function scopeKeyFor(terrariumId, ledgerPath) {
-    return `${terrariumId}__${sha256Hex(Buffer.from(ledgerPath, 'utf8'))}`;
-  }
+  const authorityState = careAppendCustody.createAuthorityState({ path, refusal, sha256Hex, custodyCosts });
+  const { readMeta, writeMeta, historyFor, scopeKeyFor } = authorityState;
 
   // Durable read-back of a care_append publication plus its private checkpoint. A
   // claimed entry MUST exist on disk with the exact digest, a care_append kind and
@@ -132,22 +105,41 @@ function createCareAuthorityProtocol(deps) {
     if (!fs.existsSync(logPath)) throw refusal('CARE_PUBLICATION_MISSING');
     binding.costs.publicationReads.count += 1;
     binding.costs.publicationReads.bytes += fs.statSync(logPath).size;
+    const ledgerCosts = binding.costs.ledgers?.[binding.family];
+    if (ledgerCosts) {
+      ledgerCosts.publicationReads ||= { count: 0, bytes: 0 };
+      ledgerCosts.publicationReads.count += 1;
+      ledgerCosts.publicationReads.bytes += fs.statSync(logPath).size;
+    }
     const journal = require('./pilot-file-journal');
-    const parsed = journal.parsePilotPublicationsLogStrict(logPath);
-    require('./pilot-file-checkpoints').validateHistoryCheckpoint(
-      path.join(binding.journalRoot, 'publications'),
-      path.join(binding.journalRoot, 'state'),
-      parsed
-    );
+    let parsed;
+    try {
+      parsed = journal.parsePilotPublicationsLogStrict(logPath);
+      require('./pilot-file-checkpoints').validateHistoryCheckpoint(
+        path.join(binding.journalRoot, 'publications'),
+        path.join(binding.journalRoot, 'state'),
+        parsed
+      );
+    } catch (error) {
+      if (binding.family === 'length' && /Private state is ahead of or conflicts with publication history/.test(error.message)) {
+        throw refusal('LENGTH_CHECKPOINT_MISMATCH');
+      }
+      throw error;
+    }
     const entry = parsed.publicationsMap.get(String(sequence));
     if (!entry) throw refusal('CARE_PUBLICATION_MISSING', String(sequence));
     if (entry.digest !== digest) throw refusal('CARE_PUBLICATION_MISMATCH');
-    if (entry.kind !== 'care_append') throw refusal('CARE_PUBLICATION_KIND');
+    if (entry.kind !== binding.publicationKind) throw refusal('CARE_PUBLICATION_KIND');
     const checkpointPath = path.join(binding.journalRoot, 'state', `N_${Buffer.from(entry.path).toString('hex')}.json`);
     const checkpoint = journal.loadPrivateJsonlState(path.join(binding.journalRoot, 'state'), 'N', entry.path);
     if (!checkpoint) throw refusal('CARE_CHECKPOINT_MISSING');
     binding.costs.checkpointReads.count += 1;
     binding.costs.checkpointReads.bytes += fs.statSync(checkpointPath).size;
+    if (ledgerCosts) {
+      ledgerCosts.checkpointReads ||= { count: 0, bytes: 0 };
+      ledgerCosts.checkpointReads.count += 1;
+      ledgerCosts.checkpointReads.bytes += fs.statSync(checkpointPath).size;
+    }
     if (checkpoint.category !== 'care' || checkpoint.publicationSequence !== entry.sequence ||
         checkpoint.publicationDigest !== entry.digest ||
         String(checkpoint.capturedRawSize) !== entry.sourceRange.to ||
@@ -157,6 +149,12 @@ function createCareAuthorityProtocol(deps) {
     }
     return entry;
   }
+
+  const ledgerCustody = careAppendCustody.createLedgerCustody({
+    fs, refusal, custodyRefusal: custody.refusal, sha256Hex, readMeta,
+    pendingKey: PENDING_KEY, verifyPublication: verifyCarePublicationOnDisk
+  });
+  const { assertSourceEqualsChain, assertLedgerHistoryMatchesCurrent } = ledgerCustody;
 
   function getBinding(cohort) {
     const binding = cohort && typeof cohort === 'object' ? bindings.get(cohort) : null;
@@ -171,49 +169,77 @@ function createCareAuthorityProtocol(deps) {
 
   function assertSourcePair(cohort, source, authority = null, lockBoundary = null) {
     const binding = getBinding(cohort);
+    if (source === undefined) source = binding.source;
     if (!source || binding.source.dbLedger !== source.dbLedger || binding.source.fileCohort !== source.fileCohort ||
         source.fileCohort !== cohort || (authority && authority !== binding.authority)) {
       throw refusal('BIND_SOURCE_MISMATCH');
     }
-    const sourceTransactionActive = Boolean(source.dbLedger.db.inTransaction);
-    const authorityTransactionActive = Boolean(binding.inst.db.inTransaction);
-    if (lockBoundary) {
-      binding.costs.lockEvents[lockBoundary === 'baseline' ? 'baselineAcquisitions' : 'observationCadences'] += 1;
-      if (sourceTransactionActive) binding.costs.lockEvents.sourceTransactionsActive += 1;
-      if (authorityTransactionActive) binding.costs.lockEvents.authorityTransactionsActive += 1;
+    const injectAuthorityTransaction = process.env.NODE_ENV === 'test' && protocolTestFault &&
+      protocolTestFault('before_source_transaction_guard') === 'open-authority-transaction-for-guard-test';
+    if (injectAuthorityTransaction) binding.inst.db.exec('BEGIN IMMEDIATE');
+    try {
+      const sourceTransactionActive = Boolean(source.dbLedger.db.inTransaction);
+      const authorityTransactionActive = Boolean(binding.inst.db.inTransaction);
+      if (lockBoundary) {
+        binding.costs.lockEvents[lockBoundary === 'baseline' ? 'baselineAcquisitions' : 'observationCadences'] += 1;
+        if (sourceTransactionActive) binding.costs.lockEvents.sourceTransactionsActive += 1;
+        if (authorityTransactionActive) binding.costs.lockEvents.authorityTransactionsActive += 1;
+      }
+      if (sourceTransactionActive) {
+        throw Object.assign(new Error('Source transaction must finish before care filesystem cadence'), {
+          code: 'SOURCE_TRANSACTION_ACTIVE'
+        });
+      }
+      if (authorityTransactionActive) {
+        throw Object.assign(new Error('Care authority transaction must finish before filesystem cadence'), {
+          code: 'AUTHORITY_TRANSACTION_ACTIVE'
+        });
+      }
+      return true;
+    } finally {
+      if (injectAuthorityTransaction && binding.inst.db.inTransaction) binding.inst.db.exec('ROLLBACK');
     }
-    if (sourceTransactionActive) {
-      throw Object.assign(new Error('Source transaction must finish before care filesystem cadence'), {
-        code: 'SOURCE_TRANSACTION_ACTIVE'
-      });
-    }
-    if (authorityTransactionActive) {
-      throw Object.assign(new Error('Care authority transaction must finish before filesystem cadence'), {
-        code: 'AUTHORITY_TRANSACTION_ACTIVE'
-      });
-    }
-    return true;
   }
+
+  const assertAllocationPairs = binding => careAppendCustody.assertAllocationPairs(binding, refusal);
 
   // Shared binding installer. The initial bytes are never taken from a caller
   // value at rebind time: enrollment supplies the signed seed bytes, and rebind
   // reads the protected history object.
-  function installBinding(cohort, { authority, enrollment, source, session, allocation, careAllocation, fileContext, initialBytes, inst, enrolled }) {
+  function installBinding(cohort, { authority, enrollment, source, session, allocation, careAllocation, careAllocations,
+    sourceAllocationRecord = null, fileContext, initialBytes, initialBytesByFamily = null, inst, enrolled }) {
     if (!source || !source.fileCohort || source.fileCohort !== cohort) throw refusal('BIND_SOURCE_MISMATCH');
-    if (!careAllocation || !careAllocation.sourcePath || !careAllocation.linkPath) throw refusal('BIND_ALLOCATION_MISSING');
-    if (!Buffer.isBuffer(initialBytes) || !initialBytes.length) throw refusal('BIND_SEED_BYTES_REQUIRED');
+    const rawAllocations = careAllocations || (careAllocation ? [careAllocation] : []);
+    if (!rawAllocations.length || rawAllocations.some(item => !item?.sourcePath || !item?.linkPath)) throw refusal('BIND_ALLOCATION_MISSING');
     if (allocation && getPrivateAllocationRecord(enrollment, inst.authorityId) !== allocation) {
       throw refusal('BIND_ALLOCATION_MISMATCH');
     }
     const terrariumId = enrolled.payload.terrariumId;
-    const ledgerPath = careAllocation.sourcePath;
-    const scopeKey = scopeKeyFor(terrariumId, ledgerPath);
+    const lengthEnabled = enrolled.payload.contractVersion === 8 && enrolled.payload.enabledCohorts.includes('care_length_append');
+    const bytesByFamily = initialBytesByFamily || { weight: initialBytes };
+    const sourceBindings = createCareSourceBindings({
+      roots: enrolled.payload.roots, terrariumId, careEnabled: true, lengthEnabled,
+      allocations: rawAllocations, initialBytesByFamily: bytesByFamily
+    });
+    if (Object.values(sourceBindings).some(item => !item.allocation || !Buffer.isBuffer(item.initialBytes) || !item.initialBytes.length)) {
+      throw refusal('BIND_ALLOCATION_MISSING');
+    }
+    const ledgers = {};
     const store = historyFor(inst);
     const costs = cohort.costCounters.careCustody;
     store.attachCareCosts(costs);
     custodyCosts.set(inst, costs);
-    const existing = readMeta(inst, CURRENT_KEY);
-    if (existing && existing.scopeKey !== scopeKey) throw refusal('BIND_SCOPE_CONFLICT');
+    for (const [family, sourceBinding] of Object.entries(sourceBindings)) {
+      const ledger = { ...sourceBinding,
+        scopeKey: scopeKeyFor(terrariumId, sourceBinding.ledgerPath),
+        currentKey: careAppendCustody.currentKeyFor(family),
+        publicationKind: careAppendCustody.publicationKindFor(family)
+      };
+      ledgers[family] = ledger;
+      ledger.scopeKey = scopeKeyFor(terrariumId, ledger.ledgerPath);
+      const existing = readMeta(inst, ledger.currentKey);
+      if (existing && existing.scopeKey !== ledger.scopeKey) throw refusal('BIND_SCOPE_CONFLICT');
+    }
     const roots = Object.freeze({ ...enrolled.payload.roots });
     const baselineLockPath = path.join(roots.N, terrariumId, 'enclosure_baseline.json.mutation-lock');
     let timezone = 'Etc/UTC';
@@ -223,28 +249,38 @@ function createCareAuthorityProtocol(deps) {
       try { doc = JSON.parse(fs.readFileSync(baselinePath, 'utf8')); } catch (_) { throw refusal('BASELINE_UNREADABLE', baselinePath); }
       if (doc && typeof doc.installation_timezone === 'string') timezone = doc.installation_timezone;
     }
-    store.ensureInitial({
-      scopeKey, bytes: initialBytes,
-      context: { terrariumId, path: ledgerPath, epoch: enrolled.payload.epoch }
+    for (const ledger of Object.values(ledgers)) store.ensureInitial({
+      scopeKey: ledger.scopeKey, bytes: ledger.initialBytes,
+      context: { terrariumId, path: ledger.ledgerPath, epoch: enrolled.payload.epoch }
     });
-    bindings.set(cohort, Object.freeze({
+    const baseBinding = {
       authority, inst, enrollment, source, session, allocation: allocation || null,
-      careAllocation: Object.freeze({ ...careAllocation }), scopeKey, ledgerPath, store,
+      sourceAllocationRecord: sourceAllocationRecord || allocation || null,
+      sourceAllocationRecord: sourceAllocationRecord || allocation || null,
+      careAllocation: ledgers.weight?.allocation || null,
+      careAllocations: Object.freeze(Object.values(ledgers).map(item => item.allocation)),
+      ledgers: Object.freeze(ledgers), lengthEnabled, store,
       baselineLockPath, roots, terrariumId, epoch: enrolled.payload.epoch, timezone,
       journalRoot: fileContext?.journalRoot || enrolled.payload.journalRoot || null,
       fileContext: fileContext || null,
       costs
-    }));
-    return Object.freeze({ scopeKey, ledgerPath });
+    };
+    Object.values(ledgers).forEach(ledger => { ledger.cadenceOwner = baseBinding; });
+    Object.values(ledgers).forEach(Object.freeze);
+    Object.freeze(ledgers);
+    bindings.set(cohort, Object.freeze(baseBinding));
+    return Object.freeze({ ledgers: Object.keys(ledgers) });
   }
 
   // Bind a genuine enrolled cohort. The initial bytes MUST come from the enrolled
   // seed projection (never the live source); a live-source capture would let a
   // post-seed append be enrolled silently.
-  function bind(cohort, { authority, enrollment, source, session = null, allocation, careAllocation, fileContext, initialBytes } = {}) {
+  function bind(cohort, { authority, enrollment, source, session = null, allocation, careAllocation,
+    careAllocations, fileContext, initialBytes, initialBytesByFamily } = {}) {
     const inst = assertAuthorityInstance(authority);
     const enrolled = assertEnrollmentCap(enrollment);
-    return installBinding(cohort, { authority, enrollment, source, session, allocation, careAllocation, fileContext, initialBytes, inst, enrolled });
+    return installBinding(cohort, { authority, enrollment, source, session, allocation, careAllocation, careAllocations,
+      sourceAllocationRecord: allocation, fileContext, initialBytes, initialBytesByFamily, inst, enrolled });
   }
 
   // Re-establish a care binding from PROTECTED state only. It requires a valid
@@ -280,22 +316,32 @@ function createCareAuthorityProtocol(deps) {
         !payload.roots || !payload.epoch || !payload.journalRoot) {
       throw refusal('BIND_ENROLLMENT_SIGNATURE');
     }
-    const careAllocation = Array.isArray(allocation.care) && allocation.care.length ? allocation.care[0] : null;
-    if (!careAllocation) throw refusal('BIND_ALLOCATION_MISSING');
-    const scopeKey = scopeKeyFor(terrariumId, careAllocation.sourcePath);
+    const careAllocations = Array.isArray(allocation.care) ? allocation.care : [];
+    const lengthEnabled = payload.contractVersion === 8 && payload.enabledCohorts.includes('care_length_append');
+    if (!careAllocations.length || (lengthEnabled && careAllocations.length < 2)) throw refusal('BIND_ALLOCATION_MISSING');
     const store = historyFor(inst);
     const costs = enrolledBinding.costCounters?.careCustody;
     if (!costs) throw refusal('CARE_COST_RECORD_MISSING');
     store.attachCareCosts(costs);
     custodyCosts.set(inst, costs);
-    const history = store.readAll({ scopeKey });
-    if (!history) throw refusal('HISTORY_MISSING');
+    const initialBytesByFamily = {};
+    for (const [family, name] of [['weight', 'weights'], ['length', 'lengths']]) {
+      if (family === 'length' && !lengthEnabled) continue;
+      const relativePath = `${terrariumId}/care/resident-${name}.jsonl`;
+      const careAllocation = careAllocations.find(item => item.relPath === relativePath);
+      if (!careAllocation) throw refusal('BIND_ALLOCATION_MISSING', relativePath);
+      const history = store.readAll({ scopeKey: scopeKeyFor(terrariumId, careAllocation.sourcePath) });
+      if (!history || !history.initial.bytes.length) throw refusal('HISTORY_MISSING', relativePath);
+      initialBytesByFamily[family] = Buffer.from(history.initial.bytes);
+    }
     const enrolled = {
       payload: { terrariumId, roots: payload.roots, epoch: payload.epoch, journalRoot: payload.journalRoot }
     };
     const result = installBinding(cohort, {
-      authority, enrollment: null, source, session, allocation: null, careAllocation, fileContext: null,
-      initialBytes: Buffer.from(history.initial.bytes), inst, enrolled
+      authority, enrollment: null, source, session, allocation: null, careAllocations,
+      sourceAllocationRecord: allocation, fileContext: null,
+      initialBytesByFamily, inst, enrolled: { ...enrolled, payload: { ...enrolled.payload,
+        contractVersion: payload.contractVersion, enabledCohorts: payload.enabledCohorts } }
     });
     // Cold consumption: refuse a pending/uncertain/rolled-back/foreign/mismatched
     // care boundary as part of the rebind, before any capture/head effect.
@@ -327,7 +373,7 @@ function createCareAuthorityProtocol(deps) {
   }
 
   function assertCadencePin(binding) {
-    const state = lifecycle.get(binding) || {};
+    const state = lifecycle.get(binding.cadenceOwner || binding) || {};
     const pin = state.cadencePin;
     if (!pin) throw refusal('CADENCE_NOT_HELD');
     let dirStat;
@@ -373,6 +419,7 @@ function createCareAuthorityProtocol(deps) {
   function withCareCadence(cohort, fn, beforeAcquire = null) {
     const binding = getBinding(cohort);
     return withBaselineMutationCadence(binding.baselineLockPath, async () => {
+      assertSourcePair(cohort, binding.source, binding.authority, 'baseline');
       const pin = pinLock(binding.baselineLockPath);
       lifecycle.set(binding, { ...(lifecycle.get(binding) || {}), cadencePin: pin });
       try {
@@ -417,76 +464,42 @@ function createCareAuthorityProtocol(deps) {
   }
 
   // --- source/history binding (F2) -----------------------------------------
-  function readSourceBytes(binding) {
-    let before;
-    try {
-      before = fs.lstatSync(binding.ledgerPath, { bigint: true });
-    } catch (err) {
-      if (err && err.code === 'ENOENT') throw refusal('SOURCE_MISSING', binding.ledgerPath);
-      throw err;
-    }
-    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 2n || (before.mode & 0o777n) !== 0o600n ||
-        String(before.dev) !== binding.careAllocation.dev || String(before.ino) !== binding.careAllocation.ino) {
-      throw refusal('SOURCE_PAIR_UNSAFE');
-    }
-    const fd = fs.openSync(binding.ledgerPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    try {
-      const stat = fs.fstatSync(fd, { bigint: true });
-      if (stat.dev !== before.dev || stat.ino !== before.ino) throw refusal('SOURCE_CHANGED_DURING_READ');
-      const bytes = Buffer.from(fs.readFileSync(fd));
-      binding.costs.sourceReads.count += 1;
-      binding.costs.sourceReads.bytes += bytes.length;
-      return bytes;
-    } finally { fs.closeSync(fd); }
-  }
-
-  // Tie the immutable history chain to CURRENT and to the live source. Under the
-  // held lock this refuses a pending record, a missing suffix, an orphan suffix, a
-  // broken chain, or a source that no longer equals the chain.
   function assertHistoryMatchesCurrent(binding) {
-    const current = readMeta(binding.inst, CURRENT_KEY);
-    const pending = readMeta(binding.inst, PENDING_KEY);
-    if (pending) throw custody.refusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
-    const chain = binding.store.verifyChain({ scopeKey: binding.scopeKey });
-    if (!chain) throw refusal('HISTORY_MISSING');
-    const expected = current ? current.suffixIndex + 1 : 0;
-    if (chain.suffixCount < expected) throw refusal('HISTORY_MISSING_SUFFIX', `${chain.suffixCount}/${expected}`);
-    if (chain.suffixCount > expected) throw refusal('HISTORY_ORPHAN_SUFFIX', `${chain.suffixCount}/${expected}`);
-    if (current && chain.tipChainHash !== current.tipHash) throw refusal('HISTORY_TIP_MISMATCH');
-    const source = readSourceBytes(binding);
-    if (source.length !== chain.totalSize) throw refusal('HISTORY_SOURCE_SIZE_MISMATCH', `${source.length}/${chain.totalSize}`);
-    binding.costs.hashes.count += 1;
-    binding.costs.hashes.bytes += source.length;
-    if (sha256Hex(source) !== chain.fullHash) throw refusal('HISTORY_SOURCE_HASH_MISMATCH');
-    // Cross-check CURRENT's durable publication against the journal: a deleted or
-    // rolled-back last care publication while CURRENT references it must refuse.
-    if (current && current.publicationSequence) {
-      verifyCarePublicationOnDisk(binding, { sequence: current.publicationSequence, digest: current.publicationDigest });
+    assertAllocationPairs(binding);
+    if (binding.ledgers) {
+      const results = {};
+      for (const [family, ledger] of Object.entries(binding.ledgers)) {
+        results[family] = assertLedgerHistoryMatchesCurrent({ ...binding, ...ledger, cadenceOwner: binding });
+      }
+      return Object.freeze(results);
     }
-    return { chain, current };
+    return assertLedgerHistoryMatchesCurrent(binding);
   }
 
-  function assertSourceEqualsChain(binding, chain) {
-    const source = readSourceBytes(binding);
-    if (source.length !== chain.totalSize) throw refusal('HISTORY_SOURCE_SIZE_MISMATCH', `${source.length}/${chain.totalSize}`);
-    binding.costs.hashes.count += 1;
-    binding.costs.hashes.bytes += source.length;
-    if (sha256Hex(source) !== chain.fullHash) throw refusal('HISTORY_SOURCE_HASH_MISMATCH');
-    return true;
+  async function assertOperationIdAvailable(cohort, operationId) {
+    const binding = getBinding(cohort);
+    assertPendingBeforeBaseline(cohort);
+    return withCareCadence(cohort, async () => {
+      const histories = assertHistoryMatchesCurrent(binding);
+      return careOperationIds.assertVerifiedHistoriesOperationAvailable({
+        histories, operationId, costs: binding.costs
+      });
+    }, () => assertSourcePair(cohort, binding.source, binding.authority));
   }
 
   // --- operation lifecycle --------------------------------------------------
   function assertOperationBoundary(cap, opName) {
     const record = operations.lookup(cap);
     assertCadencePin(record.binding);
+    assertSourcePair(cap.cohort, record.binding.source, record.binding.authority);
+    if (opName === 'lock' || opName === 'prewrite') assertAllocationPairs(record.binding);
     const state = lifecycle.get(cap);
     if (!state) throw refusal('OPERATION_STATE_MISSING', String(opName));
     if (state.released) throw refusal('OPERATION_RELEASED', String(opName));
     return true;
   }
 
-  function beginOperation(cohort, frozen) {
-    const binding = getBinding(cohort);
+  function beginOperation(cohort, frozen, binding = getBinding(cohort)) {
     assertCadencePin(binding);
     const requestHash = sha256Hex(Buffer.from(JSON.stringify({
       workflow: frozen.workflow, terrariumId: binding.terrariumId, residentId: frozen.residentId,
@@ -501,7 +514,7 @@ function createCareAuthorityProtocol(deps) {
   }
 
   function assertAllocation(prepared, binding) {
-    if (String(prepared.dev) !== binding.careAllocation.dev || String(prepared.ino) !== binding.careAllocation.ino) {
+    if (String(prepared.dev) !== binding.allocation.dev || String(prepared.ino) !== binding.allocation.ino) {
       throw refusal('ALLOCATION_IDENTITY_MISMATCH');
     }
     if (prepared.path !== binding.ledgerPath) throw refusal('ALLOCATION_PATH_MISMATCH');
@@ -515,7 +528,7 @@ function createCareAuthorityProtocol(deps) {
     const state = lifecycle.get(cap);
     if (state.prepared) throw refusal('PREPARE_REPEATED');
     const chain = binding.store.verifyChain({ scopeKey: binding.scopeKey });
-    const current = readMeta(binding.inst, CURRENT_KEY);
+    const current = readMeta(binding.inst, binding.currentKey);
     const expected = current ? current.suffixIndex + 1 : 0;
     if (chain.suffixCount !== expected) throw refusal('HISTORY_ORPHAN_SUFFIX', `${chain.suffixCount}/${expected}`);
     if (Number(prepared.size) !== chain.totalSize) throw refusal('PRESTATE_SIZE_MISMATCH', `${prepared.size}/${chain.totalSize}`);
@@ -599,7 +612,7 @@ function createCareAuthorityProtocol(deps) {
     assertCadencePin(binding);
     const state = lifecycle.get(cap);
     if (!state || !state.prepublished) throw refusal('FINALIZE_BEFORE_PREPUBLISH');
-    if (!publication || publication.kind !== 'care_append' || publication.transactionId !== cap.operationId ||
+    if (!publication || publication.kind !== binding.publicationKind || publication.transactionId !== cap.operationId ||
         !/^(0|[1-9]\d*)$/.test(publication.sequence || '') || publication.sequence === '0' ||
         !/^[0-9a-f]{64}$/.test(publication.digest || '') ||
         !publication.sourceRange || publication.sourceRange.to !== String(settle.preSize + state.suffix.size)) {
@@ -620,7 +633,7 @@ function createCareAuthorityProtocol(deps) {
     const settled = custody.publishedCommitRecord(state.prepublished, {
       publicationSequence: entry.sequence, publicationDigest: entry.digest
     });
-    writeMeta(binding.inst, CURRENT_KEY, {
+    writeMeta(binding.inst, binding.currentKey, {
       ...settled, scopeKey: binding.scopeKey, tipHash: settle.tipHash, suffixIndex: state.suffix.index
     });
     binding.inst.db.prepare('DELETE FROM authority_meta WHERE key = ?').run(PENDING_KEY);
@@ -651,9 +664,9 @@ function createCareAuthorityProtocol(deps) {
   function scalarContext(binding, journal) {
     return Object.freeze({
       sourcePath: binding.ledgerPath,
-      retainedPath: binding.careAllocation.linkPath,
-      dev: binding.careAllocation.dev,
-      ino: binding.careAllocation.ino,
+      retainedPath: binding.allocation.linkPath,
+      dev: binding.allocation.dev,
+      ino: binding.allocation.ino,
       baselineLockPath: binding.baselineLockPath,
       roots: binding.roots,
       terrariumId: binding.terrariumId,
@@ -691,13 +704,23 @@ function createCareAuthorityProtocol(deps) {
     if (!journal || typeof journal.publish !== 'function') throw refusal('CARE_PUBLICATION_REQUIRED');
     const binding = getBinding(cohort);
     const frozen = deepFreezeClone(request);
-    validateCareRequest(frozen, binding.terrariumId);
+    validateCareRequest(frozen, binding.terrariumId, binding.lengthEnabled);
+    assertSourcePair(cohort, binding.source, binding.authority);
     assertPendingBeforeBaseline(cohort);
     return withCareCadence(cohort, async () => {
-      assertHistoryMatchesCurrent(binding);
-      const cap = beginOperation(cohort, frozen);
+      const source = careSourceForWorkflow(binding.ledgers, frozen.workflow);
+      const histories = assertHistoryMatchesCurrent(binding);
+      const ledgerBinding = Object.freeze({ ...binding, ...source, allocation: source.allocation,
+        currentKey: careAppendCustody.currentKeyFor(source.family),
+        publicationKind: careAppendCustody.publicationKindFor(source.family), cadenceOwner: binding });
+      careOperationIds.assertVerifiedHistoriesOperationAvailable({
+        histories, operationId: frozen.body.operation_id, family: source.family, costs: binding.costs
+      });
+      const cap = beginOperation(cohort, frozen, ledgerBinding);
       try {
-        const result = await runCareAppend({ context: scalarContext(binding, journal), request: frozen, hooks: makeHooks(cap, journal) });
+        const result = await runCareAppend({ context: scalarContext(ledgerBinding, journal), request: frozen, hooks: makeHooks(cap, journal) });
+        assertSourcePair(cohort, binding.source, binding.authority);
+        assertAllocationPairs(binding);
         if (result && result.replayed === true) {
           markReplay(cap);
           return Object.freeze({ status: 'REPLAYED', replayed: true, record: result.record });
@@ -711,27 +734,14 @@ function createCareAuthorityProtocol(deps) {
       } finally {
         releaseOperation(cap);
       }
-    });
+    }, () => assertSourcePair(cohort, binding.source, binding.authority));
   }
 
   // Sanitized frozen custody view: phase/operationId/bytes only. Never a binding,
   // DB handle, key, capability or allocation.
-  function sanitize(record) {
-    if (!record) return null;
-    return Object.freeze({
-      phase: record.phase,
-      operationId: record.operationId,
-      // Honest: bytes actually written. A PREPARED record has written nothing.
-      bytesWritten: Number.isSafeInteger(record.committedBytes) ? record.committedBytes : 0
-    });
-  }
-
   function readCustodySanitized(cohort) {
     const binding = getBinding(cohort);
-    return Object.freeze({
-      current: sanitize(readMeta(binding.inst, CURRENT_KEY)),
-      pending: sanitize(readMeta(binding.inst, PENDING_KEY))
-    });
+    return careAppendCustody.readCustodyView(readMeta, binding.inst, binding.lengthEnabled);
   }
 
   // Cold bootstrap preflight. The signed protected enrollment is read from the
@@ -760,7 +770,7 @@ function createCareAuthorityProtocol(deps) {
     // Read the real care intent before any cohort/publisher or baseline owner is
     // reopened/reclaimed. This is read-only; it never deletes or reconciles residue.
     const intents = require('./pilot-file-journal').listPreparedIntents(path.join(payload.journalRoot, 'intents'));
-    const careIntent = intents.find(entry => entry.intent?.kind === 'care_append');
+    const careIntent = intents.find(entry => ['care_append', 'care_length_append'].includes(entry.intent?.kind));
     if (careIntent) throw custody.refusal('PENDING_UNCERTAIN_APPEND', careIntent.intent.transactionId);
     if (intents.some(entry => entry.corrupt)) throw custody.refusal('PENDING_UNCERTAIN_APPEND', 'unparseable intent inventory');
     return true;
@@ -781,6 +791,7 @@ function createCareAuthorityProtocol(deps) {
   return Object.freeze({
     bind, bindFromProtected, hasBinding, assertSourcePair, execute, readCustodySanitized, assertColdPendingClear,
     assertPendingBeforeBaseline, withReadCadence, assertSettledForHandoff,
+    assertOperationIdAvailable,
     assertOperationBoundary, dispose, scopeKeyFor
   });
 }
