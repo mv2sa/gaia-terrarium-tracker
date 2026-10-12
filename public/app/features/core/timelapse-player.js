@@ -21,8 +21,45 @@ function setTimelapsePlayerVisible(visible) {
   timelapsePlayerCard.hidden = !visible;
   if (!visible && timelapsePlayer) {
     timelapsePlayer.removeAttribute('src');
+    timelapsePlayer.removeAttribute('poster');
+    renderTimelapseCoverage(null);
     renderTimelapsePosterUnavailableNotice(false);
     timelapsePlayer.load();
+  }
+}
+
+export function renderTimelapseCoverage(coverage, quality) {
+  const panel = document.getElementById('timelapse-source-coverage');
+  if (!panel) return;
+  const model = timelapse.buildTimelapseCoverage(coverage, quality);
+  if (!model) {
+    panel.replaceChildren();
+    const notice = document.createElement('p');
+    notice.textContent = 'Source coverage unavailable for this video. Its photo range, selected photo count and encoded frame count are unknown.';
+    panel.appendChild(notice);
+    return;
+  }
+  const detailsOpen = panel.querySelector('details')?.open || false;
+  panel.innerHTML = '<strong>Source coverage</strong><dl class="timelapse-coverage-metrics"><div><dt>Selected photos</dt><dd></dd></div><div><dt>Encoded video frames</dt><dd></dd></div></dl><p class="timelapse-coverage-availability" hidden></p><p class="timelapse-coverage-range"></p><p class="timelapse-coverage-note"></p><details class="timelapse-coverage-details"><summary>Selection details</summary><dl></dl></details>';
+  const counts = panel.querySelectorAll('.timelapse-coverage-metrics dd');
+  counts[0].textContent = model.selected;
+  counts[1].textContent = model.encoded;
+  const availability = panel.querySelector('.timelapse-coverage-availability');
+  availability.hidden = !model.availability;
+  availability.textContent = model.availability;
+  panel.querySelector('.timelapse-coverage-range').textContent = [model.range, model.unknown].filter(Boolean).join(' ');
+  panel.querySelector('.timelapse-coverage-note').textContent = model.note;
+  const details = panel.querySelector('details');
+  details.open = detailsOpen;
+  const list = details.querySelector('dl');
+  for (const [label, value] of model.rows) {
+    const row = document.createElement('div');
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value;
+    row.append(term, description);
+    list.appendChild(row);
   }
 }
 
@@ -36,7 +73,7 @@ function renderTimelapsePosterUnavailableNotice(show) {
   }
 }
 
-function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, posterUrl = null) {
+function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, posterUrl = null, coverage = null, quality = null) {
   if (!timelapsePlayerCard || !timelapsePlayer || !videoUrl) return;
 
   const playerUrl = timelapse.timelapseUrlWithCacheBust(videoUrl, videoStats);
@@ -60,11 +97,15 @@ function updateTimelapsePlayer(videoUrl, videoStats, downscaleHd = false, poster
   }
   if (linkDownloadTimelapse) {
     linkDownloadTimelapse.href = playerUrl;
+    linkDownloadTimelapse.download = '';
   }
 
   if (timelapsePlayerMeta) {
     timelapsePlayerMeta.textContent = timelapse.buildTimelapsePlayerMetaText(videoStats, downscaleHd);
   }
+  const title = document.getElementById('timelapse-player-title');
+  if (title) title.textContent = 'Latest Timelapse';
+  renderTimelapseCoverage(coverage, quality);
 }
 
 function reloadTimelapsePlayer() {

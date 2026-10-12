@@ -234,6 +234,31 @@ describe('Timelapse stabilization backend integration', () => {
       expect(stagedCleanup).toHaveBeenCalledTimes(1);
     });
 
+    test('render preparation opts into archive availability; direct selection keeps it off and never fails on null metadata', async () => {
+      createMockFrames(2);
+      const stagedCleanup = jest.fn();
+      const service = createTimelapseService({
+        ...baseDeps,
+        scanFrameQuality: jest.fn(),
+        stageFrames: jest.fn(async () => ({ photos: ['/stage/0.jpg', '/stage/1.jpg'], cleanup: stagedCleanup }))
+      });
+      const range = { startDate: '2026-06-15', endDate: '2026-06-15' };
+      const flags = { darkEnabled: false, blurEnabled: false, fogEnabled: false, range };
+
+      const direct = await service.selectRenderFrames(tPaths, flags);
+      expect(direct.photos).toHaveLength(2);
+      expect(direct.coverage).toMatchObject({ available: null, excludedRange: null, availabilityReason: 'unavailable' });
+
+      for (const stabilize of [false, true]) {
+        const prepared = await service.prepareRenderFrames(tPaths, { ...flags, stabilize });
+        expect(prepared.photos).toHaveLength(2);
+        expect(prepared.coverage).toMatchObject({
+          available: { count: 2 }, excludedRange: 0, availabilityReason: null, encodedFrameCount: null
+        });
+        await prepared.cleanup();
+      }
+    });
+
     test('falls back to worker_unavailable when stabilizeStagedFrames is not injected', async () => {
       const rawPhotos = createMockFrames(2);
       const stagedPhotos = rawPhotos.map((_, i) => path.join(root, `stage-${i}.jpg`));

@@ -63,7 +63,7 @@ describe('raw frame selection', () => {
     });
     expect(result.photos).toEqual([earlier, later]);
     expect(result.quality).toEqual({ enabled: true, considered: 2, excluded_legacy: 0,
-      excluded_quality: 0, unavailable: 0, included: 2 });
+      excluded_quality: 0, excluded_sampling: 0, excluded_timestamp: 0, unavailable: 0, included: 2 });
     expect(scanFrameQuality).toHaveBeenCalledTimes(1);
     expect(fs.existsSync(observationsDir)).toBe(false);
   });
@@ -92,9 +92,12 @@ describe('raw frame selection', () => {
       let i = 0;
       for (const photo of frames) await onResult(outcomes[i++], photo);
     });
-    expect(await service.selectRenderFrames(tPaths)).toEqual({ photos: [photos[2]], quality: {
-      enabled: true, considered: 4, excluded_legacy: 0, excluded_quality: 2, unavailable: 1, included: 1
-    } });
+    const result = await service.selectRenderFrames(tPaths);
+    expect(result.photos).toEqual([photos[2]]);
+    expect(result.quality).toEqual({
+      enabled: true, considered: 4, excluded_legacy: 0, excluded_quality: 2, excluded_sampling: 0,
+      excluded_timestamp: 0, unavailable: 1, included: 1
+    });
   });
 
   test('retains exact read-only historical blur/dark/zone/fog/cond exclusions', async () => {

@@ -312,7 +312,7 @@ describe('timelapse retained behavior', () => {
     const empty = await mounted(createTimelapseRouter(emptyDeps)).post('/api/timelapse/render').send({ startDate: '2026-06-20' });
     expect(empty.status).toBe(200);
     await new Promise(resolve => setImmediate(resolve));
-    expect(emptyDeps.state.error).toBe('No camera photos were found matching the selected dates, times, and quality settings. (Note: continuous camera uploads on this server started on June 1, 2026).');
+    expect(emptyDeps.state.error).toBe('No camera photos were found matching the selected dates, times, and quality settings.');
   });
   test('status finds latest video, handles stat failures and resolves default output path', async () => {
     const latestPath = path.join(defaultTPaths.timelapseOutputDir, 'timelapse_latest.mp4');

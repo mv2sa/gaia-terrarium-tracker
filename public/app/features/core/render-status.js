@@ -1,7 +1,8 @@
 /* v8 ignore start -- Timelapse render-status DOM orchestration extracted from public/app.js; covered by smoke and app integration tests. */
 import { appState as defaultAppState } from '../../app-state.js';
-import { syncFilterControls, setTimelapseControlsLocked } from './timelapse-controls.js';
+import { syncFilterControls, setTimelapseControlsLocked, syncTimelapseFfmpegLink } from './timelapse-controls.js';
 import { setTimelapsePlayerVisible, updateTimelapsePlayer } from './timelapse-player.js';
+import { buildTimelapseQualityText } from './timelapse.js';
 import { requirePorts } from '../../core/ports.js';
 import { formatTimelapseStabilization, syncTimelapseStabilizationPreference } from './timelapse-stabilization-controls.js';
 
@@ -47,7 +48,7 @@ export function init(ctx, ports, { signal } = {}) {
   if (signal?.aborted) return ctx;
   featureCtx = ctx;
   featurePorts = services;
-  const binding = { ctx, services, signal, request: 0 };
+  const binding = { ctx, services, signal, request: 0, terrarium: null };
   currentBinding = binding;
 
   if (signal) {
@@ -116,21 +117,23 @@ export function init(ctx, ports, { signal } = {}) {
       const selectedFilename = timelapseVideoSelect.value;
       const appState = state();
       if (!selectedFilename) {
+        setTimelapsePlayerVisible(false);
         checkRenderStatus();
         return;
       }
       const rawUrl = selectedOption?.dataset?.videoUrl;
       const videoUrl = rawUrl || featurePorts.apiPathForTerrarium(`/timelapse_${selectedFilename.replace(/^timelapse_?/, '')}`, appState.activeTerrarium);
-      const player = document.getElementById('timelapse-player');
-      if (player) {
-        player.src = videoUrl;
-        player.load();
+      updateTimelapsePlayer(videoUrl, null);
+      const title = document.getElementById('timelapse-player-title');
+      if (title) title.textContent = 'Saved Timelapse';
+      const meta = document.getElementById('timelapse-player-meta');
+      if (meta) meta.textContent = 'Saved video · generation details unavailable.';
+      if (timelapseRenderStatus) {
+        timelapseRenderStatus.textContent = '';
+        timelapseRenderStatus.hidden = true;
       }
-      const linkWatch = document.getElementById('link-watch-timelapse');
       const linkDownload = document.getElementById('link-download-timelapse');
-      if (linkWatch) linkWatch.href = videoUrl;
       if (linkDownload) {
-        linkDownload.href = videoUrl;
         linkDownload.download = selectedFilename;
       }
     }, listenerOptions);
@@ -230,6 +233,11 @@ function stabilizationResultText(statusData) {
   return formatTimelapseStabilization(result);
 }
 
+function isUnpublishedResult(statusData) {
+  return ['error', 'rendering', 'cancelled', 'canceled'].includes(statusData.status)
+    || statusData.action === 'Generation cancelled.';
+}
+
 function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, binding, request, revision) {
   clearTimelapseRenderBlock(appState);
   setTimelapseControlsLocked(false, appState);
@@ -245,7 +253,9 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
       timelapseRenderStatus.hidden = false;
       timelapseRenderStatus.style.color = 'var(--accent-danger)';
       timelapseRenderStatus.textContent = `Error: ${statusData.error}`;
-      setTimelapsePlayerVisible(false);
+    } else if (['cancelled', 'canceled'].includes(statusData.status) || statusData.action === 'Generation cancelled.') {
+      timelapseRenderStatus.hidden = false;
+      timelapseRenderStatus.textContent = 'Generation cancelled. Any previous video is unchanged.';
     } else {
       timelapseRenderStatus.hidden = true;
       timelapseRenderStatus.textContent = '';
@@ -255,12 +265,14 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
   if (statusData.videoExists) {
     const videoUrl = statusData.videoUrl;
     if (!timelapseVideoSelect?.value) {
-      updateTimelapsePlayer(videoUrl, statusData.videoStats, statusData.downscaleHd, statusData.posterUrl);
+      updateTimelapsePlayer(videoUrl, statusData.videoStats, statusData.downscaleHd, statusData.posterUrl,
+        isUnpublishedResult(statusData) ? null : statusData.coverage,
+        isUnpublishedResult(statusData) ? null : statusData.quality);
     }
     if (statusData.videoStats) {
       const mtime = new Date(statusData.videoStats.mtime).toLocaleDateString();
       const sizeMB = (statusData.videoStats.size / (1024 * 1024)).toFixed(1);
-      if (timelapseRenderStatus && statusData.status !== 'error') {
+      if (timelapseRenderStatus && !isUnpublishedResult(statusData) && !timelapseVideoSelect?.value) {
         timelapseRenderStatus.hidden = false;
         timelapseRenderStatus.style.color = 'var(--text-secondary)';
         timelapseRenderStatus.textContent = `Last generated: ${mtime} (${sizeMB} MB)`;
@@ -281,6 +293,17 @@ export async function checkRenderStatus() {
   const revision = appState.timelapseRenderRevision || 0;
   syncTimelapseStabilizationPreference(appState);
   const renderStatusTerrarium = appState.activeTerrarium;
+  if (binding.terrarium !== renderStatusTerrarium) {
+    binding.terrarium = renderStatusTerrarium;
+    syncTimelapseFfmpegLink(binding.services, appState);
+    setTimelapsePlayerVisible(false);
+    if (timelapseVideoSelect) timelapseVideoSelect.innerHTML = '<option value="">Latest timelapse</option>';
+    if (timelapseRenderStatus) {
+      timelapseRenderStatus.hidden = false;
+      timelapseRenderStatus.textContent = 'Loading timelapse status…';
+    }
+    if (timelapseProgressContainer) timelapseProgressContainer.hidden = true;
+  }
   const renderStatusTerrariumEntry = binding.services.getActiveTerrarium();
   if (renderStatusTerrariumEntry?.has_camera === false && !renderStatusTerrariumEntry?.camera_prefix) {
     clearTimelapseRenderBlock(appState);
@@ -325,6 +348,7 @@ export async function checkRenderStatus() {
     if (timelapseCrossfade && statusData.crossfade !== undefined) {
       timelapseCrossfade.checked = Boolean(statusData.crossfade);
     }
+    syncTimelapseFfmpegLink(binding.services, appState);
 
     if (statusData.status === 'rendering') {
       setTimelapseControlsLocked(true, appState);
@@ -333,18 +357,20 @@ export async function checkRenderStatus() {
       setTimelapseControlsLocked(false, appState);
       updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, binding, request, revision);
     }
-    if (timelapseRenderStatus && statusData.quality) {
-      const quality = statusData.quality;
-      const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 'unavailable';
+    const showingSavedVideo = Boolean(timelapseVideoSelect?.value);
+    const coverageInPlayer = statusData.videoExists && statusData.coverage && document.getElementById('timelapse-source-coverage');
+    if (timelapseRenderStatus && statusData.quality && !showingSavedVideo
+      && (statusData.status === 'rendering' || (!statusData.videoExists && !isUnpublishedResult(statusData))
+        || (!coverageInPlayer && statusData.coverage && !isUnpublishedResult(statusData)))) {
       timelapseRenderStatus.hidden = false;
       if (statusData.status !== 'error') timelapseRenderStatus.style.color = 'var(--text-secondary)';
-      const qualityText = `Filtering ${quality.enabled ? 'on' : 'off'}: ${count(quality.considered)} considered, ${count(quality.included)} included, ${count(quality.excluded_legacy)} historical exclusions, ${count(quality.excluded_quality)} quality exclusions, ${count(quality.unavailable)} omitted because unavailable.`;
+      const qualityText = `${statusData.status === 'rendering' ? 'Current render' : 'Last selection'} · ${buildTimelapseQualityText(statusData.quality)}`;
       timelapseRenderStatus.textContent = timelapseRenderStatus.textContent
         ? `${timelapseRenderStatus.textContent} · ${qualityText}`
         : qualityText;
     }
     // The next-render preference is never set from a previous render's result or enabled field.
-    const stabilizationText = stabilizationResultText(statusData);
+    const stabilizationText = showingSavedVideo ? '' : stabilizationResultText(statusData);
     if (timelapseRenderStatus && stabilizationText) {
       timelapseRenderStatus.hidden = false;
       timelapseRenderStatus.style.color = 'var(--text-secondary)';
@@ -354,6 +380,7 @@ export async function checkRenderStatus() {
     // Fail open. A render status we cannot confirm must never pin the unload guard or keep a
     // request in flight forever; the render continues server-side and re-syncs on next visit.
     if (!statusScopeIsCurrent(binding, request, renderStatusTerrarium, revision)) return;
+    setTimelapsePlayerVisible(false);
     clearTimelapseRenderBlock(appState);
     setTimelapseControlsLocked(false, appState);
     if (btnGenerateTimelapse) {

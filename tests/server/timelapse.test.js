@@ -12,9 +12,11 @@ const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
 const { createTimelapseRouter } = require('../../routes/timelapse');
 const { createTimelapseService } = require('../../lib/services/timelapse');
+const { TIMELAPSE_RANGE_INVALID } = require('../../lib/timelapse-coverage');
 const { createMediaOriginals } = require('../../lib/media-originals');
 const { createTimelapseFrameStaging, frameStatIdentity } = require('../../lib/timelapse-frame-staging');
 const { createTimelapseQualityRunner } = require('../../lib/timelapse-quality-runner');
+const { closeEncodeSuccess } = require('../helpers/timelapse-encoding-fixtures');
 const { spaciousStatfs } = require('../helpers/timelapse-test-space');
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -168,11 +170,208 @@ describe('retained timelapse HTTP contract', () => {
     child.stdout.write('frame= 5\n');
     await tick();
     expect(state.action).toContain('Encoding video with FFmpeg');
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
     expect(fs.readFileSync(outputPath, 'utf8')).toBe('new video');
     expect(state).toMatchObject({ status: 'idle', phase: null, lastCompleted: '2026-06-18T12:00:00.000Z' });
     expect(fs.readdirSync(root)).toEqual(['timelapse.mp4']);
+  });
+
+  const INVALID_RANGES = [
+    ['impossible calendar date', { startDate: '2026-02-30' }, 'startDate'],
+    ['non-leap day', { endDate: '2025-02-29' }, 'endDate'],
+    ['malformed date', { startDate: '06/01/2026' }, 'startDate'],
+    ['numeric date', { startDate: 20260601 }, 'startDate'],
+    ['array date', { endDate: ['2026-06-01'] }, 'endDate'],
+    ['object date', { startDate: { value: '2026-06-01' } }, 'startDate'],
+    ['24:00', { startTime: '24:00' }, 'startTime'],
+    ['12:60', { endTime: '12:60' }, 'endTime'],
+    ['garbage clock', { startTime: 'noon' }, 'startTime'],
+    ['numeric clock', { endTime: 900 }, 'endTime'],
+    ['array clock', { startTime: ['08:00'] }, 'startTime'],
+    ['object clock', { endTime: { h: 8 } }, 'endTime'],
+    ['reversed dates', { startDate: '2026-06-18', endDate: '2026-06-01' }, 'dateOrder'],
+    ['overnight window', { startTime: '17:00', endTime: '08:00' }, 'minuteOrder']
+  ];
+
+  test.each(INVALID_RANGES.flatMap(row => [['all', ...row], ['daily-best', ...row]]))(
+    '%s mode rejects %s before any selector, scratch, render state or controller work',
+    async (mode, _name, range, field) => {
+      deps.createScratchDirectory = jest.fn(deps.createScratchDirectory);
+      app = express();
+      app.use(express.json());
+      app.use((req, res, next) => { req.tPaths = tPaths; next(); });
+      app.use(createTimelapseRouter(deps));
+      client = request(app);
+      const before = { ...state };
+      const post = await client.post('/api/timelapse/render').send({ mode, ...range });
+      expect(post.status).toBe(400);
+      expect(post.body).toMatchObject({ code: TIMELAPSE_RANGE_INVALID, field });
+      expect(post.body.error).toBe(post.body.message);
+      expect(JSON.stringify(post.body)).not.toMatch(/\/|Error:|stack/);
+      const query = new URLSearchParams({ mode });
+      for (const [key, value] of Object.entries(range)) {
+        (Array.isArray(value) ? value : [typeof value === 'object' ? JSON.stringify(value) : String(value)])
+          .forEach(item => query.append(Array.isArray(value) ? `${key}[]` : key, item));
+      }
+      const get = await client.get(`/api/timelapse-candidates/ffmpeg-list?${query}`);
+      expect(get.status).toBe(400);
+      expect(get.body).toMatchObject({ code: TIMELAPSE_RANGE_INVALID });
+      expect(deps.selectRenderFrames).not.toHaveBeenCalled();
+      expect(deps.prepareRenderFrames).not.toHaveBeenCalled();
+      expect(deps.createScratchDirectory).not.toHaveBeenCalled();
+      expect(deps.spawn).not.toHaveBeenCalled();
+      expect(state).toEqual(before);
+      // No controller was registered: a valid render is not blocked as "in progress".
+      expect((await client.post('/api/timelapse/render').send({ mode })).status).toBe(200);
+    });
+
+  test('blank, null, midnight and inclusive equal limits remain valid', async () => {
+    for (const body of [
+      { startDate: '', endDate: null, startTime: '  ', endTime: null },
+      { startTime: '00:00', endTime: '00:00', startDate: '2026-06-18', endDate: '2026-06-18' }
+    ]) {
+      state.status = 'idle';
+      expect((await client.post('/api/timelapse/render').send(body)).status).toBe(200);
+      await tick();
+      closeEncodeSuccess(child, deps.spawn);
+      await tick();
+    }
+    const call = deps.prepareRenderFrames.mock.calls[0][1];
+    expect(call.range).toEqual({ startDate: null, endDate: null, startMinute: null, endMinute: null });
+    expect(deps.prepareRenderFrames.mock.calls[1][1].range).toEqual({
+      startDate: '2026-06-18', endDate: '2026-06-18', startMinute: 0, endMinute: 0
+    });
+  });
+
+  test('a range rejected by the service is a safe 400 for both routes and a bounded render error', async () => {
+    const serviceError = Object.assign(new Error('private /path detail'), { code: TIMELAPSE_RANGE_INVALID, field: 'unlisted' });
+    deps.selectRenderFrames.mockRejectedValue(serviceError);
+    const list = await client.get('/api/timelapse-candidates/ffmpeg-list');
+    expect(list.status).toBe(400);
+    expect(list.body).toEqual({
+      code: TIMELAPSE_RANGE_INVALID,
+      error: expect.not.stringContaining('/path'),
+      message: expect.not.stringContaining('/path')
+    });
+    expect(list.body).not.toHaveProperty('field');
+    await client.post('/api/timelapse/render').send({});
+    await tick();
+    expect(state.status).toBe('error');
+    expect(state.error).toBe(list.body.error);
+    expect(fs.readFileSync(outputPath, 'utf8')).toBe('prior video');
+  });
+
+  test('an unexpected option-parsing failure is not reported as an invalid range', async () => {
+    const failing = express();
+    failing.use(express.json());
+    failing.use((req, res, next) => { req.tPaths = tPaths; next(); });
+    failing.use(createTimelapseRouter({ ...deps, parseClockToMinutes: () => { throw new Error('private parser failure'); } }));
+    failing.use((err, req, res, next) => res.status(500).json({ handled: true })); // eslint-disable-line no-unused-vars
+    const res = await request(failing).post('/api/timelapse/render').send({ startTime: '08:00' });
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ handled: true });
+    expect(deps.prepareRenderFrames).not.toHaveBeenCalled();
+    expect(state.status).toBe('idle');
+  });
+
+  test('a service range error naming a bounded field keeps that field', async () => {
+    deps.selectRenderFrames.mockRejectedValue(Object.assign(new Error('x'), { code: TIMELAPSE_RANGE_INVALID, field: 'startMinute' }));
+    expect((await client.get('/api/timelapse-candidates/ffmpeg-list')).body.field).toBe('startTime');
+  });
+
+  test('downloaded list documents the exact -frames:v cap in portable comments', async () => {
+    deps.selectRenderFrames.mockResolvedValue({
+      photos: ['/frames/a b.jpg', '/frames/c.png'], quality: {}, frameDuration: 10 / 37
+    });
+    const list = await client.get('/api/timelapse-candidates/ffmpeg-list');
+    const lines = list.text.trim().split('\n');
+    expect(lines[0]).toBe('# Encode at 30 fps with -frames:v 16; the last two entries are terminal padding');
+    expect(lines[1]).toMatch(/^# outside the output/);
+    expect(list.headers['x-timelapse-expected-frames']).toBe('16');
+    expect(lines.filter(line => line.startsWith('file '))).toEqual([
+      "file '/frames/a b.jpg'", "file '/frames/c.png'", "file '/frames/c.png'", "file '/frames/c.png'"
+    ]);
+  });
+
+  test('an unverified encode keeps the prior bytes and reports a safe actionable message', async () => {
+    await client.post('/api/timelapse/render').send({});
+    const args = deps.spawn.mock.calls[0][1];
+    fs.writeFileSync(args[args.length - 1], 'unverified');
+    child.stdout.write('frame=1\nprogress=end\n');
+    await tick();
+    child.emit('close', 0);
+    await tick();
+    expect(state).toMatchObject({ status: 'error', error: 'Video encoding did not complete. Existing videos were left unchanged.' });
+    expect(fs.readFileSync(outputPath, 'utf8')).toBe('prior video');
+    expect(fs.readdirSync(root)).toEqual(['timelapse.mp4']);
+  });
+
+  test('list download exposes the expected encoded frame count and refuses demo scopes', async () => {
+    const list = await client.get('/api/timelapse-candidates/ffmpeg-list');
+    expect(list.headers['x-timelapse-expected-frames']).toBe('6');
+    expect(list.text).toContain('option framerate 30000');
+    const demoApp = express();
+    demoApp.use((req, res, next) => { req.tPaths = { terrariumId: 'demo-x', demo: true }; next(); });
+    demoApp.use(createTimelapseRouter(deps));
+    expect((await request(demoApp).get('/api/timelapse-candidates/ffmpeg-list')).status).toBe(409);
+  });
+
+  test('coverage is bound to the verified published artifact, not to failed, cancelled or deleted attempts', async () => {
+    const coverage = { clock: 'camera_filename_wall_time', selected: { count: 2 }, encodedFrameCount: null };
+    deps.prepareRenderFrames.mockImplementation(async () => ({
+      photos: ['/frames/one.jpg', '/frames/two.jpg'], encodingPhotos: ['/s/0.jpg', '/s/1.jpg'],
+      quality: { included: 2 }, coverage, cleanup: jest.fn()
+    }));
+    const status = async () => (await client.get('/api/timelapse/render-status')).body;
+    await client.post('/api/timelapse/render').send({});
+    await tick();
+    expect(state.coverage).toEqual({ ...coverage, encodedFrameCount: null });
+    expect((await status()).coverage).toMatchObject({ encodedFrameCount: null });
+    const args = deps.spawn.mock.calls[0][1];
+    fs.writeFileSync(args[args.length - 1], 'new video');
+    closeEncodeSuccess(child, deps.spawn);
+    await tick();
+    const published = await status();
+    expect(published.coverage).toEqual({ ...coverage, encodedFrameCount: 6 });
+    expect(published).not.toHaveProperty('coverageVideoIdentity');
+    fs.writeFileSync(outputPath, 'replaced externally');
+    expect((await status()).coverage).toBeNull();
+
+    // A failed re-render must not attach its attempted coverage to the surviving clip.
+    deps.spawn.mockClear();
+    const retry = new EventEmitter();
+    Object.assign(retry, { kill: jest.fn(), stderr: new PassThrough(), stdout: new PassThrough() });
+    deps.spawn.mockImplementation(() => retry);
+    await client.post('/api/timelapse/render').send({});
+    await tick();
+    retry.stdout.write('frame=5\nprogress=end\n');
+    retry.emit('close', 0);
+    await tick();
+    expect(state.status).toBe('error');
+    expect(state.coverage).toBeNull();
+    expect((await status()).coverage).toBeNull();
+  });
+
+  test('cancel and delete clear coverage', async () => {
+    state.coverage = { selected: { count: 1 } };
+    state.coverageVideoIdentity = 'id';
+    deps.prepareRenderFrames.mockImplementation(() => new Promise(() => {}));
+    await client.post('/api/timelapse/render').send({});
+    await tick();
+    expect(state.coverage).toBeNull();
+    state.coverage = { selected: { count: 1 } };
+    await client.post('/api/timelapse/cancel').send({});
+    expect(state.coverage).toBeNull();
+    const route = createTimelapseRouter({ ...deps, deleteGeneratedTimelapseVideo: () => ({ deleted: true }) });
+    const delApp = express();
+    delApp.use((req, res, next) => { req.tPaths = tPaths; next(); });
+    delApp.use(route);
+    state.coverage = { selected: { count: 1 } };
+    state.coverageVideoIdentity = 'id';
+    expect((await request(delApp).delete('/api/timelapse/videos/timelapse.mp4')).status).toBe(200);
+    expect(state.coverage).toBeNull();
+    expect(state.coverageVideoIdentity).toBeNull();
   });
 
   test('dated output, HD downscale and one-frame filter publish independently', async () => {
@@ -183,7 +382,7 @@ describe('retained timelapse HTTP contract', () => {
     expect(args[args.indexOf('-vf') + 1]).toBe('scale=1920:-2, format=yuv420p');
     expect(args).not.toContain('-maxrate');
     fs.writeFileSync(args[args.length - 1], 'dated video');
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
     expect(fs.readFileSync(outputPath, 'utf8')).toBe('prior video');
     expect(fs.readFileSync(path.join(root, 'timelapse_2026-06-18.mp4'), 'utf8')).toBe('dated video');
@@ -212,7 +411,7 @@ describe('retained timelapse HTTP contract', () => {
     }));
 
     // Boundary at 0
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
     state.status = 'idle';
     await client.post('/api/timelapse/render').send({
@@ -234,7 +433,7 @@ describe('retained timelapse HTTP contract', () => {
     }));
 
     // Boundary at 25 and 35 with string / boolean switches
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
     state.status = 'idle';
     await client.post('/api/timelapse/render').send({
@@ -259,7 +458,7 @@ describe('retained timelapse HTTP contract', () => {
     }));
 
     // Invalid / out-of-range fallback
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
     state.status = 'idle';
     await client.post('/api/timelapse/render').send({
@@ -276,7 +475,7 @@ describe('retained timelapse HTTP contract', () => {
       fogThreshold: 8,
       crossfade: true
     }));
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
   });
 
@@ -298,7 +497,10 @@ describe('retained timelapse HTTP contract', () => {
     }
     expect(state.status).toBe('error');
     if (failure === 'empty') {
-      expect(state.error).toBe('No camera photos were found matching the selected dates, times, and quality settings. (Note: continuous camera uploads on this server started on June 1, 2026).');
+      expect(state.error).toBe('No camera photos were found matching the selected dates, times, and quality settings.');
+    } else if (failure === 'publish') {
+      // Exit 0 without terminal progress is an unverified encode, reported actionably.
+      expect(state.error).toBe('Video encoding did not complete. Existing videos were left unchanged.');
     } else expect(state.error).toBe('Timelapse preparation or encoding failed.');
     expect(state.error).not.toContain('private/frame');
     expect(fs.readFileSync(outputPath, 'utf8')).toBe('prior video');
@@ -457,7 +659,7 @@ describe('retained timelapse HTTP contract', () => {
     expect(fs.statSync(path.dirname(destination)).isDirectory()).toBe(true);
     const args = deps.spawn.mock.calls[0][1];
     fs.writeFileSync(args[args.length - 1], 'new video');
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
     expect(state.status).toBe('idle');
   });
@@ -559,7 +761,7 @@ describe('retained timelapse HTTP contract', () => {
     const res = await request(failApp).post('/api/timelapse/render').send({});
     expect(res.status).toBe(200);
     await tick();
-    child.emit('close', 0);
+    closeEncodeSuccess(child, deps.spawn);
     await tick();
     expect(rmFail).toHaveBeenCalled();
   });

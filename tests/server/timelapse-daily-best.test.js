@@ -317,7 +317,9 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
     expect(result.photos).toHaveLength(2);
     expect(result.photos[0]).toBe(d1Clean2);
     expect(result.photos[1]).toBe(d3Clean);
-    expect(result.quality.excluded_quality).toBe(2); // Day 2's 2 frames counted as excluded
+    // Day 1's fogged frame and both of Day 2's frames are quality rejections; Day 1's other
+    // qualifying frame is an intentionally unchosen alternative, not a quality failure.
+    expect(result.quality).toMatchObject({ excluded_quality: 3, excluded_sampling: 1, excluded_timestamp: 0, included: 2 });
   });
 
   test('picks crispest morning frame over softer midday frame without prime window bias', async () => {
@@ -617,16 +619,19 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
     test('encodeFfmpegVideo appends minterpolate filter when crossfade is true and photosLength > 1', async () => {
       const controller = new AbortController();
       let spawnedArgs;
+      const stdout = new PassThrough();
       const child = {
         stderr: { resume: jest.fn() },
-        stdout: { resume: jest.fn() },
+        stdout,
         kill: jest.fn(),
+        // Like a real child, close follows the end of the stdout stream.
         once: jest.fn((event, cb) => {
-          if (event === 'close') queueMicrotask(() => cb(0));
+          if (event === 'close') stdout.once('end', () => cb(0));
         })
       };
       const spawn = jest.fn((cmd, args) => {
         spawnedArgs = args;
+        stdout.end('frame=300\nprogress=end\n');
         return child;
       });
 
@@ -639,6 +644,7 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
         shouldDownscaleHd: false,
         timelapseHdScaleFilter: 'scale=hd',
         crossfade: true,
+        totalVideoFrames: 300,
         controller,
         logger: { log: jest.fn() }
       });
@@ -655,7 +661,7 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
         stdout,
         kill: jest.fn(),
         once: jest.fn((event, cb) => {
-          if (event === 'close') queueMicrotask(() => cb(0));
+          if (event === 'close') stdout.once('end', () => cb(0));
         })
       };
       const spawn = jest.fn(() => child);
@@ -670,12 +676,13 @@ describe('EX-08 daily-best Approach A quality selection and video retention', ()
         shouldDownscaleHd: false,
         timelapseHdScaleFilter: 'scale=hd',
         onProgress,
+        totalVideoFrames: 25,
         controller,
         logger: { log: jest.fn() }
       });
 
       stdout.write('frame= 10\nfps=60.0\n');
-      stdout.write('frame= 25\nfps=60.0\n');
+      stdout.write('frame= 25\nfps=60.0\nprogress=end\n');
       stdout.end();
 
       await encodePromise;

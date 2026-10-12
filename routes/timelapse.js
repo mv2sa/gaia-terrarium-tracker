@@ -8,97 +8,35 @@ const {
   DEMO_VIDEO_URL
 } = require('../lib/arcadia/demo-timelapse');
 const { cameraConfigurationErrorResult } = require('../lib/camera-filename');
-const { sanitizeStabilization, parseStabilizeOption, projectStabilization, assertMatchingFrames } = require('../lib/timelapse-stabilization-status');
+const {
+  sanitizeStabilization, parseStabilizeOption, projectStabilization, assertMatchingFrames,
+  projectCoverage, videoArtifactIdentity
+} = require('../lib/timelapse-stabilization-status');
+const { encodeTimelapseVideo, expectedEncodedFrames } = require('../lib/timelapse-encoder');
+const { normalizeRange, TIMELAPSE_RANGE_INVALID } = require('../lib/timelapse-coverage');
+
+// Public, bounded names for the field that made a requested range invalid.
+const RANGE_FIELDS = { startMinute: 'startTime', endMinute: 'endTime' };
+const RANGE_FIELD_NAMES = new Set(['startDate', 'endDate', 'startTime', 'endTime', 'dateOrder', 'minuteOrder', 'range']);
+
+function rangeInvalidBody(err) {
+  const field = RANGE_FIELDS[err.field] || err.field;
+  const message = 'The timelapse date or time range is invalid. Use real calendar dates and HH:MM times with the start not after the end.';
+  return {
+    code: TIMELAPSE_RANGE_INVALID,
+    error: message,
+    message,
+    ...(RANGE_FIELD_NAMES.has(field) ? { field } : {})
+  };
+}
 
 // The shared media-reference lease is 30 minutes. Drop a cached poster thumbnail well before it
 // expires so a long render never pins the poster to a dead /api/media URL.
 const POSTER_THUMBNAIL_MAX_AGE_MS = 25 * 60 * 1000;
 
-async function encodeFfmpegVideo({
-  spawn,
-  listPath,
-  tempOutputPath,
-  photosLength,
-  timelapseOutputFps,
-  shouldDownscaleHd,
-  timelapseHdScaleFilter,
-  crossfade = false,
-  totalVideoFrames = 0,
-  onProgress,
-  controller,
-  logger
-}) {
-  const deflickerSize = Math.min(10, photosLength);
-  const vfFilters = [];
-  if (deflickerSize >= 2) {
-    vfFilters.push(`deflicker=s=${deflickerSize}:m=am`);
-  }
-  if (crossfade && photosLength > 1) {
-    vfFilters.push(`minterpolate=fps=${timelapseOutputFps}:mi_mode=blend:scd=none`);
-  }
-  if (shouldDownscaleHd) {
-    vfFilters.push(timelapseHdScaleFilter);
-  }
-  vfFilters.push('format=yuv420p');
-  const vfFilter = vfFilters.join(', ');
-  const h264QualityArgs = ['-crf', '23', '-preset', 'medium'];
-  const h264BitrateArgs = shouldDownscaleHd ? [] : ['-maxrate', '12M', '-bufsize', '24M'];
-
-  logger.log(`[Timelapse Render] Encoding ${photosLength} raw frames.`);
-  const ffmpegProcess = spawn('ffmpeg', [
-    '-progress',
-    'pipe:1',
-    '-y',
-    '-f',
-    'concat',
-    '-safe',
-    '0',
-    '-i',
-    listPath,
-    '-vf',
-    vfFilter,
-    '-r',
-    String(timelapseOutputFps),
-    '-c:v',
-    'libx264',
-    ...h264QualityArgs,
-    ...h264BitrateArgs,
-    '-movflags',
-    '+faststart',
-    tempOutputPath
-  ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-  ffmpegProcess.stderr.resume();
-  if (typeof onProgress === 'function') {
-    let stdoutBuffer = '';
-    ffmpegProcess.stdout.on('data', chunk => {
-      stdoutBuffer += chunk.toString();
-      const lines = stdoutBuffer.split('\n');
-      stdoutBuffer = lines.pop();
-      for (const line of lines) {
-        const m = line.match(/^frame=\s*(\d+)/);
-        if (m) {
-          const currentFrame = parseInt(m[1], 10);
-          onProgress(currentFrame);
-        }
-      }
-    });
-  } else {
-    ffmpegProcess.stdout.resume();
-  }
-  await new Promise((resolve, reject) => {
-    let failed = false;
-    const abort = () => ffmpegProcess.kill('SIGKILL');
-    controller.signal.addEventListener('abort', abort, { once: true });
-    ffmpegProcess.once('error', () => { failed = true; });
-    ffmpegProcess.once('close', code => {
-      controller.signal.removeEventListener('abort', abort);
-      if (code === 0 && !failed && !controller.signal.aborted) resolve();
-      else reject(new Error(`FFmpeg failed (code ${code}).`));
-    });
-    if (controller.signal.aborted) abort();
-  });
-  controller.signal.throwIfAborted();
+// Retained export: the shared production encoder, with `totalVideoFrames` as the exact cap.
+function encodeFfmpegVideo({ totalVideoFrames, expectedFrames = totalVideoFrames, ...options }) {
+  return encodeTimelapseVideo({ ...options, expectedFrames });
 }
 
 function formatTimelapseRenderError(err) {
@@ -106,7 +44,11 @@ function formatTimelapseRenderError(err) {
     return 'The camera photos for this period could not be read or are missing. The previous timelapse video was kept.';
   }
   if (err.code === 'TIMELAPSE_NO_MATCHING_FRAMES') {
-    return 'No camera photos were found matching the selected dates, times, and quality settings. (Note: continuous camera uploads on this server started on June 1, 2026).';
+    return 'No camera photos were found matching the selected dates, times, and quality settings.';
+  }
+  if (err.code === 'TIMELAPSE_RANGE_INVALID') return rangeInvalidBody(err).error;
+  if (err.code === 'TIMELAPSE_ENCODE_VERIFICATION') {
+    return 'Video encoding did not complete. Existing videos were left unchanged.';
   }
   if (err.code === 'TIMELAPSE_QUALITY_BUSY') {
     return 'Another timelapse is currently being prepared. Please wait a moment and try again.';
@@ -140,7 +82,7 @@ function stageRenderConcatList({
   const tempDir = createScratchDirectory();
   const listPath = path.join(tempDir, 'ffmpeg_timelapse_list.txt');
   const effectiveDuration = frameDuration || allPhotosFrameDurationSeconds;
-  const totalVideoFrames = Math.max(1, Math.round(photos.length * effectiveDuration * timelapseOutputFps));
+  const totalVideoFrames = expectedEncodedFrames(photos.length, effectiveDuration, timelapseOutputFps);
   const listContent = buildFfmpegConcatList(encodingPhotos, effectiveDuration, { crossfade });
   fs.writeFileSync(listPath, listContent, 'utf8');
   return { tempDir, listPath, totalVideoFrames };
@@ -185,12 +127,18 @@ async function cleanupRenderExecution({
       renderState.error = 'Timelapse staging cleanup failed; its space remains reserved. Free space and retry cleanup before another render.';
       renderState.stabilization = null;
       renderState.stabilizationVideoIdentity = null;
+      clearCoverage(renderState);
     }
   }
   if (terrariumControllers.get(terrariumId) === controller) {
     terrariumControllers.delete(terrariumId);
   }
   controllers.delete(controller);
+}
+
+function clearCoverage(renderState) {
+  renderState.coverage = null;
+  renderState.coverageVideoIdentity = null;
 }
 
 function finalizeRenderSuccess({
@@ -202,7 +150,9 @@ function finalizeRenderSuccess({
   renderState,
   logger,
   fs,
-  stabilization
+  stabilization,
+  coverage,
+  encodedFrameCount
 }) {
   fs.renameSync(tempOutputPath, outputPath);
   renderState.renderPublished = true;
@@ -219,11 +169,17 @@ function finalizeRenderSuccess({
 
   try {
     const stat = fs.statSync(outputPath);
-    renderState.stabilizationVideoIdentity = `${outputPath}:${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+    const identity = videoArtifactIdentity(outputPath, stat);
+    renderState.stabilizationVideoIdentity = identity;
     renderState.stabilization = sanitizeStabilization(stabilization, renderState.stabilize);
+    // Coverage is bound to this artifact only after the encoder count was verified and published.
+    renderState.coverageVideoIdentity = identity;
+    renderState.coverage = coverage ? { ...coverage, encodedFrameCount } : null;
   } catch (_) {
     renderState.stabilizationVideoIdentity = null;
     renderState.stabilization = null;
+    renderState.coverageVideoIdentity = null;
+    renderState.coverage = null;
   }
 }
 
@@ -237,6 +193,7 @@ function handleRenderFailure(err, { controller, renderState, logger }) {
     renderState.error = null;
     renderState.stabilization = null;
     renderState.stabilizationVideoIdentity = null;
+    clearCoverage(renderState);
   } else {
     logger.error('[Timelapse Render] Background render failed.');
     renderState.status = 'error';
@@ -246,6 +203,7 @@ function handleRenderFailure(err, { controller, renderState, logger }) {
     renderState.error = formatTimelapseRenderError(err);
     renderState.stabilization = null;
     renderState.stabilizationVideoIdentity = null;
+    clearCoverage(renderState);
     if (err.quality) renderState.quality = err.quality;
   }
 }
@@ -354,17 +312,23 @@ function createTimelapseRouter(deps) {
   }
 
   function selectionOptions(input) {
-    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
     const mode = input.mode === 'daily-best' ? 'daily-best' : 'all';
     const crossfade = input.crossfade === undefined
       ? mode === 'daily-best'
       : (input.crossfade === true || input.crossfade === 'true');
-    const range = {
-      startDate: typeof input.startDate === 'string' && datePattern.test(input.startDate) ? input.startDate : null,
-      endDate: typeof input.endDate === 'string' && datePattern.test(input.endDate) ? input.endDate : null,
-      startMinute: parseClockToMinutes(input.startTime),
-      endMinute: parseClockToMinutes(input.endTime)
+    // Inspect the RAW inputs: the lenient clock parser would turn a bad value into "unrestricted".
+    // Blank/absent limits stay unrestricted; any other invalid value is rejected, never widened.
+    const clockMinute = value => {
+      if (value == null || (typeof value === 'string' && value.trim() === '')) return null;
+      const minute = parseClockToMinutes(value);
+      return minute === null ? Number.NaN : minute;
     };
+    const range = normalizeRange({
+      startDate: input.startDate,
+      endDate: input.endDate,
+      startMinute: clockMinute(input.startTime),
+      endMinute: clockMinute(input.endTime)
+    });
     if (mode === 'daily-best') {
       return { mode, crossfade, range };
     }
@@ -403,11 +367,15 @@ function createTimelapseRouter(deps) {
       });
       const { photos, frameDuration } = await (runtimeLifecycle ? runtimeLifecycle.run('timelapse-download', select) : select());
       const effectiveDuration = frameDuration || allPhotosFrameDurationSeconds;
-      const listContent = buildFfmpegConcatList(photos, effectiveDuration, { crossfade: options.crossfade });
+      const listContent = buildFfmpegConcatList(photos, effectiveDuration, {
+        crossfade: options.crossfade, outputFps: timelapseOutputFps
+      });
+      res.setHeader('X-Timelapse-Expected-Frames', String(expectedEncodedFrames(photos.length, effectiveDuration, timelapseOutputFps)));
       res.setHeader('Content-Type', 'text/plain');
       res.setHeader('Content-Disposition', 'attachment; filename="ffmpeg_timelapse_list.txt"');
       res.send(listContent);
     } catch (err) {
+      if (err.code === TIMELAPSE_RANGE_INVALID) return res.status(400).json(rangeInvalidBody(err));
       if (err.code === 'TIMELAPSE_QUALITY_BUSY') {
         res.setHeader('Retry-After', '1');
         return res.status(503).json({ code: err.code, retryable: true, error: 'Another timelapse is currently being prepared. Please wait a moment and try again.' });
@@ -481,7 +449,9 @@ function createTimelapseRouter(deps) {
     delete publicRenderState.stabilizationVideoIdentity;
 
     delete publicRenderState.renderPublished;
+    delete publicRenderState.coverageVideoIdentity;
     publicRenderState.stabilization = projectStabilization(renderState, videoPath, exists, stats);
+    publicRenderState.coverage = projectCoverage(renderState, videoPath, exists, stats);
     res.json({
       ...publicRenderState,
       posterUrl: renderState.posterThumbnail?.url || renderState.posterUrl,
@@ -532,6 +502,7 @@ function createTimelapseRouter(deps) {
         renderState.outputPath = null;
         renderState.stabilization = null;
         renderState.stabilizationVideoIdentity = null;
+        clearCoverage(renderState);
       }
       res.json(result);
     } catch (err) {
@@ -572,6 +543,14 @@ function createTimelapseRouter(deps) {
         posterUrl: renderState.posterUrl
       });
     }
+    // Reject an invalid range before any render state, controller, scratch or selector work.
+    let options;
+    try {
+      options = selectionOptions(req.body || {});
+    } catch (err) {
+      if (err.code === TIMELAPSE_RANGE_INVALID) return res.status(400).json(rangeInvalidBody(err));
+      throw err;
+    }
     const renderState = getRenderState(req.tPaths.terrariumId);
     if (renderState.status === 'rendering' || terrariumControllers.has(req.tPaths.terrariumId)) {
       return res.status(409).json({ message: 'Timelapse generation is already in progress.' });
@@ -595,7 +574,6 @@ function createTimelapseRouter(deps) {
     const { output, downscaleHd } = req.body || {};
     const selectOutput = output === 'dated' ? 'dated' : 'overwrite';
     const shouldDownscaleHd = downscaleHd === true;
-    const options = selectionOptions(req.body || {});
 
     let videoFilename = 'timelapse.mp4';
     if (selectOutput === 'dated') {
@@ -624,6 +602,7 @@ function createTimelapseRouter(deps) {
     renderState.stabilize = stabilize;
     renderState.stabilization = stabilize ? { status: 'pending' } : { status: 'off', alignedFrames: 0, retainedArea: 1 };
     renderState.stabilizationVideoIdentity = null;
+    clearCoverage(renderState);
     renderState.renderPublished = false;
 
     options.signal = controller.signal;
@@ -645,11 +624,14 @@ function createTimelapseRouter(deps) {
           renderState.phase = update?.phase || renderState.phase;
         };
         const prepared = await prepareRenderFrames(req.tPaths, { ...options, stabilize, onProgress });
-        const { photos, quality, encodingPhotos, frameDuration, cleanup, stabilization, verifyEncodingPhotos } = prepared;
+        const { photos, quality, encodingPhotos, frameDuration, cleanup, stabilization, verifyEncodingPhotos, coverage } = prepared;
         cleanupFrames = cleanup;
         stagedStabilization = stabilization;
         controller.signal.throwIfAborted();
         renderState.quality = quality;
+        // Describes the current job only; no artifact identity is bound until verified publication.
+        renderState.coverage = coverage ? { ...coverage, encodedFrameCount: null } : null;
+        renderState.coverageVideoIdentity = null;
         assertMatchingFrames(photos);
         const posterUrl = timelapseImageUrl(photos[0], req.tPaths.terrariumId);
         renderState.posterUrl = posterUrl;
@@ -692,7 +674,7 @@ function createTimelapseRouter(deps) {
           renderState.action = `Encoding video with FFmpeg (${clamped} of ${totalVideoFrames} frames)…`;
         };
 
-        await encodeFfmpegVideo({
+        const encodedFrameCount = await encodeTimelapseVideo({
           spawn,
           listPath,
           tempOutputPath,
@@ -701,7 +683,7 @@ function createTimelapseRouter(deps) {
           shouldDownscaleHd,
           timelapseHdScaleFilter,
           crossfade: options.crossfade,
-          totalVideoFrames,
+          expectedFrames: totalVideoFrames,
           onProgress: onEncodeProgress,
           controller,
           logger
@@ -722,7 +704,9 @@ function createTimelapseRouter(deps) {
           renderState,
           logger,
           fs,
-          stabilization: stagedStabilization
+          stabilization: stagedStabilization,
+          coverage: renderState.coverage,
+          encodedFrameCount
         });
         tempOutputPath = null;
       } catch (err) {
@@ -754,6 +738,7 @@ function createTimelapseRouter(deps) {
       renderState.status = 'error';
       renderState.stabilization = null;
       renderState.stabilizationVideoIdentity = null;
+      clearCoverage(renderState);
     });
     else void render();
 
@@ -788,6 +773,7 @@ function createTimelapseRouter(deps) {
     renderState.error = null;
     renderState.stabilization = null;
     renderState.stabilizationVideoIdentity = null;
+    clearCoverage(renderState);
     res.json({ message: 'Timelapse generation cancelled.' });
   });
 

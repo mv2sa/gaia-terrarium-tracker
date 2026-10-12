@@ -77,6 +77,19 @@ test('date and clock APIs preserve invalid, path-only, inclusive and unrestricte
   expect(allPhotosCrossfade).toContain('duration 0.023333');
   expect(allPhotosCrossfade).toContain('duration 0.010000');
   expect(service.buildFfmpegConcatList(['/a.jpg'], 0.5, { crossfade: true })).toContain("file '/a.jpg'");
+  // Every file entry declares the high-resolution packet clock; the last source gets two terminal
+  // copies (first with its own interval, second bare) and the sum of durations is drift-free.
+  const lines = service.buildFfmpegConcatList(['/a.jpg', '/b.png'], 10 / 37, { crossfade: false }).trim().split('\n');
+  expect(lines).toEqual([
+    "file '/a.jpg'", 'option framerate 30000', 'duration 0.270270',
+    "file '/b.png'", 'option framerate 30000', 'duration 0.270271',
+    "file '/b.png'", 'option framerate 30000', 'duration 0.270270',
+    "file '/b.png'", 'option framerate 30000'
+  ]);
+  const many = service.buildFfmpegConcatList(Array.from({ length: 37 }, (_, i) => `/f${i}.jpg`), 10 / 37);
+  const total = many.split('\n').filter(l => l.startsWith('duration ')).slice(0, 37)
+    .reduce((sum, l) => sum + Math.round(Number(l.slice(9)) * 1e6), 0);
+  expect(total).toBe(10000000);
   expect(service.cameraFramesForDate('2026-06-18')).toEqual([]);
   expect(service.getAllPhotosRecursive('/absent')).toEqual([]);
 });
