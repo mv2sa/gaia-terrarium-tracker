@@ -2,8 +2,8 @@
 project: "Timelapse Completeness"
 description: "Preserve selected timelapse frames and explain rendered range, exclusions, and sampling."
 status: active
-current: "Structural corrections independently verified; fresh exact-candidate gate and bounded review delta pending."
-next: "Complete the fresh full gate, then commit, merge, publish the reserved release and deploy app-only."
+current: "#922 merged as 393cff99 with exact reviewed/gated tree; 3.12.7 reserved for app-only publication and deployment."
+next: "Publish and verify dual images, deploy the merged app slice, then close delivery evidence and safe cleanup."
 updated: "2026-10-12"
 ---
 
@@ -197,8 +197,40 @@ This is preparation evidence only; full candidate acceptance remains pending.
 | --- | --- | --- |
 | TC-00 investigation and qualification | Complete | Independent encoder contract and delivery map reconciled; 90 baseline tests passed. |
 | TC-01 integrated implementation | Complete | Parent verified 239 encoder/route tests, 108 selection tests, 130 frontend tests and 36 real-FFmpeg Bookworm cases. |
-| TC-02 verified repository delivery | Pending | Exact local full gate, independent review, linked PR and merged-tree verification. |
-| TC-03 app-only deployment and handoff | Pending | Authorized after TC-02; preserve rollback and operational holds; owner acceptance separate. |
+| TC-02 verified repository delivery | Complete | #922 merged as `393cff99`; exact 39/39 local gate and independent review, identical merged tree verified. |
+| TC-03 app-only deployment and handoff | In progress | 3.12.7 reserved at merged source; publication/deployment pending, rollback and operational holds retained. |
+
+## Repository delivery and release checkpoint
+
+The fresh exact candidate passed all 39 local commands, including all three blocking visuals:
+run `619ac258-e021-4d2a-a4a7-7f820950845e`, 1,362.876 seconds, tree
+`82afac9df0de252ced1447241c85cf6980e7ef49`, comparison base `996b22fd`. Both the implementation
+commit `b3a96201` and merged #922 source `393cff99f9f9b93a62282abad97b01ceb1bc3856` have that
+identical reviewed tree. The parent verified the merge ancestry and no source change at merge.
+
+Full evidence: 751 Node suites / 13,273 tests passed (five existing skipped suites, 14 skipped
+tests), both Node coverage policies passed, 2,496 frontend tests, 1,063 sensor tests, 517 vision
+tests, browser cases 193/2/12/7, and visual cases 60/2/13. Independent review approved the full
+candidate and the final six-file export/reference delta with no must-fix findings.
+
+This isolated worktree had the normal Husky path configured but lacked its ignored generated
+shims, so the initial commit/push did not execute them. The standard repository installer restored
+them without changing tracked files. Before PR creation the parent ran the official pre-push API
+against the original new-ref update, verified fresh commit-context checks and exact receipt reuse,
+and confirmed the candidate fingerprint unchanged. An earlier foreground audit exceeded 120
+seconds and was not counted as success; the bounded background audit completed successfully.
+
+Post-merge hosted CI run `38223285333` failed before starting any job. Its annotation states that
+account payments/spending limits prevented execution; there is no hosted test result or regression
+evidence. This is recorded as blocked hosted execution, not a passed CI run or a blanket waiver.
+The owner explicitly authorized exact local validation as the source of truth and non-required
+hosted runs not delaying delivery. No branch protection was bypassed; normal merge reported CLEAN.
+
+Release 3.12.7 availability was checked in Git, the append-only ledger and both image namespaces,
+then reserved at the verified merged source using the dry-run-first reservation tool. No existing
+ledger line was altered. The feature branch was provably merged and deleted locally/remotely;
+the same clean integration worktree now owns only release evidence/ledger work. App publication
+and deployment are still pending at this checkpoint; they must not be mistaken for acceptance.
 
 ## Scope boundaries
 
