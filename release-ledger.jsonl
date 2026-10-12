@@ -112,3 +112,5 @@
 {"version":"3.12.4","revision":"d697101b3fcf448fc258816ec7f07d4dfeebef38","reserved_at":"2026-10-09T23:08:57.059Z","reserved_by":"mv2sa"}
 {"version":"3.12.6","revision":"b7b952d2356d35c03db980c0b36f5265fa9e4d02","reserved_at":"2026-10-11T04:54:54.159Z","reserved_by":"mv2sa"}
 {"version":"3.12.7","revision":"393cff99f9f9b93a62282abad97b01ceb1bc3856","reserved_at":"2026-10-12T08:25:27.757Z","reserved_by":"issue-917-delivery"}
+{"version":"3.13.0","revision":"8a44b789504967659fb842fc4bbca57dc1ca556f","reserved_at":"2026-10-12T17:36:01.974Z","reserved_by":"keeper-reports"}
+{"version":"3.13.1","revision":"4cef1409b72a7bd7ebc1bfdcf4b311d70dc62dbf","reserved_at":"2026-10-12T19:24:03.776Z","reserved_by":"keeper-reports"}

@@ -34,18 +34,23 @@ async function browserSession(testInfo, viewport = { width: 1280, height: 900 })
   await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
   await context.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: '' }));
   const page = await context.newPage();
-  const errors = [], retired = [];
+  const errors = [], retired = [], reports = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('request', request => {
-    if (/\/api\/(?:report(?:s|\/|\?)|generate-report|diagnostic(?:\/|\?|$)|oracle|vision|last-sighting|unconfirmed-sightings|catch-up|analyze|beta-privacy-consent|safety\/acceptance|trends(?:\?|$)|care-sheet\/generate|environment-targets\/generate)/.test(request.url())) retired.push(request.url());
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === '/api/reports' || pathname === '/api/reports/progress') {
+      reports.push({ pathname, method: request.method() });
+    } else if (/^\/api\/(?:report(?:\/|$)|generate-report|context-dump|data-report\/progress|diagnostic(?:\/|$)|oracle|vision|last-sighting|unconfirmed-sightings|catch-up|analyze|beta-privacy-consent|safety\/acceptance|trends(?:$)|care-sheet\/generate|environment-targets\/generate)/.test(pathname)) {
+      retired.push(request.url());
+    }
   });
-  return { browser, page, errors, retired };
+  return { browser, page, errors, retired, reports };
 }
 
 test('retained critical tabs render without browser errors or provider requests', async ({}, testInfo) => {
   seedWorkspace();
-  const { browser, page, errors, retired } = await browserSession(testInfo);
+  const { browser, page, errors, retired, reports } = await browserSession(testInfo);
   try {
     await page.goto('/?tab=tab-report', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('#terrarium-logo-name')).toHaveText(smokeTerrarium.name);
@@ -55,6 +60,7 @@ test('retained critical tabs render without browser errors or provider requests'
       ['tab-overview', '#tab-overview-heading', '#overview-grid .overview-card'],
       ['tab-timeline', '#btn-caretaker-toggle', '#timeline-list .empty-state'],
       ['tab-trends', '.chart-range-strip', '#sensor-trends-card[aria-busy="false"]'],
+      ['tab-reports', '#tab-reports-heading', '#reports-form'],
       ['tab-settings', '#setup-validation-section', '#settings-subpage-chip-setup-hardware[aria-current="page"]']
     ];
     for (const [id, key, ready] of tabs) {
@@ -62,11 +68,20 @@ test('retained critical tabs render without browser errors or provider requests'
       await expect(page.locator(`#${id}`)).toHaveClass(/active/);
       await expect(page.locator(key)).toBeVisible();
       await expect(page.locator(ready)).toBeVisible();
+      if (id === 'tab-reports') {
+        await expect(page.locator('#reports-scope')).toHaveValue(smokeTerrarium.id);
+        await expect(page.locator('#date-select')).toBeHidden();
+        expect(reports).toEqual([]);
+      }
       if (id === 'tab-timeline') await expect(page.locator('#timeline-upload-dropzone')).toBeVisible();
     }
     await page.locator('#settings-subpage-chip-data-support').click();
-    await expect(page.locator('#data-report-section')).toBeVisible();
+    await expect(page.locator('#data-report-section, #btn-download-llm-context')).toHaveCount(0);
     await expect(page.locator('#historical-archive-section')).toBeVisible();
+    await expect(page.locator('#support-diagnostics-section')).toBeVisible();
+    await expect(page.locator('#support-diagnostics-section')).toContainText('Download a local, redacted diagnostics bundle');
+    await expect(page.locator('#btn-download-diagnostics')).toHaveCount(1);
+    expect(reports).toEqual([]);
     expect(retired).toEqual([]);
     expect(errors).toEqual([]);
   } finally { await browser.close(); }

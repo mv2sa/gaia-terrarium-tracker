@@ -16,6 +16,7 @@ export function createInitialAppState({ now = () => new Date() } = {}) {
     evidenceEpoch: 0,
     overviewView: null,
     timelineView: null,
+    reportsView: null,
     timelineTypes: ['camera', 'upload', 'note'],
     uploadsFetchGeneration: 0,
     uploadsVisibleCount: 24,

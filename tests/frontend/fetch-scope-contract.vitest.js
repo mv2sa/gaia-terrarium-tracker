@@ -1,8 +1,35 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-async function loadApp(search = '') {
+const REPORT_SECTIONS = ['targets', 'schedules', 'residents', 'profiles', 'notes', 'weights', 'lengths', 'sensors', 'plants', 'cleanup_crew', 'substrate'];
+
+function reportsMarkup() {
+  const checkboxes = REPORT_SECTIONS.map(key => `<input id="chk-report-${key.replace('_', '-')}" type="checkbox" checked>`).join('');
+  return `
+    <section id="tab-reports" class="tab-pane">
+      <form id="reports-form" aria-busy="false">
+        <select id="reports-scope"></select>
+        <select id="reports-timeframe"><option value="30" selected>30 days</option></select>
+        <div id="reports-custom-range" hidden></div>
+        <input id="reports-start-date"><input id="reports-end-date">
+        <fieldset id="reports-sections">${checkboxes}</fieldset>
+        <button id="btn-generate-report" type="submit">Generate report</button>
+        <p id="reports-status"></p>
+        <div id="reports-progress" hidden></div>
+        <p id="reports-error" hidden></p>
+      </form>
+      <div id="reports-result" hidden>
+        <button id="btn-download-report" disabled></button>
+        <div id="reports-metadata"></div><div id="reports-summary"></div>
+        <div id="reports-details-content"></div><div id="reports-markdown-text"></div>
+      </div>
+    </section>
+  `;
+}
+
+async function loadApp(search = '', shellMarkup = '') {
   vi.resetModules();
   document.body.innerHTML = `
+    ${shellMarkup}
     <input id="date-select">
     <form id="config-form"></form>
     <input id="file-input">
@@ -128,5 +155,148 @@ describe('terrarium-scoped window.fetch contract', () => {
     await window.fetch('/api/sensors/history?range=1d');
 
     expect(fetchMock).toHaveBeenLastCalledWith('/api/sensors/history?range=1d', undefined);
+  });
+
+  it('requests Reports with explicit scope exactly once and forwards the abort signal', async () => {
+    const { fetchMock } = await loadApp('?terrarium=header-enclosure');
+    const { appContext } = await import('../../public/app/runtime-context.js');
+    const controller = new AbortController();
+
+    await appContext.deps.requestReport({
+      scopeId: 'room-reference',
+      range: { timeframe: '30' },
+      sections: { targets: true, residents: false },
+      reportId: 'report 1',
+      signal: controller.signal
+    });
+
+    const [reportUrl, reportOptions] = fetchMock.mock.calls[0];
+    const parsed = new URL(reportUrl, 'http://localhost');
+    expect(parsed.pathname).toBe('/api/reports');
+    expect([...parsed.searchParams.entries()]).toEqual([
+      ['reportId', 'report 1'], ['timeframe', '30'], ['targets', 'true'],
+      ['residents', 'false'], ['terrarium', 'room-reference']
+    ]);
+    expect(reportOptions.signal).toBe(controller.signal);
+
+    await appContext.deps.requestReportProgress({ scopeId: 'room-reference', reportId: 'report 1', signal: controller.signal });
+    const progressUrl = new URL(fetchMock.mock.calls[1][0], 'http://localhost');
+    expect(progressUrl.pathname).toBe('/api/reports/progress');
+    expect(progressUrl.searchParams.getAll('terrarium')).toEqual(['room-reference']);
+    expect(progressUrl.searchParams.get('reportId')).toBe('report 1');
+  });
+
+  it('opens Reports with a separate scope without changing the active header enclosure', async () => {
+    const shellMarkup = `
+      <button class="tab-btn active" data-tab="tab-overview">Overview</button>
+      <button class="tab-btn" data-tab="tab-reports">Reports</button>
+      <section id="tab-overview" class="tab-pane active">
+        <a id="open-scoped-reports" href="/?tab=tab-reports&amp;terrarium=header-enclosure&amp;reportScope=room-reference"
+          data-scoped-view="tab-reports" data-terrarium="room-reference">Reports</a>
+      </section>
+      ${reportsMarkup()}
+    `;
+    const { fetchMock } = await loadApp('?tab=tab-overview&terrarium=header-enclosure', shellMarkup);
+    const { appContext } = await import('../../public/app/runtime-context.js');
+    appContext.state.terrariumsRegistry = [
+      { id: 'header-enclosure', role: 'animal', name: 'Header Enclosure' },
+      { id: 'room-reference', role: 'reference', name: 'Room Reference' }
+    ];
+    appContext.state.defaultTerrarium = 'header-enclosure';
+    const { bindShellListeners } = await import('../../public/app/features/core/event-listeners.js');
+    const navigation = new AbortController();
+    const fetchConfig = vi.fn();
+    bindShellListeners(appContext, {
+      getActiveTabId: appContext.deps.getActiveTabId,
+      switchTab: appContext.deps.switchTab,
+      syncStateToUrl: appContext.deps.syncStateToUrl,
+      loadStateFromUrl: appContext.deps.loadStateFromUrl,
+      fetchConfig,
+      fetchData: vi.fn(),
+      loadTrends: vi.fn(),
+      showConfirmDialog: vi.fn(),
+      closeCaretakerModal: vi.fn(),
+      confirmDiscardSettingsChanges: vi.fn().mockResolvedValue(true),
+      confirmSettingsSubPageSwitch: vi.fn().mockResolvedValue(true),
+      activateSettingsSubPage: vi.fn(),
+      isValidSettingsSectionId: vi.fn(() => false),
+      resolveSettingsSubPageId: vi.fn(() => 'setup-hardware'),
+      settingsSubPageById: vi.fn(() => ({ label: 'Setup & Hardware' })),
+      openModal: vi.fn(),
+      closeModal: vi.fn(),
+      isModalOpen: vi.fn(() => false),
+      lockBodyScroll: vi.fn(),
+      unlockBodyScroll: vi.fn(),
+      setLightboxMedia: vi.fn(),
+      closeImageLightbox: vi.fn()
+    }, { signal: navigation.signal });
+
+    document.getElementById('open-scoped-reports').click();
+    await vi.waitFor(() => expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports'));
+    expect(appContext.state.reportsView.scopeId).toBe('room-reference');
+    expect(appContext.state.activeTerrarium).toBe('header-enclosure');
+    expect(new URLSearchParams(location.search).get('terrarium')).toBe('header-enclosure');
+    expect(new URLSearchParams(location.search).get('reportScope')).toBe('room-reference');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/reports'))).toBe(false);
+
+    window.history.replaceState({ date: appContext.state.selectedDate, tab: 'tab-overview', terrarium: 'header-enclosure' }, '', `/?date=${appContext.state.selectedDate}&tab=tab-overview&terrarium=header-enclosure`);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+    await vi.waitFor(() => expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-overview'));
+    expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-overview');
+    expect(appContext.state.reportsView.result).toBeNull();
+
+    window.history.replaceState({ date: appContext.state.selectedDate, tab: 'tab-reports', terrarium: 'header-enclosure', reportScope: 'room-reference' }, '', `/?date=${appContext.state.selectedDate}&tab=tab-reports&terrarium=header-enclosure&reportScope=room-reference`);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+    await vi.waitFor(() => expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports'));
+
+    expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
+    expect(appContext.state.reportsView.scopeId).toBe('room-reference');
+    expect(appContext.state.activeTerrarium).toBe('header-enclosure');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/reports'))).toBe(false);
+
+    const cancelRequest = vi.fn();
+    Object.assign(appContext.state.reportsView, { busy: true, scopeId: 'room-reference', cancel: cancelRequest });
+    appContext.state.dataReportGenerating = true;
+    appContext.deps.switchTab('tab-overview');
+    expect(cancelRequest).toHaveBeenCalledOnce();
+    expect(appContext.state.reportsView.busy).toBe(false);
+    expect(appContext.state.dataReportGenerating).toBe(false);
+    appContext.deps.syncStateToUrl(appContext.state.selectedDate, 'tab-overview', 'header-enclosure');
+    expect(new URLSearchParams(location.search).has('reportScope')).toBe(false);
+    expect(fetchConfig).toHaveBeenCalledTimes(2);
+    navigation.abort();
+  });
+
+  it('enters an unknown explicit deep-link scope without defaulting or generating a report', async () => {
+    const shellMarkup = `
+      <button class="tab-btn active" data-tab="tab-overview">Overview</button>
+      <button class="tab-btn" data-tab="tab-reports">Reports</button>
+      <section id="tab-overview" class="tab-pane active"></section>
+      ${reportsMarkup()}
+    `;
+    const { fetchMock } = await loadApp(
+      '?date=2026-10-12&tab=tab-reports&terrarium=header-enclosure&reportScope=unknown-explicit', shellMarkup
+    );
+    const { appContext } = await import('../../public/app/runtime-context.js');
+    appContext.state.terrariumsRegistry = [{ id: 'header-enclosure', role: 'animal', name: 'Header Enclosure' }];
+    appContext.state.defaultTerrarium = 'header-enclosure';
+
+    appContext.deps.loadStateFromUrl();
+
+    expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
+    expect(appContext.state.activeTerrarium).toBe('header-enclosure');
+    expect(appContext.state.reportsView.scopeId).toBe('unknown-explicit');
+    expect(document.getElementById('reports-scope').value).toBe('unknown-explicit');
+    expect(document.getElementById('btn-generate-report').disabled).toBe(true);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/reports'))).toBe(false);
+  });
+
+  it('does not expose a Reports error response body', async () => {
+    const { fetchMock } = await loadApp('?terrarium=header-enclosure');
+    const { appContext } = await import('../../public/app/runtime-context.js');
+    fetchMock.mockResolvedValueOnce({ ok: false, json: () => Promise.resolve({ error: '/private/path/secret' }) });
+
+    await expect(appContext.deps.requestReport({ scopeId: 'unknown-explicit' })).rejects.toThrow('Reports could not be generated for this scope.');
+    expect(fetchMock.mock.calls[0][0]).toContain('terrarium=unknown-explicit');
   });
 });

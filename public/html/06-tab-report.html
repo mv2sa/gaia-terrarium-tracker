@@ -19,3 +19,70 @@
             <div id="onboarding-checklist-items" class="onboarding-checklist-items"></div>
           </div>
         </div>
+        <div class="tab-pane reports-workspace" id="tab-reports">
+          <header class="evidence-view-heading">
+            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Review a selected range of retained records. Generate a summary, explore the full evidence, and take the same report with you.</p></div>
+          </header>
+          <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate>
+            <h3>Choose your report</h3>
+            <p class="evidence-meta">Generated on demand from retained records. Nothing is sent to an external service.</p>
+            <div class="reports-control-grid">
+              <div class="form-group">
+                <label for="reports-scope">Report scope</label>
+                <select id="reports-scope" class="custom-select" aria-describedby="reports-scope-help" data-dirty-ignore="true"><option value="">Loading report scopes…</option></select>
+                <small id="reports-scope-help" class="evidence-meta">Report scope is separate from the enclosure selected in the header.</small>
+              </div>
+              <div class="form-group">
+                <label for="reports-timeframe">Timeframe</label>
+                <select id="reports-timeframe" class="custom-select" aria-describedby="reports-timeframe-help" data-dirty-ignore="true">
+                  <option value="3">3 days</option>
+                  <option value="7">7 days</option>
+                  <option value="14">14 days</option>
+                  <option value="30" selected>30 days</option>
+                  <option value="90">90 days</option>
+                  <option value="365">1 year</option>
+                  <option value="custom">Custom date range</option>
+                </select>
+                <small id="reports-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small>
+              </div>
+            </div>
+            <div id="reports-custom-range" class="reports-control-grid" hidden>
+              <div class="form-group"><label for="reports-start-date">Start date</label><input type="date" id="reports-start-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
+              <div class="form-group"><label for="reports-end-date">End date</label><input type="date" id="reports-end-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
+              <p id="reports-custom-help" class="evidence-meta reports-grid-wide">Up to 366 inclusive calendar dates, in the installation timezone. A range ending today is partial through generation time.</p>
+            </div>
+            <fieldset id="reports-sections" class="data-report-fieldset"><legend>Include sections</legend><div class="reports-section-choices">
+              <label class="form-check"><input type="checkbox" id="chk-report-targets" data-dirty-ignore="true" checked> Targets</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-schedules" data-dirty-ignore="true" checked> Schedules</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-residents" data-dirty-ignore="true" checked> Residents</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-profiles" data-dirty-ignore="true" checked> Care profiles</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-notes" data-dirty-ignore="true" checked> Notes</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-weights" data-dirty-ignore="true" checked> Weights</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-lengths" data-dirty-ignore="true" checked> Resident lengths</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-sensors" data-dirty-ignore="true" checked> Sensors</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-plants" data-dirty-ignore="true" checked> Plants</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-cleanup-crew" data-dirty-ignore="true" checked> Cleanup crew</label>
+              <label class="form-check"><input type="checkbox" id="chk-report-substrate" data-dirty-ignore="true" checked> Substrate</label>
+            </div></fieldset>
+            <div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" aria-describedby="reports-generation-help" disabled>Generate report</button><p id="reports-generation-help" class="evidence-meta">Large ranges can take several minutes. Keep this page open until the report is ready.</p></div>
+            <div id="reports-progress" class="reports-progress" hidden>
+              <div class="reports-progress-heading"><span id="reports-progress-stage">Preparing report…</span><span id="reports-progress-elapsed">0s elapsed</span></div>
+              <progress aria-label="Report generation in progress"></progress>
+              <p id="reports-progress-notice" class="evidence-meta" hidden>Progress updates are unavailable. The report request is still running.</p>
+            </div>
+            <p id="reports-error" class="reports-error" role="alert" hidden></p>
+          </form>
+          <p id="reports-status" class="reports-status evidence-meta" role="status" aria-live="polite" aria-atomic="true"></p>
+          <p class="reports-safety evidence-meta">Monitoring support, not veterinary advice. Missing evidence is not a welfare assessment.</p>
+          <section id="reports-result" aria-labelledby="reports-result-heading" hidden>
+            <header class="reports-result-heading"><h2 id="reports-result-heading" tabindex="-1">Report summary</h2><button type="button" id="btn-download-report" class="btn secondary" disabled>Download Markdown (.md)</button></header>
+            <div id="reports-metadata" class="glass-card reports-metadata"></div>
+            <div id="reports-summary" class="reports-summary"></div>
+            <details id="reports-details" class="glass-card reports-details">
+              <summary>Full report details</summary>
+              <p class="evidence-meta">All returned records, probes, windows and schedule-response evidence. Expand nested fields for their complete entries; no rows are sampled away.</p>
+              <div id="reports-details-content"></div>
+              <details id="reports-markdown" class="reports-section-text"><summary>Complete Markdown</summary><pre id="reports-markdown-text" class="reports-markdown-text"></pre></details>
+            </details>
+          </section>
+        </div>

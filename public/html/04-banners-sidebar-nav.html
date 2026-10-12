@@ -7,7 +7,7 @@
   </div>
   <main class="app-layout">
     <aside class="control-panel" aria-label="Control panel">
-      <nav class="sidebar-nav glass-card" aria-label="Enclosure views">
+      <nav class="sidebar-nav glass-card" aria-label="Enclosure views" data-report-navigation>
         <button type="button" class="tab-btn active" data-tab="tab-overview" aria-current="page">
           <span class="nav-icon" aria-hidden="true">🏡</span><span class="nav-label">Overview</span>
         </button>
@@ -15,9 +15,12 @@
           <span class="nav-icon" aria-hidden="true">📸</span><span class="nav-label">Timeline</span>
         </button>
         <button type="button" class="tab-btn" data-tab="tab-trends">
-          <span class="nav-icon">📊</span><span class="nav-label">Trends</span>
+          <span class="nav-icon" aria-hidden="true">📊</span><span class="nav-label">Trends</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="tab-reports">
+          <span class="nav-icon" aria-hidden="true">📋</span><span class="nav-label">Reports</span>
         </button>
         <button type="button" class="tab-btn" data-tab="tab-settings">
-          <span class="nav-icon">⚙️</span><span class="nav-label">Settings</span>
+          <span class="nav-icon" aria-hidden="true">⚙️</span><span class="nav-label">Settings</span>
         </button>
       </nav>

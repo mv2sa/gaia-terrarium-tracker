@@ -1,6 +1,6 @@
 # Gaia Terrarium Tracker Design Guide
 
-The [retained interface contract](docs/features/retained-frontend.md) defines Settings, browser clocks, draft-safe idle return and care actions. [Overview and Timeline](docs/features/overview-timeline.md#ui-design-and-interaction) owns metadata disclosures, mean cohorts with visible extremes, unavailable checklists and enclosure themes. [Selective backup](docs/features/blue-whale-selective-backup.md) uses native choice cards and staged-byte confirmation; [sensor recovery](docs/features/blue-whale-bw07-recovery.md#53-user-interface-and-dormant-status-notice) adds explicit full-installation scope and dormant-copy counts, never browser activation. Preserve forest/glass design, unavailable states and accessibility.
+The [retained interface](docs/features/retained-frontend.md) defines Settings, clocks, drafts and care actions. [Overview and Timeline](docs/features/overview-timeline.md#ui-design-and-interaction) owns cohorts, metadata and enclosure themes; [Reports](docs/features/reports-workspace.md) owns on-demand summaries, full evidence and Markdown. [Selective backup](docs/features/blue-whale-selective-backup.md) uses native choices and staged-byte confirmation; [sensor recovery](docs/features/blue-whale-bw07-recovery.md#53-user-interface-and-dormant-status-notice) names installation scope and dormant counts, never browser activation. Preserve forest/glass design, unavailable states and accessibility.
 
 ## Philosophy
 

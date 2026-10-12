@@ -252,189 +252,55 @@ describe('fleet overview', () => {
     expect(document.querySelector('.overview-card')).not.toBeNull();
   });
 
-  it('invokes data report download modal on each active terrarium card and triggers download', async () => {
+  it('opens the scoped Reports workspace without switching the header or generating', async () => {
     const ctx = evidenceFixture();
-    document.body.insertAdjacentHTML('beforeend', `
-      <div id="overview-data-report-modal" class="benchmark-modal" hidden>
-        <h3 id="overview-data-report-title"></h3>
-        <button id="overview-data-report-close"></button>
-        <select id="overview-report-timeframe"><option value="30" selected>30 days</option></select>
-        <input type="checkbox" id="chk-overview-report-baseline" checked>
-        <input type="checkbox" id="chk-overview-report-logs" checked>
-        <input type="checkbox" id="chk-overview-report-telemetry" checked>
-        <button id="overview-data-report-cancel"></button>
-        <button id="btn-download-overview-report"></button>
-      </div>
-    `);
+    ctx.actions.openReports = vi.fn(async () => true);
     bindOverview(ctx);
     ctx.deps.fetch.mockResolvedValue(response(page([enclosure('active-habitat')])));
     await loadOverview(ctx);
-    const reportBtn = document.querySelector('[data-overview-report]');
-    expect(reportBtn).not.toBeNull();
-    expect(reportBtn.textContent).toContain('Data Report');
-    expect(reportBtn.dataset.terrarium).toBe('active-habitat');
-
-    // Clicking opens the modal
-    reportBtn.click();
-    const modal = document.getElementById('overview-data-report-modal');
-    expect(modal.hidden).toBe(false);
-    expect(document.getElementById('overview-data-report-title').textContent).toContain('active-habitat');
-    expect(document.getElementById('overview-report-timeframe')).not.toBeNull();
-    expect(document.getElementById('chk-overview-report-baseline').checked).toBe(true);
-
-    // Clicking download triggers the api call
-    ctx.deps.fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ markdown: '# Active Habitat Report' })
-    });
-    ctx.deps.apiPathForTerrarium = (url, tid) => `${url}&terrarium=${tid}`;
-    const downloadBtn = document.getElementById('btn-download-overview-report');
-    downloadBtn.click();
-    await vi.waitFor(() => expect(ctx.actions.showToast).toHaveBeenCalledWith('Data Report downloaded.', 'success'));
-    expect(modal.hidden).toBe(true);
+    const link = document.querySelector('[data-scoped-view="tab-reports"]');
+    expect(link.tagName).toBe('A');
+    const query = new URL(link.href).searchParams;
+    expect(query.get('tab')).toBe('tab-reports');
+    expect(query.get('terrarium')).toBe('arbitrary-a');
+    expect(query.get('reportScope')).toBe('active-habitat');
+    expect(query.get('date')).toBe(ctx.state.selectedDate);
+    link.click();
+    await vi.waitFor(() => expect(ctx.actions.openReports).toHaveBeenCalledWith('active-habitat'));
+    expect(ctx.deps.switchActiveTerrarium).not.toHaveBeenCalled();
+    expect(ctx.deps.switchTab).not.toHaveBeenCalled();
+    expect(ctx.state.activeTerrarium).toBe('arbitrary-a');
+    expect(ctx.deps.fetch).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(document.getElementById('tab-reports-heading'));
+    expect(document.querySelector('#overview-data-report-modal')).toBeNull();
   });
 
-  it('supports granular sections, custom date range, and preference persistence on overview report modal', async () => {
+  it('preserves the Overview trigger focus when guarded Reports navigation is declined', async () => {
     const ctx = evidenceFixture();
-    document.body.innerHTML = `
-      <div id="tab-overview">
-        <button data-overview-report data-terrarium="habitat-1" data-terrarium-name="Habitat 1">Data Report</button>
-      </div>
-      <div id="overview-data-report-modal" class="benchmark-modal" hidden>
-        <h3 id="overview-data-report-title"></h3>
-        <button id="overview-data-report-close"></button>
-        <select id="overview-report-timeframe">
-          <option value="30">30 days</option>
-          <option value="90">90 days</option>
-          <option value="365">1 year</option>
-          <option value="custom">Custom date range</option>
-        </select>
-        <div id="overview-report-custom-range" hidden>
-          <input type="date" id="overview-report-start-date" value="2026-08-01">
-          <input type="date" id="overview-report-end-date" value="2026-08-15">
-        </div>
-        <input type="checkbox" id="chk-overview-report-targets" checked>
-        <input type="checkbox" id="chk-overview-report-schedules" checked>
-        <input type="checkbox" id="chk-overview-report-residents" checked>
-        <input type="checkbox" id="chk-overview-report-profiles" checked>
-        <input type="checkbox" id="chk-overview-report-notes" checked>
-        <input type="checkbox" id="chk-overview-report-weights" checked>
-        <input type="checkbox" id="chk-overview-report-sensors" checked>
-        <input type="checkbox" id="chk-overview-report-plants" checked>
-        <input type="checkbox" id="chk-overview-report-cleanup-crew" checked>
-        <input type="checkbox" id="chk-overview-report-substrate" checked>
-        <button id="overview-data-report-cancel"></button>
-        <button id="btn-download-overview-report"></button>
-      </div>
-    `;
-    localStorage.setItem('gaia:data-report-sections:habitat-1', JSON.stringify({ targets: true, notes: false, sensors: false }));
+    ctx.actions.openReports = vi.fn(async () => false);
     bindOverview(ctx);
-
-    const reportBtn = document.querySelector('[data-overview-report]');
-    reportBtn.click();
-
-    // Preferences restored on open
-    expect(document.getElementById('chk-overview-report-targets').checked).toBe(true);
-    expect(document.getElementById('chk-overview-report-notes').checked).toBe(false);
-    expect(document.getElementById('chk-overview-report-sensors').checked).toBe(false);
-
-    // Custom date range toggling
-    const timeframeSelect = document.getElementById('overview-report-timeframe');
-    const customRange = document.getElementById('overview-report-custom-range');
-    expect(customRange.hidden).toBe(true);
-    timeframeSelect.value = 'custom';
-    timeframeSelect.dispatchEvent(new Event('change'));
-    expect(customRange.hidden).toBe(false);
-
-    // Invalid custom range validation
-    document.getElementById('overview-report-start-date').value = '2026-08-20';
-    document.getElementById('overview-report-end-date').value = '2026-08-10';
-    ctx.deps.fetch = vi.fn();
-    document.getElementById('btn-download-overview-report').click();
-    expect(ctx.actions.showToast).toHaveBeenCalledWith('Choose a valid start and end date for the report (up to 366 days).', 'error');
-    expect(ctx.deps.fetch).not.toHaveBeenCalled();
-
-    // Valid custom range download and section persistence
-    document.getElementById('overview-report-start-date').value = '2026-08-01';
-    document.getElementById('overview-report-end-date').value = '2026-08-15';
-    document.getElementById('chk-overview-report-weights').checked = false;
-    ctx.deps.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ markdown: '# Custom Report' }) });
-    ctx.deps.apiPathForTerrarium = (url, tid) => `${url}&terrarium=${tid}`;
-    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
-
-    document.getElementById('btn-download-overview-report').click();
-    await vi.waitFor(() => expect(ctx.actions.showToast).toHaveBeenCalledWith('Data Report downloaded.', 'success'));
-
-    const calledUrl = new URL(ctx.deps.fetch.mock.calls[0][0], 'http://localhost');
-    const params = Object.fromEntries(calledUrl.searchParams);
-    expect(params.startDate).toBe('2026-08-01');
-    expect(params.endDate).toBe('2026-08-15');
-    expect(params.targets).toBe('true');
-    expect(params.notes).toBe('false');
-    expect(params.weights).toBe('false');
-    expect(setItemSpy).toHaveBeenCalledWith('gaia:data-report-sections:habitat-1', expect.stringContaining('"weights":false'));
+    ctx.deps.fetch.mockResolvedValue(response(page([enclosure()])));
+    await loadOverview(ctx);
+    const link = document.querySelector('[data-scoped-view="tab-reports"]');
+    link.focus();
+    link.click();
+    await vi.waitFor(() => expect(ctx.actions.openReports).toHaveBeenCalledOnce());
+    expect(document.activeElement).toBe(link);
+    expect(ctx.deps.switchActiveTerrarium).not.toHaveBeenCalled();
   });
 
-  it('handles Escape key to close overview report modal and restores focus to triggering button', async () => {
+  it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])('preserves native Reports links for modified/non-primary activation %j', async modifiers => {
     const ctx = evidenceFixture();
-    document.body.innerHTML = `
-      <div id="tab-overview">
-        <button data-overview-report data-terrarium="habitat-1" data-terrarium-name="Habitat 1" id="trigger-btn">Data Report</button>
-      </div>
-      <div id="overview-data-report-modal" class="benchmark-modal" hidden>
-        <h3 id="overview-data-report-title"></h3>
-        <button id="overview-data-report-close"></button>
-        <select id="overview-report-timeframe"><option value="30">30 days</option></select>
-        <button id="overview-data-report-cancel"></button>
-      </div>
-    `;
+    ctx.actions.openReports = vi.fn();
     bindOverview(ctx);
-    const triggerBtn = document.getElementById('trigger-btn');
-    triggerBtn.focus();
-    triggerBtn.click();
-
-    const modal = document.getElementById('overview-data-report-modal');
-    expect(modal.hidden).toBe(false);
-
-    // Escape closes modal and returns focus
-    modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    expect(modal.hidden).toBe(true);
-    expect(document.activeElement).toBe(triggerBtn);
-  });
-
-  it('traps Tab key focus inside overview report modal', async () => {
-    const ctx = evidenceFixture();
-    document.body.innerHTML = `
-      <div id="tab-overview">
-        <button data-overview-report data-terrarium="habitat-1" data-terrarium-name="Habitat 1">Data Report</button>
-      </div>
-      <div id="overview-data-report-modal" class="benchmark-modal" hidden>
-        <button id="overview-data-report-close">Close</button>
-        <select id="overview-report-timeframe"><option value="30">30 days</option></select>
-        <button id="overview-data-report-cancel">Cancel</button>
-      </div>
-    `;
-    bindOverview(ctx);
-    const triggerBtn = document.querySelector('[data-overview-report]');
-    triggerBtn.click();
-
-    const modal = document.getElementById('overview-data-report-modal');
-    const closeBtn = document.getElementById('overview-data-report-close');
-    const cancelBtn = document.getElementById('overview-data-report-cancel');
-
-    // Focus last element, Tab should wrap to first element
-    cancelBtn.focus();
-    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-    modal.dispatchEvent(tabEvent);
-    expect(tabEvent.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(closeBtn);
-
-    // Focus first element, Shift+Tab should wrap to last element
-    closeBtn.focus();
-    const shiftTabEvent = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
-    modal.dispatchEvent(shiftTabEvent);
-    expect(shiftTabEvent.defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(cancelBtn);
+    ctx.deps.fetch.mockResolvedValue(response(page([enclosure()])));
+    await loadOverview(ctx);
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...modifiers });
+    const link = document.querySelector('[data-scoped-view="tab-reports"]');
+    link.href = '#native-reports'; // jsdom supports hash navigation; the handler must still leave it native.
+    link.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(ctx.actions.openReports).not.toHaveBeenCalled();
   });
 
   it('shows the large decorative Gaia mark while the fleet loads and clears it on success', async () => {

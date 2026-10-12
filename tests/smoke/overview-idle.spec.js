@@ -1,4 +1,5 @@
 const { expect, test, fixture } = require('./feedback-fixture');
+const fs = require('fs');
 
 async function auditRuntimeGuards(page) {
   return page.evaluate(async () => {
@@ -56,6 +57,76 @@ const CLEAN_GUARDS = {
   hasDirtyNote: false,
   visibleDialogs: [],
 };
+
+const reportSections = [
+  ['targets', 'Targets'], ['schedules', 'Schedules'], ['residents', 'Residents'], ['profiles', 'Care profiles'],
+  ['notes', 'Notes'], ['weights', 'Weights'], ['lengths', 'Resident lengths'], ['sensors', 'Sensors'],
+  ['plants', 'Plants'], ['cleanup_crew', 'Cleanup crew'], ['substrate', 'Substrate']
+];
+const reportMarkdown = marker => `# ${marker}\n\nEvery returned line is retained in this download.\n`;
+
+function reportBody(scopeId, marker) {
+  return {
+    contract_version: 'keeper-report-v1',
+    scope: { id: scopeId, name: `Smoke ${scopeId}`, kind: 'enclosure' },
+    period: { startDate: '2026-10-02', endDate: '2026-11-01', timezone: 'Etc/UTC', instantIso: '2026-11-01T12:00:00Z', finalDatePartial: true },
+    temperature_unit: 'c', markdown: reportMarkdown(marker),
+    sections: reportSections.map(([key, label]) => ({
+      key, label, state: key === 'notes' ? 'included' : 'empty', reason: null,
+      records: key === 'notes' ? [{ date: '2026-11-01', note: marker }] : [], markdown: ''
+    })),
+    telemetry: { summary: { timezone: 'Etc/UTC', windows: [] }, details: {} }
+  };
+}
+
+async function mockReports(page, onGenerate) {
+  const generations = [];
+  const progress = [];
+  await page.route('**/api/reports**', async route => {
+    const url = new URL(route.request().url());
+    const fulfillJson = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
+    if (url.pathname === '/api/reports/progress') {
+      progress.push(url);
+      return fulfillJson({ status: 'idle' });
+    }
+    if (url.pathname !== '/api/reports') return route.continue();
+    generations.push(url);
+    return onGenerate
+      ? onGenerate(route, url, generations.length - 1)
+      : fulfillJson(reportBody(url.searchParams.get('terrarium'), `Report for ${url.searchParams.get('terrarium')}`));
+  });
+  return { generations, progress };
+}
+
+async function observeReportSignals(page) {
+  await page.addInitScript(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.__reportFetchSignals = [];
+    window.fetch = (input, init = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input.url, window.location.href);
+      if (url.pathname === '/api/reports') {
+        const record = { url: url.href, aborted: Boolean(init.signal?.aborted) };
+        init.signal?.addEventListener('abort', () => { record.aborted = true; }, { once: true });
+        window.__reportFetchSignals.push(record);
+      }
+      return originalFetch(input, init);
+    };
+  });
+}
+
+function deferred() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+function expectedRouteAbort(error) {
+  return /(?:net::ERR_ABORTED|request.*(?:aborted|canceled|cancelled))/i.test(error.message || '');
+}
+
+function jsonResponse(route, body, status = 200) {
+  return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
 
 async function verifyIdleReturnLifecycle(page, { expectedUrlPattern = null } = {}) {
   const currentNow = await page.evaluate(() => Date.now());
@@ -187,217 +258,205 @@ for (const variant of overviewSettingsVariants) {
   });
 }
 
-test('idle Overview clean state after cancelling Overview Data Report modal across dismissal paths', async ({ page }) => {
+test('idle Overview remains clean after Reports scope/range changes without generation', async ({ page }) => {
   const { errors } = await fixture(page);
+  const reportApi = await mockReports(page);
   await page.clock.install();
   await page.goto('/?tab=tab-overview&date=2026-11-01&terrarium=example-treebark&filter=active#cards');
-  await page.clock.runFor(2000);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
 
-  const reportBtn = page.locator('[data-overview-report]').first();
-  const modal = page.locator('#overview-data-report-modal');
+  await page.locator('[data-scoped-view="tab-reports"][data-terrarium="example-savannah"]').click();
+  await expect(page.locator('#tab-reports')).toHaveClass(/active/);
+  await expect(page.locator('#reports-form')).toBeVisible();
+  await expect(page.locator('#reports-scope')).toHaveValue('example-savannah');
+  expect(new URL(page.url()).searchParams.get('terrarium')).toBe('example-treebark');
+  expect(new URL(page.url()).searchParams.get('reportScope')).toBe('example-savannah');
+  expect(reportApi.generations).toEqual([]);
+  expect(reportApi.progress).toEqual([]);
 
-  // 1. Cancel button dismissal
-  await reportBtn.click();
-  await expect(modal).toBeVisible();
-  await page.locator('#overview-report-timeframe').selectOption('7');
-  await page.locator('#chk-overview-report-targets').uncheck();
-  await page.locator('#overview-data-report-cancel').click();
-  await expect(modal).toBeHidden();
+  await page.locator('#reports-timeframe').selectOption('7');
+  await page.locator('#chk-report-lengths').uncheck();
+  expect(reportApi.generations).toEqual([]);
+  expect(reportApi.progress).toEqual([]);
   expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
 
-  // 2. Close x button dismissal
-  await reportBtn.click();
-  await expect(modal).toBeVisible();
-  await page.locator('#overview-report-timeframe').selectOption('90');
-  await page.locator('#overview-data-report-close').click();
-  await expect(modal).toBeHidden();
+  await page.goBack();
+  await expect(page.locator('#tab-overview')).toHaveClass(/active/);
   expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
+  await verifyIdleReturnLifecycle(page, {
+    expectedUrlPattern: /\?tab=tab-overview&terrarium=example-treebark&filter=active#cards/
+  });
+  expect(reportApi.generations).toEqual([]);
+  expect(errors).toEqual([]);
+});
 
-  // 3. Escape key dismissal
-  await reportBtn.click();
-  await expect(modal).toBeVisible();
-  await page.locator('#overview-report-timeframe').selectOption('7');
-  await page.keyboard.press('Escape');
-  await expect(modal).toBeHidden();
+test('explicit Reports generation guards busy work, releases on completion, and downloads one exact result', async ({ page }) => {
+  const { errors } = await fixture(page);
+  const gate = deferred();
+  const reportApi = await mockReports(page, async (route, url) => {
+    await gate.promise;
+    return jsonResponse(route, reportBody(url.searchParams.get('terrarium'), 'Completed exact smoke report'));
+  });
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
+  await page.clock.install();
+  await page.goto('/?tab=tab-overview&date=2026-11-01&terrarium=example-treebark&filter=active#cards');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('[data-scoped-view="tab-reports"][data-terrarium="example-treebark"]').first().click();
+  await expect(page.locator('#reports-form')).toBeVisible();
+  expect(reportApi.generations).toEqual([]);
+
+  await page.locator('#btn-generate-report').click();
+  await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'true');
+  await expect.poll(async () => (await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
+  expect((await auditRuntimeGuards(page)).guards.isBlocked).toBe(true);
+  expect(downloads).toBe(0);
+  expect(reportApi.generations).toHaveLength(1);
+  expect(reportApi.generations[0].searchParams.get('terrarium')).toBe('example-treebark');
+
+  gate.release();
+  await expect(page.locator('#reports-result')).toBeVisible();
+  await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'false');
+  await expect.poll(async () => (await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
+  expect(downloads).toBe(0);
+  expect(reportApi.generations).toHaveLength(1);
+
+  const downloadEvent = page.waitForEvent('download');
+  await page.locator('#btn-download-report').click();
+  const download = await downloadEvent;
+  expect(fs.readFileSync(await download.path(), 'utf8')).toBe(reportBody('example-treebark', 'Completed exact smoke report').markdown);
+  expect(downloads).toBe(1);
+  expect(reportApi.generations).toHaveLength(1);
+
+  await page.goBack();
+  await expect(page.locator('#tab-overview')).toHaveClass(/active/);
   expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
-
-  // 4. Backdrop click dismissal
-  await reportBtn.click();
-  await expect(modal).toBeVisible();
-  await page.locator('#overview-report-timeframe').selectOption('90');
-  await modal.click({ position: { x: 5, y: 5 } });
-  await expect(modal).toBeHidden();
-  expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
-
   await verifyIdleReturnLifecycle(page, {
     expectedUrlPattern: /\?tab=tab-overview&terrarium=example-treebark&filter=active#cards/
   });
   expect(errors).toEqual([]);
 });
 
-test('idle Overview edited still-open modal download auto-closes and releases drafts', async ({ page }) => {
+test('confirmed Reports exit aborts the active request and leaves idle guards clean', async ({ page }) => {
   const { errors } = await fixture(page);
-  let resolveDump;
-  const dumpPromise = new Promise(resolve => { resolveDump = resolve; });
-  await page.route('**/api/context-dump**', async route => {
-    await dumpPromise;
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ markdown: '# Data Report' }) });
-  });
-  await page.route('**/api/data-report/progress**', route => {
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'generating', pct: 50, action: 'Processing…' }) });
-  });
-
-  await page.clock.install();
-  await page.goto('/?tab=tab-overview&date=2026-11-01&terrarium=example-treebark&filter=active#cards');
-  await page.clock.runFor(2000);
-  await expect(page.locator('#app-loading-splash')).toBeHidden();
-
-  await page.locator('[data-overview-report]').first().click();
-  await expect(page.locator('#overview-data-report-modal')).toBeVisible();
-
-  await page.locator('#overview-report-timeframe').selectOption('7');
-  await page.locator('#chk-overview-report-targets').uncheck();
-  await page.locator('#btn-download-overview-report').click();
-
-  // Operation is active while modal remains open
-  const inProgressGuards = await auditRuntimeGuards(page);
-  expect(inProgressGuards.guards.blockingReasons).toContain('data-report');
-  expect(inProgressGuards.guards.isBlocked).toBe(true);
-
-  // Complete download: auto-closes modal and releases scoped field drafts
-  resolveDump();
-  await page.clock.runFor(1000);
-  await expect(page.locator('#overview-data-report-modal')).toBeHidden();
-
-  await verifyIdleReturnLifecycle(page, {
-    expectedUrlPattern: /\?tab=tab-overview&terrarium=example-treebark&filter=active#cards/
-  });
-  expect(errors).toEqual([]);
-});
-
-test('idle Overview Data Report download dismissed while pending blocks reload until complete', async ({ page }) => {
-  const { errors } = await fixture(page);
-  let resolveDump;
-  const dumpPromise = new Promise(resolve => { resolveDump = resolve; });
-  await page.route('**/api/context-dump**', async route => {
-    await dumpPromise;
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ markdown: '# Data Report' }) });
-  });
-  await page.route('**/api/data-report/progress**', route => {
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'generating', pct: 50, action: 'Processing…' }) });
-  });
-
-  await page.clock.install();
-  await page.goto('/?tab=tab-overview&date=2026-11-01&terrarium=example-treebark&filter=active#cards');
-  await page.clock.runFor(2000);
-  await expect(page.locator('#app-loading-splash')).toBeHidden();
-
-  await page.locator('[data-overview-report]').first().click();
-  await expect(page.locator('#overview-data-report-modal')).toBeVisible();
-
-  await page.locator('#overview-report-timeframe').selectOption('7');
-  await page.locator('#btn-download-overview-report').click();
-
-  // Dismiss modal while generation is pending: pending report after dismissal still reloadBlocked
-  await page.locator('#overview-data-report-close').click();
-  await expect(page.locator('#overview-data-report-modal')).toBeHidden();
-
-  const dismissedGuards = await auditRuntimeGuards(page);
-  expect(dismissedGuards.guards.blockingReasons).toContain('data-report');
-  expect(dismissedGuards.guards.isBlocked).toBe(true);
-
-  // Complete download cleanup: operation guard releases
-  resolveDump();
-  await page.clock.runFor(1000);
-
-  await verifyIdleReturnLifecycle(page, {
-    expectedUrlPattern: /\?tab=tab-overview&terrarium=example-treebark&filter=active#cards/
-  });
-  expect(errors).toEqual([]);
-});
-
-test('idle Overview Data Report background download does not auto-close reopened same or other enclosure modal', async ({ page }) => {
-  const { errors } = await fixture(page);
-  let resolveDumpA;
-  const dumpPromiseA = new Promise(resolve => { resolveDumpA = resolve; });
-  let resolveDumpB;
-  const dumpPromiseB = new Promise(resolve => { resolveDumpB = resolve; });
-  let dumpCallCount = 0;
-
-  await page.route('**/api/context-dump**', async route => {
-    dumpCallCount++;
-    if (dumpCallCount === 1) {
-      await dumpPromiseA;
-    } else {
-      await dumpPromiseB;
+  await observeReportSignals(page);
+  const gate = deferred();
+  let routeOutcome = 'pending';
+  const reportApi = await mockReports(page, async (route, url) => {
+    await gate.promise;
+    try {
+      await jsonResponse(route, reportBody(url.searchParams.get('terrarium'), 'Late after exit'));
+      routeOutcome = 'fulfilled-after-abort';
+    } catch (error) {
+      if (!expectedRouteAbort(error)) throw error;
+      routeOutcome = 'expected-network-abort';
     }
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ markdown: '# Data Report' }) });
   });
-  await page.route('**/api/data-report/progress**', route => {
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 'generating', pct: 50, action: 'Processing…' }) });
-  });
-
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
   await page.clock.install();
   await page.goto('/?tab=tab-overview&date=2026-11-01&terrarium=example-treebark&filter=active#cards');
-  await page.clock.runFor(2000);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('[data-scoped-view="tab-reports"][data-terrarium="example-treebark"]').first().click();
+  await expect(page.locator('#reports-form')).toBeVisible();
+  await page.locator('#btn-generate-report').click();
+  await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'true');
+  await expect.poll(async () => reportApi.generations.length).toBe(1);
+  expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
 
-  const modal = page.locator('#overview-data-report-modal');
-
-  // 1. Same-enclosure reopened modal: Start report A, dismiss while pending, reopen same enclosure, edit option
-  await page.locator('[data-overview-report]').first().click();
-  await expect(modal).toBeVisible();
-  await page.locator('#btn-download-overview-report').click();
-  await page.locator('#overview-data-report-close').click();
-  await expect(modal).toBeHidden();
-
-  // Reopen same enclosure
-  await page.locator('[data-overview-report]').first().click();
-  await expect(modal).toBeVisible();
-  await page.locator('#overview-report-timeframe').selectOption('7');
-
-  // Background report A finishes
-  resolveDumpA();
-  await page.clock.runFor(1000);
-
-  // Must remain open with unsaved-field-draft because object identity changed
-  await expect(modal).toBeVisible();
-  const sameReopenedGuards = await auditRuntimeGuards(page);
-  expect(sameReopenedGuards.guards.blockingReasons).toContain('unsaved-field-draft');
-  expect(sameReopenedGuards.guards.blockingReasons).not.toContain('data-report');
-
-  // Dismissing the new session releases its draft
-  await page.locator('#overview-data-report-cancel').click();
-  await expect(modal).toBeHidden();
+  await page.locator('[data-tab="tab-overview"]').click();
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
+  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#tab-overview')).toHaveClass(/active/);
+  await expect.poll(async () => page.evaluate(() => window.__reportFetchSignals?.[0]?.aborted)).toBe(true);
   expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
 
-  // 2. Other-enclosure reopened modal: Start report B on first enclosure, dismiss, reopen second enclosure
-  await page.locator('[data-overview-report]').first().click();
-  await expect(modal).toBeVisible();
-  await page.locator('#btn-download-overview-report').click();
-  await page.locator('#overview-data-report-close').click();
-  await expect(modal).toBeHidden();
+  gate.release();
+  await expect.poll(() => routeOutcome).toMatch(/fulfilled-after-abort|expected-network-abort/);
+  expect(downloads).toBe(0);
+  expect(reportApi.generations).toHaveLength(1);
+  await expect(page.locator('#reports-result')).toBeHidden();
+  await expect(page.locator('#reports-error')).toBeHidden();
 
-  // Reopen second enclosure (example-savannah)
-  await page.locator('[data-overview-report]').nth(1).click();
-  await expect(modal).toBeVisible();
-  await page.locator('#overview-report-timeframe').selectOption('90');
+  // The confirmed tab exit already released the operation. Return through the two
+  // preserved SPA history entries so the idle-return check starts on the original URL/hash.
+  await page.goBack();
+  await expect(page.locator('#tab-reports')).toHaveClass(/active/);
+  await page.goBack();
+  await expect(page.locator('#tab-overview')).toHaveClass(/active/);
+  expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
+  await verifyIdleReturnLifecycle(page, {
+    expectedUrlPattern: /\?tab=tab-overview&terrarium=example-treebark&filter=active#cards/
+  });
+  expect(errors).toEqual([]);
+});
 
-  // Background report B finishes
-  resolveDumpB();
-  await page.clock.runFor(1000);
+test('Reports A→B→A range generations ignore late success/error and old cleanup', async ({ page }) => {
+  const { errors } = await fixture(page);
+  await observeReportSignals(page);
+  const gates = [deferred(), deferred(), deferred()];
+  const routeOutcomes = [];
+  const reportApi = await mockReports(page, async (route, url, index) => {
+    await gates[index].promise;
+    try {
+      if (index === 1) await jsonResponse(route, { error: '/private/source/path', code: 'REPORT_GENERATION_FAILED' }, 503);
+      else await jsonResponse(route, reportBody(url.searchParams.get('terrarium'), index === 0 ? 'Stale A result' : 'Fresh A result'));
+      routeOutcomes[index] = 'fulfilled';
+    } catch (error) {
+      if (!expectedRouteAbort(error)) throw error;
+      routeOutcomes[index] = 'expected-network-abort';
+    }
+  });
+  await page.clock.install();
+  await page.goto('/?tab=tab-overview&date=2026-11-01&terrarium=example-treebark&filter=active#cards');
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.locator('[data-scoped-view="tab-reports"][data-terrarium="example-treebark"]').first().click();
+  await expect(page.locator('#reports-form')).toBeVisible();
 
-  // Must remain open for second enclosure with unsaved-field-draft
-  await expect(modal).toBeVisible();
-  const otherReopenedGuards = await auditRuntimeGuards(page);
-  expect(otherReopenedGuards.guards.blockingReasons).toContain('unsaved-field-draft');
-  expect(otherReopenedGuards.guards.blockingReasons).not.toContain('data-report');
+  await page.locator('#btn-generate-report').click();
+  await expect.poll(async () => reportApi.generations.length).toBe(1);
+  await page.locator('#reports-scope').selectOption('example-savannah');
+  await page.locator('#reports-timeframe').selectOption('7');
+  await page.locator('#btn-generate-report').click();
+  await expect.poll(async () => reportApi.generations.length).toBe(2);
+  await page.locator('#reports-scope').selectOption('example-treebark');
+  await page.locator('#reports-timeframe').selectOption('14');
+  await page.locator('#btn-generate-report').click();
+  await expect.poll(async () => reportApi.generations.length).toBe(3);
 
-  // Dismissing second enclosure session releases its draft
-  await page.locator('#overview-data-report-cancel').click();
-  await expect(modal).toBeHidden();
+  expect(reportApi.generations.map(url => [url.searchParams.get('terrarium'), url.searchParams.get('timeframe')])).toEqual([
+    ['example-treebark', '30'], ['example-savannah', '7'], ['example-treebark', '14']
+  ]);
+  await expect.poll(async () => page.evaluate(() => window.__reportFetchSignals.map(signal => signal.aborted))).toEqual([true, true, false]);
+  expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
 
+  gates[0].release();
+  gates[1].release();
+  await expect.poll(() => routeOutcomes.filter(Boolean).length).toBe(2);
+  await page.waitForTimeout(25);
+  await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.locator('#reports-result')).toBeHidden();
+  await expect(page.locator('#reports-error')).toBeHidden();
+  await expect(page.locator('#reports-scope')).toHaveValue('example-treebark');
+  await expect(page.locator('#reports-timeframe')).toHaveValue('14');
+  expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
+
+  gates[2].release();
+  await expect(page.locator('#reports-result')).toBeVisible();
+  await expect(page.locator('#reports-details-content')).toContainText('Fresh A result');
+  await expect(page.locator('#reports-details-content')).not.toContainText('Stale A result');
+  await expect(page.locator('#reports-error')).toBeHidden();
+  await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#reports-scope')).toHaveValue('example-treebark');
+  await expect(page.locator('#reports-timeframe')).toHaveValue('14');
+  expect((await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
+
+  await page.goBack();
+  await page.goBack();
+  await page.goBack();
+  await expect(page.locator('#tab-overview')).toHaveClass(/active/);
+  expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
   await verifyIdleReturnLifecycle(page, {
     expectedUrlPattern: /\?tab=tab-overview&terrarium=example-treebark&filter=active#cards/
   });

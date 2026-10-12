@@ -78,6 +78,22 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
   await expect(page.locator('#date-select')).toBeHidden();
   await expect(page.locator('#report-content, #vision-review-panel')).toHaveCount(0);
 
+  const reportRequests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/reports')) reportRequests.push(request.url());
+  });
+  const scopedReportsLink = page.locator('#overview-grid a[data-scoped-view="tab-reports"][data-terrarium="demo-arcadia"]').first();
+  await expect(scopedReportsLink).toBeVisible();
+  await scopedReportsLink.click();
+  await expect(page.locator('#tab-reports')).toHaveClass(/active/);
+  await expect(page.locator('#reports-form')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => new URLSearchParams(location.search).get('terrarium'))).toBe('demo-arcadia');
+  await expect.poll(() => page.evaluate(() => new URLSearchParams(location.search).get('reportScope'))).toBe('demo-arcadia');
+  expect(reportRequests).toEqual([]);
+  await page.goBack();
+  await expect(page.locator('#tab-overview')).toHaveClass(/active/);
+  await expect.poll(() => page.evaluate(() => new URLSearchParams(location.search).has('reportScope'))).toBe(false);
+
   await openTab(page, 'tab-timeline');
   await expect(page.locator('#timeline-list .timeline-entry-camera').first()).toBeVisible();
   const demoImage = page.locator('#timeline-list .timeline-entry-camera img').first();

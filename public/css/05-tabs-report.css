@@ -67,6 +67,25 @@
   text-overflow: ellipsis;
 }
 
+/* Whole labels reflow before shrinking; narrow screens use a balanced three/two layout. */
+.sidebar-nav[data-report-navigation] .tab-btn {
+  min-width: auto;
+  flex-basis: max(calc(20% - var(--space-2)), var(--navigation-tab-min-width));
+}
+
+.sidebar-nav[data-report-navigation] .nav-label {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: break-word;
+  text-overflow: clip;
+}
+
+@media (max-width: 380px) {
+  .sidebar-nav[data-report-navigation] .tab-btn {
+    flex-basis: max(calc(33.333% - var(--space-2)), var(--navigation-tab-min-width));
+  }
+}
+
 /* Remove bottom line effect for sidebar tabs */
 .sidebar-nav .tab-btn::after {
   display: none;

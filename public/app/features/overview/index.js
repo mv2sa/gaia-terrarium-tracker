@@ -3,13 +3,6 @@ import { appendUnique, beginPage, pageState, pageDeadline } from '../evidence/pa
 import { bindEvidenceMedia, factualTime, mediaMarkup, sourceLabel } from '../evidence/media.js';
 import { evidenceLoading, evidenceStatus, settleChecklist } from '../evidence/view-state.js';
 import { temperature, sensorReadings } from './readings.js';
-import { releaseFieldDrafts } from '../../core/idle-return.js';
-import {
-  fetchAndDownloadDataReport,
-  REPORT_SECTION_KEYS,
-  loadReportSectionPreferences,
-  saveReportSectionPreferences
-} from '../diagnostics/index.js';
 import { startOverviewLivePoll, stopOverviewLivePoll } from './live-poll.js';
 import {
   bindLiveCamera,
@@ -72,6 +65,7 @@ export function overviewCard(ctx, item, timezone) {
   const camera = item.camera || {};
   const title = enclosure.name || enclosure.id;
   const query = new URLSearchParams({ terrarium: enclosure.id, date: ctx.state.selectedDate });
+  const reportQuery = new URLSearchParams({ tab: 'tab-reports', terrarium: ctx.state.activeTerrarium || '', date: ctx.state.selectedDate, reportScope: enclosure.id });
   const cameraTime = factualTime(camera.source_time, camera.timestamp_basis, timezone);
   const theme = THEMES.has(enclosure.theme) ? enclosure.theme : 'tropical';
   const failed = [sensors, camera, item.targets].some(source => ['error', 'unavailable', 'partial'].includes(source?.status));
@@ -94,169 +88,7 @@ export function overviewCard(ctx, item, timezone) {
     ${liveEnabled ? overviewLiveControlsMarkup(ctx, item) : ''}
     ${liveEnabled ? overviewLiveStatusMarkup() : ''}
     ${camera.freshness !== 'fresh' ? `<p class="evidence-meta">${e(sourceLabel(camera.freshness))}</p>` : ''}<details class="photo-details"><summary>Photo details</summary><p class="evidence-meta">${e(cameraTime)} · ${e(sourceLabel(camera.freshness))}</p><p class="evidence-meta">${e(factualTime(camera.checked_at, 'checked', timezone))}</p></details></section></div>
-    <footer class="overview-card-links"><a class="btn secondary" href="?tab=tab-timeline&amp;${escapeAttr(query)}" data-scoped-view="tab-timeline" data-terrarium="${escapeAttr(enclosure.id)}">Timeline<span class="visually-hidden"> for ${e(title)}</span> →</a><a class="btn secondary" href="?tab=tab-trends&amp;${escapeAttr(query)}" data-scoped-view="tab-trends" data-terrarium="${escapeAttr(enclosure.id)}">Trends<span class="visually-hidden"> for ${e(title)}</span> →</a><button type="button" class="btn secondary" data-overview-report data-terrarium="${escapeAttr(enclosure.id)}" data-terrarium-name="${escapeAttr(title)}">Data Report<span class="visually-hidden"> for ${e(title)}</span></button>${failed ? `<button type="button" class="btn secondary" data-overview-source-retry aria-label="Retry unavailable sources for ${escapeAttr(title)}">Retry</button>` : ''}</footer></article>`;
-}
-
-let currentReportTerrarium = null;
-let overviewReportTriggerElement = null;
-
-function openOverviewReportModal(ctx, terrarium) {
-  const doc = ctx.deps.document;
-  overviewReportTriggerElement = doc.activeElement;
-  currentReportTerrarium = terrarium;
-  const modal = doc.getElementById('overview-data-report-modal');
-  if (!modal) return;
-  const title = doc.getElementById('overview-data-report-title');
-  if (title) title.textContent = `📋 Data Report Download — ${terrarium.name || terrarium.id}`;
-
-  if (terrarium?.id) {
-    const savedPrefs = loadReportSectionPreferences(terrarium.id);
-    const lengths = doc.getElementById('chk-overview-report-lengths');
-    if (lengths) lengths.checked = savedPrefs?.lengths === undefined ? true : Boolean(savedPrefs.lengths);
-    if (savedPrefs && typeof savedPrefs === 'object') {
-      for (const key of REPORT_SECTION_KEYS) {
-        const checkboxId = `chk-overview-report-${key.replace('_', '-')}`;
-        const checkbox = doc.getElementById(checkboxId);
-        if (checkbox && savedPrefs[key] !== undefined) {
-          checkbox.checked = Boolean(savedPrefs[key]);
-        }
-      }
-    }
-  }
-
-  const timeframeSelect = doc.getElementById('overview-report-timeframe');
-  const customRange = doc.getElementById('overview-report-custom-range');
-  if (timeframeSelect && customRange) {
-    customRange.hidden = timeframeSelect.value !== 'custom';
-  }
-
-  if (ctx.deps.openModal) ctx.deps.openModal('overview-data-report-modal');
-  else if (typeof window !== 'undefined' && typeof window.openModal === 'function') window.openModal('overview-data-report-modal');
-  else modal.hidden = false;
-
-  const initialFocus = doc.getElementById('overview-report-timeframe') || doc.getElementById('overview-data-report-close');
-  if (initialFocus) initialFocus.focus();
-}
-
-function closeOverviewReportModal(ctx) {
-  currentReportTerrarium = null;
-  const doc = ctx.deps.document;
-  const modal = doc.getElementById('overview-data-report-modal');
-  if (ctx.deps.closeModal) ctx.deps.closeModal('overview-data-report-modal');
-  else if (typeof window !== 'undefined' && typeof window.closeModal === 'function') window.closeModal('overview-data-report-modal');
-  else if (modal) modal.hidden = true;
-
-  if (overviewReportTriggerElement && typeof overviewReportTriggerElement.focus === 'function') {
-    overviewReportTriggerElement.focus();
-  }
-  overviewReportTriggerElement = null;
-  if (modal) releaseFieldDrafts(modal);
-}
-
-function setupOverviewReportModal(ctx) {
-  const doc = ctx.deps.document;
-  const modal = doc.getElementById('overview-data-report-modal');
-  if (!modal || modal.dataset.bound) return;
-  modal.dataset.bound = 'true';
-  const closeBtn = doc.getElementById('overview-data-report-close');
-  const cancelBtn = doc.getElementById('overview-data-report-cancel');
-  const downloadBtn = doc.getElementById('btn-download-overview-report');
-  closeBtn?.addEventListener('click', () => closeOverviewReportModal(ctx));
-  cancelBtn?.addEventListener('click', () => closeOverviewReportModal(ctx));
-
-  modal.addEventListener('click', event => {
-    if (event.target === modal) {
-      closeOverviewReportModal(ctx);
-    }
-  });
-
-  modal.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeOverviewReportModal(ctx);
-      return;
-    }
-    if (event.key === 'Tab') {
-      const focusable = Array.from(modal.querySelectorAll(
-        'button:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])'
-      )).filter(el => {
-        const style = window.getComputedStyle ? window.getComputedStyle(el) : null;
-        return !style || (style.display !== 'none' && style.visibility !== 'hidden');
-      });
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && doc.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && doc.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-  });
-
-  const timeframeSelect = doc.getElementById('overview-report-timeframe');
-  const customRange = doc.getElementById('overview-report-custom-range');
-  if (timeframeSelect && customRange) {
-    timeframeSelect.addEventListener('change', () => {
-      customRange.hidden = timeframeSelect.value !== 'custom';
-    });
-  }
-
-  downloadBtn?.addEventListener('click', async () => {
-    if (!currentReportTerrarium) return;
-    const launchingTerrarium = currentReportTerrarium;
-    const timeframeValue = doc.getElementById('overview-report-timeframe')?.value || '30';
-    let startDate;
-    let endDate;
-    let timeframe;
-
-    if (timeframeValue === 'custom') {
-      const startInput = doc.getElementById('overview-report-start-date');
-      const endInput = doc.getElementById('overview-report-end-date');
-      startDate = startInput?.value?.trim();
-      endDate = endInput?.value?.trim();
-      if (!startDate || !endDate || startDate > endDate) {
-        ctx.actions.showToast('Choose a valid start and end date for the report (up to 366 days).', 'error');
-        return;
-      }
-    } else {
-      timeframe = timeframeValue;
-    }
-
-    const reportOpts = {
-      terrariumId: currentReportTerrarium.id,
-      terrariumName: currentReportTerrarium.name,
-      timeframe,
-      startDate,
-      endDate,
-      button: downloadBtn
-    };
-
-    const hasGranularCheckboxes = Boolean(doc.getElementById('chk-overview-report-targets'));
-    if (hasGranularCheckboxes) {
-      const savedPrefs = {};
-      for (const key of REPORT_SECTION_KEYS) {
-        const checkboxId = `chk-overview-report-${key.replace('_', '-')}`;
-        const checkbox = doc.getElementById(checkboxId);
-        if (checkbox) {
-          const checked = checkbox.checked;
-          reportOpts[key] = checked;
-          savedPrefs[key] = checked;
-        }
-      }
-      saveReportSectionPreferences(currentReportTerrarium.id, savedPrefs);
-    } else {
-      reportOpts.baseline = doc.getElementById('chk-overview-report-baseline')?.checked ?? true;
-      reportOpts.logs = doc.getElementById('chk-overview-report-logs')?.checked ?? true;
-      reportOpts.telemetry = doc.getElementById('chk-overview-report-telemetry')?.checked ?? true;
-    }
-
-    const success = await fetchAndDownloadDataReport(ctx, reportOpts);
-    if (success && currentReportTerrarium === launchingTerrarium) closeOverviewReportModal(ctx);
-  });
+    <footer class="overview-card-links"><a class="btn secondary" href="?${escapeAttr(reportQuery)}" data-scoped-view="tab-reports" data-terrarium="${escapeAttr(enclosure.id)}">Reports<span class="visually-hidden"> for ${e(title)}</span> →</a><a class="btn secondary" href="?tab=tab-timeline&amp;${escapeAttr(query)}" data-scoped-view="tab-timeline" data-terrarium="${escapeAttr(enclosure.id)}">Timeline<span class="visually-hidden"> for ${e(title)}</span> →</a><a class="btn secondary" href="?tab=tab-trends&amp;${escapeAttr(query)}" data-scoped-view="tab-trends" data-terrarium="${escapeAttr(enclosure.id)}">Trends<span class="visually-hidden"> for ${e(title)}</span> →</a>${failed ? `<button type="button" class="btn secondary" data-overview-source-retry aria-label="Retry unavailable sources for ${escapeAttr(title)}">Retry</button>` : ''}</footer></article>`;
 }
 
 export function bindOverview(ctx) {
@@ -265,25 +97,21 @@ export function bindOverview(ctx) {
   root.dataset.bound = 'true';
   bindEvidenceMedia(ctx, root);
   bindLiveCamera(ctx, root);
-  setupOverviewReportModal(ctx);
   if (root.classList.contains('active')) {
     startOverviewLivePoll(ctx);
   }
   root.addEventListener('click', async event => {
     if (event.target.closest('[data-overview-refresh], [data-overview-source-retry]')) loadOverview(ctx);
     if (event.target.closest('[data-overview-more]')) loadOverview(ctx, { append: true });
-    const reportBtn = event.target.closest('[data-overview-report]');
-    if (reportBtn) {
-      event.preventDefault();
-      openOverviewReportModal(ctx, {
-        id: reportBtn.dataset.terrarium,
-        name: reportBtn.dataset.terrariumName
-      });
+    const link = event.target.closest('[data-scoped-view]');
+    if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (link.dataset.scopedView === 'tab-reports') {
+      if (await ctx.actions.openReports(link.dataset.terrarium) === true) {
+        ctx.deps.document.getElementById('tab-reports-heading')?.focus();
+      }
       return;
     }
-    const link = event.target.closest('[data-scoped-view]');
-    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
     if (!await ctx.deps.switchActiveTerrarium(link.dataset.terrarium)) return;
     ctx.deps.switchTab(link.dataset.scopedView);
     ctx.deps.syncStateToUrl(ctx.state.selectedDate, link.dataset.scopedView, link.dataset.terrarium);

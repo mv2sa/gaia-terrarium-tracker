@@ -5,7 +5,7 @@
 // explicitly — so they are imported directly by public/app.js (see
 // behavior in the browser.
 
-const VALID_TABS = ['tab-overview', 'tab-timeline', 'tab-trends', 'tab-settings'];
+const VALID_TABS = ['tab-overview', 'tab-timeline', 'tab-trends', 'tab-reports', 'tab-settings'];
 const VALID_SETTINGS_SUBPAGES = [
   'setup-hardware',
   'timelapse-capture',
@@ -59,24 +59,27 @@ function urlStateChanged(current, target) {
     || current.terrarium !== target.terrarium
     || current.settings !== target.settings
     || current.section !== target.section
-    || current.types !== target.types;
+    || current.types !== target.types
+    || current.reportScope !== target.reportScope;
 }
 
 // Parses the tab/date/terrarium triple out of a location.search string.
 function parseUrlState(search) {
   const params = new URLSearchParams(search || '');
+  const tab = params.get('tab');
   return {
     date: params.get('date'),
-    tab: params.get('tab'),
+    tab,
     terrarium: params.get('terrarium'),
     settings: params.get('settings'),
-    section: params.get('section')
+    section: params.get('section'),
+    reportScope: resolveTargetTab(tab) === 'tab-reports' ? params.get('reportScope') : null
   };
 }
 
 // Builds the pushState URL for syncStateToUrl, preserving any other
 // existing query params.
-function buildSyncedUrl(pathname, search, { date, tab, terrarium, settings, section, types }) {
+function buildSyncedUrl(pathname, search, { date, tab, terrarium, settings, section, types, reportScope }) {
   const params = new URLSearchParams(search || '');
   params.set('date', date);
   params.set('tab', tab);
@@ -91,6 +94,8 @@ function buildSyncedUrl(pathname, search, { date, tab, terrarium, settings, sect
     params.delete('settings');
     params.delete('section');
   }
+  if (tab === 'tab-reports' && reportScope !== undefined && reportScope !== null) params.set('reportScope', reportScope);
+  else if (tab !== 'tab-reports' || reportScope === null) params.delete('reportScope');
   return `${pathname}?${params.toString()}`;
 }
 

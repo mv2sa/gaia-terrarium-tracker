@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+import { civilDateNumber, rangeErrors, validateReport, loadSectionPreferences, saveSectionPreferences,
+  formatEvidenceValue, fieldLabel, REPORT_SECTIONS, reportFilename, summaryWindows } from '../../public/app/features/reports/view-model.js';
+import { renderEvidence } from '../../public/app/features/reports/render.js';
+
+const valid = () => ({ contract_version: 'keeper-report-v1', scope: { id: 'custom', name: 'Example custom', kind: 'enclosure' },
+  period: { startDate: '2026-03-01', endDate: '2026-03-10', timezone: 'America/New_York', instantIso: '2026-03-10T12:00:00Z', finalDatePartial: true }, temperature_unit: 'c', markdown: '# Evidence',
+  sections: REPORT_SECTIONS.map(([key, label]) => ({ key, label, state: 'included', reason: null, records: [], markdown: '' })) });
+
+describe('Reports presentation model', () => {
+  it.each(['2026-02-30', '2025-02-29', '2026-13-01', 'bad', null])('rejects impossible civil date %s', value => {
+    expect(civilDateNumber(value)).toBeNull();
+  });
+  it('validates inclusive civil counts across leap years and DST, not elapsed local hours', () => {
+    expect(civilDateNumber('2024-02-29')).not.toBeNull();
+    expect(rangeErrors({ timeframe: 'custom', startDate: '2024-01-01', endDate: '2024-12-31' })).toEqual({});
+    expect(rangeErrors({ timeframe: 'custom', startDate: '2024-01-01', endDate: '2025-01-01' })).toHaveProperty('endDate');
+    expect(rangeErrors({ timeframe: 'custom', startDate: '2026-03-08', endDate: '2026-03-09' }, '2026-03-10')).toEqual({});
+    expect(rangeErrors({ timeframe: 'custom', startDate: '2026-03-10', endDate: '2026-03-11' }, '2026-03-10')).toHaveProperty('endDate', 'End date cannot be in the future.');
+    expect(rangeErrors({ timeframe: 'custom', startDate: '2026-03-11', endDate: '2026-03-10' })).toHaveProperty('endDate', 'End date must be on or after start date.');
+    expect(rangeErrors({ timeframe: '30' })).toEqual({});
+  });
+
+  it('accepts authoritative periods/sections but rejects unknown version, mismatched scope and incomplete shape', () => {
+    expect(validateReport(valid(), 'custom').period.timezone).toBe('America/New_York');
+    const mutations = [
+      data => { data.contract_version = 'keeper-report-v2'; },
+      data => { data.scope.id = 'another'; },
+      data => { data.period.timezone = 'Not/AZone'; },
+      data => { data.period.instantIso = 'bad'; },
+      data => { data.sections.pop(); },
+      data => { data.sections[1].key = 'targets'; },
+      data => { data.sections[0].state = 'healthy'; },
+      data => { data.sections[0].records = {}; },
+      data => { data.markdown = ''; },
+      data => { data.telemetry = { summary: {}, details: null }; },
+      data => { data.telemetry = { summary: { probes: [{ metrics: { temperature: { min: 75.2 } } }] }, details: {} }; }
+    ];
+    for (const mutate of mutations) { const data = valid(); mutate(data); expect(() => validateReport(data, 'custom')).toThrow('REPORT_RESPONSE_INVALID'); }
+  });
+
+  it('uses only boolean preferences, defaults new sections on, and tolerates unavailable storage', () => {
+    const storage = { getItem: () => JSON.stringify({ notes: false, targets: 'false' }), setItem: () => { throw new Error('Unavailable'); } };
+    expect(loadSectionPreferences(storage, 'custom')).toMatchObject({ notes: false, targets: true, lengths: true });
+    expect(loadSectionPreferences({ getItem: () => '{invalid' }, 'custom').sensors).toBe(true);
+    expect(loadSectionPreferences(null, 'custom').sensors).toBe(true);
+    expect(() => saveSectionPreferences(storage, 'custom', {})).not.toThrow();
+    expect(() => saveSectionPreferences(null, 'custom', {})).not.toThrow();
+  });
+
+  it('formats source temperatures and temperature differences without recalculating evidence', () => {
+    expect(formatEvidenceValue(20, 'temp_c', '', 'f')).toBe('68 °F');
+    expect(formatEvidenceValue(20, 'min_c', 'targets.temperature_day', 'f')).toBe('68 °F');
+    expect(formatEvidenceValue(2, 'spread_temp_c', 'cross_probe_spread', 'f')).toBe('3.6 °F');
+    expect(formatEvidenceValue(2, 'iqr', 'temp_c.sample_stats', 'f')).toBe('3.6 °F');
+    expect(formatEvidenceValue(2, 'iqr', 'humidity_pct.sample_stats')).toBe('2 percentage points');
+    expect(formatEvidenceValue(25, 'median', 'events.temp_c', 'f')).toBe('77 °F');
+    expect(formatEvidenceValue(25, 'median', 'events.temp_c.statistics.offsets.5m', 'f')).toBe('77 °F');
+    expect(formatEvidenceValue(2, 'median', 'events.temp_c.statistics.offset_changes.5m', 'f')).toBe('3.6 °F');
+    expect(formatEvidenceValue(85, 'median', 'events.temp_c.coverage.baseline_pct', 'f')).toBe('85%');
+    expect(formatEvidenceValue(60000, 'median', 'events.temp_c.statistics.minimum_elapsed_ms', 'f')).toBe('0.017 h (60000 ms)');
+    expect(formatEvidenceValue(2, 'median', 'events.temp_c.statistics.response_rate_per_hour', 'f')).toBe('3.6 °F/h');
+    expect(formatEvidenceValue(4, 'baseline', 'events.temp_c.contributing_samples', 'f')).toBe('4');
+    expect(formatEvidenceValue(2, 'minimum', 'events.temp_c.status_counts', 'f')).toBe('2');
+    expect(formatEvidenceValue(3, 'max', 'temp_c.hygiene.excluded', 'f')).toBe('3');
+    expect(formatEvidenceValue(300000, 'temp_c', 'event_response.cadences.probe')).toBe('300000 ms');
+    expect(formatEvidenceValue(79.999, 'min', 'humidity_pct')).toBe('79.999% RH');
+    expect(formatEvidenceValue(1, 'median_duration_lt_80_ms')).toBe('<1 min (1 ms)');
+    expect(formatEvidenceValue(null, 'temp_c')).toBe('Not recorded');
+    expect(formatEvidenceValue(NaN)).toBe('Not recorded');
+    expect(formatEvidenceValue(0, 'coverage_pct')).toBe('0%');
+    expect(formatEvidenceValue(false)).toBe('No');
+  });
+
+  it('formats canonical temperatures, changes, rates and gradients by metric semantics', () => {
+    const cases = [
+      [24, 'mean', 'telemetry.event_response.observations.metrics.temp_c.baseline', 'f', '75.2 °F'],
+      [0.5, 'median', 'telemetry.event_response.evidence.signatures.temp_c.statistics.fan.rebound', 'f', '0.9 °F'],
+      [-1.2, 'cycle_change', 'observations.metrics.temp_c.fan', 'f', '-2.16 °F'],
+      [2, 'response_rate_per_hour', 'observations.metrics.temp_c.lighting', 'f', '3.6 °F/h'],
+      [2.4, 'vertical_temp_gradient_c', 'observations', 'f', '4.32 °F'],
+      [18, 'median', 'telemetry.dew_point_c.statistics.sample_stats', 'f', '64.4 °F'],
+      [-1.2, 'change_from_baseline', 'observations.metrics.dew_point_c', 'f', '-2.16 °F'],
+      [24, 'mean', 'telemetry.event_response.observations.metrics.temp_c.baseline', 'c', '24 °C'],
+      [0.5, 'median', 'telemetry.event_response.evidence.signatures.temp_c.statistics.fan.rebound', 'c', '0.5 °C'],
+      [-1.2, 'cycle_change', 'observations.metrics.temp_c.fan', 'c', '-1.2 °C'],
+      [2, 'response_rate_per_hour', 'observations.metrics.temp_c.lighting', 'c', '2 °C/h'],
+      [2.4, 'vertical_temp_gradient_c', 'observations', 'c', '2.4 °C'],
+      [0, 'cycle_change', 'observations.metrics.temp_c.fan', 'f', '0 °F'],
+      [0, 'mean', 'telemetry.temp_c', 'f', '32 °F']
+    ];
+    for (const [value, key, path, unit, expected] of cases) {
+      expect(formatEvidenceValue(value, key, path, unit), `${key} at ${path} (${unit})`).toBe(expected);
+    }
+    expect(formatEvidenceValue(null, 'cycle_change', 'observations.metrics.temp_c.fan', 'f')).toBe('Not recorded');
+  });
+
+  it.each(['min', 'median', 'max'])('classifies aggregate %s as absolute or delta from its path context', statistic => {
+    expect(formatEvidenceValue(24, statistic, 'telemetry.event_response.evidence.signatures.temp_c.statistics.baseline_mean', 'f'))
+      .toBe('75.2 °F');
+    expect(formatEvidenceValue(0.5, statistic, 'telemetry.event_response.evidence.signatures.temp_c.statistics.fan.rebound', 'f'))
+      .toBe('0.9 °F');
+    expect(formatEvidenceValue(-5, statistic, 'telemetry.event_response.evidence.signatures.humidity_pct.statistics.offset_changes.60m', 'f'))
+      .toBe('-5 percentage points');
+  });
+
+  it.each([
+    ['rebound', 'temp_c', 'fan.rebound', 0.5, '0.5 °C', '0.9 °F'],
+    ['cycle_change', 'temp_c', 'fan.cycle_change', -1.2, '-1.2 °C', '-2.16 °F'],
+    ['change_from_baseline', 'dew_point_c', 'extrema.minimum_change', -1.2, '-1.2 °C', '-2.16 °F'],
+    ['response_rate_per_hour', 'temp_c', 'lighting.response_rate_per_hour', 2, '2 °C/h', '3.6 °F/h'],
+    ['temp_gradient_c', 'temp_c', 'temp_gradient_c', 2.4, '2.4 °C', '4.32 °F'],
+    ['spread_temp_c', 'temp_c', 'spread_temp_c', 2.4, '2.4 °C', '4.32 °F'],
+    ['iqr', 'temp_c', 'sample_stats.iqr', 0.5, '0.5 °C', '0.9 °F'],
+    ['stddev', 'temp_c', 'sample_stats.stddev', 0.5, '0.5 °C', '0.9 °F'],
+    ['offset_change', 'temp_c', 'offset_change', -1.2, '-1.2 °C', '-2.16 °F'],
+    ['offset_changes', 'temp_c', 'offset_changes.60m', -1.2, '-1.2 °C', '-2.16 °F'],
+    ['offset_c', 'temp_c', 'calibration.offset_c', -1.2, '-1.2 °C', '-2.16 °F'],
+    ['temp_offset_c', 'temp_c', 'calibration.temp_offset_c', -1.2, '-1.2 °C', '-2.16 °F'],
+    ['delta_c', 'temp_c', 'statistics.delta_c', -1.2, '-1.2 °C', '-2.16 °F']
+  ])('formats direct %s fields and aggregate statistic paths as deltas', (key, metric, aggregatePath, value, celsius, fahrenheit) => {
+    const directPath = `telemetry.event_response.observations.metrics.${metric}`;
+    const aggregateBase = `telemetry.event_response.evidence.signatures.${metric}`;
+    expect(formatEvidenceValue(value, key, directPath, 'c')).toBe(celsius);
+    expect(formatEvidenceValue(value, key, directPath, 'f')).toBe(fahrenheit);
+    expect(formatEvidenceValue(value, 'median', `${aggregateBase}.statistics.${aggregatePath}`, 'c')).toBe(celsius);
+    expect(formatEvidenceValue(value, 'median', `${aggregateBase}.statistics.${aggregatePath}`, 'f')).toBe(fahrenheit);
+  });
+
+  it('keeps humidity changes in percentage points and preserves counts, time and share percentages', () => {
+    const cases = [
+      [-5, 'median', 'telemetry.event_response.evidence.signatures.humidity_pct.statistics.offset_changes.60m', 'f', '-5 percentage points'],
+      [-5, 'offset_changes', 'observations.metrics.humidity_pct', 'f', '-5 percentage points'],
+      [-5, 'cycle_change', 'observations.metrics.humidity_pct.fan', 'f', '-5 percentage points'],
+      [2, 'response_rate_per_hour', 'observations.metrics.humidity_pct.lighting', 'f', '2 percentage points/h'],
+      [75, 'median', 'telemetry.event_response.evidence.signatures.humidity_pct.statistics.offsets.60m', 'f', '75% RH'],
+      [12, 'sample_count', 'telemetry.event_response.observations.metrics.temp_c', 'f', '12'],
+      [7, 'n', 'telemetry.event_response.evidence.signatures.temp_c.statistics.fan', 'f', '7'],
+      [300000, 'duration_ms', 'telemetry.event_response.observations.metrics.temp_c', 'f', '0.083 h (300000 ms)'],
+      [60000, 'cadence_ms', 'telemetry.event_response.observations.metrics.temp_c', 'f', '0.017 h (60000 ms)'],
+      [1783684800000, 'timestamp_ms', 'telemetry.event_response.observations.metrics.temp_c', 'f', '1783684800000'],
+      [85, 'coverage_pct', 'telemetry.event_response.observations.metrics.temp_c', 'f', '85%'],
+      [75, 'target_share_pct', 'telemetry.event_response.observations.metrics.temp_c', 'f', '75%']
+    ];
+    for (const [value, key, path, unit, expected] of cases) {
+      expect(formatEvidenceValue(value, key, path, unit), `${key} at ${path}`).toBe(expected);
+    }
+  });
+
+  it.each([
+    ['offset_change', 'statistics.offset_change', -5, '-5 percentage points'],
+    ['offset_changes', 'statistics.offset_changes.60m', -5, '-5 percentage points'],
+    ['cycle_change', 'statistics.fan.cycle_change', -5, '-5 percentage points'],
+    ['rebound', 'statistics.fan.rebound', 0, '0 percentage points'],
+    ['change_from_baseline', 'statistics.extrema.minimum_change', -5, '-5 percentage points'],
+    ['response_rate_per_hour', 'statistics.lighting.response_rate_per_hour', 2, '2 percentage points/h']
+  ])('keeps direct and summarized humidity %s changes in percentage points', (key, aggregatePath, value, expected) => {
+    const directPath = 'telemetry.event_response.observations.metrics.humidity_pct';
+    const aggregateBase = 'telemetry.event_response.evidence.signatures.humidity_pct';
+    for (const unit of ['c', 'f']) {
+      expect(formatEvidenceValue(value, key, directPath, unit)).toBe(expected);
+      expect(formatEvidenceValue(value, 'median', `${aggregateBase}.${aggregatePath}`, unit)).toBe(expected);
+    }
+    expect(formatEvidenceValue(null, key, directPath, 'f')).toBe('Not recorded');
+  });
+
+  it('renders every heterogeneous member and primitive with readable labels, never raw JSON', () => {
+    const html = renderEvidence({ records: [{ name: 'First', value: 0 }, { name: 'Last', different: ['A', null, true] }], empty: [], details: {} });
+    const root = document.createElement('div'); root.innerHTML = html;
+    expect(root.textContent).toContain('Last');
+    expect(root.textContent).toContain('Different');
+    expect(root.textContent).toContain('Not recorded');
+    expect(root.textContent).toContain('Yes');
+    expect(root.querySelector('tbody').children).toHaveLength(2);
+    expect(root.querySelector('pre')).toBeNull();
+    expect(renderEvidence([{}, {}])).toContain('2 empty records');
+    expect(fieldLabel('sampleCount')).toBe('Sample Count');
+  });
+
+  it('retains exact unfamiliar exclusion-code identity beside readable labels without changing counts', () => {
+    const root = document.createElement('div');
+    root.innerHTML = renderEvidence({ new_reason_code: 3, 'new reason code': 4, '<unfamiliar>': 2, max: 5 }, { path: 'telemetry.temp_c.hygiene.excluded', unit: 'f' });
+    expect([...root.querySelectorAll('code')].map(code => code.textContent)).toEqual(['new_reason_code', 'new reason code', '<unfamiliar>', 'max']);
+    expect([...root.querySelectorAll('dd')].map(cell => cell.textContent)).toEqual(['3', '4', '2', '5']);
+    expect(root.querySelector('unfamiliar')).toBeNull();
+  });
+
+  it('uses completed scope/date metadata for portable filenames and supports summary projections', () => {
+    expect(reportFilename(valid())).toBe('example-custom-data-report-2026-03-01-to-2026-03-10.md');
+    const data = valid(); data.scope.name = '🌿';
+    expect(reportFilename(data)).toBe('report-data-report-2026-03-01-to-2026-03-10.md');
+    expect(summaryWindows({ windows: [{ window: { id: 'selected_30d' }, probes: [{ name: 'P' }] }] })[0].probes).toHaveLength(1);
+    expect(summaryWindows({ probes: [{ name: 'P' }] })).toEqual([]);
+    expect(summaryWindows({})).toEqual([]);
+  });
+});

@@ -2,10 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('@playwright/test');
 
-// BW-03's complete selective-backup examples intentionally grow the guide.
-// Settled 1280/390/700px heights: 22,360 / 33,756 / 25,383px. Keep ~10%
+// Keeper #877's required Reports showcase intentionally grows the guide.
+// Settled 1280/390/700px heights: 25,178 / 37,718 / 28,337px. Keep ~10%
 // measured headroom and a finite growth guard; never crop the required examples.
-const captureBounds = { desktop: 24_600, mobile: 37_200, tablet: 28_000 };
+const captureBounds = { desktop: 27_700, mobile: 41_500, tablet: 31_200 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);
@@ -120,6 +120,58 @@ async function expectSelectiveBackupGuide(page, name) {
   });
 }
 
+async function expectReportsGuide(page, name) {
+  const reports = page.getByRole('region', { name: 'Deterministic Reports', exact: true });
+  await expect(reports).toHaveAttribute('aria-labelledby', 'sg-reports-title');
+  await expect(reports.locator('#sg-report-scope')).toHaveJSProperty('tagName', 'SELECT');
+  await expect(reports.locator('#sg-report-scope optgroup')).toHaveCount(2);
+  await expect(reports.locator('#sg-report-scope optgroup').nth(0)).toHaveAttribute('label', 'Enclosures');
+  await expect(reports.locator('#sg-report-scope optgroup').nth(1)).toHaveAttribute('label', 'Reference zones');
+  await expect(reports.locator('.reports-source-status [data-report-source-state="partial"]')).toHaveText('Partial evidence');
+  await expect(reports.locator('.reports-source-status [data-report-source-state="unavailable"]')).toHaveText('Unavailable');
+  for (const state of ['Not included', 'Not applicable', 'No records in this range', 'Unavailable', 'Partial evidence', 'Not measured']) {
+    await expect(reports.locator('.reports-section-inventory')).toContainText(state);
+  }
+  await expect(reports).toContainText('Monitoring support, not veterinary advice. Missing evidence is not a welfare assessment.');
+  await expect(reports).toContainText('Ambient evidence, not an animal-enclosure assessment.');
+  await expect(reports.getByRole('region', { name: 'Example upper ledge Air temperature', exact: true })).toContainText('20.4 h');
+  await expect(reports.getByRole('region', { name: 'Example room reference Relative humidity', exact: true })).toContainText('Not measured');
+  const details = reports.locator('.reports-details');
+  const disclosure = details.locator(':scope > summary');
+  await expect(disclosure).toHaveText('Full report details');
+  for (const control of [disclosure, reports.getByRole('button', { name: 'Generate report', exact: true }), reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true })]) {
+    expect((await control.boundingBox()).height, 'Reports actions and disclosure retain 44px touch targets').toBeGreaterThanOrEqual(44);
+  }
+  await disclosure.click();
+  await expect(details).toHaveJSProperty('open', true);
+  await expect(details).toContainText('Schedule-aligned associations do not establish causation.');
+  const table = reports.getByRole('region', { name: 'Example report evidence table', exact: true });
+  await expect(table).toHaveAttribute('tabindex', '0');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await expect(table.locator('th[scope="col"]')).toHaveCount(3);
+  const outer = await reports.boundingBox();
+  const inner = await table.boundingBox();
+  expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+  const scrollEvidence = await table.evaluate(container => {
+    container.scrollLeft = container.scrollWidth;
+    const lastColumn = container.querySelector('th:last-child').getBoundingClientRect();
+    const bounds = container.getBoundingClientRect();
+    const reachable = lastColumn.left >= bounds.left && lastColumn.right <= bounds.right;
+    container.scrollLeft = 0;
+    return { reachable };
+  });
+  expect(scrollEvidence.reachable, 'The final evidence column remains reachable inside its local scroll region').toBe(true);
+  await details.locator('.reports-section-text > summary').click();
+  await expect(details.locator('.reports-markdown-text')).toBeVisible();
+  // This is the complete named widget, including source states, retry, safety, tables and Markdown.
+  // No viewport crop, mask, relaxed pixel threshold or unrelated golden update is used.
+  await expect(reports).toHaveScreenshot(`style-guide-reports-${name}.png`, {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.005
+  });
+}
+
 test('style guide desktop baseline', async ({ page }) => {
   await openStableStyleGuide(page, { width: 1280, height: 900 }, captureBounds.desktop);
   await expect(page.getByRole('heading', { name: 'Gaia Terrarium Tracker Style Guide' })).toBeVisible();
@@ -172,6 +224,7 @@ test('style guide desktop baseline', async ({ page }) => {
     animations: 'disabled'
   });
   await expectSelectiveBackupGuide(page, 'desktop');
+  await expectReportsGuide(page, 'desktop');
 });
 
 test('style guide mobile baseline', async ({ page }) => {
@@ -187,6 +240,7 @@ test('style guide mobile baseline', async ({ page }) => {
     animations: 'disabled'
   });
   await expectSelectiveBackupGuide(page, 'mobile');
+  await expectReportsGuide(page, 'mobile');
 });
 
 test('style guide tablet baseline', async ({ page }) => {
@@ -202,7 +256,19 @@ test('style guide tablet baseline', async ({ page }) => {
     animations: 'disabled'
   });
   await expectSelectiveBackupGuide(page, 'tablet');
+  await expectReportsGuide(page, 'tablet');
 });
+
+for (const [name, viewport] of [
+  ['desktop', { width: 1280, height: 900 }],
+  ['mobile', { width: 390, height: 844 }],
+  ['tablet', { width: 700, height: 900 }]
+]) {
+  test(`Reports style guide ${name} coverage`, async ({ page }) => {
+    await openStableStyleGuide(page, viewport, captureBounds[name]);
+    await expectReportsGuide(page, name);
+  });
+}
 
 test('style guide interactive shell components', async ({ page }) => {
   await openStableStyleGuide(page, { width: 1280, height: 900 }, captureBounds.desktop);

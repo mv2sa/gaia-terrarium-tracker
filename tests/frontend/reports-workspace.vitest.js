@@ -1,0 +1,501 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createInitialAppState } from '../../public/app/app-state.js';
+import { bindReports, enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
+import { generateReport } from '../../public/app/features/reports/request.js';
+import { REPORT_SECTIONS } from '../../public/app/features/reports/view-model.js';
+import { blockingReasons } from '../../public/app/core/unload-guard.js';
+
+const element = id => document.getElementById(id);
+const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+const selected = scopeId => ({ scopeId, range: { timeframe: '30' }, sections: Object.fromEntries(REPORT_SECTIONS.map(([key]) => [key, true])) });
+const metric = (min, max, mean = 24) => ({ sample_count: 12, sample_stats: { count: 12, min, max, mean, median: mean, iqr: 2 }, cadence: { available: true, cadence_ms: 7200000 },
+  duration: { available: true, coverage_pct: 85, known_duration_ms: 73440000, known_duration_hours: 20.4 },
+  first: { timestamp: '2026-07-09T12:00:00Z', value: min }, latest: { timestamp: '2026-07-10T10:00:00Z', value: max } });
+
+function report(scopeId = 'orchard', overrides = {}) {
+  return {
+    contract_version: 'keeper-report-v1', scope: { id: scopeId, name: 'Example orchard', kind: 'enclosure' },
+    period: { startDate: '2026-06-11', endDate: '2026-07-10', timezone: 'Etc/UTC', instantIso: '2026-07-10T12:00:00Z', finalDatePartial: true },
+    temperature_unit: 'c', markdown: '# Exact evidence\n\nKeep every line.\n',
+    sections: REPORT_SECTIONS.map(([key, label]) => ({ key, label, state: 'included', reason: null, records: [], markdown: `## ${label}\n` })),
+    telemetry: { summary: { as_of: '2026-07-10T12:00:00Z', timezone: 'Etc/UTC', selected_days: 30, history_status: 'ok', latest_status: 'unavailable', probe_count: 1,
+      windows: [{ window: { id: 'rolling_24h', label: 'Rolling 24h', available: true, start_at: '2026-07-09T12:00:00Z', end_at: '2026-07-10T12:00:00Z' }, schedule: { available: false, reason: 'no_saved_schedules' },
+        probes: [{ series_id: 'upper', name: 'Upper ledge', purpose: null, recorded_label: 'upper', metrics: { temp_c: metric(21.1, 28.2), humidity_pct: metric(65.2, 79.999, 72) } }] }] },
+      details: { history: { status: 'ok' }, latest: { status: 'unavailable' }, evidence: { windows: [] } } },
+    ...overrides
+  };
+}
+
+let ctx;
+let controller;
+beforeEach(() => {
+  localStorage.clear();
+  document.body.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
+  ctx = { state: createInitialAppState(), deps: { document, window,
+    requestReport: vi.fn(async () => report()), requestReportProgress: vi.fn(async () => ({ status: 'generating', step: 2, total_steps: 5, action: 'Reading retained telemetry…' })),
+    syncReportsScopeToUrl: vi.fn(), getActiveTabId: vi.fn(() => 'tab-reports') }, actions: {} };
+  ctx.state.activeTerrarium = 'orchard';
+  ctx.state.terrariumsRegistry = [{ id: 'orchard', name: 'Example orchard' }, { id: 'room', name: 'Room reference', role: 'reference' }];
+  controller = new AbortController();
+  bindReports(ctx, ctx.deps, { signal: controller.signal });
+  enterReports(ctx);
+  URL.createObjectURL = vi.fn(() => 'blob:report');
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+});
+afterEach(() => { controller.abort(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+function change(id, value) {
+  const field = element(id);
+  if (field.type === 'checkbox') field.checked = value;
+  else field.value = value;
+  field.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function submit() { element('reports-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }
+
+describe('Reports controls and scope', () => {
+  it('defaults to the header enclosure and exposes all presets/native sections without generation', () => {
+    expect(element('reports-scope').value).toBe('orchard');
+    expect([...element('reports-scope').querySelectorAll('optgroup')].map(group => group.label)).toEqual(['Enclosures', 'Reference zones']);
+    expect([...element('reports-timeframe').options].map(option => option.value)).toEqual(['3', '7', '14', '30', '90', '365', 'custom']);
+    expect(element('reports-timeframe').value).toBe('30');
+    expect(element('reports-sections').querySelectorAll('input:checked')).toHaveLength(11);
+    expect(element('reports-custom-range').hidden).toBe(true);
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  });
+
+  it('selects arbitrary reference zones without changing header scope and restores per-scope preferences', () => {
+    localStorage.setItem('gaia:data-report-sections:room', JSON.stringify({ residents: false, notes: false }));
+    change('reports-scope', 'room');
+    expect(ctx.state.activeTerrarium).toBe('orchard');
+    expect(ctx.deps.syncReportsScopeToUrl).toHaveBeenCalledWith('room');
+    expect(element('chk-report-residents').checked).toBe(false);
+    expect(element('chk-report-lengths').checked).toBe(true);
+    change('chk-report-weights', false);
+    change('reports-scope', 'orchard');
+    expect(element('chk-report-notes').checked).toBe(true);
+    change('reports-scope', 'room');
+    expect(element('chk-report-weights').checked).toBe(false);
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  });
+
+  it('preserves an unknown explicit scope and blocks submit instead of falling back', () => {
+    enterReports(ctx, { scopeId: 'missing-enclosure' });
+    expect(element('reports-scope').value).toBe('missing-enclosure');
+    expect(element('reports-scope').selectedOptions[0].textContent).toContain('Unavailable scope');
+    expect(element('reports-scope').getAttribute('aria-invalid')).toBe('true');
+    expect(element('btn-generate-report').disabled).toBe(true);
+    submit();
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  });
+
+  it('validates all missing dates, focuses only first invalid, and rejects more than366 inclusive dates', () => {
+    change('reports-timeframe', 'custom');
+    expect(element('reports-custom-range').hidden).toBe(false);
+    submit();
+    expect(document.activeElement).toBe(element('reports-start-date'));
+    expect(element('reports-start-date').getAttribute('aria-invalid')).toBe('true');
+    expect(element('reports-end-date').getAttribute('aria-invalid')).toBe('true');
+    change('reports-start-date', '2024-01-01');
+    change('reports-end-date', '2025-01-01');
+    submit();
+    expect(element('reports-end-date-error').textContent).toContain('366');
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+    change('reports-end-date', '2024-12-31');
+    expect(element('reports-end-date').hasAttribute('aria-invalid')).toBe(false);
+    submit();
+    expect(ctx.deps.requestReport).toHaveBeenCalledWith(expect.objectContaining({ range: { timeframe: 'custom', startDate: '2024-01-01', endDate: '2024-12-31' } }));
+  });
+
+  it('does not send hidden custom dates with a preset', () => {
+    change('reports-timeframe', 'custom');
+    change('reports-start-date', '2026-01-01');
+    change('reports-end-date', '2026-01-10');
+    change('reports-timeframe', '7');
+    submit();
+    expect(ctx.deps.requestReport).toHaveBeenCalledWith(expect.objectContaining({ range: { timeframe: '7' } }));
+  });
+
+  it('uses a known installation timezone for future-date checks and clears corrected errors live', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-10T12:00:00Z'));
+    await generateReport(ctx, selected('orchard'));
+    change('reports-timeframe', 'custom');
+    change('reports-start-date', '2026-07-10');
+    change('reports-end-date', '2026-07-11');
+    submit();
+    expect(element('reports-end-date-error').textContent).toContain('cannot be in the future');
+    expect(document.activeElement).toBe(element('reports-end-date'));
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    change('reports-end-date', '2026-07-10');
+    expect(element('reports-end-date').hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('requires frozen ports and supports abort/rebind without duplicate handlers', () => {
+    expect(() => bindReports(ctx, {})).toThrow('missing required port');
+    controller.abort();
+    controller = new AbortController();
+    bindReports(ctx, ctx.deps, { signal: controller.signal });
+    bindReports(ctx, ctx.deps, { signal: controller.signal });
+    submit();
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Reports evidence rendering', () => {
+  it('renders calculated extremes, coverage/durations and exact metadata without moving focus', async () => {
+    element('reports-timeframe').focus();
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-result').hidden).toBe(false);
+    expect(element('reports-summary').textContent).toContain('21.1 °C');
+    expect(element('reports-summary').textContent).toContain('28.2 °C');
+    expect(element('reports-summary').textContent).toContain('85%');
+    expect(element('reports-summary').textContent).toContain('20.4 h');
+    expect(element('reports-metadata').textContent).toContain('2026-06-11 – 2026-07-10');
+    expect(element('reports-metadata').textContent).toContain('Partial through the report instant');
+    expect(document.activeElement).toBe(element('reports-timeframe'));
+    expect(element('reports-details').open).toBe(false);
+    expect(element('reports-status').getAttribute('aria-live')).toBe('polite');
+  });
+
+  it('discloses a shorter recorded window without changing requested dates or computing coverage', async () => {
+    const data = report();
+    Object.assign(data.telemetry.summary.windows[0].window, { is_clamped: true, effective_start_date: '2026-07-01' });
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-summary').textContent).toContain('Recording began on 2026-07-01');
+    expect(element('reports-summary').textContent).toContain('Calculations cover this shorter recorded window');
+    expect(element('reports-metadata').textContent).toContain('2026-06-11 – 2026-07-10');
+    expect(element('reports-summary').textContent).toContain('85%');
+  });
+
+  it('retains all records/windows/probes/events and unfamiliar exclusions as escaped accessible rows', async () => {
+    const data = report();
+    data.sections[4].records = Array.from({ length: 45 }, (_, index) => ({ date: `record-${index}`, note: index === 44 ? '<img src=x onerror=alert(1)> Last keeper record' : `Note ${index}`, resident: null }));
+    data.sections[0].records = [{ temperature_day: { min_c: 20, max_c: 28 }, evaluation: { in_target_pct: 75, in_target_duration_ms: 5400000, n: 17 } }];
+    data.telemetry.details.evidence.windows = Array.from({ length: 3 }, (_, index) => ({ window: { id: `window-${index}` }, series: [{ series_id: `series-${index}`, name: `probe-${index}`, recorded_label: `probe-${index}`, purpose: null, metrics: { temp_c: { sample_stats: { min: 20, count: 1 } } } }] }));
+    data.telemetry.details.event_response = { events: [{ signature: 'event-first', metric: 'temp_c', median: 21, n: 4, timing_uncertainty_ms: 60000 }, { signature: 'event-last', states: ['report_truncated', 'confounded'], n: 12 }], source_exclusions: { new_reason_code: 6 }, coverage_gap_provenance: [{ count: 2, reason: 'source_declared' }] };
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    element('reports-details').querySelector('summary').click();
+    expect(element('reports-details').open).toBe(true);
+    expect(document.querySelector('[data-report-section="notes"] tbody').children).toHaveLength(45);
+    expect(element('reports-details-content').textContent).toContain('Last keeper record');
+    for (const text of ['window-0', 'window-1', 'window-2', 'probe-2', 'event-last', 'New reason code', 'Report instant reached before the response period ended', 'Timing uncertainty ms', '17', '75%']) {
+      expect(element('reports-details-content').textContent).toContain(text);
+    }
+    expect(element('reports-details-content').querySelector('img')).toBeNull();
+    for (const table of element('reports-details-content').querySelectorAll('table')) {
+      expect(table.querySelector('caption')).not.toBeNull();
+      expect(table.closest('[tabindex="0"]')).not.toBeNull();
+      expect(table.querySelectorAll('th[scope="col"]').length).toBeGreaterThan(0);
+    }
+    expect(element('reports-details-content').textContent).toContain('Schedule-aligned associations do not establish causation');
+  });
+
+  it('displays canonical 24°C exactly once as75.2°F in the real summary/details shape and preserves matching Markdown', async () => {
+    const data = report('orchard', { temperature_unit: 'f', markdown: '# Data Report\n\nUpper ledge · minimum air temperature: 75.2 °F\n' });
+    const temperature = metric(24, 26, 25);
+    const window = { id: 'rolling_24h', label: 'Rolling 24h', available: true, start_at: '2026-07-09T12:00:00Z', end_at: '2026-07-10T12:00:00Z' };
+    data.telemetry.summary.temperature_unit = 'f';
+    data.telemetry.summary.windows = [{ window, schedule: { available: false, reason: 'no_saved_schedules' }, probes: [{ series_id: 'upper', name: 'Upper ledge', purpose: 'Keeper-saved context', recorded_label: 'upper', metrics: { temp_c: temperature, humidity_pct: metric(70, 80, 75) } }] }];
+    data.telemetry.details = {
+      history: { source: 'authority_database', status: 'ok', diagnostics: [] }, latest: { status: 'ok', readings: [{ series_id: 'upper', name: 'Upper ledge', temp_c: 24, humidity_pct: 70 }] },
+      descriptors: [{ series_id: 'upper', name: 'Upper ledge', recorded_label: 'upper', purpose: 'Keeper-saved context' }],
+      evidence: { windows: [{ window, schedule: { available: false, reason: 'no_saved_schedules' }, series: [{ series_id: 'upper', name: 'Upper ledge', metrics: { temp_c: { metric: 'temp_c', sample_stats: temperature.sample_stats, duration: temperature.duration, cadence: temperature.cadence, first_sample: temperature.first, last_sample: temperature.latest } } }] }] },
+      event_response: { scheduleStatus: 'no_saved_schedules', evidence: null }, source_exclusion_provenance: [{ code: 'unknown_source_code', count: 2 }]
+    };
+    data.sections[7].records = data.telemetry.details.descriptors;
+    data.sections[7].markdown = 'Minimum air temperature: 75.2 °F\n';
+    const sourceBefore = JSON.stringify(data);
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    const probe = document.querySelector('[data-report-probe="upper"]');
+    expect(probe.textContent).toContain('75.2 °F');
+    expect(probe.textContent).not.toContain('167.36');
+    expect(element('reports-details-content').textContent).toContain('75.2 °F');
+    expect(element('reports-markdown-text').textContent).toBe(data.markdown);
+    expect(JSON.stringify(data)).toBe(sourceBefore);
+  });
+
+  it('renders full observation and aggregate event evidence with metric-aware units and neutral field labels', async () => {
+    const data = report('orchard', { temperature_unit: 'f' });
+    data.telemetry.details.event_response = {
+      observations: [{ signature: 'fan-sequence', metrics: {
+        temp_c: {
+          baseline: { mean: 24 },
+          fan: { cycle_change: -1.2, rebound: 0.5 },
+          lighting: { response_rate_per_hour: 2 },
+          temp_gradient_c: 2.4
+        },
+        humidity_pct: {
+          offsets: { '60m': { value: 75 } },
+          offset_changes: { '60m': -5 },
+          fan: { cycle_change: -5, rebound: 0 },
+          lighting: { response_rate_per_hour: 2 },
+          sample_count: 7, n: 5, duration_ms: 300000, cadence_ms: 60000,
+          timestamp_ms: 1783684800000, coverage_pct: 85, target_share_pct: 75
+        },
+        dew_point_c: { sample_stats: { median: 18 }, change_from_baseline: -1.2 }
+      } }],
+      evidence: { windows: [{ window: { id: 'rolling_24h' }, signatures: [
+        { signature: 'fan-sequence', metric: 'temp_c', statistics: {
+          baseline_mean: { median: 24, n: 1 },
+          offsets: { '60m': { median: 24.5, n: 1 } },
+          offset_changes: { '60m': { median: 0.5, n: 1 } },
+          extrema: { minimum_value: { median: 23, n: 1 }, minimum_change: { median: -1.2, n: 1 } },
+          fan: { cycle_change: { median: -1.2, n: 1 }, rebound: { median: 0.5, n: 1 } },
+          event_cycles: { fog: { cycle_change: { median: -1.2, n: 1 } } },
+          lighting: { response_rate_per_hour: { median: 2, n: 1 } }
+        } },
+        { signature: 'humidity-sequence', metric: 'humidity_pct', statistics: {
+          offsets: { '60m': { median: 75, n: 1 } },
+          offset_changes: { '60m': { median: -5, n: 1 } },
+          fan: { cycle_change: { median: -5, n: 1 }, rebound: { median: 0, n: 1 } },
+          lighting: { response_rate_per_hour: { median: 2, n: 1 } }
+        } },
+        { signature: 'dewpoint-sequence', metric: 'dew_point_c', statistics: {
+          baseline_mean: { median: 20, n: 1 },
+          offset_changes: { '60m': { median: -1.2, n: 1 } }
+        } }
+      ] }] }
+    };
+    ctx.deps.requestReport.mockResolvedValue(data);
+
+    await generateReport(ctx, selected('orchard'));
+
+    const summaryText = element('reports-summary').textContent;
+    const detailRoot = element('reports-details-content');
+    const detailsText = detailRoot.textContent;
+    for (const text of [
+      '75.2 °F', '0.9 °F', '-2.16 °F', '3.6 °F/h', '4.32 °F',
+      '-5 percentage points', '2 percentage points/h', '75% RH',
+      '64.4 °F', '68 °F', '-2.16 °F'
+    ]) {
+      expect(`${summaryText} ${detailsText}`).toContain(text);
+    }
+    for (const text of ['7', '5', '0.083 h (300000 ms)', '0.017 h (60000 ms)', '1783684800000', '85%', '75%']) {
+      expect(detailsText).toContain(text);
+    }
+    expect(detailRoot.querySelectorAll('[data-report-table]').length).toBeGreaterThan(0);
+    const measurementLabels = [...detailRoot.querySelectorAll('th, dt')].map(label => label.textContent).join(' ');
+    expect(measurementLabels).toContain('Temperature gradient');
+    expect(measurementLabels).not.toMatch(/temp_c|dew_point_c|humidity_pct|temp gradient c|spread temp c/i);
+    expect(`${summaryText} ${detailsText}`).not.toContain('167.36');
+    expect(`${summaryText} ${detailsText}`).not.toContain('24 °C');
+  });
+
+  it('keeps every missing-state distinction and accepts authoritative residentless/reference sections', async () => {
+    const data = report('room', { scope: { id: 'room', name: 'Room', kind: 'reference' }, telemetry: null });
+    const states = ['not_included', 'not_applicable', 'not_measured', 'empty', 'unavailable', 'partial'];
+    data.sections.forEach((section, index) => { section.state = states[index % states.length]; });
+    enterReports(ctx, { scopeId: 'room' });
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('room'));
+    for (const text of ['Not included', 'Not applicable', 'Not measured', 'No records in this range', 'Unavailable', 'Partial evidence']) expect(element('reports-summary').textContent).toContain(text);
+    expect(element('reports-metadata').textContent).toContain('Reference zone · ambient evidence');
+    expect(ctx.state.activeTerrarium).toBe('orchard');
+  });
+
+  it('shows plain unavailable/empty source context when no climate windows are returned', async () => {
+    const data = report();
+    data.sections[7].state = 'unavailable';
+    data.sections[7].reason = 'SENSOR_HISTORY_UNAVAILABLE';
+    data.telemetry = { summary: { history_status: 'unavailable', latest_status: 'no_probes', probe_count: 0, windows: [] },
+      details: { history: { status: 'unavailable', error_code: 'SENSOR_HISTORY_UNAVAILABLE' }, latest: { status: 'no_probes', readings: [] }, descriptors: [], evidence: null, event_response: null } };
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-summary').textContent).toContain('Historical readings');
+    expect(element('reports-summary').textContent).toContain('Unavailable');
+    expect(element('reports-summary').textContent).toContain('No probe records returned');
+    expect(element('reports-summary').textContent).toContain('No climate measurements were returned');
+    expect(element('reports-summary').querySelector('[data-report-probe]')).toBeNull();
+    expect(element('reports-result').hidden).toBe(false);
+    expect(element('reports-details-content').textContent).toContain('SENSOR_HISTORY_UNAVAILABLE');
+  });
+
+  it('shows supplied target durations and schedule counts while keeping individual sample/uncertainty detail', async () => {
+    const data = report();
+    data.sections[0].records = [{ temperature_day: { min_c: 20, max_c: 28 }, in_target_pct: 75, in_target_duration_ms: 5400000 }];
+    data.telemetry.details.event_response = { scheduleStatus: 'partial_saved_schedules', evidence: { windows: [{ window: { id: 'selected_30d' }, signatures: [{ signature: 'mist-sequence', probe_name: 'Upper ledge', metric: 'temp_c', scheduled_count: 12, qualifying_count: 4, confounded: true, compound: true, status_counts: { report_truncated: 2 }, coverage: { first60_pct: { median: 90, n: 7 }, full120_pct: { median: 85, n: 5 } }, statistics: { baseline_mean: { median: 21, n: 4 }, timing_uncertainty_ms: 60000 } }] }] } };
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-summary').textContent).toContain('Saved target context');
+    expect(element('reports-summary').textContent).toContain('75%');
+    expect(element('reports-summary').textContent).toContain('1.5 h (5400000 ms)');
+    expect(element('reports-summary').textContent).toContain('Scheduled count');
+    expect(element('reports-summary').textContent).toContain('Qualifying count');
+    expect(element('reports-summary').textContent).toContain('Contributing samples');
+    expect(element('reports-summary').textContent).toContain('First 60 coverage');
+    expect(element('reports-summary').textContent).toContain('Scheduled counts do not confirm that equipment operated');
+    expect(element('reports-details-content').textContent).toContain('Contributing samples (n)');
+    expect(element('reports-details-content').textContent).toContain('60000 ms');
+  });
+
+  it('downloads the exact returned Markdown once without requesting another generation', async () => {
+    const data = report();
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    element('btn-download-report').click();
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    const blob = URL.createObjectURL.mock.calls[0][0];
+    const text = await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blob); });
+    expect(text).toBe(data.markdown);
+    expect(element('reports-markdown-text').textContent).toBe(data.markdown);
+    expect(HTMLAnchorElement.prototype.click.mock.instances.at(-1).download).toBe('example-orchard-data-report-2026-06-11-to-2026-07-10.md');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:report');
+    expect(document.querySelector('a')).toBeNull();
+    change('chk-report-sensors', false);
+    expect(element('reports-result').hidden).toBe(true);
+    expect(element('btn-download-report').disabled).toBe(true);
+    expect(element('reports-details-content').textContent).toBe('');
+  });
+});
+
+describe('Reports request identity and cleanup', () => {
+  it('starts indeterminate, reports server stages without percent estimates, and survives progress failures', async () => {
+    vi.useFakeTimers();
+    const gate = deferred();
+    ctx.deps.requestReport.mockReturnValue(gate.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    expect(element('reports-progress').hidden).toBe(false);
+    expect(element('reports-progress').querySelector('progress').hasAttribute('value')).toBe(false);
+    expect(blockingReasons()).toContain('data-report');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(element('reports-progress-stage').textContent).toContain('Stage 2 of 5');
+    expect(element('reports-progress-stage').textContent).not.toContain('%');
+    ctx.deps.requestReportProgress.mockRejectedValue(new Error('/private/key-secret'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(element('reports-progress-notice').hidden).toBe(false);
+    expect(element('reports-progress-notice').textContent).toContain('still running');
+    gate.resolve(report());
+    await pending;
+    expect(blockingReasons()).not.toContain('data-report');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['controls', 'scope', 'tab'])('aborts %s and prevents late success/error/progress from repainting', async reason => {
+    vi.useFakeTimers();
+    const gate = deferred();
+    const progress = deferred();
+    ctx.deps.requestReport.mockReturnValue(gate.promise);
+    ctx.deps.requestReportProgress.mockReturnValue(progress.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const signal = ctx.deps.requestReport.mock.calls[0][0].signal;
+    await vi.advanceTimersByTimeAsync(1000);
+    if (reason === 'controls') change('reports-timeframe', '7');
+    else if (reason === 'scope') enterReports(ctx, { scopeId: 'room' });
+    else invalidateReports(ctx, { reason: 'tab-exit' });
+    await pending;
+    expect(signal.aborted).toBe(true);
+    progress.resolve({ status: 'generating', action: 'Stale action' });
+    gate.resolve(report());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(element('reports-result').hidden).toBe(true);
+    expect(element('reports-error').hidden).toBe(true);
+    expect(element('reports-status').textContent).not.toContain('Stale');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects stale A→B→A success and old cleanup cannot release a newer request', async () => {
+    const first = deferred();
+    const second = deferred();
+    ctx.deps.requestReport.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const old = generateReport(ctx, selected('orchard'));
+    enterReports(ctx, { scopeId: 'room' });
+    enterReports(ctx, { scopeId: 'orchard' });
+    const fresh = generateReport(ctx, selected('orchard'));
+    await old;
+    expect(ctx.state.reportsView.busy).toBe(true);
+    expect(ctx.state.dataReportGenerating).toBe(true);
+    first.reject(new Error('Old private error'));
+    await Promise.resolve();
+    expect(element('reports-error').hidden).toBe(true);
+    second.resolve(report());
+    await fresh;
+    expect(ctx.state.reportsView.busy).toBe(false);
+    expect(element('reports-result').hidden).toBe(false);
+  });
+
+  it('bounds the whole request including decoding, releases all guards, and allows manual retry', async () => {
+    vi.useFakeTimers();
+    ctx.deps.requestReport.mockImplementation(() => new Promise(() => {}));
+    const pending = generateReport(ctx, selected('orchard'));
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+    await pending;
+    expect(element('reports-error').textContent).toContain('timed out after 20 minutes');
+    expect(element('btn-generate-report').textContent).toBe('Retry report');
+    expect(blockingReasons()).not.toContain('data-report');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    ctx.deps.requestReport.mockResolvedValue(report());
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-error').hidden).toBe(true);
+    expect(element('reports-result').hidden).toBe(false);
+  });
+
+  it('bounds a body decoder that never settles after headers are received', async () => {
+    vi.useFakeTimers();
+    const body = { json: vi.fn(() => new Promise(() => {})) };
+    ctx.deps.requestReport.mockImplementation(async () => {
+      const headers = await Promise.resolve(body);
+      return headers.json();
+    });
+    const pending = generateReport(ctx, selected('orchard'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body.json).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+    await pending;
+    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(element('reports-error').textContent).toContain('timed out');
+    expect(ctx.state.dataReportGenerating).toBe(false);
+    expect(blockingReasons()).not.toContain('data-report');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds unavailable progress polling even when the transport ignores abort', async () => {
+    vi.useFakeTimers();
+    const result = deferred();
+    const progress = deferred();
+    ctx.deps.requestReport.mockReturnValue(result.promise);
+    ctx.deps.requestReportProgress.mockReturnValue(progress.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    await vi.advanceTimersByTimeAsync(11000);
+    expect(element('reports-progress-notice').hidden).toBe(false);
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    result.resolve(report());
+    await pending;
+    progress.resolve({ status: 'generating', action: 'Late progress' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(element('reports-status').textContent).toContain('Report ready');
+    expect(element('reports-status').textContent).not.toContain('Late progress');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('sanitizes transport failures and rejects malformed contracts instead of publishing a summary', async () => {
+    ctx.deps.requestReport.mockRejectedValueOnce(new Error('/private/token secret')).mockResolvedValueOnce({ markdown: '# Incomplete' });
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-error').textContent).not.toContain('secret');
+    expect(element('btn-generate-report').disabled).toBe(false);
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-error').textContent).toContain('could not be read');
+    expect(element('reports-result').hidden).toBe(true);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it.each(['epoch', 'demo', 'header', 'hidden-tab'])('does not publish after a %s context change even before a parent invalidation hook', async changeType => {
+    const gate = deferred();
+    ctx.deps.requestReport.mockReturnValue(gate.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    if (changeType === 'epoch') ctx.state.evidenceEpoch++;
+    if (changeType === 'demo') ctx.state.demoModeActive = true;
+    if (changeType === 'header') ctx.state.activeTerrarium = 'room';
+    if (changeType === 'hidden-tab') ctx.deps.getActiveTabId.mockReturnValue('tab-overview');
+    gate.resolve(report());
+    await pending;
+    expect(element('reports-result').hidden).toBe(true);
+    expect(ctx.state.reportsView.busy).toBe(false);
+    expect(blockingReasons()).not.toContain('data-report');
+  });
+});

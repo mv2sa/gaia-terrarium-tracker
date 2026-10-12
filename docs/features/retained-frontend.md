@@ -97,7 +97,7 @@ Dashboard Configuration contains the existing temperature-unit control and its s
 with independent dirty tracking from enclosure branding. Beside it, Time format defaults to 12-hour
 and saves 12/24-hour presentation automatically in this browser, never to enclosure config. It does
 not change native inputs, recorded times, timezone semantics, ordering or exports. Navigation keeps
-the four view controls, without the Control Panel title/subtitle.
+the view controls, without the Control Panel title/subtitle; Keeper's Reports adds the fifth control.
 Overview sensors is a separate shared-enclosure save/dirty boundary in the same card;
 its [explicit cohort contract](overview-timeline.md#shared-overview-reading-display) retains missing
 saved probes and never silently selects new ones. Successful saves clear its idle-reload blocker.
@@ -110,9 +110,11 @@ Timelapse uses spaced labelled switch rows, themed date/time fields, a contained
 one primary Generate action. Keeper uploads retain the gallery instruction without redundant
 analysis-status copy.
 
-Data Report Download moves to Data & Support, retaining `/api/context-dump` → `{markdown}` and the
-existing 3/7/14/30-day controls. Only retained non-AI inclusion controls are offered. No annual or
-new selectable-section export is introduced here.
+The original EX-01 Data & Support placement was superseded by the
+[deterministic Reports workspace](reports-workspace.md). Its existing 3/7/14/30/90/365 presets,
+custom ranges and granular non-AI controls now live together in Reports, with scoped Overview
+shortcuts. The legacy Owner-only `/api/context-dump` remains compatible; support, archive and
+backup/recovery controls stay in Data & Support. This migration introduces no AI execution.
 
 Timelapse retains FTP all-frame selection, date/daily-time filtering, downscaling, current output
 choices, playback and FFmpeg file-list export. The historical FFmpeg download URL is retained for
