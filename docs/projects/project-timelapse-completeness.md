@@ -1,9 +1,9 @@
 ---
 project: "Timelapse Completeness"
 description: "Preserve selected timelapse frames and explain rendered range, exclusions, and sampling."
-status: active
-current: "#922 merged as 393cff99 with exact reviewed/gated tree; 3.12.7 reserved for app-only publication and deployment."
-next: "Publish and verify dual images, deploy the merged app slice, then close delivery evidence and safe cleanup."
+status: complete
+current: "3.12.7/393cff99 deployed with verified source, health and unchanged mounts/controls; owner acceptance unconfirmed."
+next: "Owner verifies a new dated video; retain rollback and let the primary checkout's owner reconcile its staged sensor work."
 updated: "2026-10-12"
 ---
 
@@ -198,7 +198,7 @@ This is preparation evidence only; full candidate acceptance remains pending.
 | TC-00 investigation and qualification | Complete | Independent encoder contract and delivery map reconciled; 90 baseline tests passed. |
 | TC-01 integrated implementation | Complete | Parent verified 239 encoder/route tests, 108 selection tests, 130 frontend tests and 36 real-FFmpeg Bookworm cases. |
 | TC-02 verified repository delivery | Complete | #922 merged as `393cff99`; exact 39/39 local gate and independent review, identical merged tree verified. |
-| TC-03 app-only deployment and handoff | In progress | 3.12.7 reserved at merged source; publication/deployment pending, rollback and operational holds retained. |
+| TC-03 app-only deployment and handoff | Complete | Dual 3.12.7 images verified; app-only deployment healthy, changed source hashes verified; owner acceptance separate. |
 
 ## Repository delivery and release checkpoint
 
@@ -231,6 +231,66 @@ then reserved at the verified merged source using the dry-run-first reservation 
 ledger line was altered. The feature branch was provably merged and deleted locally/remotely;
 the same clean integration worktree now owns only release evidence/ledger work. App publication
 and deployment are still pending at this checkpoint; they must not be mistaken for acceptance.
+
+## Published and deployed milestone
+
+The normal dual-image publisher built only merged source `393cff99` from the committed reservation,
+with amd64/arm64, SBOM and provenance attestations. Parent independently reran both namespace/platform
+verification and embedded version/revision/format checks, then pulled the immutable deployment ref.
+
+- Version: **3.12.7**; revision: `393cff99f9f9b93a62282abad97b01ceb1bc3856`; data format: **2**.
+- Shared dual-namespace index: `sha256:adcfffcf399c2a8ebd45c73677a546a5ed2673c949968ca0dd0069b48807ef23`.
+- amd64: `sha256:cb453be1eb4ccdee05da99e5bec51678d263cb8f531e858f290d8ef6a284ce14`.
+- arm64: `sha256:f2af18cba0d70c1a2e2d0c0570bcda8107bc7164e5c2176a420662dd3302970a`.
+
+App-only rollout used the existing ordered base/internal/dormant-recovery Compose profile,
+`--no-build --no-deps --pull never --force-recreate app`, after its fail-closed preflight. Only the
+immutable image-ref line changed; every other environment byte was proven unchanged. No pinned
+Compose image mirror existed, so no Compose file was edited. A private pre-change environment
+copy and runtime inventory retain rollback evidence; no credentials or configuration contents are
+committed here.
+
+Post-deploy checks established healthy state, zero restarts, user `10001:10001`, all ten mounts
+unchanged, identical restart policy, network MTU **1280**, and the version API reporting the exact
+version/revision/format. All **17 changed runtime source files** in the running image matched the
+Git source hashes for the verified merge. All nine unrelated user working files matched their
+preflight hashes. No original recording, keeper history, sensor authority, held operation or Pi
+deployment was rewritten or activated. No production timelapse was regenerated for qualification.
+
+The primary checkout's safe fast-forward was refused because staged `sensor-authority-store-v10`
+test work overlaps upstream. The parent verified every user-file hash unchanged and left that
+checkout on its existing master commit, with private patch backups. Do not force/reset/stash that
+work to satisfy housekeeping; its owner must reconcile it separately. The owned feature branch is
+already deleted; release-evidence branch/worktree cleanup follows its normal merge.
+
+### Rollback
+
+Retain the previous verified 3.12.6 image at
+`sha256:c0b4a188c2fd7a2d05f1c4917ea3018686cc04d783e9fde555a9b651cacc8090`.
+If rollback is required, restore only the prior image ref (or the retained private environment
+copy after proving no later owner edits), repeat the same three-file Compose preflight and app-only
+recreate, then verify 3.12.6/`b7b952d2`, healthy state, zero restarts, mounts, user and MTU. Never use
+`compose down`, remove volumes/recovery data, migrate stores, or deploy the Pi for this rollback.
+
+### Owner verification (not yet accepted)
+
+1. Refresh the deployed app and open Settings → Timelapse & Capture. The optional range stays
+   collapsed. Existing older videos may honestly show coverage unavailable; restarting the server
+   does not invent their source range. Reload does not retroactively repair older encoded videos.
+2. Choose **Keep Dated Backup**, leave the range blank and generate a new Daily Best video. Expect
+   selected camera-clock bounds/count, separate encoded-frame count and explicit one-per-day
+   sampling/quality/historical/unavailable categories. A date with no source is not fabricated.
+3. Try a short **All Photos** range. All Photos should present each admitted source once in order;
+   the output count equals admitted photos. Filters may intentionally omit sources. Time limits
+   apply every day, inclusively through the end minute, in the filename clock without conversion.
+4. Download the source list with the same controls: dates, clocks, switches and sensitivities
+   match Generate; manual encoding requires the file's cap instructions.
+5. A rejected start should retain the prior visible video, coverage and saved choice. A failed or
+   cancelled render keeps existing video bytes and never gives it the attempted job's coverage.
+
+Deployment and synthetic/source verification do not imply human acceptance or physical camera,
+animal-care, capture-schedule or gap-cause qualification. The admitted-source identity regression is
+exact on synthetic fixtures; the original 425-photo live-match estimate remains approximate.
 
 ## Scope boundaries
 
