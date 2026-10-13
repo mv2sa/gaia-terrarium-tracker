@@ -77,7 +77,7 @@ function verifyCandidateAuthorityFragment({ fragBytes, candidate }) {
   return frag;
 }
 
-function verifyCandidateFileFragment({ fragBytes, candidate }) {
+function verifyCandidateFileFragment({ fragBytes, candidate, allowLengthPreference = false }) {
   const frag = parseStrict(fragBytes);
 
   if (frag.format !== 'bw-c20-pilot-file-fragment' || frag.ordinal !== candidate.ordinal) {
@@ -90,7 +90,7 @@ function verifyCandidateFileFragment({ fragBytes, candidate }) {
   let prevDigest = candidate.files.after.digest;
   let curSeq = BigInt(candidate.files.after.sequence) + 1n;
   for (const pub of frag.publications) {
-    validatePublication(pub, { allowLengthAppend: true });
+    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference });
     validateNativeFilePub(pub, String(curSeq), prevDigest);
     prevDigest = pub.digest;
     curSeq += 1n;
@@ -107,7 +107,8 @@ function verifyCandidateFileFragment({ fragBytes, candidate }) {
   return frag;
 }
 
-function verifyBootstrapAncestralClosure({ authorityRoot, candidateChain, expectedSeedSha, state }) {
+function verifyBootstrapAncestralClosure({ authorityRoot, candidateChain, expectedSeedSha, state,
+  lengthPreferenceEnabled = false }) {
   if (!Array.isArray(candidateChain) || candidateChain.length === 0) {
     throw new Error('Non-empty candidate chain required for bootstrap closure verification');
   }
@@ -209,7 +210,7 @@ function verifyBootstrapAncestralClosure({ authorityRoot, candidateChain, expect
         const frag = verifyCandidateAuthorityFragment({ fragBytes: objBytes, candidate });
         allDbTransactions.push(...frag.transactions);
       } else if (obj.role === 'file_fragment') {
-        const frag = verifyCandidateFileFragment({ fragBytes: objBytes, candidate });
+        const frag = verifyCandidateFileFragment({ fragBytes: objBytes, candidate, allowLengthPreference: lengthPreferenceEnabled });
         allFilePublications.push(...frag.publications);
       }
     }
@@ -235,7 +236,8 @@ function validateExactLatestHistoryAndCheckpoints({
   parsedLog,
   latestCandidate = null,
   careEnabled = false,
-  lengthEnabled = false
+  lengthEnabled = false,
+  lengthPreferenceEnabled = false
 }) {
   const tipPath = path.join(pubsDir, 'publication-tip.json');
   const tip = readPrivateJson(tipPath);
@@ -312,6 +314,14 @@ function validateExactLatestHistoryAndCheckpoints({
           );
         }
       }
+      if (latestPub.kind === 'care_preference_replace' &&
+          (!lengthPreferenceEnabled || state.category !== 'care_preference' ||
+           state.preferenceVersion !== latestPub.projectedOperation.toVersion ||
+           state.rawSha256 !== latestPub.projectedOperation.postimageHash)) {
+        throw Object.assign(new Error(`Preference checkpoint differs from its latest publication: ${state.path}`), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'PREFERENCE_CHECKPOINT_MISMATCH'
+        });
+      }
     }
   }
 
@@ -323,6 +333,11 @@ function validateExactLatestHistoryAndCheckpoints({
           code: 'CARE_AUTHORITY_REFUSED', reason: 'LENGTH_CHECKPOINT_MISSING'
         });
       }
+      if (latestPub.kind === 'care_preference_replace') {
+        throw Object.assign(new Error(`Missing private preference checkpoint for ${latestPub.path}`), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'PREFERENCE_CHECKPOINT_MISSING'
+        });
+      }
       throw new BlockedStateError(
         `Missing private file checkpoint for ${latestPub.path} in positive cold bootstrap`
       );
@@ -332,7 +347,7 @@ function validateExactLatestHistoryAndCheckpoints({
   return true;
 }
 
-function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandidate, authority = null, enrollmentOrState = null, continuityEnabled = false, careEnabled = false, lengthEnabled = false }) {
+function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandidate, authority = null, enrollmentOrState = null, continuityEnabled = false, careEnabled = false, lengthEnabled = false, lengthPreferenceEnabled = false }) {
   const stateFiles = fs.readdirSync(stateDir);
   for (const entry of stateFiles) {
     if (!/^N_[0-9a-f]+\.json$/.test(entry)) throw new BlockedStateError('Unknown private observation checkpoint');
@@ -391,6 +406,37 @@ function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandi
       }
       if (authority && enrollmentOrState) {
         require('./pilot-component-authority').assertAuthenticatedAllocationFile({ authority, enrollmentOrState, filePath: careFilePath });
+      }
+      continue;
+    }
+    if (state.category === 'care_preference') {
+      if (!lengthPreferenceEnabled || state.root !== 'N' || state.path !== relative ||
+          !require('./pilot-length-preference-policy').isLengthPreferencePath(relative) ||
+          typeof state.rawSize !== 'string' || !/^[1-9][0-9]*$/.test(state.rawSize) ||
+          !Number.isSafeInteger(Number(state.rawSize)) || Number(state.rawSize) > 1024 * 1024 ||
+          !/^[0-9a-f]{64}$/.test(state.rawSha256 || '') || !/^[1-9][0-9]*$/.test(state.preferenceVersion || '')) {
+        throw new BlockedStateError('Invalid private length-preference checkpoint structure');
+      }
+      const prefPubs = [...parsedLog.publicationsMap.values()].filter(pub => pub.root === 'N' && pub.path === relative &&
+        pub.kind === 'care_preference_replace');
+      const latestPreference = prefPubs[prefPubs.length - 1];
+      if (!latestPreference || state.publicationSequence !== latestPreference.sequence ||
+          state.publicationDigest !== latestPreference.digest ||
+          state.preferenceVersion !== latestPreference.projectedOperation?.toVersion ||
+          state.rawSize !== latestPreference.projectedOperation?.postimageSize ||
+          state.rawSha256 !== latestPreference.projectedOperation?.postimageHash) {
+        throw Object.assign(new Error('Private preference checkpoint differs from its authenticated publication'), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'PREFERENCE_CHECKPOINT_MISMATCH'
+        });
+      }
+      if (!authority || !enrollmentOrState) throw new BlockedStateError('Preference source requires its private authority resolver');
+      const bytes = require('./pilot-component-authority').readLengthPreferenceSource({
+        authority, enrollmentOrState, filePath: path.join(roots.N, relative)
+      });
+      if (String(bytes.length) !== state.rawSize || sha256Hex(bytes) !== state.rawSha256) {
+        throw Object.assign(new Error('Live preference bytes differ from the authenticated checkpoint'), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'PREFERENCE_SOURCE_MISMATCH'
+        });
       }
       continue;
     }

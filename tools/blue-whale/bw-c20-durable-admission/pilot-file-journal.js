@@ -159,7 +159,7 @@ function parsePilotPublicationsLogStrict(publicationsLogPath) {
       throw new IntegrityViolationError(`Malformed JSON at line ${idx + 1} in publications log: ${err.message}`);
     }
 
-    validatePublication(pub, { allowLengthAppend: true });
+    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference: true });
     const seqBig = BigInt(pub.sequence);
     if (seqBig !== expectedSeq) {
       throw new IntegrityViolationError(

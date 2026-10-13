@@ -69,7 +69,11 @@ function assertAuthenticatedFileWriter(cohort, filePath = null, opCap = null) {
     if (opCap && require('./pilot-component-authority').isOperationScopeFile(opCap, filePath)) {
       return;
     }
-    require('./pilot-component-authority').assertAuthenticatedAllocationFile({
+    if (binding.session) {
+      require('./pilot-component-authority').assertAuthenticatedSessionAllocationFile({
+        authority: binding.authority, session: binding.session, filePath
+      });
+    } else require('./pilot-component-authority').assertAuthenticatedAllocationFile({
       authority: binding.authority, enrollmentOrState: binding.state, filePath
     });
   }
@@ -172,6 +176,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       signedEnrollPayload.enabledCohorts.includes('care_append'));
     const lengthDeclared = Boolean(Array.isArray(signedEnrollPayload.enabledCohorts) &&
       signedEnrollPayload.enabledCohorts.includes('care_length_append'));
+    const preferenceDeclared = Boolean(Array.isArray(signedEnrollPayload.enabledCohorts) &&
+      signedEnrollPayload.enabledCohorts.includes('care_preference_replace'));
     // Protected care pending wins before source allocation validation, reopening,
     // or owner cleanup. This preflight only authenticates the signed enrollment and
     // reads private authority metadata.
@@ -186,14 +192,17 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         preopenedCare.careReadAdmission, fileCohort, 'bootstrap', null, authority
       );
       const allowedCareCohorts = ['observation_append', 'profile_put', 'profile_delete', 'care_append',
-        ...(lengthDeclared ? ['care_length_append'] : [])];
-      if (![7, 8].includes(signedEnrollPayload.contractVersion) ||
-          (lengthDeclared !== (signedEnrollPayload.contractVersion === 8)) ||
+        ...(lengthDeclared ? ['care_length_append'] : []),
+        ...(preferenceDeclared ? ['care_preference_replace'] : [])];
+      if (![7, 8, 9].includes(signedEnrollPayload.contractVersion) ||
+          (lengthDeclared !== [8, 9].includes(signedEnrollPayload.contractVersion)) ||
+          (preferenceDeclared !== (signedEnrollPayload.contractVersion === 9)) ||
           signedEnrollPayload.enabledCohorts.some(name => !allowedCareCohorts.includes(name))) {
         throw new BlockedStateError('Signed care optional combination is not qualified');
       }
       const enrolledSource = require('./pilot-file-cohort').validateEnrolledPilotCohort(fileCohort);
-      if (!enrolledSource.careEnabled || Boolean(enrolledSource.lengthEnabled) !== lengthDeclared ||
+        if (!enrolledSource.careEnabled || Boolean(enrolledSource.lengthEnabled) !== lengthDeclared ||
+           Boolean(enrolledSource.lengthPreferenceEnabled) !== preferenceDeclared ||
           enrolledSource.terrariumId !== state.terrariumId ||
           path.resolve(enrolledSource.journalRoot) !== path.resolve(state.journalRoot) ||
           ['N', 'T', 'R'].some(root => path.resolve(enrolledSource.roots[root]) !== path.resolve(state.roots[root])) ||
@@ -274,12 +283,13 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       authOutboxEnabled: signedEnrollPayload.contractVersion === 6,
       careEnabled: careDeclared,
       lengthEnabled: lengthDeclared,
+      lengthPreferenceEnabled: preferenceDeclared,
       fault
     });
 
     const intents = listPreparedIntents(path.join(state.journalRoot, 'intents'));
     if (intents.length > 0) {
-      const careIntent = intents.find(entry => entry.intent && ['care_append', 'care_length_append'].includes(entry.intent.kind));
+      const careIntent = intents.find(entry => entry.intent && ['care_append', 'care_length_append', 'care_preference_replace'].includes(entry.intent.kind));
       if (careIntent) {
         throw new BlockedStateError('Cold bootstrap refused: an uncertain pending care append must be explicitly recovered',
           { reason: 'CARE_PENDING_UNCERTAIN_APPEND', operationId: careIntent.intent.transactionId });
@@ -383,7 +393,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         authorityRoot,
         candidateChain: proof.candidateChain,
         expectedSeedSha: state.seedSha256,
-        state
+        state,
+        lengthPreferenceEnabled: preferenceDeclared
       });
 
       const pubsDir = path.join(state.journalRoot, 'publications');
@@ -397,7 +408,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         parsedLog,
         latestCandidate,
         careEnabled: careDeclared,
-        lengthEnabled: lengthDeclared
+        lengthEnabled: lengthDeclared,
+        lengthPreferenceEnabled: preferenceDeclared
       });
 
       validateRawObservationsOnDisk({
@@ -409,7 +421,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         enrollmentOrState: state,
         continuityEnabled: Boolean(continuity),
         careEnabled: careDeclared,
-        lengthEnabled: lengthDeclared
+        lengthEnabled: lengthDeclared,
+        lengthPreferenceEnabled: preferenceDeclared
       });
       require('./pilot-component-authority-files').assertSealedFileState({
         fileCohort, authority, enrollmentOrState: state, expected: proof.signedHead.payload.sealedFileState,
@@ -494,6 +507,7 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         incarnations: rootIncarnations,
         careEnabled: careDeclared,
         lengthEnabled: lengthDeclared,
+        lengthPreferenceEnabled: preferenceDeclared,
         cohort: careDeclared ? fileCohort : null,
         sourceLedger: careDeclared ? dbLedger : null
       };

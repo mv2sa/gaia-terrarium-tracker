@@ -1,9 +1,8 @@
 # BW-C20:F native length-append witness
 
-Status: tools-only continuation in progress. The pure policy/wire unit has focused acceptance
-and independent Gate 1 approval; native multi-ledger integration is implemented pending parent
-release acceptance. Corrected focused and process/declared-engine acceptance and independent
-architecture/general/data-integrity reviews pass their bounded scopes. This is a milestone
+Status: bounded tools-only v8 milestone delivered in PR #924. Pure-unit, corrected focused,
+process/declared-engine, independent review and exact 39-command acceptance pass; the merged
+tree equals the accepted tree, with separate merged-source verification. This is a milestone
 within the existing Option B, twenty-workpackage Foundation roadmap and third harness, not a
 fourth harness or complete native recovery point.
 

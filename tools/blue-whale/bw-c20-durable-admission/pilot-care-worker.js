@@ -24,6 +24,22 @@ function assertCareLengthMode(config) {
       code: 'LENGTH_REQUIRES_CARE'
     });
   }
+  if (config.lengthPreference !== undefined && typeof config.lengthPreference !== 'boolean') {
+    throw Object.assign(new Error('Tools length preference mode must be an explicit boolean when supplied'), {
+      code: 'LENGTH_PREFERENCE_MODE_INVALID'
+    });
+  }
+  if (config.lengthPreference === true && (config.care !== true || config.length !== true)) {
+    throw Object.assign(new Error('LENGTH_PREFERENCE_REQUIRES_CARE_AND_LENGTH'), {
+      code: 'LENGTH_PREFERENCE_REQUIRES_CARE_AND_LENGTH'
+    });
+  }
+  if (config.lengthPreference === true && (config.continuity || config.birth || config.reservedPublication ||
+      config.recovery || config.recoveryEnabled || config.authOutbox)) {
+    throw Object.assign(new Error('LENGTH_PREFERENCE_OPTIONAL_COMBINATION_UNQUALIFIED'), {
+      code: 'LENGTH_PREFERENCE_OPTIONAL_COMBINATION_UNQUALIFIED'
+    });
+  }
 }
 
 function residentFor(roots, terrariumId) {

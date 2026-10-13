@@ -168,6 +168,15 @@ function createCareJournalSeam({
   const fullPath = pathImpl.join(roots.N, relPath);
   const requestDigest = sha256(canonicalJson({ kind: publicationKind, path: relPath, operationId, body: request.body }));
   return Object.freeze({
+    assertOperationIdAvailable: () => {
+      const existing = processedTransactions.get(operationId);
+      if (existing && (existing.kind !== publicationKind || existing.requestDigest !== requestDigest)) {
+        throw new BlockedStateError('Care operation id reuses a different native/journal transaction kind', {
+          category: 'care', reason: 'CARE_OPERATION_ID_CONFLICT'
+        });
+      }
+      return true;
+    },
     recordNativeMetrics: snapshot => {
       // Per-operation native IO totals. This preserves the shared cost object and
       // makes the full-ledger read/hash distinct from emitted suffix bytes.

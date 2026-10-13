@@ -85,6 +85,7 @@ function createBirthAuthorityBridge({
     const owner = owners.get(cohort);
     const auth = binding?.authority || owner?.authority;
     const state = binding?.state || owner?.enrollment;
+    const session = binding?.session || owner?.session;
     if (!auth || !state) return false;
 
     const inst = assertAuthority(auth);
@@ -98,13 +99,15 @@ function createBirthAuthorityBridge({
 
     // 2. Check enrolled allocations
     try {
-      require('./pilot-component-authority').assertAuthenticatedAllocationFile({
-        authority: auth,
-        enrollmentOrState: state,
-        filePath: resolved
+      if (session) require('./pilot-component-authority').assertAuthenticatedSessionAllocationFile({
+        authority: auth, session, filePath: resolved
+      });
+      else require('./pilot-component-authority').assertAuthenticatedAllocationFile({
+        authority: auth, enrollmentOrState: state, filePath: resolved
       });
       return true;
     } catch (err) {
+      if (err.code === 'STALE_SESSION_FENCE' || err.code === 'AUTHORITY_MISMATCH') throw err;
       if (err.code === 'ENOENT' || err.reason === 'OBSERVATION_FILE_REPLACED') {
         return true; // Was enrolled, but missing from disk
       }

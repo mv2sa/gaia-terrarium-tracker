@@ -575,16 +575,19 @@ function createCareConsumerProtocol(deps) {
       const state = deps.readAuthenticatedComponentState({ authority, expectedTerrariumId: options.expectedTerrariumId });
       const proof = deps.readAuthenticatedProof({ authority, expectedTerrariumId: options.expectedTerrariumId });
       const enrollment = proof.signedEnrollment.payload;
-      require('./pilot-component-authority-contract').assertSourceContractBindings(enrollment);
-      const lengthEnabled = enrollment.enabledCohorts?.includes('care_length_append') === true;
-      if (![7, 8].includes(enrollment.contractVersion) || !enrollment.enabledCohorts?.includes('care_append') ||
-          lengthEnabled !== (enrollment.contractVersion === 8)) {
-        throw refusal('SIGNED_CARE_V7_OR_V8_REQUIRED');
-      }
+       require('./pilot-component-authority-contract').assertSourceContractBindings(enrollment);
+       const lengthEnabled = enrollment.enabledCohorts?.includes('care_length_append') === true;
+       const lengthPreferenceEnabled = enrollment.enabledCohorts?.includes('care_preference_replace') === true;
+       if (![7, 8, 9].includes(enrollment.contractVersion) || !enrollment.enabledCohorts?.includes('care_append') ||
+           lengthEnabled !== [8, 9].includes(enrollment.contractVersion) ||
+           lengthPreferenceEnabled !== (enrollment.contractVersion === 9)) {
+         throw refusal('SIGNED_CARE_V7_OR_V8_REQUIRED');
+       }
       // V7 stays weight-only; v8 adds only the explicitly signed length writer.
       if (enrollment.enabledCohorts.some(name => ![
-          'observation_append', 'profile_put', 'profile_delete', 'care_append',
-          ...(lengthEnabled ? ['care_length_append'] : [])
+           'observation_append', 'profile_put', 'profile_delete', 'care_append',
+           ...(lengthEnabled ? ['care_length_append'] : []),
+           ...(lengthPreferenceEnabled ? ['care_preference_replace'] : [])
       ].includes(name))) throw refusal('CARE_OPTIONAL_COMBINATION_UNQUALIFIED');
 
       deps.validateSourceAllocations({ authority, enrollmentOrState: state });
@@ -599,12 +602,12 @@ function createCareConsumerProtocol(deps) {
         registry: enrollment.registry,
         incarnations: enrollment.rootIncarnations,
         authenticatedSession: true,
-        careEnabled: true, lengthEnabled
+         careEnabled: true, lengthEnabled, lengthPreferenceEnabled
       });
       allocationScope.release();
       allocationScope = null;
       const intents = require('./pilot-file-journal').listPreparedIntents(path.join(state.journalRoot, 'intents'));
-      const careIntent = intents.find(entry => ['care_append', 'care_length_append'].includes(entry.intent?.kind));
+       const careIntent = intents.find(entry => ['care_append', 'care_length_append', 'care_preference_replace'].includes(entry.intent?.kind));
       if (careIntent) throw refusal('PENDING_UNCERTAIN_APPEND', careIntent.intent.transactionId);
       if (intents.length) throw Object.assign(new Error('Other pending intent blocks care cold bootstrap'), { code: 'BLOCKED_STATE' });
 

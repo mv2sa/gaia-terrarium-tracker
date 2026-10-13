@@ -124,7 +124,8 @@ function createPilotFileFixture({
   recoveryEnabled = false,
   authOutboxEnabled = false,
   careEnabled = false,
-  lengthEnabled = false
+  lengthEnabled = false,
+  lengthPreferenceEnabled = false
 } = {}) {
   if (!root || typeof root !== 'string' || !path.isAbsolute(root)) {
     throw new TypeError('Absolute root directory path required');
@@ -177,7 +178,8 @@ function createPilotFileFixture({
     recoveryEnabled: Boolean(recoveryEnabled),
     authOutboxEnabled: Boolean(authOutboxEnabled),
     careEnabled: Boolean(careEnabled),
-    lengthEnabled: Boolean(lengthEnabled)
+    lengthEnabled: Boolean(lengthEnabled),
+    lengthPreferenceEnabled: Boolean(lengthPreferenceEnabled)
   });
 
   function cleanup() {

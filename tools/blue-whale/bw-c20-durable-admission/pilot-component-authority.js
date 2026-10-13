@@ -27,6 +27,8 @@ const {
 } = require('./pilot-component-authority-store');
 const {
   createSourceAllocationRecord, validateSourceAllocationRecord,
+  validateOrdinarySourceAllocationMembers,
+  assertOrdinaryAllocationFile,
   assertAuthenticatedAllocationFile: assertAuthAllocFileImpl,
   assertDisjointPaths
 } = require('./pilot-source-allocation');
@@ -38,6 +40,33 @@ const { validatePilotContext, isPilotContext } = require('./pilot-context');
 const { isVerifiedCut, getVerifiedCutProvenance, getVerifiedCutSourceBinding } = require('./pilot-component-verify');
 const { validateCandidateShape } = require('./pilot-component-cut');
 const { validateEnrollmentSources, validateBoundSource, validateReboundSources } = require('./pilot-component-authority-source');
+let preferenceAuthorityOps = null;
+let componentSessionOps = null;
+function getPreferenceAuthorityOps() {
+  if (!preferenceAuthorityOps) throw new Error('Private length-preference authority is not initialized');
+  return preferenceAuthorityOps;
+}
+function assertCurrentComponentSession(options = {}) {
+  if (!componentSessionOps) throw new Error('Private component session operations are not initialized');
+  return componentSessionOps.assertCurrentComponentSession(options);
+}
+function admitAuthorityAllocationScope(options = {}) {
+  if (!componentSessionOps) throw new Error('Private component session operations are not initialized');
+  return componentSessionOps.admitAuthorityAllocationScope(options);
+}
+componentSessionOps = require('./pilot-component-authority-session').createAuthoritySessionOps({
+  assertAuthorityInstance, assertAuthenticatedStateCap, createSessionCap, assertSessionCap,
+  casAcquireSessionFence, releaseSessionFence, verifySessionFence,
+  assertBoundSource: options => validateBoundSource(options), validateSourceAllocationRecord,
+  validateOrdinarySourceAllocationMembers,
+  allocationScopeFor: options => require('./pilot-file-security').admitAuthorityAllocationScope(options),
+  getPrivateAllocationRecord, assertOrdinaryAllocationFile,
+  assertAllocationForState: options => assertAuthenticatedAllocationFile(options),
+  careAuthorityProtocol, getPreferenceAuthorityOps, readAuthenticatedComponentState,
+  buildAuthenticatedProof
+});
+const acquireComponentSession = (...args) => componentSessionOps.acquireComponentSession(...args);
+const releaseComponentSession = (...args) => componentSessionOps.releaseComponentSession(...args);
 const {
   captureSealedFileState, assertInitialObservationLineage,
   getGuardedObservationPaths, getCohortObservationPaths: getCohortObsPaths
@@ -52,12 +81,25 @@ const birthBridge = require('./pilot-component-authority-birth-bridge').createBi
   createOperationCap: createObservationOperationCap,
   assertOperationCap: assertObservationOperationCap
 });
-const SESSION_SCOPE_HANDLES = new WeakMap();
-
 // Compose auth operations without exposing the private instance, DB, signing key, or custody mutators.
 const authAuthorizations = require('./pilot-auth-recovery-authorization').createAuthorizationRegistry();
 const authScopes = new WeakMap();
 const authOwners = new WeakMap();
+const allocationAuthorityOps = require('./pilot-component-authority-allocations').createAuthorityAllocationOps({
+  assertAuthorityInstance, getPrivateAllocationRecord, createAllocationBindingCap,
+  validateSourceAllocationRecord, assertAllocationFileRaw: assertAuthAllocFileImpl, authScopes,
+  validateOrdinaryAllocationMembers: validateOrdinarySourceAllocationMembers,
+  assertOrdinaryAllocationFile,
+  validatePreferenceAllocation: options => getPreferenceAuthorityOps().validatePreferenceAllocation(options),
+  assertPreferenceAllocationFile: options => getPreferenceAuthorityOps().assertAuthenticatedPreferenceFile(options),
+  parseStrict: value => require('./core-artifacts').parseStrict(value),
+  validateAuthCustody: (inst, enrollment, options) => require('./pilot-auth-validation').validateAuthCustody(inst, enrollment, options),
+  validateCompletedBornAllocations: inst => require('./pilot-component-authority-birth').validateCompletedBornAllocations(inst),
+  readContinuityAllocation: (inst, filePath) => require('./pilot-component-authority-continuity').readContinuityAllocation(inst, filePath),
+  readReservedWitnessAllocation: (inst, filePath) => reservedMod.readWitnessAllocation(inst, filePath),
+  readBornAllocation: (inst, filePath) => require('./pilot-component-authority-birth').readBornAllocation(inst, filePath)
+});
+const { validateSourceAllocations, assertAuthenticatedAllocationFile } = allocationAuthorityOps;
 function assertAuthReservedOperation(enrollment, proof) {
   const enrolled = assertEnrollmentCap(enrollment);
   if (enrolled.payload.contractVersion !== 6) return;
@@ -107,7 +149,12 @@ function careAuthorityProtocol() {
     careProtocol = require('./pilot-care-authority-protocol').createCareAuthorityProtocol({
       assertAuthorityInstance, assertEnrollmentCap, getPrivateAllocationRecord,
       operations: careOperationRegistry,
-      assertCurrentComponentSession
+      assertCurrentComponentSession,
+       assertPreferenceAllocation: (binding, ownerCap = null) => ownerCap
+         ? getPreferenceAuthorityOps().assertOwnerPhase(ownerCap)
+         : getPreferenceAuthorityOps().assertBoundAllocation(binding),
+      assertPreferenceIdAvailable: (binding, operationId) =>
+        getPreferenceAuthorityOps().assertPreferenceOperationIdAvailable(binding, operationId)
     });
   }
   return careProtocol;
@@ -128,7 +175,7 @@ const careConsumers = require('./pilot-component-care-authority-entries').create
   readAuthenticatedComponentState,
   readAuthenticatedProof,
   validateSourceAllocations,
-  admitAuthorityAllocationScope: options => require('./pilot-file-security').admitAuthorityAllocationScope(options),
+  admitAuthorityAllocationScope,
   bootstrapCareColdCore: (options, admission, authority, fileCohort) => require('./pilot-component-bootstrap')
     .bootstrapCareColdComponent(options, { authority, fileCohort, careReadAdmission: admission })
 });
@@ -137,6 +184,18 @@ const {
 } = careConsumers;
 const assertCareHandoffReadAdmission = careConsumers.assertCareHandoffReadAdmission;
 const attachCareCohortSerialization = careConsumers.registerCohortSerialization;
+preferenceAuthorityOps = require('./pilot-component-authority-preferences').createComponentAuthorityPreferences({
+  assertAuthorityInstance, assertEnrollmentCap, assertAuthenticatedStateCap, assertSessionCap, getPrivateAllocationRecord,
+  createSourceAllocationRecord, validateOrdinarySourceAllocationMembers,
+  getSeedProvenance: seedRef => require('./pilot-component-seed').getSeedProvenance(seedRef),
+  createCareScope: (...args) => require('./pilot-component-bootstrap-care').createCareScope(...args),
+  careAuthorityProtocol, validatePilotContext, assertCurrentComponentSession
+});
+
+function assertAuthenticatedSessionAllocationFile({ authority, session, filePath } = {}) {
+  return componentSessionOps.assertAuthenticatedSessionAllocationFile({ authority, session, filePath });
+}
+
 function enrollComponentSources(options = {}) {
   const inst = assertAuthorityInstance(options.authority);
   const careEnabled = options.fileContext?.careEnabled === true;
@@ -155,6 +214,30 @@ function enrollComponentSources(options = {}) {
   if (options.fileContext?.continuityEnabled) {
     require('./pilot-component-bootstrap-continuity').assertContinuityCadence(options.continuity, options.fileContext.roots);
   }
+  let preferencePreparation = null;
+  if (options.fileContext?.lengthPreferenceEnabled === true) {
+    if (!careEnabled || options.fileContext.lengthEnabled !== true) {
+      throw Object.assign(new Error('Length preference v9 requires enabled care and length sources'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+    }
+    assertCareReadAdmission(options.careReadAdmission, options.source?.fileCohort, 'enroll', options.careReadScope);
+    const sourceDb = validatePilotContext(options.dbContext, 'db', options.source?.dbLedger).db;
+    if (sourceDb.inTransaction || inst.db.inTransaction) {
+      throw Object.assign(new Error('Preference genesis preparation requires idle source and authority databases'), {
+        code: sourceDb.inTransaction ? 'SOURCE_TRANSACTION_ACTIVE' : 'AUTHORITY_TRANSACTION_ACTIVE'
+      });
+    }
+    validateEnrollmentSources({
+      dbContext: options.dbContext, fileContext: options.fileContext, seedRef: options.seedRef,
+      source: options.source, readSeed: safeFdRead
+    });
+    if (inst.db.prepare('SELECT 1 FROM authority_enrollments LIMIT 1').get() || readCurrentHead(inst.db)) {
+      throw Object.assign(new Error('This bounded authority already owns a source enrollment'), { code: 'AUTHORITY_ALREADY_ENROLLED' });
+    }
+    preferencePreparation = getPreferenceAuthorityOps().prepareGenesis({
+      authority: options.authority, dbContext: options.dbContext, fileContext: options.fileContext,
+      seedRef: options.seedRef, source: options.source, cohort: options.source?.fileCohort
+    });
+  }
   if (careEnabled) {
     const sourceDb = validatePilotContext(options.dbContext, 'db', options.source?.dbLedger).db;
     if (sourceDb.inTransaction) {
@@ -164,16 +247,16 @@ function enrollComponentSources(options = {}) {
     }
     sourceDb.exec('BEGIN DEFERRED');
     try {
-      return inst.db.transaction(() => enrollLockedComponentSources(options)).immediate();
+        return inst.db.transaction(() => enrollLockedComponentSources({ ...options, preferencePreparation })).immediate();
     } finally {
       if (sourceDb.inTransaction) sourceDb.exec('ROLLBACK');
     }
   }
-  return inst.db.transaction(() => enrollLockedComponentSources(options)).immediate();
+  return inst.db.transaction(() => enrollLockedComponentSources({ ...options, preferencePreparation })).immediate();
 }
 
 function enrollLockedComponentSources({ authority, dbContext, fileContext, seedRef, source = null, authSource = null,
-  careReadAdmission = null, careReadScope = null } = {}) {
+  careReadAdmission = null, careReadScope = null, preferencePreparation = null } = {}) {
   const inst = assertAuthorityInstance(authority);
 
   if (!dbContext || !isPilotContext(dbContext) || dbContext.kind !== 'db') {
@@ -218,12 +301,10 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
     throw Object.assign(new Error('This bounded authority already owns a source enrollment'), { code: 'AUTHORITY_ALREADY_ENROLLED' });
   }
 
-  const allocationRecord = createSourceAllocationRecord({
-    authorityRoot: inst.authorityRoot,
-    dbContext,
-    fileContext,
-    seedRef
-  });
+  const lengthPreferenceEnabled = sourceContracts.contractVersion === 9;
+  const allocationRecord = lengthPreferenceEnabled
+    ? getPreferenceAuthorityOps().allocationRecordForEnrollment(preferencePreparation)
+    : createSourceAllocationRecord({ authorityRoot: inst.authorityRoot, dbContext, fileContext, seedRef });
 
   const allocDigest = computeAttestationSha256(DOMAIN_ENROLLMENT, allocationRecord);
 
@@ -251,7 +332,8 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
     initialFileState: captureSealedFileState({
       fileCohort: source.fileCohort, allocationRecord,
       careReadAdmission: sourceContracts.enabledCohorts.includes('care_append') ? careReadAdmission : null,
-      sourceLedger: source.dbLedger
+      sourceLedger: source.dbLedger,
+      preferencePreparation
     }),
     enrolledAtMs: allocationRecord.enrolledAtMs
   };
@@ -284,6 +366,9 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
   }, {
     payload: enrollmentPayload, signature, allocationRecord, dbContext, fileContext, seedRef
   });
+  if (lengthPreferenceEnabled) {
+    getPreferenceAuthorityOps().commitGenesis({ authority, enrollment: cap, preparationHandle: preferencePreparation });
+  }
   if (sourceContracts.enabledCohorts.includes('continuity_merge') || sourceContracts.enabledCohorts.includes('continuity_reserved_publish')) {
     const state = require('./pilot-component-authority-continuity').initializeContinuityCustody(inst, fileContext.roots);
     continuityBridge.bind(source.fileCohort, { authority, enrollment: cap, source, session: null, initial: state });
@@ -384,7 +469,11 @@ function commitLockedComponentHandoff({
     throw Object.assign(new Error('Contradictory source epoch/incarnation blocks handoff'), { code: 'SOURCE_MISMATCH' });
   }
 
-  validateSourceAllocationRecord({ allocationRecord: enrolledPriv.allocationRecord });
+  let preferenceResolution = null;
+  if (enrolledPriv.payload.contractVersion === 9) {
+    preferenceResolution = getPreferenceAuthorityOps().resolveEnrollment({ authority, enrollment, mode: 'live' });
+    validateOrdinarySourceAllocationMembers({ allocationRecord: enrolledPriv.allocationRecord });
+  } else validateSourceAllocationRecord({ allocationRecord: enrolledPriv.allocationRecord });
   if (Array.isArray(enrolledPriv.payload.enabledCohorts) && enrolledPriv.payload.enabledCohorts.includes('care_append')) {
     // An unbound care cohort refuses rather than silently skipping custody validation.
     careAuthorityProtocol().assertSettledForHandoff(source.fileCohort);
@@ -468,6 +557,7 @@ function commitLockedComponentHandoff({
     continuityCustodyDigest: continuityState ? require('./pilot-component-cut').sha256Hex(canonicalJson(continuityState)) : null,
     birthInventoryDigest: birthState ? require('./pilot-component-cut').sha256Hex(canonicalJson(birthState)) : null,
     reservationCustodyDigest: reservedMod.validateReservationCustody(inst),
+    ...(preferenceResolution ? { lengthPreferenceTip: preferenceResolution.current } : {}),
     ...(authState ? { authCustodyDigest: require('./pilot-component-cut').sha256Hex(canonicalJson(authState.current)) } : {}),
     committedAtMs: Date.now()
   };
@@ -529,7 +619,8 @@ function readAuthenticatedComponentState({ authority, expectedTerrariumId } = {}
 
   const allocationRecord = require('./core-artifacts').parseStrict(Buffer.from(enrollRow.allocation_record_json, 'utf8'));
   validateAuthenticatedRows({ inst, headRow, enrollRow, allocationRecord });
-  const signedEnrollment = require('./core-artifacts').parseStrict(Buffer.from(enrollRow.signed_enrollment_json)).payload;
+  const signedEnrollmentEnvelope = require('./core-artifacts').parseStrict(Buffer.from(enrollRow.signed_enrollment_json));
+  const signedEnrollment = signedEnrollmentEnvelope.payload;
   const signedAuthHead = require('./core-artifacts').parseStrict(Buffer.from(headRow.signed_head_json)).payload;
   if (signedEnrollment.contractVersion === 6 && !signedAuthHead.authCustodyDigest) throw new Error('Signed auth custody head commitment is missing');
   require('./pilot-auth-validation').validateAuthCustody(inst, signedEnrollment, { expectedDigest: signedAuthHead.authCustodyDigest || null });
@@ -548,6 +639,12 @@ function readAuthenticatedComponentState({ authority, expectedTerrariumId } = {}
     require('./pilot-component-authority-birth').validateBirthCustody(inst, signedHead.birthInventoryDigest);
   }
   reservedMod.validateReservationCustody(inst);
+  if (signedEnrollment.contractVersion === 9) {
+    getPreferenceAuthorityOps().assertNoPendingAuthority(authority);
+    getPreferenceAuthorityOps().resolveSigned({ inst, enrollment: signedEnrollment,
+      enrollmentSha256: enrollRow.enrollment_sha256, enrollmentSignature: signedEnrollmentEnvelope.signature,
+      allocationRecord, headPayload: signedAuthHead, mode: 'sealed' });
+  }
 
   // Recursively validate candidate wires and objects back through lineage
   const candidateChain = verifyCandidateChain({ inst, headRow });
@@ -564,130 +661,8 @@ function readAuthenticatedComponentState({ authority, expectedTerrariumId } = {}
   });
 }
 
-function validateSourceAllocations({ authority, enrollmentOrState } = {}) {
-  const inst = assertAuthorityInstance(authority);
-  const allocationRecord = getPrivateAllocationRecord(enrollmentOrState, inst.authorityId);
-  const bindingResult = validateSourceAllocationRecord({ allocationRecord });
-  const row = inst.db.prepare('SELECT signed_enrollment_json FROM authority_enrollments WHERE terrarium_id=?').get(bindingResult.terrariumId);
-  if (row) {
-    const scope = authScopes.get(enrollmentOrState);
-    if (scope) scope.check();
-    require('./pilot-auth-validation').validateAuthCustody(inst, require('./core-artifacts').parseStrict(Buffer.from(row.signed_enrollment_json)).payload, { allowPending: Boolean(scope) });
-  }
-  if (inst.db.prepare('SELECT 1 FROM authority_meta WHERE key=?').get('observation-birth-inventory-v1')) {
-    require('./pilot-component-authority-birth').validateCompletedBornAllocations(inst);
-  }
-  return createAllocationBindingCap({
-    format: 'bw-c20-source-allocation-binding', version: 1, authorityId: authority.authorityId,
-    terrariumId: bindingResult.terrariumId, dbPath: bindingResult.dbPath, linkPath: bindingResult.linkPath,
-    validatedAtMs: bindingResult.validatedAtMs
-  }, {
-    authorityId: inst.authorityId, allocationRecord, validatedAtMs: bindingResult.validatedAtMs
-  });
-}
-
-function assertAuthenticatedAllocationFile({ authority, enrollmentOrState, filePath } = {}) {
-  const inst = assertAuthorityInstance(authority);
-  const allocationRecord = getPrivateAllocationRecord(enrollmentOrState, inst.authorityId);
-  const dynamic = require('./pilot-component-authority-continuity').readContinuityAllocation(inst, filePath);
-  if (dynamic) return dynamic;
-  const witness = reservedMod.readWitnessAllocation(inst, filePath);
-  if (witness) return witness;
-  const born = require('./pilot-component-authority-birth').readBornAllocation(inst, filePath);
-  if (born) return born;
-  return assertAuthAllocFileImpl({ allocationRecord, filePath });
-}
-
-function acquireComponentSession({ authority, state } = {}) {
-  const inst = assertAuthorityInstance(authority);
-  assertAuthenticatedStateCap(state);
-  if (state.authorityId !== inst.authorityId) {
-    throw Object.assign(new Error('State capability does not belong to this authority'), { code: 'AUTHORITY_MISMATCH' });
-  }
-
-  const fenceResult = casAcquireSessionFence({ db: inst.db, terrariumId: state.terrariumId, expectedHeadSha: state.headSha256 });
-
-  const sessionCap = createSessionCap({
-    format: 'bw-c20-component-session', version: 1, authorityId: inst.authorityId,
-    terrariumId: state.terrariumId, sessionId: fenceResult.sessionId,
-    headSha256: state.headSha256, acquiredAtMs: fenceResult.acquiredAtMs
-  }, {
-    sessionId: fenceResult.sessionId, fenceToken: fenceResult.fenceToken,
-    terrariumId: state.terrariumId, headSha256: state.headSha256, state
-  });
-
-  const scopeHandle = require('./pilot-file-security').admitAuthorityAllocationScope({
-    authority,
-    enrollmentOrState: state,
-    session: sessionCap
-  });
-  SESSION_SCOPE_HANDLES.set(sessionCap, scopeHandle);
-
-  return sessionCap;
-}
-
-function releaseComponentSession({ authority, session } = {}) {
-  const inst = assertAuthorityInstance(authority);
-  const sessionPriv = assertSessionCap(session);
-  if (session.authorityId !== inst.authorityId) {
-    throw Object.assign(new Error('Session cleanup belongs to another authority'), { code: 'AUTHORITY_MISMATCH' });
-  }
-  const handle = SESSION_SCOPE_HANDLES.get(session);
-  require('./pilot-component-bootstrap').assertAuthenticatedSourceQuiescent(session);
-  if (handle) {
-    try { handle.release(); } catch (_) {}
-    SESSION_SCOPE_HANDLES.delete(session);
-  }
-  return releaseSessionFence({ db: inst.db, sessionId: sessionPriv.sessionId, fenceToken: sessionPriv.fenceToken });
-}
-
-function assertCurrentComponentSession({ authority, session, source = null } = {}) {
-  const inst = assertAuthorityInstance(authority);
-  const sessionPriv = assertSessionCap(session);
-
-  if (session.authorityId !== inst.authorityId) {
-    const err = new Error('Session capability does not belong to this authority');
-    err.code = 'AUTHORITY_MISMATCH';
-    throw err;
-  }
-
-  // Session must bind current head
-  const headRow = inst.db.prepare('SELECT head_sha256 FROM authority_head WHERE id = 1').get();
-  if (!headRow || headRow.head_sha256 !== sessionPriv.headSha256) {
-    const err = new Error('Session does not bind the current authoritative head');
-    err.code = 'STALE_SESSION_FENCE';
-    throw err;
-  }
-
-  verifySessionFence({ db: inst.db, sessionId: sessionPriv.sessionId,
-    fenceToken: sessionPriv.fenceToken, terrariumId: session.terrariumId });
-
-  if (source) {
-    const enrollRow = inst.db.prepare(
-      'SELECT signed_enrollment_json, allocation_record_json FROM authority_enrollments WHERE terrarium_id = ?'
-    ).get(session.terrariumId);
-
-    if (!enrollRow) {
-      const err = new Error('Enrolled source not found for session terrarium');
-      err.code = 'SOURCE_MISMATCH';
-      throw err;
-    }
-
-    validateBoundSource({ source, enrollment: require('./core-artifacts').parseStrict(Buffer.from(enrollRow.signed_enrollment_json)).payload });
-
-    // Revalidate allocations on session assertion with source
-    const allocRecord = JSON.parse(enrollRow.allocation_record_json);
-    validateSourceAllocationRecord({ allocationRecord: allocRecord });
-  }
-
-  return true;
-}
-
 function readAuthenticatedProof({ authority, expectedTerrariumId } = {}) {
-  const inst = assertAuthorityInstance(authority);
-  const state = readAuthenticatedComponentState({ authority, expectedTerrariumId });
-  const statePriv = assertAuthenticatedStateCap(state);
-  return buildAuthenticatedProof({ inst, statePriv, expectedTerrariumId });
+  return componentSessionOps.readAuthenticatedProof({ authority, expectedTerrariumId });
 }
 
 function rebindComponentEnrollment({
@@ -710,6 +685,16 @@ function rebindComponentEnrollment({
     assertCareReadAdmission(careReadAdmission, source?.fileCohort, 'bootstrap', null, authority);
   }
 
+  if (protectedEnrollment.contractVersion === 9) {
+    const signed = require('./core-artifacts').parseStrict(Buffer.from(statePriv.enrollRow.signed_enrollment_json, 'utf8'));
+    const head = require('./core-artifacts').parseStrict(Buffer.from(statePriv.headRow.signed_head_json, 'utf8')).payload;
+    getPreferenceAuthorityOps().resolveSigned({
+      inst, enrollment: signed.payload, enrollmentSha256: statePriv.enrollRow.enrollment_sha256,
+      enrollmentSignature: signed.signature, allocationRecord: statePriv.allocationRecord,
+      headPayload: head, mode: 'sealed'
+    });
+  }
+
   assertCurrentComponentSession({ authority, session });
 
   if (state.authorityId !== inst.authorityId || state.headSha256 !== session.headSha256 ||
@@ -723,12 +708,8 @@ function rebindComponentEnrollment({
 
   const rebound = executeRebindEnrollment({ inst, statePriv, sessionPriv, dbContext, fileContext, seedRef, source });
   const cap = createEnrollmentCap(rebound.publicFields, { ...rebound.privateData, session });
-  const scopeHandle = require('./pilot-file-security').admitAuthorityAllocationScope({
-    authority,
-    enrollmentOrState: cap,
-    session
-  });
-  SESSION_SCOPE_HANDLES.set(cap, scopeHandle);
+  const scopeHandle = admitAuthorityAllocationScope({ authority, enrollmentOrState: cap, session });
+  componentSessionOps.registerSessionScopeHandle(session, scopeHandle);
   if (enrollmentPayload.enabledCohorts.includes('continuity_merge') || enrollmentPayload.enabledCohorts.includes('continuity_reserved_publish')) {
     continuityBridge.bind(source.fileCohort, { authority, enrollment: cap, source, session });
   }
@@ -738,7 +719,7 @@ function rebindComponentEnrollment({
   if (enrollmentPayload.enabledCohorts.includes('continuity_reserved_publish')) reservedProtocol.bind(source.fileCohort, { authority, enrollment: cap, source, session });
   if (enrollmentPayload.contractVersion === 6) authOwners.set(source.fileCohort, { authority, enrollment: cap });
   if (enrollmentPayload.enabledCohorts.includes('care_append')) {
-    careAuthorityProtocol().bindFromProtected(source.fileCohort, { authority, source, session });
+    careAuthorityProtocol().bindFromProtected(source.fileCohort, { authority, source, session, fileContext });
   }
   return cap;
 }
@@ -759,6 +740,10 @@ module.exports = {
   provisionFixtureAuthority, openPinnedFixtureAuthority, enrollComponentSources,
   commitComponentHandoff, readAuthenticatedComponentState, validateSourceAllocations,
   assertAuthenticatedAllocationFile, acquireComponentSession, releaseComponentSession,
+  replaceLengthPreferenceForCohort: (cohort, request) => getPreferenceAuthorityOps().replaceLengthPreferenceForCohort(cohort, request),
+  readLengthPreferenceSource: options => getPreferenceAuthorityOps().readLengthPreferenceSource(options),
+  readLengthPreferenceEvidence: options => getPreferenceAuthorityOps().readLengthPreferenceEvidence(options),
+  assertAuthenticatedSessionAllocationFile,
   assertCurrentComponentSession, readAuthenticatedProof, rebindComponentEnrollment,
   assertNativeContinuityPreimage: continuityBridge.assertPreimage, advanceNativeContinuityCustody: continuityBridge.advance,
   readNativeContinuityNoop: continuityBridge.readNoop, recordNativeContinuityNoop: continuityBridge.recordNoop,
@@ -767,7 +752,12 @@ module.exports = {
     reservedProtocol.assertIdAvailable(cohort, transactionId);
   },
   validateContinuityNoopReceipts: continuityBridge.validateNoopReceipts,
-  getGuardedObservationPaths: args => getGuardedObservationPaths(args, { assertAuthorityInstance, getPrivateAllocationRecord }),
+  getGuardedObservationPaths: args => {
+    return getGuardedObservationPaths(args, {
+      assertAuthorityInstance, getPrivateAllocationRecord,
+      validatePreferenceAllocation: options => getPreferenceAuthorityOps().validatePreferenceAllocation(options)
+    });
+  },
   getCohortObservationPaths: cohort => getCohortObsPaths(cohort, birthBridge.observationPaths(cohort)),
   getGuardedCohortPolicy: cohort => birthBridge.getGuardedCohortPolicy(cohort),
   isAllocatedObservationFile: (cohort, filePath) => birthBridge.isAllocatedObservationFile(cohort, filePath),

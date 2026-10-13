@@ -53,7 +53,8 @@ function validateEnrollmentSources({ dbContext, fileContext, seedRef, source, re
     recoveryEnabled: fileBinding.recoveryEnabled === true,
     authOutboxEnabled: fileBinding.authOutboxEnabled === true,
     careEnabled: fileBinding.careEnabled === true,
-    lengthEnabled: fileBinding.lengthEnabled === true
+    lengthEnabled: fileBinding.lengthEnabled === true,
+    lengthPreferenceEnabled: fileBinding.lengthPreferenceEnabled === true
   }),
     schemaDigest, specDigest, expectedSchemaFingerprint: expectedPilotFingerprintDigest(),
     allowedWriters, dbCursor: seedData.dbCursor, fileCursor: seedData.fileCursor,
@@ -90,6 +91,9 @@ function validateBoundSource({ source, enrollment }) {
   }
   if (Boolean(files.lengthEnabled) !== enrollment.enabledCohorts.includes('care_length_append')) {
     refusal('Actual length cohort differs from signed enablement', 'SOURCE_CONTRACT_MISMATCH');
+  }
+  if (Boolean(files.lengthPreferenceEnabled) !== enrollment.enabledCohorts.includes('care_preference_replace')) {
+    refusal('Actual preference cohort differs from signed enablement', 'SOURCE_CONTRACT_MISMATCH');
   }
   assertReviewedWriters(enrollment.allowedWriters);
   if (canonicalJson([...db.writers].sort()) !== canonicalJson(enrollment.allowedWriters)) {

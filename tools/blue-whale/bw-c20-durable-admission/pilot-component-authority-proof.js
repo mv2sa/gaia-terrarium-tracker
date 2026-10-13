@@ -5,7 +5,7 @@ const path = require('path');
 const { canonicalJson } = require('./db-projection');
 const { deepFreeze } = require('./pilot-component-authority-caps');
 const { safeFdRead, readCurrentHead } = require('./pilot-component-authority-store');
-const { validateSourceAllocationRecord } = require('./pilot-source-allocation');
+  const allocations = require('./pilot-source-allocation');
 const { validatePilotContext } = require('./pilot-context');
 const { validateCandidateShape, computeCutSha256 } = require('./pilot-component-cut');
 const { parseStrict } = require('./core-artifacts');
@@ -43,6 +43,11 @@ function authenticateEnvelope(inst, domain, raw) {
 function validateAuthenticatedRows({ inst, headRow, enrollRow, allocationRecord }) {
   const enrollment = authenticateEnvelope(inst, DOMAIN_ENROLLMENT, enrollRow.signed_enrollment_json).payload;
   const head = authenticateEnvelope(inst, DOMAIN_HANDOFF, headRow.signed_head_json).payload;
+  const v9Preference = enrollment.contractVersion === 9;
+  if (v9Preference !== Object.prototype.hasOwnProperty.call(head, 'lengthPreferenceTip') ||
+      (v9Preference && (!head.lengthPreferenceTip || typeof head.lengthPreferenceTip !== 'object' || Array.isArray(head.lengthPreferenceTip)))) {
+    corrupt('Handoff preference tip presence differs from the signed source contract');
+  }
   if (enrollment.format !== 'bw-c20-authority-enrollment' || enrollment.version !== 1 ||
       enrollment.terrariumId !== enrollRow.terrarium_id || enrollment.epoch !== enrollRow.epoch ||
       enrollment.dbPath !== enrollRow.db_path || enrollment.dbDev !== enrollRow.db_dev || enrollment.dbIno !== enrollRow.db_ino ||
@@ -191,7 +196,8 @@ function executeRebindEnrollment({
   }
 
   const allocRecord = statePriv.allocationRecord;
-  validateSourceAllocationRecord({ allocationRecord: allocRecord });
+  if (allocRecord.version === 2) allocations.validateOrdinarySourceAllocationMembers({ allocationRecord: allocRecord });
+  else allocations.validateSourceAllocationRecord({ allocationRecord: allocRecord });
 
   const signedEnroll = JSON.parse(statePriv.enrollRow.signed_enrollment_json);
 
