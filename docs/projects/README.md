@@ -22,7 +22,6 @@ tracker for the relevant project.
 | Picasso Yoga | Fluid responsive layout and viewport regression coverage. | Paused | Paused; full-site responsive/accessibility pass deferred until feature UI stabilization. | Resume site-wide fluid layout pass (PY-00) when authorized following UI stabilization. | 2026-10-02 | [Project Picasso Yoga](project-picasso-yoga.md) |
 | Silly Eye | Guided, verified camera ingestion and health. | Paused | Paused; SE-00 research complete; sidecar selection awaits real Reolink hardware bench testing. | Awaiting owner-controlled Reolink FTPS/FTP hardware bench before sidecar selection. | 2026-10-02 | [Project Silly Eye](project-silly-eye.md) |
 | Stargate | Transactional email verification and account recovery. | Paused | SG-01, SG-02a/b, SG-03, SG-04 merged; invited activation dormant behind default-off flag; activation gate paused. | Paused awaiting owner authorization to complete the release gate and enable AUTH_V2_INVITED_ACTIVATION. | 2026-10-02 | [Project Stargate](project-stargate.md) |
-| Timelapse Visual Polish | Consistent Timelapse action links and compact, balanced collapsed date-range controls. | Active | Owner quiet window confirmed; unchanged CLI tests now have headroom; Gaia composition and 3.13.3 reservation await exact validation. | Validate the integrated candidate, merge, verify applicable hosted checks and deliver the immutable 3.13.3 visual source. | 2026-10-12 | [Project Timelapse Visual Polish](project-timelapse-visual-polish.md) |
 
 ## Completed archive
 
@@ -51,6 +50,7 @@ tracker for the relevant project.
 | Telemetry Evidence | Compile historical sensor evidence into downloadable reports. | 2026-09-06 | [Project Telemetry Evidence](project-telemetry-evidence.md) |
 | Timelapse Completeness | Preserve selected timelapse frames and explain rendered range, exclusions, and sampling. | 2026-10-12 | [Project Timelapse Completeness](project-timelapse-completeness.md) |
 | Timelapse Stabilization | Default-on selective render-stage 2D stabilization for timelapses using existing frame selections. | 2026-10-11 | [Project Timelapse Stabilization](project-timelapse-stabilization.md) |
+| Timelapse Visual Polish | Consistent Timelapse action links and compact, balanced collapsed date-range controls. | 2026-10-13 | [Project Timelapse Visual Polish](project-timelapse-visual-polish.md) |
 <!-- project-index:end -->
 
 ## Maintenance contract

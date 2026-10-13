@@ -1,10 +1,10 @@
 ---
 project: "Timelapse Visual Polish"
 description: "Consistent Timelapse action links and compact, balanced collapsed date-range controls."
-status: active
-current: "Owner quiet window confirmed; unchanged CLI tests now have headroom; Gaia composition and 3.13.3 reservation await exact validation."
-next: "Validate the integrated candidate, merge, verify applicable hosted checks and deliver the immutable 3.13.3 visual source."
-updated: "2026-10-12"
+status: complete
+current: "Issue #925 fixed and merged in #930; immutable 3.13.3 deployed healthy with source, environment and runtime boundaries verified."
+next: "Owner may hard-refresh Firefox Android and confirm final action/disclosure styling; unrelated primary-checkout reconciliation stays with its owner."
+updated: "2026-10-13"
 ---
 
 # Timelapse Visual Polish — execution tracker
@@ -64,8 +64,8 @@ style-guide examples and legitimate baselines rather than reducing accessibility
 | --- | --- | --- |
 | VP-00 reproduction and qualification | Complete | Underlines reproduced; large gap not reproduced in fresh source and Owner confirms full page reload removed it on Firefox Android. |
 | VP-01 bounded UI correction | Complete | Parent verified 35 unit tests, 14 mode/state/browser cases, build/budget/style/HTML checks and four style-guide cases. |
-| VP-02 reviewed repository delivery | In progress | Reviewed source and focused evidence; fresh integrated exact gate, linked PR and merged-tree verification remain owed. |
-| VP-03 visual deployment and handoff | Pending | App-only reviewed/gated slice under standing visual-delivery authority; holds and rollback preserved. |
+| VP-02 reviewed repository delivery | Complete | Exact 39-command acceptance, normal push/merge of #930, expected merged-tree and immutable source ancestry verified. |
+| VP-03 visual deployment and handoff | Complete | 3.13.3 app-only deployment verified healthy; source, image-only environment change, ten mounts, identity and holds preserved. |
 
 ## Reproduction and integrated candidate evidence
 
@@ -196,6 +196,99 @@ and app-only deployment. Data format remains 2; no sensor, recovery, authority, 
 storage or hardware hold is lifted. Final deployment must preserve newer merged artwork and Reports,
 use verified dual-namespace/multiarchitecture image identity and capture a fresh private rollback
 baseline rather than assuming the earlier live image is still current.
+
+## Delivered 3.13.3 evidence (2026-10-13)
+
+### Exact local acceptance and normal merge
+
+The final unchanged 39-command gate passed in run **`d5c7ad6d-f3fb-4dbc-a5e7-9a74e7e4e823`**,
+tree **`0ecba1eb338a540eea3dfc9fa1df17d4f793bb39`**, comparison base `062e1bc4`, in 1,775.386
+seconds. Parent inspected the official receipt, all 39 command statuses and the clean candidate
+`5847b793`. The coordinator and normal pre-push reused that exact valid acceptance; no hooks,
+deadlines, workers, coverage thresholds or tests were bypassed. Earlier rejected runs remain failed
+evidence, not acceptance. The quiet-window diagnostic is separate from this complete gate.
+
+PR #930 merged normally as
+**`a05df8d6efe0afd64ee1ad113577670ffcded8e5`**, tree
+**`dbe72bf175ab206dbf3f14bd6d37b96595ed6c7c`**, exactly matching the locally predicted merge tree.
+Application source `333b6109` is an ancestor. Between the accepted candidate and merge, only four
+already merged upstream documentation/receipt files differ; all runtime, public, tests, scripts,
+Docker/Compose, dependencies, ledger and DESIGN files remain byte-identical. Parent reran project
+documentation, size and ledger-integrity checks on that composition. The merged tree is not
+misrepresented as identical to the earlier accepted tree. Issue #925 closed with the merge; both
+the issue and PR are linked to the same parent session.
+
+The exact merged hosted workflow **38340553261** did not run any tests: all four jobs have zero
+steps and a GitHub account-payment/spending-limit startup annotation. It is **not passed**. The
+normal merge bypassed no required check or admin gate. Under the Owner's recorded standing
+local-authoritative direction for this bounded app delivery, exact local acceptance remains the
+delivery evidence; this is not a global CI waiver or an authorization to lift unrelated holds.
+
+### Immutable image publication
+
+The normal publisher used detached application source
+**`333b610956b874bf2cfaa5c197fef5ea27ac28df`** for release **3.13.3**, format **2**. Parent independently
+reran both official image verifiers and pulled the exact immutable index:
+
+- Both GHCR namespaces share index
+  **`sha256:86eabb70be6ee08c696d1409d8cd865fe00c832c3555606856423e6a37c8c8a2`**.
+- amd64: `sha256:41c74ca8cdaf66046830d06ef9619db43af29d109058370b2498c9044cd61c4a`.
+- arm64: `sha256:281e3b29097f5e63368899816e9cac6e36b4ead8d2ce6a5539099cb5427dac03`.
+
+The detached source was cleaned by the publisher's own trap. A read-only, networkless temporary
+container verified 14 source files, including the changed Timelapse CSS/examples and retained
+Reports, encoder and corrected Gaia assets, against the reserved Git source. No application budget,
+image reservation, source binding or existing release was retargeted.
+
+### Reviewed, locked app-only rollout
+
+The unchanged previously reviewed parameterized helper passed all **29** synthetic safety fixtures.
+Its source SHA-256 was bound to
+`e7cf4e33e1ce039b5fb94119ff718984282279453030c82b3b1881fe8ccd3390`.
+The first preflight refused before mutation because the ordinary owner-created shared lock was
+mode 0664. Independent security review approved the minimal repair: acquire a nonblocking flock
+on the verified open single-link regular file, change that same inode to 0600 while locked, and
+retain the fd in the helper across execution/rollback. No unlink, lock replacement, privileged
+operation or user-configuration change occurred. The helper inherited only allowlisted Docker
+transport/process fields; Compose and application environment overrides were excluded.
+
+The read-only dry run required the current healthy **3.13.2** / `8c4a6fe7` identity and confirmed an
+image-reference-only plan. The approved apply retained that shared lock, the helper's own lock,
+atomic environment compare-and-swap, private exact backup/journal and concurrent-safe rollback.
+Only the app service was recreated using the existing ordered base/internal/dormant-recovery
+profile, without build, dependencies, pulls or volume operations. Parent independently verified:
+
+- `/api/version`: **3.13.3**, full `333b6109…` source above, format **2**.
+- Exact deployed image index above; healthy, zero restarts, `10001:10001`, `unless-stopped`.
+- Post-deploy verification matches all ten mount mappings/modes, the port binding and runtime
+  identity/restart settings against the approved profile; network MTU is **1280**. The rollout
+  helper also compares mount, restart and network identities against its pre-deploy baseline.
+- Fourteen actual deployed source files match the reserved source hashes.
+- Only `TERRARIUM_IMAGE_REF` changed; all unrelated environment bytes and private-file ownership/
+  mode were preserved. Environment hashes before/after:
+  `c173efdf76cbc3e2c98582f5e0f4a5212dd98fa9ad96e8f2bb6bcea52fc999f7` /
+  `90a944a5c7e5f9293d3b13f95899f8e8c2f98f0e6833f1946d5da00cb2089e1a`.
+- Unrelated primary staged/unstaged changes and status are byte-identical to the private preflight
+  baseline. No reset, stash, source rewrite or force-clean was used.
+
+Retain the private mode-0600 pre-change environment and transaction receipts. The rollback target
+is the previously healthy **3.13.2** / `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26`, index
+`sha256:18339860463c7d3bd0afc7a8411a75b1a2ca909145ff1c88a96a1952ff5acb7f`, through the same
+approved app-only profile. An actual production rollback was neither needed nor claimed.
+Sensor, recovery, authority, care, archive, credential, hardware, migration and data-format holds
+remain unchanged. No image GC, Pi restart, volume removal or data operation occurred.
+
+### Owner check and remaining evidence limits
+
+The Owner's original large-gap report was confirmed gone after a Firefox Android full-page reload
+before this polish deployed; no precise cache cause is established. The underline correction and
+native range centering/no-stretch guard are now delivered. Synthetic browser and source evidence
+do not claim a post-deployment physical-phone, WebKit or actual visited-history check.
+
+The Owner may hard-refresh **the webpage**, open Settings → Timelapse, and check that Open,
+Download and FFmpeg File List have plain button labels, while the collapsed custom range remains
+compact. Do not generate a new video, alter settings/data or enable held operations for this
+read-only check. Physical-phone acceptance remains unclaimed, not a deployment prerequisite.
 
 ## Follow-ups outside #925
 
