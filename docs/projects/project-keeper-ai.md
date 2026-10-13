@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Standalone Reports delivered app-only as 3.13.1/4cef1409; healthy with preserved bindings; Owner acceptance and delivery receipt pending."
-next: "Merge verified delivery receipt and clean the merged Keeper lane; await Owner acceptance before any AI or automation milestone."
+current: "Standalone Reports delivered as 3.13.1/4cef1409 and retained in healthy 3.13.2/8c4a6fe7; Owner acceptance pending."
+next: "Owner Reports acceptance checks; await separate authorization before any AI or automation milestone; operational holds remain intact."
 updated: "2026-10-12"
 ---
 
@@ -257,6 +257,22 @@ This completes the authorized standalone on-demand app delivery, **not Owner acc
 the wider Keeper AI project. Gemini/key/enablement, weekly/history, fleet/troubleshooter, CV,
 archive retirement, Pi/hardware, recovery/authority, credentials, retention and GC remain deferred
 or held exactly as before. Hosted CI remains unavailable as recorded above, never claimed passed.
+
+### Receipt closeout and subsequent runtime (2026-10-12)
+
+The 3.13.1 deployment receipt above is historical evidence, not the current image reference.
+The separate [Evergreen corrected-artwork delivery](project-evergreen.md#3132-corrected-artwork-delivery-complete-2026-10-12)
+advanced runtime to **3.13.2** / source `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26`.
+The accepted Reports source `4cef1409` is a verified ancestor of that source. Parent rechecked
+version/revision/format 2, healthy state, zero restarts, non-root identity and ten mounts after the
+host restart. This documentation-only closeout preserves that delivery and requires no rebuild,
+redeployment or restoration of the historical 3.13.1 environment. Private rollback material remains
+retained; any future rollback must account for the later delivery, not replay the old transaction.
+
+Record exact local-gate and independent-review evidence with the receipt PR before merge. After its
+verified merge, remove only the clean merged Keeper receipt branch/worktree; preserve the primary checkout's
+unrelated staged recovery changes and untracked artwork. Owner acceptance remains the next product
+step; no deferred AI milestone or operational hold is authorized by this closeout.
 
 ### Owner tests after authorized app-only delivery
 
