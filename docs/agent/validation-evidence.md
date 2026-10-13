@@ -288,10 +288,14 @@ acceptance; logs and diagnostic artifacts alone never substitute for coordinator
 
 ### Validation checkouts and evidence limits
 
-Jest excludes `/.slim/`; use a clean validation checkout outside that path. A shared clone can
-inherit stale refs/remote settings: select the authoritative upstream, fetch, and verify the exact
-base before validation. Do not silently omit tracked user edits from candidate identity. Preserve
-them in the user's checkout and have the integration owner validate the intended source elsewhere.
+Use a clean validation checkout under a private, disk-backed external worktree root. Jest's `.slim`
+patterns are root-relative so the parent checkout does not crawl historical nested worktrees or
+duplicate package metadata, without self-excluding a checkout whose ancestor path contains
+`.slim/worktrees/`. Nested lanes remain unsupported for authoritative agent validation; existing
+lanes stay with their owners rather than being migrated automatically. A shared clone can inherit
+stale refs/remote settings: select the authoritative upstream, fetch, and verify the exact base.
+Do not silently omit tracked user edits from candidate identity. Preserve them in the user's
+checkout and have the integration owner validate the intended source elsewhere.
 
 The earlier focused-lane recipe used a shared `node_modules` symlink. That is not authoritative
 snapshot/dependency-isolation evidence for EX-02: use coordinator-approved dependency provisioning,

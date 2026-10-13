@@ -130,12 +130,15 @@
     "setupFiles": ["<rootDir>/tests/jest-setup.js"],
     "testPathIgnorePatterns": [
       "/node_modules/",
-      "/.slim/",
+      "<rootDir>/.slim/",
       "/tests/arcadia-browser/",
       "/tests/evergreen-browser/",
       "/tests/evergreen-browser-owner/",
       "/tests/visual/",
       "/tests/smoke/"
+    ],
+    "modulePathIgnorePatterns": [
+      "<rootDir>/.slim/"
     ],
     "coverageThreshold": {
       "global": {
