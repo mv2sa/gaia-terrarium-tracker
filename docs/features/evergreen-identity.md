@@ -32,14 +32,19 @@ atomic, and the generator checks the whole family for drift.
 Runtime generation is forbidden.
 
 Canonical-source promotion alone is not a deployment claim. The current operational record is the
-healthy Gaia 3.12.7 / `393cff99f9f9b93a62282abad97b01ceb1bc3856` format-2 runtime, with zero restarts
-as `10001:10001`, documented in the [Timelapse Completeness deployed receipt](../projects/project-timelapse-completeness.md#published-and-deployed-milestone);
-it still carries the previously released human v9 marks. On 2026-10-12 the owner explicitly
-authorized full implementation, review, necessary PRs/merges, immutable publication, and app-only
-milestone deployment for this corrected-source slice. Publication and deployment follow the required
-gates, review, and merge; execution remains pending. This authorization is distinct from generic logo
-approval and does not release the repository rename, signing, quarantine, Pi, migration, data, or
-credential holds; EV-05 remains paused.
+healthy Gaia 3.13.2 / `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26` format-2 runtime, with zero restarts
+as `10001:10001`, after app-only deployment of shared image index
+`sha256:18339860463c7d3bd0afc7a8411a75b1a2ca909145ff1c88a96a1952ff5acb7f`.
+The deployed 14-file canonical/build/inline/public/favicon/shell set matches the immutable source.
+The owner separately authorized this corrected-source slice on 2026-10-12 for full implementation,
+review, necessary PRs/merges, immutable publication, and app-only milestone deployment after gates,
+review, and merge; that authorized delivery is complete. Parent read-only browser verification passed
+for public Auth and favicon surfaces at four viewports with exact approved-source parity and no
+unexpected page, console, or HTTP errors (one expected passkey-capability 401 was handled). This does
+not verify authenticated header or splash handoff; owner read-only checks remain. See the
+[3.13.2 corrected-artwork delivery receipt](../projects/project-evergreen.md#3132-corrected-artwork-delivery-complete-2026-10-12).
+This scope-specific authorization is distinct from generic logo approval and does not release the
+repository rename, signing, quarantine, Pi, migration, data, or credential holds; EV-05 remains paused.
 
 ## Surface use
 
@@ -74,4 +79,5 @@ and digests, but is quarantined, undeployable, and must never be retagged, repub
 A corrected image requires a new SemVer and an explicit immutable-release authorization. Logo
 approval alone authorizes no image publication, homelab restart/migration, signing, or repository
 rename; the separately scoped 2026-10-12 correction authorization above grants only its named
-publication and app-only milestone deployment after gates, review, and merge.
+publication and app-only milestone deployment after gates, review, and merge; it does not release the
+other holds listed above.
