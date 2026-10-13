@@ -196,13 +196,13 @@ has occurred, and no data format, authority, recovery, credentials or hardware h
 
 ### Merge and publication checkpoint (2026-10-12)
 
-[PR #926](https://github.com/mv2sa/terrarium-tracker/pull/926) merged as
+PR #926 (linked to the execution session) merged as
 `10a8fe27b97aa19ecc850cb8ed7379d0faace736`. Its tree
 `810640b11fe935d8e9d3e225e8ce75ac147be4ba` exactly matches integrated head `58e7a002` accepted
 by all 39 local commands in run `ee0f656b-25cb-4135-a125-8c4b6dbca12f` (1,720 seconds).
 The reserved application source `4cef1409` is proven an ancestor of master.
 
-Hosted [run 38301684942](https://github.com/mv2sa/terrarium-tracker/actions/runs/38301684942)
+Hosted CI run 38301684942 (linked in PR #926's evidence comment)
 is **not passed**: all four jobs had zero steps and were refused before startup by GitHub's
 billing/spending-limit restriction. No hosted test ran or reported a code regression. No master
 protected/required check exists. Under the Owner's standing local-authoritative direction, this
