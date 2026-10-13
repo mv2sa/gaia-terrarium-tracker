@@ -71,16 +71,16 @@ mkdir -p ~/.cache/gate-tmp && chmod 700 ~/.cache/gate-tmp
 TMPDIR=~/.cache/gate-tmp git push
 ```
 
-## Jest silently finds nothing inside `.slim/`
+## Keep agent worktrees outside the repository
 
-`testPathIgnorePatterns` excludes `/.slim/`, so a worktree created under
-`.slim/worktrees/<lane>` cannot run the suite from inside itself. Jest reports
-`No tests found` and `check:server-wiring` fails for a reason that has nothing to
-do with the change, while a focused run can look deceptively clean because zero
-tests ran.
+Agent validation worktrees belong under a private, disk-backed external root, not beneath
+`.slim/worktrees/` in the source checkout. Jest's `.slim` exclusions are root-relative: a parent
+checkout does not crawl historical nested lanes or their duplicate `package.json` files, while a
+checkout whose ancestor path happens to contain `.slim/worktrees/` no longer excludes its own tests.
+That defensive behavior does not make nested lanes the supported authoritative layout.
 
-Use a clean checkout outside `.slim`; verify upstream/base and dependency identity. The
-[validation-checkout guidance](validation-evidence.md#validation-checkouts-and-evidence-limits)
+Use a clean external checkout and verify upstream/base, available disk, and dependency identity.
+The [validation-checkout guidance](validation-evidence.md#validation-checkouts-and-evidence-limits)
 preserves the shared-clone cautions and distinguishes borrowed dependencies from full evidence.
 
 ## Delegated implementation must name its acceptance gate
