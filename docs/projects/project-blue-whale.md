@@ -2,12 +2,75 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "BW-C20:F v9 process/dual-engine proof and reviews accepted; latest-master exact release qualification pending"
-next: "Finish v9 delivery, merged verification and cleanup; automatically hand remaining Foundation planning to Copilot GPT-6.1 Sol; holds retained"
-updated: "2026-10-12"
+current: "BW-C20:F v9 PR #932 composed on latest master; final-source native58 accepted; exact final local qualification in progress"
+next: "Qualify exact v9 candidate, then hand to programme owner for #932 publication, integration, merged-source verification and cleanup; holds retained"
+updated: "2026-10-13"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Current v9 delivery checkpoint (2026-10-13)
+
+P1 is an internal delivery lane, not a twenty-first workpackage or completion of Foundation.
+PR #932 is open at feature source
+`ff4f2a3b0e70cc311e3e7d83ed7aa805e4c62d86`. The local composition is
+`aad0e39d226493e82a020237285c2fc99695f268`, tree
+`8c3a8c75daa7ea767889e030f6b84a7a512445a6`, incorporating master
+`063515b80e0a3811b8444facb7e10c86115b451b`. This checkpoint's documentation changes produce a
+new final candidate; neither the old feature receipt nor the clean starting tree qualifies it.
+
+The retained historical full-gate run `2c9397dd-96e8-4fc2-8bcf-cef4527dd684` belongs to tree
+`b95e75ad7032dd8b03aeda1239ed692dd1a29ae1` on base
+`433b6fdde897e74032ed7416fe69960c9cf1ca93`. Actual receipt/summary reconciliation confirms all
+39 unique blocking commands passed, including all three visuals; all 23 retained artifacts match
+their recorded sizes and SHA-256 hashes. At the initial audit, the private receipt was byte-identical
+to the archive; official toolset retirement subsequently invalidated that non-current receipt.
+Independent read-only review found no required source correction. All owned tools source remains
+byte-identical to the accepted feature commit after current-master composition. Of the 64-file
+layering review manifest, 62 hashes still match; the two late lines restore the exact legacy seed
+refusal text and remove an unused fixture export. Parent inspection reconciles that lower-risk
+delta; it is not a claim that the original I1/I2 reviewers re-approved it. Their bounded approvals
+carry forward with this explicit limit. Focused evidence and reviews are not an exact current receipt.
+
+The historical 95/129 focused groups and full 58-case process proof predate the final layering
+correction, and the process test version was not hashed at that run. They remain historical evidence,
+not proof of all 58 cases on final source. Post-layering evidence is the separate 39-case focused
+run and one declared archive-positive case (26 filtered), not a substitute for the full 58. The old
+stock gate covers the ordinary corpus but skips opt-in native cases.
+
+The programme parent independently closes the final-source native gap with the exact declared-engine
+four-suite command: 58/58 cases across 4/4 suites in 649.859 seconds, with no skipped, todo or failed
+cases. Its immutable log SHA-256 is
+`de8358ee3dc23441a42e5e622e222d54b1ba33c6bbaf1e7981d9e60594e994f2`; the 365-file source
+manifest SHA-256 is `04f91ff0bacb8ceab00e2ed8d98e0710b88854e762b33c190517d14c629332f2`.
+All 365 source hashes remain unchanged after latest-master composition. That upstream delta changes
+Jest collection exclusions, not dependency declarations or owned native source. Official local
+re-preparation and readiness succeeded; full Node/dependency byte, mode and symlink inventories
+show only the copied package metadata change and removal of two empty cache directories. Native
+runtime bytes remain identical, so no duplicate native58 rerun is required for this composition.
+Native58 evidence binds that reconciled source and execution context, not arbitrary replacement tools.
+The failed first run remains failed evidence and must never be spliced into a passing receipt.
+
+The programme resource owner has explicitly released exclusive P1 heavy validation after AE-01.
+The required stock 39-command `npm run ci:all` gate with the approved private scratch parent remains
+owed for the composed final candidate, after official worktree-local toolset readiness. Only the
+documented preparation necessary for this candidate is authorized; no host/production provisioning
+or environment/policy override follows. No GitHub Actions query, trigger or wait is authorized.
+Normal local hooks are required; push and updated #932 publication await the parent's acceptance.
+Merge, merged-source verification and safe cleanup belong to the programme integration owner,
+and the delivery worktree remains retained. No gate pass or merge is predicted by this checkpoint.
+
+The Owner now uses existing programme parent `ses_ecbf7a314ffefzgvT3EUFc9CLs` to continue
+approved F; do not create the new Plan parent described in older historical handoffs or resume
+stopped parent `ses_ed633df02ffeTLZaNv7gpX8IEe`. This continuation supersedes only that handoff
+mechanism, not historical decisions or evidence. P1 does not implement remaining Foundation.
+Option B, twenty workpackages and the existing third harness remain fixed. Production, library,
+schema, package/config, adoption/activation, media and deployment holds remain; no engine selection
+or positive uncertainty recovery, truncation or reseed is permitted. Live data, credentials,
+protected artwork, the primary app checkout and dirty original care checkout remain excluded.
+
+The dated execution briefs below are retained historical records, not current writer, receipt,
+scope or session-launch authority.
 
 ## Current execution brief (2026-10-12)
 
