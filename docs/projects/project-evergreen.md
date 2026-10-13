@@ -2,8 +2,8 @@
 project: "Evergreen"
 description: "Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename."
 status: paused
-current: "Corrected source 8c4a6fe7 and 3.13.2 reserved; source/visual review approved; exact local gate and app-only delivery pending; EV-05 held."
-next: "Pass integrated gate, merge and publish/deploy 3.13.2; verify corrected marks and record receipt; preserve unrelated holds."
+current: "3.13.2/8c4a6fe deployed healthy; corrected canonical family and public Auth/favicon proof verified; EV-05 owner acceptance/rename remain held."
+next: "Owner read-only header/splash checks, separate EV-05 acceptance/rename decision, and primary staged-overlap reconciliation; unrelated holds stay."
 updated: "2026-10-12"
 ---
 
@@ -26,18 +26,17 @@ revision/health/brand verification remain owed. Owner acceptance and unrelated h
 
 ## Current execution brief (2026-10-12)
 
-**Status:** paused. **Authorized scope:** the resident-lifecycle, keeper-continuity, and
-compatibility-safe Gaia rename program through its merged foundation. The current runtime is 3.12.7 /
-source `393cff99f9f9b93a62282abad97b01ceb1bc3856` (format 2), healthy with zero restarts as
-`10001:10001`, and still carries the previously released human v9 marks; see the [Timelapse
-Completeness deployed receipt](project-timelapse-completeness.md#published-and-deployed-milestone).
-On 2026-10-12 the owner explicitly authorized full implementation, review, necessary PRs/merges,
-immutable publication, and app-only milestone deployment for the corrected-source slice. Publication
-and deployment follow the required gates, review, and merge; execution remains pending. **Holds:** repository rename, release artifact signing
-(owned separately by Amora 2.0), quarantine, and Pi, migration, data, and credential operations.
-**Next allowed action:** complete integrated gates, independent review, and merge, then execute the
-authorized publication and app-only milestone deployment. EV-05 remains paused awaiting repository
-rename and final acceptance.
+**Status:** paused. The corrected artwork slice is now published and deployed as Gaia 3.13.2 /
+source `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26` (format 2), healthy with zero restarts as
+`10001:10001`; see the [3.13.2 corrected-artwork delivery receipt](#3132-corrected-artwork-delivery-complete-2026-10-12).
+The explicit 2026-10-12 authorization covered implementation, review, necessary PRs/merges, immutable
+publication, and app-only milestone deployment after gates, review, and merge. Source PR #927 and its
+delivery are complete. Read-only public Auth/favicon browser verification passed; authenticated
+header/splash handoff and owner read-only checks remain unverified. **Holds:** repository rename,
+release artifact signing (owned separately by Amora 2.0), quarantine, Pi/sensor activation, migration,
+data, and credential operations. EV-05 remains paused; delivery is not final owner acceptance or
+repository rename. **Next:** owner read-only verification remains separate from this recorded
+app-only delivery; the unrelated holds and primary staged-overlap caution below remain in force.
 
 - Actual decisions: the corrected full, compact, and micro sources share the owner's corrected
   viewBox/path geometry, each with 152 paths and the approved eight-color palette; this does not claim
@@ -50,7 +49,7 @@ rename and final acceptance.
   default-off recovery archive preserved.
 - Contracts: [Evergreen identity](../features/evergreen-identity.md),
   [GHCR cutover](../features/evergreen-ghcr-cutover.md), and the
-  [current 3.12.7 deployment receipt](project-timelapse-completeness.md#published-and-deployed-milestone).
+  [3.13.2 corrected-artwork delivery receipt](#3132-corrected-artwork-delivery-complete-2026-10-12).
 - Focused tests: `npm run test:evergreen:browser` and `npm run test:evergreen-owner:browser`;
   `npx jest tests/evergreen-rollback-restore.test.js --coverage=false --runInBand`.
 
@@ -964,6 +963,113 @@ Structure, lint, Python/vision, and independent review evidence complete the mil
   must pass before the authorized publication/deployment; all remain pending execution. The current
   3.12.7 runtime still carries human v9. This scoped authorization does not reopen EV-05 or release
   repository rename, signing, quarantine, Pi, migration, data, or credential holds.
+
+## 3.13.2 corrected-artwork delivery complete (2026-10-12)
+
+This receipt supersedes the pending execution status in the preceding corrected-artwork qualification
+checkpoint. That earlier source, review, and gate history is retained verbatim as the record of its
+then-current state.
+
+### Source merge and acceptance
+
+The source and immutable-release-reservation change merged in PR #927
+as `062e1bc406b4993289dab8bbbcec040ed5b2ddb5`. The source is
+`8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26`; the accepted tree is
+`67f2f7f9e077e1cb5deb40ec7127c35e51eaae97`, and the integrated head is
+`c4346238ceb93f76c5c5566d645b46c21e5c1d45`. The parent independently verified the exact merged
+tree and source ancestry. The required push hook passed.
+
+The final unchanged `npm run ci:all` completed all 39 commands in run
+`6b23945f-393a-40c2-8857-9973026d6c47`, comparison base
+`10a8fe27b97aa19ecc850cb8ed7379d0faace736`, in 2,031.889 seconds. Two earlier attempts remain
+part of the evidence: one reported command success but was invalidated by subsequent PIL toolset
+Python byte-cache drift; another hit an inherited Auth 5,000 ms fixture timeout, after which the
+entire affected file passed all six tests in 2.848 seconds. The final unchanged gate passed without
+changing deadlines, workers, assertions, thresholds, or gate composition.
+
+Independent source and integrated review approved, as did a separate designer review of the actual
+eight PNGs. Focused evidence includes 58 brand tests, 78 visual tests (63 standard, 2 Arcadia, 13
+Evergreen), and 18 exact original-pixel/RGBA comparisons. All 205 baseline hashes were checked:
+12 intentional artwork-only baselines changed, 193 stayed byte-identical, and dimensions were
+preserved. The private deployment helper passed 29 synthetic safety fixtures and an independent
+security re-review. Multi-architecture non-publishing OCI rehearsal metadata passed.
+
+The exact master workflow run `38322486492` never started because the service annotated an account
+billing/spending limit. It is not a hosted CI pass. Master had no required branch protection checks
+to bypass, and none were bypassed; the owner designated exact local validation as authoritative.
+
+### Immutable publication and app-only deployment
+
+The immutable 3.13.2 dual-architecture image was published and independently verified:
+
+- Source version/revision: **3.13.2** / `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26`.
+- Shared dual-namespace index: `sha256:18339860463c7d3bd0afc7a8411a75b1a2ca909145ff1c88a96a1952ff5acb7f`.
+- amd64: `sha256:01581c3c683c64303ff869d25953c7dcbc47cf66e7d33c85b7fdf81d31f79a68`.
+- arm64: `sha256:0f528f9c9e5aed20fd4ce890185b6e5c66dec9e2fbefc26c4f90342aa5fb1ea7`.
+
+Before this authorized app-only rollout, production was healthy after separately advancing to 3.13.1/source
+`4cef1409b72a7bd7ebc1bfdcf4b311d70dc62dbf`, index
+`sha256:d0295e776f299ec34f19e2e69587887fe367b1a02d288b0cbd1679a53b5027c3`. A read-only dry-run
+using stale expected version 3.12.7 correctly refused without changing the environment. The parent
+verified that 3.13.1 source is an ancestor of the approved 3.13.2 source, rebaselined the preflight,
+then passed both the read-only dry-run and approved apply.
+
+Only the immutable image-reference line changed; the mode-0600 pre-change environment backup and
+private operation journal were retained. The app-only deployment used the exact three-file base /
+internal / dormant-recovery profile with `--no-build --no-deps --pull never --force-recreate --wait`.
+No Pi or sensor authority was activated; no migration, keeper-data, credential, or held-operation
+change was made.
+
+The live version response reports 3.13.2, the full approved revision above, and format 2. Parent
+verified healthy state, zero restarts, UID/GID `10001:10001`, all ten mounts, restart policy, MTU
+1280, and retained held flags. All 14 deployed canonical, build, inline, public, favicon, and shell
+files match the immutable source hashes. No app rollback was performed. The retained rollback target
+is the healthy pre-change 3.13.1 image above—not 3.12.7—plus the private mode-0600 environment backup.
+Restore only that image reference through the same three-file app-only profile, then verify its
+version, revision, health and protected boundaries. The rollback logic is fixture-tested; an actual
+production rollback was neither performed nor claimed for this slice.
+
+All nine unrelated primary-checkout files and their staged patch remain byte-identical to the
+pre-delivery baseline; the owner's original artwork input remains untouched. The primary checkout's
+safe fast-forward is blocked by a staged `tests/sensor-authority-store-v10.test.js` overlap. Do not
+reset, stash, force or rewrite that work to satisfy housekeeping; its owner must reconcile it.
+
+The prior source feature branch was deleted locally and remotely after ancestry verification. This
+delivery is not EV-05 owner acceptance: repository rename, signing, quarantine, Pi/sensor activation,
+migration, data, and credential holds remain in force.
+
+### Public Auth/favicon verification (passed; bounded)
+
+The parent's read-only public browser verification confirmed the deployed **3.13.2** revision
+`8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26`, format 2. The browser-normalized Auth SVG DOM matched
+the approved source DOM SHA-256 `64af87e77c07c385d6c15c910d4fc8f7b9a1ef04c56f76fef5d206b27eaabcfe`,
+with 152 paths and a 40px mark at 1280x900, 390x844, 320x740, and 844x390; none had horizontal
+overflow. The SVG favicon returned HTTP 200 with source SHA-256
+`f0e1c8e66c03e2d6721795752d3faeacddd979665b30a4e66a2380d35e9ddf48`, and the ICO returned HTTP 200
+with exact-source SHA-256 `7e93a09b7edbb3c9fcf8bfeca895a01b3a1a528493c44c38877c0fe51f8249ad`.
+
+There were zero page errors and zero unexpected console/HTTP errors. One expected 401 from
+`/api/auth-v2/passkey/capability` was observed and handled: the passkey button stayed hidden and no
+Auth error appeared. It was classified specifically, not blanket-ignored. An independent designer
+reviewed the four actual public Auth PNG captures and approved with no material visual defects. In the
+844x390 static capture, lower controls were below the fold and were not scroll-tested. This does not
+verify the authenticated live header or splash handoff; those remain unclaimed. The local 78-case
+visual suite and 14-file immutable-source parity are separate evidence, not a substitute for those
+live surfaces.
+
+### Owner read-only checks (still pending)
+
+The owner may still perform these read-only checks; no result is claimed:
+
+1. Hard-refresh the app and inspect the 160px splash mark and 48px header mark.
+2. In a private window, inspect the public Auth mark at 40px.
+3. Confirm the refreshed tab favicon shows the corrected family.
+4. Check the version response for **3.13.2** and revision
+   `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26`.
+
+Do not make data, settings, sensor, account, or credential changes during these checks. Public
+Auth/favicon verification above passed, but the owner checks and authenticated header/splash handoff
+remain unverified. This delivery is not EV-05 owner acceptance.
 
 ## Portfolio reconciliation (2026-10-08)
 
