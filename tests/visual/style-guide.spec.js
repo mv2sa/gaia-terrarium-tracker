@@ -2,10 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('@playwright/test');
 
-// Keeper #877's required Reports showcase intentionally grows the guide.
-// Settled 1280/390/700px heights: 25,178 / 37,718 / 28,337px. Keep ~10%
+// Combined Reports (#877), #925 Timelapse and selective-backup examples grow the guide.
+// Settled 1280/390/700px heights: 25,722 / 38,304 / 28,883px. Keep ~10%
 // measured headroom and a finite growth guard; never crop the required examples.
-const captureBounds = { desktop: 27_700, mobile: 41_500, tablet: 31_200 };
+const captureBounds = { desktop: 28_300, mobile: 42_200, tablet: 31_800 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);

@@ -102,10 +102,11 @@ Overview sensors is a separate shared-enclosure save/dirty boundary in the same 
 its [explicit cohort contract](overview-timeline.md#shared-overview-reading-display) retains missing
 saved probes and never silently selects new ones. Successful saves clear its idle-reload blocker.
 Timelapse Configuration opens initially; repeat setup does not recollapse it. Its optional Custom
-date & time range starts closed with compact, balanced spacing and no space reserved for hidden
-fields or help. The native summary retains its disclosure marker, visible keyboard focus and a
-44px minimum tap target. Expanded fields keep their spacing; entered values survive close/reopen
-and remain part of generation requests even when closed. Blank fields keep the default selection.
+date & time range starts closed with compact spacing and a centered label. Hidden fields and help
+reserve no space; render-state changes never stretch it. Its native summary retains the marker,
+visible keyboard focus and a 44px minimum tap target. Expanded fields keep their spacing; entered
+values survive close/reopen and remain part of generation requests even when closed. Blank fields
+keep the default selection.
 Timelapse uses spaced labelled switch rows, themed date/time fields, a contained video player, and
 one primary Generate action. Keeper uploads retain the gallery instruction without redundant
 analysis-status copy.

@@ -115,3 +115,4 @@
 {"version":"3.13.0","revision":"8a44b789504967659fb842fc4bbca57dc1ca556f","reserved_at":"2026-10-12T17:36:01.974Z","reserved_by":"keeper-reports"}
 {"version":"3.13.1","revision":"4cef1409b72a7bd7ebc1bfdcf4b311d70dc62dbf","reserved_at":"2026-10-12T19:24:03.776Z","reserved_by":"keeper-reports"}
 {"version":"3.13.2","revision":"8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26","reserved_at":"2026-10-12T21:26:31.072Z","reserved_by":"mv2sa"}
+{"version":"3.13.3","revision":"333b610956b874bf2cfaa5c197fef5ea27ac28df","reserved_at":"2026-10-12T23:54:45.029Z","reserved_by":"issue-925-delivery"}
