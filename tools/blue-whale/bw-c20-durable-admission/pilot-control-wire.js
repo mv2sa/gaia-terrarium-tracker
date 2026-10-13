@@ -164,7 +164,8 @@ function validateNativeFilePub(pub, expectedSeq, expectedParentDigest) {
     throw new IntegrationContractError('FILE_DIGEST_MISMATCH', `File pub digest mismatch: expected ${expectedHash}, got ${digest}`);
   }
   if (pub.kind) {
-    if (!['observation_append', 'profile_put', 'profile_delete', 'continuity_merge', 'care_append', 'care_length_append', 'append', 'replace', 'delete'].includes(pub.kind)) {
+    if (!['observation_append', 'profile_put', 'profile_delete', 'continuity_merge', 'care_append', 'care_length_append',
+      'care_preference_replace', 'append', 'replace', 'delete'].includes(pub.kind)) {
       throw new IntegrationContractError('UNKNOWN_FILE_PUB_KIND', `Unknown native file publication kind: ${kind}`);
     }
   } else if (pub.operation) {
@@ -194,6 +195,10 @@ function validateNativeFilePub(pub, expectedSeq, expectedParentDigest) {
     // Strict care wire validation (exact field set, canonical base64 fragments,
     // exact raw range, no birth/tombstone/postimage) before any conversion.
     require('./pilot-file-records').validatePublication(pub, { allowLengthAppend: pub.kind === 'care_length_append' });
+  }
+  if (pub.kind === 'care_preference_replace') {
+    try { require('./pilot-file-records').validatePublication(pub, { allowLengthPreference: true }); }
+    catch (error) { throw new IntegrationContractError('INVALID_LENGTH_PREFERENCE_PUB', error.message); }
   }
   return true;
 }
@@ -450,7 +455,11 @@ function convertNativeFilePubToLegacy(nativePub, fileState, sealSha256, legacySe
   const operationId = nativePub.transactionId || `op-${nativePub.sequence}`;
 
   let converted;
-  if (nativePub.kind === 'care_length_append') {
+  if (nativePub.kind === 'care_preference_replace') {
+    converted = require('./pilot-length-preference-wire').convertLengthPreferenceNative(
+      nativePub, fileState, nativePub.digest, key, normalized, prior, afterVersion
+    );
+  } else if (nativePub.kind === 'care_length_append') {
     converted = convertLengthAppendNative(nativePub, fileState, sealSha256, key, normalized, prior, afterVersion);
   } else if (nativePub.kind === 'care_append') {
     converted = convertCareAppendNative(nativePub, fileState, sealSha256, key, normalized, prior, afterVersion);
@@ -486,6 +495,7 @@ function convertNativeFilePubToLegacy(nativePub, fileState, sealSha256, legacySe
   if (converted.range) legacyRow.range = converted.range;
   if (converted.media) legacyRow.media = converted.media;
   if (converted.continuity_encoding) legacyRow.continuity_encoding = converted.continuity_encoding;
+  if (converted.preferenceTransition) legacyRow.preferenceTransition = converted.preferenceTransition;
   if (nativePub.continuity_encoding) legacyRow.continuity_encoding = nativePub.continuity_encoding;
   if (nativePub.seed || converted.seed) legacyRow.seed = nativePub.seed || converted.seed;
   if (converted.creation) legacyRow.creation = converted.creation;
@@ -722,6 +732,27 @@ function convertSeedFileToLegacy(seedFile, sealSha256, legacySeq, legacyParentDi
 
   if (category === 'continuity' || normalized === 'keeper-continuity/events.json') {
     return convertContinuitySeed(seedFile, normalized, key, bytes, fileState, legacySeq, legacyParentDigest);
+  }
+  if (category === 'care_preference') {
+    if (seedFile.root !== 'N' || !require('./pilot-length-preference-policy').isLengthPreferencePath(normalized)) {
+      throw new IntegrationContractError('INVALID_LENGTH_PREFERENCE_SEED', 'Preference seed has an invalid scope');
+    }
+    try { require('./pilot-length-preference-policy').assertNativePreferenceBytes(bytes); }
+    catch (error) { throw new IntegrationContractError('INVALID_LENGTH_PREFERENCE_SEED', error.message); }
+    const postRel = `file-payloads/seed/${seedFile.root}-${normalized.replace(/[/.]/g, '_')}-postimage.bin`;
+    const payloads = [{ path: postRel, size: bytes.length, sha256: sha256Hex(bytes), role: 'postimage' }];
+    const payloadBuffers = [{ path: postRel, bytes: Buffer.from(bytes), root: seedFile.root }];
+    fileState.set(key, { root: 'N', path: normalized, version: '1', preferenceVersion: '1',
+      rawSize: String(bytes.length), bytes: Buffer.from(bytes), media: null });
+    const legacyRow = {
+      sequence: legacySeq, parentDigest: legacyParentDigest, root: 'N', path: normalized,
+      operation: 'replace', operationId: `seed-op-${seedFile.root}-${normalized}`,
+      beforeVersion: '0', afterVersion: '1', category: 'care_preference', seed: true, payloads,
+      originalPubDigest: sha256Hex(`seed:${seedFile.root}:${normalized}`)
+    };
+    const { digest: _, ...body } = legacyRow;
+    legacyRow.digest = sha256Hex(canonicalJson(body));
+    return { legacyRow, payloadBuffers };
   }
   if (['obs', 'observations', 'care'].includes(category)) {
     return convertObsSeed(seedFile, normalized, key, bytes, fileState, legacySeq, legacyParentDigest, category);

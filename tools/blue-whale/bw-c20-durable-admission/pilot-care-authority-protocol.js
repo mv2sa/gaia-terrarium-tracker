@@ -20,10 +20,10 @@ const path = require('path');
 const crypto = require('crypto');
 const { withCareBaselineLock: acquireCareBaselineLock } = require('./pilot-care-baseline-lock');
 const custody = require('./pilot-care-custody');
-const { privateDirectory, readPrivateJson } = require('./pilot-file-security');
 const { createCareSourceBindings, careSourceForWorkflow } = require('./pilot-care-source-bindings');
 const careAppendCustody = require('./pilot-care-append-custody');
 const careOperationIds = require('./pilot-care-operation-ids');
+const { canonicalJson } = require('./db-projection');
 
 const { PENDING_KEY } = careAppendCustody;
 const RESIDENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -85,7 +85,9 @@ function validateCareRequest(request, terrariumId, lengthEnabled = false) {
 }
 
 function createCareAuthorityProtocol(deps) {
-  const { assertAuthorityInstance, assertEnrollmentCap, getPrivateAllocationRecord, operations, assertCurrentComponentSession } = deps || {};
+  const { assertAuthorityInstance, assertEnrollmentCap, getPrivateAllocationRecord, operations,
+    assertCurrentComponentSession, assertPreferenceAllocation = () => true,
+    assertPreferenceIdAvailable = () => true } = deps || {};
   if (typeof assertAuthorityInstance !== 'function' || typeof assertEnrollmentCap !== 'function' ||
       typeof getPrivateAllocationRecord !== 'function' || !operations || typeof operations.issue !== 'function') {
     throw new TypeError('Care authority protocol requires the private authority accessors and operation registry');
@@ -93,6 +95,7 @@ function createCareAuthorityProtocol(deps) {
   const bindings = new WeakMap();
   const lifecycle = new WeakMap();
   const custodyCosts = new WeakMap();
+  const preferenceOperationsByCohort = new WeakMap();
   const authorityState = careAppendCustody.createAuthorityState({ path, refusal, sha256Hex, custodyCosts });
   const { readMeta, writeMeta, historyFor, scopeKeyFor } = authorityState;
 
@@ -195,13 +198,20 @@ function createCareAuthorityProtocol(deps) {
           code: 'AUTHORITY_TRANSACTION_ACTIVE'
         });
       }
+      // Preference replacement has phase-local inode proof; ordinary allocations
+      // must remain authentic at every retry and subsequent native/custody boundary.
+      if (binding.lengthPreferenceEnabled) careAppendCustody.assertAllocationPairs(binding, refusal);
       return true;
     } finally {
       if (injectAuthorityTransaction && binding.inst.db.inTransaction) binding.inst.db.exec('ROLLBACK');
     }
   }
 
-  const assertAllocationPairs = binding => careAppendCustody.assertAllocationPairs(binding, refusal);
+  const assertAllocationPairs = (binding, preferenceOwner = null) => {
+    careAppendCustody.assertAllocationPairs(binding, refusal);
+    if (binding.lengthPreferenceEnabled) assertPreferenceAllocation(binding, preferenceOwner);
+    return true;
+  };
 
   // Shared binding installer. The initial bytes are never taken from a caller
   // value at rebind time: enrollment supplies the signed seed bytes, and rebind
@@ -215,7 +225,10 @@ function createCareAuthorityProtocol(deps) {
       throw refusal('BIND_ALLOCATION_MISMATCH');
     }
     const terrariumId = enrolled.payload.terrariumId;
-    const lengthEnabled = enrolled.payload.contractVersion === 8 && enrolled.payload.enabledCohorts.includes('care_length_append');
+    const lengthEnabled = [8, 9].includes(enrolled.payload.contractVersion) &&
+      enrolled.payload.enabledCohorts.includes('care_length_append');
+    const lengthPreferenceEnabled = enrolled.payload.contractVersion === 9 &&
+      enrolled.payload.enabledCohorts.includes('care_preference_replace');
     const bytesByFamily = initialBytesByFamily || { weight: initialBytes };
     const sourceBindings = createCareSourceBindings({
       roots: enrolled.payload.roots, terrariumId, careEnabled: true, lengthEnabled,
@@ -256,10 +269,9 @@ function createCareAuthorityProtocol(deps) {
     const baseBinding = {
       authority, inst, enrollment, source, session, allocation: allocation || null,
       sourceAllocationRecord: sourceAllocationRecord || allocation || null,
-      sourceAllocationRecord: sourceAllocationRecord || allocation || null,
       careAllocation: ledgers.weight?.allocation || null,
       careAllocations: Object.freeze(Object.values(ledgers).map(item => item.allocation)),
-      ledgers: Object.freeze(ledgers), lengthEnabled, store,
+      ledgers: Object.freeze(ledgers), lengthEnabled, lengthPreferenceEnabled, store,
       baselineLockPath, roots, terrariumId, epoch: enrolled.payload.epoch, timezone,
       journalRoot: fileContext?.journalRoot || enrolled.payload.journalRoot || null,
       fileContext: fileContext || null,
@@ -287,7 +299,7 @@ function createCareAuthorityProtocol(deps) {
   // session capability, refuses an already-bound cohort, and reads
   // roots/epoch/terrarium/journalRoot from the signed enrollment row — never a
   // caller value. No caller allocation or bytes are trusted.
-  function bindFromProtected(cohort, { authority, session, source } = {}) {
+  function bindFromProtected(cohort, { authority, session, source, fileContext = null } = {}) {
     const inst = assertAuthorityInstance(authority);
     if (hasBinding(cohort)) throw refusal('CARE_REBIND_ALREADY_BOUND');
     if (!source || !source.fileCohort || source.fileCohort !== cohort) throw refusal('BIND_SOURCE_MISMATCH');
@@ -317,8 +329,13 @@ function createCareAuthorityProtocol(deps) {
       throw refusal('BIND_ENROLLMENT_SIGNATURE');
     }
     const careAllocations = Array.isArray(allocation.care) ? allocation.care : [];
-    const lengthEnabled = payload.contractVersion === 8 && payload.enabledCohorts.includes('care_length_append');
+    const lengthEnabled = [8, 9].includes(payload.contractVersion) && payload.enabledCohorts.includes('care_length_append');
     if (!careAllocations.length || (lengthEnabled && careAllocations.length < 2)) throw refusal('BIND_ALLOCATION_MISSING');
+    if (payload.contractVersion === 9 && (!fileContext || fileContext.terrariumId !== terrariumId ||
+        canonicalJson(fileContext.roots) !== canonicalJson(payload.roots) ||
+        typeof fileContext.registry?.contexts?.[terrariumId] !== 'string')) {
+      throw refusal('BIND_FILE_CONTEXT_MISSING', terrariumId);
+    }
     const store = historyFor(inst);
     const costs = enrolledBinding.costCounters?.careCustody;
     if (!costs) throw refusal('CARE_COST_RECORD_MISSING');
@@ -339,7 +356,7 @@ function createCareAuthorityProtocol(deps) {
     };
     const result = installBinding(cohort, {
       authority, enrollment: null, source, session, allocation: null, careAllocations,
-      sourceAllocationRecord: allocation, fileContext: null,
+      sourceAllocationRecord: allocation, fileContext,
       initialBytesByFamily, inst, enrolled: { ...enrolled, payload: { ...enrolled.payload,
         contractVersion: payload.contractVersion, enabledCohorts: payload.enabledCohorts } }
     });
@@ -349,137 +366,69 @@ function createCareAuthorityProtocol(deps) {
     return result;
   }
 
-  // --- real baseline-lock cadence (F5) -------------------------------------
-  function pinLock(lockDir) {
-    const canonicalPath = path.resolve(lockDir);
-    if (canonicalPath !== lockDir) throw refusal('CADENCE_PATH_NOT_CANONICAL', lockDir);
-    let dirStat;
-    try {
-      privateDirectory(canonicalPath);
-      dirStat = fs.lstatSync(canonicalPath, { bigint: true });
-    } catch (_) { throw refusal('CADENCE_LOCK_MISSING_OR_UNSAFE', canonicalPath); }
-    let owner;
-    try { owner = readPrivateJson(path.join(canonicalPath, 'owner.json')); }
-    catch (_) { throw refusal('CADENCE_OWNER_UNREADABLE', canonicalPath); }
-    const processIdentity = require('./pilot-component-authority-process').currentProcessIdentity();
-    if (!owner || typeof owner.token !== 'string' || !owner.token || owner.pid !== process.pid ||
-        owner.start_ticks !== processIdentity.startTicks || (owner.boot_id && owner.boot_id !== processIdentity.bootId)) {
-      throw refusal('CADENCE_OWNER_INVALID', canonicalPath);
-    }
-    return Object.freeze({
-      path: canonicalPath, dev: String(dirStat.dev), ino: String(dirStat.ino),
-      token: owner.token, pid: owner.pid, start_ticks: owner.start_ticks, boot_id: owner.boot_id || null
-    });
-  }
-
-  function assertCadencePin(binding) {
-    const state = lifecycle.get(binding.cadenceOwner || binding) || {};
-    const pin = state.cadencePin;
-    if (!pin) throw refusal('CADENCE_NOT_HELD');
-    let dirStat;
-    const canonicalPath = path.resolve(binding.baselineLockPath);
-    if (canonicalPath !== binding.baselineLockPath || pin.path !== canonicalPath) throw refusal('CADENCE_PATH_NOT_CANONICAL');
-    try {
-      privateDirectory(canonicalPath);
-      dirStat = fs.lstatSync(canonicalPath, { bigint: true });
-    } catch (_) { throw refusal('CADENCE_LOCK_REPLACED'); }
-    if (String(dirStat.dev) !== pin.dev || String(dirStat.ino) !== pin.ino) throw refusal('CADENCE_LOCK_REPLACED');
-    let owner;
-    try { owner = readPrivateJson(path.join(canonicalPath, 'owner.json')); } catch (_) { throw refusal('CADENCE_TOKEN_MISSING'); }
-    const processIdentity = require('./pilot-component-authority-process').currentProcessIdentity();
-    if (!owner || owner.token !== pin.token || owner.pid !== pin.pid || owner.start_ticks !== pin.start_ticks ||
-        (owner.boot_id || null) !== pin.boot_id || processIdentity.startTicks !== pin.start_ticks ||
-        (pin.boot_id && processIdentity.bootId !== pin.boot_id)) {
-      throw refusal('CADENCE_TOKEN_CHANGED');
-    }
-    return true;
-  }
-
-  function assertGenesisOwnerCurrent(binding) {
-    if (binding.session) {
-      assertCurrentComponentSession({
-        authority: binding.authority,
-        session: binding.session,
-        source: binding.source
-      });
-      return true;
-    }
-    const inst = assertAuthorityInstance(binding.authority);
-    if (binding.authority.readHead() !== null || inst.db.prepare('SELECT 1 FROM authority_fences LIMIT 1').get()) {
-      throw Object.assign(new Error('Genesis care custody was superseded by a sealed head or session'), {
-        code: 'STALE_SESSION_FENCE'
-      });
-    }
-    return true;
-  }
-
-  // Acquire the REAL baseline mutation lock with the real filesystem, pin the lock
-  // directory identity/owner token, run the callback, then clear the pin. The
-  // native service's own lock delegate revalidates this pin instead of re-locking.
-  function withCareCadence(cohort, fn, beforeAcquire = null) {
-    const binding = getBinding(cohort);
-    return withBaselineMutationCadence(binding.baselineLockPath, async () => {
-      assertSourcePair(cohort, binding.source, binding.authority, 'baseline');
-      const pin = pinLock(binding.baselineLockPath);
-      lifecycle.set(binding, { ...(lifecycle.get(binding) || {}), cadencePin: pin });
-      try {
-        assertGenesisOwnerCurrent(binding);
-        return await fn(pin);
-      } finally {
-        lifecycle.set(binding, { ...(lifecycle.get(binding) || {}), cadencePin: null });
-      }
-    }, beforeAcquire);
-  }
-
-  // Protected pending preflight deliberately precedes filesystem lock acquisition
-  // so uncertainty wins over stale baseline/publisher owner handling.
-  function assertPendingBeforeBaseline(cohort) {
-    const binding = getBinding(cohort);
-    const pending = readMeta(binding.inst, PENDING_KEY);
-    if (pending) throw custody.refusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
-    assertGenesisOwnerCurrent(binding);
-    return true;
-  }
-
-  function withReadCadence(cohort, assertTicket, operation, beforeAcquire = null) {
-    if (typeof assertTicket !== 'function' || typeof operation !== 'function') {
-      throw new TypeError('Care read cadence requires private ticket and operation closures');
-    }
-    const binding = getBinding(cohort);
-    assertTicket();
-    assertPendingBeforeBaseline(cohort);
-    return withCareCadence(cohort, async pin => {
-      assertTicket();
-      assertHistoryMatchesCurrent(binding);
-      if (binding.session) assertCurrentComponentSession({ authority: binding.authority, session: binding.session, source: binding.source });
-      const assertCurrent = () => {
-        assertTicket();
-        assertCadencePin(binding);
-        assertPendingBeforeBaseline(cohort);
-        assertHistoryMatchesCurrent(binding);
-        if (binding.session) assertCurrentComponentSession({ authority: binding.authority, session: binding.session, source: binding.source });
-      };
-      return operation(Object.freeze({ assertCurrent, baselinePin: pin, baselinePath: binding.baselineLockPath }));
-    }, beforeAcquire);
-  }
-
   // --- source/history binding (F2) -----------------------------------------
-  function assertHistoryMatchesCurrent(binding) {
-    assertAllocationPairs(binding);
+  function assertHistoryMatchesCurrent(binding, preferenceOwner = null) {
+    let owningPreferenceOperationId = null;
+    if (preferenceOwner !== null) {
+      const owner = preferenceOperationOps.assertPreferenceOperationOwner(preferenceOwner, binding);
+      owningPreferenceOperationId = preferenceOwner.operationId;
+      if (owner.binding !== binding) throw refusal('PREFERENCE_OPERATION_INVALID', 'history binding');
+    }
+    assertAllocationPairs(binding, preferenceOwner);
     if (binding.ledgers) {
       const results = {};
       for (const [family, ledger] of Object.entries(binding.ledgers)) {
-        results[family] = assertLedgerHistoryMatchesCurrent({ ...binding, ...ledger, cadenceOwner: binding });
+        results[family] = assertLedgerHistoryMatchesCurrent(
+          { ...binding, ...ledger, cadenceOwner: binding }, owningPreferenceOperationId
+        );
       }
       return Object.freeze(results);
     }
-    return assertLedgerHistoryMatchesCurrent(binding);
+    return assertLedgerHistoryMatchesCurrent(binding, owningPreferenceOperationId);
   }
+
+  function assertPreferenceOrdinaryHistories(cohort, cap) {
+    const binding = getBinding(cohort);
+    preferenceOperationOps.assertPreferenceOperationOwner(cap, binding);
+    // Do not resolve settled preference custody while its successor is single-link.
+    // The private owner proves that phase; unchanged append histories remain strict.
+    for (const ledger of Object.values(binding.ledgers)) {
+      assertLedgerHistoryMatchesCurrent({ ...binding, ...ledger, cadenceOwner: binding }, cap.operationId);
+    }
+    return true;
+  }
+
+  const careCadence = require('./pilot-care-cadence').createCareCadenceOps({
+    fs, path,
+    privateDirectory: require('./pilot-file-security').privateDirectory,
+    readPrivateJson: require('./pilot-file-security').readPrivateJson,
+    currentProcessIdentity: () => require('./pilot-component-authority-process').currentProcessIdentity(),
+    refusal, custodyRefusal: custody.refusal, assertAuthorityInstance, assertCurrentComponentSession,
+    getBinding, assertSourcePair, lifecycleWeakMap: lifecycle,
+    setCadencePin(binding, cadencePin) {
+      lifecycle.set(binding, { ...(lifecycle.get(binding) || {}), cadencePin });
+    },
+    readMetaPending: inst => readMeta(inst, PENDING_KEY), assertHistoryMatchesCurrent,
+    withBaselineMutationCadence
+  });
+  const { assertCadencePin, withCareCadence, assertPendingBeforeBaseline, withReadCadence } = careCadence;
+
+  const preferenceOperationOps = require('./pilot-care-authority-preference-operations')
+    .createCarePreferenceOperationOps({
+      operations, lifecycle, activeByCohort: preferenceOperationsByCohort,
+      getBinding, assertSourcePair, assertPendingBeforeBaseline,
+      assertHistoryMatchesCurrent, assertCadencePin, withCareCadence,
+      readMeta, pendingKey: PENDING_KEY, custodyRefusal: custody.refusal, refusal,
+      canonicalJson,
+      assertVerifiedHistoriesOperationAvailable: careOperationIds.assertVerifiedHistoriesOperationAvailable
+    });
 
   async function assertOperationIdAvailable(cohort, operationId) {
     const binding = getBinding(cohort);
     assertPendingBeforeBaseline(cohort);
+    if (binding.lengthPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
     return withCareCadence(cohort, async () => {
+      if (binding.lengthPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
       const histories = assertHistoryMatchesCurrent(binding);
       return careOperationIds.assertVerifiedHistoriesOperationAvailable({
         histories, operationId, costs: binding.costs
@@ -492,6 +441,10 @@ function createCareAuthorityProtocol(deps) {
     const record = operations.lookup(cap);
     assertCadencePin(record.binding);
     assertSourcePair(cap.cohort, record.binding.source, record.binding.authority);
+    const pending = readMeta(record.binding.inst, PENDING_KEY);
+    if (pending && pending.operationId !== cap.operationId) {
+      throw custody.refusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
+    }
     if (opName === 'lock' || opName === 'prewrite') assertAllocationPairs(record.binding);
     const state = lifecycle.get(cap);
     if (!state) throw refusal('OPERATION_STATE_MISSING', String(opName));
@@ -524,6 +477,10 @@ function createCareAuthorityProtocol(deps) {
   function markPrepared(cap, prepared) {
     const binding = operations.lookup(cap).binding;
     assertCadencePin(binding);
+    const pendingBefore = readMeta(binding.inst, PENDING_KEY);
+    if (pendingBefore && pendingBefore.operationId !== cap.operationId) {
+      throw custody.refusal('PENDING_UNCERTAIN_APPEND', pendingBefore.operationId);
+    }
     assertAllocation(prepared, binding);
     const state = lifecycle.get(cap);
     if (state.prepared) throw refusal('PREPARE_REPEATED');
@@ -567,6 +524,8 @@ function createCareAuthorityProtocol(deps) {
   function markCommitted(cap, { bytesWritten, plannedLength } = {}) {
     const binding = operations.lookup(cap).binding;
     assertCadencePin(binding);
+    const pendingBefore = readMeta(binding.inst, PENDING_KEY);
+    if (!pendingBefore || pendingBefore.operationId !== cap.operationId) throw refusal('PENDING_OWNER_MISMATCH');
     const state = lifecycle.get(cap);
     if (!state || !state.prepared) throw refusal('COMMIT_BEFORE_PREPARE');
     if (!state.fileSynced) throw refusal('COMMIT_WITHOUT_FILE_SYNC');
@@ -586,6 +545,8 @@ function createCareAuthorityProtocol(deps) {
   function verifyNativeSettle(cap, appendedBytes) {
     const binding = operations.lookup(cap).binding;
     assertCadencePin(binding);
+    const pendingBefore = readMeta(binding.inst, PENDING_KEY);
+    if (!pendingBefore || pendingBefore.operationId !== cap.operationId) throw refusal('PENDING_OWNER_MISMATCH');
     const state = lifecycle.get(cap);
     if (!state || !state.committed) throw refusal('NATIVE_COMMIT_BEFORE_COMMIT');
     if (!Buffer.isBuffer(appendedBytes) || appendedBytes.length !== state.suffix.size ||
@@ -610,6 +571,9 @@ function createCareAuthorityProtocol(deps) {
   function finalizeNativeCommit(cap, settle, publication) {
     const binding = operations.lookup(cap).binding;
     assertCadencePin(binding);
+    const pendingRow = binding.inst.db.prepare('SELECT value FROM authority_meta WHERE key=?').get(PENDING_KEY);
+    const pendingBefore = pendingRow ? readMeta(binding.inst, PENDING_KEY) : null;
+    if (!pendingRow || !pendingBefore || pendingBefore.operationId !== cap.operationId) throw refusal('PENDING_OWNER_MISMATCH');
     const state = lifecycle.get(cap);
     if (!state || !state.prepublished) throw refusal('FINALIZE_BEFORE_PREPUBLISH');
     if (!publication || publication.kind !== binding.publicationKind || publication.transactionId !== cap.operationId ||
@@ -636,7 +600,8 @@ function createCareAuthorityProtocol(deps) {
     writeMeta(binding.inst, binding.currentKey, {
       ...settled, scopeKey: binding.scopeKey, tipHash: settle.tipHash, suffixIndex: state.suffix.index
     });
-    binding.inst.db.prepare('DELETE FROM authority_meta WHERE key = ?').run(PENDING_KEY);
+    const removed = binding.inst.db.prepare('DELETE FROM authority_meta WHERE key = ? AND value = ?').run(PENDING_KEY, pendingRow.value);
+    if (Number(removed.changes) !== 1) throw refusal('PENDING_DELETE_CAS');
     if (readMeta(binding.inst, PENDING_KEY)) throw refusal('PENDING_DELETE_READBACK');
     lifecycle.set(cap, { ...state, settled, released: true });
     return Object.freeze({
@@ -716,6 +681,11 @@ function createCareAuthorityProtocol(deps) {
       careOperationIds.assertVerifiedHistoriesOperationAvailable({
         histories, operationId: frozen.body.operation_id, family: source.family, costs: binding.costs
       });
+      if (binding.lengthPreferenceEnabled) {
+        assertPreferenceIdAvailable(binding, frozen.body.operation_id);
+        if (typeof journal.assertOperationIdAvailable !== 'function') throw refusal('CARE_JOURNAL_INTERFACE');
+        journal.assertOperationIdAvailable();
+      }
       const cap = beginOperation(cohort, frozen, ledgerBinding);
       try {
         const result = await runCareAppend({ context: scalarContext(ledgerBinding, journal), request: frozen, hooks: makeHooks(cap, journal) });
@@ -770,7 +740,7 @@ function createCareAuthorityProtocol(deps) {
     // Read the real care intent before any cohort/publisher or baseline owner is
     // reopened/reclaimed. This is read-only; it never deletes or reconciles residue.
     const intents = require('./pilot-file-journal').listPreparedIntents(path.join(payload.journalRoot, 'intents'));
-    const careIntent = intents.find(entry => ['care_append', 'care_length_append'].includes(entry.intent?.kind));
+    const careIntent = intents.find(entry => ['care_append', 'care_length_append', 'care_preference_replace'].includes(entry.intent?.kind));
     if (careIntent) throw custody.refusal('PENDING_UNCERTAIN_APPEND', careIntent.intent.transactionId);
     if (intents.some(entry => entry.corrupt)) throw custody.refusal('PENDING_UNCERTAIN_APPEND', 'unparseable intent inventory');
     return true;
@@ -791,6 +761,8 @@ function createCareAuthorityProtocol(deps) {
   return Object.freeze({
     bind, bindFromProtected, hasBinding, assertSourcePair, execute, readCustodySanitized, assertColdPendingClear,
     assertPendingBeforeBaseline, withReadCadence, assertSettledForHandoff,
+    assertCadencePin, ...preferenceOperationOps,
+    assertPreferenceOrdinaryHistories,
     assertOperationIdAvailable,
     assertOperationBoundary, dispose, scopeKeyFor
   });

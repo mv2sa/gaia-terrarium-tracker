@@ -90,6 +90,40 @@ function foldFiles({ artifacts, publications }) {
         eofHash: eof[0]?.sha256 || null, rawSize: pub.range.to, bytes: Buffer.concat([completeBytes, eofBytes]), media: null });
       continue;
     }
+    if (pub.category === 'care_preference') {
+      const transition = pub.preferenceTransition;
+      if (pub.seed === true) {
+        if (pub.root !== 'N' || !/^([A-Za-z0-9_-]+)\/care\/resident-length-preferences\.json$/.test(relative) ||
+            pub.operation !== 'replace' || prior || pub.beforeVersion !== '0' || pub.afterVersion !== '1' ||
+            !Array.isArray(pub.payloads) || pub.payloads.length !== 1 || pub.payloads[0].role !== 'postimage' ||
+            transition !== undefined || (pub.range !== undefined && pub.range !== null) ||
+            (pub.media !== undefined && pub.media !== null)) {
+          throw new Error('Invalid care preference full-version seed');
+        }
+        const bytes = payloads[0].bytes;
+        try { require('./pilot-length-preference-policy').assertNativePreferenceBytes(bytes); }
+        catch (error) { throw new Error(`Invalid native care preference seed: ${error.message}`); }
+        files.set(key, { root: 'N', path: relative, version: '1', preferenceVersion: '1',
+          rawSize: String(bytes.length), bytes: Buffer.from(bytes), media: null });
+        continue;
+      }
+      const fields = transition && typeof transition === 'object' ? Object.keys(transition).sort() : [];
+      if (pub.root !== 'N' || !/^([A-Za-z0-9_-]+)\/care\/resident-length-preferences\.json$/.test(relative) ||
+          pub.operation !== 'replace' || !prior || !Array.isArray(pub.payloads) || pub.payloads.length !== 1 ||
+          pub.payloads[0].role !== 'postimage' || fields.join(',') !== 'fromVersion,toVersion' ||
+          !/^[1-9][0-9]*$/.test(transition.fromVersion || '') || !/^[1-9][0-9]*$/.test(transition.toVersion || '') ||
+          transition.fromVersion !== prior.preferenceVersion ||
+          BigInt(transition.toVersion) !== BigInt(transition.fromVersion) + 1n ||
+          (pub.range !== undefined && pub.range !== null) || (pub.media !== undefined && pub.media !== null)) {
+        throw new Error('Invalid care preference full-version transition');
+      }
+      const bytes = payloads[0].bytes;
+      try { require('./pilot-length-preference-policy').assertNativePreferenceBytes(bytes); }
+      catch (error) { throw new Error(`Invalid native care preference postimage: ${error.message}`); }
+      files.set(key, { root: 'N', path: relative, version: pub.afterVersion,
+        preferenceVersion: transition.toVersion, rawSize: String(bytes.length), bytes: Buffer.from(bytes), media: null });
+      continue;
+    }
     if (pub.operation !== 'replace' || payloads.length !== 1 || payloads[0].role !== 'postimage') throw new Error('Invalid exact file postimage');
     if (pub.root === 'T' && (!pub.media || !Number.isFinite(pub.media.mtimeMs) || !pub.media.ownerTerrarium)) throw new Error('Media timestamp or ownership is missing');
     files.set(key, { root: pub.root, path: relative, version: pub.afterVersion, bytes: payloads[0].bytes, media: pub.media });

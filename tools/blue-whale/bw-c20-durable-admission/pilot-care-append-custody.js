@@ -50,9 +50,10 @@ function assertAllocationPairs(binding, refusal) {
     if (costs) costs.allocationPairValidations = (costs.allocationPairValidations || 0) + 1;
   }
   try {
-    require('./pilot-source-allocation').validateSourceAllocationRecord({
-      allocationRecord: owner.sourceAllocationRecord
-    });
+    const allocations = require('./pilot-source-allocation');
+    if (owner.sourceAllocationRecord.version === 2) {
+      allocations.validateOrdinarySourceAllocationMembers({ allocationRecord: owner.sourceAllocationRecord });
+    } else allocations.validateSourceAllocationRecord({ allocationRecord: owner.sourceAllocationRecord });
   } catch (error) {
     const detail = String(error.message || '');
     const family = Object.entries(owner.ledgers).find(([, ledger]) =>
@@ -147,10 +148,16 @@ function createLedgerCustody({ fs, refusal, custodyRefusal, sha256Hex, readMeta,
     return true;
   }
 
-  function assertLedgerHistoryMatchesCurrent(binding) {
+  function assertLedgerHistoryMatchesCurrent(binding, owningPreferenceOperationId = null) {
     const current = readMeta(binding.inst, binding.currentKey);
     const pending = readMeta(binding.inst, pendingKey);
-    if (pending) throw custodyRefusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
+    if (pending && pending.operationId !== owningPreferenceOperationId) {
+      throw custodyRefusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
+    }
+    if (pending && (pending.workflow !== 'length_preference' ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(owningPreferenceOperationId || ''))) {
+      throw custodyRefusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
+    }
     const chain = binding.store.verifyChain({ scopeKey: binding.scopeKey });
     const costs = binding.costs.ledgers?.[binding.family];
     if (costs) costs.chainVerifications = (costs.chainVerifications || 0) + 1;

@@ -2,12 +2,37 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "BW-C20:F v8 mixed-care tooling; reviews and native evidence verified, integrated release qualification in progress"
-next: "Atomic length preferences and N/R witness/uncertainty follow-ons after v8 release acceptance; production holds retained"
+current: "BW-C20:F v9 process/dual-engine proof and reviews accepted; latest-master exact release qualification pending"
+next: "Finish v9 delivery, merged verification and cleanup; automatically hand remaining Foundation planning to Copilot GPT-6.1 Sol; holds retained"
 updated: "2026-10-12"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Current execution brief (2026-10-12)
+
+The bounded tools-only v8 mixed weight/length increment is delivered in PR #924; exact final
+39-command receipt and merged-tree/source evidence are recorded in the milestone ledger below.
+Foundation is still incomplete. The approved clean prepared validation checkout is on the separate
+length-preference branch; app/collaborator checkouts and the dirty original remain excluded.
+
+V9 wire, operation-local atomic adapter, private cadence/allocation extraction and immutable
+full-version history have bounded independent approvals. Parent focused evidence includes 267 wire,
+135 adapter, 124 legacy-extraction, 96 inventory and 94 history/care cases; the subsequent test-only
+portability change passes 54 history cases on unchanged approved store source. These are separate
+bounded runs, not one release receipt or native/cold Foundation qualification.
+
+The complete signed catalogue/resolver contract is frozen and source-correlated. One integration
+writer now implements genuine native preference replacement, immutable signed successor custody,
+uniform consumer admission and exact-current tools NOOP, inside the existing third harness. Exact
+PREPARED bytes persist before first write; v9 filesystem preparation precedes SQL; actual historical
+checkpoint readback is retained rather than confused with a later joint-family checkpoint.
+
+Parent acceptance, architecture/general/integrity review, process/cold/dual-engine vertical evidence,
+final integrated 39-command local release gate, immediately linked delivery, merged-source checks and
+safe cleanup remain owed. Then continue remaining unblocked N/R witness/coordination/lineage/
+uncertainty work. Option B and twenty workpackages remain fixed; production/auth/restore ownership,
+provisioning, migration/adoption, archive activation, deployment, media and Slice I holds remain.
 
 ## Current execution brief (2026-10-11)
 
@@ -4429,3 +4454,284 @@ The same reviewer approves the corrected hooks and preserved business/shutdown/p
 parent three-suite acceptance passes all 37 cases. This approval covers the explicitly authorized
 separate lifecycle timing phases, not an unchanged aggregate timing contract or a release receipt.
 Latest-master composition and the genuine 39-command gate remain required before delivery.
+
+### BW-C20:F v8 delivery and atomic preference continuation (2026-10-12)
+
+The mixed weight/length milestone landed in [PR #924](https://github.com/mv2sa/terrarium-tracker/pull/924),
+source `155d16bed9c9b35114233aedc3a247459904f080`, merge
+`621de457e9933544b9140d21b864d506697e5419`. Final exact run
+`be471864-cfce-44c6-9843-c4f9efc502f3` passes all 39 commands, including all three blocking
+visual commands. Accepted and merged trees both equal `c8ca9cba0fb9ea80e2aca7b638f7c7b246aed311`.
+Parent separately verifies 59 admission/seed-ID/integrity/auth/observation cases on the merged SHA;
+this is not falsely described as a new full merged-SHA run. Upstream timelapse work and baselines
+are retained. All failed/rejected/old-base results keep their dispositions in private retained
+evidence; local and remote merged branches were deleted after ancestry proof. The prepared clean
+checkout is reused with Owner approval for the preference branch; dirty original and app checkout
+remain untouched.
+
+The [atomic length-preference adapter](../features/blue-whale-bw-c20-length-preference-adapter.md)
+continues separately as explicit default-off tools v9. Literal native API and atomic writer seams
+are reconciled, with parent native service/anchor baseline 78/78. The replacement proof requires
+private temp ownership, native-emitted full postimages, signed version-qualified successor
+allocations, immutable full versions and honest tools-only NOOP semantics; append custody is not
+silently reused for a new inode. New wire and atomic-adapter units have disjoint ownership and
+shared authority integration waits their verified handoff and unit review. No production seam,
+missing-file birth, weight-preference/target expansion, archive/engine adoption or activation is
+authorized by this plan. Existing Option B and twenty workpackages remain; preferences and
+remaining N/R coordination/witness/uncertainty are still owed, and whole Foundation is incomplete.
+
+The v9 pure wire unit is implemented with exact native-body separation, whole-request commitment,
+typed full-version replacement and immutable predecessor validation. Parent focused acceptance
+passes 250 cases across five new/existing wire and projection suites; scope lint and whitespace
+checks pass. Independent Gate 1 review is in progress while the separate atomic adapter lane
+continues. The portable preference category still requires its integration-owned full-postimage
+fold branch; pure conversion is not native admission, version custody, fold or cold proof.
+
+The first preference-wire Gate 1 review rejected an outer-publication accessor gap. Parent pure
+probes confirmed that getters could alter an already-validated successor ordinal, payload sequence
+or root before conversion output, despite passing existing cases. The correction is confined to
+the new wire unit: refuse non-plain/accessor/proxy/symbol/inherited publication fields before reads,
+copy/freeze validated values and construct output from that snapshot. Negative getter-execution,
+state-preservation and caller-mutation regressions precede parent acceptance and same-reviewer
+recheck. No old append policy is widened and no v9 authority or fold qualification is claimed.
+
+The bounded wire correction passes the integration owner's 267 cases across five suites, with
+scope lint clean. Outer publication values are plain-data checked before reads, copied into frozen
+snapshots and no longer reread from caller-owned values during output construction. Regressions
+cover zero getter/trap execution, unchanged state on refusal and caller-mutation independence.
+Independent Gate 1 recheck remains pending; no mutable alias is accepted as source authority.
+
+Gate 1 now approves the corrected pure preference wire on matching artifacts. Independent probes
+confirm zero accessor/proxy execution, immutable detached metadata and independent payload/state
+buffers; the actual native publication builder's common envelope is compatible. The 267-case
+parent acceptance remains valid on unchanged source. This is portability-only approval: atomic
+adapter acceptance and unit review still gate signed version custody, native admission and the
+distinct full-postimage fold/cold integration.
+
+The separate operation-local atomic adapter and delegated-IO observer are implemented. Parent
+acceptance passes 127 cases across the new adapter and existing append/anchor suites; scope lint,
+architecture, complexity and explicit line counts pass. Unit fixtures drive the actual native
+preference writer, preserving retained bytes and observing new-inode replacement, hook ordering,
+unsafe names/descriptors, foreign cleanup refusal and failure poisoning. Their retained hardlinks
+are clearly unit safety fixtures, not forged enrollment authority. Independent atomic Gate 1 review
+is in progress; shared signed version-allocation integration remains gated rather than inferred.
+
+Atomic Gate 1 review rejected four unit safety gaps under injected filesystem attacks: descriptor
+reuse after PREPARED could redirect a write to the original pair; close trusted a reused number;
+readback-close errors could be swallowed as completion; and an unlatched validation error could
+lose first-failure identity during native unwinding. These probes are explicitly in-memory unit
+diagnostics, not real-filesystem authority qualification. One bounded adapter correction rechecks
+post-hook pins immediately before effects, authenticates current descriptor identity on close,
+propagates readback close failure before completion and latches runtime validation errors. A
+cohesive helper extraction preserves readability/headroom; approved wire and existing append
+adapter stay unchanged. New focused negatives and parent acceptance precede same-reviewer recheck.
+
+The atomic correction passes the parent's 134 cases across five suites, retaining the previous
+127 cases and adding seven real-scratch-filesystem regressions with controlled descriptor reuse
+and fault-injected close/stat errors. Scope lint, architecture, complexity and explicit line limits
+pass after cohesive pinning extraction. These remain unit diagnostics rather than live-crash or
+version-authority proof. The same Gate 1 reviewer rechecks the four corrected boundaries on frozen
+source; approved wire and native append implementation stay unchanged.
+
+Atomic re-review closed the four original gaps but found an introduced cleanup restriction:
+release-only close still treated mutable mode/owner admission metadata as a prerequisite for
+releasing its already-owned inode. The parent real-scratch regression first reproduced the leaked
+descriptor after mode drift, then verified closure after removing only that release restriction.
+Current inode/type authentication still refuses foreign reused descriptors, and every admission
+and effect check remains strict. Parent acceptance now passes 135 cases across five suites; final
+ordinary atomic Gate 1 recheck is pending, with no integration or authority approval inferred.
+
+Final ordinary atomic Gate 1 review approves the release-only correction on matching artifacts;
+the 135-case parent result remains valid. Wire and atomic filesystem units both have their bounded
+approvals, but neither grants signed version custody or cold admission. One integration writer now
+extracts existing private cadence and allocation dispatch into cohesive modules to preserve v1–v8
+behavior and create readable headroom before v9 extension. Legacy-focused parent acceptance and
+neutral-extraction review precede the new preference authority; no standalone foundation PR or
+implicit writer-policy upgrade is introduced.
+
+The neutral private extraction is implemented: allocation validation/dispatch remains injected
+into the sole authority owner, and baseline/pending/session/read cadence remains injected into
+the private care protocol. Public capability shapes and dedicated custody dispatch order are
+unchanged; actual extracted files are bound in the signed code inventory. Main/protocol headroom
+is improved without cramming. Parent static checks pass and legacy-focused acceptance is running;
+v9 enablement, successor catalogue, resolver routing and preference writes are not implemented by
+this neutral step and require the next verified integration handoff.
+
+Parent neutral-extraction acceptance passes 124 cases across ten legacy-focused suites in 103.85
+seconds on unchanged extraction artifacts, with scope lint and architecture/complexity checks
+clean. Independent read-only review checks private capability identity, custody-dispatch ordering,
+real cadence retry guards and pin cleanup before the v9 version catalogue/resolver writer begins.
+The extracted foundations remain inside one eventual preference vertical, not an independently
+qualified preference publication or a new delivery/workpackage.
+
+Neutral-extraction review found one transitive code-inventory regression: allocation behavior
+formerly covered by the main authority's birth/reserved inventories moved into a helper pinned
+only for care. The correction adds that actual helper to both existing inventories, covering
+their v3–v6 selection paths while preserving writer policy and dispatch behavior. A focused
+helper-byte variation regression must change the relevant digests and refuse prior bindings;
+source files are not mutated by that diagnostic. Runtime neutrality alone is not enough to waive
+code-identity coverage, and v9 integration still waits the corrected independent handoff.
+
+The parent inventory correction acceptance passes 96 cases across four suites, including six
+helper-byte variation cases for v3 birth, v4 reserved, v5 recovery, v6 auth and v7/v8 care.
+Each selected digest changes and rejects the prior binding, while runtime extraction artifacts
+remain unchanged. Scope lint passes. The same neutral-extraction reviewer rechecks only this
+corrected transitive pinning boundary before feature integration; no legacy writer shape or
+optional-combination policy is widened.
+
+The corrected neutral extraction is independently approved, including transitive helper coverage
+for v3–v8. The next pure immutable preference-history unit is implemented: distinct opaque full-byte
+versions, canonical contiguous manifest-digest lineage, pinned private objects and strict durability
+checks. Parent acceptance passes 90 cases across four history/care suites, with scope lint and
+architecture/complexity checks clean. Independent storage-safety review and the concrete signed
+catalogue/resolver contract are in progress. Unsigned history facts alone confer no source, native,
+CURRENT, cold-reconstruction or recovery authority; preference integration remains separately owed.
+
+Immutable-history review found that dev/inode-only identity can accept same-byte replacement after
+inode recycling; the parent reproduced this in generated scratch on the first unlink/recreate.
+The undelivered tools-only history allocation adds post-write `ctimeNs` stability evidence, committed
+by the future signed manifest/catalogue rather than trusted as a cryptographic incarnation. The
+correction also strengthens the decoy-directory regression and stable directory read-window checks.
+Existing focused results are not treated as review approval; corrected parent acceptance and the
+same independent review remain required. Total loss or reissued unsigned history must not be adopted
+after enrollment, and production schemas and append custody remain untouched.
+
+Corrected immutable-history acceptance passes the parent's 94 cases across four suites. Generation
+facts now bind dev/inode/post-write ctime, the distinct-decoy test verifies no foreign-directory
+effects, and a stable listing/read window rejects directory mutation while preserving residue.
+Scope lint and architecture/complexity checks pass on matching artifacts. The same independent
+reviewer rechecks this unsigned storage unit; the signed catalogue contract is still being frozen,
+so neither successful storage tests nor a history manifest authorize native preference admission.
+
+Independent review now approves bounded unsigned history on matching corrected artifacts, closing
+generation, decoy and directory-window findings. A test-only portability correction remains: tests
+must not require physical inode recycling on every filesystem; deterministic delegated identity
+fixtures will prove the generation mismatch without skipping safety assertions. The attempted tmpfs
+diagnostic encountered host write errors before the relevant mechanism and is retained as unaccepted
+evidence, not a store defect or qualification result. Signed custody integration remains separately
+required to prevent reseeding after total loss or accepting a whole-root rollback.
+
+The history test-only portability correction passes the parent's 54 focused cases with scoped lint
+clean; the independently approved store source is unchanged. Every physical recreation attempt
+asserts exact bytes and refusal or changed manifest identity regardless of whether inode reuse is
+observed. Separate coherent delegated-stat cases isolate ctime generation checks without mocking
+storage or hashes. These are bounded unit evidence, not cross-filesystem qualification. The concrete
+signed catalogue/resolver contract still gates the sole shared integration writer.
+
+The first shared v9 integration candidate is incomplete. Parent inspection confirms substantial
+tools-private custody/native/journal/bootstrap changes but no production/schema/package changes.
+Exact new-group acceptance reproduces an owning preference operation blocked by the shared pending
+history check, and the required resolver suite is absent; three integration modules also exceed
+the line contract. The independent legacy group passes 121 cases across ten suites, which does
+not qualify v9. One correction writer finishes opaque owner-only pending admission, operation
+lifetime, genuine negative resolver coverage and cohesive extraction without relaxing other
+consumers, inherited writer shapes or code pinning. No release or native/cold approval is inferred.
+
+The corrected I1 candidate passes both exact parent groups: 86 v9/catalogue/resolver/native/history
+cases across four suites in 25.867 seconds, and 121 legacy cases across ten suites in 75.067 seconds.
+Parent independently checks all 52 changed/new JavaScript files with explicit lint, architecture,
+complexity, line limits and whitespace checks. Approved wire/atomic/history source hashes remain
+unchanged; main/protocol/cohort are now 786/750/793 lines through private cohesive extraction.
+Genuine native tests verify signed versions 1→2→3, exact-current tools replay without setter calls
+and a real replacement for a new same-unit ID, along with custody/pending/SQL/head/checkpoint refusals.
+Independent architecture, general/test-strength and data-integrity reviews now inspect the frozen
+candidate. These separate focused runs are not a final release receipt, process-death proof or
+dual-engine qualification; the existing-harness worker/fault/cold/archive extension remains next.
+
+First integrated general and integrity reviews request changes. Parent corroborates missing policy/
+wire code pins with a non-writing digest probe, plus pre-reservation capability cleanup and signed
+native-epoch consistency gaps. Duplicate/unused private helpers and weak refusal-mechanism assertions
+also require correction. All 52 reviewed source/test hashes remain unchanged, so the 86/121 runs
+remain valid evidence but not review approval. The architecture review is still reading this frozen
+candidate; its findings will join one scoped correction rather than interleaved source edits. No
+release, process-death, dual-engine or production qualification follows from the focused green runs.
+
+The complete architecture report also identifies standalone raw-v2 acceptance, superseded genesis
+read admission and legitimate post-preference sibling writes routed against old sealed state.
+Architecture classifies continuous cadence, exact-owned intent cleanup before pending clear and
+the enforced read-only NOOP facade as frozen-contract must-fixes. The parent applies the isolated
+raw admission guard directly, verifying two v2 refusal probes and 11 existing allocation cases;
+one integration writer now routes the private v2 paths and closes the combined review batch.
+Expected live-session progress must work without granting stale genesis or cold unsealed admission.
+No old green receipt is reused as acceptance for this changed candidate; exact focused groups and
+the same three independent rechecks precede the worker/process/archive proof.
+
+The consolidated correction candidate passes fresh independent parent commands: 87 v9/history
+cases across four suites in 30.019 seconds and 129 legacy/inventory cases across ten suites in
+78.985 seconds. All 56 changed/new JavaScript files pass explicit lint, global architecture and
+complexity checks, line limits and whitespace checks. Approved wire/atomic/history sources remain
+unchanged. Parent source inspection confirms the new lifetime, epoch, continuous-cadence and
+pending-last settlement structure; independent architecture/general/integrity rechecks now audit
+the full corrected candidate and exact mechanism assertions. These are separately retained focused
+runs, not final release, actual process-death or dual-engine qualification. No production adoption,
+schema/config changes or new harness is authorized by the candidate.
+
+Second review closes the earlier contract gaps but finds three residuals: ongoing ordinary-source
+proof, specific hardlinked-file membership during enrollment capture and session source/version
+classification. The parent reproduces bad ordinary source settlement as `NATIVE_COMMITTED`, then
+adds physical checks at retries/effects and private-cap-authenticated ordinary history checks without
+misusing settled preference resolution during a single-link successor. A disjoint specialist closes
+the local membership/classification/dead-code fixes; parent catalogue/resolver acceptance is 25/25.
+New boundary negatives cover five cloned ordinary-source families, same-inode ledger corruption and
+mandatory journal-ID checks, preserving pending/old history and refusing successor publication.
+
+The final ordinary I1 candidate passes expanded independent parent acceptance: 95 cases across five
+new/related suites in 40.824 seconds and 129 cases across ten legacy suites in 78.356 seconds. All57
+changed/new JavaScript files pass lint, global architecture/complexity, line and whitespace checks;
+approved atomic/wire/history sources remain unchanged. The same three final ordinary I1 reviewers
+inspect frozen artifacts. These checks still do not establish actual process death, cold dual-engine
+restoration or the final release gate; those remain the next unblocked integrated obligations.
+
+Final ordinary I1 general and data-integrity reviews approve the unchanged corrected candidate,
+closing membership, classifier and ongoing boundary findings on the parent 95/129 evidence. The
+architecture review returned a provider quota error without a usable final result; its idle retained
+session is restarted read-only under the existing provider order. This is review recovery, not a
+quality waiver or new scope. Required architecture closure still gates worker/process implementation;
+actual process death, dual-engine reconstruction, exact release acceptance and remaining F stay owed.
+
+The retained architecture generation also terminates with the same confirmed monthly quota and no
+usable result. A fresh independent reviewer now handles only the outstanding architecture closure
+on frozen I1 artifacts, without provider/model reordering. General and integrity approvals remain
+valid; no review is declared complete merely from the quota error. The final process/fault/cold/
+dual-engine extension and release/delivery work remain owed once that closure is established.
+
+The independent replacement reviewer approves the remaining architecture closure on unchanged
+I1 artifacts; this is its own result, not a falsely attributed oracle approval. General/integrity
+approvals and parent 95/129 acceptance remain valid. One writer now extends the existing worker
+for actual native C1, dead owners, cold C1 and independent raw expectations before C2, native C2/
+tools NOOP/new same-unit UUID, dead owners and cold idle. Pinned Restic/Borg must reconstruct C1,
+C2 and original C1 after C2 with live source/cache/authority denied. Atomic temporary/rename/full-
+history/catalogue/publication/CURRENT/pre-seal faults require real exit/PID and exact residue evidence.
+Uncertain state remains refusal-only; no recovery/adoption or fourth harness is authorized. Parent
+process acceptance, dependent-delta review, full release and linked delivery remain owed.
+
+The Owner sets the current session's stopping boundary after the v9 PR merge, merged-source
+verification and safe cleanup, before remaining Foundation implementation. At that verified point,
+automatically hand off to a new user-owned GitHub Copilot GPT-6.1 Sol session in Plan mode with the
+complete evidence, roadmap, remaining work and holds. Current v9 execution continues; no new session
+is started prematurely and no production/config/adoption permission follows from the handoff.
+
+Parent process qualification passes the exact four-suite command: all 58 cases, including the entire
+continuity-native suite, on prepared Node and explicitly pinned Restic/Borg with bubblewrap. The
+stock no-engine test-collection defect is corrected test-only: all 26 default/fault cases pass while
+only archive-positive proof stays opt-in; declared tooling remains fail-closed and its positive case
+is rerun. Current core/legacy groups also pass 95/129 after the worker seams. These focused runs are
+not a full release receipt.
+
+Architecture and integrity approve the I2 delta. General review requests one native/harness layering
+correction: relocate the unchanged NOOP helper from the worker into its native service seam. The
+mechanical correction and focused same-reviewer closure are underway. Upstream master has advanced
+with Reports and owner artwork work; preserve it through latest-master composition without touching
+the protected artwork, then run the exact full gate before linked delivery and the authorized handoff.
+
+The final general reviewer approves the unchanged NOOP helper in its native seam; parent focus is
+39/39 and the declared archive-positive C1/C2/NOOP/idle case passes again. Earlier full four-suite
+58/58 remains the unfiltered process/engine proof. Architecture/integrity closures are retained for
+unchanged behavior; all final review findings are closed.
+
+The reviewed work is safely composed on `433b6fdde897e74032ed7416fe69960c9cf1ca93`. An owned stash
+retains the pre-composition source; only the generated project index conflicted, and regeneration
+preserves all current upstream trackers, including Reports and Evergreen. All 64 reviewed JavaScript
+hashes are unchanged after composition. No protected artwork was inspected or edited, and upstream
+content stays intact. The genuine integrated 39-command gate is next; no old-base receipt is reused
+as latest-master acceptance. Merge/source verification/cleanup and automatic Plan handoff remain owed.

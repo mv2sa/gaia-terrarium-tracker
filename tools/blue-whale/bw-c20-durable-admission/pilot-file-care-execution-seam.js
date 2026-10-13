@@ -9,7 +9,7 @@ const { BlockedStateError } = require('./file-errors');
 async function appendCareEnabled({
   args, cohort, registry, roots, stateDir, pubsDir, intentsDir, publicationsMap,
   processedTransactions, seqState, incarnations, costs, jsonlStates, withEntityLock,
-  lengthEnabled, channels
+  lengthEnabled, lengthPreferenceEnabled = false, channels
 }) {
   const tid = args.terrariumId;
   require('./pilot-file-cohort').assertTerrariumInRegistry(registry, tid);
@@ -34,7 +34,7 @@ async function appendCareEnabled({
   return withEntityLock('care', async () => {
     authority.assertCareAppendSourceTransactionsClear(cohort);
     const expectedKind = request.workflow === 'length_record' ? 'care_length_append' : 'care_append';
-    if (typeof operationId === 'string' && processedTransactions.has(operationId) &&
+    if (!lengthPreferenceEnabled && typeof operationId === 'string' && processedTransactions.has(operationId) &&
         processedTransactions.get(operationId).kind !== expectedKind) {
       throw new BlockedStateError('Care operation id reuses a different native/journal transaction kind', {
         category: 'care', reason: 'CARE_OPERATION_ID_CONFLICT'

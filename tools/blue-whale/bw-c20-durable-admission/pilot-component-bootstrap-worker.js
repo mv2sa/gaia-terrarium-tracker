@@ -15,7 +15,7 @@ const { stageComponentDelta } = require('./pilot-component-stage');
 const { verifyComponentDelta } = require('./pilot-component-verify');
 const { bridgeCutDeltaToControl, bridgeSeedToControl } = require('./pilot-comparison-bridge');
 const { freezePilotControlSourceOracle } = require('./pilot-control-oracle');
-const { runPilotControlComparison } = require('./pilot-control-runner');
+const { compareCuts } = require('./pilot-component-bootstrap-worker-comparison');
 const { bootstrapColdComponent } = require('./pilot-component-bootstrap');
 const { admitAuthorityAllocationScope } = require('./pilot-file-security');
 const {
@@ -48,8 +48,10 @@ async function runPhase1(config) {
     reservedPublication: Boolean(config.reservedPublication),
     recoveryEnabled: Boolean(config.recoveryEnabled || config.recovery),
     careEnabled: Boolean(config.care),
-    lengthEnabled: Boolean(config.length)
+    lengthEnabled: Boolean(config.length),
+    lengthPreferenceEnabled: config.lengthPreference === true
   });
+  const preferenceWorker = config.lengthPreference === true ? require('./pilot-length-preference-worker') : null;
 
   if (config.care) {
     await require('./pilot-care-worker').generateInitialCareLedgers({
@@ -59,6 +61,8 @@ async function runPhase1(config) {
       lengthEnabled: config.length === true
     });
   }
+  const initialPreferenceGeneration = preferenceWorker
+    ? await preferenceWorker.generateInitialPreferenceForPhase1(fileFixture, config) : null;
 
   const dbContext = mintPilotDbContext({
     ledger: dbFixture.ledger,
@@ -173,6 +177,8 @@ async function runPhase1(config) {
         contextEpoch: fileFixture.registry.contexts[config.terrariumId], lengthEnabled: config.length === true
       });
     }
+    const c1PreferenceResult = preferenceWorker
+      ? await preferenceWorker.replaceC1PreferenceForPhase1(fileFixture, config) : null;
 
     const stagingCut1 = path.join(stagingRoot, 'cut-1');
     const stageDelta = config.birth
@@ -219,29 +225,12 @@ async function runPhase1(config) {
       trustedPin,
       c1CutSha256: verifiedCut1.sha256,
       c1HeadSha256: head1.headSha256,
-      seedSha256: seedRef.sha256
+      seedSha256: seedRef.sha256,
+      ...(c1PreferenceResult ? { c1PreferenceResult, initialPreferenceGeneration } : {})
     };
   } finally {
     allocScope.release();
   }
-}
-
-async function compareCuts(config, c1Control, c2Control) {
-  const comparisonOutput = path.join(config.comparisonRoot, 'comparison');
-  const comparisonResult = await runPilotControlComparison({
-    cuts: [c1Control.controlView, c2Control.controlView],
-    outputRoot: comparisonOutput,
-    simulated: Boolean(config.simulated),
-    toolsDir: config.toolsDir || undefined,
-    denyPaths: config.denyPaths || []
-  });
-  return {
-    tablesChecked41: comparisonResult.tablesChecked41,
-    typedBytesMatched: comparisonResult.typedBytesMatched,
-    legacyClassARootsMatched: comparisonResult.legacyClassARootsMatched,
-    earlierCutVerifiedAfterLaterCut: comparisonResult.earlierCutVerifiedAfterLaterCut,
-    engine: comparisonResult.engine
-  };
 }
 
 async function runPhase2Auth(config) {
@@ -349,6 +338,9 @@ async function runPhase2(config) {
   const careWorker = require('./pilot-care-worker');
   const careC1Expectations = config.length === true
     ? careWorker.materializeC1CareExpectations({ controlView: c1Control.controlView, config }) : null;
+  const preferenceWorker = config.lengthPreference === true ? require('./pilot-length-preference-worker') : null;
+  const preferenceEvidence = preferenceWorker
+    ? await preferenceWorker.runPhase2PreferenceLane({ bootstrap, controlView: c1Control.controlView, config }) : null;
 
   const c1Oracle = (config.continuity || config.care) ? c1Control.controlView.oracleSnapshot : freezePilotControlSourceOracle({
     db: bootstrap.source.dbLedger.db,
@@ -435,27 +427,14 @@ async function runPhase2(config) {
       const c2Oracle = c2Control.controlView.oracleSnapshot;
       c2Control.controlView.cutOrdinal = 2;
 
-      const comparisonOutput = path.join(config.comparisonRoot, 'comparison');
-      const comparisonResult = await runPilotControlComparison({
-        cuts: [c1Control.controlView, c2Control.controlView],
-        outputRoot: comparisonOutput,
-        simulated: Boolean(config.simulated),
-        toolsDir: config.toolsDir || undefined,
-        denyPaths: config.denyPaths || []
-      });
+      const comparisonResult = await compareCuts(config, c1Control, c2Control);
 
       bootstrapC2.close();
 
       return {
         c2CutSha256: bootstrapC2.base.sha256,
         c2HeadSha256: sealResult.head.headSha256,
-        comparisonResult: {
-          tablesChecked41: comparisonResult.tablesChecked41,
-          typedBytesMatched: comparisonResult.typedBytesMatched,
-          legacyClassARootsMatched: comparisonResult.legacyClassARootsMatched,
-          earlierCutVerifiedAfterLaterCut: comparisonResult.earlierCutVerifiedAfterLaterCut,
-          engine: comparisonResult.engine
-        }
+        comparisonResult
       };
     } else if (config.reservedPublication) {
       const ticket2 = await bootstrap.source.fileCohort.reserveContinuity({
@@ -604,6 +583,9 @@ async function runPhase2(config) {
   });
   c2Control.controlView.oracleSnapshot = c2Oracle;
   c2Control.controlView.cutOrdinal = 2;
+  if (preferenceWorker) preferenceWorker.tripCompletePreseal({
+    config, cutSha256: verifiedCut2.sha256, preferenceEvidence, careC2PrefixesMatched
+  });
 
   const commitHandoff = config.birth
     ? require('./pilot-component-bootstrap-birth').commitBirthHandoff
@@ -629,7 +611,8 @@ async function runPhase2(config) {
     c2CutSha256: verifiedCut2.sha256,
     c2HeadSha256: head2.headSha256,
     comparisonResult,
-    ...(careC1Expectations ? { careC1Expectations, careC2PrefixesMatched } : {})
+    ...(careC1Expectations ? { careC1Expectations, careC2PrefixesMatched } : {}),
+    ...(preferenceEvidence || {})
   };
 }
 
@@ -686,12 +669,21 @@ async function runPhase3(config) {
     stagingRoot: stagingCut3
   });
 
+  const preferenceProcessCounters = config.lengthPreference === true
+    ? require('./pilot-length-preference-worker').preferenceCounters(bootstrap) : null;
+
   bootstrap.close();
 
   return {
     c3CutSha256: verifiedCut3.sha256,
-    isIdle: true
+    isIdle: true,
+    ...(preferenceProcessCounters ? { preferenceProcessCounters } : {})
   };
+}
+
+async function runPreferenceFault(config) {
+  if (process.env.NODE_ENV !== 'test') throw new Error('Preference process fault phase is test-only');
+  return require('./pilot-length-preference-worker').runPreferenceFault(config);
 }
 
 async function runPhase2Crash(config) {
@@ -749,6 +741,7 @@ if (require.main === module) {
   else if (phase === 'auth-p2-crash') promise = require('./pilot-auth-orchestration').runAuthPhase2Crash(config);
   else if (phase === 'care-fault') promise = require('./pilot-care-worker').runCareFault(config);
   else if (phase === 'care-inspect') promise = require('./pilot-care-worker').runCareInspect(config);
+  else if (phase === 'pref-fault') promise = runPreferenceFault(config);
   else if (phase === 'p2-care-preseal') promise = runPhase2({ ...config, careFaultPoint: 'pre_seal' });
   else if (phase === 'p3') promise = runPhase3(config);
   else {
@@ -772,5 +765,6 @@ module.exports = {
   runPhase2Auth,
   runPhase2Crash,
   runPhase3,
+  runPreferenceFault,
   compareCuts
 };

@@ -18,10 +18,12 @@ function validateHandoffSource({ authority, enrollment, source, seedRef, candida
   const stateDir = path.join(files.journalRoot, 'state');
   const parsed = parsePilotPublicationsLogStrict(path.join(pubsDir, 'publications.jsonl'));
    validateExactLatestHistoryAndCheckpoints({ pubsDir, stateDir, parsedLog: parsed, latestCandidate: candidate,
-     careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true });
+     careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true,
+     lengthPreferenceEnabled: files.lengthPreferenceEnabled === true });
   validateRawObservationsOnDisk({ roots: files.roots, stateDir, parsedLog: parsed, latestCandidate: candidate,
     authority, enrollmentOrState: enrollment, continuityEnabled: files.continuityEnabled === true,
-     careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true });
+      careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true,
+      lengthPreferenceEnabled: files.lengthPreferenceEnabled === true });
 
   const provenance = getSeedProvenance(seedRef);
   if (!provenance) throw new Error('Handoff requires genuine retained seed provenance');

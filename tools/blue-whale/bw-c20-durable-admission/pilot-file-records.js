@@ -33,7 +33,7 @@ function decodeCareBytes(value) {
   return bytes;
 }
 
-function validatePublication(pub, { allowLengthAppend = false } = {}) {
+function validatePublication(pub, { allowLengthAppend = false, allowLengthPreference = false } = {}) {
   if (!pub || !/^(0|[1-9]\d*)$/.test(pub.sequence) || pub.sequence === '0' ||
       !/^[a-zA-Z0-9_-]{1,128}$/.test(pub.transactionId || '') ||
       !/^[0-9a-f]{64}$/.test(pub.requestDigest || '') || !/^[0-9a-f]{64}$/.test(pub.parentDigest || '') ||
@@ -46,6 +46,12 @@ function validatePublication(pub, { allowLengthAppend = false } = {}) {
   if (pub.kind === 'care_length_append') {
     if (!allowLengthAppend) throw new IntegrityViolationError('Length append kind is outside the weight care validator');
     try { require('./pilot-length-policy').validateLengthAppendPublication(pub); }
+    catch (error) { throw new IntegrityViolationError(error.message); }
+    return;
+  }
+  if (pub.kind === 'care_preference_replace') {
+    if (!allowLengthPreference) throw new IntegrityViolationError('Length preference replacement is outside the preference validator');
+    try { require('./pilot-length-preference-policy').validateLengthPreferencePublication(pub); }
     catch (error) { throw new IntegrityViolationError(error.message); }
     return;
   }

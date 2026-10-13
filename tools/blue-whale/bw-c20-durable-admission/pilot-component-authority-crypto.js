@@ -6,11 +6,13 @@ const { canonicalJson } = require('./db-projection');
 const DOMAIN_ENROLLMENT = 'bw-c20-authority-attestation:enrollment:v1\n';
 const DOMAIN_HANDOFF = 'bw-c20-authority-attestation:handoff:v1\n';
 const DOMAIN_STATE = 'bw-c20-authority-attestation:state:v1\n';
+const DOMAIN_LENGTH_PREFERENCE_VERSION = 'bw-c20-authority-attestation:length-preference-version:v1\n';
 
 const ALLOWED_DOMAINS = Object.freeze(new Set([
   DOMAIN_ENROLLMENT,
   DOMAIN_HANDOFF,
-  DOMAIN_STATE
+  DOMAIN_STATE,
+  DOMAIN_LENGTH_PREFERENCE_VERSION
 ]));
 
 function sha256Hex(bufOrStr) {
@@ -113,6 +115,7 @@ module.exports = {
   DOMAIN_ENROLLMENT,
   DOMAIN_HANDOFF,
   DOMAIN_STATE,
+  DOMAIN_LENGTH_PREFERENCE_VERSION,
   sha256Hex,
   generateAuthorityKeyPair,
   loadPublicKey,

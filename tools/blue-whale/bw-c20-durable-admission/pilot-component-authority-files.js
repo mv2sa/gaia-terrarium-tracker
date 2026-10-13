@@ -8,10 +8,21 @@ const { canonicalJson } = require('./db-projection');
 const { sha256Hex } = require('./pilot-component-cut');
 const { readPrivateFile, privateFile } = require('./pilot-file-security');
 
-function readSealedSource(file, authority, enrollmentOrState, allocationRecord) {
+function readSealedSource(file, authority, enrollmentOrState, allocationRecord, category, preferencePreparation = null) {
+  if (category === 'care_preference') {
+    return require('./pilot-component-authority').readLengthPreferenceEvidence({
+      authority, enrollmentOrState, filePath: file, preparationHandle: preferencePreparation
+    });
+  }
   const before = fs.lstatSync(file);
   if (before.nlink === 2) {
-    if (allocationRecord) require('./pilot-source-allocation').assertAuthenticatedAllocationFile({ allocationRecord, filePath: file });
+    if (allocationRecord?.version === 2 && preferencePreparation) {
+      const allocations = require('./pilot-source-allocation');
+      allocations.validateOrdinarySourceAllocationMembers({ allocationRecord });
+      allocations.assertOrdinaryAllocationFile({ allocationRecord, filePath: file });
+    } else if (allocationRecord?.version === 2) {
+      require('./pilot-component-authority').assertAuthenticatedAllocationFile({ authority, enrollmentOrState, filePath: file });
+    } else if (allocationRecord) require('./pilot-source-allocation').assertAuthenticatedAllocationFile({ allocationRecord, filePath: file });
     else require('./pilot-component-authority').assertAuthenticatedAllocationFile({ authority, enrollmentOrState, filePath: file });
   } else if (before.nlink !== 1) throw new Error('Unqualified sealed source link count');
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -32,7 +43,7 @@ function readSealedSource(file, authority, enrollmentOrState, allocationRecord) 
 
 function captureSealedFileState({
   fileCohort, authority, enrollmentOrState, allocationRecord,
-  careReadAdmission = null, sourceLedger = null
+  careReadAdmission = null, sourceLedger = null, preferencePreparation = null
 }) {
   const binding = validateEnrolledPilotCohort(fileCohort);
   const inventory = captureSeedFiles(binding, {
@@ -41,12 +52,15 @@ function captureSealedFileState({
   let bytes = 0;
   const state = inventory.map(entry => {
     const sourcePath = path.join(binding.roots[entry.root], entry.path);
-    const raw = readSealedSource(sourcePath, authority, enrollmentOrState, allocationRecord);
+    const captured = readSealedSource(sourcePath, authority, enrollmentOrState, allocationRecord, entry.category, preferencePreparation);
+    const raw = Buffer.isBuffer(captured) ? captured : captured.bytes;
     bytes += raw.length;
     if (bytes > 512 * 1024 * 1024 || inventory.length > 5000) throw new Error('Sealed file proof exceeds unchanged payload quota');
     const checkpointPath = path.join(binding.journalRoot, 'state', `${entry.root}_${Buffer.from(entry.path).toString('hex')}.json`);
-    const checkpoint = ['observations', 'continuity'].includes(entry.category) && privateFile(checkpointPath, true)
-      ? sha256Hex(readPrivateFile(checkpointPath)) : null;
+    const checkpoint = entry.category === 'care_preference'
+      ? captured.checkpointSha256
+      : ['observations', 'continuity'].includes(entry.category) && privateFile(checkpointPath, true)
+        ? sha256Hex(readPrivateFile(checkpointPath)) : null;
     return Object.freeze({ root: entry.root, path: entry.path, category: entry.category,
       rawSize: raw.length, rawSha256: sha256Hex(raw), checkpointSha256: checkpoint });
   });
@@ -183,11 +197,19 @@ function readReservedCompletionSource(file, allocation) {
 }
 
 function getGuardedObservationPaths({ authority, enrollmentOrState } = {}, privateAccess) {
-  const { assertAuthorityInstance, getPrivateAllocationRecord } = privateAccess;
-  const { validateSourceAllocationRecord } = require('./pilot-source-allocation');
+  const { assertAuthorityInstance, getPrivateAllocationRecord, validatePreferenceAllocation } = privateAccess;
+  const allocations = require('./pilot-source-allocation');
   const inst = assertAuthorityInstance(authority);
   const allocation = getPrivateAllocationRecord(enrollmentOrState, inst.authorityId);
-  validateSourceAllocationRecord({ allocationRecord: allocation });
+  if (allocation.version === 2) {
+    if (typeof validatePreferenceAllocation !== 'function') {
+      throw Object.assign(new Error('Private v2 preference resolver is required for guarded observations'), {
+        code: 'PREFERENCE_RESOLVER_REQUIRED'
+      });
+    }
+    validatePreferenceAllocation({ authority, enrollmentOrState, allocationRecord: allocation });
+    allocations.validateOrdinarySourceAllocationMembers({ allocationRecord: allocation });
+  } else allocations.validateSourceAllocationRecord({ allocationRecord: allocation });
   const inventory = require('./pilot-component-authority-birth').validateBirthCustody(inst);
   const paths = [...allocation.observations.map(file => file.relPath), ...inventory.births.map(file => file.relPath)];
   return Object.freeze([...new Set(paths)].sort());

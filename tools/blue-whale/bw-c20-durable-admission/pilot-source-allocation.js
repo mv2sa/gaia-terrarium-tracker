@@ -309,7 +309,21 @@ function validateAllocationPair(alloc, label) {
   return { statSource, statLink };
 }
 
+function assertLegacyAllocationRecord(allocationRecord) {
+  if (allocationRecord?.format !== 'bw-c20-source-allocation-record' || allocationRecord?.version !== 1) {
+    throw Object.assign(new Error('Raw allocation admission requires schema v1; v2 requires private authenticated custody'), {
+      code: 'INVALID_ALLOCATION_RECORD', reason: 'RAW_VERSION_UNSUPPORTED'
+    });
+  }
+}
+
 function validateSourceAllocationRecord({ allocationRecord }) {
+  assertLegacyAllocationRecord(allocationRecord);
+  return validateOrdinarySourceAllocationMembers({ allocationRecord });
+}
+
+// Physical ordinary-member proofs alone never authenticate preference custody.
+function validateOrdinarySourceAllocationMembers({ allocationRecord }) {
   if (!allocationRecord || typeof allocationRecord !== 'object') {
     const err = new Error('Allocation record is required');
     err.code = 'INVALID_ALLOCATION_RECORD';
@@ -408,6 +422,11 @@ function validateSourceAllocationRecord({ allocationRecord }) {
 }
 
 function assertAuthenticatedAllocationFile({ allocationRecord, filePath }) {
+  assertLegacyAllocationRecord(allocationRecord);
+  return assertOrdinaryAllocationFile({ allocationRecord, filePath });
+}
+
+function assertOrdinaryAllocationFile({ allocationRecord, filePath }) {
   if (!allocationRecord || typeof allocationRecord !== 'object') {
     const err = new Error('Allocation record required for allocation file assertion');
     err.code = 'INVALID_ALLOCATION_RECORD';
@@ -493,6 +512,8 @@ module.exports = {
   createSourceAllocationRecord,
   validateSourceAllocationRecord,
   assertAuthenticatedAllocationFile,
+  validateOrdinarySourceAllocationMembers,
+  assertOrdinaryAllocationFile,
   checkRegularPrivateFile,
   checkDirectoryIdentity,
   assertDisjointPaths,
