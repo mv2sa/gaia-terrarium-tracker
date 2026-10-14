@@ -147,37 +147,41 @@ and symbols, SQL trigger side-effects, commit and rollback boundaries, and resea
 
 ---
 
-## 3. Non-Authority Application Roots (`N`, `T`, `R`) Exhaustive Writer Coverage Matrix
+## 3. Non-Authority Application Roots (`N`, `T`, `R`) Reviewed Writer Classes and Bounded Source Coverage
 
 Gaia Terrarium Tracker persists durable records across filesystem roots defined in `BW-C01`.
-The following matrix covers all intended application files, including arbitrary safe unclassified data,
-identifying legitimate writers, durability primitives, verified non-fsync gaps, commit boundaries, and
-fail-closed admission dispositions.
+The following matrix covers the 21 reviewed N/R writer classes plus separate raw-media modality `T`,
+establishing bounded source-grounded coverage rather than an exhaustive dynamic all-source proof.
+Observation AST scanning provides positive pattern detection over approved production roots with
+explicit scope limits (`tests/observation-writer-inventory.test.js:11–16, 280–285`) rather than a
+whole-program data-flow proof; generic assertions of all runtime writers are rejected. The matrix
+identifies legitimate writer symbols, durability primitives, verified non-fsync gaps, commit boundaries,
+and research admission dispositions.
 
 | Path Pattern / Datastore | Category & Root | Legitimate Writer Symbols & File References | Durability Mechanism & Existing Primitives | Verified Non-Fsync Durability Gaps | Commit Boundary, Rollback & Limits | Research Design Disposition |
 | --- | --- | --- | --- | --- | --- | --- |
-| `N/terrariums.json` | `core` (`N`) | `saveRegistry()` calling `publication.publishSync()` in `lib/services/registry.js:146` | Recoverable multi-file publication journal via `createRegistryPublication()` in `lib/registry-publication.js`. | None. Fully journaled and synced. | Writes `.publication-journal`, fsyncs directory, applies to manifests and registry via `durableWrite`, syncs directory, unlinks journal, syncs directory. Recovers pending journal on startup. Recoverable protocol, not atomic multi-root transaction. | Proposed publication-journal witness. Production adapter HELD. |
-| `N/<tid>/terrarium.json` | `core` (`N`) | `saveRegistry()` in `lib/services/registry.js` via `lib/registry-publication.js` | Recoverable multi-file publication journal with parent registry. | None. Uses `writeFileAtomicDurable()` with directory sync. | Coupled to `N/terrariums.json` publication cycle via recoverable multi-file protocol. | Proposed publication-journal witness. Production adapter HELD. |
+| `N/terrariums.json` | `core` (`N`) | `saveRegistry()` calling `publication.publishSync()` in `lib/services/registry.js:146` | Recoverable multi-file publication journal via `createRegistryPublication()` in `lib/registry-publication.js` on valid snapshot publication path; fallback path uses direct `writeFileAtomic()`. | Conditional publication durability: fully journaled and synced only when valid snapshot via `publication.publishSync()` (`lib/services/registry.js:146–156`); non-snapshot fallback path writes via `writeFileAtomic()` without publication journal. | On publication path, writes `.publication-journal`, fsyncs directory, applies to manifests and registry via `durableWrite`, syncs directory, unlinks journal, syncs directory. Recovers pending journal on startup. Recoverable protocol, not atomic multi-root transaction; direct fallback path lacks multi-file journal. | Proposed publication-journal witness (conditional on publication path). Production adapter HELD. |
+| `N/<tid>/terrarium.json` | `core` (`N`) | `saveRegistry()` in `lib/services/registry.js` via `lib/registry-publication.js`; separate `writeTerrariumManifest()` in `lib/services/registry.js:226–230` | Recoverable multi-file publication journal with parent registry when published via `saveRegistry()`; separate `writeTerrariumManifest()` uses `writeFileAtomic()`. | Conditional publication path uses `writeFileAtomicDurable()` with directory sync; separate `writeTerrariumManifest()` path (`lib/services/registry.js:226–230`) writes directly via `writeFileAtomic()` without publication journal. | Coupled to `N/terrariums.json` publication cycle via recoverable multi-file protocol when published; separate manifest writer writes independently. | Proposed publication-journal witness (conditional on publication path). Production adapter HELD. |
 | `N/<tid>/config.json` | `core` (`N`) | `saveConfig()` in `lib/services/config.js` | Direct file write via `fs.writeFileSync()`. | **Verified non-fsync gap:** `lib/services/config.js:49` writes directly via `fs.writeFileSync()` without temporary file, without `fsyncSync()`, and without parent directory sync. | In-process synchronous call. No lock held. Power loss during write can result in zero-length or truncated configuration. | No stat/mtime alone; requires coupled durable publication witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
 | `N/<tid>/enclosure_baseline.json` | `core` (`N`) | `persist()` via `createAtomicBaselinePersistence()` in `lib/occupancy-persistence.js`; offline `scripts/migrate-environment-events.js` | Mutex lock (`.mutation-lock`), generation marker write, then atomic replace via `createDurableAtomicWriter()`. Offline script lacks lock/fsync. | **Verified script gap:** `scripts/migrate-environment-events.js:48–50` writes `${file}.tmp` and renames without `.mutation-lock`, without regeneration marker, and without `fsyncSync()`. | Lock held across mutation in service. Authoritative JSON written before derived text. Offline script execution bypasses lock/fsync and must block research admission. | Proposed transaction-coupled / lock-coupled witness; offline script blocks admission (fail-closed). Production adapter HELD. |
-| `N/<tid>/enclosure_baseline.txt` & `.regeneration-required` | `core` (`N`) | `persist()` in `lib/occupancy-persistence.js` | Atomic replace via `createDurableAtomicWriter()`. Regeneration marker written first; unlinked after successful text write. | None on write path. | Plain baseline text is included derived backup data when consistent with JSON baseline; `.regeneration-required` marker is operational and excluded (`lib/backup-selective-baseline-capture.js:28`). | Derived operational artifact. Tracked via JSON authority. Production adapter HELD. |
-| `N/<tid>/care/resident-weights.jsonl` | `core` (`N`) | `record()`, `preference()`, `target()` in `lib/services/resident-weights.js` via `lib/resident-care-anchor.js` | Anchored `O_APPEND` / `writeAll` + `fsyncSync` on descriptor then parent directory fsync (`lib/resident-care-anchor.js:240–326`), NOT temp+rename. | **Verified rollback limit:** Catch block in `lib/resident-care-anchor.js:297–317` unlinks only newly-created zero-byte files; partial bytes remain on disk, with no truncation or automatic rollback. | Appends via anchored descriptor with fsync and directory sync. Untouched lines preserved verbatim. Partial writes leave unrolled-back bytes requiring verification. | Proposed append-offset / line witness with partial-write recovery guard. Production adapter HELD. |
+| `N/<tid>/enclosure_baseline.txt` & `.regeneration-required` | `core` (`N`) | `persist()` in `lib/occupancy-persistence.js` | Atomic replace via `createDurableAtomicWriter()`. Regeneration marker written first; unlinked after successful text write. | None on write path. | Two distinct facets in one class: plain consistent `enclosure_baseline.txt` is INCLUDED derived backup data when consistent with JSON baseline (`lib/backup-selective-baseline-capture.js:21–28`); `.regeneration-required` marker is operational and excluded. | Derived operational artifact (plain consistent text included; regeneration marker excluded). Tracked via JSON authority. Production adapter HELD. |
+| `N/<tid>/care/resident-weights.jsonl` | `core` (`N`) | `record()` in `lib/services/resident-weights.js` via `lib/resident-care-anchor.js` (appends measurement records and existing `recordId` corrections; `preference()` and `target()` replace preferences, not JSONL history) | Anchored `O_APPEND` / `writeAll` + `fsyncSync` on descriptor then parent directory fsync (`lib/resident-care-anchor.js:240–326`), NOT temp+rename. | **Verified rollback limit:** Catch block in `lib/resident-care-anchor.js:297–317` unlinks only newly-created zero-byte files; partial bytes remain on disk, with no truncation or automatic rollback. | Appends via anchored descriptor with fsync and directory sync. Untouched lines preserved verbatim. Measurement corrections use existing record workflow token (`weight_record`) with `recordId` matching prior entry. Partial writes leave unrolled-back bytes requiring verification. | Proposed append-offset / line witness with partial-write recovery guard. Production adapter HELD. |
 | `N/<tid>/care/resident-weight-preferences.json` | `core` (`N`) | `preference()`, `target()` in `lib/services/resident-weights.js` | Atomic replace via `writePreferenceAnchored` calling `createDurableAtomicWriter({ fs })` in `lib/occupancy-persistence.js`. | None. Fully fsynced atomic replace. | Synchronous replace under mutex lock. Preferences use atomic replace while histories use anchored append. | Proposed file hash / stat witness. Production adapter HELD. |
-| `N/<tid>/care/resident-lengths.jsonl` | `core` (`N`) | `record()`, `preference()`, `target()` in `lib/services/resident-lengths.js` via `lib/resident-care-anchor.js` | Anchored `O_APPEND` / `writeAll` + `fsyncSync` on descriptor then parent directory fsync (`lib/resident-care-anchor.js:240–326`), NOT temp+rename. | **Verified rollback limit:** Catch block in `lib/resident-care-anchor.js:297–317` unlinks only newly-created zero-byte files; partial bytes remain on disk, with no truncation or automatic rollback. | Appends via anchored descriptor with fsync and directory sync. Untouched lines preserved verbatim. Partial writes leave unrolled-back bytes requiring verification. | Proposed append-offset / line witness with partial-write recovery guard. Production adapter HELD. |
-| `N/<tid>/care/resident-length-preferences.json` | `core` (`N`) | `preference()`, `target()` in `lib/services/resident-lengths.js` | Atomic replace via `writePreferenceAnchored` calling `createDurableAtomicWriter({ fs })` in `lib/occupancy-persistence.js`. | None. Fully fsynced atomic replace. | Synchronous replace under mutex lock. Preferences use atomic replace while histories use anchored append. | Proposed file hash / stat witness. Production adapter HELD. |
-| `N/<tid>/observations/YYYY-MM-DD-observations.jsonl` | `observations` (`N`) | `appendObservationEntry()`, `conditionalAppendObservationEntry()`, `durableReplace()` in `lib/observation-log-store.js` | Shared cross-process mutex (`lib/observation-lock.js`). `O_APPEND` + `fsyncSync()` + `fsyncDirectory()` on appends; unique 0600 temp + `fsyncSync()` + atomic rename + directory sync on replacements. | None. Strictly fsynced and directory-synced on both append and replace paths. Python observation writer is retired and absent. | Lock held across operation. Appends repair missing trailing newline first. Replacements preserve untouched, blank, malformed, and non-UTF-8 lines verbatim. Candidate filtering applied on backup export, not source. | Proposed append-offset / file witness with candidate projection guard. Production adapter HELD. |
-| `N/<tid>/observations/*-report.json` | `reports` (`N`) | Historical automated report generators in `lib/services/registry.js` (retired under EX-01). | Static JSON reports saved historically. | None (static historical files). | Automated generation retired under EX-01. Existing files downloaded as historical reference. No active runtime writer. | Static historical file witness. Production adapter HELD. |
-| `N/<tid>/diagnostics/YYYY-MM-DDTHH-mm-ss-sssZ.json` | `reports` (`N`) | Historical seasonal diagnostic generator (retired under EX-01). | Static diagnostic snapshots saved historically. | None (static historical files). | Automated generation retired under EX-01. Downloadable historical aid; no runtime regeneration or current welfare certification. | Static historical file witness. Production adapter HELD. |
+| `N/<tid>/care/resident-lengths.jsonl` | `core` (`N`) | `record()` in `lib/services/resident-lengths.js` via `lib/resident-care-anchor.js` (appends measurement records and existing `recordId` corrections; no `target()` API) | Anchored `O_APPEND` / `writeAll` + `fsyncSync` on descriptor then parent directory fsync (`lib/resident-care-anchor.js:240–326`), NOT temp+rename. | **Verified rollback limit:** Catch block in `lib/resident-care-anchor.js:297–317` unlinks only newly-created zero-byte files; partial bytes remain on disk, with no truncation or automatic rollback. | Appends via anchored descriptor with fsync and directory sync. Untouched lines preserved verbatim. Measurement corrections use existing record workflow token (`length_record`) with `recordId` matching prior entry; no `target()` workflow API. Partial writes leave unrolled-back bytes requiring verification. | Proposed append-offset / line witness with partial-write recovery guard. Production adapter HELD. |
+| `N/<tid>/care/resident-length-preferences.json` | `core` (`N`) | `preference()` in `lib/services/resident-lengths.js` (no `target()` API exists in resident lengths; public service exports `record`, `preference`, `history`, `exportHistory`) | Atomic replace via `writePreferenceAnchored` calling `createDurableAtomicWriter({ fs })` in `lib/occupancy-persistence.js`. | None. Fully fsynced atomic replace. | Synchronous replace under mutex lock. Atomic replace of length preference object; lengths service has no `target()` method. | Proposed file hash / stat witness. Production adapter HELD. |
+| `N/<tid>/observations/YYYY-MM-DD-observations.jsonl` | `observations` (`N`) | `appendObservationEntry()`, `conditionalAppendObservationEntry()`, `durableReplace()` in `lib/observation-log-store.js` (admitted fixture cohort is `observation_append`, not arbitrary replacement, feedback, or restore) | Shared cross-process mutex (`lib/observation-lock.js`). `O_APPEND` + `fsyncSync()` + `fsyncDirectory()` on appends; unique 0600 temp + `fsyncSync()` + atomic rename + directory sync on replacements. | None. Strictly fsynced and directory-synced on both append and replace paths. Python observation writer is retired and absent. | Lock held across operation. Appends repair missing trailing newline first. Replacements preserve untouched, blank, malformed, and non-UTF-8 lines verbatim. Admitted fixture cohort is `observation_append`; arbitrary `durableReplace`, feedback transactions, or restore apply are not admitted under `observation_append`. | Proposed append-offset / file witness with candidate projection guard. Production adapter HELD. |
+| `N/<tid>/observations/*-report.json` | `reports` (`N`) | Historical automated report generators in `lib/services/registry.js` (retired under EX-01). | Static JSON reports saved historically. | None (static historical files). | Automated generation retired under EX-01. Existing files downloaded as historical reference. No active runtime writer; retired in selected review. | Static historical file witness (retired-in-selected-review). Production adapter HELD. |
+| `N/<tid>/diagnostics/YYYY-MM-DDTHH-mm-ss-sssZ.json` | `reports` (`N`) | Historical seasonal diagnostic generator (retired under EX-01). | Static diagnostic snapshots saved historically. | None (static historical files). | Automated generation retired under EX-01. Downloadable historical aid; no runtime regeneration or current welfare certification; retired in selected review. | Static historical file witness (retired-in-selected-review). Production adapter HELD. |
 | `N/<tid>/sensors/YYYY-MM-DD-sensors.jsonl` | `sensor_cache` (`N`) | `writeSensorLogAtomicHelper()` in `lib/services/registry.js`; scheduled by `lib/schedulers.js:63–65` | Temporary file write then `fs.renameSync()`. Scheduled ONLY when `sensorHistorySource === 'pi'`. | **Verified non-fsync gap:** `lib/services/registry.js:11–15` writes to `${logFile}.tmp` via `fs.writeFileSync()` and calls `fs.renameSync()`, but omits `fsyncSync()` on file and omits directory sync. | Non-canonical telemetry cache. Scheduled sync registered only when sensorHistorySource is 'pi' (or defaulted to 'pi'). Crash before disk flush can lose recent cache lines. | Proposed cache file witness or fail-closed resync. Production adapter HELD. |
 | `N/<tid>/residents/<residentId>/<slot>.jpg` | `core` (`N`) | Reference photo handler in `routes/residents.js` | Multipart staging, existing photo backup (`.prev.bak`), atomic rename (`fs.renameSync()`). | **Verified non-fsync gap:** `routes/residents.js:143–156` renames target and backups via `fs.renameSync()` without `fsyncSync()` or parent directory sync. | Backup file `.prev.bak` kept in safe directory. Reverted on caught upload error. Lacks OS-level fsync durability on power loss. | No stat/mtime/hash alone disposition or routine full-history rescan; requires coupled durable publication/version witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
 | `N/<tid>/photos/**` | `uploads` (`N`) | `moveUploadWithoutOverwrite()` in `lib/services/uploads.js` | Sequential candidate check, `fs.copyFileSync(COPYFILE_EXCL)`, then `fs.unlinkSync()`. | **Verified non-fsync gap:** `lib/services/uploads.js:94–95` copies file and unlinks source without `fsyncSync()` on destination or directory sync. | Allocates unique `-1`, `-2` suffix. Unlinks temporary file on collision. Ordering governed by `image_time`/observation fallback chain. | No stat/mtime/hash alone disposition or routine full-history rescan; requires coupled durable publication/version witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
-| `N/<tid>/icon.png` | `core` (`N`) | Classification inclusion only (`lib/backup-v2-categories.js:154`); no discovered managed writer in code. | External / unmanaged image file write. | **No managed writer:** Classification inclusion is not an implemented upload feature; no discovered managed writer in code. External writes unmonitored. | Binary image asset replacement. | External/unmanaged asset. No stat/mtime alone; BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
-| `N/<tid>/brand/`, `branding/` | `core` (`N`) | Classification inclusion only (`lib/backup-v2-categories.js:160`); no discovered managed writer in code. | External / unmanaged binary or SVG file writes. | **No managed writer:** Classification inclusion is not an implemented upload feature; no discovered managed writer in code. Excludes prohibited repository brand SVG. | Binary image and SVG assets. | External/unmanaged asset. No stat/mtime alone; BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
-| `N/<tid>/<unclassified_path>` | `core` (`N`) | Arbitrary safe user files or unclassified nested data within registered terrarium root. | External or safe unclassified filesystem writes. | Unknown / uninstrumented external writer. Never claim safe-unclassified data is absent. | Bundled into backup with disclosure `core-unclassified-data` (`lib/backup-v2-categories.js:164`). No application-level locking. Cannot assume absent. | No stat/mtime alone; requires coupled durable publication witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
+| `N/<tid>/icon.png` | `core` (`N`) | Classification inclusion only (`lib/backup-v2-categories.js:154`); no discovered managed writer in code; unmanaged in selected review. | External / unmanaged image file write. | **No managed writer:** Classification inclusion is not an implemented upload feature; no discovered managed writer in code. External writes unmonitored. | Binary image asset replacement. Unmanaged in selected review. | External/unmanaged asset (unmanaged-in-selected-review). No stat/mtime alone; BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
+| `N/<tid>/brand/`, `branding/` | `core` (`N`) | Classification inclusion only (`lib/backup-v2-categories.js:160`); no discovered managed writer in code; unmanaged in selected review. | External / unmanaged binary or SVG file writes. | **No managed writer:** Classification inclusion is not an implemented upload feature; no discovered managed writer in code. Excludes prohibited repository brand SVG. | Binary image and SVG assets. Unmanaged in selected review. | External/unmanaged asset (unmanaged-in-selected-review). No stat/mtime alone; BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
+| `N/<tid>/<unclassified_path>` | `core` (`N`) | Arbitrary safe user files or unclassified nested data within registered terrarium root. | External or safe unclassified filesystem writes. | Unknown / uninstrumented external writer. Never claim safe-unclassified data is absent or proven external. | Bundled into backup with disclosure `core-unclassified-data` (`lib/backup-v2-categories.js:164`). No application-level locking. Unknown/refused in selected review. | Safe unclassified data (unknown-refused). No stat/mtime alone; requires coupled durable publication witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
 | `N/keeper-continuity/events.json` | `continuity` (`N`) | `writeAuthority()` via `publishReservedEvent()`, `applyMerge()` in `lib/services/keeper-continuity.js` | Mutex file lock (`keeper-continuity/lock`), `writeDurable()` mode 0600 (temp + fsync + rename + dir sync). | None. Fully fsynced and directory-synced. | In `publishReservedEvent()`, writes `events.json` first before removing entry from `reservations.json`. Specialized export route only (`routes/backup.js:483`). | Proposed lock-coupled witness. Production adapter HELD. |
-| `N/keeper-continuity/reservations.json` | operational continuity (`N`) | `writeReservations()` via `reserveEvent()`, `publishReservedEvent()`, `cancelReservation()` in `lib/services/keeper-continuity.js` | Mutex file lock (`keeper-continuity/lock`), `writeDurable()` mode 0600. | None. Fully fsynced and directory-synced. | Checkpointed after authority event write. Excluded from standard backup; pending reservations cannot be archived or deleted blindly. | Excluded from portable archive. Witness tracks outbox state. Production adapter HELD. |
-| `R/<tid>/<resident>.json` | `profile_authority` (`R`) | `writeToSubject()` in `lib/services/resident-profile-authority.js` | Baseline mutation lock (`withBaselineMutationLock()`), unique temp in `/proc/self/fd/${subjectDescriptor}/`, `fsyncSync()`, rename, `fsyncSync(subjectDescriptor)`. | None. Strict descriptor-based fsync and subject directory fsync. | Lock held across mutation. Authority baseline validated before write. Specialized export route only (`routes/backup.js:427`). | No stat/mtime alone; requires coupled durable publication/version witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
-| `T/YYYY/MM/DD/*.jpg` | separate raw-media modality (`T`) | External camera daemon / scripts writing raw JPEG frames to host/network mount. | External camera pipeline writing raw JPEG files. | **External writer:** No enforced application-writer lock. File writes governed by external processes. | Capture ordering governed by filename timestamp and filesystem mtime (`docs/hardware/camera.md:25–38`). External same-size in-place modifications cannot be detected by stat alone. | Separate raw-media pipeline (`BW-C13`). No stat/mtime/size alone disposition or routine full-history rescan; requires coupled durable publication/version witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
+| `N/keeper-continuity/reservations.json` | operational continuity (`N`) | `writeReservations()` via `reserveEvent()`, `publishReservedEvent()`, `cancelReservation()` in `lib/services/keeper-continuity.js` | Mutex file lock (`keeper-continuity/lock`), `writeDurable()` mode 0600. | None. Fully fsynced and directory-synced. | Checkpointed after authority event write. Excluded from standard portable backup; `regenerateMarkers` and `privateReservations` are excluded from portable export irrespective of continuity flags. | Excluded from portable archive (protected). Witness tracks outbox state. Production adapter HELD. |
+| `R/<tid>/<resident>.json` | `profile_authority` (`R`) | `writeToSubject()` in `lib/services/resident-profile-authority.js` (bounded put and delete via `withArchivedProfile()`, not active/lifetime creation) | Baseline mutation lock (`withBaselineMutationLock()`), unique temp in `/proc/self/fd/${subjectDescriptor}/`, `fsyncSync()`, rename, `fsyncSync(subjectDescriptor)`. | None. Strict descriptor-based fsync and subject directory fsync. | Lock held across mutation. Authority baseline validated before write. Bounded to archived profile put/delete; active lifetime profile creation is excluded. Specialized export route only (`routes/backup.js:427`). | Proposed profile-authority witness. No stat/mtime alone; requires coupled durable publication/version witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
+| `T/YYYY/MM/DD/*.jpg` | separate raw-media modality (`T`) | External camera daemon / scripts writing raw JPEG frames to host/network mount. | External camera pipeline writing raw JPEG files. | **External writer:** No enforced application-writer lock. File writes governed by external processes. | Capture ordering governed by filename timestamp and filesystem mtime (`docs/hardware/camera.md:25–38`). External same-size in-place modifications cannot be detected by stat alone. Raw T media remains held in a separate pipeline, not assumed empty. | Separate raw-media pipeline (`BW-C13`). No stat/mtime/size alone disposition or routine full-history rescan; requires coupled durable publication/version witness OR BLOCKED with authorized explicitly-metered resync only. Production adapter HELD. |
 
 ---
 
@@ -266,7 +270,12 @@ In contrast to the non-fsync gaps above, several critical subsystems implement s
 
 1. **Registry Publication Journal (`lib/registry-publication.js`, `lib/services/registry.js:146`):**
    - Implements a recoverable multi-file protocol via write-ahead journal (`terrariums.json.publication-journal`),
-     invoked by `saveRegistry()`. This is a recoverable multi-file protocol, **NOT** an atomic multi-root transaction.
+     invoked by `saveRegistry()` when a valid snapshot is supplied (`publication.publishSync()`, `lib/services/registry.js:146–156`).
+     This is a recoverable multi-file protocol, **NOT** an atomic multi-root transaction.
+   - When `saveRegistry()` is called without a valid snapshot, it falls back to direct `writeFileAtomic()` without
+     publication journaling (`lib/services/registry.js:155`).
+   - `writeTerrariumManifest(terrarium)` (`lib/services/registry.js:226–230`) writes `N/<tid>/terrarium.json`
+     directly via `writeFileAtomic()` without invoking the multi-file publication journal.
    - Journal payload is serialized, written via `durableWrite()` (temp file, `fsyncSync()`, atomic rename),
      and the parent directory is synced via `directorySync()`.
    - Manifests and parent registry are applied durably using `writeFileAtomicDurable()` with directory sync.
@@ -281,6 +290,8 @@ In contrast to the non-fsync gaps above, several critical subsystems implement s
    - If derived write fails, the authoritative JSON remains committed and the marker ensures safe regeneration.
 3. **Observation Log Store (`lib/observation-log-store.js`):**
    - Implements `appendObservationEntry()`, `conditionalAppendObservationEntry()`, and `durableReplace()`.
+   - Admitted fixture cohort is strictly `observation_append`, not arbitrary replacement, feedback transactions
+     (`lib/feedback-transaction-store.js`), or restore apply operations (`lib/restore-apply.js`).
    - Uses cross-process observation lock (`lib/observation-lock.js`).
    - Historical code comments in `lib/observation-log-store.js:6–8` refer to a Python CV analyzer writer holding
      the observation lock; that Python observation writer is retired and the file is absent from the repository.
@@ -294,9 +305,13 @@ In contrast to the non-fsync gaps above, several critical subsystems implement s
    - Care measurement histories (`resident-weights.jsonl`, `resident-lengths.jsonl`) utilize anchored append
      primitives: `O_APPEND` / `writeAll` + `fsyncSync` on descriptor then parent directory fsync (`lib/resident-care-anchor.js:240–326`),
      **NOT** temp+rename.
-   - Exact service methods for care tracking are `record()`, `preference()`, and `target()`.
+   - For weights, service methods are `record()`, `preference()`, and `target()`.
+   - For lengths, service methods are `record()` and `preference()` (`lib/services/resident-lengths.js` exports
+     `record`, `preference`, `history`, `exportHistory`; no `target()` method or workflow API exists for lengths).
    - Only preferences (`resident-weight-preferences.json`, `resident-length-preferences.json`) use atomic replace
      via `writePreferenceAnchored` calling `createDurableAtomicWriter({ fs })` from `occupancy-persistence.js`.
+   - Measurement corrections in both services use existing record workflow tokens (`weight_record`, `length_record`)
+     with prior `recordId` references, rather than invented correction tokens.
    - **Verified Rollback Limitation:** In `lib/resident-care-anchor.js:297–317`, the catch block handles append
      errors by unlinking the leaf file (`fs.unlinkSync(procLeaf)`) ONLY if the file was newly created
      (`created && !written`) AND its size is verified to be exactly 0 bytes on both descriptor (`stFd.size === 0`)
@@ -494,3 +509,108 @@ To maintain complete architectural integrity, the following three implementation
   periodic full readback scrub.
 - **No Historical Signer Re-Authentication:** Class C opaque digests verify historical byte integrity against
   prior records, but cannot authenticate original signers once private credentials and raw signature blobs are dropped.
+
+---
+
+## 7. F-G01 Bounded Static-Source Disposition Audit Contract
+
+Workpackage `BW-C20` milestone `BW-C20:F` lane `F-G01` establishes a finite static-source disposition audit for the
+reviewed non-authority writer classes. This lane is an advisory verification mechanism within Option B's third harness,
+not a new workpackage, capability issuer, public registry, compiler, or path authorizer.
+
+### 7.1 Scope, Artifacts, and Execution Boundaries
+
+The static-source disposition audit uses a public dev-only entry point, its tests, and private static metadata:
+
+- `tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions.js`
+- `tests/blue-whale-bw-c20-pilot-writer-dispositions.test.js`
+- `tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data.js` (frozen reviewed pins and selectors)
+
+This audit evaluates the exact reviewed source basis (`d51541525ffacb99e16b13dbe84ae42ea1b38dac`) and option selection
+across all 21 live Section 3 N/R table class identities (rows 1–21 in Section 3; modality `T` remains held in a separate
+pipeline). It exposes one primary export:
+
+```javascript
+auditWriterDispositions({ options = {}, claims, readText = fixedRepositoryReader } = {})
+```
+
+Status: **Implemented and approved by general and security recheck 2/3; integrated release acceptance pending**.
+Initial 81/81 and repair 78/78 focused results did not establish contract closure. Parent counterexamples
+found remaining input, claim, source-pin and citation defects; after two incomplete deliveries, the parent
+completed the bounded tool/test repair. No new native workflow, signed enrollment or production authority follows.
+The revised parent candidate passes the exact four-suite focused acceptance: **100/100**, zero skips,
+failures or todos, plus scoped lint, size, architecture, complexity, dead-code and documentation gates.
+These checks establish this static-source audit's behavior, not execution of its cited native workflows.
+
+### 7.2 Structural Origin and Counterfactual Proofs
+
+The audit does not merely check file hashes or string constants. Even if file hashes drift or comments vary, the auditor
+verifies real AST structural declarations using finite Acorn checks:
+
+- Resolves top-level `module.exports` -> exported factory function -> own final returned property -> actual
+  implementation declaration. Finite reviewed semantic AST pins bind the factory's lexical context and the
+  writer body, including receiver, arguments and executed callbacks; they are not general dataflow analysis.
+- Detects and rejects nested decoys, renamed exports, unexecuted no-ops with fake append strings, and ambiguous or computed
+  assignment patterns.
+- Verifies exact existing test case citations (file/hash, describe ancestry, unique literal title, executable
+  callback, range and semantic callback selector). Skipped, focused, todo, duplicate and borrowed cases refuse.
+- Existing tools-generated labels (e.g. `native-*`) do not prove signed native or cooperative private qualification;
+  `native-fixture-reference` requires verified source origin, selected cohort/careWorkflow, unchanged source/test pins,
+  and exact existent AST test citations.
+- References are selection-specific. For example, the v1 observation/profile case is not reused as v10 base-writer
+  proof; the joint v10 case references its care and held-boundary continuity actors only. Uncited combinations
+  remain explicitly partial rather than being called undelivered features.
+- Native references are withheld when their own source, case or complete contract digest pins drift. Structural
+  counterexamples still receive a specific shape/origin issue, not merely a whole-file hash refusal.
+- The audit executes **NO runtime native code**, creates **NO signed enrollment**, provides **NO lock/engine proof**, and
+  proves **NO absence of SQL side-effects**.
+
+### 7.3 Status Facets and Lifecycle Rules
+
+Each reviewed writer class and claimed operation is classified into one of seven explicit status facets:
+
+1. `native-fixture-reference`: Verified source origin and selected cohort/careWorkflow backed by unchanged reviewed
+   source/test pins and exact existent AST test case citations.
+2. `generated-only`: Fixture generation or diagnostic utility without live production mutation authority.
+3. `functional-only`: Functional or application-level write path without native fixture reference qualification (e.g.
+   care preferences and targets).
+4. `unmanaged-in-selected-review`: Discovered assets lacking active application writer management in code (e.g. icons
+   and branding).
+5. `retired-in-selected-review`: Historical artifacts with active code generation retired (e.g. reports and diagnostics).
+6. `unknown-refused`: Arbitrary safe-unclassified data or unrecognized paths; refused from incremental optimization
+   without assuming absence or proving external origin.
+7. `protected`: Operational or outbox state excluded from portable archives (e.g. reservations, regeneration markers).
+
+**Strict Status Invariant:** No status named `native-supported` or `native-admitted` exists.
+
+`portable` means class-level eligibility under existing backup classification/export rules, never native
+incremental qualification or permission to include unchecked live data. Weight preferences, historical reports,
+diagnostics, cache, photos, branding and safe-unclassified data remain eligible even with unresolved writers.
+Only operational exclusions such as reservations and regeneration markers are labelled protected/non-portable.
+Claims are copied from bounded own plain data without getters or Proxy traps; every supplied assertion is
+verified or refused and kept visible. The returned report is deeply immutable and does not freeze caller objects.
+
+### 7.4 Version Selection, Cohorts, and Workflow Tokens
+
+Explicit option selection derives supported cohorts and careWorkflows across contract versions v1 through v10:
+
+- **Base Cohorts (v1):** `observation_append`, `profile_put`, `profile_delete`.
+- **Continuity (v2):** `continuityEnabled: true` adds `continuity_merge` as an enabled **COHORT** (never a careWorkflow).
+- **Optional Overlays (v3–v6):** In v3, `continuityEnabled` is optional, and `birthEnabled: true` adds `observation_birth`
+  as a version-qualified workflow overlay (not a new file class or care workflow). In v4–v6, `continuity_reserved_publish`
+  (v4), `recoveryEnabled` (v5), and `auth_outbox` (v6) advance versions with birth optional.
+- **Animal Care Workflows (v7–v10):**
+  - v7: `careEnabled: true` adds `care_append` cohort and `weight_record` careWorkflow.
+  - v8: `lengthEnabled: true` adds `care_length_append` cohort and `length_record` careWorkflow.
+  - v9: `lengthPreferenceEnabled: true` adds `care_preference_replace` cohort and `length_preference` careWorkflow.
+  - v10: Joint five-flag tuple (`careEnabled`, `lengthEnabled`, `lengthPreferenceEnabled`, `continuityEnabled`,
+    `careContinuityEnabled`) adds `continuity_merge` cohort; careWorkflows remain strictly `weight_record`,
+    `length_record`, and `length_preference`.
+- **Measurement Corrections:** Care measurement corrections (`recordId` updates) use the existing `weight_record` and
+  `length_record` workflow tokens; no invented `weight_correction` or `length_correction` tokens exist.
+- **Prior Deliveries:** Version 9 was already delivered in PR #934; version 10 was delivered in PR #935 and stabilized
+  in corrective PR #939. Neither represents new remaining work.
+- **Queue:** Tracks unresolved boundaries and unclassified/unknown claims only; it does not queue protected data,
+  delivered v9/v10 features, or disabled selection capabilities.
+- **Operational Holds:** All operational holds (production adoption, activation, deployment, Slice I, C03 readiness,
+  login, promotion, general positive recovery, and reserved birth media) remain strictly in force.
