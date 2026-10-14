@@ -2,9 +2,9 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Owner-approved Reports refinement: enclosure-bound scope, truthful single-card progress, readable targets/numbers and factual change evidence."
-next: "Baseline and parallel UI/backend refinement; focused checks, exact local gate, independent review, merge, app-only delivery and safe cleanup."
-updated: "2026-10-13"
+current: "Reports refinement delivered in PR #936 (a9dd2b35); exact 39-command local gate passed; Owner acceptance pending."
+next: "Owner Reports acceptance checks; await separate authorization before any AI or automation milestone; operational holds remain intact."
+updated: "2026-10-14"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -64,21 +64,47 @@ replaces prominent retrospective schedule counts without AI or causal/welfare cl
 - Holds: AI/provider/key activation, weekly/history, fleet/troubleshooter, CV, archive retirement,
   Pi/hardware, sensor authority, recovery/schema, credentials, retention and GC remain untouched.
 
-**Current step:** contract advisory reconciled against source; isolated toolset integrity verified
-(39,562 files, 2,167,047,950 bytes). Parent baseline passed 71 frontend and 82 backend tests; this
-is focused baseline evidence, not full-candidate acceptance. Frontend review corrections passed
-parent 94-test acceptance, build/bundle limits and five synthetic browser cases; independent
-frontend re-review approved. Synthetic completed-summary desktop/mobile geometry passed review;
-physical Android verification and final integrated visuals remain unperformed.
-The additive saved-value UI bridge separately passed parent 121-test acceptance and unchanged
-bundle limits; its independent re-review is pending, with production UI/Markdown parity still owed.
-Backend focused
-tests and two new helpers' full branch coverage passed, but independent production-chain/security
-review found blockers: provenance wiring, configuration allowlisting/date/selection semantics,
-reference identity, Markdown parity and progress metadata. These are not accepted by the helper
-coverage result. Disjoint canonical-evidence and production/Markdown corrective lanes are active,
-with a separate frontend saved-value display bridge. Parent retains integration and acceptance;
-no release, production operation or unrelated hold lift has occurred for this refinement.
+### Delivered refinement evidence (2026-10-14)
+
+**Exact local acceptance and normal merge:**
+The final unchanged 39-command release gate passed under run **`33a9daa8-e50a-4556-b09b-f35701e1f0bf`**,
+tree **`f8b33b6ef01b06a1ae416b97038dbd27078dda24`**, with zero skips and all 39 commands passing:
+- Node unit and coverage suites: 782 test suites / 13,870 passing tests with strict 100% backend
+  coverage across statements, branches, functions, and lines.
+- Frontend test suite: 173 files / 2,630 passing tests with v8 coverage (95.09% statements, 88.26%
+  branches, 96.87% functions, 98.09% lines).
+- Browser suites: 207 smoke tests, Arcadia browser (2), Evergreen browser (12), Owner browser (7),
+  Playwright visual tests (63), Arcadia visual (2), and Evergreen visual (13).
+- Architecture, complexity (no functions > 120 lines), dead-code (Knip 0 findings), documentation
+  context budget (375/375), and JS/CSS bundle ceilings (530.98 kB / 573.44 kB JS, 157.70 kB / 171.00 kB CSS)
+  all passed.
+
+PR #936 merged normally as **`a9dd2b352f0d77fe89dc2881686a75e2fc9711b1`**, resolving tracking issue
+#877. Application source `ab8fd91fc08bbe1b61491ad5e84c7377bdbf7ab7` is an ancestor. Between the
+accepted candidate and merge, no production files differ.
+
+### Owner verification tests for Reports refinement
+
+1. **Header enclosure scoping:** Open **Reports**. Confirm that the report automatically follows the
+   active header enclosure. Confirm the separate scope dropdown selector has been removed. Switch
+   enclosures using the header enclosure switcher; verify previous report results/work are invalidated
+   and the Reports header reflects the newly selected enclosure.
+2. **Single in-card progress loader:** Click **Generate report**. Confirm there is only one progress
+   indicator located inside the card, showing genuine stage labels and work counts; verify no duplicate
+   status appears outside the card, and no estimated time percentage or ETA is displayed.
+3. **Target card layout:** Inspect the saved targets section. Confirm that Day and Night targets (and
+   basking targets if configured) render as cards mirroring the sensor observation cards. On mobile
+   viewports (<=390px), confirm target cards stack vertically without horizontal scrolling or wide
+   nested data tables.
+4. **Readable numbers:** Confirm air temperatures round to at most one decimal without trailing zeros
+   (e.g., 24 °C, not 24.0 °C), relative humidity displays percentage points for deltas, durations display
+   in readable hours/minutes, and small values preserve sign/direction (`+<0.1 °C`).
+5. **What changed summary:** Inspect the "What changed" section. Confirm it displays factual
+   supported-time mean differences between the earliest and latest complete installation dates within
+   the selected period, accompanied by dated configuration change events, with no causal or clinical
+   claims.
+6. **Notice copy & disclosures:** Confirm the persistent disclaimer reads "Monitoring support, not
+   veterinary advice." with additional explanatory qualifications accessible through disclosure toggles.
 
 ## Current execution brief (2026-10-12)
 
