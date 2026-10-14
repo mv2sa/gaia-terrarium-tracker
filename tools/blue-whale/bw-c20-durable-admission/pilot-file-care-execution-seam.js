@@ -31,7 +31,7 @@ async function appendCareEnabled({
     tid, operationId, request, roots, stateDir, pubsDir, intentsDir,
     publicationsMap, processedTransactions, seqState, incarnations, costs, jsonlStates, registry
   });
-  return withEntityLock('care', async () => {
+  return withEntityLock('care', async ticket => {
     authority.assertCareAppendSourceTransactionsClear(cohort);
     const expectedKind = request.workflow === 'length_record' ? 'care_length_append' : 'care_append';
     if (!lengthPreferenceEnabled && typeof operationId === 'string' && processedTransactions.has(operationId) &&
@@ -41,7 +41,12 @@ async function appendCareEnabled({
       });
     }
     channels.arm(cohort, journal);
-    try { return await authority.executeCareAppend(cohort, request); }
+    try {
+      const combined = require('./pilot-file-cohort').getEnrolledPilotCohort(cohort)?.careContinuityEnabled === true;
+      return await (combined
+        ? authority.executeCareAppendWithTicket(cohort, request, ticket)
+        : authority.executeCareAppend(cohort, request));
+    }
     finally { channels.clear(cohort); }
   });
 }

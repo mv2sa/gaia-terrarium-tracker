@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 const Database = require('better-sqlite3');
 const {
   freezeSourceOracle,
@@ -13,6 +14,33 @@ const {
   SECRET_CANARY
 } = require('./oracle');
 const { IntegrationContractError } = require('./contracts');
+
+function assertCareInstallationLockExemption({ roots, terrariumId, relativePath, fullPath, entry,
+  careReadAdmission, careFileCohort } = {}) {
+  const installation = relativePath === 'keeper-continuity/events.json.mutation-lock';
+  const baselineLock = relativePath === `${terrariumId}/enclosure_baseline.json.mutation-lock`;
+  if (!installation && !baselineLock) return false;
+  if (!careReadAdmission && !careFileCohort) {
+    if (installation) return false;
+    throw new Error('Unproven care baseline mutation lock blocks source-oracle capture');
+  }
+  const binding = careFileCohort
+    ? require('./pilot-file-cohort').validateEnrolledPilotCohort(careFileCohort) : null;
+  if (installation && !binding?.careContinuityEnabled) {
+    if (binding?.careEnabled || careReadAdmission) {
+      throw new Error('Care installation mutation lock requires the exact v10 continuity cohort');
+    }
+    return false;
+  }
+  if (!entry.isDirectory() || !careReadAdmission || !binding) {
+    throw new Error('Unproven care installation/baseline lock blocks source-oracle capture');
+  }
+  const baseline = installation
+    ? path.join(roots.N, terrariumId, 'enclosure_baseline.json.mutation-lock') : fullPath;
+  require('./pilot-component-authority').assertCareReadLockEntry(careReadAdmission, careFileCohort, baseline);
+  if (installation) require('./pilot-component-bootstrap-continuity').assertContinuityLockHeld(roots);
+  return true;
+}
 
 function freezePilotSourceOracle({
   db = null,
@@ -120,6 +148,7 @@ function materializeSourceOracle(oracleSnapshot, accounting = null) {
 }
 
 module.exports = {
+  assertCareInstallationLockExemption,
   freezePilotSourceOracle,
   freezePilotControlSourceOracle: freezePilotSourceOracle,
   verifyPilotRestorationAgainstOracle,

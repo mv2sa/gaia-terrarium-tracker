@@ -54,6 +54,15 @@ const RESERVATION_TOP_KEYS = ['format', 'version', 'reservations'];
 const INSTALLATION_CONTEXTS = new WeakMap();
 const OPERATION_PHASES = new WeakMap();
 const NOOP_REQUESTS = new WeakMap();
+const NATIVE_CONTINUITY_INVOCATIONS = new WeakMap();
+const NATIVE_UNRESERVED_TEST_INVOCATIONS = new WeakMap();
+let nativeCareCadenceChannel = null;
+
+function nativeCareContinuityChannel() {
+  if (!nativeCareCadenceChannel) nativeCareCadenceChannel =
+    require('./pilot-component-bootstrap-continuity').createCareContinuityInvocationChannel();
+  return nativeCareCadenceChannel;
+}
 
 function refuse(message, code = 'UNSUPPORTED_NATIVE_SOURCE', reason = 'FORGED_SOURCE_CONTEXT') {
   const err = new Error(message);
@@ -168,6 +177,66 @@ function assertInstallationContext(token, { cohort } = {}) {
 function isContinuityEnabledCohort(cohort) {
   return Boolean(cohort && typeof cohort === 'object' &&
     cohort.contextEvidence?.supportedPositiveCohorts?.includes('continuity_merge'));
+}
+
+function runNativeContinuityInvocation(operation, ticket) {
+  const active = require('./pilot-file-cohort').getActiveContinuityOperation(operation);
+  const invocation = NATIVE_CONTINUITY_INVOCATIONS.get(operation);
+  if (!invocation || invocation.used || invocation.cohort !== active.cohort || invocation.ticket !== ticket) {
+    refuse('Native continuity invocation is absent, stale or already consumed');
+  }
+  require('./pilot-care-continuity-authority').assertCohortTicket(active.cohort, ticket, 'writer');
+  invocation.used = true;
+  return invocation.run();
+}
+
+function createNativeUnreservedContinuityTestInvocation({ cohort, request, point, onFault } = {}) {
+  if (process.env.NODE_ENV !== 'test' || !cohort || typeof cohort !== 'object' ||
+      !request || typeof request.transactionId !== 'string' || !Array.isArray(request.events) ||
+      !['held-before-native', 'after-flush-before-committed'].includes(point) || typeof onFault !== 'function') {
+    refuse('Native unreserved continuity test invocation is invalid', 'UNSUPPORTED_NATIVE_SOURCE', 'INVALID_TEST_INVOCATION');
+  }
+  const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
+  require('./pilot-file-cohort').validateTransactionId(request.transactionId);
+  if (binding.careContinuityEnabled !== true || NATIVE_UNRESERVED_TEST_INVOCATIONS.has(cohort)) {
+    refuse('Test invocation requires an unarmed v10 cohort', 'UNSUPPORTED_NATIVE_SOURCE', 'TEST_INVOCATION_SCOPE_INVALID');
+  }
+  NATIVE_UNRESERVED_TEST_INVOCATIONS.set(cohort, Object.freeze({
+    transactionId: request.transactionId,
+    events: require('./pilot-component-cut').deepCloneAndFreeze(request.events), point, onFault
+  }));
+  return true;
+}
+
+function bindNativeUnreservedTestInvocation(operation, cohort, active) {
+  const pending = NATIVE_UNRESERVED_TEST_INVOCATIONS.get(cohort);
+  if (!pending) return null;
+  NATIVE_UNRESERVED_TEST_INVOCATIONS.delete(cohort);
+  if (active.cohort !== cohort || active.transactionId !== pending.transactionId ||
+      canonicalJson(active.events) !== canonicalJson(pending.events)) {
+    refuse('Native unreserved test invocation does not match the active genuine operation',
+      'UNSUPPORTED_NATIVE_SOURCE', 'TEST_INVOCATION_REQUEST_MISMATCH');
+  }
+  return { pending, used: false };
+}
+
+async function withNativeCareContinuityInvocation({ operation, cohort, ticket, roots, replay = false, run } = {}) {
+  if (!operation || !cohort || !ticket || typeof run !== 'function' || NATIVE_CONTINUITY_INVOCATIONS.has(operation)) {
+    refuse('Native continuity invocation state is invalid');
+  }
+  const channel = nativeCareContinuityChannel();
+  const nativeInvocation = { cohort, ticket, used: false, run };
+  NATIVE_CONTINUITY_INVOCATIONS.set(operation, nativeInvocation);
+  const authority = require('./pilot-component-authority');
+  try {
+    const cadenceInvocation = channel.createInvocation({ roots, cohort, ticket,
+      operation: cadence => replay
+        ? authority.executeNativeContinuityReplay(operation, ticket, cadence)
+        : authority.executeNativeUnreservedContinuity(operation, ticket, cadence) });
+    const result = await channel.executeInvocation(cadenceInvocation);
+    if (!nativeInvocation.used) refuse('Native continuity invocation was not consumed');
+    return result;
+  } finally { NATIVE_CONTINUITY_INVOCATIONS.delete(operation); }
 }
 
 function installationScopeSha256({ roots, terrariumId, incarnation }) {
@@ -296,40 +365,49 @@ async function handleContinuityMergeLocked({
   seqState,
   installationScopeSha256,
   costs,
-  fault = () => {}
+  careContinuityEnabled = false,
+  writerTicket = null,
+  fault = () => {},
+  nativeTestInvocation = null
 }) {
   const { transactionId, events } = ctx;
   const reqHash = sha256(canonicalJson({ kind: CONTINUITY_KIND, installationScopeSha256, events }));
   const noops = NOOP_REQUESTS.get(ctx.cohort) || new Map();
   NOOP_REQUESTS.set(ctx.cohort, noops);
+  const authority = require('./pilot-component-authority');
   const previousNoop = noops.get(transactionId);
   if (previousNoop && previousNoop.requestDigest !== reqHash) throw new BlockedStateError('Continuity NOOP transaction identity conflicts');
-  if (previousNoop) return { ...previousNoop.result, replayed: true };
-  const durableNoop = require('./pilot-component-authority').readNativeContinuityNoop(operation, reqHash);
-  if (durableNoop) return { ...durableNoop, replayed: true };
-
-  // Replay fast-path: recover original counts from the retained publication record,
-  // never from an in-memory-only field that a reopen would have dropped.
   const prior = processedTransactions.get(transactionId);
-  if (prior) {
-    if (prior.kind !== CONTINUITY_KIND || (prior.requestDigest || prior.hash) !== reqHash) {
-      throw new BlockedStateError(`Transaction ID "${transactionId}" conflict: duplicate ID with conflicting input`);
-    }
-    if (prior.disposition === 'NOOP') {
-      throw new BlockedStateError('Source NOOP receipt alone cannot establish prior completion');
-    }
-    const original = publicationsMap.get(prior.sequence) || prior;
-    const delta = original.projectedOperation?.deltaEvents || [];
-    return {
-      transactionId,
-      sequence: prior.sequence,
-      digest: prior.digest,
-      status: 'COMMITTED',
-      replayed: true,
-      added: delta.length,
-      noOps: events.length - delta.length
-    };
+  if (prior && (prior.kind !== CONTINUITY_KIND || (prior.requestDigest || prior.hash) !== reqHash)) {
+    throw new BlockedStateError(`Transaction ID "${transactionId}" conflict: duplicate ID with conflicting input`);
   }
+  const durableNoop = authority.readNativeContinuityNoop(operation, reqHash);
+  if (prior?.disposition === 'NOOP' && !previousNoop && !durableNoop) {
+    throw new BlockedStateError('Source NOOP receipt alone cannot establish prior completion');
+  }
+  const replayCandidate = Boolean(previousNoop || durableNoop || prior);
+  const replay = () => {
+    const currentNoop = noops.get(transactionId);
+    if (currentNoop) {
+      if (currentNoop.requestDigest !== reqHash) throw new BlockedStateError('Continuity NOOP transaction identity conflicts');
+      return { ...currentNoop.result, replayed: true };
+    }
+    const protectedNoop = authority.readNativeContinuityNoop(operation, reqHash);
+    if (protectedNoop) return { ...protectedNoop, replayed: true };
+    const current = processedTransactions.get(transactionId);
+    if (!current || current.kind !== CONTINUITY_KIND || (current.requestDigest || current.hash) !== reqHash || current.disposition === 'NOOP') {
+      throw new BlockedStateError('Continuity replay receipt changed before protected validation');
+    }
+    const original = publicationsMap.get(current.sequence) || current;
+    const delta = original.projectedOperation?.deltaEvents || [];
+    return { transactionId, sequence: current.sequence, digest: current.digest, status: 'COMMITTED',
+      replayed: true, added: delta.length, noOps: events.length - delta.length };
+  };
+  if (replayCandidate && careContinuityEnabled) {
+    return withNativeCareContinuityInvocation({ operation, cohort: ctx.cohort, ticket: writerTicket,
+      roots, replay: true, run: replay });
+  }
+  if (replayCandidate) return replay();
 
   if (!Array.isArray(events)) throw new TypeError('mergeContinuity events must be an array');
   for (const event of events) validateEvent(event, 'mergeContinuity');
@@ -344,6 +422,8 @@ async function handleContinuityMergeLocked({
   let committedDigest = null;
 
   const persistBoundary = async () => {
+    if (careContinuityEnabled) require('./pilot-component-authority')
+      .assertHeldNativeContinuityScope(operation);
     require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(ctx.cohort);
     assertNoPendingReservations(roots);
     // Inside the real native lock, after native validations, before the write.
@@ -379,14 +459,32 @@ async function handleContinuityMergeLocked({
     costs.journal.bytes += Buffer.byteLength(canonicalJson(plannedDelta));
   };
 
+  const fireNativeTestFault = async point => {
+    if (!nativeTestInvocation || nativeTestInvocation.used || nativeTestInvocation.pending.point !== point) return;
+    const native = NATIVE_CONTINUITY_INVOCATIONS.get(operation);
+    if (!native || native.cohort !== ctx.cohort || !native.ticket) {
+      refuse('Native unreserved test invocation lacks the owner channel',
+        'UNSUPPORTED_NATIVE_SOURCE', 'TEST_INVOCATION_OWNER_MISSING');
+    }
+    require('./pilot-component-authority').assertHeldNativeContinuityScope(operation);
+    require('./pilot-care-continuity-authority').assertCohortTicket(ctx.cohort,
+      native.ticket, 'writer');
+    nativeTestInvocation.used = true;
+    await nativeTestInvocation.pending.onFault(point, Object.freeze({ transactionId, path: CONTINUITY_REL_PATH }));
+  };
+
   // Injected lock: wraps the ENTIRE native critical section.
-  const injectedWithLock = (lockPath, work, options) => withFileMutationLock(lockPath, async () => {
+  const runLockedNative = async work => {
+    if (careContinuityEnabled) require('./pilot-component-authority').assertHeldNativeContinuityScope(operation);
     require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(ctx.cohort);
     require('./pilot-component-authority').assertNativeContinuityPreimage(operation);
     assertNoPendingReservations(roots);
     preimage = readAuthorityPresence(roots);
+    await fireNativeTestFault('held-before-native');
 
     const outcome = await work();
+    if (careContinuityEnabled) require('./pilot-component-authority')
+      .assertHeldNativeContinuityScope(operation);
 
     if (outcome.added > 0) {
       require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(ctx.cohort);
@@ -399,6 +497,9 @@ async function handleContinuityMergeLocked({
         throw new BlockedStateError('Flushed continuity encoding is unsupported');
       }
       fault('after-flush-before-committed', { transactionId, path: CONTINUITY_REL_PATH });
+      await fireNativeTestFault('after-flush-before-committed');
+      if (careContinuityEnabled) require('./pilot-component-authority')
+        .assertHeldNativeContinuityScope(operation);
       const nextSeq = String(BigInt(seqState.lastSequence) + 1n);
       const record = buildContinuityPublicationRecord({
         sequence: nextSeq,
@@ -417,6 +518,8 @@ async function handleContinuityMergeLocked({
       OPERATION_PHASES.set(operation, Object.freeze({ transactionId, requestDigest: reqHash,
         bytes: Buffer.from(flushed.bytes), publication: record, phase: 'NATIVE_COMMITTED' }));
       require('./pilot-component-authority').advanceNativeContinuityCustody(operation);
+      if (careContinuityEnabled) require('./pilot-component-authority')
+        .assertHeldNativeContinuityScope(operation);
       appendPublicationRecord(pubsDir, record);
       costs.journal.count += 1;
       costs.journal.bytes += Buffer.byteLength(canonicalJson(record));
@@ -443,6 +546,8 @@ async function handleContinuityMergeLocked({
         publicationSequence: nextSeq,
         publicationDigest: record.digest
       });
+      if (careContinuityEnabled) require('./pilot-component-authority')
+        .assertHeldNativeContinuityScope(operation);
       processedTransactions.set(transactionId, record);
       removePreparedIntent(intentsDir, transactionId);
       OPERATION_PHASES.set(operation, Object.freeze({ transactionId, publication: record, phase: 'CHECKPOINTED' }));
@@ -458,7 +563,13 @@ async function handleContinuityMergeLocked({
       processedTransactions.set(transactionId, receipt);
     }
     return outcome;
-  }, options);
+  };
+
+  const injectedWithLock = (lockPath, work, options) => {
+    if (!careContinuityEnabled) return withFileMutationLock(lockPath, () => runLockedNative(work), options);
+    return withNativeCareContinuityInvocation({ operation, cohort: ctx.cohort, ticket: writerTicket,
+      roots, run: () => runLockedNative(work) });
+  };
 
   const continuityService = createKeeperContinuityService({
     notesDir: canonicalN(roots),
@@ -509,6 +620,7 @@ async function runCohortContinuityMerge({
   processedTransactions,
   seqState,
   costs,
+  writerTicket = null,
   fault = () => {}
 }) {
   const active = require('./pilot-file-cohort').getActiveContinuityOperation(operation);
@@ -519,10 +631,13 @@ async function runCohortContinuityMerge({
     throw new BlockedStateError('continuity_merge is blocked in a non-continuity-enabled cohort');
   }
   const installBinding = assertInstallationContext(installationContext, { cohort });
+  const careContinuityEnabled = require('./pilot-file-cohort').getEnrolledPilotCohort(cohort)?.careContinuityEnabled === true;
+  if (careContinuityEnabled) require('./pilot-component-authority').assertCareContinuityWriterReady(cohort, writerTicket);
   require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
   const scopeSha = installationScopeSha256({
     roots: installBinding.roots, terrariumId: installBinding.terrariumId, incarnation: installBinding.incarnation
   });
+  const nativeTestInvocation = bindNativeUnreservedTestInvocation(operation, cohort, active);
   return handleContinuityMergeLocked({
     operation,
     ctx: Object.freeze({ transactionId, events: active.events, installationContext, installationScopeSha256: scopeSha, cohort }),
@@ -536,7 +651,10 @@ async function runCohortContinuityMerge({
     seqState,
     installationScopeSha256: scopeSha,
     costs,
-    fault
+    careContinuityEnabled,
+    writerTicket,
+    fault,
+    nativeTestInvocation
   });
 }
 
@@ -565,6 +683,8 @@ module.exports = {
   readAuthorityPresence,
   buildContinuityPublicationRecord,
   getNativeContinuityOperationProof,
+  runNativeContinuityInvocation,
+  createNativeUnreservedContinuityTestInvocation,
   runCohortContinuityMerge,
   MAX_EVENTS
 };

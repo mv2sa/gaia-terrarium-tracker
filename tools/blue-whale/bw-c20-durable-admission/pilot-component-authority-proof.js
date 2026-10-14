@@ -30,20 +30,28 @@ function readCandidate(file) {
   } finally { fs.closeSync(fd); }
 }
 
-function authenticateEnvelope(inst, domain, raw) {
+function authenticatePublicEnvelope(publicIdentity, domain, raw) {
   const envelope = parseStrict(Buffer.from(raw, 'utf8'));
   const payload = envelope.payload;
-  if (!payload || payload.authorityId !== inst.authorityId || payload.keyId !== inst.keyId ||
-      !verifyFramedAttestation({ publicKey: inst.publicKey, domain, payload, signatureHex: envelope.signature })) {
+  if (!payload || payload.authorityId !== publicIdentity.authorityId || payload.keyId !== publicIdentity.keyId ||
+      !verifyFramedAttestation({ publicKey: publicIdentity.publicKey, domain, payload, signatureHex: envelope.signature })) {
     corrupt('Signed authority identity or signature mismatch');
   }
   return envelope;
 }
 
 function validateAuthenticatedRows({ inst, headRow, enrollRow, allocationRecord }) {
-  const enrollment = authenticateEnvelope(inst, DOMAIN_ENROLLMENT, enrollRow.signed_enrollment_json).payload;
-  const head = authenticateEnvelope(inst, DOMAIN_HANDOFF, headRow.signed_head_json).payload;
-  const v9Preference = enrollment.contractVersion === 9;
+  return validateAuthenticatedRowsWithPublicIdentity({
+    publicIdentity: { authorityId: inst.authorityId, keyId: inst.keyId, publicKey: inst.publicKey },
+    headRow, enrollRow, allocationRecord
+  });
+}
+
+function validateAuthenticatedRowsWithPublicIdentity({ publicIdentity, headRow, enrollRow, allocationRecord }) {
+  const enrollment = authenticatePublicEnvelope(publicIdentity, DOMAIN_ENROLLMENT, enrollRow.signed_enrollment_json).payload;
+  const head = authenticatePublicEnvelope(publicIdentity, DOMAIN_HANDOFF, headRow.signed_head_json).payload;
+  const v9Preference = enrollment.contractVersion === 9 || enrollment.contractVersion === 10 &&
+    require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment);
   if (v9Preference !== Object.prototype.hasOwnProperty.call(head, 'lengthPreferenceTip') ||
       (v9Preference && (!head.lengthPreferenceTip || typeof head.lengthPreferenceTip !== 'object' || Array.isArray(head.lengthPreferenceTip)))) {
     corrupt('Handoff preference tip presence differs from the signed source contract');
@@ -67,7 +75,11 @@ function validateAuthenticatedRows({ inst, headRow, enrollRow, allocationRecord 
   return { enrollment, head };
 }
 
-function verifyCandidateChain({ inst, headRow }) {
+function verifyCandidateAncestry({ authorityRoot, publicIdentity, headRow, readCandidateFile = readCandidate,
+  readCutRow, readRetainedObject }) {
+  if (typeof readCutRow !== 'function' || typeof readRetainedObject !== 'function') {
+    throw new TypeError('Authenticated ancestry requires read-only cut and retained-object readers');
+  }
   let currentCutSha = headRow.cut_sha256;
   let currentOrdinal = headRow.ordinal;
   const candidateChain = [];
@@ -76,7 +88,7 @@ function verifyCandidateChain({ inst, headRow }) {
 
   while (currentCutSha) {
     const candidateRel = path.join('candidates', `cut-${currentOrdinal}-${currentCutSha}.json`);
-    const candidateFull = path.join(inst.authorityRoot, 'retained', candidateRel);
+    const candidateFull = path.join(authorityRoot, 'retained', candidateRel);
 
     if (!fs.existsSync(candidateFull)) {
       const err = new Error(`Retained candidate closure missing: ${candidateFull}`);
@@ -86,16 +98,16 @@ function verifyCandidateChain({ inst, headRow }) {
 
     let candidate;
     try {
-      candidate = readCandidate(candidateFull);
+      candidate = readCandidateFile(candidateFull);
       validateCandidateShape(candidate);
       const { sha256: _s, ...wSha } = candidate;
       if (computeCutSha256(wSha) !== candidate.sha256 || candidate.sha256 !== currentCutSha) {
         throw new Error(`Candidate wire digest mismatch for cut ${currentCutSha}`);
       }
       if (candidate.ordinal !== currentOrdinal || candidateChain.length >= 5000) corrupt('Invalid candidate ordinal or ancestry quota');
-      const cutRow = inst.db.prepare('SELECT * FROM authority_cuts WHERE cut_sha256 = ?').get(currentCutSha);
+      const cutRow = readCutRow(currentCutSha);
       if (!cutRow) corrupt('Missing committed ancestor attestation');
-      const payload = authenticateEnvelope(inst, DOMAIN_HANDOFF, cutRow.signed_handoff_json).payload;
+      const payload = authenticatePublicEnvelope(publicIdentity, DOMAIN_HANDOFF, cutRow.signed_handoff_json).payload;
       const descriptor = candidate.new_objects.find(object => object.role === 'descriptor');
       if (payload.cutSha256 !== candidate.sha256 || payload.ordinal !== candidate.ordinal ||
           payload.terrariumId !== headRow.terrarium_id || payload.seedSha256 !== candidate.seed.sha256 ||
@@ -114,8 +126,8 @@ function verifyCandidateChain({ inst, headRow }) {
       objectCount += 1;
       objectBytes += obj.size;
       if (objectCount > 5000 || objectBytes > 512 * 1024 * 1024) corrupt('Retained ancestry exceeds unchanged artifact quota');
-      const objDest = path.join(inst.authorityRoot, 'retained', 'objects', obj.rel_path);
-      safeFdRead(objDest, obj.size, obj.sha256);
+      const objDest = path.join(authorityRoot, 'retained', 'objects', obj.rel_path);
+      readRetainedObject(objDest, obj.size, obj.sha256);
     }
 
     candidateChain.unshift(candidate);
@@ -143,6 +155,16 @@ function verifyCandidateChain({ inst, headRow }) {
         canonicalJson(current.files.after) !== canonicalJson(parent.files.through)) corrupt('Authenticated ancestry linkage is inconsistent');
   }
   return candidateChain;
+}
+
+function verifyCandidateChain({ inst, headRow }) {
+  return verifyCandidateAncestry({
+    authorityRoot: inst.authorityRoot,
+    publicIdentity: { authorityId: inst.authorityId, keyId: inst.keyId, publicKey: inst.publicKey },
+    headRow,
+    readCutRow: sha => inst.db.prepare('SELECT * FROM authority_cuts WHERE cut_sha256 = ?').get(sha),
+    readRetainedObject: safeFdRead
+  });
 }
 
 function buildAuthenticatedProof({ inst, statePriv, expectedTerrariumId }) {
@@ -227,6 +249,10 @@ function executeRebindEnrollment({
 }
 
 module.exports = {
+  authenticatePublicEnvelope,
+  validateAuthenticatedRowsWithPublicIdentity,
+  readRetainedCandidateFile: readCandidate,
+  verifyCandidateAncestry,
   validateAuthenticatedRows,
   verifyCandidateChain,
   buildAuthenticatedProof,

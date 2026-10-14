@@ -196,7 +196,9 @@ function createCarePreferenceResolver({ fsImpl = nodeFs, pathImpl = nodePath, cu
       fail('ENROLLMENT_BINDING');
     }
     const auth = { inst, enrollment, enrollmentSha256, allocationRecord };
-    if (auth.enrollment.contractVersion !== 9 || !auth.enrollment.enabledCohorts?.includes('care_preference_replace') ||
+    if ((auth.enrollment.contractVersion !== 9 && !(auth.enrollment.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(auth.enrollment))) ||
+        !auth.enrollment.enabledCohorts?.includes('care_preference_replace') ||
         !auth.enrollment.enabledCohorts.includes('care_length_append')) fail('SIGNED_PREFERENCE_V9_REQUIRED');
     const record = records.validateAllocationV2(auth.allocationRecord, {
       authorityId: inst.authorityId, terrariumId: auth.enrollment.terrariumId,

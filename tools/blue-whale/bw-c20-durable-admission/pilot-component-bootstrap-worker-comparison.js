@@ -24,4 +24,31 @@ async function compareCuts(config, c1Control, c2Control) {
   };
 }
 
-module.exports = { compareCuts };
+function assertFreshPhase2Base(bootstrap, config, careContinuityEnabled = false) {
+  if (config.expectedBaseSha256 && bootstrap.base.sha256 !== config.expectedBaseSha256) {
+    bootstrap.close();
+    throw new Error('Fresh process base differs from the expected preceding cut');
+  }
+  if (careContinuityEnabled) require('./pilot-care-continuity-worker').assertFreshC1Head(bootstrap, config);
+}
+
+function assertFreshPhase3Base(bootstrap, config, careContinuityEnabled = false) {
+  if (config.expectedBaseSha256 && bootstrap.base.sha256 !== config.expectedBaseSha256) {
+    throw new Error(`Phase 3 expected base ${config.expectedBaseSha256}, got ${bootstrap.base.sha256}`);
+  }
+  if (careContinuityEnabled && config.expectedHeadSha256 && bootstrap.state.headSha256 !== config.expectedHeadSha256) {
+    bootstrap.close();
+    throw new Error('Fresh v10 P3 head differs from the expected C2 handoff');
+  }
+}
+
+function preparePilotControlArchivePair(options) {
+  return require('./pilot-control-offline-comparison').preparePilotControlArchivePair(options);
+}
+
+function runPreparedPilotControlComparison(options) {
+  return require('./pilot-control-offline-comparison').runPreparedPilotControlComparison(options);
+}
+
+module.exports = { compareCuts, assertFreshPhase2Base, assertFreshPhase3Base,
+  preparePilotControlArchivePair, runPreparedPilotControlComparison };

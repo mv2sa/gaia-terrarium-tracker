@@ -25,13 +25,15 @@ const { handleObsAppendLocked } = require('./pilot-file-obs');
 const { verifyPilotFileCohortReopen } = require('./pilot-file-reopen');
 
 const ENROLLED_PILOT_COHORTS = new WeakMap();
+const COHORT_SERIALIZATIONS = new WeakMap();
 // Private care-append channel. The cohort arms it from inside its own entity lock
 // immediately before the authority entry point, which consumes it one-shot. There
 // is no exported arm/set function, so a caller cannot supply or forge a journal.
 const CARE_APPEND_CHANNELS = new WeakMap();
 const LENGTH_PREFERENCE_JOURNALS = new WeakMap();
 const cohortMemberAccess = require('./pilot-file-cohort-members').createCohortMemberAccess({
-  enrolledCohorts: ENROLLED_PILOT_COHORTS, preferenceJournals: LENGTH_PREFERENCE_JOURNALS
+  enrolledCohorts: ENROLLED_PILOT_COHORTS, preferenceJournals: LENGTH_PREFERENCE_JOURNALS,
+  careJournals: CARE_APPEND_CHANNELS, serializations: COHORT_SERIALIZATIONS
 });
 const continuityOperations = require('./pilot-file-continuity-operation').createContinuityOperationRegistry();
 const observationOperations = require('./pilot-file-observation-operation').createObservationOperationRegistry();
@@ -63,7 +65,10 @@ function checkIncarnationsComplete(inc, expectedIncarnations) {
   }
 }
 
-function createPilotFileCohort({
+function createPilotFileCohort(options = {}) {
+  const careContinuityEnabled = require('./pilot-component-authority-contract').readCareContinuityFlag(options);
+  if (careContinuityEnabled) require('./pilot-care-continuity-contract').assertCareContinuityOptions(options);
+  const {
   root,
   terrariumId = 'forest-1',
   historyRows = 0,
@@ -83,24 +88,24 @@ function createPilotFileCohort({
   careEnabled = false,
   lengthEnabled = false,
   lengthPreferenceEnabled = false
-} = {}) {
+  } = options;
   if (lengthEnabled && !careEnabled) throw new TypeError('Native length append requires care enablement');
-  if (lengthPreferenceEnabled && (!careEnabled || !lengthEnabled || continuityEnabled || birthEnabled ||
+  if (lengthPreferenceEnabled && (!careEnabled || !lengthEnabled || continuityEnabled && !careContinuityEnabled || birthEnabled ||
       reservedPublication || recoveryEnabled || authOutboxEnabled)) {
     throw new TypeError('Native length preferences require care and length with no optional cohorts');
+  }
+  if (careEnabled && continuityEnabled && !careContinuityEnabled) {
+    throw Object.assign(new Error('careEnabled cannot combine with continuity without careContinuityEnabled'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
   const registry = inputRegistry || {
     version: 1,
     terrariums: [{ id: terrariumId, name: `Generated ${terrariumId}`, has_camera: false, has_sensors: false }],
     contexts: {}
   };
-
   assertTerrariumInRegistry(registry, terrariumId);
-
   if (!root && (!inputRoots || !inputJournalRoot)) {
     throw new TypeError('root directory or explicit roots and journalRoot required');
   }
-
   const roots = Object.freeze(Object.fromEntries(Object.entries(inputRoots || {
     N: path.join(root, 'N'),
     T: path.join(root, 'T'),
@@ -261,6 +266,9 @@ function createPilotFileCohort({
         assertOpen();
         require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
       }
+      // Constructor-supplied fault instrumentation only; runtime callers cannot
+      // fetch the serializer or obtain a ticket through membership metadata.
+      fault('cohort-ticket', Object.freeze({ ticket }));
       return fn(ticket);
     });
   }
@@ -353,9 +361,9 @@ function createPilotFileCohort({
     });
 
     const obsLockKey = path.join(obsDir, fileName);
-    return withEntityLock(relPath, async () => {
+    return withEntityLock(relPath, async ticket => {
       if (careEnabled) await require('./pilot-component-authority')
-        .assertCareOperationIdAvailable(cohort, transactionId);
+        .assertCareOperationIdAvailable(cohort, transactionId, ticket);
       activeObsContextsByLock.set(obsLockKey, callCtx);
       try {
         return await observationStore.appendObservationEntry(obsDir, fileName, frozenRecord, { ...lockOptions, pilotContext: callCtx });
@@ -394,9 +402,9 @@ function createPilotFileCohort({
     });
 
     const lockKey = path.join(roots.N, tid, 'enclosure_baseline.json.mutation-lock');
-    return withEntityLock(relPath, async () => {
+    return withEntityLock(relPath, async ticket => {
       if (careEnabled) await require('./pilot-component-authority')
-        .assertCareOperationIdAvailable(cohort, transactionId);
+        .assertCareOperationIdAvailable(cohort, transactionId, ticket);
       payloadPath(roots.R, relPath, true);
       activeProfileContextsByLock.set(lockKey, callCtx);
       try {
@@ -438,9 +446,9 @@ function createPilotFileCohort({
     });
 
     const lockKey = path.join(roots.N, tid, 'enclosure_baseline.json.mutation-lock');
-    return withEntityLock(relPath, async () => {
+    return withEntityLock(relPath, async ticket => {
       if (careEnabled) await require('./pilot-component-authority')
-        .assertCareOperationIdAvailable(cohort, transactionId);
+        .assertCareOperationIdAvailable(cohort, transactionId, ticket);
       payloadPath(roots.R, relPath, true);
       activeProfileContextsByLock.set(lockKey, callCtx);
       try {
@@ -462,10 +470,11 @@ function createPilotFileCohort({
     assertOpen();
     validateTransactionId(transactionId);
     events = require('./pilot-component-cut').deepCloneAndFreeze(events);
-    return withEntityLock('continuity', () => continuityOperations.execute({ cohort, transactionId, events }, operation =>
+    return withEntityLock('continuity', ticket => continuityOperations.execute({ cohort, transactionId, events }, operation =>
       require('./pilot-file-continuity').runCohortContinuityMerge({ operation,
         continuityEnabled, installationContext, transactionId, events, cohort, roots, incarnations,
-        intentsDir, pubsDir, stateDir, publicationsMap, processedTransactions, seqState, costs, fault })));
+        intentsDir, pubsDir, stateDir, publicationsMap, processedTransactions, seqState, costs, fault,
+        writerTicket: ticket })));
   }
 
   const { reserveContinuity, publishReservedContinuity } = require('./pilot-file-continuity-reserved').createReservedCohortMethods({
@@ -669,6 +678,7 @@ function createPilotFileCohort({
       require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
     }
   });
+  COHORT_SERIALIZATIONS.set(cohort, serialization);
 
   ENROLLED_PILOT_COHORTS.set(cohort, Object.freeze({
     roots: roots ? Object.freeze({ ...roots }) : null,
@@ -681,7 +691,7 @@ function createPilotFileCohort({
     continuityEnabled: Boolean(continuityEnabled), birthEnabled: Boolean(birthEnabled),
     reservedPublication: Boolean(reservedPublication), recoveryEnabled: Boolean(recoveryEnabled),
     authOutboxEnabled: Boolean(authOutboxEnabled), careEnabled: Boolean(careEnabled), lengthEnabled: Boolean(lengthEnabled),
-    lengthPreferenceEnabled: Boolean(lengthPreferenceEnabled),
+    lengthPreferenceEnabled: Boolean(lengthPreferenceEnabled), careContinuityEnabled: Boolean(careContinuityEnabled),
     freshCareGenesis: Boolean(careEnabled && freshBinding && seqState.lastSequence === '0'), enrolledAtMs: Date.now()
   }));
 
@@ -778,18 +788,8 @@ module.exports = {
   reopenPilotFileCohort,
   validateEnrolledPilotCohort,
   ...cohortMemberAccess,
-  consumeCareJournal,
   getActiveContinuityOperation,
   getActiveObservationOperation,
   getActiveReservationOperation,
   CAP_PROFILE_MAX_BYTES
 };
-
-// One-shot read-and-clear of the private care-append channel. The authority entry
-// point calls this; it is the only consumer and it never arms.
-function consumeCareJournal(cohort) {
-  if (!cohort || typeof cohort !== 'object') return null;
-  const journal = CARE_APPEND_CHANNELS.get(cohort) || null;
-  CARE_APPEND_CHANNELS.delete(cohort);
-  return journal;
-}

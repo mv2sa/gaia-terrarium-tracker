@@ -97,6 +97,8 @@ function createCareConsumerProtocol(deps) {
   if ([isBound, withBoundCadence, getCohortObservationPaths, resolveFileContext, assertReadRequestTransactionsClear]
     .some(fn => typeof fn !== 'function')) throw new TypeError('Care consumer dependencies are incomplete');
 
+  const cadenceChannel = require('./pilot-component-bootstrap-continuity')
+    .createCareContinuityInvocationChannel();
   const serializations = new WeakMap();
   const admissions = new WeakMap();
 
@@ -123,13 +125,14 @@ function createCareConsumerProtocol(deps) {
   function assertReadTicket(cohort, ticket) { return getSerialization(cohort).assertTicket(ticket, 'read'); }
 
   function issueAdmission(cohort, ticket, kind, assertCurrent = null, pin = null,
-    baselinePath = null, signedScope = null, readScope = null, authorityRef = null) {
+    baselinePath = null, signedScope = null, readScope = null, authorityRef = null, continuityCadence = null) {
     const serialization = getSerialization(cohort);
     serialization.assertTicket(ticket, 'read');
     const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
     const validFresh = ['capture_seed', 'enroll'].includes(kind) && serialization.freshGenesis === true;
     const validCold = kind === 'bootstrap' && signedScope && binding.careEnabled === true &&
       Boolean(binding.lengthEnabled) === Boolean(signedScope.lengthEnabled) &&
+      Boolean(binding.careContinuityEnabled) === Boolean(signedScope.careContinuityEnabled) &&
       binding.terrariumId === signedScope.terrariumId && path.resolve(binding.journalRoot) === path.resolve(signedScope.journalRoot) &&
       ['N', 'T', 'R'].every(root => path.resolve(binding.roots[root]) === path.resolve(signedScope.roots[root])) &&
       ['N', 'T', 'R'].every(root => binding.incarnations[root] === signedScope.incarnations[root]);
@@ -141,7 +144,7 @@ function createCareConsumerProtocol(deps) {
     const admission = Object.freeze({});
     admissions.set(admission, {
       cohort, ticket, kind, serialization, assertCurrent, pin, baselinePath, signedScope, readScope,
-      authorityRef,
+      authorityRef, continuityCadence,
       source: readScope?.source || null,
       dbContext: readScope?.dbContext || null,
       fileContext: readScope?.fileContext || null
@@ -159,6 +162,11 @@ function createCareConsumerProtocol(deps) {
       });
     }
     record.serialization.assertTicket(record.ticket, 'read');
+    const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
+    if (binding.careContinuityEnabled) {
+      if (!record.continuityCadence) refusal('CARE_CONTINUITY_CADENCE_REQUIRED');
+      require('./pilot-component-bootstrap-continuity').assertContinuityCadence(record.continuityCadence, binding.roots);
+    }
     if (record.assertCurrent) record.assertCurrent();
     return true;
   }
@@ -198,6 +206,7 @@ function createCareConsumerProtocol(deps) {
     const files = require('./pilot-context').validatePilotContext(fileContext, 'file', source.fileCohort);
     const scope = record.signedScope;
     if (!scope || files.careEnabled !== true || Boolean(files.lengthEnabled) !== Boolean(scope.lengthEnabled) ||
+        Boolean(files.careContinuityEnabled) !== Boolean(scope.careContinuityEnabled) ||
         files.terrariumId !== scope.terrariumId ||
         path.resolve(files.journalRoot) !== path.resolve(scope.journalRoot) ||
         ['N', 'T', 'R'].some(root => path.resolve(files.roots[root]) !== path.resolve(scope.roots[root])) ||
@@ -229,7 +238,8 @@ function createCareConsumerProtocol(deps) {
         path.resolve(expected.journalRoot) !== path.resolve(binding.journalRoot) ||
         ['N', 'T', 'R'].some(root => path.resolve(expected.roots[root]) !== path.resolve(binding.roots[root])) ||
         ['N', 'T', 'R'].some(root => (expected.incarnations || expected.rootIncarnations)[root] !== cohortBinding.incarnations[root]) ||
-        !cohortBinding.careEnabled || Boolean(cohortBinding.lengthEnabled) !== Boolean(expected.lengthEnabled)) {
+        !cohortBinding.careEnabled || Boolean(cohortBinding.lengthEnabled) !== Boolean(expected.lengthEnabled) ||
+        Boolean(cohortBinding.careContinuityEnabled) !== Boolean(expected.careContinuityEnabled)) {
       throw Object.assign(new Error('Care inventory scope differs from its private read admission'), {
         code: 'CARE_READ_ADMISSION_REFUSED', reason: 'CARE_INVENTORY_SCOPE_MISMATCH'
       });
@@ -301,6 +311,14 @@ function createCareConsumerProtocol(deps) {
     });
   }
 
+  function withFreshInstallationCadence(cohort, ticket, operation) {
+    const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
+    if (!binding.careContinuityEnabled) return operation(null);
+    getSerialization(cohort).assertTicket(ticket, ticket.kind);
+    const invocation = cadenceChannel.createInvocation({ roots: binding.roots, cohort, ticket, operation });
+    return cadenceChannel.executeInvocation(invocation);
+  }
+
   function careScopeFor(cohort) {
     const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
     return createCareScope({ roots: binding.roots, terrariumId: binding.terrariumId,
@@ -328,6 +346,7 @@ function createCareConsumerProtocol(deps) {
   // synchronous core.
   function runBoundRead(cohort, kind, frozen, core, suppliedTicket = null) {
     const serialization = getSerialization(cohort);
+    const cohortBinding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
     const beforeAcquire = () => assertReadRequestTransactionsClear({
       cohort, source: frozen.source, authority: frozen.authority || null,
       enrollment: frozen.enrollment || null, dbContext: frozen.dbContext || null
@@ -337,7 +356,7 @@ function createCareConsumerProtocol(deps) {
       beforeAcquire();
       require('./pilot-component-authority').assertCarePendingBeforeBaseline(cohort);
       serialization.assertReadReady();
-      return withBoundCadence(cohort, ticket, async cadence => {
+      const runCadence = () => withBoundCadence(cohort, ticket, async cadence => {
       require('./pilot-component-authority').assertCareReadRequestTransactionsClear({
         cohort, source: frozen.source, authority: frozen.authority || null,
         enrollment: frozen.enrollment || null, dbContext: frozen.dbContext || null,
@@ -345,7 +364,7 @@ function createCareConsumerProtocol(deps) {
       });
       await assertLifecycleClear(cohort);
       const admission = issueAdmission(cohort, ticket, kind, cadence.assertCurrent,
-        cadence.baselinePin, cadence.baselinePath, null, frozen);
+        cadence.baselinePin, cadence.baselinePath, null, frozen, null, cadence.continuity || null);
       try {
         return await withObservationCadence(cohort, observationFiles(cohort), observationCadence => {
           cadence.assertCurrent();
@@ -356,10 +375,12 @@ function createCareConsumerProtocol(deps) {
             lockBoundary: 'observations'
           });
           return core({ ...frozen, careReadAdmission: admission, careReadScope: frozen,
-            careObservationCadence: observationCadence });
+            careObservationCadence: observationCadence, continuity: cadence.continuity || null });
         }, beforeAcquire);
       } finally { revokeAdmission(admission); }
       }, beforeAcquire);
+      return cohortBinding.careContinuityEnabled
+        ? withFreshInstallationCadence(cohort, ticket, runCadence) : runCadence();
     };
     return suppliedTicket ? execute(suppliedTicket) : serialization.runRead(execute);
   }
@@ -382,8 +403,19 @@ function createCareConsumerProtocol(deps) {
       beforeAcquire();
       serialization.assertReadReady();
       const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(cohort);
+      const assertFreshCombinedClear = () => {
+        beforeAcquire();
+        if (!binding.careContinuityEnabled) return;
+        require('./pilot-file-continuity').assertNoPendingReservations(binding.roots);
+        const intents = require('./pilot-file-journal').listPreparedIntents(path.join(binding.journalRoot, 'intents'));
+        if (intents.length) throw refusal('PENDING_UNCERTAIN_APPEND', intents[0].intent?.transactionId || 'unknown');
+      };
+      assertFreshCombinedClear();
       const lockPath = path.join(binding.roots.N, binding.terrariumId, 'enclosure_baseline.json.mutation-lock');
-      return withCareBaselineLock(lockPath, async ({ token, ownerPayload }) => {
+      const runBaseline = continuityCadence => (binding.careContinuityEnabled
+        ? require('./pilot-care-baseline-lock').withCareContinuityBaselineLock
+        : withCareBaselineLock)(lockPath, async ({ token, ownerPayload }) => {
+        assertFreshCombinedClear();
         if (path.resolve(lockPath) !== lockPath) throw refusal('BASELINE_PATH_NOT_CANONICAL');
         privateDirectory(lockPath);
         const pinnedDir = fs.lstatSync(lockPath, { bigint: true });
@@ -413,7 +445,8 @@ function createCareConsumerProtocol(deps) {
           lockBoundary: 'baseline'
         });
         await assertLifecycleClear(cohort);
-        const admission = issueAdmission(cohort, ticket, kind, assertPin, pin, lockPath, null, frozen);
+        const admission = issueAdmission(cohort, ticket, kind, assertPin, pin, lockPath, null, frozen,
+          null, continuityCadence);
         try {
           return await withObservationCadence(cohort, observationFiles(cohort), observationCadence => {
             assertPin();
@@ -424,10 +457,14 @@ function createCareConsumerProtocol(deps) {
               lockBoundary: 'observations'
             });
             return core({ ...frozen, careReadAdmission: admission, careReadScope: frozen,
-              careObservationCadence: observationCadence });
+              careObservationCadence: observationCadence, continuity: continuityCadence });
           }, beforeAcquire);
         } finally { revokeAdmission(admission); }
       }, beforeAcquire);
+      return withFreshInstallationCadence(cohort, ticket, cadence => {
+        assertFreshCombinedClear();
+        return runBaseline(cadence);
+      });
     };
     return suppliedTicket ? execute(suppliedTicket) : serialization.runRead(execute);
   }
@@ -575,23 +612,29 @@ function createCareConsumerProtocol(deps) {
       const state = deps.readAuthenticatedComponentState({ authority, expectedTerrariumId: options.expectedTerrariumId });
       const proof = deps.readAuthenticatedProof({ authority, expectedTerrariumId: options.expectedTerrariumId });
       const enrollment = proof.signedEnrollment.payload;
-       require('./pilot-component-authority-contract').assertSourceContractBindings(enrollment);
-       const lengthEnabled = enrollment.enabledCohorts?.includes('care_length_append') === true;
-       const lengthPreferenceEnabled = enrollment.enabledCohorts?.includes('care_preference_replace') === true;
-       if (![7, 8, 9].includes(enrollment.contractVersion) || !enrollment.enabledCohorts?.includes('care_append') ||
-           lengthEnabled !== [8, 9].includes(enrollment.contractVersion) ||
-           lengthPreferenceEnabled !== (enrollment.contractVersion === 9)) {
-         throw refusal('SIGNED_CARE_V7_OR_V8_REQUIRED');
-       }
+        require('./pilot-component-authority-contract').assertSourceContractBindings(enrollment);
+        const lengthEnabled = enrollment.enabledCohorts?.includes('care_length_append') === true;
+        const lengthPreferenceEnabled = enrollment.enabledCohorts?.includes('care_preference_replace') === true;
+        const careContinuityEnabled = enrollment.contractVersion === 10 && require('./pilot-care-continuity-contract')
+          .isCareContinuityEnrollment(enrollment);
+        if (![7, 8, 9].includes(enrollment.contractVersion) && !careContinuityEnabled ||
+            !enrollment.enabledCohorts?.includes('care_append') ||
+            lengthEnabled !== [8, 9, 10].includes(enrollment.contractVersion) ||
+            lengthPreferenceEnabled !== [9, 10].includes(enrollment.contractVersion)) {
+          throw refusal('SIGNED_CARE_V7_OR_V8_REQUIRED');
+        }
       // V7 stays weight-only; v8 adds only the explicitly signed length writer.
       if (enrollment.enabledCohorts.some(name => ![
-           'observation_append', 'profile_put', 'profile_delete', 'care_append',
-           ...(lengthEnabled ? ['care_length_append'] : []),
-           ...(lengthPreferenceEnabled ? ['care_preference_replace'] : [])
+            'observation_append', 'profile_put', 'profile_delete', 'care_append',
+            ...(lengthEnabled ? ['care_length_append'] : []),
+            ...(lengthPreferenceEnabled ? ['care_preference_replace'] : []),
+            ...(careContinuityEnabled ? ['continuity_merge'] : [])
       ].includes(name))) throw refusal('CARE_OPTIONAL_COMBINATION_UNQUALIFIED');
 
-      deps.validateSourceAllocations({ authority, enrollmentOrState: state });
-      allocationScope = deps.admitAuthorityAllocationScope({ authority, enrollmentOrState: state });
+       deps.validateSourceAllocations({ authority, enrollmentOrState: state });
+       allocationScope = deps.admitAuthorityAllocationScope({ authority, enrollmentOrState: state });
+       if (careContinuityEnabled) require('./pilot-care-continuity-preflight')
+         .assertCareContinuityPreopenSource({ authority, state });
 
       // Open the real cohort publisher owner AFTER protected pending preflight and
       // BEFORE the baseline/observation locks, as required by the lock graph.
@@ -602,7 +645,8 @@ function createCareConsumerProtocol(deps) {
         registry: enrollment.registry,
         incarnations: enrollment.rootIncarnations,
         authenticatedSession: true,
-         careEnabled: true, lengthEnabled, lengthPreferenceEnabled
+        continuityEnabled: careContinuityEnabled, careContinuityEnabled,
+        careEnabled: true, lengthEnabled, lengthPreferenceEnabled
       });
       allocationScope.release();
       allocationScope = null;
@@ -619,7 +663,7 @@ function createCareConsumerProtocol(deps) {
         epoch: enrollment.epoch,
         dbPath: state.dbPath,
         incarnations: Object.freeze({ ...enrollment.rootIncarnations }),
-        lengthEnabled
+        lengthEnabled, careContinuityEnabled
       });
       const bootstrapCore = deps.bootstrapCareColdCore;
       if (typeof bootstrapCore !== 'function') throw new TypeError('Private care cold core is unavailable');
@@ -629,9 +673,12 @@ function createCareConsumerProtocol(deps) {
       return serialization.runRead(ticket => {
         beforeAcquire();
         serialization.assertReadReady();
+        if (careContinuityEnabled) require('./pilot-component-authority').assertCareColdPendingClear(authority, state.terrariumId);
         const binding = require('./pilot-file-cohort').validateEnrolledPilotCohort(fileCohort);
         const lockPath = path.join(binding.roots.N, binding.terrariumId, 'enclosure_baseline.json.mutation-lock');
-        return withCareBaselineLock(lockPath, async ({ token, ownerPayload }) => {
+        const runBaseline = continuityCadence => (careContinuityEnabled
+          ? require('./pilot-care-baseline-lock').withCareContinuityBaselineLock
+          : withCareBaselineLock)(lockPath, async ({ token, ownerPayload }) => {
           if (path.resolve(lockPath) !== lockPath) throw refusal('BASELINE_PATH_NOT_CANONICAL');
           privateDirectory(lockPath);
           const stat = fs.lstatSync(lockPath, { bigint: true });
@@ -667,7 +714,7 @@ function createCareConsumerProtocol(deps) {
             baselineJsonFile: path.join(binding.roots.N, binding.terrariumId, 'enclosure_baseline.json')
           });
           const admission = issueAdmission(fileCohort, ticket, 'bootstrap', assertPin, pin, lockPath,
-            signedScope, null, authority);
+            signedScope, null, authority, continuityCadence);
           try {
             return await withObservationCadence(fileCohort, observationFiles(fileCohort), () => {
               assertPin();
@@ -675,11 +722,19 @@ function createCareConsumerProtocol(deps) {
               require('./pilot-component-authority').assertCareAuthorityTransactionClear({
                 authority, cohort: fileCohort, lockBoundary: 'observations'
               });
-              coreResult = bootstrapCore(options, admission, authority, fileCohort);
+              coreResult = bootstrapCore(continuityCadence ? { ...options, continuity: continuityCadence } : options,
+                admission, authority, fileCohort);
               return coreResult;
             }, beforeAcquire);
           } finally { revokeAdmission(admission); }
         }, beforeAcquire);
+        return careContinuityEnabled
+          ? withFreshInstallationCadence(fileCohort, ticket, async cadence => {
+              require('./pilot-component-authority').assertCareColdPendingClear(authority, state.terrariumId);
+              beforeAcquire();
+              return runBaseline(cadence);
+            })
+          : runBaseline(null);
       }).then(result => {
         transferred = true;
         return result;

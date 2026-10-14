@@ -8,12 +8,13 @@ function createCareCadenceOps(deps) {
     fs, path, privateDirectory, readPrivateJson, currentProcessIdentity, refusal, custodyRefusal,
     assertAuthorityInstance, assertCurrentComponentSession, getBinding, assertSourcePair,
     lifecycleWeakMap, setCadencePin, readMetaPending, assertHistoryMatchesCurrent,
-    withBaselineMutationCadence
+    withBaselineMutationCadence, withInstallationMutationCadence
   } = deps || {};
   for (const [name, value] of Object.entries({
     fs, path, privateDirectory, readPrivateJson, currentProcessIdentity, refusal, custodyRefusal,
     assertAuthorityInstance, getBinding, assertSourcePair,
-    setCadencePin, readMetaPending, assertHistoryMatchesCurrent, withBaselineMutationCadence
+    setCadencePin, readMetaPending, assertHistoryMatchesCurrent, withBaselineMutationCadence,
+    withInstallationMutationCadence
   })) {
     if (name === 'fs' || name === 'path') continue;
     if (typeof value !== 'function') throw new TypeError(`Care cadence requires private ${name}`);
@@ -83,19 +84,22 @@ function createCareCadenceOps(deps) {
     return true;
   }
 
-  function withCareCadence(cohort, fn, beforeAcquire = null) {
+  function withCareCadence(cohort, fn, beforeAcquire = null, ticket = null, ticketKind = 'writer') {
     const binding = getBinding(cohort);
-    return withBaselineMutationCadence(binding.baselineLockPath, async () => {
+    const acquireBaseline = installationCadence => withBaselineMutationCadence(binding.baselineLockPath, async () => {
       assertSourcePair(cohort, binding.source, binding.authority, 'baseline');
       const pin = pinLock(binding.baselineLockPath);
       setCadencePin(binding, pin);
       try {
         assertGenesisOwnerCurrent(binding);
-        return await fn(pin);
+        return await fn(pin, installationCadence);
       } finally {
         setCadencePin(binding, null);
       }
-    }, beforeAcquire);
+    }, beforeAcquire, binding);
+    return binding.careContinuityEnabled
+      ? withInstallationMutationCadence(binding, ticket, ticketKind, acquireBaseline, beforeAcquire)
+      : acquireBaseline(null);
   }
 
   function assertPendingBeforeBaseline(cohort) {
@@ -106,14 +110,14 @@ function createCareCadenceOps(deps) {
     return true;
   }
 
-  function withReadCadence(cohort, assertTicket, operation, beforeAcquire = null) {
+  function withReadCadence(cohort, assertTicket, operation, beforeAcquire = null, ticket = null) {
     if (typeof assertTicket !== 'function' || typeof operation !== 'function') {
       throw new TypeError('Care read cadence requires private ticket and operation closures');
     }
     const binding = getBinding(cohort);
     assertTicket();
     assertPendingBeforeBaseline(cohort);
-    return withCareCadence(cohort, async pin => {
+    return withCareCadence(cohort, async (pin, installationCadence) => {
       assertTicket();
       assertHistoryMatchesCurrent(binding);
       if (binding.session) assertCurrentComponentSession({ authority: binding.authority, session: binding.session, source: binding.source });
@@ -124,11 +128,13 @@ function createCareCadenceOps(deps) {
         assertHistoryMatchesCurrent(binding);
         if (binding.session) assertCurrentComponentSession({ authority: binding.authority, session: binding.session, source: binding.source });
       };
-      return operation(Object.freeze({ assertCurrent, baselinePin: pin, baselinePath: binding.baselineLockPath }));
-    }, beforeAcquire);
+      return operation(Object.freeze({ assertCurrent, baselinePin: pin, baselinePath: binding.baselineLockPath,
+        continuity: installationCadence }));
+    }, beforeAcquire, ticket, 'read');
   }
 
-  return Object.freeze({ assertCadencePin, withCareCadence, assertPendingBeforeBaseline, withReadCadence });
+  return Object.freeze({ pinLock, assertCadencePin, assertGenesisOwnerCurrent, withCareCadence,
+    assertPendingBeforeBaseline, withReadCadence });
 }
 
 module.exports = { createCareCadenceOps };

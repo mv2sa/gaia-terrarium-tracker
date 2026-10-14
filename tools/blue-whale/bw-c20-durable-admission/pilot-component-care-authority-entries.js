@@ -12,7 +12,7 @@ function createAuthorityCareConsumers(deps) {
         resolveFileContext: scope => scope?.fileContext ||
           (scope?.enrollment ? deps.assertEnrollmentCap(scope.enrollment).fileContext : null),
         withBoundCadence: (cohort, ticket, work, beforeAcquire) => deps.careAuthorityProtocol().withReadCadence(
-          cohort, () => protocol.assertReadTicket(cohort, ticket), work, beforeAcquire
+          cohort, () => protocol.assertReadTicket(cohort, ticket), work, beforeAcquire, ticket
         )
       });
     }

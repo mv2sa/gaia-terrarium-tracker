@@ -187,18 +187,14 @@ function compareEngineCut({ engine, oracleSnapshot, targetDir, capture, recon, a
   });
 }
 
-async function executeCutFlow({
+async function ingestControlCut({
   view,
   exec,
   ordinal,
   transport,
   parentPubRecord,
-  outputRoot,
-  denyPaths,
   activeMeter,
   accounting,
-  simulated,
-  engines
 }) {
   const snapshotTag = `cut-${ordinal}-pilot`;
   assertControlViewUnchanged(view, exec);
@@ -230,6 +226,26 @@ async function executeCutFlow({
   activeMeter.startPhase('source-oracle-materialization', { metadata: { cutOrdinal: ordinal } });
   materializeSourceOracle(exec.oracleSnapshot, accounting);
   activeMeter.endPhase('source-oracle-materialization');
+  assertControlViewUnchanged(view, exec);
+  return { snapshotTag, pubRecord, readbacks };
+}
+
+async function executeCutFlow({
+  view,
+  exec,
+  ordinal,
+  transport,
+  parentPubRecord,
+  outputRoot,
+  denyPaths,
+  activeMeter,
+  accounting,
+  simulated,
+  engines
+}) {
+  const { snapshotTag, pubRecord, readbacks } = await ingestControlCut({
+    view, exec, ordinal, transport, parentPubRecord, activeMeter, accounting
+  });
 
   const engineResults = {};
   const archiveIds = {};
@@ -750,5 +766,9 @@ async function runPilotControlComparison({
 module.exports = {
   runPilotControlComparison,
   inspectComponentCapabilities,
-  makeControlPublicationRecord
+  makeControlPublicationRecord,
+  validateDenyPaths,
+  validateRunnerTools,
+  resolveDenyPathsInput,
+  ingestControlCut
 };

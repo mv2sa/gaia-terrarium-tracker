@@ -206,7 +206,9 @@ function createComponentAuthorityPreferences(deps) {
     const prepared = preparation(preparationHandle, inst);
     if (prepared.committed) throw records.mismatch('GENESIS_ALREADY_COMMITTED');
     const enrolled = assertEnrollmentCap(enrollment);
-    if (enrolled.payload.contractVersion !== 9 || enrolled.payload.authorityId !== inst.authorityId ||
+    if (![9, 10].includes(enrolled.payload.contractVersion) ||
+        (enrolled.payload.contractVersion === 10 && !require('./pilot-care-continuity-contract')
+          .isCareContinuityEnrollment(enrolled.payload)) || enrolled.payload.authorityId !== inst.authorityId ||
         enrolled.allocationRecord !== prepared.allocationRecord) throw records.mismatch('GENESIS_ENROLLMENT_BINDING');
     const payload = records.createCataloguePayload({
       authorityId: inst.authorityId, keyId: inst.keyId, terrariumId: enrolled.payload.terrariumId,
@@ -555,7 +557,19 @@ function createComponentAuthorityPreferences(deps) {
     });
   }
 
-  async function replaceLengthPreferenceForCohort(cohort, input) {
+  async function replaceLengthPreferenceForCohort(cohort, input, ticket = null) {
+    const protocol = careAuthorityProtocol();
+    const binding = protocol.preferenceBinding(cohort);
+    const request = require('./pilot-file-length-preference').snapshotRequest(input);
+    if (!binding.careContinuityEnabled) return replaceLengthPreferenceCore(cohort, request);
+    return protocol.withCareContinuityCadence(cohort, ticket, async () => {
+      await protocol.assertCareContinuityOperationIdAvailable(cohort, request.operationId, ticket);
+      return replaceLengthPreferenceCore(cohort, request, ticket);
+    },
+      () => protocol.assertPreferenceSourcePair(cohort));
+  }
+
+  async function replaceLengthPreferenceCore(cohort, input, ticket = null) {
     const { snapshotRequest, canonicalLengthPreferenceRequestDigest } = require('./pilot-file-length-preference');
     const request = snapshotRequest(input);
     const protocol = careAuthorityProtocol();
@@ -601,7 +615,7 @@ function createComponentAuthorityPreferences(deps) {
           throw records.mismatch('NOOP_CURRENT_CHANGED');
         }
         return read;
-      }, () => protocol.assertPreferenceSourcePair(cohort));
+      }, () => protocol.assertPreferenceSourcePair(cohort), ticket);
       const fileTransaction = journal.transactionFor(request.operationId);
       const currentPublication = initial.current.publication;
       if (!fileTransaction || fileTransaction.kind !== 'care_preference_replace' ||
@@ -743,7 +757,7 @@ function createComponentAuthorityPreferences(deps) {
       }, () => {
         protocol.assertPreferenceSourcePair(cohort);
         assertNoForeignPending(state.inst, state);
-      });
+      }, ticket);
       return nativeResult;
     } catch (error) {
       operationError = error;

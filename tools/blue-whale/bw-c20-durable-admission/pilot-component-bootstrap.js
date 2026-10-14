@@ -178,6 +178,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       signedEnrollPayload.enabledCohorts.includes('care_length_append'));
     const preferenceDeclared = Boolean(Array.isArray(signedEnrollPayload.enabledCohorts) &&
       signedEnrollPayload.enabledCohorts.includes('care_preference_replace'));
+    const careContinuityDeclared = signedEnrollPayload.contractVersion === 10 && require('./pilot-care-continuity-contract')
+      .isCareContinuityEnrollment(signedEnrollPayload);
     // Protected care pending wins before source allocation validation, reopening,
     // or owner cleanup. This preflight only authenticates the signed enrollment and
     // reads private authority metadata.
@@ -193,16 +195,18 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       );
       const allowedCareCohorts = ['observation_append', 'profile_put', 'profile_delete', 'care_append',
         ...(lengthDeclared ? ['care_length_append'] : []),
-        ...(preferenceDeclared ? ['care_preference_replace'] : [])];
-      if (![7, 8, 9].includes(signedEnrollPayload.contractVersion) ||
-          (lengthDeclared !== [8, 9].includes(signedEnrollPayload.contractVersion)) ||
-          (preferenceDeclared !== (signedEnrollPayload.contractVersion === 9)) ||
+        ...(preferenceDeclared ? ['care_preference_replace'] : []),
+        ...(careContinuityDeclared ? ['continuity_merge'] : [])];
+      if (![7, 8, 9].includes(signedEnrollPayload.contractVersion) && !careContinuityDeclared ||
+          (lengthDeclared !== ([8, 9, 10].includes(signedEnrollPayload.contractVersion))) ||
+          (preferenceDeclared !== ([9, 10].includes(signedEnrollPayload.contractVersion))) ||
           signedEnrollPayload.enabledCohorts.some(name => !allowedCareCohorts.includes(name))) {
         throw new BlockedStateError('Signed care optional combination is not qualified');
       }
       const enrolledSource = require('./pilot-file-cohort').validateEnrolledPilotCohort(fileCohort);
         if (!enrolledSource.careEnabled || Boolean(enrolledSource.lengthEnabled) !== lengthDeclared ||
-           Boolean(enrolledSource.lengthPreferenceEnabled) !== preferenceDeclared ||
+            Boolean(enrolledSource.lengthPreferenceEnabled) !== preferenceDeclared ||
+            Boolean(enrolledSource.careContinuityEnabled) !== careContinuityDeclared ||
           enrolledSource.terrariumId !== state.terrariumId ||
           path.resolve(enrolledSource.journalRoot) !== path.resolve(state.journalRoot) ||
           ['N', 'T', 'R'].some(root => path.resolve(enrolledSource.roots[root]) !== path.resolve(state.roots[root])) ||
@@ -277,6 +281,7 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       incarnations: rootIncarnations,
       authenticatedSession: true,
       continuityEnabled: Boolean(continuity),
+      careContinuityEnabled: careContinuityDeclared,
       birthEnabled: birthDeclared,
       reservedPublication: reservedPublicationDeclared,
       recoveryEnabled: recoveryDeclared,

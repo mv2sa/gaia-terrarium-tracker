@@ -49,9 +49,9 @@ function createCarePreferenceOperationOps(deps) {
     return assertHistoryMatchesCurrent(binding, preferenceOwner);
   }
 
-  function withPreferenceReadCadence(cohort, operation, beforeAcquire = null) {
+  function withPreferenceReadCadence(cohort, operation, beforeAcquire = null, ticket = null) {
     if (typeof operation !== 'function') throw new TypeError('Preference read cadence operation is required');
-    return withCareCadence(cohort, operation, beforeAcquire);
+    return withCareCadence(cohort, operation, beforeAcquire, ticket, 'writer');
   }
 
   function issuePreferenceOperation(cohort, request, requestDigest, expectedCurrent, toVersion) {
@@ -91,14 +91,14 @@ function createCarePreferenceOperationOps(deps) {
     return true;
   }
 
-  function withPreferenceCadence(cohort, cap, operation, beforeAcquire = null) {
+  function withPreferenceCadence(cohort, cap, operation, beforeAcquire = null, ticket = null) {
     if (typeof operation !== 'function') throw new TypeError('Preference cadence operation is required');
     const record = operations.lookup(cap);
     if (record.preference !== true || record.binding !== getBinding(cohort)) throw refusal('PREFERENCE_OPERATION_SCOPE');
     return withCareCadence(cohort, async pin => {
       assertPreferenceOperationBoundary(cap, 'cadence-enter');
       return operation(record.binding, pin);
-    }, beforeAcquire);
+    }, beforeAcquire, ticket, 'writer');
   }
 
   function releasePreferenceOperation(cap) {

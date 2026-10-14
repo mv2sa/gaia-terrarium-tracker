@@ -111,7 +111,10 @@ function seedTerrariumFixtureData({
   return { residentActive, residentArchived };
 }
 
-function createPilotFileFixture({
+function createPilotFileFixture(options = {}) {
+  const careContinuityEnabled = require('./pilot-component-authority-contract').readCareContinuityFlag(options);
+  if (careContinuityEnabled) require('./pilot-care-continuity-contract').assertCareContinuityOptions(options);
+  const {
   root,
   terrariumId = 'forest-1',
   historyRows = 10,
@@ -126,7 +129,7 @@ function createPilotFileFixture({
   careEnabled = false,
   lengthEnabled = false,
   lengthPreferenceEnabled = false
-} = {}) {
+  } = options;
   if (!root || typeof root !== 'string' || !path.isAbsolute(root)) {
     throw new TypeError('Absolute root directory path required');
   }
@@ -179,7 +182,8 @@ function createPilotFileFixture({
     authOutboxEnabled: Boolean(authOutboxEnabled),
     careEnabled: Boolean(careEnabled),
     lengthEnabled: Boolean(lengthEnabled),
-    lengthPreferenceEnabled: Boolean(lengthPreferenceEnabled)
+    lengthPreferenceEnabled: Boolean(lengthPreferenceEnabled),
+    careContinuityEnabled
   });
 
   function cleanup() {
