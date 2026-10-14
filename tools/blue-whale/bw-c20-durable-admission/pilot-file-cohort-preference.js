@@ -21,7 +21,7 @@ function createLengthPreferenceOperation({
     assertOpen();
     if (!isEnabled) return blockedUnsupported('length_preference', 'LENGTH_PREFERENCE_DISABLED');
     const frozenRequest = require('./pilot-file-length-preference').snapshotRequest(request);
-    return withEntityLock(`${terrariumId}/care/resident-length-preferences.json`, async () => {
+    return withEntityLock(`${terrariumId}/care/resident-length-preferences.json`, async ticket => {
       const journal = require('./pilot-file-length-preference-journal').createLengthPreferenceJournal({
         terrariumId, roots, incarnations, intentsDir, pubsDir, stateDir, publicationsMap,
         processedTransactions, seqState, costs, request: frozenRequest,
@@ -29,7 +29,7 @@ function createLengthPreferenceOperation({
       });
       registerJournal(cohort, journal);
       try {
-        return await require('./pilot-component-authority').replaceLengthPreferenceForCohort(cohort, frozenRequest);
+        return await require('./pilot-component-authority').replaceLengthPreferenceForCohort(cohort, frozenRequest, ticket);
       } finally { registerJournal(cohort, null); }
     });
   };

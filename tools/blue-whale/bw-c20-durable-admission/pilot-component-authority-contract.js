@@ -149,6 +149,18 @@ const AUTH_FILES = Object.freeze(['pilot-auth-outbox.js', 'pilot-auth-custody.js
   '../../../lib/auth-v2/credential-cleanup.js', '../../../lib/auth-v2/auth-schema.js',
   '../../../lib/auth-v2/secure-auth-db.js', '../../../lib/auth-v2/runtime-ownership.js']);
 
+function readCareContinuityFlag(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) return false;
+  let descriptor;
+  try { descriptor = Object.getOwnPropertyDescriptor(options, 'careContinuityEnabled'); }
+  catch (_) { throw Object.assign(new Error('Care continuity opt-in is not inspectable'), { code: 'SOURCE_CONTRACT_MISMATCH' }); }
+  if (!descriptor) return false;
+  if (!Object.hasOwn(descriptor, 'value') || typeof descriptor.value !== 'boolean') {
+    throw Object.assign(new Error('careContinuityEnabled must be an explicit boolean data property'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  return descriptor.value;
+}
+
 function assertReviewedWriters(writers) {
   if (!Array.isArray(writers) || !writers.length || !writers.includes('sensor-authority') ||
       new Set(writers).size !== writers.length || writers.some(writer => !REVIEWED_WRITERS.includes(writer))) {
@@ -156,9 +168,35 @@ function assertReviewedWriters(writers) {
   }
 }
 
+function readSourceContractOptions(options) {
+  if (options === undefined) return Object.create(null);
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw Object.assign(new Error('Source contract options must be plain data'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  const values = Object.create(null);
+  for (const name of ['continuityEnabled', 'birthEnabled', 'reservedPublication', 'recoveryEnabled',
+    'authOutboxEnabled', 'careEnabled', 'lengthEnabled', 'lengthPreferenceEnabled', 'careContinuityEnabled']) {
+    let descriptor;
+    try { descriptor = Object.getOwnPropertyDescriptor(options, name); }
+    catch (_) { throw Object.assign(new Error(`Source contract option ${name} is not inspectable`), { code: 'SOURCE_CONTRACT_MISMATCH' }); }
+    if (!descriptor) continue;
+    if (!Object.hasOwn(descriptor, 'value')) {
+      throw Object.assign(new Error(`Source contract option ${name} must be a data property`), { code: 'SOURCE_CONTRACT_MISMATCH' });
+    }
+    values[name] = descriptor.value;
+  }
+  if (Object.hasOwn(values, 'careContinuityEnabled') && typeof values.careContinuityEnabled !== 'boolean') {
+    throw Object.assign(new Error('careContinuityEnabled must be an explicit boolean'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (values.careContinuityEnabled === true) {
+    require('./pilot-care-continuity-contract').assertCareContinuityOptions(options);
+  }
+  return values;
+}
+
 function sourceContractInventory({ continuityEnabled = false, birthEnabled = false, reservedPublication = false,
   recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false, lengthEnabled = false,
-  lengthPreferenceEnabled = false } = {}) {
+  lengthPreferenceEnabled = false, careContinuityEnabled = false } = {}) {
   let contracts = CONTRACT_FILES;
   if (continuityEnabled) contracts = { ...contracts, continuity: CONTINUITY_FILES };
   if (birthEnabled) contracts = { ...contracts, birth: BIRTH_FILES };
@@ -166,17 +204,40 @@ function sourceContractInventory({ continuityEnabled = false, birthEnabled = fal
   if (authOutboxEnabled) contracts = { ...contracts, auth: AUTH_FILES };
   if (careEnabled) contracts = { ...contracts,
     care: [...CARE_FILES, ...(lengthEnabled ? LENGTH_FILES : []), ...(lengthPreferenceEnabled ? PREFERENCE_FILES : [])] };
+  if (careContinuityEnabled) {
+    const v10Closure = ['pilot-care-continuity-contract.js', 'pilot-care-continuity-authority.js',
+      'pilot-care-continuity-lock.js', 'pilot-care-continuity-preflight.js',
+      'pilot-care-continuity-worker.js', 'pilot-care-continuity-process-evidence.js',
+      'pilot-control-comparison-binding.js', 'pilot-component-comparison-proof.js',
+      'pilot-control-comparison-record.js', 'pilot-control-offline-comparison.js', 'oracle-restoration-compare.js',
+      'pilot-control-view-files.js', 'pilot-control-empty-media.js', 'restoration-origin.js', 'reconstruct.js',
+      '../bw-c20-synthetic-evaluation/source-oracle.js', '../bw-c20-synthetic-evaluation/baselines.js',
+      '../../../lib/auth-data-protection.js', '../../../lib/sensor-authority-dla/archive-contract.js'];
+    contracts = {
+      ...contracts,
+      care: [...contracts.care, ...v10Closure],
+      continuity: [...contracts.continuity, ...v10Closure]
+    };
+  }
   return Object.freeze(Object.fromEntries(Object.entries(contracts).map(([kind, files]) =>
     [kind, Object.freeze([...new Set(files)])])));
 }
 
-function computeSourceContractBindings({ continuityEnabled = false, birthEnabled = false, reservedPublication = false, recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false, lengthEnabled = false, lengthPreferenceEnabled = false } = {}) {
+function computeSourceContractBindings(options = {}, testIo = null) {
+  if (testIo !== null && (process.env.NODE_ENV !== 'test' || !testIo ||
+      Object.keys(testIo).join('\0') !== 'readSourceBytes' || typeof testIo.readSourceBytes !== 'function')) {
+    throw Object.assign(new Error('Source contract test I/O is unavailable'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  const sourceOptions = readSourceContractOptions(options);
+  const { continuityEnabled = false, birthEnabled = false, reservedPublication = false,
+    recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false, lengthEnabled = false,
+    lengthPreferenceEnabled = false, careContinuityEnabled = false } = sourceOptions;
   // V7 remains weight-only; length is a separate explicit v8 inventory requiring
   // care enablement. Other optional feature combinations fail before hashing.
   if (lengthPreferenceEnabled && (!careEnabled || !lengthEnabled)) {
     throw Object.assign(new Error('lengthPreferenceEnabled requires careEnabled and lengthEnabled'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
-  if (careEnabled && (continuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled) ||
+  if (careEnabled && (continuityEnabled && !careContinuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled) ||
       lengthEnabled && !careEnabled) {
     throw Object.assign(new Error('careEnabled cannot combine with continuity/birth/reserved/recovery/authOutbox'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
@@ -191,7 +252,7 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
   }
   const digests = {};
   const contracts = sourceContractInventory({ continuityEnabled, birthEnabled, reservedPublication,
-    recoveryEnabled, authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled });
+    recoveryEnabled, authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled, careContinuityEnabled });
   for (const [kind, files] of Object.entries(contracts)) {
     const hash = crypto.createHash('sha256');
     hash.update(`bw-c20-source-contract:${kind}:v1\n`);
@@ -199,7 +260,10 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
       const file = path.resolve(__dirname, relative);
       const stat = fs.lstatSync(file);
       if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Source contract input is not a repository-owned file');
-      const bytes = fs.readFileSync(file);
+      const bytes = testIo ? testIo.readSourceBytes(relative, file) : fs.readFileSync(file);
+      if (!Buffer.isBuffer(bytes)) throw Object.assign(new Error('Source contract test reader must return bytes'), {
+        code: 'SOURCE_CONTRACT_MISMATCH'
+      });
       const record = Buffer.from(canonicalJson({ path: relative, size: bytes.length }), 'utf8');
       const size = Buffer.alloc(8);
       size.writeBigUInt64BE(BigInt(record.length));
@@ -213,9 +277,11 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
   let enabledCohorts = [...BASE_COHORTS];
   let careWorkflows = null;
   if (careEnabled) {
-    contractVersion = lengthPreferenceEnabled ? 9 : lengthEnabled ? 8 : 7;
-    writerEnvelope = lengthPreferenceEnabled
-      ? 'native-research-component-observation-profile-care-weight-length-preference-v9'
+    contractVersion = careContinuityEnabled ? 10 : lengthPreferenceEnabled ? 9 : lengthEnabled ? 8 : 7;
+    writerEnvelope = careContinuityEnabled
+      ? 'native-research-component-observation-profile-care-weight-length-preference-continuity-v10'
+      : lengthPreferenceEnabled
+        ? 'native-research-component-observation-profile-care-weight-length-preference-v9'
       : lengthEnabled ? 'native-research-component-observation-profile-care-weight-length-v8'
         : 'native-research-component-observation-profile-care-v7';
     enabledCohorts = [...BASE_COHORTS, 'care_append'];
@@ -224,6 +290,7 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
       : [...CARE_WEIGHT_WORKFLOWS];
     if (lengthEnabled) enabledCohorts.push('care_length_append');
     if (lengthPreferenceEnabled) enabledCohorts.push('care_preference_replace');
+    if (careContinuityEnabled) enabledCohorts.push('continuity_merge');
   } else if (authOutboxEnabled) {
     contractVersion = 6;
     writerEnvelope = birthEnabled
@@ -267,10 +334,11 @@ function computeSourceContractBindings({ continuityEnabled = false, birthEnabled
   };
   // v1-v6 keep their exact byte-shape; v7 and v8 bind explicit care workflows.
   if (careWorkflows) bindings.careWorkflows = Object.freeze(careWorkflows);
+  if (careContinuityEnabled) bindings.careContinuityEnabled = true;
   return Object.freeze(bindings);
 }
 
-function assertSourceContractBindings(enrollment) {
+function assertSourceContractBindings(enrollment, testIo = null) {
   if (!enrollment || !Array.isArray(enrollment.enabledCohorts)) {
     throw Object.assign(new Error('Source enrollment lacks the explicit cohort contract'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
@@ -281,13 +349,22 @@ function assertSourceContractBindings(enrollment) {
   const recoveryEnabled = enrollment.contractVersion === 5;
   // Care is inferred from either the version or the cohort, so a missing cohort
   // (or a stray cohort on an old version) is a contradiction, not silence.
-  const careEnabled = enrollment.contractVersion === 7 || enrollment.contractVersion === 8 || enrollment.enabledCohorts.includes('care_append');
-  const lengthEnabled = enrollment.contractVersion === 8 || enrollment.enabledCohorts.includes('care_length_append');
-  const lengthPreferenceEnabled = enrollment.contractVersion === 9 || enrollment.enabledCohorts.includes('care_preference_replace');
+  const careContinuityEnabled = enrollment.contractVersion === 10 &&
+    require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment);
+  const careEnabled = [7, 8, 9, 10].includes(enrollment.contractVersion) || enrollment.enabledCohorts.includes('care_append');
+  const lengthEnabled = [8, 9, 10].includes(enrollment.contractVersion) || enrollment.enabledCohorts.includes('care_length_append');
+  const lengthPreferenceEnabled = [9, 10].includes(enrollment.contractVersion) || enrollment.enabledCohorts.includes('care_preference_replace');
   if (!careEnabled && enrollment.careWorkflows !== undefined) {
     throw Object.assign(new Error('Care workflow inventory is present without care enablement'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
-  const expected = computeSourceContractBindings({ continuityEnabled, birthEnabled, reservedPublication, recoveryEnabled, authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled });
+  if (enrollment.contractVersion === 10 && !careContinuityEnabled) {
+    throw Object.assign(new Error('Signed source enrollment is not the exact v10 care-continuity tuple'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (enrollment.contractVersion !== 10 && Object.hasOwn(enrollment, 'careContinuityEnabled')) {
+    throw Object.assign(new Error('Legacy source enrollment cannot import care-continuity opt-in'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  const expected = computeSourceContractBindings({ continuityEnabled, birthEnabled, reservedPublication, recoveryEnabled,
+    authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled, careContinuityEnabled }, testIo);
   if (authOutboxEnabled && (!enrollment.authSource || !enrollment.authSource.initialAllocation ||
       require('./pilot-component-cut').sha256Hex(canonicalJson(enrollment.authSource)) !== enrollment.authSourceDigest)) {
     throw Object.assign(new Error('V6 requires signed initial auth allocation custody'), { code: 'SOURCE_CONTRACT_MISMATCH' });
@@ -300,4 +377,4 @@ function assertSourceContractBindings(enrollment) {
   return expected;
 }
 
-module.exports = { computeSourceContractBindings, assertSourceContractBindings, assertReviewedWriters, sourceContractInventory };
+module.exports = { computeSourceContractBindings, assertSourceContractBindings, assertReviewedWriters, sourceContractInventory, readCareContinuityFlag };

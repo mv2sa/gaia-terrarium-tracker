@@ -2,12 +2,220 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "BW-C20:F v9 PR #932 composed on latest master; final-source native58 accepted; exact final local qualification in progress"
-next: "Qualify exact v9 candidate, then hand to programme owner for #932 publication, integration, merged-source verification and cleanup; holds retained"
-updated: "2026-10-13"
+current: "V10 tools-only care/continuity qualification reviewed; final-source native proof accepted; see milestone evidence"
+next: "Continue remaining approved Foundation work; all production, activation, adoption, deployment and C03 holds remain"
+updated: "2026-10-14"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Latest v9 delivery and v10 core checkpoint (2026-10-13)
+
+### I2 existing-worker preparation — parent decision required
+
+The programme parent has since resolved the four decisions below within existing tools-only
+authority. I2 implementation uses exact joint-lock oracle admission, v10-only executed-helper
+pinning, mandatory participant PID death before final extraction/comparison, and read-only native
+lock/tombstone preflight before publisher ownership effects. No Owner hold was lifted.
+
+The initial parent-independent default acceptance passed 83 cases with two archive-positive skips.
+All three initial I2 reviews requested a consolidated correction for the offline binding/proof/
+denial/participant checks, oracle version gating, native phase facts and terminal cleanup, plus
+private Borg key capture and legacy digest-cost behavior. The corrected default matrix independently
+passes 88 cases across two process suites with two explicit engine-positive skips in 518.463 seconds;
+no engine, simulation or isolation fallback ran. Affected CORE/legacy acceptance passes 152/152,
+no skips, in 65.48 seconds. All actual tools
+pass scoped lint and global architecture/complexity/dead-code checks in the qualified OWN runtime;
+initial environment-resolution failures remain retained, not relabelled as passes. The exact OWN
+temporary dependency link was removed after checks. Source/test limits and whitespace pass.
+Independent I2 material architecture/security/general rechecks are next, and parent-owned long
+unskipped two-suite native proof and final integrated39 remain owed. The earlier preparation and
+decision escalation are retained below as dated evidence, not current blockers or qualification.
+
+Architecture recheck two confirms the structural corrections but rejects an archive-positive
+test converting invalid tooling into success. The isolated test correction now fails every
+declared empty/missing engine directory instead of returning a negative assertion as a positive
+pass; separate invalid-opt-in negatives remain. Selected empty/missing declarations were each
+observed to fail without running engines. The default receipt remains explicitly engine-absent;
+no executed native archive proof or I2 review approval is inferred from it.
+
+General recheck two confirms the prior batch but finds baseline-lock refusal accidentally widened
+by legacy installation filtering. The isolated correction restores the original exact baseline
+error; a real filesystem capture test preserves owner bytes/inodes without effects, while the
+legacy installation case remains supported. A stale expected-false assertion and a missing test
+snapshot helper were corrected against the existing snapshot utility; failed logs remain failed.
+The reusable writer transport rejected the resumption before sending a prompt or creating a
+worker. No duplicate was launched; the child handled this small deterministic guard/regression
+locally using the available file tools, not a replacement multi-file implementation lane.
+Final independent default acceptance passes 89 cases with two archive-positive skips in 626.361
+seconds, and affected CORE9 passes 152/152, no skips, in 112.508 seconds. Final independent
+architecture recheck three, security recheck three and general recheck three all approve the
+same 45-artifact freeze with zero remaining material blockers. No runtime deadline, quality gate
+or production hold was weakened.
+
+### V10 integration-finding repair and final-source native proof (2026-10-14)
+
+The first integrated gate exposed an unpinned legacy import. The initial repair's parent-focused
+run passed 17 cases and failed one because its test fixture mistakenly expected
+`.payload` on an opaque enrollment capability. Independent oracle review `ses_eca277bd7ffe69xpmWxWGIG4yf`
+(attempt 1/3 REQUEST_CHANGES) identified six must-fix integration findings across lexical version-blind
+scanning, unpinned callee calls in legacy constructors, generic ticket forwarding, and missing isolated
+v9 tripwire execution. A consolidated correction addressed several items; recheck 2/3 requested
+four further corrections. The programme parent then took over the normalizer call, checker,
+asynchronous isolated journey and evidence wording; constructor-owned ticket forwarding was already closed.
+
+Independent oracle recheck 3/3 APPROVED the final 47-source freeze (`c9fe7e57...b1782f` / base `ffef585d`):
+finite AST graph checking with actual origins, true `jest.isolateModulesAsync` with demonstrated fail-on-load
+tripwires on all v10 care-continuity modules, exact replay and NOOP snapshots, cold bound-read admission,
+and the relocated pure pending-normalizer in `pilot-care-worker.js`. The scope comprises 11 repair paths
+and 4 parent-owned deltas across the 47-file freeze; `tests/helpers/bw-c20-pilot-import-inventory.js` is an
+ordinary test helper, not a new harness, package, or capability issuer.
+
+The programme parent independently executed the fresh unfiltered native LONG2 command on the final reviewed
+47-file source with pinned Restic 0.19.1, Borg 1.4.5 and bubblewrap (`BW_C20_TEST_ENGINE_DIR="$QUALIFIED_ENGINE_DIR"`):
+both suites passed with all 91/91 tests (64 new process cases, 27 legacy preference process cases), zero
+skipped, failed, or todo cases. Parent shell execution exited 0; immutable receipt recorded in
+`.local-ci-tmp/bw-p3-ir-parent-native-final-unskipped-receipt-20261014.json` with companion Jest JSON and log.
+All 47 artifact hashes matched before and after the run. All six native archive assertions (Restic and Borg
+C1, C2, and original-ID C1-after-C2) passed against independent raw expectations with positively existing denied
+live paths, real participant deaths, and P3 idle verification. This final-source native proof is distinct from
+the earlier 45-source native run; both retain their explicit evidence limits.
+
+The first full 39-command local gate run (`f4017910-4e40-4bbc-b01b-3b82dc7d6471`) failed under an outer umask of
+077, which masked insecure-mode fixtures; it also exposed the genuine inventory defect. No successful
+release receipt is claimed from that failed run. Under
+standard 022, representative checks pass 79 cases across 4 suites plus 6 unchanged auth cases in separate focused
+runs (earlier 84/85 failed runs are retained as failed evidence). Standalone diagnostic startup takes approximately
+0.36 seconds in the bounded diagnostic, with no auth code or timeout waiver. Current delivery train still owes
+the exact 39-command local release gate under umask 022, commit, PR publication, merge, merged-source verification,
+and clean worktree cleanup. Actual release and merge evidence will travel in the linked milestone PR when the
+parent opens it; no PR or full-gate pass is preclaimed. Native proof does not constitute whole Foundation,
+integrated Slice I, C03 readiness, complete native-point admission, engine adoption, archive activation, or
+deployment; all operational holds remain in force, and the parked P1 cleanup hold does not halt P3.
+
+### I2 parent unskipped native proof accepted (2026-10-14)
+
+The programme parent independently executed and accepted the unskipped two-suite native engine proof
+on the unchanged 45-artifact candidate, using pinned Restic 0.19.1, Borg 1.4.5 and bubblewrap with
+`BW_C20_TEST_ENGINE_DIR="$QUALIFIED_ENGINE_DIR"`. Both suites passed:
+all 91/91 tests (64 new process cases, 27 existing preference process cases) with zero skipped, failed
+or todo cases. Parent shell execution exited 0 with relative valid receipt refs. Verified receipts are
+recorded in `.local-ci-tmp/bw-p3-i2-parent-native-unskipped-receipt-20261014.json`, companion Jest JSON
+`.local-ci-tmp/bw-p3-i2-parent-native-unskipped-20261014.json`, and log `.local-ci-tmp/bw-p3-i2-parent-native-unskipped-20261014.log`.
+All 45 artifact hashes matched before and after the run.
+
+All six native archive assertions (Restic and Borg C1, C2, and original-ID C1-after-C2) executed and
+passed against the independent raw expectations with live source, cache, and plaintext control paths
+positively existing and denied. Native engine proof is bounded evidence within the existing third
+harness; it does not constitute whole Foundation, integrated Slice I, C03 readiness, complete native-point
+admission, engine adoption, archive activation, or deployment. The parent now owns independent CORE9
+and static verification on the unchanged candidate, followed by the exact integrated 39-command local
+release gate before publication. No commit, PR, or merge has occurred.
+
+Parent-independent acceptance of the final I2 code also passes all nine affected CORE/legacy suites:
+152/152 cases, no skips, in 144.695 seconds. Scoped source lint, architecture, complexity and
+readability checks pass. The parent's initial dead-code invocation omitted the OWN `.bin` path;
+the corrected invocation passes with zero findings and zero baseline entries, without a source
+change or repeated regression run. All 42 reviewed code/test hashes remain unchanged. Final
+documentation gates pass; the exact integrated release gate and publication remain owed.
+
+The programme parent independently corroborates the frozen CORE candidate with 152/152 focused
+cases, no skips, and unchanged final-manifest hashes. The existing-worker I2 continuation has
+authored the exact worker opt-in/mode guard, P1 fixture forwarding and scalar process-identity
+receipt, plus a generated process test for pre-effect rejection and one genuine signed C1 with
+all named care/preference/unreserved-continuity families. This partial authoring is syntax-checked
+only; no new process, engine, archive or full-release acceptance is claimed.
+
+Source reconciliation finds two required paths outside that phase's worker write set: `oracle.js`
+must narrowly admit only the genuinely held v10 installation lock under authenticated joint read
+cadence; `pilot-component-authority-contract.js` must bind any new worker/fault helper in the
+v10-only closure. Both changes await programme-parent scope confirmation, with no silent legacy
+inventory expansion, new issuer or raw-oracle substitution. Comparison after participant handle
+revocation versus after actual P2 process death, and publisher ownership effects in lock-only
+pre-intent refusal, are also escalated for precise parent interpretation. Native abandoned locks
+remain non-reclaimed; no positive recovery or production permission is requested.
+
+All partial edits and prior frozen/failed evidence are preserved, and no I2 writer is active.
+The child routes this decision through the programme parent, not a direct Owner prompt. The
+accepted CORE evidence below retains its candidate scope; it is not relabelled as I2 qualification.
+
+The programme owner verifies v9 delivery through PR #934, merge/source
+`ffef585d765b980dad48b2ec08585c0ab2a9afde`. The exact latest-host 39-command local gate, including
+all blocking visuals, and final-source native58 proof pass; merged-identical source verification
+passes 41 cases. These are the parent's retained receipts, not new runs by the v10 core lane.
+The earlier v9 checkpoint below remains dated evidence and is superseded only as current delivery
+status. Failed, historical and old-base receipts retain their original dispositions.
+
+Delivered remote heads were removed and the private 165-file delivery evidence archive was
+independently verified by the programme owner. Retained delivery roots/toolsets remain parked:
+unreadable OS-service process references prevent proving they are unused. No forced removal,
+toolset move or cleanup bypass occurred. This partial cleanup hold does not block an independent,
+officially prepared worktree-owned v10 runtime. No production deployment accompanied PR #934.
+
+The separately approved tools-only coordination continuation now implements the explicit
+default-off [care/unreserved-continuity v10 core](../features/blue-whale-bw-c20-care-continuity-adapter.md).
+Existing weight/length native records and corrections, atomic length preference and genuine
+unreserved continuity merge contribute to one signed component cut. Existing v1–v9 matrices and
+definitions are not silently widened; auth, reserved/recovery, birth, registry/config/media and
+production/library/schema/package/config scope stay excluded.
+
+Before source changes, the new positive test reproduced the exact existing care/preference plus
+continuity guard refusal. The initial candidate passed 124 focused cases. Architecture review
+requested corrections for owning-family replay, cadence/callback borrowing, cold source-ahead
+preflight and non-boolean tuple coercion; the bounded correction is implemented and awaits recheck.
+Independent corrected core acceptance passes 127 cases across seven suites with no skipped cases,
+including same-process cold C1/C2/idle. All actual changed/new tools
+files pass scoped lint; global architecture/complexity and the <=800 readable-line contract pass.
+Existing test lint exclusions are not represented as a test-lint pass. Independent frozen-source
+architecture/security/general review remains pending; focused evidence does not qualify actual
+all-process termination, source-denied dual-engine reconstruction, exact release or delivery.
+
+The second architecture recheck closed replay and boolean coercion but found remaining public
+active-ticket borrowing and legacy continuity entry points reaching v10 locks. A bounded correction
+has been authored. It also changed two existing private ticket-plumbing files outside the frozen
+core write set: `pilot-care-authority-preference-operations.js` and
+`pilot-component-care-authority-entries.js`. The Owner authorized these two necessary paths after
+inspection confirmed five private explicit-ticket forwarding substitutions; no additional feature
+or production hold is lifted. The latest candidate independently passes 127 cases across the same
+seven suites with no skips. Earlier runs retain their candidate bindings; final architecture and
+independent security/general review remain pending, with all writers stopped.
+
+Architecture recheck three approves the frozen coupled core under the declared trusted-constructor
+and cooperative-tools model. Independent security review subsequently identified a legitimate
+protected continuity NOOP retry rejected after cold reopening. The narrow lookup-order correction
+restores the protected receipt path without admitting a source receipt alone. Parent-independent
+acceptance of the latest source passes 152 cases across nine suites: the required core127 plus
+25 affected legacy interruption/custody cases, with no skips. The earlier architecture result is
+carried only for unchanged composition; security recheck and general review of this source/test
+delta remain pending. No worker/archive/native-engine or full-release qualification follows.
+
+Security recheck closes the protected NOOP finding. General review then finds public cohort
+metadata exposing the FIFO serializer, including issuing callbacks. A bounded privacy correction
+moves that reference to a constructor-private WeakMap and exports validation only. The existing
+member-access helper is the necessary private ownership boundary; its care-journal read-and-clear
+function is coherently colocated without duplicating its channel or exceeding the line contract.
+This necessary ticket-plumbing path is included under the Owner's necessary-work allowance,
+with no feature expansion or hold lifted. Actual v9/v10 metadata omit the serializer, and genuine
+stale/foreign test tickets now come from constructor fault instrumentation, not the leaked API.
+The latest independent nine-suite run passes the same core127 plus legacy25 with no skips in
+64.829 seconds. Final general recheck two and security recheck three approve the same 31-artifact
+freeze. All 26 actual tools pass scoped lint; global architecture, complexity, dead-code,
+<=800 readable source/test lines, whitespace, project index/documentation and size gates pass.
+The existing test-lint exclusion is not relabelled as a lint pass or a newly required gate.
+Architecture closure remains scoped to the coupled pipeline before the explicitly reviewed
+NOOP/privacy deltas; no false final-hash attribution or missing-review waiver follows.
+All writers are stopped. Core focused acceptance is ready for programme-owner corroboration,
+not publication, process/engine qualification, full F/I/native-point or C03 acceptance.
+
+Non-blocking review follow-ups remain separate from this core acceptance: reciprocal live
+continuity-pending mechanism assertions in the later fault harness, measured history-traversal
+cost/index opportunities, unused optional private plumbing and narrower legacy helper pinning.
+No literal constant-work claim, legacy inventory widening or new mandatory feature follows.
+
+One core writer owns the coupled tools/test paths; the programme owner retains final composition,
+long worker/native/engine proof, exact gate and publication. No new public PR, fourth harness,
+twenty-first package or production permission follows. Full F/I/native-point and C03 readiness
+remain unaccepted; C04/C17 ownership, raw-media dependencies and all operational holds remain.
 
 ## Current v9 delivery checkpoint (2026-10-13)
 

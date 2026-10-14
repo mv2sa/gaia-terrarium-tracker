@@ -245,6 +245,7 @@ function mintPilotFileContext({ cohort, roots, registry, journalRoot, incarnatio
   const fileCareEnabled = Boolean(cohort && (cohort.contextEvidence?.supportedPositiveCohorts?.includes('care_append') || getEnrolledPilotCohort(cohort)?.careEnabled));
   const fileLengthEnabled = Boolean(cohort && (cohort.contextEvidence?.supportedPositiveCohorts?.includes('care_length_append') || getEnrolledPilotCohort(cohort)?.lengthEnabled));
   const fileLengthPreferenceEnabled = Boolean(cohort && (cohort.contextEvidence?.supportedPositiveCohorts?.includes('care_preference_replace') || getEnrolledPilotCohort(cohort)?.lengthPreferenceEnabled));
+  const fileCareContinuityEnabled = Boolean(cohort && getEnrolledPilotCohort(cohort)?.careContinuityEnabled);
   const ctx = deepFreeze({
     kind: 'file',
     nature: 'pilot-research-file',
@@ -261,6 +262,7 @@ function mintPilotFileContext({ cohort, roots, registry, journalRoot, incarnatio
     careEnabled: fileCareEnabled,
     lengthEnabled: fileLengthEnabled,
     lengthPreferenceEnabled: fileLengthPreferenceEnabled,
+    ...(fileCareContinuityEnabled ? { careContinuityEnabled: true } : {}),
     nativeAdmission: 'BLOCKED',
     createdAtMs: Date.now()
   });
@@ -280,7 +282,8 @@ function mintPilotFileContext({ cohort, roots, registry, journalRoot, incarnatio
     authOutboxEnabled: fileAuthOutboxEnabled,
     careEnabled: fileCareEnabled,
     lengthEnabled: fileLengthEnabled,
-    lengthPreferenceEnabled: fileLengthPreferenceEnabled
+    lengthPreferenceEnabled: fileLengthPreferenceEnabled,
+    ...(fileCareContinuityEnabled ? { careContinuityEnabled: true } : {})
   }));
 
   return ctx;

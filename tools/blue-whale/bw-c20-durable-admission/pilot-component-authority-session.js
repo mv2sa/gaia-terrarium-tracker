@@ -90,7 +90,8 @@ function createAuthoritySessionOps(deps) {
     const enrollment = require('./core-artifacts').parseStrict(
       Buffer.from(state.enrollRow.signed_enrollment_json, 'utf8')
     );
-    if (enrollment.payload.contractVersion !== 9) {
+    if (enrollment.payload.contractVersion !== 9 && !(enrollment.payload.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment.payload))) {
       return assertAllocationForState({ authority, enrollmentOrState: sessionRecord.state, filePath });
     }
     const head = require('./core-artifacts').parseStrict(Buffer.from(state.headRow.signed_head_json, 'utf8')).payload;
@@ -112,7 +113,8 @@ function createAuthoritySessionOps(deps) {
     const enrollment = require('./core-artifacts').parseStrict(
       Buffer.from(stateRecord.enrollRow.signed_enrollment_json, 'utf8')
     );
-    if (enrollment.payload.contractVersion === 9) {
+    if (enrollment.payload.contractVersion === 9 || enrollment.payload.contractVersion === 10 &&
+        require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment.payload)) {
       const head = require('./core-artifacts').parseStrict(Buffer.from(stateRecord.headRow.signed_head_json, 'utf8')).payload;
       getPreferenceAuthorityOps().resolveSigned({
         inst, enrollment: enrollment.payload, enrollmentSha256: stateRecord.enrollRow.enrollment_sha256,
@@ -140,7 +142,8 @@ function createAuthoritySessionOps(deps) {
     const enrollment = require('./core-artifacts').parseStrict(
       Buffer.from(sessionState.enrollRow.signed_enrollment_json, 'utf8')
     );
-    if (enrollment.payload.contractVersion === 9) {
+    if (enrollment.payload.contractVersion === 9 || enrollment.payload.contractVersion === 10 &&
+        require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment.payload)) {
       const careProtocol = careAuthorityProtocol();
       let activePreferenceOperation = null;
       if (source?.fileCohort && careProtocol.hasBinding(source.fileCohort)) {

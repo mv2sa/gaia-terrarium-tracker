@@ -245,6 +245,10 @@ class OracleSnapshot {
 
         const hash = sha256Hex(expectedBytes);
         const fileKey = `${pin.rootKey}/${pin.relPath}`;
+        const registeredOrigin = snapshotOrigins.get(this);
+        if (!registeredOrigin) throw new Error('Oracle source pin lost its registered origin');
+        if (registeredOrigin.careContinuityEnabled) require('./oracle-restoration-compare')
+          .registerRawSourceEvidence(this, fileKey, pin.size, sha256Hex(buf));
 
         this.filesState[fileKey] = {
           root: pin.rootKey,
@@ -315,15 +319,9 @@ function freezeSourceOracle({ db, dbPath, roots, registry, cutoffUtc = new Date(
     for (const ent of entries) {
       const rel = baseRel ? path.posix.join(baseRel, ent.name) : ent.name;
       const fullPath = path.join(dir, ent.name);
-      if (rootKey === 'N' && rel === `${terrariumId}/enclosure_baseline.json.mutation-lock`) {
-        if (!ent.isDirectory() || !careReadAdmission || !careFileCohort) {
-          throw new Error('Unproven care baseline mutation lock blocks source-oracle capture');
-        }
-        require('./pilot-component-authority').assertCareReadLockEntry(
-          careReadAdmission, careFileCohort, fullPath
-        );
-        continue;
-      }
+      if (rootKey === 'N' && require('./pilot-control-oracle').assertCareInstallationLockExemption({
+        roots, terrariumId, relativePath: rel, fullPath, entry: ent, careReadAdmission, careFileCohort
+      })) continue;
       if (rel.includes('.mutation-lock')) {
         if (careReadAdmission) {
           throw new Error(`Unproven mutation-lock debris blocks source-oracle capture: ${rel}`);
@@ -404,6 +402,8 @@ function freezeSourceOracle({ db, dbPath, roots, registry, cutoffUtc = new Date(
 
   snapshotOrigins.set(snapshot, {
     sealCanonical: canonicalJson(seal),
+    careContinuityEnabled: Boolean(careReadAdmission && careFileCohort &&
+      require('./pilot-file-cohort').validateEnrolledPilotCohort(careFileCohort).careContinuityEnabled === true),
     readerDb: snapshot.readerDb,
     filePins: snapshot.filePins,
     pinDigest: pinDigest(snapshot.filePins),
@@ -764,10 +764,7 @@ function getVerifiedOracleProvenance(result) {
   });
 }
 
-// Read-only accessor for a frozen oracle snapshot's canonical source identity.
-// Used to bind a control view's oracle to the exact enrolled source (dbPath,
-// roots, journalRoot) and seal it was pinned against. Returns null for a
-// snapshot that was never registered by freezeSourceOracle (e.g. a replacement).
+// Read-only identity bound to enrolled sources and seal; null for unregistered/replacement snapshots.
 function getSourceOracleOrigin(snapshot) {
   const origin = snapshotOrigins.get(snapshot);
   if (!origin) return null;
@@ -781,6 +778,13 @@ function getSourceOracleOrigin(snapshot) {
   });
 }
 
+function assertRegisteredMaterializedSourceOracle(snapshot) {
+  const origin = snapshot && snapshotOrigins.get(snapshot);
+  if (!origin?.materializedDigest || origin.materializedDigest !== snapshotDigest(snapshot)) throw new Error(
+    'Raw source expectations require an unchanged registered materialized oracle');
+  return true;
+}
+
 module.exports = {
   SECRET_CANARY,
   isSecretOrOperational,
@@ -791,5 +795,6 @@ module.exports = {
   isTransportReadbackProven,
   isVerifiedOracleResult,
   getVerifiedOracleProvenance,
-  getSourceOracleOrigin
+  getSourceOracleOrigin,
+  assertRegisteredMaterializedSourceOracle
 };

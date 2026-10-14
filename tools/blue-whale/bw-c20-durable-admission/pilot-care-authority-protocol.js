@@ -1,24 +1,14 @@
 'use strict';
 
-// Private care authority protocol. Instantiated ONCE inside the authority module
-// closure with that module's real capability registry and its authority-owned
-// care-operation registry. This module exports only the FACTORY; the live
-// instance is never exported, so no caller can reach a binding, the authority DB,
-// the signing key, an enrollment capability, the allocation record or any custody
-// mutator. The authority module re-exports only two narrow entry points:
-// `executeCareAppend(cohort, request)` and `readCareCustody(cohort)`.
-//
-// It binds a genuine enrolled cohort to its authenticated authority/enrollment/
-// source, its exact allocation pair, a REAL baseline-lock cadence (with a pinned
-// lock directory dev/ino and owner token/pid) and its immutable raw history. Every
-// transition revalidates the cadence pin, and the history chain is tied to both
-// CURRENT and the live source before an operation is issued and again before the
-// append may settle.
+// Private care authority factory. The owning authority keeps capability, DB, key
+// and custody state; only append and sanitized custody entry points are re-exported.
+// It binds authenticated source allocations to a pinned baseline cadence and
+// immutable history, rechecking CURRENT/source through every native transition.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { withCareBaselineLock: acquireCareBaselineLock } = require('./pilot-care-baseline-lock');
+const { withCareBaselineAuthorityLock: acquireCareBaselineAuthorityLock } = require('./pilot-care-baseline-lock');
 const custody = require('./pilot-care-custody');
 const { createCareSourceBindings, careSourceForWorkflow } = require('./pilot-care-source-bindings');
 const careAppendCustody = require('./pilot-care-append-custody');
@@ -37,21 +27,11 @@ function refusal(reason, detail) {
   return err;
 }
 
-async function withBaselineMutationCadence(lockPath, operation, beforeAcquire = null) {
-  try { return await acquireCareBaselineLock(lockPath, operation, beforeAcquire); }
-  catch (error) {
-    if (error.code === 'CARE_BASELINE_LOCK_REFUSED') throw refusal(error.reason, error.path || lockPath);
-    throw error;
-  }
-}
-
 function sha256Hex(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
-// Test-only fault seam at real protocol boundaries (after native settle before
-// publication; after publication before CURRENT). It can only be armed under
-// NODE_ENV=test and is never a public append parameter.
+// Test-only fault seam at native settle/publication boundaries; never a public append parameter.
 let protocolTestFault = null;
 function setCareProtocolTestFault(fn) {
   if (process.env.NODE_ENV !== 'test') throw new Error('setCareProtocolTestFault is test-only');
@@ -87,7 +67,8 @@ function validateCareRequest(request, terrariumId, lengthEnabled = false) {
 function createCareAuthorityProtocol(deps) {
   const { assertAuthorityInstance, assertEnrollmentCap, getPrivateAllocationRecord, operations,
     assertCurrentComponentSession, assertPreferenceAllocation = () => true,
-    assertPreferenceIdAvailable = () => true } = deps || {};
+    assertPreferenceIdAvailable = () => true, assertCohortTicket,
+    assertContinuityOperationIdAvailable = () => {} } = deps || {};
   if (typeof assertAuthorityInstance !== 'function' || typeof assertEnrollmentCap !== 'function' ||
       typeof getPrivateAllocationRecord !== 'function' || !operations || typeof operations.issue !== 'function') {
     throw new TypeError('Care authority protocol requires the private authority accessors and operation registry');
@@ -98,10 +79,21 @@ function createCareAuthorityProtocol(deps) {
   const preferenceOperationsByCohort = new WeakMap();
   const authorityState = careAppendCustody.createAuthorityState({ path, refusal, sha256Hex, custodyCosts });
   const { readMeta, writeMeta, historyFor, scopeKeyFor } = authorityState;
+  let careContinuityAuthority = null;
+  let careCadence = null;
+  const getCareContinuityAuthority = () => careContinuityAuthority || (careContinuityAuthority =
+    require('./pilot-care-continuity-authority').createCareContinuityAuthorityForProtocol({
+      careCadence, lifecycle, getBinding, assertSourcePair, assertHistoryMatchesCurrent,
+       assertOperationIdAvailableHeld, assertReplayOperationIdAvailableHeld,
+       assertContinuityOperationIdAvailable, withCareCadence
+    }));
+  const withBaselineMutationCadence = (lockPath, operation, beforeAcquire = null, binding = null) => {
+    if (binding?.careContinuityEnabled) return getCareContinuityAuthority().withBaseline(lockPath, operation, beforeAcquire, binding);
+    return acquireCareBaselineAuthorityLock(lockPath, operation, beforeAcquire);
+  };
+  const withInstallationMutationCadence = (...args) => getCareContinuityAuthority().withInstallation(...args);
 
-  // Durable read-back of a care_append publication plus its private checkpoint. A
-  // claimed entry MUST exist on disk with the exact digest, a care_append kind and
-  // a matching checkpoint; a forged, missing or rolled-back publication is refused.
+  // A care_append claim requires exact publication/checkpoint read-back.
   function verifyCarePublicationOnDisk(binding, { sequence, digest }) {
     if (!binding.journalRoot) throw refusal('CARE_JOURNAL_ROOT_MISSING');
     const logPath = path.join(binding.journalRoot, 'publications', 'publications.jsonl');
@@ -213,9 +205,7 @@ function createCareAuthorityProtocol(deps) {
     return true;
   };
 
-  // Shared binding installer. The initial bytes are never taken from a caller
-  // value at rebind time: enrollment supplies the signed seed bytes, and rebind
-  // reads the protected history object.
+  // Enrollment supplies signed initial bytes; rebind reads them from protected history.
   function installBinding(cohort, { authority, enrollment, source, session, allocation, careAllocation, careAllocations,
     sourceAllocationRecord = null, fileContext, initialBytes, initialBytesByFamily = null, inst, enrolled }) {
     if (!source || !source.fileCohort || source.fileCohort !== cohort) throw refusal('BIND_SOURCE_MISMATCH');
@@ -225,9 +215,11 @@ function createCareAuthorityProtocol(deps) {
       throw refusal('BIND_ALLOCATION_MISMATCH');
     }
     const terrariumId = enrolled.payload.terrariumId;
-    const lengthEnabled = [8, 9].includes(enrolled.payload.contractVersion) &&
+    const careContinuityEnabled = enrolled.payload.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrolled.payload);
+    const lengthEnabled = ([8, 9].includes(enrolled.payload.contractVersion) || careContinuityEnabled) &&
       enrolled.payload.enabledCohorts.includes('care_length_append');
-    const lengthPreferenceEnabled = enrolled.payload.contractVersion === 9 &&
+    const lengthPreferenceEnabled = (enrolled.payload.contractVersion === 9 || careContinuityEnabled) &&
       enrolled.payload.enabledCohorts.includes('care_preference_replace');
     const bytesByFamily = initialBytesByFamily || { weight: initialBytes };
     const sourceBindings = createCareSourceBindings({
@@ -272,7 +264,7 @@ function createCareAuthorityProtocol(deps) {
       careAllocation: ledgers.weight?.allocation || null,
       careAllocations: Object.freeze(Object.values(ledgers).map(item => item.allocation)),
       ledgers: Object.freeze(ledgers), lengthEnabled, lengthPreferenceEnabled, store,
-      baselineLockPath, roots, terrariumId, epoch: enrolled.payload.epoch, timezone,
+      baselineLockPath, roots, terrariumId, epoch: enrolled.payload.epoch, timezone, careContinuityEnabled,
       journalRoot: fileContext?.journalRoot || enrolled.payload.journalRoot || null,
       fileContext: fileContext || null,
       costs
@@ -284,9 +276,7 @@ function createCareAuthorityProtocol(deps) {
     return Object.freeze({ ledgers: Object.keys(ledgers) });
   }
 
-  // Bind a genuine enrolled cohort. The initial bytes MUST come from the enrolled
-  // seed projection (never the live source); a live-source capture would let a
-  // post-seed append be enrolled silently.
+  // Initial care bytes come only from the enrolled seed, never a live-source recapture.
   function bind(cohort, { authority, enrollment, source, session = null, allocation, careAllocation,
     careAllocations, fileContext, initialBytes, initialBytesByFamily } = {}) {
     const inst = assertAuthorityInstance(authority);
@@ -295,10 +285,7 @@ function createCareAuthorityProtocol(deps) {
       sourceAllocationRecord: allocation, fileContext, initialBytes, initialBytesByFamily, inst, enrolled });
   }
 
-  // Re-establish a care binding from PROTECTED state only. It requires a valid
-  // session capability, refuses an already-bound cohort, and reads
-  // roots/epoch/terrarium/journalRoot from the signed enrollment row — never a
-  // caller value. No caller allocation or bytes are trusted.
+  // Rebind only from signed protected scope and history; no caller allocation or bytes are trusted.
   function bindFromProtected(cohort, { authority, session, source, fileContext = null } = {}) {
     const inst = assertAuthorityInstance(authority);
     if (hasBinding(cohort)) throw refusal('CARE_REBIND_ALREADY_BOUND');
@@ -329,9 +316,13 @@ function createCareAuthorityProtocol(deps) {
       throw refusal('BIND_ENROLLMENT_SIGNATURE');
     }
     const careAllocations = Array.isArray(allocation.care) ? allocation.care : [];
-    const lengthEnabled = [8, 9].includes(payload.contractVersion) && payload.enabledCohorts.includes('care_length_append');
+    const careContinuityEnabled = payload.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(payload);
+    const lengthEnabled = ([8, 9].includes(payload.contractVersion) || careContinuityEnabled) &&
+      payload.enabledCohorts.includes('care_length_append');
     if (!careAllocations.length || (lengthEnabled && careAllocations.length < 2)) throw refusal('BIND_ALLOCATION_MISSING');
-    if (payload.contractVersion === 9 && (!fileContext || fileContext.terrariumId !== terrariumId ||
+    if ((payload.contractVersion === 9 || careContinuityEnabled) && (!fileContext || fileContext.terrariumId !== terrariumId ||
+        Boolean(fileContext.careContinuityEnabled) !== careContinuityEnabled ||
         canonicalJson(fileContext.roots) !== canonicalJson(payload.roots) ||
         typeof fileContext.registry?.contexts?.[terrariumId] !== 'string')) {
       throw refusal('BIND_FILE_CONTEXT_MISSING', terrariumId);
@@ -358,7 +349,8 @@ function createCareAuthorityProtocol(deps) {
       authority, enrollment: null, source, session, allocation: null, careAllocations,
       sourceAllocationRecord: allocation, fileContext,
       initialBytesByFamily, inst, enrolled: { ...enrolled, payload: { ...enrolled.payload,
-        contractVersion: payload.contractVersion, enabledCohorts: payload.enabledCohorts } }
+        contractVersion: payload.contractVersion, enabledCohorts: payload.enabledCohorts,
+        careWorkflows: payload.careWorkflows, careContinuityEnabled: payload.careContinuityEnabled } }
     });
     // Cold consumption: refuse a pending/uncertain/rolled-back/foreign/mismatched
     // care boundary as part of the rebind, before any capture/head effect.
@@ -398,7 +390,7 @@ function createCareAuthorityProtocol(deps) {
     return true;
   }
 
-  const careCadence = require('./pilot-care-cadence').createCareCadenceOps({
+  careCadence = require('./pilot-care-cadence').createCareCadenceOps({
     fs, path,
     privateDirectory: require('./pilot-file-security').privateDirectory,
     readPrivateJson: require('./pilot-file-security').readPrivateJson,
@@ -409,9 +401,10 @@ function createCareAuthorityProtocol(deps) {
       lifecycle.set(binding, { ...(lifecycle.get(binding) || {}), cadencePin });
     },
     readMetaPending: inst => readMeta(inst, PENDING_KEY), assertHistoryMatchesCurrent,
-    withBaselineMutationCadence
+    withBaselineMutationCadence, withInstallationMutationCadence
   });
-  const { assertCadencePin, withCareCadence, assertPendingBeforeBaseline, withReadCadence } = careCadence;
+  const { pinLock, assertCadencePin, assertGenesisOwnerCurrent, withCareCadence,
+    assertPendingBeforeBaseline, withReadCadence } = careCadence;
 
   const preferenceOperationOps = require('./pilot-care-authority-preference-operations')
     .createCarePreferenceOperationOps({
@@ -423,17 +416,35 @@ function createCareAuthorityProtocol(deps) {
       assertVerifiedHistoriesOperationAvailable: careOperationIds.assertVerifiedHistoriesOperationAvailable
     });
 
-  async function assertOperationIdAvailable(cohort, operationId) {
-    const binding = getBinding(cohort);
-    assertPendingBeforeBaseline(cohort);
+  function assertOperationIdAvailableHeld(cohort, operationId, binding = getBinding(cohort)) {
+    assertCadencePin(binding);
+    assertSourcePair(cohort, binding.source, binding.authority);
+    const histories = assertHistoryMatchesCurrent(binding);
+    careOperationIds.assertVerifiedHistoriesOperationAvailable({
+      histories, operationId, costs: binding.costs
+    });
     if (binding.lengthPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
-    return withCareCadence(cohort, async () => {
-      if (binding.lengthPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
-      const histories = assertHistoryMatchesCurrent(binding);
-      return careOperationIds.assertVerifiedHistoriesOperationAvailable({
-        histories, operationId, costs: binding.costs
-      });
-    }, () => assertSourcePair(cohort, binding.source, binding.authority));
+    if (binding.careContinuityEnabled) getCareContinuityAuthority().assertContinuityFamilyIdAvailable(cohort, operationId);
+    return true;
+  }
+
+  function assertReplayOperationIdAvailableHeld(cohort, operationId, binding = getBinding(cohort)) {
+    assertCadencePin(binding);
+    assertSourcePair(cohort, binding.source, binding.authority);
+    const histories = assertHistoryMatchesCurrent(binding);
+    careOperationIds.assertVerifiedHistoriesOperationAvailable({ histories, operationId, costs: binding.costs });
+    if (binding.lengthPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
+    return true;
+  }
+
+  const assertCombinedPendingBeforeBaseline = cohort => getBinding(cohort).careContinuityEnabled
+    ? getCareContinuityAuthority().assertPendingBeforeBaseline(cohort) : assertPendingBeforeBaseline(cohort);
+
+  async function assertOperationIdAvailable(cohort, operationId, ticket = null) {
+    const binding = getBinding(cohort);
+    assertCombinedPendingBeforeBaseline(cohort);
+    return withCareCadence(cohort, async () => assertOperationIdAvailableHeld(cohort, operationId, binding),
+      () => assertSourcePair(cohort, binding.source, binding.authority), ticket, 'writer');
   }
 
   // --- operation lifecycle --------------------------------------------------
@@ -664,14 +675,14 @@ function createCareAuthorityProtocol(deps) {
   // the real baseline cadence, ties history to CURRENT and the source, issues the
   // private operation, drives the native executor, then writes the cohort
   // publication and promotes to NATIVE_COMMITTED only after a read-back.
-  async function execute(cohort, request, runCareAppend, journal) {
+  async function execute(cohort, request, runCareAppend, journal, ticket = null) {
     if (typeof runCareAppend !== 'function') throw new TypeError('execute requires the native care executor');
     if (!journal || typeof journal.publish !== 'function') throw refusal('CARE_PUBLICATION_REQUIRED');
     const binding = getBinding(cohort);
     const frozen = deepFreezeClone(request);
     validateCareRequest(frozen, binding.terrariumId, binding.lengthEnabled);
     assertSourcePair(cohort, binding.source, binding.authority);
-    assertPendingBeforeBaseline(cohort);
+    assertCombinedPendingBeforeBaseline(cohort);
     return withCareCadence(cohort, async () => {
       const source = careSourceForWorkflow(binding.ledgers, frozen.workflow);
       const histories = assertHistoryMatchesCurrent(binding);
@@ -681,6 +692,9 @@ function createCareAuthorityProtocol(deps) {
       careOperationIds.assertVerifiedHistoriesOperationAvailable({
         histories, operationId: frozen.body.operation_id, family: source.family, costs: binding.costs
       });
+      if (binding.careContinuityEnabled) {
+        getCareContinuityAuthority().assertContinuityFamilyIdAvailable(cohort, frozen.body.operation_id);
+      }
       if (binding.lengthPreferenceEnabled) {
         assertPreferenceIdAvailable(binding, frozen.body.operation_id);
         if (typeof journal.assertOperationIdAvailable !== 'function') throw refusal('CARE_JOURNAL_INTERFACE');
@@ -704,7 +718,7 @@ function createCareAuthorityProtocol(deps) {
       } finally {
         releaseOperation(cap);
       }
-    }, () => assertSourcePair(cohort, binding.source, binding.authority));
+    }, () => assertSourcePair(cohort, binding.source, binding.authority), ticket, 'writer');
   }
 
   // Sanitized frozen custody view: phase/operationId/bytes only. Never a binding,
@@ -743,6 +757,8 @@ function createCareAuthorityProtocol(deps) {
     const careIntent = intents.find(entry => ['care_append', 'care_length_append', 'care_preference_replace'].includes(entry.intent?.kind));
     if (careIntent) throw custody.refusal('PENDING_UNCERTAIN_APPEND', careIntent.intent.transactionId);
     if (intents.some(entry => entry.corrupt)) throw custody.refusal('PENDING_UNCERTAIN_APPEND', 'unparseable intent inventory');
+    if (payload.contractVersion === 10 && require('./pilot-care-continuity-contract').isCareContinuityEnrollment(payload))
+      getCareContinuityAuthority().assertColdContinuityPendingClear(inst, payload, intents);
     return true;
   }
 
@@ -761,9 +777,18 @@ function createCareAuthorityProtocol(deps) {
   return Object.freeze({
     bind, bindFromProtected, hasBinding, assertSourcePair, execute, readCustodySanitized, assertColdPendingClear,
     assertPendingBeforeBaseline, withReadCadence, assertSettledForHandoff,
+    assertCareContinuityPendingBeforeBaseline: assertCombinedPendingBeforeBaseline,
+    assertCareContinuityWriterReady: (...args) => getCareContinuityAuthority().assertWriterReady(...args),
     assertCadencePin, ...preferenceOperationOps,
     assertPreferenceOrdinaryHistories,
     assertOperationIdAvailable,
+    assertCareContinuityOperationIdAvailable: (...args) => getCareContinuityAuthority().assertCombinedOperationIdAvailable(...args),
+    withCareContinuityCadence: (...args) => getCareContinuityAuthority().withInstallationCadence(...args),
+    executeNativeUnreservedContinuity: (operation, ticket, cadence) =>
+      getCareContinuityAuthority().executeNativeContinuity(operation, ticket, cadence),
+    executeNativeContinuityReplay: (operation, ticket, cadence) =>
+      getCareContinuityAuthority().executeNativeContinuity(operation, ticket, cadence, true),
+    assertHeldNativeContinuityScope: operation => getCareContinuityAuthority().assertHeldNativeContinuityScope(operation),
     assertOperationBoundary, dispose, scopeKeyFor
   });
 }

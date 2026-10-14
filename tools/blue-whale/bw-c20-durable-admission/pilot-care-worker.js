@@ -15,7 +15,27 @@ const weightLedgerRelativePath = tid => `${tid}/care/resident-weights.jsonl`;
 
 function sha256(bytes) { return createHash('sha256').update(bytes).digest('hex'); }
 
-function assertCareLengthMode(config) {
+function assertCareContinuityMode(config) {
+  const option = config && Object.getOwnPropertyDescriptor(config, 'careContinuityEnabled');
+  if (!option) return false;
+  if (!Object.hasOwn(option, 'value') || typeof option.value !== 'boolean') {
+    throw Object.assign(new Error('CARE_CONTINUITY_MODE_INVALID: care-continuity mode must be an own boolean'), {
+      code: 'CARE_CONTINUITY_MODE_INVALID'
+    });
+  }
+  if (option.value !== true) return false;
+  const required = ['care', 'length', 'lengthPreference', 'continuity'];
+  const excluded = ['birth', 'reservedPublication', 'recovery', 'recoveryEnabled', 'authOutbox'];
+  if (required.some(name => config[name] !== true) || excluded.some(name => Boolean(config[name]))) {
+    throw Object.assign(new Error('CARE_CONTINUITY_MODE_INVALID: v10 requires the exact care/length/preference/continuity tuple'), {
+      code: 'CARE_CONTINUITY_MODE_INVALID'
+    });
+  }
+  return true;
+}
+
+function assertCareLengthMode(config, phase = null) {
+  const careContinuityEnabled = assertCareContinuityMode(config);
   if (config.length !== undefined && typeof config.length !== 'boolean') {
     throw Object.assign(new Error('Tools length mode must be an explicit boolean'), { code: 'LENGTH_MODE_INVALID' });
   }
@@ -34,12 +54,20 @@ function assertCareLengthMode(config) {
       code: 'LENGTH_PREFERENCE_REQUIRES_CARE_AND_LENGTH'
     });
   }
-  if (config.lengthPreference === true && (config.continuity || config.birth || config.reservedPublication ||
+  if (config.lengthPreference === true && ((config.continuity && !careContinuityEnabled) || config.birth || config.reservedPublication ||
       config.recovery || config.recoveryEnabled || config.authOutbox)) {
     throw Object.assign(new Error('LENGTH_PREFERENCE_OPTIONAL_COMBINATION_UNQUALIFIED'), {
       code: 'LENGTH_PREFERENCE_OPTIONAL_COMBINATION_UNQUALIFIED'
     });
   }
+  if (careContinuityEnabled && ['p2', 'p3'].includes(phase)) {
+    const identity = config[phase === 'p2' ? 'phase1ProcessIdentity' : 'phase2ProcessIdentity'];
+    const knownDead = identity && require('./pilot-component-authority-process').isKnownDeadOwner({
+      pid: identity.pid, owner_boot_id: identity.bootId, owner_start_ticks: identity.startTicks
+    });
+    if (!knownDead) throw new Error(`V10 ${phase.toUpperCase()} requires observed death of the preceding participant`);
+  }
+  return careContinuityEnabled;
 }
 
 function residentFor(roots, terrariumId) {
@@ -138,8 +166,49 @@ function assertC2CarePrefixes({ controlView, expectations, config }) {
 
 function crashAtCarePoint(point, info = {}) {
   const proc = require('./pilot-component-authority-process').currentProcessIdentity();
-  process.stdout.write(JSON.stringify({ status: 'CRASHED', exitCode: 42, pid: proc.pid, isDead: true, point, ...info }) + '\n');
+  process.stdout.write(JSON.stringify({ status: 'CRASHED', exitCode: 42, pid: proc.pid,
+    bootId: proc.bootId, startTicks: proc.startTicks, isDead: true, point, ...info }) + '\n');
   process.exit(42);
+}
+
+async function readSupervisorDirective(expected, receipt) {
+  if (process.env.NODE_ENV !== 'test') throw new Error('Live continuity fault hold is test-only');
+  await new Promise((resolve, reject) => process.stdout.write(
+    JSON.stringify(receipt) + '\n', error => error ? reject(error) : resolve()));
+  const directive = await new Promise((resolve, reject) => {
+    let buffered = '', settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      for (const event of ['data', 'end', 'close', 'error']) process.stdin.off(event, listeners[event]);
+      if (error) reject(error); else resolve(value);
+    };
+    const onData = chunk => {
+      buffered += chunk;
+      const newline = buffered.indexOf('\n');
+      if (newline < 0) return;
+      finish(null, buffered.slice(0, newline + 1));
+    };
+    const onEnd = () => finish(new Error('Live continuity fault supervisor ended input before a directive'));
+    const onError = error => finish(error);
+    const listeners = { data: onData, end: onEnd, close: onEnd, error: onError };
+    process.stdin.setEncoding('utf8');
+    for (const [event, listener] of Object.entries(listeners)) process.stdin.on(event, listener);
+    process.stdin.resume();
+  });
+  if (directive !== `${expected}\n`) throw new Error('Live continuity fault supervisor directive is invalid');
+}
+
+async function awaitContinuityFaultRelease(point, info = {}) {
+  const identity = require('./pilot-component-authority-process').currentProcessIdentity();
+  await readSupervisorDirective('throw', { status: 'LIVE_PENDING', point, ...identity, ...info });
+  throw new Error(`Injected live continuity fault at ${point}`);
+}
+
+async function awaitContinuityPostThrowRelease(point, error, probes) {
+  const identity = require('./pilot-component-authority-process').currentProcessIdentity();
+  await readSupervisorDirective('exit', { status: 'LIVE_AFTER_THROW', point, ...identity,
+    thrownMessage: String(error?.message || error), probes });
 }
 
 function armCareProcessFault(point) {
@@ -168,6 +237,13 @@ async function runCareFault(config) {
   process.exit(0);
 }
 
+function normalizeProtectedContinuityPending(error) {
+  if (error?.message !== 'Protected continuity operation is pending; positive capture remains blocked') return error;
+  return Object.assign(new Error('CARE_AUTHORITY: PENDING_UNCERTAIN_APPEND'), {
+    code: 'CARE_AUTHORITY_REFUSED', reason: 'PENDING_UNCERTAIN_APPEND', cause: error
+  });
+}
+
 async function runCareInspect(config) {
   let bootstrap;
   try {
@@ -175,10 +251,11 @@ async function runCareInspect(config) {
       authorityRoot: config.authorityRoot, trustedPin: config.trustedPin, expectedTerrariumId: config.terrariumId
     });
   } catch (error) {
+    const refusal = normalizeProtectedContinuityPending(error);
     process.stdout.write(JSON.stringify({
-      blocked: `${error.code || error.name}:${error.message}`,
-      blockedCode: error.code || error.name,
-      blockedReason: error.reason || null
+      blocked: `${refusal.code || refusal.name}:${refusal.message}`,
+      blockedCode: refusal.code || refusal.name,
+      blockedReason: refusal.reason || null
     }) + '\n');
     process.exit(0);
   }
@@ -195,7 +272,9 @@ async function runCareInspect(config) {
 }
 
 module.exports = {
-  crashAtCarePoint, armCareProcessFault, runCareFault, runCareInspect,
+  crashAtCarePoint, awaitContinuityFaultRelease, awaitContinuityPostThrowRelease,
+  armCareProcessFault, runCareFault, runCareInspect,
   assertCareLengthMode, generateInitialCareLedgers, appendCareC1, appendCareC2,
-  materializeC1CareExpectations, assertC2CarePrefixes, residentFor
+  materializeC1CareExpectations, assertC2CarePrefixes, residentFor,
+  normalizeProtectedContinuityPending
 };

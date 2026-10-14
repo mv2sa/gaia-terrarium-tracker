@@ -151,11 +151,13 @@ function careAuthorityProtocol() {
       operations: careOperationRegistry,
       assertCurrentComponentSession,
        assertPreferenceAllocation: (binding, ownerCap = null) => ownerCap
-         ? getPreferenceAuthorityOps().assertOwnerPhase(ownerCap)
-         : getPreferenceAuthorityOps().assertBoundAllocation(binding),
-      assertPreferenceIdAvailable: (binding, operationId) =>
-        getPreferenceAuthorityOps().assertPreferenceOperationIdAvailable(binding, operationId)
-    });
+          ? getPreferenceAuthorityOps().assertOwnerPhase(ownerCap)
+          : getPreferenceAuthorityOps().assertBoundAllocation(binding),
+       assertPreferenceIdAvailable: (binding, operationId) =>
+         getPreferenceAuthorityOps().assertPreferenceOperationIdAvailable(binding, operationId),
+       assertCohortTicket: (...args) => require('./pilot-file-cohort').assertCohortTicket(...args),
+       assertContinuityOperationIdAvailable: (...args) => continuityBridge.assertOperationIdAvailable(...args)
+     });
   }
   return careProtocol;
 }
@@ -301,7 +303,8 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
     throw Object.assign(new Error('This bounded authority already owns a source enrollment'), { code: 'AUTHORITY_ALREADY_ENROLLED' });
   }
 
-  const lengthPreferenceEnabled = sourceContracts.contractVersion === 9;
+  const lengthPreferenceEnabled = sourceContracts.contractVersion === 9 ||
+    sourceContracts.contractVersion === 10 && sourceContracts.careContinuityEnabled === true;
   const allocationRecord = lengthPreferenceEnabled
     ? getPreferenceAuthorityOps().allocationRecordForEnrollment(preferencePreparation)
     : createSourceAllocationRecord({ authorityRoot: inst.authorityRoot, dbContext, fileContext, seedRef });
@@ -470,7 +473,8 @@ function commitLockedComponentHandoff({
   }
 
   let preferenceResolution = null;
-  if (enrolledPriv.payload.contractVersion === 9) {
+  if (enrolledPriv.payload.contractVersion === 9 || enrolledPriv.payload.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrolledPriv.payload)) {
     preferenceResolution = getPreferenceAuthorityOps().resolveEnrollment({ authority, enrollment, mode: 'live' });
     validateOrdinarySourceAllocationMembers({ allocationRecord: enrolledPriv.allocationRecord });
   } else validateSourceAllocationRecord({ allocationRecord: enrolledPriv.allocationRecord });
@@ -639,7 +643,8 @@ function readAuthenticatedComponentState({ authority, expectedTerrariumId } = {}
     require('./pilot-component-authority-birth').validateBirthCustody(inst, signedHead.birthInventoryDigest);
   }
   reservedMod.validateReservationCustody(inst);
-  if (signedEnrollment.contractVersion === 9) {
+  if (signedEnrollment.contractVersion === 9 || signedEnrollment.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(signedEnrollment)) {
     getPreferenceAuthorityOps().assertNoPendingAuthority(authority);
     getPreferenceAuthorityOps().resolveSigned({ inst, enrollment: signedEnrollment,
       enrollmentSha256: enrollRow.enrollment_sha256, enrollmentSignature: signedEnrollmentEnvelope.signature,
@@ -685,7 +690,8 @@ function rebindComponentEnrollment({
     assertCareReadAdmission(careReadAdmission, source?.fileCohort, 'bootstrap', null, authority);
   }
 
-  if (protectedEnrollment.contractVersion === 9) {
+  if (protectedEnrollment.contractVersion === 9 || protectedEnrollment.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(protectedEnrollment)) {
     const signed = require('./core-artifacts').parseStrict(Buffer.from(statePriv.enrollRow.signed_enrollment_json, 'utf8'));
     const head = require('./core-artifacts').parseStrict(Buffer.from(statePriv.headRow.signed_head_json, 'utf8')).payload;
     getPreferenceAuthorityOps().resolveSigned({
@@ -740,17 +746,14 @@ module.exports = {
   provisionFixtureAuthority, openPinnedFixtureAuthority, enrollComponentSources,
   commitComponentHandoff, readAuthenticatedComponentState, validateSourceAllocations,
   assertAuthenticatedAllocationFile, acquireComponentSession, releaseComponentSession,
-  replaceLengthPreferenceForCohort: (cohort, request) => getPreferenceAuthorityOps().replaceLengthPreferenceForCohort(cohort, request),
+  replaceLengthPreferenceForCohort: (cohort, request, ticket = null) => getPreferenceAuthorityOps().replaceLengthPreferenceForCohort(cohort, request, ticket),
   readLengthPreferenceSource: options => getPreferenceAuthorityOps().readLengthPreferenceSource(options),
   readLengthPreferenceEvidence: options => getPreferenceAuthorityOps().readLengthPreferenceEvidence(options),
   assertAuthenticatedSessionAllocationFile,
   assertCurrentComponentSession, readAuthenticatedProof, rebindComponentEnrollment,
   assertNativeContinuityPreimage: continuityBridge.assertPreimage, advanceNativeContinuityCustody: continuityBridge.advance,
   readNativeContinuityNoop: continuityBridge.readNoop, recordNativeContinuityNoop: continuityBridge.recordNoop,
-  assertContinuityOperationIdAvailable: (cohort, transactionId) => {
-    continuityBridge.assertOperationIdAvailable(cohort, transactionId);
-    reservedProtocol.assertIdAvailable(cohort, transactionId);
-  },
+  assertContinuityOperationIdAvailable: (cohort, transactionId) => { continuityBridge.assertOperationIdAvailable(cohort, transactionId); reservedProtocol.assertIdAvailable(cohort, transactionId); },
   validateContinuityNoopReceipts: continuityBridge.validateNoopReceipts,
   getGuardedObservationPaths: args => {
     return getGuardedObservationPaths(args, {
@@ -776,14 +779,21 @@ module.exports = {
   assertAuthSourceReady,
   assertReservedOperationIdAvailable: reservedProtocol.assertIdAvailable,
   assertReservationTicketCap: ticket => { assertReservationTicketCap(ticket); return true; },
-  assertReservationCustodyAvailable: (cohort, transactionId) => {
-    continuityBridge.assertOperationIdAvailable(cohort, transactionId);
-  },
+  assertReservationCustodyAvailable: (cohort, transactionId) => continuityBridge.assertOperationIdAvailable(cohort, transactionId),
   openReservedContinuityRecovery: (...args) => getRecoveryProtocol().openReservedContinuityRecovery(...args),
   assertRecoveryScope: (scope, expected) => getRecoveryProtocol().assertScope(scope, expected),
   createAuthCustody: options => authAuthorityProtocol().createAuthCustody(options),
   openAuthCustodyRecovery: options => authAuthorityProtocol().openAuthCustodyRecovery(options),
   attachCareCohortSerialization,
   ...careOperationIdAuthorityApi,
-  ...careConsumers.publicApi
+  ...careConsumers.publicApi,
+  executeCareAppendWithTicket: (...args) => require('./pilot-care-continuity-authority').executeCareAppendWithTicket(careAuthorityProtocol, ...args),
+  assertCarePendingBeforeBaseline: cohort => isCareCohortBound(cohort) ? careAuthorityProtocol().assertCareContinuityPendingBeforeBaseline(cohort) : true,
+  assertCareContinuityWriterReady: (...args) => careAuthorityProtocol().assertCareContinuityWriterReady(...args),
+  assertCareOperationIdAvailable: (cohort, operationId, ticket = null) => careAuthorityProtocol().assertOperationIdAvailable(cohort, operationId, ticket),
+  executeNativeUnreservedContinuity: (operation, ticket, cadence) =>
+    careAuthorityProtocol().executeNativeUnreservedContinuity(operation, ticket, cadence),
+  executeNativeContinuityReplay: (operation, ticket, cadence) =>
+    careAuthorityProtocol().executeNativeContinuityReplay(operation, ticket, cadence),
+  assertHeldNativeContinuityScope: operation => careAuthorityProtocol().assertHeldNativeContinuityScope(operation)
 };

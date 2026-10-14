@@ -25,7 +25,7 @@ const {
 } = require('./pilot-cost-fixtures');
 
 async function runPhase1(config) {
-  require('./pilot-care-worker').assertCareLengthMode(config);
+  const careContinuityEnabled = require('./pilot-care-worker').assertCareLengthMode(config);
   if (config.authOutbox) {
     const auth = require('./pilot-auth-orchestration');
     return auth.runAuthPhase1(config);
@@ -49,7 +49,8 @@ async function runPhase1(config) {
     recoveryEnabled: Boolean(config.recoveryEnabled || config.recovery),
     careEnabled: Boolean(config.care),
     lengthEnabled: Boolean(config.length),
-    lengthPreferenceEnabled: config.lengthPreference === true
+    lengthPreferenceEnabled: config.lengthPreference === true,
+    careContinuityEnabled
   });
   const preferenceWorker = config.lengthPreference === true ? require('./pilot-length-preference-worker') : null;
 
@@ -221,11 +222,14 @@ async function runPhase1(config) {
     fileFixture.cohort.close();
     authority.close();
 
+    const phase1ProcessIdentity = careContinuityEnabled
+      ? require('./pilot-component-authority-process').currentProcessIdentity() : null;
     return {
       trustedPin,
       c1CutSha256: verifiedCut1.sha256,
       c1HeadSha256: head1.headSha256,
       seedSha256: seedRef.sha256,
+      ...(phase1ProcessIdentity ? { phase1ProcessIdentity } : {}),
       ...(c1PreferenceResult ? { c1PreferenceResult, initialPreferenceGeneration } : {})
     };
   } finally {
@@ -274,7 +278,9 @@ async function runPhase2Auth(config) {
 }
 
 async function runPhase2(config) {
-  require('./pilot-care-worker').assertCareLengthMode(config);
+  const careContinuityEnabled = require('./pilot-care-worker').assertCareLengthMode(config, 'p2');
+  const continuityWorker = careContinuityEnabled ? require('./pilot-care-continuity-worker') : null;
+  const engineToolsDir = continuityWorker ? continuityWorker.phase2EngineToolsDir(config) : null;
   if (config.authOutbox) return runPhase2Auth(config);
   const bootstrap = config.care
     ? await require('./pilot-component-authority').bootstrapCareComponent({
@@ -294,10 +300,11 @@ async function runPhase2(config) {
         trustedPin: config.trustedPin,
         expectedTerrariumId: config.terrariumId
       })));
-  if (config.expectedBaseSha256 && bootstrap.base.sha256 !== config.expectedBaseSha256) {
-    bootstrap.close();
-    throw new Error('Fresh process base differs from the expected preceding cut');
-  }
+  require('./pilot-component-bootstrap-worker-comparison').assertFreshPhase2Base(bootstrap, config, careContinuityEnabled);
+  const c2ContinuityRequest = { transactionId: 'tx-cont-c2-1', events: [{
+    event_id: '00000000-0000-4000-8000-000000000103', timestamp: '2026-10-01T09:02:00.000Z', transition: 'owner_demoted',
+    actor_label: 'system_bootstrap', subject_label: 'keeper_c2' }] };
+  if (careContinuityEnabled) continuityWorker.armConfiguredC2Fault(bootstrap, config);
   if (config.reservedPublication) {
     const before = bootstrap.source.fileCohort.cursor();
     const ticket = await bootstrap.source.fileCohort.reserveContinuity({
@@ -335,12 +342,12 @@ async function runPhase2(config) {
   const c1Control = config.care
     ? await bootstrap.source.fileCohort.bridgeCareCut(c1BridgeArgs)
     : await bridgeCut(c1BridgeArgs);
+  const c1RawExpectations = continuityWorker?.captureRawExpectations(c1Control.controlView, config, engineToolsDir, 1);
   const careWorker = require('./pilot-care-worker');
   const careC1Expectations = config.length === true
     ? careWorker.materializeC1CareExpectations({ controlView: c1Control.controlView, config }) : null;
   const preferenceWorker = config.lengthPreference === true ? require('./pilot-length-preference-worker') : null;
-  const preferenceEvidence = preferenceWorker
-    ? await preferenceWorker.runPhase2PreferenceLane({ bootstrap, controlView: c1Control.controlView, config }) : null;
+  let preferenceEvidence = null;
 
   const c1Oracle = (config.continuity || config.care) ? c1Control.controlView.oracleSnapshot : freezePilotControlSourceOracle({
     db: bootstrap.source.dbLedger.db,
@@ -453,11 +460,16 @@ async function runPhase2(config) {
         ticket: ticket2
       });
     } else {
-      await bootstrap.source.fileCohort.mergeContinuity({ installationContext: bootstrap.installationContext,
-        transactionId: 'tx-cont-c2-1', events: [{ event_id: '00000000-0000-4000-8000-000000000103',
-          timestamp: '2026-10-01T09:02:00.000Z', transition: 'owner_demoted', actor_label: 'system_bootstrap', subject_label: 'keeper_c2' }] });
+      if (careContinuityEnabled) await continuityWorker.mergeC2ContinuityInPhase2({
+        bootstrap, config, careWorker, parentControlView: c1Control.controlView
+      });
+      else await bootstrap.source.fileCohort.mergeContinuity({
+        installationContext: bootstrap.installationContext, ...c2ContinuityRequest
+      });
     }
   }
+
+  preferenceEvidence = await preferenceWorker?.runPhase2PreferenceLane({ bootstrap, controlView: c1Control.controlView, config }) ?? null;
 
   if (config.birth) {
     await bootstrap.source.fileCohort.appendObservation({
@@ -483,6 +495,7 @@ async function runPhase2(config) {
   if (config.care) {
     const cohort = bootstrap.source.fileCohort;
     const contextEpoch = cohort.contextEvidence.contextEpoch;
+    if (careContinuityEnabled) continuityWorker.armC2CareFault(config, careWorker);
     await careWorker.appendCareC2({
       cohort, terrariumId: config.terrariumId,
       residentId: careWorker.residentFor(bootstrap.state.roots, config.terrariumId),
@@ -562,6 +575,7 @@ async function runPhase2(config) {
   const c2Control = config.care
     ? await bootstrap.source.fileCohort.bridgeCareCut(c2BridgeArgs)
     : await bridgeCut(c2BridgeArgs);
+  const c2RawExpectations = continuityWorker?.captureRawExpectations(c2Control.controlView, config, engineToolsDir, 2);
   const careC2PrefixesMatched = careC1Expectations
     ? careWorker.assertC2CarePrefixes({ controlView: c2Control.controlView, expectations: careC1Expectations, config })
     : null;
@@ -603,7 +617,17 @@ async function runPhase2(config) {
     ? await bootstrap.source.fileCohort.commitCareHandoff(handoff2)
     : await commitHandoff(handoff2);
 
-  const comparisonResult = await compareCuts(config, c1Control, c2Control);
+  let comparisonResult;
+  let comparisonPreparationRef = null;
+  if (careContinuityEnabled) {
+    const prepared = await continuityWorker.prepareComparison({ bootstrap, config, toolsDir: engineToolsDir,
+      c1Control, c2Control, c1Expectations: c1RawExpectations, c2Expectations: c2RawExpectations,
+      c1Head: bootstrap.state.headSha256, c2Cut: verifiedCut2.sha256, c2Head: head2.headSha256 });
+    comparisonResult = prepared.comparisonResult;
+    comparisonPreparationRef = prepared.preparationRef;
+  } else {
+    comparisonResult = await compareCuts(config, c1Control, c2Control);
+  }
 
   bootstrap.close();
 
@@ -611,13 +635,17 @@ async function runPhase2(config) {
     c2CutSha256: verifiedCut2.sha256,
     c2HeadSha256: head2.headSha256,
     comparisonResult,
+    ...(comparisonPreparationRef ? { comparisonPreparationRef } : {}),
+    ...(careContinuityEnabled ? {
+      phase2ProcessIdentity: require('./pilot-component-authority-process').currentProcessIdentity()
+    } : {}),
     ...(careC1Expectations ? { careC1Expectations, careC2PrefixesMatched } : {}),
     ...(preferenceEvidence || {})
   };
 }
 
 async function runPhase3(config) {
-  require('./pilot-care-worker').assertCareLengthMode(config);
+  const careContinuityEnabled = require('./pilot-care-worker').assertCareLengthMode(config, 'p3');
   const bootstrap = config.care
     ? await require('./pilot-component-authority').bootstrapCareComponent({
       authorityRoot: config.authorityRoot, trustedPin: config.trustedPin, expectedTerrariumId: config.terrariumId
@@ -637,9 +665,9 @@ async function runPhase3(config) {
         expectedTerrariumId: config.terrariumId
       })));
 
-  if (config.expectedBaseSha256 && bootstrap.base.sha256 !== config.expectedBaseSha256) {
-    throw new Error(`Phase 3 expected base ${config.expectedBaseSha256}, got ${bootstrap.base.sha256}`);
-  }
+  require('./pilot-component-bootstrap-worker-comparison').assertFreshPhase3Base(
+    bootstrap, config, careContinuityEnabled
+  );
 
   const stagingRoot = path.resolve(config.stagingRoot);
   const stagingCut3 = path.join(stagingRoot, 'cut-3');
@@ -672,18 +700,18 @@ async function runPhase3(config) {
   const preferenceProcessCounters = config.lengthPreference === true
     ? require('./pilot-length-preference-worker').preferenceCounters(bootstrap) : null;
 
+  const phase3Evidence = careContinuityEnabled
+    ? require('./pilot-care-continuity-process-evidence').captureP3IdleReceipt({
+      bootstrap, candidate: candidate3, preferenceProcessCounters
+    }) : null;
   bootstrap.close();
 
   return {
     c3CutSha256: verifiedCut3.sha256,
     isIdle: true,
+    ...(phase3Evidence || {}),
     ...(preferenceProcessCounters ? { preferenceProcessCounters } : {})
   };
-}
-
-async function runPreferenceFault(config) {
-  if (process.env.NODE_ENV !== 'test') throw new Error('Preference process fault phase is test-only');
-  return require('./pilot-length-preference-worker').runPreferenceFault(config);
 }
 
 async function runPhase2Crash(config) {
@@ -741,7 +769,7 @@ if (require.main === module) {
   else if (phase === 'auth-p2-crash') promise = require('./pilot-auth-orchestration').runAuthPhase2Crash(config);
   else if (phase === 'care-fault') promise = require('./pilot-care-worker').runCareFault(config);
   else if (phase === 'care-inspect') promise = require('./pilot-care-worker').runCareInspect(config);
-  else if (phase === 'pref-fault') promise = runPreferenceFault(config);
+  else if (phase === 'pref-fault') promise = require('./pilot-length-preference-worker').runPreferenceFault(config);
   else if (phase === 'p2-care-preseal') promise = runPhase2({ ...config, careFaultPoint: 'pre_seal' });
   else if (phase === 'p3') promise = runPhase3(config);
   else {
@@ -754,7 +782,9 @@ if (require.main === module) {
       process.exit(0);
     })
     .catch(err => {
-      process.stderr.write(String(err.stack || err.message) + '\n');
+      const reported = config.careContinuityEnabled === true
+        ? require('./pilot-care-continuity-worker').normalizeProtectedContinuityPending(err) : err;
+      process.stderr.write(String(reported.stack || reported.message) + '\n');
       process.exit(1);
     });
 }
@@ -765,6 +795,5 @@ module.exports = {
   runPhase2Auth,
   runPhase2Crash,
   runPhase3,
-  runPreferenceFault,
   compareCuts
 };

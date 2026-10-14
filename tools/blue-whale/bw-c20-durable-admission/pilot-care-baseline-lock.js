@@ -78,4 +78,36 @@ async function withCareBaselineLock(lockPath, operation, beforeAcquire = null) {
   }
 }
 
-module.exports = { withCareBaselineLock };
+async function withCareContinuityBaselineLock(lockPath, operation, beforeAcquire = null) {
+  const canonical = path.resolve(lockPath);
+  if (canonical !== lockPath) throw refusal('BASELINE_PATH_NOT_CANONICAL', lockPath);
+  if (typeof operation !== 'function') throw refusal('BASELINE_OPERATION_INVALID', canonical);
+  if (beforeAcquire) beforeAcquire();
+  const lock = require('./pilot-care-continuity-lock').createCareContinuityLock();
+  return lock.withLock(canonical, async () => {
+    if (beforeAcquire) beforeAcquire();
+    privateDirectory(canonical);
+    const owner = readPrivateJson(path.join(canonical, 'owner.json'));
+    const identity = currentProcessIdentity();
+    if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid !== identity.pid ||
+        owner.start_ticks !== identity.startTicks || owner.boot_id !== identity.bootId ||
+        typeof owner.token !== 'string' || !owner.token) {
+      throw refusal('BASELINE_OWNER_IDENTITY_MISMATCH', canonical);
+    }
+    return operation({ token: owner.token, ownerPayload: {
+      pid: owner.pid, start_ticks: owner.start_ticks, boot_id: owner.boot_id
+    } });
+  });
+}
+
+async function withCareBaselineAuthorityLock(lockPath, operation, beforeAcquire = null) {
+  try { return await withCareBaselineLock(lockPath, operation, beforeAcquire); }
+  catch (error) {
+    if (error.code !== 'CARE_BASELINE_LOCK_REFUSED') throw error;
+    throw Object.assign(new Error(`CARE_AUTHORITY: ${error.reason} (${error.path || lockPath})`), {
+      code: 'CARE_AUTHORITY_REFUSED', reason: error.reason
+    });
+  }
+}
+
+module.exports = { withCareBaselineLock, withCareContinuityBaselineLock, withCareBaselineAuthorityLock };
