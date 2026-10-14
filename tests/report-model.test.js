@@ -10,6 +10,23 @@ const {
 
 const period = { timeframe: 3, startDate: '2026-10-01', endDate: '2026-10-03' };
 
+test('projected schedule records never restore a raw summary containing sanitized nested secrets', () => {
+  const { projectConfigurationChanges } = require('../lib/report-changes');
+  const changeEvents = projectConfigurationChanges({ period: {
+    startMs: Date.parse('2026-10-01T00:00:00Z'), endMs: Date.parse('2026-10-04T00:00:00Z')
+  }, changeLog: [{ timestamp: '2026-10-02T00:00:00Z', category: 'schedule', path: 'schedules.fan', action: 'added',
+    new_value: { enabled: true, photo_path: '/home/SYNTH/p.jpg', api_token: 'SYNTH_TOK' },
+    summary: 'SYNTH_TOK /home/SYNTH/p.jpg' }] }).events;
+  const sections = buildReportSections(makeInput({ changeEvents }));
+  const encoded = JSON.stringify(sections.find(section => section.key === 'schedules'));
+  expect(encoded).not.toContain('SYNTH_TOK');
+  expect(encoded).not.toContain('/home/SYNTH');
+  expect(encoded).toContain('withheld');
+
+  const nonScheduleSections = buildReportSections(makeInput({ changeEvents: [null, { category: 'substrate', path: 'soil' }] }));
+  expect(nonScheduleSections.find(s => s.key === 'schedules').records).toEqual([{ enclosure: { dimensions: '30cm cube', custom_hardware_field: { label: 'door' } }, schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00', authored_field: 'kept' }] } }]);
+});
+
 function makeInput(overrides = {}) {
   const baseline = {
     resident: { id: 'r1', name: 'Moss', gender: 'female', gender_confirmed: true, dob_confirmed: false, care_overrides: { humidity: 'manual' } },
@@ -23,8 +40,9 @@ function makeInput(overrides = {}) {
     enclosure: { dimensions: '30cm cube', custom_hardware_field: { label: 'door' } },
     schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00', authored_field: 'kept' }] },
     enclosure_change_log: [
-      { timestamp: period.endDate, category: 'schedule', action: 'changed', summary: 'Updated cycle', path: '/private/path' },
-      { timestamp: null, category: null, action: null, summary: null }
+      { timestamp: period.endDate, category: 'schedule', action: 'changed', summary: 'Updated cycle', field: 'schedules.lights' },
+      { path: 'schedules.fan', timestamp: null, category: null, action: null, summary: null },
+      { timestamp: period.endDate, category: 'schedule', action: 'changed', summary: 'No path' }
     ],
     plants: { background: ['Pilea'], cork_mounted: ['Orchid'], ground: ['Moss'], custom_plant_data: { cultivar: 'kept' } },
     cleanup_crew: { springtails: ['White'], isopods: ['Panda'], other: ['Local other'], custom_crew_field: { count: 4 } },

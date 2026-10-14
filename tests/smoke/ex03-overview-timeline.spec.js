@@ -197,7 +197,7 @@ test.describe('EX03 navigation five-view geometry', () => {
     if (tab === 'settings') await expect(page.locator('#setup-validation-body')).toContainText('Record storage');
     if (tab === 'reports') {
       await expect(page.locator('#date-select')).toBeHidden();
-      await expect(page.locator('#reports-scope')).toHaveValue(enclosure.id);
+      await expect(page.locator('.reports-enclosure-context h4')).toHaveText(enclosure.name);
     }
     await settleLayout(page);
   }

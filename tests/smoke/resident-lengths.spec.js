@@ -253,7 +253,7 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
 
   await page.goto(`/?tab=tab-reports&terrarium=${terrarium}`); await expect(page.locator('#app-loading-splash')).toBeHidden();
   await expect(page.locator('#reports-form')).toBeVisible();
-  await expect(page.locator('#reports-scope')).toHaveValue(terrarium);
+  await expect(page.locator('.reports-enclosure-context')).toBeVisible();
   await expect(page.locator('#chk-report-lengths')).toBeChecked();
   await expect(page.locator('#chk-report-weights')).not.toBeChecked();
   expect(reportRequests).toEqual([]);
@@ -263,9 +263,9 @@ test('Reports direct entry and Overview shortcut preserve per-scope length and w
   await expect(scopedLink).toBeVisible();
   await scopedLink.click();
   await expect(page.locator('#tab-reports')).toHaveClass(/active/);
-  await expect(page.locator('#reports-scope')).toHaveValue(terrarium);
+  await expect(page.locator('.reports-enclosure-context')).toBeVisible();
   expect(new URL(page.url()).searchParams.get('terrarium')).toBe(terrarium);
-  expect(new URL(page.url()).searchParams.get('reportScope')).toBe(terrarium);
+  expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
   await expect(page.locator('#chk-report-lengths')).toBeChecked();
   await expect(page.locator('#chk-report-weights')).not.toBeChecked();
   expect(reportRequests).toEqual([]);

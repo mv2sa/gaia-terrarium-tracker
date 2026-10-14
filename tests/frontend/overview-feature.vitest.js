@@ -252,7 +252,7 @@ describe('fleet overview', () => {
     expect(document.querySelector('.overview-card')).not.toBeNull();
   });
 
-  it('opens the scoped Reports workspace without switching the header or generating', async () => {
+  it('uses a header-bound native Reports href and delegates guarded navigation without generating', async () => {
     const ctx = evidenceFixture();
     ctx.actions.openReports = vi.fn(async () => true);
     bindOverview(ctx);
@@ -262,8 +262,8 @@ describe('fleet overview', () => {
     expect(link.tagName).toBe('A');
     const query = new URL(link.href).searchParams;
     expect(query.get('tab')).toBe('tab-reports');
-    expect(query.get('terrarium')).toBe('arbitrary-a');
-    expect(query.get('reportScope')).toBe('active-habitat');
+    expect(query.get('terrarium')).toBe('active-habitat');
+    expect(query.has('reportScope')).toBe(false);
     expect(query.get('date')).toBe(ctx.state.selectedDate);
     link.click();
     await vi.waitFor(() => expect(ctx.actions.openReports).toHaveBeenCalledWith('active-habitat'));

@@ -2,14 +2,83 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Standalone Reports delivered as 3.13.1/4cef1409 and retained in healthy 3.13.2/8c4a6fe7; Owner acceptance pending."
-next: "Owner Reports acceptance checks; await separate authorization before any AI or automation milestone; operational holds remain intact."
-updated: "2026-10-12"
+current: "Owner-approved Reports refinement: enclosure-bound scope, truthful single-card progress, readable targets/numbers and factual change evidence."
+next: "Baseline and parallel UI/backend refinement; focused checks, exact local gate, independent review, merge, app-only delivery and safe cleanup."
+updated: "2026-10-13"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Reports refinement execution brief (2026-10-13)
+
+**Authority:** the Owner approved complete implementation, verification, independent review,
+necessary PRs/merges, documentation, milestone app-only delivery and safe cleanup for this
+refinement. The first delivery's source and operational receipts below remain historical evidence.
+The clean refinement branch starts at `ffef585d`; unrelated primary-checkout staged recovery work
+and untracked artwork remain unchanged. No private screenshots or care records become fixtures.
+
+**Observable outcome:** Reports follows only the selected header enclosure; one in-card loader
+reflects real server work; concise sensor/target cards have no horizontal scroll; numerical
+presentation is readable and consistent with Markdown; a factual, date-scoped change summary
+replaces prominent retrospective schedule counts without AI or causal/welfare claims.
+
+- Scope: remove the independent Reports picker. Header changes invalidate previous work/results.
+  Conflicting or unknown explicit legacy scope must remain visible and blocked until explicitly
+  resolved, never silently fall back to real default data. Backend reference compatibility remains.
+- Presentation: keep only “Monitoring support, not veterinary advice.” as the compact Reports
+  notice; move repetitive explanatory copy into keyboard/touch-accessible information disclosures.
+  Missing, unavailable, partial and unconfigured values remain explicit beside their data.
+  Day/night and optional configured basking targets reuse the sensor-card pattern and stack on
+  narrow screens. Round presentation, not source/calculation values; preserve count, duration,
+  temperature/delta, percentage-point, small-nonzero and threshold-direction semantics.
+- Evidence: compare supported-time means for the earliest/latest comparable complete local dates
+  within the selected period, using canonical supported intervals from the same acquisition.
+  Preserve dates, coverage, contributing counts, DST and partial-date semantics. Recorded producer/
+  calibration discontinuity blocks comparison; missing continuity provenance remains unavailable,
+  not invented certainty. Configured, registered room-reference evidence is secondary context,
+  acquired once per required source and never guessed from a setpoint or another enclosure.
+- Configuration changes: filter the existing retained change log by valid timestamp and the exact
+  half-open report interval. Preserve eligible saved before/after values and selected-section
+  boundaries in structured details and Markdown; no report-only latest-15 cut. The source retains
+  at most 100 events, so no captured event does not prove no change, and historic completeness is
+  unknown. Saved schedule edits are not proof that equipment ran or caused a measured difference.
+- Progress: genuine acquisition/calculation/records/formatting boundaries and known completed
+  units; indeterminate where the denominator is unknown. No elapsed-time-derived percentages or
+  ETA. Keep request identity, cancellation and deadlines; use one live status inside the card.
+- Mobile: the reported Android one-second unfocus failure no longer reproduces. Add delayed
+  request, hidden/visible, blur/focus and background-completion regressions first; do not introduce
+  speculative persistence, job or lifecycle frameworks to conceal an unconfirmed cause.
+- Work graph: parent owns contracts, composition integration, documentation, admission,
+  independent acceptance, review, release and delivery. Parallel frontend/design and backend
+  writers have disjoint paths after baseline and contract freeze. Heavy validation is serialized;
+  Agent Enablement admission work remains deferred. No root or monitoring sessions are created.
+- Monitoring: completion hooks are available; the host exposes no periodic-watchdog capability
+  status, so five-minute coverage is unverified. Do not substitute polling/sleep loops or monitors.
+- Evidence path: focused frontend/model/route and scope/unit/continuity/date/selection tests;
+  synthetic desktop/mobile/keyboard/background journeys; reviewed intentional visual baselines;
+  exact integrated `npm run ci:all`, independent review, protected-check assessment and merged-tree
+  verification. Published image/source/health/binding and rollback evidence remain separate from
+  local acceptance and Owner acceptance.
+- Holds: AI/provider/key activation, weekly/history, fleet/troubleshooter, CV, archive retirement,
+  Pi/hardware, sensor authority, recovery/schema, credentials, retention and GC remain untouched.
+
+**Current step:** contract advisory reconciled against source; isolated toolset integrity verified
+(39,562 files, 2,167,047,950 bytes). Parent baseline passed 71 frontend and 82 backend tests; this
+is focused baseline evidence, not full-candidate acceptance. Frontend review corrections passed
+parent 94-test acceptance, build/bundle limits and five synthetic browser cases; independent
+frontend re-review approved. Synthetic completed-summary desktop/mobile geometry passed review;
+physical Android verification and final integrated visuals remain unperformed.
+The additive saved-value UI bridge separately passed parent 121-test acceptance and unchanged
+bundle limits; its independent re-review is pending, with production UI/Markdown parity still owed.
+Backend focused
+tests and two new helpers' full branch coverage passed, but independent production-chain/security
+review found blockers: provenance wiring, configuration allowlisting/date/selection semantics,
+reference identity, Markdown parity and progress metadata. These are not accepted by the helper
+coverage result. Disjoint canonical-evidence and production/Markdown corrective lanes are active,
+with a separate frontend saved-value display bridge. Parent retains integration and acceptance;
+no release, production operation or unrelated hold lift has occurred for this refinement.
 
 ## Current execution brief (2026-10-12)
 

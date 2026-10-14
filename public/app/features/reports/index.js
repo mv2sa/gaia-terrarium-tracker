@@ -9,6 +9,10 @@ const controlId = key => `chk-report-${key.replace('_', '-')}`;
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const storage = ctx => { try { return ctx.deps.window?.localStorage || globalThis.localStorage; } catch { return null; } };
 
+const reportScopeReady = ctx => !ctx.state.reportsView?.scopeBlocked
+  && ctx.state.reportsView?.scopeId === ctx.state.activeTerrarium
+  && ctx.state.terrariumsRegistry.some(scope => scope.id === ctx.state.activeTerrarium && scope.role !== 'reference');
+
 export function init(ctx) {
   ctx.state.reportsView ||= { generation: 0, scopeId: null, busy: false, result: null, cancel: null };
   registerUnloadGuard('data-report', () => Boolean(ctx.state.reportsView.busy));
@@ -40,48 +44,36 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   node(ctx, 'reports-error').hidden = true;
   node(ctx, 'reports-error').textContent = '';
   node(ctx, 'btn-generate-report').textContent = 'Generate report';
-  node(ctx, 'btn-generate-report').disabled = !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId);
+  node(ctx, 'btn-generate-report').disabled = !reportScopeReady(ctx);
   node(ctx, 'reports-status').textContent = reason === 'controls' ? 'Selections changed. Generate a report for the new choices.' : '';
+  node(ctx, 'reports-status').hidden = reason !== 'controls';
 }
 
-function renderScopes(ctx, scopeId) {
-  const doc = ctx.deps.document;
-  const select = node(ctx, 'reports-scope');
-  select.replaceChildren();
-  for (const [role, label] of [['enclosure', 'Enclosures'], ['reference', 'Reference zones']]) {
-    const scopes = ctx.state.terrariumsRegistry.filter(scope => (scope.role === 'reference' ? 'reference' : 'enclosure') === role);
-    if (!scopes.length) continue;
-    const group = doc.createElement('optgroup');
-    group.label = label;
-    for (const scope of scopes) {
-      const option = doc.createElement('option');
-      option.value = scope.id;
-      option.textContent = scope.name || scope.id;
-      group.append(option);
-    }
-    select.append(group);
-  }
-  const known = ctx.state.terrariumsRegistry.some(scope => scope.id === scopeId);
-  if (!known) {
-    const missing = doc.createElement('option');
-    missing.value = scopeId || '';
-    missing.textContent = scopeId ? `Unavailable scope: ${scopeId}` : 'No report scope available';
-    select.prepend(missing);
-  }
-  select.value = scopeId || '';
-  node(ctx, 'btn-generate-report').disabled = !known;
-  const message = known ? '' : 'This report scope is unavailable. Choose a registered enclosure or reference zone.';
-  applyFieldValidity(select, message);
+function renderScopeContext(ctx) {
+  const view = ctx.state.reportsView;
+  const scope = ctx.state.terrariumsRegistry.find(scope => scope.id === view.scopeId && scope.role !== 'reference');
+  node(ctx, 'reports-enclosure-name').textContent = scope?.name || view.scopeId || 'No enclosure selected';
+  const message = !scope ? 'The selected header enclosure is unavailable. Select a registered enclosure in the header before generating a report.'
+    : view.scopeBlocked ? `This link requests a different or unavailable report scope (${view.legacyScopeId || 'empty scope'}). Reports only follows the selected header enclosure. No report has been generated.` : '';
+  node(ctx, 'reports-scope-message').textContent = message;
+  node(ctx, 'reports-scope-blocked').hidden = !message;
+  const resolve = node(ctx, 'btn-resolve-report-scope');
+  resolve.hidden = !scope || !view.scopeBlocked;
+  resolve.textContent = `Use selected enclosure: ${scope?.name || view.scopeId || ''}`;
+  node(ctx, 'btn-generate-report').disabled = !reportScopeReady(ctx);
 }
 
 export function enterReports(ctx, { scopeId } = {}) {
   init(ctx);
   const view = ctx.state.reportsView;
-  const nextId = scopeId ?? ctx.state.activeTerrarium;
-  if (view.scopeId !== nextId || view.workspace !== workspaceKey(ctx)) invalidateReports(ctx, { reason: 'scope' });
+  const nextId = ctx.state.activeTerrarium;
+  const blocked = scopeId !== undefined && scopeId !== nextId;
+  if (view.scopeId !== nextId || view.workspace !== workspaceKey(ctx) || view.scopeBlocked !== blocked) invalidateReports(ctx, { reason: 'scope' });
   view.scopeId = nextId;
+  view.scopeBlocked = blocked;
+  view.legacyScopeId = blocked ? scopeId : null;
   view.workspace = workspaceKey(ctx);
-  renderScopes(ctx, nextId);
+  renderScopeContext(ctx);
   restoreSections(ctx);
   return ctx;
 }
@@ -122,6 +114,7 @@ function downloadReport(ctx) {
   try { link.click(); }
   finally { link.remove(); urlApi.revokeObjectURL(url); }
   node(ctx, 'reports-status').textContent = 'Markdown download started. It contains the evidence shown in this report.';
+  node(ctx, 'reports-status').hidden = false;
 }
 
 export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
@@ -136,13 +129,6 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   const changed = event => {
     if (!event.target.matches('input, select')) return;
     invalidateReports(ctx, { reason: 'controls' });
-    if (event.target.id === 'reports-scope') {
-      view.scopeId = event.target.value;
-      view.workspace = workspaceKey(ctx);
-      restoreSections(ctx);
-      renderScopes(ctx, view.scopeId);
-      view.ports.syncReportsScopeToUrl(view.scopeId);
-    }
     node(ctx, 'reports-custom-range').hidden = node(ctx, 'reports-timeframe').value !== 'custom';
     saveSectionPreferences(storage(ctx), view.scopeId, sections(ctx));
     const dateFields = ['reports-start-date', 'reports-end-date'];
@@ -157,11 +143,19 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   }, options);
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (!ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId) || view.ports.getActiveTabId() !== 'tab-reports') return;
+    if (!reportScopeReady(ctx) || view.ports.getActiveTabId() !== 'tab-reports') return;
     if (!dateIssues(ctx, true)) return;
     saveSectionPreferences(storage(ctx), view.scopeId, sections(ctx));
     generateReport(ctx, { scopeId: view.scopeId, range: range(ctx), sections: sections(ctx) });
   }, options);
   node(ctx, 'btn-download-report').addEventListener('click', () => downloadReport(ctx), options);
+  node(ctx, 'btn-resolve-report-scope').addEventListener('click', () => {
+    if (!ctx.state.terrariumsRegistry.some(scope => scope.id === ctx.state.activeTerrarium && scope.role !== 'reference')) return;
+    enterReports(ctx);
+    view.ports.syncReportsScopeToUrl(view.scopeId);
+    node(ctx, 'reports-status').textContent = 'Report scope resolved to the selected enclosure. Generate when ready.';
+    node(ctx, 'reports-status').hidden = false;
+    node(ctx, 'btn-generate-report').focus();
+  }, options);
   return ctx;
 }

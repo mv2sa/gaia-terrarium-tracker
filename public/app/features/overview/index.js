@@ -65,7 +65,7 @@ export function overviewCard(ctx, item, timezone) {
   const camera = item.camera || {};
   const title = enclosure.name || enclosure.id;
   const query = new URLSearchParams({ terrarium: enclosure.id, date: ctx.state.selectedDate });
-  const reportQuery = new URLSearchParams({ tab: 'tab-reports', terrarium: ctx.state.activeTerrarium || '', date: ctx.state.selectedDate, reportScope: enclosure.id });
+  const reportQuery = new URLSearchParams({ tab: 'tab-reports', terrarium: enclosure.id, date: ctx.state.selectedDate });
   const cameraTime = factualTime(camera.source_time, camera.timestamp_basis, timezone);
   const theme = THEMES.has(enclosure.theme) ? enclosure.theme : 'tropical';
   const failed = [sensors, camera, item.targets].some(source => ['error', 'unavailable', 'partial'].includes(source?.status));

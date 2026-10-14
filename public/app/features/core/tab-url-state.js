@@ -94,8 +94,8 @@ function buildSyncedUrl(pathname, search, { date, tab, terrarium, settings, sect
     params.delete('settings');
     params.delete('section');
   }
-  if (tab === 'tab-reports' && reportScope !== undefined && reportScope !== null) params.set('reportScope', reportScope);
-  else if (tab !== 'tab-reports' || reportScope === null) params.delete('reportScope');
+  // Legacy conflicts may remain only while blocked; new navigation never emits reportScope.
+  if (tab !== 'tab-reports' || reportScope === null || !params.has('reportScope')) params.delete('reportScope');
   return `${pathname}?${params.toString()}`;
 }
 

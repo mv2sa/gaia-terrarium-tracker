@@ -268,9 +268,9 @@ test('idle Overview remains clean after Reports scope/range changes without gene
   await page.locator('[data-scoped-view="tab-reports"][data-terrarium="example-savannah"]').click();
   await expect(page.locator('#tab-reports')).toHaveClass(/active/);
   await expect(page.locator('#reports-form')).toBeVisible();
-  await expect(page.locator('#reports-scope')).toHaveValue('example-savannah');
-  expect(new URL(page.url()).searchParams.get('terrarium')).toBe('example-treebark');
-  expect(new URL(page.url()).searchParams.get('reportScope')).toBe('example-savannah');
+  await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example savannah');
+  expect(new URL(page.url()).searchParams.get('terrarium')).toBe('example-savannah');
+  expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
   expect(reportApi.generations).toEqual([]);
   expect(reportApi.progress).toEqual([]);
 
@@ -416,11 +416,13 @@ test('Reports A→B→A range generations ignore late success/error and old clea
 
   await page.locator('#btn-generate-report').click();
   await expect.poll(async () => reportApi.generations.length).toBe(1);
-  await page.locator('#reports-scope').selectOption('example-savannah');
+  await page.locator('#terrarium-picker-trigger').click();
+  await page.locator('[data-terrarium-id="example-savannah"]').click();
   await page.locator('#reports-timeframe').selectOption('7');
   await page.locator('#btn-generate-report').click();
   await expect.poll(async () => reportApi.generations.length).toBe(2);
-  await page.locator('#reports-scope').selectOption('example-treebark');
+  await page.locator('#terrarium-picker-trigger').click();
+  await page.locator('[data-terrarium-id="example-treebark"]').click();
   await page.locator('#reports-timeframe').selectOption('14');
   await page.locator('#btn-generate-report').click();
   await expect.poll(async () => reportApi.generations.length).toBe(3);
@@ -438,7 +440,7 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('#reports-result')).toBeHidden();
   await expect(page.locator('#reports-error')).toBeHidden();
-  await expect(page.locator('#reports-scope')).toHaveValue('example-treebark');
+  await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example treebark');
   await expect(page.locator('#reports-timeframe')).toHaveValue('14');
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
 
@@ -448,7 +450,7 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   await expect(page.locator('#reports-details-content')).not.toContainText('Stale A result');
   await expect(page.locator('#reports-error')).toBeHidden();
   await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'false');
-  await expect(page.locator('#reports-scope')).toHaveValue('example-treebark');
+  await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example treebark');
   await expect(page.locator('#reports-timeframe')).toHaveValue('14');
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
 

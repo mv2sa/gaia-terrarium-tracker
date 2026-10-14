@@ -69,7 +69,7 @@ test('retained critical tabs render without browser errors or provider requests'
       await expect(page.locator(key)).toBeVisible();
       await expect(page.locator(ready)).toBeVisible();
       if (id === 'tab-reports') {
-        await expect(page.locator('#reports-scope')).toHaveValue(smokeTerrarium.id);
+        await expect(page.locator('.reports-enclosure-context h4')).toHaveText(smokeTerrarium.name);
         await expect(page.locator('#date-select')).toBeHidden();
         expect(reports).toEqual([]);
       }

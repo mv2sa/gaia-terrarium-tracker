@@ -88,7 +88,7 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
   await expect(page.locator('#tab-reports')).toHaveClass(/active/);
   await expect(page.locator('#reports-form')).toBeVisible();
   await expect.poll(() => page.evaluate(() => new URLSearchParams(location.search).get('terrarium'))).toBe('demo-arcadia');
-  await expect.poll(() => page.evaluate(() => new URLSearchParams(location.search).get('reportScope'))).toBe('demo-arcadia');
+  await expect.poll(() => page.evaluate(() => new URLSearchParams(location.search).has('reportScope'))).toBe(false);
   expect(reportRequests).toEqual([]);
   await page.goBack();
   await expect(page.locator('#tab-overview')).toHaveClass(/active/);

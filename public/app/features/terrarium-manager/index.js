@@ -355,7 +355,7 @@ export function focusTerrariumPickerOption(direction) {
   options[nextIndex].focus();
 }
 
-export async function switchActiveTerrarium(nextTerrarium, { now = Date.now } = {}) {
+export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syncUrl = true } = {}) {
   const { switcher } = terrariumPickerElements();
   if (!nextTerrarium) return false;
   if (appState.demoModeActive && !getAnimalTerrariums().some(t => t.id === nextTerrarium)) {
@@ -394,13 +394,14 @@ export async function switchActiveTerrarium(nextTerrarium, { now = Date.now } = 
   updateTerrariumPickerTrigger(appState.activeTerrarium);
   closeTerrariumPicker();
   invalidateSettingsForms();
-  syncStateToUrl(appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
+  if (syncUrl) syncStateToUrl(appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
   applyTerrariumSettings();
   fetchConfig({ allowCached: true, now });
   fetchData();
   if (getActiveTabId() === 'tab-overview') call('loadOnboardingChecklist');
   call('resetArchive');
   if (getActiveTabId() === 'tab-trends') loadTrends();
+  if (getActiveTabId() === 'tab-reports') call('enterReports');
   if (getActiveTabId() === 'tab-settings') {
     loadBaseline();
     loadSensorAssignment();
