@@ -2,12 +2,63 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "Corrective review approved; 202 focused and 91 fresh native/process checks pass without skips; composed release gate and delivery next"
-next: "Complete reviewed corrective delivery, then resume bounded N/R source dispositions; all operational holds retained"
+current: "N/R static source audit rechecks approve; 100 focused checks pass; composed release gate and delivery next; hosted CI billing blocked"
+next: "Finish reviewed 21-class static source audit, gated delivery, then select the next bounded F obligation; operational holds retained"
 updated: "2026-10-14"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Corrective PR #939 delivery and F-G01 source-disposition continuation (2026-10-14)
+
+### Corrective PR #939 closed delivery record (2026-10-14)
+
+The bounded corrective increment following PR #935 was completed, independently verified, and merged in
+[PR #939](https://github.com/mv2sa/terrarium-tracker/pull/939). Actual corrective delivery ledger:
+
+- **Source Commit:** `f0a289159fa61ae247947c3570618586fe513428`
+- **Merge Commit:** `d51541525ffacb99e16b13dbe84ae42ea1b38dac`
+- **Accepted Tree:** `fc8f5e2cc3a08861425579c392b999f3e9bb6f16`
+- **Comparison Base:** `f3121502` (incorporating Reports diligence #938, preserved)
+- **Local Release Gate Run:** `e4cdc94c-74e1-4fdc-9f01-a19a27d9592e` (exact 39/39 commands including all 3 blocking visual stages passed)
+- **Native & Process Proof:** Unfiltered native execution passed 91/91 across two suites with zero skips under parent control; actual merged-source verification passed all 202/202 focused tests across 11 suites with zero skipped, failed, or todo cases.
+- **Review Progression:** Correctness review attempts 1 and 2 requested changes on parent-reproduced
+  counterexamples; final attempt 3 approved candidate freeze
+  `f0b8a577523e7fc3cd7a40ec2f648d4bf17556a93d1e52a8b9a2f280a1b44c41`.
+  Security review approved the production tools delta, which remained unchanged throughout the
+  test/helper takeovers. The earlier requested changes are not approvals; the later F-G01 architecture
+  advice is separate from corrective #939 review.
+- **Delivery Artifacts & Cleanup:** Normal local hooks and pre-push validation passed; feature branches were deleted only after verifying ancestry in `origin/master`. Delivery archive manifest comprises 94 files, 53,860,890 bytes with SHA-256 `5b44c9d17689c6ba87b205ce50782d79165725dec31c48d411ab3dc5bee93acb` (delivery archive manifest record, NOT an operational seal).
+- **Worktree Re-use & Cleanup Holds:** The existing external P3 worktree is explicitly reused for subsequent continuation rather than claiming consumer-free worktree deletion; the primary repository clone (not live application) sits clean at `master` at the merge commit (`d51541525ffacb99e16b13dbe84ae42ea1b38dac`). Retained P1 tool-consumer cleanup holds remain in force.
+- **Hosted CI Status:** [Hosted CI run 38611903635](https://github.com/mv2sa/terrarium-tracker/actions/runs/38611903635) completed with FAILURE across all 4 jobs with 0 steps executed due to an upstream billing / spending limit annotation. No pass, waiver, financial, or workflow modification occurred; this remains an external block separate from tools-only source-disposition continuation.
+
+### F-G01 bounded source-disposition audit initiation (2026-10-14)
+
+Following verified delivery of corrective #939, the programme continues already-approved milestone `BW-C20:F` under
+advisory nomenclature **`F-G01`** (*Bounded Non-Authority Source-Disposition Audit*).
+
+- **Advisory Nomenclature:** `F-G01` is an internal advisory lane designation within the approved `BW-C20:F` foundation
+  scope under Option B's existing third harness. It is **NOT** a new 21st workpackage, separate project, or new capability issuer.
+- **Bounded Implementation:** Authoring is partitioned between two independent lanes: a tools/test writer owning
+  the new static audit implementation (`pilot-writer-dispositions.js` and `pilot-writer-dispositions.test.js`), and a documentation
+  writer owning writer coverage contracts and tracker reconciliation.
+- **Audit Objective:** Computes finite, falsifiable source-grounded dispositions across the 21 reviewed N/R writer classes
+  in `docs/features/blue-whale-bw-c20-writer-coverage.md` using AST structural origin proofs rather than runtime execution.
+- **Implementation Review:** Initial 81/81 green focused checks did not establish acceptance; general and safety
+  reviews requested changes. The delegated repair's 78/78 result still left repeated claim and source-pin defects.
+  Parent in-memory counterexamples established those gaps, then the parent completed the bounded three-file
+  tool/test repair with a private frozen metadata helper. General and security recheck 2/3 approve that
+  scope, and parent acceptance passes 100/100 across the exact four focused suites with zero skips,
+  failures or todos. Scoped lint, size, architecture, complexity, dead-code and documentation gates pass.
+  The integrated release gate and publication remain pending; no native execution or full-F completion
+  follows from a static-source audit or its referenced historical cases.
+- **Composed Comparison Base:** Reports delivery receipt #940 was composed at `ad82abc6` before the
+  release gate. The three audited code/test hashes, every referenced native source/test pin, and all
+  six toolset manifest inputs remain unchanged from the approved `d5154152` source basis. The shared
+  index was regenerated from both canonical trackers without rewriting Reports delivery evidence.
+- **Operational Holds Retained:** No authority for production adoption, archive activation, live database migration,
+  deployment, Slice I integrated proof, C03 historical recovery, login, promotion, general positive recovery, or reserved
+  birth media is conferred. All operational holds remain strictly in effect.
 
 ## Corrective legacy compatibility and import-proof qualification (2026-10-14)
 
