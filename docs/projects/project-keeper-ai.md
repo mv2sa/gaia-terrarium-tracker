@@ -2,14 +2,108 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Eight Reports diligence findings repaired and independently reviewed; exact integrated release gate and app-only deployment remain pending."
-next: "Freeze source and immutable release binding; pass exact gates, merge, publish and deploy, then verify actual revision, health and preserved bindings."
+current: "Reports diligence repairs are deployed as 3.13.4; exact source, external version, health and preserved bindings are verified."
+next: "Owner checks the deployed Reports workflow; physical Android acceptance remains distinct. Keep unrelated AI/provider and operational holds in place."
 updated: "2026-10-14"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Reports diligence delivered as 3.13.4 (2026-10-14)
+
+### Reviewed source, exact acceptance and normal merge
+
+All eight findings below are repaired and independently approved by GPT-6.1 Sol: security review
+covered DD-01/02/03/06; production integration review covered DD-04/05/07/08. Corrections also
+preserve known partial target bounds in structured Markdown and suppress a contradictory supplied
+real-room context in trusted Demo. These source reviews are not themselves deployment evidence.
+
+The final integrated **39-command** local gate passed in run
+**`fdf40301-71e7-4e1e-ab56-1d2a4b77ff09`**, candidate tree
+**`9edfe84f0e4f847073aa11215d61b693a1f7b8ce`**, in **1,713.528 seconds**. Parent inspected the
+official receipt, every command status and normal receipt reuse before committing. The full Node
+corpus reported **795 passed suites / 14,161 passed tests**, with **5 skipped suites and 17 skipped
+tests**; this is not a zero-skip claim. Strict backend coverage and all three blocking visual
+commands passed without weakened thresholds, altered baselines, deleted guards or relaxed timeouts.
+
+An earlier run passed its individual commands but was rejected by the coordinator after isolated
+Python imports wrote **27** bytecode files (**766,514 bytes**) into the fingerprinted toolset. That
+run remains failed evidence. Parent hashed the exact files and ran the triggering 20-test suite
+with stable before/after candidate identity, then reran the unchanged candidate. All generated
+runtime bytes remained fingerprinted; no exclusion, permission workaround or production edit was
+used. Both accepted and rejected evidence are retained outside removable worktree metadata.
+
+Repair **PR #938** merged normally as
+**`f3121502a8caadcb31d0da313433a1672026380b`**. The actual merged tree exactly equals the accepted
+tree above and the predicted merge tree. Reserved application source
+**`f18316f74a9b5b1f4ef0bb9eb2aeb4069174ce2c`** is an ancestor; its immutable reservation was not
+retargeted. This merge used no admin override or required-check bypass.
+
+Hosted **CI run 38600856026**
+failed before execution: all four jobs have zero steps and an account-payment/spending-limit
+startup annotation. It is **not passed**. The exact local gate is the required pre-merge evidence
+for this bounded delivery; this records the actual hosted limitation, not a global CI waiver.
+
+### Immutable publication and actual app-only cutover
+
+The official publisher used detached reserved source `f18316f7` for **3.13.4**, format **2**.
+Parent independently reran both official publication verifiers and pulled the immutable index:
+
+- Both GHCR namespaces: **`sha256:541575499ec020ec59b2176a76a4f4504b42a5a085d376ea60bbc148128f0624`**.
+- amd64: `sha256:cba379fb86c3825ba3852d0abbc3006342193b5042bd16baae5b5ab24d0bf412`.
+- arm64: `sha256:ccefd581a1eec50e793c7f41d1104276370b3b612d05443b9190d28b2886f733`.
+
+A networkless, read-only, volume-free temporary container matched **37 production-file hashes**
+against the reserved Git source, covering the original refinement and all diligence repairs.
+The publisher's own trap cleaned its detached build source. The unchanged script was invoked with
+Bash because its tracked mode is non-executable; no permission or repository configuration changed.
+
+Independent Sol operational review approved the private execution envelope after exact-command and
+dependency-resolution corrections. Parent independently passed **22** envelope tests, including
+the real pinned helper's synthetic apply and verified rollback under one retained exclusive flock;
+the underlying unchanged helper also passed **29** safety tests. The envelope pins preflight module
+resolution and dispatches outer and nested Compose calls directly to the verified executable.
+It retains the existing shared lock through verification/rollback, excludes inherited application
+and Compose overrides, and does not create, replace, chmod or reclaim that lock.
+
+The strict locked dry run verified a healthy **3.13.3 / `333b6109`** baseline and an image-reference-only
+plan. Approved apply changed only the immutable image reference and recreated only the app using
+the existing ordered base/internal/dormant-recovery profile. The actual rollback baseline remains
+3.13.3 index `sha256:86eabb70be6ee08c696d1409d8cd865fe00c832c3555606856423e6a37c8c8a2`, not a
+same-version namespace alias emitted by compatibility verification. Exact private preimage backup
+and transaction evidence were retained; both transaction locks were released normally.
+
+Parent independently verified after cutover:
+
+- Local and external `/api/version` report **3.13.4**, full **`f18316f7…`** source above and format **2**.
+- The app uses the exact published index, is **healthy with zero restarts**, and retains
+  `10001:10001`, `unless-stopped`, the port binding, network identity and **MTU 1280**.
+- All **ten mount mappings and modes** match the pre-deployment baseline, compared by destination
+  rather than Docker's incidental list order. All **37 live source-file hashes** match reserved Git.
+- Only the image-reference environment line changed; unrelated bytes, owner/group, mode 0600 and
+  single-link safety are preserved. Primary-checkout staged Blue Whale bytes and untracked artwork
+  remain untouched. No reset, stash, forced cleanup or unrelated configuration change occurred.
+- No AI/provider activation, Pi/hardware operation, recovery/schema/migration, private-care rewrite,
+  credential change, retention or GC was performed.
+
+### Owner verification remains separate
+
+The corrected application is now actually deployed; this does not assert Owner or physical Android
+acceptance. Automated browser/visual evidence is recorded above. OpenChamber had no connected
+drivable browser client; an optional ad-hoc synthetic preview did not complete and is not counted
+as acceptance. Owner checks on the deployed app:
+
+1. Open Reports and change the header enclosure: old results are invalidated and no independent
+   enclosure picker changes the report scope. Generate a report and confirm one honest progress card.
+2. At a narrow/mobile width, inspect Day/Night and any configured Basking cards: no horizontal
+   overflow, explicit missing bounds and consistent readable values in the downloaded Markdown.
+3. Inspect **What changed**, full evidence and download: factual range-scoped changes, explicit
+   unavailable/completeness limitations and no execution, causality or welfare-certification claim.
+
+The earlier briefs and receipts below remain historical records. Their statements that deployment
+was pending describe those earlier checkpoints; the actual cutover evidence above supersedes them.
 
 ## Due-diligence repair and deployment brief (2026-10-14)
 
