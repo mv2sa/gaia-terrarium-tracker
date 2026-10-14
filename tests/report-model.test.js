@@ -14,7 +14,7 @@ test('projected schedule records never restore a raw summary containing sanitize
   const { projectConfigurationChanges } = require('../lib/report-changes');
   const changeEvents = projectConfigurationChanges({ period: {
     startMs: Date.parse('2026-10-01T00:00:00Z'), endMs: Date.parse('2026-10-04T00:00:00Z')
-  }, changeLog: [{ timestamp: '2026-10-02T00:00:00Z', category: 'schedule', path: 'schedules.fan', action: 'added',
+  }, changeLog: [{ timestamp: '2026-10-02T00:00:00Z', category: 'schedule', path: 'schedules.ventilation.timer', action: 'added',
     new_value: { enabled: true, photo_path: '/home/SYNTH/p.jpg', api_token: 'SYNTH_TOK' },
     summary: 'SYNTH_TOK /home/SYNTH/p.jpg' }] }).events;
   const sections = buildReportSections(makeInput({ changeEvents }));

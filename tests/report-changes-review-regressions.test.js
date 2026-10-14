@@ -8,10 +8,10 @@ const period = { startMs: Date.parse('2026-03-01T00:00:00Z'), endMs: Date.parse(
 
 test('neither partial-value sanitization nor a dishonest writer summary can leak removed fields', () => {
   const changeLog = [
-    { timestamp: '2026-03-02T00:00:00Z', category: 'plants', path: 'plants', action: 'added', old_value: null,
+    { timestamp: '2026-03-02T00:00:00Z', category: 'plants', path: 'plants.ground', action: 'added', old_value: null,
       new_value: { name: 'Fern', photo_path: '/home/SYNTH/p.jpg', api_token: 'SYNTH_TOK' },
       summary: 'Added plants: /home/SYNTH/p.jpg SYNTH_TOK' },
-    { timestamp: '2026-03-02T01:00:00Z', category: 'schedule', path: 'schedules.fan', action: 'changed',
+    { timestamp: '2026-03-02T01:00:00Z', category: 'schedule', path: 'schedules.ventilation.fans', action: 'changed',
       old_value: 'Morning #1', new_value: 'Evening <5cm', summary: 'UNTRUSTED_DISAGREEING_SUMMARY' }
   ];
   const original = JSON.stringify(changeLog);
@@ -19,7 +19,7 @@ test('neither partial-value sanitization nor a dishonest writer summary can leak
   expect(result.events[0]).toMatchObject({ new_value: null, new_value_available: false, new_value_state: 'withheld' });
   const encoded = JSON.stringify(result);
   for (const marker of ['SYNTH_TOK', '/home/SYNTH', 'UNTRUSTED_DISAGREEING_SUMMARY']) expect(encoded).not.toContain(marker);
-  expect(result.events[1].summary).toBe('Changed schedules.fan: Morning #1 → Evening <5cm');
+  expect(result.events[1].summary).toBe('Changed schedules.ventilation.fans: Morning #1 → Evening <5cm');
   expect(JSON.stringify(changeLog)).toBe(original);
 });
 

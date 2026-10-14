@@ -148,13 +148,13 @@ describe('reports-refinement-production integration', () => {
           },
           {
             timestamp: '2026-10-07T14:30:00.000Z',
-            category: 'hardware',
-            field: 'enclosure.environment_targets.temperature_day.min_c',
+            category: 'schedule',
+            field: 'schedules.fogger[0].duration_minutes',
             action: 'changed',
-            summary: 'Adjusted target min temp',
-            old_value: 20.0,
+            summary: 'Adjusted fogger duration',
+            old_value: 60,
             old_value_state: 'recorded',
-            new_value: 22.22,
+            new_value: 120,
             new_value_state: 'recorded'
           },
           {
@@ -268,18 +268,18 @@ describe('reports-refinement-production integration', () => {
       // Verify configuration changes DTO and display metadata
       const config = report.body.changes.configuration;
       expect(config.status).toBe('available');
-      const targetMinEvent = config.events.find(e => e.field.includes('min_c'));
+      const targetMinEvent = config.events.find(e => e.field === 'schedules.fogger[0].duration_minutes');
       expect(targetMinEvent).toBeDefined();
-      expect(targetMinEvent.old_display).toBe('68 °F');
-      expect(targetMinEvent.new_display).toBe('72 °F');
+      expect(targetMinEvent.old_display).toBe('1 h');
+      expect(targetMinEvent.new_display).toBe('2 h');
 
       // Verify Markdown parity
       expect(report.body.markdown).toContain('## 🔄 Environmental & Configuration Changes');
       expect(report.body.markdown).toContain('### Sensor Climate Comparisons');
       expect(report.body.markdown).toContain('### Room Reference (Ambient) Comparisons');
       expect(report.body.markdown).toContain('### Configuration & Baseline Changes');
-      expect(report.body.markdown).toContain('68 °F → 72 °F');
-      expect(report.body.markdown).toContain('Changed enclosure.environment_targets.temperature_day.min_c');
+      expect(report.body.markdown).toContain('1 h → 2 h');
+      expect(report.body.markdown).toContain('Changed schedules.fogger');
 
       // Verify structured MD does NOT leak outside-period events
       expect(report.body.markdown).not.toContain('OUTSIDE_SELECTED_PERIOD_EVENT');

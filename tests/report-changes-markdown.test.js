@@ -294,7 +294,11 @@ describe('report-changes-markdown', () => {
       expect(formatConfigurationChangesMarkdown({ status: 'unavailable' })).toContain('Configuration change events unavailable');
       expect(formatConfigurationChangesMarkdown({ status: 'unavailable', reason: 'baseline_unavailable' })).toContain('(baseline_unavailable)');
       expect(formatConfigurationChangesMarkdown({ status: 'unavailable', reason: '' })).toBe('- *Configuration change events unavailable.*\n\n');
-      expect(formatConfigurationChangesMarkdown({ status: 'empty' })).toContain('No captured configuration change events in this period');
+      expect(formatConfigurationChangesMarkdown({ status: 'unavailable', reason: 'source_unavailable', provenance: { source: 'enclosure_change_log', retained_count: 5 } }))
+        .toContain('> Provenance: source enclosure_change_log, limit 100, retained 5, excluded 0, invalid timestamps 0, completeness unknown.');
+      expect(formatConfigurationChangesMarkdown({ status: 'empty' })).toContain('No retained configuration changes recorded in this range.');
+      expect(formatConfigurationChangesMarkdown({ status: 'empty', provenance: { source: 'enclosure_change_log', retained_count: 100 } }))
+        .toContain('> Provenance: source enclosure_change_log, limit 100, retained 100, excluded 0, invalid timestamps 0, completeness unknown.');
     });
 
     test('renders configuration events table with display strings and provenance', () => {
@@ -383,7 +387,7 @@ describe('report-changes-markdown', () => {
       expect(md).toContain('## 🔄 Environmental & Configuration Changes');
       expect(md).toContain('No sensor readings in this range to compare');
       expect(md).toContain('Room reference comparisons not measured (not_configured)');
-      expect(md).toContain('No captured configuration change events in this period');
+      expect(md).toContain('No retained configuration changes recorded in this range.');
     });
   });
 });

@@ -80,7 +80,10 @@ The form precedes useful server-derived summary cards and factual **What changed
 Retrospective schedule counts belong in optional technical details, not the main summary. Saved
 day/night and optional configured basking targets reuse the sensor-card layout: temperature/RH
 headings and minimum/maximum values, side-by-side when space permits and stacked without horizontal
-scrolling on mobile. Unconfigured values are explicit, not zero-filled. Full evidence is available in a collapsed
+scrolling on mobile. A retained single `humidity` band applies to both phases unless an explicit
+modern phase band is present; explicit null/partial modern bounds remain unconfigured rather than
+being filled from another phase. Structured target Markdown follows the same interpretation.
+Unconfigured values are explicit, not zero-filled. Full evidence is available in a collapsed
 native disclosure with all records/tables, including every returned probe/window/event and unknown
 exclusion code. Complete escaped Markdown is available in a nested disclosure. Download uses that
 completed response's exact Markdown and metadata, with no second generation request.
@@ -167,6 +170,9 @@ use the absolute-temperature offset. Never serialize raw samples, producer crede
 - Resolve the exact configured, registered, authorized room source. Reuse ambient history/load
   metadata from the existing acquisition; read another source only when genuinely required and not
   already acquired. Never retry empty/failed evidence via another source or guess a zone/setpoint.
+  Latest and historical room readers share one resolved identity before acquisition. Trusted Demo
+  scope overrides even a supplied real-workspace reference context. Unknown or failed reference
+  configuration never authorizes a default room query; opting out skips ambient cache/history reads.
 - Project the already-read `enclosure_change_log` using valid timestamps in the exact half-open
   interval `[period.startMs, period.endMs)`. Validate public logical `field`, `category`, `action`,
   timestamp and safe old/new values; distinguish recorded null/unset from missing properties.
@@ -175,6 +181,13 @@ use the absolute-temperature offset. Never serialize raw samples, producer crede
   Allowlisted roots/categories/actions follow the existing writer schema; unknown or sensitive
   entries are excluded with provenance `excluded_count`. Strict calendar-valid ISO timestamps with
   offsets are normalized; numbers, loose formats and rolled-over dates are invalid.
+  The public change projection additionally validates the complete logical field and value shape,
+  not just its root. Its closed contract follows the saved hardware fields, named inventory groups
+  and schedule timer fields; arbitrary nested care fields do not become public hardware evidence.
+  A known field with an undocumented nested shape, credential/connection string or filesystem
+  locator is withheld in full before any summary/display is built. Unknown fields are excluded.
+  Array additions/removals can contain one validated item at the collection path, matching the
+  existing writer. This projection never rewrites, normalizes or drops source ledger bytes.
   Optional `old_value_state`/`new_value_state` distinguish `recorded`, `unset`, `unavailable` and
   `withheld`; sanitization must not invent a recorded null. Optional safe `old_display`/`new_display`
   strings are produced from validated logical fields in the report's units, then used unchanged and
