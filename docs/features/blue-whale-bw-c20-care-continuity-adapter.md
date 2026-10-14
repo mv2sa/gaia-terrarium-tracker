@@ -1,12 +1,19 @@
 # BW-C20:F tools care and unreserved continuity co-participation
 
-Status: explicit default-off v10 care/unreserved-continuity core, existing-worker I2 evidence,
-and integration-finding repairs are reviewed and accepted. The programme parent completed the
-unskipped two-suite native engine proof (91/91 pass, zero skips) on the final 47-artifact candidate
-with pinned Restic 0.19.1, Borg 1.4.5 and bubblewrap; all six C1/C2/original-ID-C1-after-C2 archive
-assertions passed. Independent architecture, security and general reviews approved the frozen code,
-and oracle recheck 3/3 approved the integration-finding repair. Final integrated 39-command local
-release gate and publication remain parent-owned.
+Status: consolidated corrective review approved (exact 11-suite 202/202 pass, zero skips/todo/fail);
+explicit default-off v10 care/unreserved-continuity core, existing-worker I2 evidence,
+and integration-finding repairs are reviewed and accepted. Legacy compatibility for unbound v7–v9
+observation, profile put, and profile delete mutations is restored (COMMITTED with cursor advance
+before enrollment), while strict v10 refusal (COHORT_NOT_BOUND) without side-effects and all bound
+tickets/collision checks are preserved. The single operation-ID API routes via constructor-private
+`requiresBinding` without exposing private flags on public tables or user properties. Structural
+origin and caller proof replaces name-based acceptance via finite 25-site `PROOF_SITES` and `CALL_SITES`
+tables. Pre-cleanup mutation lock absence and armed observer self-tests are verified. Production
+compatibility source is frozen across both reviewed tools files (candidate freeze SHA
+`f0b8a577523e7fc3cd7a40ec2f648d4bf17556a93d1e52a8b9a2f280a1b44c41`); fresh unfiltered engine/process
+proof passes 91/91 across two suites with zero skips, failures or todos. Parent owns the pending
+composed-candidate 39-command local release gate. All operational holds
+remain in force.
 
 The Owner authorized the two necessary additional private ticket-plumbing paths after scope
 reconciliation. Default process/fault acceptance independently passes 89 tests with two archive
@@ -62,6 +69,23 @@ Private scopes bind genuine cohort/source, operation, active FIFO ticket, sessio
 installation cadence and physical baseline pin. Their validity ends with the operation; copied,
 stale or receipt-shaped data does not grant authority. Source admission never accepts a public
 `allowPending` or caller-held lock assertion.
+
+The single care operation-ID authority API `createAuthorityApi({ isBound, protocol, requiresBinding })`
+governs all care-enabled mutation entries. `assertCareOperationIdAvailable(cohort, operationId, ticket)`
+checks `isBound(cohort) || requiresBinding(cohort)`: if true, it delegates directly to
+`protocol().assertOperationIdAvailable(cohort, operationId, ticket)`; otherwise, legacy unbound
+invocations resolve `Promise.resolve(true)` immediately. The `requiresBinding` callback inspects the
+cohort's constructor-private `ENROLLED_PILOT_COHORTS` WeakMap via
+`getEnrolledPilotCohort(cohort)?.careContinuityEnabled === true`, keeping the opt-in flag strictly private
+to constructor registration and never exposing it as a database column or user-visible property.
+All three legacy mutation paths—`appendObservation`, `putProfile`, and `deleteProfile` (with real
+`expectedRevision`)—succeed with status `COMMITTED` and advance the cohort sequence cursor before enrollment
+for unbound v7 (`careEnabled`), v8 (`+lengthEnabled`), and v9 (`+lengthPreferenceEnabled`) cohorts.
+Conversely, unbound v10 cohorts (`careContinuityEnabled: true`) strictly refuse with
+`{ code: 'CARE_AUTHORITY_REFUSED', reason: 'COHORT_NOT_BOUND' }` before any filesystem or publication effect.
+After `authority.close()`, cohort bindings survive in the private WeakMap; subsequent write attempts on an
+enrolled cohort route through the protocol and fail due to the closed database connection, matching baseline
+behavior (without asserting that writes succeed after authority disposal).
 
 V10 uses the reviewed tools-only non-reclaiming lock facade at both actual installation and baseline
 acquisitions. Existing live, dead, unknown or malformed owners and release tombstones are not
@@ -185,12 +209,52 @@ inventory), re-exported by `pilot-care-continuity-contract.js`, allowing `pilot-
 `normalizeProtectedContinuityPending` moved into `pilot-care-worker.js` and is re-exported by
 `pilot-care-continuity-worker.js`. Legacy `bootstrapContinuityComponent` in
 `pilot-component-bootstrap-continuity.js` adds an outer `contractVersion === 10` guard before invoking
-`isCareContinuityEnrollment`. The test-only Acorn checker is a deliberately finite compatibility
-proof, not a general data-flow analyzer. Semantic AST identities constrain the qualified selector
-definitions, private/authenticated origins, gateway bodies and their existing caller graph; changed
-origins, arguments or additional unguarded callers fail closed and require fresh review. Branch and
-operand checks remain, as do regular-file/inventory checks and rejection of nonliteral or aliased
-loaders. Mutation cases include forged selectors, computed guards and altered gateway callers.
+`isCareContinuityEnrollment`. The test-only Acorn checker is a deliberately finite compatibility proof, not a general data-flow
+analyzer. Semantic AST identities constrain the qualified selector definitions, private/authenticated
+origins, gateway bodies and their existing caller graph; changed origins, arguments or additional
+unguarded callers fail closed and require fresh review.
+
+The checker operates via a finite frozen table `PROOF_SITES` (25 allowed load sites) and structural
+origin proof, combined with exact `CALL_SITES` verification across `tools/blue-whale` and `tests`
+(including in-memory `sourceOverrides` virtual fixtures). Generic name-only guard acceptance is
+eliminated:
+
+- **Rule R-A (signed-version classifier):** requires exact semantic AST equivalence between the strict
+  `=== 10` numeric literal non-computed version guard object and the classifier argument
+  (`semanticAst(E') === semanticAst(E)`). Forged if-guards and mismatched arguments are rejected.
+- **Lexical binding resolution:** resolves declarations along the require node's own block ancestor path
+  up to the enclosing function; shadows, multiple declarations, destructuring, and parameter/variable
+  mutations are rejected across every rule.
+- **Rule R-B & R-B2:** R-B verifies shared own-options reader calls on the first parameter; R-B2
+  constrains the options values collection strictly to the original whole-loop AST-pin-certified
+  initialization (`Object.create(null)` in `readSourceContractOptions`), not a general mutable-object permission.
+- **Gateways and call-sites:** seam gateway callers are verified in `appendCareEnabled` within a
+  `ConditionalExpression` consequent conditioned on the identifier `combined` with the verified private cohort
+  selector; unconditional calls and foreign callers fail closed. Protocol getter invocations for
+  `getCareContinuityAuthority()` are individually certified across 12 exact call-sites and guard digests
+  (including line 91's `binding?.careContinuityEnabled`); loader aliases, added calls, and removed guards fail closed.
+  Worker third argument to `assertFreshPhase2Base` is verified to be the `const` initialized to
+  `require('./pilot-care-worker').assertCareLengthMode(config, 'p2')`.
+- **Parsing and loaders:** script and module parsing fails closed; computed literal properties are
+  recognized. Dynamic relative requires, loader aliases, member loaders, and dynamic imports
+  (`ImportExpression`) are strictly rejected.
+
+Explicit qualification and evidence limits:
+
+- Direct method references (`const f = auth.method`, `f.call`, `f.apply`, or dynamic names) are not
+  caught by the AST scanner; the default frozen graph catches known source semantic changes.
+- Getter guards are certified by digest branch and enclosure; shadow binding is not fully origin-traced;
+  the `withBaseline` parameter and the seven forwarders are pin- and call-site-certified only, NOT
+  interprocedural dataflow.
+- Unscanned v9 roots (`oracle.js:250`, `pilot-file-continuity.js:188/470`, `pilot-care-baseline-lock.js:86`,
+  `pilot-component-bootstrap-continuity.js:108`) remain documented follow-ups.
+- Absence proofs verify recursive immutable byte-trees (`snapshotTree` recording path, kind, size, sha256)
+  of `roots.N/<tid>`, `roots.R/<tid>`, and the ENTIRE `journalRoot` (intents, publications, state, observation
+  JSONL) plus cursor before and after each unbound v10 refusal.
+- In the v9 isolated journey, real lock absence (`events.json.mutation-lock` `ENOENT` and absence of
+  releasing tombstones) is verified BEFORE cleanup while the fixture is alive, with self-tested
+  filesystem observers remaining armed through cleanup and genuine async fail-on-load tripwires.
+
 The whole asynchronous v9 fixture journey runs inside `jest.isolateModulesAsync`, with exact-path
 throwing loader tripwires installed and independently demonstrated before construction. Filesystem
 observers remain armed through `cold.close()` and cleanup. The journey checks exact replay/NOOP
@@ -217,6 +281,10 @@ TMPDIR for focused acceptance:
 NODE_PATH="$OWN_TOOL/dependencies/node_modules" TMPDIR="$APPROVED_DISK_TMPDIR" \
   "$OWN_TOOL/node/bin/node" "$OWN_TOOL/dependencies/node_modules/jest/bin/jest.js" \
   --runInBand --coverage=false --runTestsByPath \
+  tests/blue-whale-bw-c20-pilot-care-unbound-writers.test.js \
+  tests/blue-whale-bw-c20-pilot-import-proof.test.js \
+  tests/blue-whale-bw-c20-pilot-allocation-inventory.test.js \
+  tests/blue-whale-bw-c20-pilot-length-seed-collision.test.js \
   tests/blue-whale-bw-c20-pilot-care-continuity.test.js \
   tests/blue-whale-bw-c20-pilot-care-continuity-lock.test.js \
   tests/blue-whale-bw-c20-pilot-care-wire.test.js \

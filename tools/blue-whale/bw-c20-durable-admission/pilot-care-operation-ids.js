@@ -99,15 +99,15 @@ function assertOperationAvailable(owners, operationId, family = null) {
   return true;
 }
 
-function createAuthorityApi({ isBound, protocol } = {}) {
-  if (typeof isBound !== 'function' || typeof protocol !== 'function') {
+function createAuthorityApi({ isBound, protocol, requiresBinding } = {}) {
+  if (typeof isBound !== 'function' || typeof protocol !== 'function' || typeof requiresBinding !== 'function') {
     throw new TypeError('Private care operation-ID authority bindings are required');
   }
   return Object.freeze({
     assertCareAppendSourceTransactionsClear: cohort => isBound(cohort)
       ? protocol().assertSourcePair(cohort) : true,
-    assertCareOperationIdAvailable: (cohort, operationId) => isBound(cohort)
-      ? protocol().assertOperationIdAvailable(cohort, operationId) : Promise.resolve(true)
+    assertCareOperationIdAvailable: (cohort, operationId, ticket = null) => (isBound(cohort) || requiresBinding(cohort))
+      ? protocol().assertOperationIdAvailable(cohort, operationId, ticket) : Promise.resolve(true)
   });
 }
 

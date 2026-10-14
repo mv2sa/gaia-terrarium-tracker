@@ -349,6 +349,14 @@ describe('component authority allocation helper code inventory', () => {
         fs[name] = function(...args) { checkForbidden(args[0]); return original.apply(this, args); };
       }
 
+      // Observer self-test: exercise patched fs operations on probe path before fixture construction
+      const probeDir = path.join(scratchRoot, 'observer-probe', 'keeper-continuity', 'events.json.mutation-lock');
+      origMkdirSync.call(fs, path.dirname(probeDir), { recursive: true });
+      fs.mkdirSync(probeDir);
+      fs.rmdirSync(probeDir);
+      expect(touchedForbiddenPaths).toEqual([probeDir, probeDir]);
+      touchedForbiddenPaths.length = 0;
+
       try {
         fixture = await createEnrolledCareFixture({
         scratchRoot,
@@ -461,6 +469,16 @@ describe('component authority allocation helper code inventory', () => {
       expect(cold.source.fileCohort.cursor()).toEqual(coldCursor);
       expect(cold.authority.readHead()).toEqual(coldHead);
       expect([fixture.ledgerPath, fixture.preferencePath].map(file => fs.readFileSync(file))).toEqual(coldNativeBytes);
+
+      // Real absence check while fixture is alive before closure/cleanup
+      const lockPath = path.join(scratchRoot, 'files', 'N', 'keeper-continuity', 'events.json.mutation-lock');
+      expect(() => fs.lstatSync(lockPath)).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+      const keeperDir = path.join(scratchRoot, 'files', 'N', 'keeper-continuity');
+      if (fs.existsSync(keeperDir)) {
+        const releasing = fs.readdirSync(keeperDir).filter(f => f.includes('events.json.mutation-lock.releasing-'));
+        expect(releasing).toEqual([]);
+      }
+      expect(touchedForbiddenPaths).toEqual([]);
       } finally {
         if (cold) cold.close();
         if (fixture) fixture.cleanup();
@@ -468,8 +486,6 @@ describe('component authority allocation helper code inventory', () => {
 
       expect(touchedForbiddenPaths).toEqual([]);
       expect(tripwireLoads).toEqual([]);
-      // The actual fixture has been closed and removed while observers were still armed.
-      expect(fs.existsSync(path.join(scratchRoot, 'files', 'N', 'keeper-continuity', 'events.json.mutation-lock'))).toBe(false);
       });
     } finally {
       fs.openSync = origOpenSync;

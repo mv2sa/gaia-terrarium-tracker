@@ -2,12 +2,74 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "V10 tools-only care/continuity qualification reviewed; final-source native proof accepted; see milestone evidence"
-next: "Continue remaining approved Foundation work; all production, activation, adoption, deployment and C03 holds remain"
+current: "Corrective review approved; 202 focused and 91 fresh native/process checks pass without skips; composed release gate and delivery next"
+next: "Complete reviewed corrective delivery, then resume bounded N/R source dispositions; all operational holds retained"
 updated: "2026-10-14"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Corrective legacy compatibility and import-proof qualification (2026-10-14)
+
+### Corrective scope and diligence reconciliation (2026-10-14)
+
+Following the delivery of PR #935 (merge `0ec216d2`), the corrective branch composed base `356312f3`,
+preserving Reports #936/#937. Parent and child diligence
+(including fresh independent Claude Opus 5.5 audits and merged-SHA verification) discovered two material
+defects:
+
+1. Legacy compatibility regression: unbound v7, v8, and v9 cohorts executing care-enabled observation,
+   profile put, or profile delete were refused with `COHORT_NOT_BOUND` instead of being permitted before
+   enrollment.
+2. Weak import-proof negative discrimination: the standalone import guard accepted a forged request
+   selector (`request.careContinuityEnabled === true`), and condition negative tests on `dummy.js` passed
+   solely due to unpinned-graph mismatch rather than origin or call-site proof.
+Prior closeout scope, seal, and local configuration errors were also identified; the Owner explicitly
+authorized bounded corrective work and ratified `KEEP CLONE NOREPLY`, with no global or host configuration
+written.
+
+Historical PR #935 native 91/91 evidence, the earlier 39-command local release gate, and prior rejects are
+preserved unchanged as dated evidence for their respective source baselines, not current source proof.
+The corrective source actual scope (`correctiveSourceActualScope`) comprises seven paths across tools and tests:
+
+- `tools/blue-whale/bw-c20-durable-admission/pilot-care-operation-ids.js`
+- `tools/blue-whale/bw-c20-durable-admission/pilot-component-authority.js`
+- `tests/helpers/bw-c20-pilot-import-inventory.js`
+- `tests/helpers/bw-c20-pilot-import-call-sites.js`
+- `tests/blue-whale-bw-c20-pilot-allocation-inventory.test.js`
+- `tests/blue-whale-bw-c20-pilot-care-unbound-writers.test.js`
+- `tests/blue-whale-bw-c20-pilot-import-proof.test.js`
+
+Initial corrective passes (175/175 and 187/187 green) did not constitute review closure. Security review
+approved the frozen production tools delta; correctness review attempts 1 and 2 requested changes when
+parent-reproduced graph-valid counterexamples were admitted (forged if-guard, nested shadow origin, removed
+getter guard, unconditional seam gateway, and forged worker argument). The programme parent directly took
+over the three test helper and test proof paths, establishing strict semantic guard-to-classifier matching
+(`semanticAst(E') === semanticAst(E)`), lexical block-scope declaration resolution, mutable parameter checks,
+and exact AST caller scanning. Final correctness recheck 3/3 approved the candidate freeze
+(SHA `f0b8a577523e7fc3cd7a40ec2f648d4bf17556a93d1e52a8b9a2f280a1b44c41`), passing all 202/202 focused tests
+across 11 suites with zero skipped, failed, or todo cases.
+
+The fresh source-rebinding record (`.local-ci-tmp/bw-corrective-parent-source-rebinding-20261014.json`)
+confirms versions 7–10 current digests accept and prior codeBinding rejects. Fresh unfiltered engine/process
+proof under parent control (`BW_C20_TEST_ENGINE_DIR="$QUALIFIED_ENGINE_DIR"`) passes 91/91 across the
+care-continuity (64) and length-preference (27) suites, with zero skips, failures or todos. All seven
+reviewed source/test hashes match before and after execution. The result and receipt are retained as
+`.local-ci-tmp/bw-corrective-parent-native-unskipped[-receipt]-20261014.json`.
+The current delivery train owes the exact composed-candidate 39-command local release gate under umask
+022 and `$APPROVED_DISK_TMPDIR`, one corrective PR, immediate linking, merge, merged-source verification, and safe
+cleanup.
+
+Before the release gate, the candidate also composed Reports diligence #938 at `f3121502` by
+fast-forwarding the base and regenerating the shared project index from both canonical trackers.
+All seven reviewed Blue Whale source/test hashes and the six toolset manifest inputs are unchanged;
+Keeper AI metadata is preserved. The pending full gate must bind this latest comparison base, not
+reuse acceptance for `356312f3`.
+
+Following verified merge of this corrective increment, the programme will resume already-approved milestone
+`BW-C20:F` lane F-G01 (bounded N/R source-disposition evidence in the existing third harness) according to canonical
+continuation. No authority for image, media, native-positive recovery, login, birth, reserved-point, or production
+operations is conferred; all operational holds remain in force.
 
 ## Latest v9 delivery and v10 core checkpoint (2026-10-13)
 
