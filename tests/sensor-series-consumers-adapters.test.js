@@ -218,11 +218,17 @@ describe('sensor-series-adapters edge cases and extended behavior', () => {
     }, { allowLegacy: true, terrariumId: 'terra', descriptorMap: descMap });
     expect(rowWithProbes.readings).toBeDefined();
 
+    const readingWithLineage = { temp_c: 22, humidity_pct: 45 };
+    Object.defineProperty(readingWithLineage, '_lineage', {
+      value: { temp_c: { producer_id: 'p1', calibration_revision_id: 'c1' }, nonObject: 'ignored' },
+      enumerable: false
+    });
     const rowWithReadings = adaptHistoryRowToV2({
       ts: 200,
-      readings: { s1: null, s2: { temp_c: 22, humidity_pct: 45 }, s3: { temp_c: undefined, humidity_pct: undefined } }
+      readings: { s1: null, s2: readingWithLineage, s3: { temp_c: undefined, humidity_pct: undefined } }
     });
     expect(rowWithReadings.readings.s2).toEqual({ temp_c: 22, humidity_pct: 45 });
+    expect(rowWithReadings.readings.s2._lineage).toEqual({ temp_c: { producer_id: 'p1', calibration_revision_id: 'c1' } });
 
     // adaptHistoryToV2 already V2 contract
     const alreadyV2 = adaptHistoryToV2({

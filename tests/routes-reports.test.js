@@ -134,7 +134,8 @@ test('structured report and legacy Markdown share one report generation pipeline
       resident: { id: 'demo-resident', name: 'Moss', species: 'Example gecko' },
       residents: [{ id: 'demo-resident', name: 'Moss', species: 'Example gecko', active: true }],
       schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] },
-      enclosure_change_log: [{ timestamp: AS_OF, category: 'schedule', action: 'changed', summary: 'Cycle updated' }],
+      enclosure_change_log: [{ timestamp: '2026-10-11T12:00:00.000Z', category: 'schedule', path: 'schedules.main_lights[0].start_time',
+        action: 'changed', old_value: '07:00', new_value: '08:00', summary: 'Cycle updated' }],
       plants: { ground: [] }, cleanup_crew: { isopods: [] }, soil: { leaf_litter: '1 cm' },
       environment_targets: { temperature_day: { min_c: 22, max_c: 26 } }
     }));
@@ -150,7 +151,8 @@ test('structured report and legacy Markdown share one report generation pipeline
       expect.objectContaining({ schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] } })
     );
     expect(structured.body.sections.find(section => section.key === 'schedules').records).toContainEqual(
-      expect.objectContaining({ change_events: [{ timestamp: AS_OF, category: 'schedule', action: 'changed', summary: 'Cycle updated' }] })
+      expect.objectContaining({ change_events: [expect.objectContaining({ timestamp: '2026-10-11T12:00:00.000Z', category: 'schedule',
+        action: 'changed', summary: 'Changed schedules.main_lights[0].start_time: 07:00 → 08:00' })] })
     );
     expect(structured.body.temperature_unit).toBe('f');
     expect(structured.body.period.finalDatePartial).toBe(true);
@@ -172,7 +174,11 @@ test('structured report and legacy Markdown share one report generation pipeline
     history.mockClear();
     const legacy = await service.contextDump(tPaths, query);
     expect(history).toHaveBeenCalledTimes(1);
-    expect(legacy.body.markdown).toBe(structured.body.markdown);
+    expect(structured.body.markdown).toContain('## 🔄 Environmental & Configuration Changes');
+    expect(structured.body.changes).toBeDefined();
+    expect(legacy.body.markdown).not.toContain('## 🔄 Environmental & Configuration Changes');
+    expect(legacy.body.markdown).toContain('## 🧾 Recent Enclosure Change Events');
+    expect(structured.body.markdown).not.toContain('## 🧾 Recent Enclosure Change Events');
     expect(service.reportProgressExact('custom-enclosure', 'other-id')).toEqual({ status: 'idle' });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -249,7 +255,8 @@ test('resolved active-resident instructions keep the exact legacy report Markdow
     const query = { timeframe: '3', sensors: 'false' };
     const report = await service.buildReport(paths, query);
     const legacy = await service.contextDump(paths, query);
-    expect(report.body.markdown).toBe(legacy.body.markdown);
+    expect(report.body.markdown).toContain(legacy.body.markdown.trim());
+    expect(report.body.markdown).toContain('## 🔄 Environmental & Configuration Changes');
     expect(report.body.sections.find(section => section.key === 'profiles').records).toContainEqual({
       general_instructions: 'Keeper enclosure instructions stay verbatim.'
     });
@@ -416,7 +423,8 @@ test('weight and length records are complete ledger projections and export witho
       expect.objectContaining({ measured_date: '2026-10-09', note: 'earlier length' })
     ]);
     const legacy = await service.contextDump(paths, query);
-    expect(result.body.markdown).toBe(legacy.body.markdown);
+    expect(result.body.markdown).toContain(legacy.body.markdown.trim());
+    expect(result.body.markdown).toContain('## 🔄 Environmental & Configuration Changes');
     expect(fs.readFileSync(weightPath)).toEqual(weightBefore);
     expect(fs.readFileSync(lengthPath)).toEqual(lengthBefore);
 

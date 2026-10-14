@@ -610,17 +610,13 @@
         </div>
         <div class="tab-pane reports-workspace" id="tab-reports">
           <header class="evidence-view-heading">
-            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Review a selected range of retained records. Generate a summary, explore the full evidence, and take the same report with you.</p></div>
+            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Generate a report for the selected enclosure. Review the summary and full evidence, or download Markdown.</p></div>
           </header>
           <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate>
             <h3>Choose your report</h3>
-            <p class="evidence-meta">Generated on demand from retained records. Nothing is sent to an external service.</p>
+            <p class="evidence-meta">Generated on demand from retained records. No AI or external provider is used to generate this report.</p>
             <div class="reports-control-grid">
-              <div class="form-group">
-                <label for="reports-scope">Report scope</label>
-                <select id="reports-scope" class="custom-select" aria-describedby="reports-scope-help" data-dirty-ignore="true"><option value="">Loading report scopes…</option></select>
-                <small id="reports-scope-help" class="evidence-meta">Report scope is separate from the enclosure selected in the header.</small>
-              </div>
+              <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4 id="reports-enclosure-name">Loading enclosure…</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
               <div class="form-group">
                 <label for="reports-timeframe">Timeframe</label>
                 <select id="reports-timeframe" class="custom-select" aria-describedby="reports-timeframe-help" data-dirty-ignore="true">
@@ -635,6 +631,7 @@
                 <small id="reports-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small>
               </div>
             </div>
+            <div id="reports-scope-blocked" class="reports-scope-blocked" hidden><p id="reports-scope-message" role="alert"></p><button type="button" id="btn-resolve-report-scope" class="btn secondary" hidden>Use selected enclosure</button></div>
             <div id="reports-custom-range" class="reports-control-grid" hidden>
               <div class="form-group"><label for="reports-start-date">Start date</label><input type="date" id="reports-start-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
               <div class="form-group"><label for="reports-end-date">End date</label><input type="date" id="reports-end-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
@@ -654,15 +651,15 @@
               <label class="form-check"><input type="checkbox" id="chk-report-substrate" data-dirty-ignore="true" checked> Substrate</label>
             </div></fieldset>
             <div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" aria-describedby="reports-generation-help" disabled>Generate report</button><p id="reports-generation-help" class="evidence-meta">Large ranges can take several minutes. Keep this page open until the report is ready.</p></div>
-            <div id="reports-progress" class="reports-progress" hidden>
-              <div class="reports-progress-heading"><span id="reports-progress-stage">Preparing report…</span><span id="reports-progress-elapsed">0s elapsed</span></div>
-              <progress aria-label="Report generation in progress"></progress>
+            <div id="reports-progress" class="reports-progress data-report-progress-container" hidden>
+              <div class="reports-progress-heading"><div id="reports-progress-message" class="reports-progress-message"><span id="reports-progress-stage" role="status" aria-live="polite" aria-atomic="true">Preparing report…</span><p id="reports-progress-units" class="evidence-meta" hidden></p></div><span id="reports-progress-elapsed">0s elapsed</span></div>
+              <progress aria-label="Report generation in progress" aria-live="off"></progress>
               <p id="reports-progress-notice" class="evidence-meta" hidden>Progress updates are unavailable. The report request is still running.</p>
             </div>
             <p id="reports-error" class="reports-error" role="alert" hidden></p>
+            <p id="reports-status" class="reports-status evidence-meta" role="status" aria-live="polite" aria-atomic="true" hidden></p>
           </form>
-          <p id="reports-status" class="reports-status evidence-meta" role="status" aria-live="polite" aria-atomic="true"></p>
-          <p class="reports-safety evidence-meta">Monitoring support, not veterinary advice. Missing evidence is not a welfare assessment.</p>
+          <p class="reports-safety evidence-meta">Monitoring support, not veterinary advice.</p>
           <section id="reports-result" aria-labelledby="reports-result-heading" hidden>
             <header class="reports-result-heading"><h2 id="reports-result-heading" tabindex="-1">Report summary</h2><button type="button" id="btn-download-report" class="btn secondary" disabled>Download Markdown (.md)</button></header>
             <div id="reports-metadata" class="glass-card reports-metadata"></div>

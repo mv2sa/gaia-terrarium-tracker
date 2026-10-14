@@ -443,6 +443,12 @@ describe('Sensor Report Telemetry Analyzer Edge Cases (Lane A)', () => {
       expect(rep1.windows).toHaveLength(1);
       const rep2 = analyzeSensorTelemetryEvidence({ timezone: 'UTC', asOf: '2026-08-24T12:00:00Z', windows: [singleWin] });
       expect(rep2.windows).toHaveLength(1);
+      const rep3 = analyzeSensorTelemetryEvidence({ timezone: 'UTC', asOf: Date.parse('2026-08-24T12:00:00Z'), windows: [singleWin] });
+      expect(rep3.windows).toHaveLength(1);
+      const repNullHistory = evaluateSeriesMetricEvidence(logicalArgs({ series_id: 'p1', recorded_label: 'p1' }, { history: null, metric: 'temp_c' }));
+      expect(repNullHistory._lineage.entries).toEqual([]);
+      const repNullRow = evaluateSeriesMetricEvidence(logicalArgs({ series_id: 'p1', recorded_label: 'p1' }, { history: { rows: [null] }, metric: 'temp_c' }));
+      expect(repNullRow._lineage.entries).toEqual([]);
     });
   });
 

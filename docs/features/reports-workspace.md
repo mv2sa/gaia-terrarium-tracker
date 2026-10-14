@@ -46,10 +46,12 @@ No report persistence, source writes, jobs, retention, AI, fleet triage or archi
 ## Workspace and navigation
 
 Navigation order is Overview, Timeline, Trends, Reports, Settings. `tab-reports` is new;
-the legacy `tab-report` alias still points to Overview. `reportScope` is a separate URL parameter
-active only in Reports; the header `terrarium` context is not changed by selecting a reference zone.
-Without an explicit report scope, use the current header enclosure. Unknown explicit report scope
-remains visible and blocks generation; Back/Forward restores Reports scope.
+the legacy `tab-report` alias still points to Overview. Reports follows only the enclosure selected
+in the header `terrarium` context; it has no independent scope or reference-zone picker. New links
+do not emit `reportScope`. Conflicting or unknown explicit legacy scope stays visibly blocked until
+explicitly resolved, never silently falling back to real default data. Header switching invalidates
+old work/results; Back/Forward restores header-bound scope. A configured room reference is secondary
+comparison context, not a second report enclosure. Backend reference compatibility remains intact.
 
 The shared header day picker is hidden in Overview and Reports; Reports has its own range controls.
 Timeline, Trends and Settings retain the day picker, date value, accessible name and URL date state.
@@ -62,19 +64,23 @@ with 200% root text, navigation uses three rows (2 + 2 + 1); the measured conten
 this geometry. Every label remains a single whole word, all five icons remain visible, touch
 targets remain at least 44px, and neither labels, the control panel nor the page overflow.
 
-Reports has a native grouped scope selector, 3/7/14/30/90/365-day presets (30 default), custom dates
+Reports has 3/7/14/30/90/365-day presets (30 default), custom dates
 up to 366 inclusive civil dates, and the eleven section choices with existing per-scope preferences.
 Overview report links open this workspace with the chosen scope without generating a report.
 Move old report controls out of Settings and the Overview modal; preserve unrelated support,
 historical archive, backup, restore and recovery controls.
 
-Stable IDs: `reports-form`, `reports-scope`, `reports-timeframe`, `reports-custom-range`,
+Stable IDs: `reports-form`, `reports-timeframe`, `reports-custom-range`,
 `reports-start-date`, `reports-end-date`, `reports-sections`, `btn-generate-report`, `reports-status`,
 `reports-progress`, `reports-error`, `reports-result`, `reports-metadata`, `reports-summary`,
 `btn-download-report`, `reports-details`, `reports-details-content`, `reports-markdown`.
 Section controls use `chk-report-<key>` with underscores replaced by hyphens.
 
-The form precedes useful server-derived summary cards; full evidence is available in a collapsed
+The form precedes useful server-derived summary cards and factual **What changed** evidence.
+Retrospective schedule counts belong in optional technical details, not the main summary. Saved
+day/night and optional configured basking targets reuse the sensor-card layout: temperature/RH
+headings and minimum/maximum values, side-by-side when space permits and stacked without horizontal
+scrolling on mobile. Unconfigured values are explicit, not zero-filled. Full evidence is available in a collapsed
 native disclosure with all records/tables, including every returned probe/window/event and unknown
 exclusion code. Complete escaped Markdown is available in a nested disclosure. Download uses that
 completed response's exact Markdown and metadata, with no second generation request.
@@ -94,7 +100,14 @@ normal context dependencies. Changing any controls, scope, trusted workspace or 
 invalidates the result and aborts active work. Tab exit releases progress/deadline timers and the
 unload guard. Request generation identity protects success, error, progress and cleanup against
 A-to-B-to-A races. No automatic generation or retry. Client deadline is at most 20 minutes,
-including response decoding. Progress starts indeterminate and uses real server stages, not an ETA.
+including response decoding. One visible/live progress message stays inside the card, with the
+timelapse visual language but no estimated time-based percentage or ETA. Server additions are
+`stage`, `completed_units`, `total_units` (integer or null), and `unit` (null, `history_rows`,
+`windows` or `sections`). Publish genuine acquisition/calculation/records/formatting transitions and
+known completed work; ratios describe only the current stage. Unknown denominators stay
+indeterminate. Yield at genuine work boundaries so progress is observable. Keep identity and
+cleanup guards. The reported Android one-second unfocus error is unconfirmed: add delayed-request,
+hidden/visible, blur/focus and background-completion checks before any lifecycle fix.
 
 ## Presentation and acceptance
 
@@ -104,8 +117,13 @@ Keep mobile controls reachable at 320px. Errors are persistent and sanitized. Su
 substitute zero for missing measurements. Capability absence, empty records, failed reads,
 not-applicable sections, deselection, partial coverage and truncated periods remain distinct.
 
-Persistent copy: “Monitoring support, not veterinary advice. Missing evidence is not a welfare
-assessment.” Retain schedule-retrospection/association disclosures and local-air measurement limits.
+Persistent copy: “Monitoring support, not veterinary advice.” Repeated explanatory caveats move to
+one keyboard/touch-accessible information disclosure per relevant context, not hover-only help.
+Missing, partial and unavailable states stay visible beside values. Normally use at most one decimal
+without unnecessary trailing zeros, integer counts and readable durations; preserve threshold
+direction and small nonzero amounts/signs instead of rounding them away. UI and Markdown use
+matching presentation while calculations stay unrounded. Retain schedule-retrospection/association
+disclosures and local-air measurement limits in context.
 No absence, diagnosis, normal/safe-range, causation or surface-wetness claims.
 
 Acceptance requires model/Markdown parity, one history acquisition, arbitrary/reference scopes,
@@ -113,3 +131,55 @@ Owner/Keeper/Demo authorization and isolation, complete details, source-byte pre
 partial-date correctness, stale callbacks, timeout/retry cleanup, same-evidence download, navigation,
 keyboard/mobile and intentional visuals. Run focused Jest/Vitest and structural checks while
 iterating, then the repository's exact integrated `npm run ci:all` gate and independent review.
+
+## Factual changes DTO (Owner-approved refinement)
+
+Optional `report.changes` is additive within `keeper-report-v1`; absence means the enhancement is
+unavailable, not unchanged. A supplied malformed enhancement rejects the whole response rather
+than publishing inconsistent UI/Markdown; old responses without it remain valid. Keep existing
+eleven sections, telemetry, compatibility wrappers and
+full details. Containers `climate`, `reference`, and `configuration` carry `status` and a nullable
+bounded `reason`; climate/reference have `comparisons`, configuration has `events` and `provenance`.
+Container states are `available`, `partial`, `unavailable`, `not_measured` or `not_included`;
+configuration may additionally be `empty`. Comparison rows are `available` or `unavailable`, with
+null delta when unavailable. Reference carries registered `source_id` and optional `source_name`.
+
+Each comparison row carries `series_id`, `name`, `metric`, canonical `unit`/`delta_unit`,
+`continuity`, expected/comparable complete-date counts, `from`, `to` and `delta`. Available rows use
+`continuity: continuous`; unknown or changed recorded provenance stays unavailable. Endpoints contain
+`date`, unrounded `value`, contributing `n`, `supported_ms`, actual `duration_ms` and `coverage_pct`.
+Temperature is `temp_c` with units `C`; RH is `humidity_pct` with unit `%RH` and delta unit
+`percentage_points`. Display follows the report's temperature preference; Fahrenheit deltas never
+use the absolute-temperature offset. Never serialize raw samples, producer credentials or local paths.
+
+- Use canonical `buildMetricSeries` and `measureSupportedWindow` to calculate unrounded
+  **supported-time mean**, not rounded point statistics or rendered Markdown. Compare each metric's
+  earliest/latest complete installation-local dates inside the authoritative period having
+  positive supported duration and finite mean. Complete means calendar-complete, not fully measured.
+  Retain final partial dates in the full report, but not this comparison; preserve DST boundaries.
+- Fewer than two qualifying dates, unavailable cadence/support or missing recorded continuity
+  provenance is unavailable. Known producer/calibration discontinuity is `series_changed`; never
+  invent continuity, impose a hidden coverage cutoff or bridge gaps. Different covered hours remain
+  an explicit comparison limitation, not proof of trend, causation or animal welfare.
+  Continuity and contributing `n` follow the actual supported intervals, including readings carried
+  from the prior date. Retain per-metric provenance internally; never overwrite temperature lineage
+  with humidity lineage or infer a missing calibration identity from a current snapshot.
+- Resolve the exact configured, registered, authorized room source. Reuse ambient history/load
+  metadata from the existing acquisition; read another source only when genuinely required and not
+  already acquired. Never retry empty/failed evidence via another source or guess a zone/setpoint.
+- Project the already-read `enclosure_change_log` using valid timestamps in the exact half-open
+  interval `[period.startMs, period.endMs)`. Validate public logical `field`, `category`, `action`,
+  timestamp and safe old/new values; distinguish recorded null/unset from missing properties.
+  Honor selected-section boundaries and sanitize both structured and Markdown outputs. Include all
+  retained eligible events without a report-only top-N cut; legacy compatibility output is preserved.
+  Allowlisted roots/categories/actions follow the existing writer schema; unknown or sensitive
+  entries are excluded with provenance `excluded_count`. Strict calendar-valid ISO timestamps with
+  offsets are normalized; numbers, loose formats and rolled-over dates are invalid.
+  Optional `old_value_state`/`new_value_state` distinguish `recorded`, `unset`, `unavailable` and
+  `withheld`; sanitization must not invent a recorded null. Optional safe `old_display`/`new_display`
+  strings are produced from validated logical fields in the report's units, then used unchanged and
+  escaped in UI and Markdown. State takes precedence over a display hint. Canonical values remain.
+- Provenance names source `enclosure_change_log`, retention limit **100**, retained count,
+  invalid-timestamp count and unknown historic completeness. Empty means no retained configuration
+  changes recorded in this range, not proof that nothing changed. Saved edits do not establish
+  equipment execution or impact. No history rewriting, retention expansion, persistence or AI.

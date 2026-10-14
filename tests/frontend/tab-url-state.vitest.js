@@ -115,13 +115,16 @@ describe('features/core/tab-url-state', () => {
     expect(parsed.searchParams.get('section')).toBeNull();
   });
 
-  it('keeps reportScope independent from the header enclosure and removes it outside Reports', () => {
+  it('never emits a new reportScope and removes legacy state outside Reports or on explicit resolution', () => {
     const reportsUrl = buildSyncedUrl('/', '?tab=tab-overview&terrarium=header-enclosure', {
       date: '2026-10-12', tab: 'tab-reports', terrarium: 'header-enclosure', reportScope: 'reference-zone'
     });
     const reportsParams = new URL(reportsUrl, 'http://localhost').searchParams;
     expect(reportsParams.get('terrarium')).toBe('header-enclosure');
-    expect(reportsParams.get('reportScope')).toBe('reference-zone');
+    expect(reportsParams.has('reportScope')).toBe(false);
+
+    const resolvedUrl = buildSyncedUrl('/', '?tab=tab-reports&reportScope=unknown', { date: '2026-10-12', tab: 'tab-reports', terrarium: 'header-enclosure', reportScope: null });
+    expect(new URL(resolvedUrl, 'http://localhost').searchParams.has('reportScope')).toBe(false);
 
     const overviewUrl = buildSyncedUrl('/', '?tab=tab-reports&reportScope=reference-zone', {
       date: '2026-10-12', tab: 'tab-overview', terrarium: 'header-enclosure'

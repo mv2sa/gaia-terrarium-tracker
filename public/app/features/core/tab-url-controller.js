@@ -140,17 +140,16 @@ function syncStateToUrl(date, tabId, terrariumId, {
   tabId = tabUrlState.resolveTargetTab(tabId) || 'tab-overview';
   const params = new URLSearchParams(window.location.search);
   const targetTerrarium = terrariumId || state().activeTerrarium;
-  const currentTab = tabUrlState.resolveTargetTab(params.get('tab'));
   const targetReportScope = tabId === 'tab-reports'
-    ? reportScope !== undefined
-      ? reportScope
-      : currentTab === 'tab-reports' && params.has('reportScope')
+    ? reportScope === null
+      ? null
+      : params.get('terrarium') === targetTerrarium && params.has('reportScope')
         ? params.get('reportScope')
-        : targetTerrarium
+        : null
     : null;
   const reportWorkspaceChanged = params.get('terrarium') !== targetTerrarium;
   if (tabId === 'tab-reports' && (reportWorkspaceChanged || targetReportScope !== state().reportsView?.scopeId)) {
-    call('enterReports', { scopeId: targetReportScope });
+    call('enterReports', targetReportScope === null ? {} : { scopeId: targetReportScope });
   } else if (tabId !== 'tab-reports' && getActiveTabId() === 'tab-reports' && reportWorkspaceChanged) {
     call('invalidateReports', { reason: 'scope-change' });
   }
@@ -173,34 +172,34 @@ function syncStateToUrl(date, tabId, terrariumId, {
   const historyState = {
     date, tab: tabId, terrarium: targetTerrarium, settings: targetSettingsSubPage,
     section: targetSettingsSection,
-    ...(tabId === 'tab-reports' ? { reportScope: targetReportScope } : {})
+    ...(targetReportScope !== null ? { reportScope: targetReportScope } : {})
   };
   if (replace) history.replaceState(historyState, '', newUrl);
   else history.pushState(historyState, '', newUrl);
 }
 
 function syncReportsScopeToUrl(scopeId) {
-  return syncStateToUrl(state().selectedDate, 'tab-reports', state().activeTerrarium, { reportScope: scopeId });
+  if (scopeId !== state().activeTerrarium) return;
+  return syncStateToUrl(state().selectedDate, 'tab-reports', state().activeTerrarium, { reportScope: null });
 }
 
 async function openReports(scopeId) {
   const appState = state();
   const currentTab = getActiveTabId();
-  const currentScope = appState.reportsView?.scopeId ?? appState.activeTerrarium;
-  const selectedScope = scopeId === undefined
-    ? currentTab === 'tab-reports' ? currentScope : appState.activeTerrarium
-    : scopeId;
-  if (currentTab === 'tab-reports' && appState.dataReportGenerating && selectedScope !== currentScope) {
+  const selectedScope = scopeId ?? appState.activeTerrarium;
+  if (!appState.terrariumsRegistry.some(scope => scope.id === selectedScope && scope.role !== 'reference')) return false;
+  if (currentTab === 'tab-reports' && appState.dataReportGenerating && selectedScope !== appState.activeTerrarium) {
     const proceed = await call('showConfirmDialog', {
       title: 'Report generation in progress',
-      message: 'Reports generation is in progress. Changing scope will cancel the request. Do you want to continue?',
+      message: 'Report generation is in progress. Changing enclosure will cancel the request. Do you want to continue?',
       icon: '⚠️'
     });
     if (!proceed) return false;
   }
   if (currentTab === 'tab-settings' && !await call('confirmDiscardSettingsChanges', { reason: 'switch tabs' })) return false;
+  if (selectedScope !== appState.activeTerrarium && !await call('switchActiveTerrarium', selectedScope, { syncUrl: false })) return false;
   switchTab('tab-reports', { scopeId: selectedScope });
-  syncStateToUrl(appState.selectedDate, 'tab-reports', appState.activeTerrarium, { reportScope: selectedScope });
+  syncStateToUrl(appState.selectedDate, 'tab-reports', appState.activeTerrarium, { reportScope: null });
   return true;
 }
 
@@ -256,8 +255,10 @@ function loadStateFromUrl() {
       ? params.has('reportScope') ? params.get('reportScope') : currentState.activeTerrarium
       : null;
     switchTab(targetTab, targetTab === 'tab-reports' ? { scopeId: reportScope } : undefined);
-    if ((tabParam && tabParam !== targetTab) || (targetTab !== 'tab-reports' && params.has('reportScope'))) {
-      syncStateToUrl(currentState.selectedDate, targetTab, currentState.activeTerrarium, { reportScope, replace: true });
+    if ((tabParam && tabParam !== targetTab) || (params.has('reportScope') && (targetTab !== 'tab-reports' || reportScope === currentState.activeTerrarium))) {
+      // A matching legacy scope is already header-bound; conflicts stay visible until resolved.
+      const legacyScope = reportScope === currentState.activeTerrarium ? null : reportScope;
+      syncStateToUrl(currentState.selectedDate, targetTab, currentState.activeTerrarium, { reportScope: legacyScope, replace: true });
     }
   }
 }

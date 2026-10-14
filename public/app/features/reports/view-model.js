@@ -1,4 +1,6 @@
 import { convertTempC, convertDeltaC } from '../../domain/temperature.js';
+import { reportNumber, reportDuration } from './format.js';
+import { validChanges } from './changes-model.js';
 
 export const REPORT_SECTIONS = Object.freeze([
   ['targets', 'Targets'], ['schedules', 'Schedules'], ['residents', 'Residents'],
@@ -61,6 +63,9 @@ export function validateReport(data, scopeId) {
     || !Array.isArray(data.telemetry.summary.windows) || !object(data.telemetry.details))) {
     throw new Error('REPORT_RESPONSE_INVALID');
   }
+  // Legacy absence is supported. A malformed present DTO rejects the whole report so its
+  // structured presentation and exact Markdown cannot publish inconsistent evidence.
+  if (data.changes != null && !validChanges(data.changes)) throw new Error('REPORT_RESPONSE_INVALID');
   return data;
 }
 
@@ -105,7 +110,7 @@ const CHANGE_KEYS = new Set([
 const COUNT_KEYS = new Set(['n', 'count', 'sample_count', 'scheduled_count', 'qualifying_count', 'probe_count']);
 
 export function fieldLabel(key) {
-  return Object.hasOwn(FIELD_LABELS, key) ? FIELD_LABELS[key] : String(key).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+  return Object.hasOwn(FIELD_LABELS, key) ? FIELD_LABELS[key] : String(key).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_.]/g, ' ').replace(/^./, c => c.toUpperCase());
 }
 
 function evidencePathParts(key, path) {
@@ -117,10 +122,14 @@ function hasChangeSemantics(parts) {
     || /(?:^|_)(?:delta|change|changes|gradient|spread|iqr|stddev|offset_c)(?:_|$)/.test(part));
 }
 
-function formatTemperature(value, unit, delta, rate) {
+function signedChange(parts) {
+  return parts.some(part => /(?:^|_)(?:delta|change|changes|rebound|offset|response_rate)(?:_|$)/.test(part));
+}
+
+function formatTemperature(value, unit, delta, rate, signed) {
   const converted = delta ? convertDeltaC(value, unit) : convertTempC(value, unit);
   const suffix = unit === 'f' ? '°F' : '°C';
-  return `${Number(converted.toFixed(4))} ${suffix}${rate ? '/h' : ''}`;
+  return `${reportNumber(converted, { signed })} ${suffix}${rate ? '/h' : ''}`;
 }
 
 export function formatEvidenceValue(value, key = '', path = '', unit = 'c') {
@@ -133,32 +142,34 @@ export function formatEvidenceValue(value, key = '', path = '', unit = 'c') {
   }
   if (!Number.isFinite(value)) return 'Not recorded';
   if (/contributing_samples|hygiene|(?:^|\.)(?:status_counts|qualification_counts|excluded|exclusions|source_exclusions)(?:\.|$)/.test(path)) return String(value);
-  if (COUNT_KEYS.has(key) || /_count$/.test(key)) return String(value);
+  if (COUNT_KEYS.has(key) || /_count$|_dates$|_units$/.test(key) || key === 'retention_limit') return String(Math.round(value));
   const parts = evidencePathParts(key, path);
   const statistic = TEMPERATURE_STATISTICS.has(key);
-  if (/cadences/.test(path)) return `${value} ms`;
-  const duration = /(?:duration|gap|cadence|uncertainty|horizon|covered|known|elapsed).*_ms$/.test(key)
+  if (/cadences/.test(path)) return reportDuration(value);
+  const duration = /(?:duration|gap|cadence|uncertainty|horizon|covered|known|supported|elapsed).*_ms$/.test(key)
     || (statistic && /(?:_ms|\.cadence)(?:\.|$)/.test(path));
   if (duration) {
-    if (value > 0 && value < 60000) return `<1 min (${value} ms)`;
-    return `${Number((value / 3600000).toFixed(3))} h (${value} ms)`;
+    return reportDuration(value);
   }
   if (/_ms$/.test(key)) return String(value);
   const humidity = parts.includes('humidity_pct');
   const delta = hasChangeSemantics(parts);
+  const signed = delta && signedChange(parts);
   const rate = parts.includes('response_rate_per_hour') || /_per_hour$/.test(key);
+  const nestedPercent = parts.some(part => part !== 'humidity_pct' && /_pct$/.test(part));
+  const percent = key !== 'humidity_pct' && (/_pct$/.test(key) || key === 'pct' || (statistic && nestedPercent));
+  const savedTargetBound = ['value', 'min', 'max', 'min_c', 'max_c', 'min_pct', 'max_pct', 'humidity_pct'].includes(key)
+    && parts.some(part => ['targets', 'environment_targets', 'target_ranges'].includes(part));
+  if (percent) return `${reportNumber(value, { thresholds: savedTargetBound ? [] : [0, 100] })}%`;
   if (humidity) {
-    if (delta) return `${value} percentage points${rate ? '/h' : ''}`;
-    const nestedPercent = parts.some(part => part !== 'humidity_pct' && /_pct$/.test(part));
-    if (!nestedPercent && (key === 'humidity_pct' || statistic)) return `${value}% RH`;
+    if (delta) return `${reportNumber(value, { signed })} percentage points${rate ? '/h' : ''}`;
+    if (!nestedPercent && (key === 'humidity_pct' || statistic || key === 'min_pct' || key === 'max_pct')) return `${reportNumber(value, { thresholds: savedTargetBound ? [] : [0, 80, 100] })}% RH`;
   }
-  const percent = /_pct$/.test(key) || key === 'pct' || (statistic && /_pct(?:\.|$)/.test(path));
-  if (percent) return `${value}%`;
   const temperaturePath = parts.some(part => ['temp_c', 'temperature', 'temperature_c', 'dew_point_c'].includes(part));
   const temperatureValue = /_c$/.test(key) || ((statistic || delta) && temperaturePath);
-  if (temperatureValue && (temperaturePath || /_c$/.test(key))) return formatTemperature(value, unit, delta, rate);
-  if (/_hours$/.test(key)) return `${value} h`;
-  return String(value);
+  if (temperatureValue && (temperaturePath || /_c$/.test(key))) return formatTemperature(value, unit, delta, rate, signed);
+  if (/_hours$/.test(key)) return reportDuration(value * 3600000);
+  return reportNumber(value, { signed });
 }
 
 // The backend owns every statistic. This only selects the selected-window projection for cards.

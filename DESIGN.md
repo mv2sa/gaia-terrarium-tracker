@@ -366,7 +366,7 @@ The pre-commit hook runs `npm run check:design` before tests. When design-affect
 Related assets to consider when UI changes:
 
 - `DESIGN.md` for intent and rules.
-- `docs/features/*.md` for feature-specific design/UI contracts (Data Report, Mind Eye evidence review, Local
+- `docs/features/*.md` for feature-specific design/UI contracts (Reports workspace, Data Report, Local
   Auth/passkeys, Oracle UI/provenance, and Settings/residents/capability/demo/notifications) that
   extend this guide.
 - `public/style-guide.html` for reusable component states.

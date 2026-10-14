@@ -72,7 +72,7 @@ export function bindShellListeners(ctx, ports, { signal } = {}) {
     if (appState?.dataReportGenerating) {
       const proceed = await boundPorts.showConfirmDialog({
         title: 'Report generation in progress',
-        message: 'Data Report generation is in progress. Navigating away will cancel the download. Do you want to leave?',
+        message: 'Report generation is in progress. Navigating away will cancel the request. Do you want to leave?',
         icon: '⚠️'
       });
       if (!proceed) return;

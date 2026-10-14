@@ -1,5 +1,6 @@
 import { validateReport } from './view-model.js';
 import { renderReport } from './render.js';
+import { renderProgress } from './progress.js';
 
 const DEADLINE_MS = 20 * 60 * 1000;
 const POLL_MS = 1000;
@@ -28,7 +29,9 @@ function failureMessage(error) {
 
 export async function generateReport(ctx, selection) {
   const view = ctx.state.reportsView;
-  if (view.busy) return;
+  if (view.busy || view.scopeBlocked || selection.scopeId !== ctx.state.activeTerrarium
+    || selection.scopeId !== view.scopeId
+    || !ctx.state.terrariumsRegistry.some(scope => scope.id === selection.scopeId && scope.role !== 'reference')) return;
   const doc = ctx.deps.document;
   const ports = view.ports;
   const generation = ++view.generation;
@@ -61,10 +64,11 @@ export async function generateReport(ctx, selection) {
   errorNode.hidden = true;
   errorNode.textContent = '';
   progress.hidden = false;
-  doc.getElementById('reports-progress-stage').textContent = 'Preparing report…';
+  renderProgress(doc, { action: 'Preparing report…' });
   doc.getElementById('reports-progress-elapsed').textContent = '0s elapsed';
   doc.getElementById('reports-progress-notice').hidden = true;
-  status.textContent = 'Preparing report…';
+  status.textContent = '';
+  status.hidden = true;
   doc.getElementById('reports-form').setAttribute('aria-busy', 'true');
   button.disabled = true;
   button.textContent = 'Generating…';
@@ -82,12 +86,8 @@ export async function generateReport(ctx, selection) {
         ports.requestReportProgress({ scopeId: selection.scopeId, reportId: request.reportId, signal: pollController.signal }), aborted
       ]);
       if (!current() || !view.busy) return;
-      if (data?.status === 'generating' && typeof data.action === 'string') {
-        const step = Number.isInteger(data.step) && Number.isInteger(data.total_steps)
-          && data.step > 0 && data.step <= data.total_steps ? `Stage ${data.step} of ${data.total_steps}: ` : '';
-        const stage = step + data.action;
-        doc.getElementById('reports-progress-stage').textContent = stage;
-        if (status.textContent !== stage) status.textContent = stage;
+      if (data?.status === 'generating') {
+        renderProgress(doc, data);
         doc.getElementById('reports-progress-notice').hidden = true;
       }
     } catch {
@@ -108,12 +108,14 @@ export async function generateReport(ctx, selection) {
     view.result = report;
     view.installationTimezone = report.period.timezone;
     status.textContent = 'Report ready. Review the summary, expand the full details, or download Markdown.';
+    status.hidden = false;
     button.textContent = 'Generate report';
   } catch (error) {
     if (!current() || error?.code === 'REPORT_CANCELLED') return;
     errorNode.textContent = failureMessage(error);
     errorNode.hidden = false;
     status.textContent = 'Report generation failed. Retry is available.';
+    status.hidden = false;
     button.textContent = 'Retry report';
   } finally {
     cleanup();
@@ -123,7 +125,8 @@ export async function generateReport(ctx, selection) {
       ctx.state.dataReportGenerating = false;
       progress.hidden = true;
       doc.getElementById('reports-form').setAttribute('aria-busy', 'false');
-      button.disabled = !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId);
+      button.disabled = view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium
+        || !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId && scope.role !== 'reference');
     }
   }
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialAppState } from '../../public/app/app-state.js';
-import { init, switchTab, syncStateToUrl, loadStateFromUrl } from '../../public/app/features/core/tab-url-controller.js';
+import { init, switchTab, syncStateToUrl, loadStateFromUrl, openReports, syncReportsScopeToUrl } from '../../public/app/features/core/tab-url-controller.js';
 
 function setupTabs() {
   document.body.innerHTML = `
@@ -138,7 +138,7 @@ describe('features/core/tab-url-controller', () => {
     expect(date.hidden).toBe(true);
   });
 
-  it('enters direct Reports scopes, preserves reportScope in one history entry, and ignores invalid tabs', () => {
+  it('passes a legacy conflict for visible blocking, preserves it until explicit resolution and ignores invalid tabs', () => {
     const ctx = setupTabs();
     ctx.state.terrariumsRegistry = [
       { id: 'gaia', role: 'animal' },
@@ -155,11 +155,15 @@ describe('features/core/tab-url-controller', () => {
     expect(ctx.actions.enterReports).toHaveBeenLastCalledWith({ scopeId: 'ambient' });
 
     const push = vi.spyOn(history, 'pushState');
-    syncStateToUrl('2026-07-10', 'tab-reports', 'gaia', { reportScope: 'unknown-explicit' });
+    syncStateToUrl('2026-07-10', 'tab-reports', 'gaia');
     expect(push).toHaveBeenCalledOnce();
-    expect(new URLSearchParams(location.search).get('reportScope')).toBe('unknown-explicit');
-    expect(history.state.reportScope).toBe('unknown-explicit');
+    expect(new URLSearchParams(location.search).get('reportScope')).toBe('ambient');
+    expect(history.state.reportScope).toBe('ambient');
     expect(ctx.actions.enterReports).toHaveBeenCalledTimes(2);
+
+    syncReportsScopeToUrl('gaia');
+    expect(new URLSearchParams(location.search).has('reportScope')).toBe(false);
+    expect(history.state).not.toHaveProperty('reportScope');
 
     ctx.actions.invalidateReports.mockClear();
     switchTab('tab-bogus');
@@ -167,6 +171,52 @@ describe('features/core/tab-url-controller', () => {
     expect(ctx.actions.invalidateReports).not.toHaveBeenCalled();
     switchTab('tab-overview');
     expect(ctx.actions.invalidateReports).toHaveBeenCalledOnce();
+  });
+
+  it('generates only header-bound navigation, synchronizes header switching and restores Back/Forward scope without generation', () => {
+    const ctx = setupTabs();
+    ctx.state.activeTerrarium = 'custom-enclosure';
+    window.history.replaceState({}, '', '/?tab=tab-overview&terrarium=gaia');
+    switchTab('tab-reports');
+    syncStateToUrl(ctx.state.selectedDate, 'tab-reports', 'custom-enclosure');
+    expect(new URLSearchParams(location.search).get('terrarium')).toBe('custom-enclosure');
+    expect(new URLSearchParams(location.search).has('reportScope')).toBe(false);
+    ctx.state.activeTerrarium = 'second-enclosure';
+    syncStateToUrl(ctx.state.selectedDate, 'tab-reports', 'second-enclosure');
+    expect(ctx.actions.enterReports).toHaveBeenLastCalledWith({});
+    window.history.replaceState({}, '', '/?tab=tab-reports&terrarium=custom-enclosure&date=2026-07-09');
+    loadStateFromUrl();
+    expect(ctx.state.activeTerrarium).toBe('custom-enclosure');
+    expect(ctx.actions.enterReports).toHaveBeenLastCalledWith({ scopeId: 'custom-enclosure' });
+    expect(document.getElementById('date-select').value).toBe('2026-07-09');
+  });
+
+  it('opens an Overview shortcut only after selecting that known enclosure in the header', async () => {
+    const ctx = setupTabs();
+    ctx.state.terrariumsRegistry = [{ id: 'gaia' }, { id: 'another' }, { id: 'room', role: 'reference' }];
+    ctx.deps.switchActiveTerrarium = vi.fn(async id => { ctx.state.activeTerrarium = id; return true; });
+    expect(await openReports('another')).toBe(true);
+    expect(ctx.deps.switchActiveTerrarium).toHaveBeenCalledWith('another', { syncUrl: false });
+    expect(ctx.state.activeTerrarium).toBe('another');
+    expect(ctx.actions.enterReports).toHaveBeenLastCalledWith({});
+    expect(new URLSearchParams(location.search).has('reportScope')).toBe(false);
+    expect(await openReports('unknown')).toBe(false);
+    expect(await openReports('room')).toBe(false);
+    ctx.deps.switchActiveTerrarium.mockResolvedValue(false);
+    expect(await openReports('gaia')).toBe(false);
+    expect(ctx.state.activeTerrarium).toBe('another');
+  });
+
+  it('removes a matching legacy scope with replace rather than generating or adding a history entry', () => {
+    const ctx = setupTabs();
+    ctx.state.defaultTerrarium = 'gaia';
+    window.history.replaceState({}, '', '/?tab=tab-reports&terrarium=gaia&reportScope=gaia');
+    const replace = vi.spyOn(history, 'replaceState');
+    const push = vi.spyOn(history, 'pushState');
+    loadStateFromUrl();
+    expect(new URLSearchParams(location.search).has('reportScope')).toBe(false);
+    expect(replace).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('syncs selected tab state into the URL without duplicating identical state', () => {
