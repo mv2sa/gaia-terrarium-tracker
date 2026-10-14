@@ -135,7 +135,7 @@ describe('report-changes module', () => {
   describe('projectConfigurationChanges', () => {
     test('returns not_included only if ALL owning sections are deselected', () => {
       const resPartial = projectConfigurationChanges({
-        changeLog: [{ timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants[0]', action: 'added' }],
+        changeLog: [{ timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants.ground[0]', action: 'added' }],
         period,
         inclusions: { includeSchedules: false, includePlants: true }
       });
@@ -143,7 +143,7 @@ describe('report-changes module', () => {
       expect(resPartial.events).toHaveLength(1);
 
       const resAllDeselected = projectConfigurationChanges({
-        changeLog: [{ timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants[0]', action: 'added' }],
+        changeLog: [{ timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants.ground[0]', action: 'added' }],
         period,
         inclusions: {
           includeSchedules: false,
@@ -209,17 +209,17 @@ describe('report-changes module', () => {
       const insideIso = new Date(period.startMs + 3600000).toISOString();
 
       const changeLog = [
-        { timestamp: beforeIso, category: 'schedule', field: 'schedules.light', action: 'changed' },
-        { timestamp: startMsIso, category: 'schedule', field: 'schedules.start', action: 'added' },
-        { timestamp: insideIso, category: 'schedule', field: 'schedules.mid', action: 'changed' },
-        { timestamp: endMsIso, category: 'schedule', field: 'schedules.end', action: 'changed' }
+        { timestamp: beforeIso, category: 'schedule', field: 'schedules.main_lights', action: 'changed' },
+        { timestamp: startMsIso, category: 'schedule', field: 'schedules.main_lights[0].start_time', action: 'added' },
+        { timestamp: insideIso, category: 'schedule', field: 'schedules.main_lights[0].end_time', action: 'changed' },
+        { timestamp: endMsIso, category: 'schedule', field: 'schedules.fogger', action: 'changed' }
       ];
 
       const res = projectConfigurationChanges({ changeLog, period });
       expect(res.status).toBe('available');
       expect(res.events).toHaveLength(2);
-      expect(res.events[0].field).toBe('schedules.start');
-      expect(res.events[1].field).toBe('schedules.mid');
+      expect(res.events[0].field).toBe('schedules.main_lights[0].start_time');
+      expect(res.events[1].field).toBe('schedules.main_lights[0].end_time');
       expect(res.provenance.retained_count).toBe(4);
     });
 
@@ -227,14 +227,14 @@ describe('report-changes module', () => {
       const changeLog = [
         null,
         'not-an-object',
-        { timestamp: 'not-iso-date', category: 'schedule', field: 'schedules.main', action: 'changed' },
+        { timestamp: 'not-iso-date', category: 'schedule', field: 'schedules.main_lights', action: 'changed' },
         { timestamp: '2026-10-02T10:00:00Z', category: 'schedule' }, // empty field
         { timestamp: '2026-10-02T10:00:00Z', category: 'targets', field: 'targets.temp', action: 'changed' }, // targets root excluded
         { timestamp: '2026-10-02T10:00:00Z', category: 'notes', field: 'care_notes_private', action: 'changed' }, // private notes root excluded
-        { timestamp: '2026-10-02T10:00:00Z', category: 'schedule', field: 'schedules.lights', action: 'invalid_action' },
-        { timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'schedules.lights', action: 'changed' }, // category mismatch with root
-        { timestamp: '2026-10-02T10:00:00Z', category: 'schedule', field: 'schedules.lights', action: 'changed' }, // excluded by inclusions
-        { timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants[0]', action: 'added' } // valid
+        { timestamp: '2026-10-02T10:00:00Z', category: 'schedule', field: 'schedules.main_lights', action: 'invalid_action' },
+        { timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'schedules.main_lights', action: 'changed' }, // category mismatch with root
+        { timestamp: '2026-10-02T10:00:00Z', category: 'schedule', field: 'schedules.main_lights', action: 'changed' }, // excluded by inclusions
+        { timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants.ground[0]', action: 'added' } // valid
       ];
 
       const res = projectConfigurationChanges({
@@ -243,12 +243,12 @@ describe('report-changes module', () => {
         inclusions: { includeSchedules: false, includePlants: true }
       });
       expect(res.events).toHaveLength(1);
-      expect(res.events[0].field).toBe('plants[0]');
+      expect(res.events[0].field).toBe('plants.ground[0]');
       expect(res.provenance.invalid_timestamp_count).toBe(1);
       expect(res.provenance.excluded_count).toBe(7);
     });
 
-    test('sensitive path segments withhold value and summary for added, removed, and changed actions', () => {
+    test('undocumented credential fields are excluded for added, removed, and changed actions', () => {
       const changeLog = [
         {
           timestamp: '2026-10-02T10:00:00Z',
@@ -276,19 +276,9 @@ describe('report-changes module', () => {
       ];
 
       const res = projectConfigurationChanges({ changeLog, period });
-      expect(res.events).toHaveLength(3);
-
-      expect(res.events[0].summary).toBe('Added enclosure.api_key: [withheld]');
-      expect(res.events[0].old_value_state).toBe('withheld');
-      expect(res.events[0].new_value_state).toBe('withheld');
-
-      expect(res.events[1].summary).toBe('Removed enclosure.password: [withheld]');
-      expect(res.events[1].old_value_state).toBe('withheld');
-      expect(res.events[1].new_value_state).toBe('withheld');
-
-      expect(res.events[2].summary).toBe('Changed enclosure.token: [withheld]');
-      expect(res.events[2].old_value_state).toBe('withheld');
-      expect(res.events[2].new_value_state).toBe('withheld');
+      expect(res.events).toEqual([]);
+      expect(res.provenance.excluded_count).toBe(3);
+      expect(JSON.stringify(res)).not.toContain('secret-');
     });
 
     test('withholds summary when value contains stripped technical fields for added, removed, changed', () => {
@@ -296,21 +286,21 @@ describe('report-changes module', () => {
         {
           timestamp: '2026-10-02T10:00:00Z',
           category: 'schedule',
-          field: 'schedules.main',
+          field: 'schedules.main_lights',
           action: 'added',
           new_value: { token: 'secret-token' }
         },
         {
           timestamp: '2026-10-02T10:10:00Z',
           category: 'schedule',
-          field: 'schedules.main',
+          field: 'schedules.main_lights',
           action: 'removed',
           old_value: { secret: 'secret-val' }
         },
         {
           timestamp: '2026-10-02T10:20:00Z',
           category: 'schedule',
-          field: 'schedules.main',
+          field: 'schedules.main_lights',
           action: 'changed',
           new_value: { token: 'secret-token' },
           summary: 'Token updated to secret-token'
@@ -318,9 +308,9 @@ describe('report-changes module', () => {
       ];
 
       const res = projectConfigurationChanges({ changeLog, period });
-      expect(res.events[0].summary).toBe('Added schedules.main: [withheld]');
-      expect(res.events[1].summary).toBe('Removed schedules.main: [withheld]');
-      expect(res.events[2].summary).toBe('Changed schedules.main: [withheld]');
+      expect(res.events[0].summary).toBe('Added schedules.main_lights: [withheld]');
+      expect(res.events[1].summary).toBe('Removed schedules.main_lights: [withheld]');
+      expect(res.events[2].summary).toBe('Changed schedules.main_lights: [withheld]');
     });
 
     test('default summary generation when summary is missing', () => {
@@ -328,19 +318,19 @@ describe('report-changes module', () => {
         {
           timestamp: '2026-10-02T10:00:00Z',
           category: 'plants',
-          field: 'plants[0]',
+          field: 'plants.ground[0]',
           action: 'added'
         },
         {
           timestamp: '2026-10-02T10:05:00Z',
           category: 'plants',
-          field: 'plants[0]',
+          field: 'plants.ground[0]',
           action: 'removed'
         }
       ];
       const res = projectConfigurationChanges({ changeLog, period });
-      expect(res.events[0].summary).toBe('Added plants[0]: [unavailable]');
-      expect(res.events[1].summary).toBe('Removed plants[0]: [unavailable]');
+      expect(res.events[0].summary).toBe('Added plants.ground[0]: [unavailable]');
+      expect(res.events[1].summary).toBe('Removed plants.ground[0]: [unavailable]');
     });
 
     test('regenerates a summary from safe values, retaining literal # and <text> without trusting the raw summary', () => {

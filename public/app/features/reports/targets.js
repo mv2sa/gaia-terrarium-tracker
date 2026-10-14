@@ -17,7 +17,7 @@ export function targetsSummary(report) {
     const basking = targets.temperature_basking;
     const configured = basking && ['min_c', 'max_c', 'min', 'max'].some(key => Number.isFinite(basking[key]));
     return card('Day', targets.temperature_day, targets.humidity_day || targets.humidity)
-      + card('Night', targets.temperature_night, targets.humidity_night)
+      + card('Night', targets.temperature_night, targets.humidity_night || targets.humidity)
       + (configured ? card('Basking', basking, null, true) : '');
   }).join('') : '';
   const state = usable && section.state !== 'partial' ? '' : `<p class="reports-section-state">${e(SECTION_STATES[section.state])}${section.reason ? ` · ${e(section.reason.replace(/_/g, ' '))}` : ''}</p>`;

@@ -6,6 +6,7 @@ const path = require('path');
 const vm = require('vm');
 const { execFileSync } = require('child_process');
 const { createDiagnosticService } = require('../lib/services/diagnostic');
+const { createDiagnosticTelemetryReport } = require('../lib/diagnostic-telemetry');
 const { createSensorsService } = require('../lib/services/sensors');
 const { createTrendWindowResolver } = require('../lib/trend-window');
 const { analyzeSensorTelemetryEvidence, resolveReportWindows } = require('../lib/sensor-report-telemetry');
@@ -19,7 +20,44 @@ let root;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'reports-review-')); });
 afterEach(() => { jest.restoreAllMocks(); fs.rmSync(root, { recursive: true, force: true }); });
 
-function reviewFixture({ registryError = false, acquisitionStatus = 'available', acquisitionId = 'room-a', unit = 'f' } = {}) {
+test('structured target Markdown shares legacy single-band humidity semantics without changing legacy default bytes', () => {
+  const { buildEnvironmentTargetsMarkdown } = require('../lib/report-context');
+  const baseline = { environment_targets: { humidity: { min_pct: 50, max_pct: 75 } } };
+  const before = JSON.stringify(baseline);
+  const structured = buildEnvironmentTargetsMarkdown(baseline, { structured: true });
+  expect(structured).toContain('Day humidity: 50–75% RH');
+  expect(structured).toContain('Night humidity: 50–75% RH');
+  expect(buildEnvironmentTargetsMarkdown(baseline)).toBe('');
+  expect(JSON.stringify(baseline)).toBe(before);
+  baseline.environment_targets.humidity_night = { min_pct: null, max_pct: null };
+  expect(buildEnvironmentTargetsMarkdown(baseline, { structured: true })).not.toContain('Night humidity:');
+});
+
+test('trusted Demo scope overrides a supplied real-workspace reference context in the standalone telemetry helper', async () => {
+  const terrarium = { id: 'example-demo', has_sensors: true };
+  const tPaths = { terrarium, demo: true };
+  const empty = { contract_version: 'sensor-telemetry-v2', probe_series: [], rows: [] };
+  const loadSensorHistoryWindow = jest.fn(async () => ({ terrariumHistory: empty, ambientHistory: empty,
+    source: 'demo_session_cache', metadata: { ambient_acquisition: { source_id: null, status: 'not_acquired' } } }));
+  const fetchLatest = jest.fn();
+  const piClient = { getJson: jest.fn() };
+  const loadRegistry = jest.fn();
+  const getRegistryTerrariums = jest.fn();
+  const helper = createDiagnosticTelemetryReport({ sensorsService: { loadSensorHistoryWindow, fetchLatest }, piClient,
+    referenceZoneId: 'room-a', loadRegistry, getRegistryTerrariums, isReferenceZone: scope => scope?.role === 'reference' });
+  const result = await helper.buildSensorTelemetryReport(terrarium, { tPaths, structured: true, asOf: AS_OF,
+    referenceContext: { referenceZone: { id: 'room-a', role: 'reference' }, configurationError: null } });
+  expect(piClient.getJson).not.toHaveBeenCalled();
+  expect(fetchLatest).not.toHaveBeenCalled();
+  expect(loadRegistry).not.toHaveBeenCalled();
+  expect(getRegistryTerrariums).not.toHaveBeenCalled();
+  expect(loadSensorHistoryWindow).toHaveBeenCalledTimes(1);
+  expect(loadSensorHistoryWindow).toHaveBeenCalledWith(expect.objectContaining({ includeReference: false, referenceZoneId: undefined }));
+  expect(result.details.room_reference).toBeNull();
+});
+
+function reviewFixture({ registryError = false, registryReaderError = false, registeredReferenceId = 'room-a',
+  acquisitionStatus = 'available', acquisitionId = 'room-a', unit = 'f' } = {}) {
   const terrarium = { id: 'habitat-a', name: 'Example enclosure', has_sensors: true };
   const tPaths = { notesDir: root, observationsDir: path.join(root, 'observations'), baselineJsonFile: path.join(root, 'baseline.json'), terrarium };
   fs.mkdirSync(tPaths.observationsDir);
@@ -53,7 +91,16 @@ function reviewFixture({ registryError = false, acquisitionStatus = 'available',
   sensors.fetchLatest = jest.fn(async () => ({ timestamp: AS_OF, contract_version: 'sensor-telemetry-v2',
     probe_series: [{ series_id: 'habitat-a-probe', name: 'Recorded probe', recorded_label: 'Probe' }],
     readings: { 'habitat-a-probe': { temp_c: 24.04, humidity_pct: 79.96 } } }));
-  const registry = [{ ...terrarium }, { id: 'room-a', name: 'Room reference', role: 'reference', has_sensors: true }];
+  const registry = [{ ...terrarium }, { id: registeredReferenceId, name: 'Room reference', role: 'reference', has_sensors: true }];
+  const getRegistryTerrariums = jest.fn(() => {
+    if (registryReaderError) throw Object.assign(new Error('synthetic registry failure'), { code: 'EACCES' });
+    return registry;
+  });
+  const loadRegistry = jest.fn(() => {
+    if (registryError) throw Object.assign(new Error('synthetic'), { code: 'EACCES' });
+    return registry;
+  });
+  const piClient = { getJson: jest.fn(async () => ({ probes: { room: { temp_c: 18, humidity_pct: 79.96 } } })) };
   let service;
   let noteRead;
   const progress = [];
@@ -68,7 +115,7 @@ function reviewFixture({ registryError = false, acquisitionStatus = 'available',
   }));
   service = createDiagnosticService({ fs: io, path, notesDir: root, sensorsService: sensors,
     dateFactory: () => new Date(AS_OF), referenceZoneId: 'room-a', isReferenceZone: scope => scope?.role === 'reference',
-    getRegistryTerrariums: () => registry, loadRegistry: () => { if (registryError) throw Object.assign(new Error('synthetic'), { code: 'EACCES' }); return registry; },
+    getRegistryTerrariums, loadRegistry,
     getSensorTerrariumParam: scope => scope.id, logger: { error: jest.fn() },
     formatScheduleEntry: entry => entry?.time || JSON.stringify(entry),
     formatChangeValue: entry => entry?.action || String(entry || ''),
@@ -80,9 +127,45 @@ function reviewFixture({ registryError = false, acquisitionStatus = 'available',
     careSheetHeadingSubject: () => 'Resident',
     markdownHeadingText: value => String(value || ''),
     normalizeBaselineResidents: value => value,
-    piClient: { getJson: jest.fn(async () => ({ probes: { room: { temp_c: 18, humidity_pct: 79.96 } } })) } });
-  return { tPaths, service, progress, getNoteRead: () => noteRead, query: { timeframe: '7', reportId: 'review-report', temperatureUnit: unit } };
+    piClient });
+  return { tPaths, service, progress, pageReader, piClient, loadRegistry, getRegistryTerrariums,
+    getNoteRead: () => noteRead, query: { timeframe: '7', reportId: 'review-report', temperatureUnit: unit } };
 }
+
+test('an unrelated registered reference cannot authorize current or historical reads of the configured room', async () => {
+  const fixture = reviewFixture({ registeredReferenceId: 'different-room' });
+  const result = await fixture.service.buildReport(fixture.tPaths, fixture.query);
+  expect(result.status).toBeUndefined();
+  expect(result.body.changes.reference).toMatchObject({ status: 'not_measured', reason: 'not_configured' });
+  expect(result.body.telemetry.details.room_reference).toBeNull();
+  expect(fixture.piClient.getJson).not.toHaveBeenCalled();
+  expect(fixture.pageReader.mock.calls.map(([options]) => options.terrariumId)).toEqual(['habitat-a']);
+  expect(result.body.markdown).not.toContain('Room reference (ambient)');
+});
+
+test.each(['registryError', 'registryReaderError'])('a %s suppresses only room context without guessed queries or a failed enclosure report', async key => {
+  const fixture = reviewFixture({ [key]: true });
+  const result = await fixture.service.buildReport(fixture.tPaths, fixture.query);
+  expect(result.status).toBeUndefined();
+  expect(result.body.changes.reference).toMatchObject({ status: 'unavailable', reason: 'reference_configuration_unavailable', source_id: null });
+  expect(result.body.telemetry.details.room_reference).toBeNull();
+  expect(fixture.piClient.getJson).not.toHaveBeenCalled();
+  expect(fixture.pageReader.mock.calls.map(([options]) => options.terrariumId)).toEqual(['habitat-a']);
+});
+
+test('one strict reference resolution authorizes both latest-room and acquired-history context', async () => {
+  const fixture = reviewFixture();
+  const result = await fixture.service.buildReport(fixture.tPaths, fixture.query);
+  expect(result.status).toBeUndefined();
+  expect(fixture.loadRegistry).toHaveBeenCalledTimes(1);
+  expect(fixture.loadRegistry).toHaveBeenCalledWith({ strict: true });
+  expect(fixture.getRegistryTerrariums).toHaveBeenCalledTimes(1);
+  expect(fixture.piClient.getJson).toHaveBeenCalledTimes(1);
+  expect(fixture.piClient.getJson).toHaveBeenCalledWith('/api/sensors/latest?terrarium=room-a', expect.any(Object));
+  expect(fixture.pageReader.mock.calls.map(([options]) => options.terrariumId).sort()).toEqual(['habitat-a', 'room-a']);
+  expect(result.body.telemetry.details.room_reference.room.temp_c).toBe(18);
+  expect(result.body.changes.reference.source_id).toBe('room-a');
+});
 
 test.each([['different-room', 'available'], ['room-a', 'not_acquired']])('reference %s/%s cannot be published as acquired configured evidence', async (acquisitionId, acquisitionStatus) => {
   const fixture = reviewFixture({ acquisitionId, acquisitionStatus });
@@ -211,7 +294,11 @@ test('presentation and context edge cases achieve full branch coverage', () => {
 
   // report-context edge cases
   expect(resolveReferenceZoneContext({}, { referenceZoneId: null, getRegistryTerrariums: () => [] })).toEqual({ referenceZone: null, configurationError: null });
-  expect(resolveReferenceZoneContext({}, { referenceZoneId: 'ref', getRegistryTerrariums: () => null })).toEqual({ referenceZone: null, configurationError: null });
+  expect(resolveReferenceZoneContext({}, { referenceZoneId: 'ref', getRegistryTerrariums: () => null }))
+    .toMatchObject({ referenceZone: null, configurationError: { code: 'REFERENCE_CONFIGURATION_UNAVAILABLE' } });
+  expect(resolveReferenceZoneContext({}, { referenceZoneId: 'ref', getRegistryTerrariums: () => [{ id: 'ref' }],
+    isReferenceZone: () => { throw Object.assign(new Error('synthetic predicate failure'), { code: 'EACCES' }); } }))
+    .toMatchObject({ referenceZone: null, configurationError: { code: 'EACCES' } });
 
   const changesUnavail = computeStructuredReportChanges({
     tPaths: {}, period: { startMs: 0, endMs: 100, timezone: 'UTC' }, baseline: null,

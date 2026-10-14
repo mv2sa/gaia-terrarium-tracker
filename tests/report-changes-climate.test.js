@@ -611,7 +611,7 @@ describe('report-changes-climate module', () => {
         period,
         baseline: {
           enclosure_change_log: [
-            { timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants[0]', action: 'added' }
+            { timestamp: '2026-10-02T10:00:00Z', category: 'plants', field: 'plants.ground[0]', action: 'added' }
           ]
         },
         inclusions: { includeSensors: true, includePlants: true },

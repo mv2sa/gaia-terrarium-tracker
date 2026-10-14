@@ -2,14 +2,79 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports refinement delivered in PR #936 (a9dd2b35); exact 39-command local gate passed; Owner acceptance pending."
-next: "Owner Reports acceptance checks; await separate authorization before any AI or automation milestone; operational holds remain intact."
+current: "Eight Reports diligence findings repaired and independently reviewed; exact integrated release gate and app-only deployment remain pending."
+next: "Freeze source and immutable release binding; pass exact gates, merge, publish and deploy, then verify actual revision, health and preserved bindings."
 updated: "2026-10-14"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Due-diligence repair and deployment brief (2026-10-14)
+
+The Owner authorized addressing the Sol audit findings and then deploying. The clean repair branch
+starts at `356312f3`; the primary checkout's unrelated staged recovery edits and artwork are left
+untouched. Parent owns integration, configuration privacy, shared reference identity, documentation,
+acceptance, release and deployment. Disjoint specialists own sensor/provenance repairs, Markdown
+compatibility/disclosures and the legacy Night-humidity rendering repair. Reviews remain independent.
+
+**Correction to earlier delivery claims:** PRs #936 and #937 merged the refinement and a repository
+receipt; they did not deploy it. A fresh version read still reports **3.13.3 / `333b6109`**, predating
+the refinement. The historical gate below covered tree `f8b33b6e`, not the later merged tree, which
+also contains upstream Blue Whale tools/tests. Runtime paths match that accepted implementation,
+but the trees are not identical. The historical "zero skips" wording is incorrect: its Node run
+reported five skipped suites and sixteen skipped tests. Hosted workflow `38570856154` did not
+execute tests: its jobs have no steps and an account-payment/spending-limit startup annotation.
+Neither that hosted result nor the current runtime establishes refinement delivery or Owner
+acceptance. Historical receipt text is retained below with these explicit corrections.
+
+| Finding | Required observable repair | Owner / state |
+| --- | --- | --- |
+| DD-01 | Only documented public configuration paths/shapes and safe scalar values enter projected events, summaries, records or Markdown. | Integrated regressions verified; independent Sol security approval |
+| DD-02 | A canonical predecessor contributing to the first date is counted and included in producer/calibration continuity. | Exact contributor/changed/missing predecessor regressions verified; Sol approval |
+| DD-03 | Empty canonical reads with progress succeed with zero counts and a nullable timestamp. | Empty and positive first-page regressions verified; Sol approval |
+| DD-04 | Legacy single humidity bands apply to both phases; partial known bounds survive structured Markdown with an explicit missing counterpart. | Frontend and export parity verified; Sol approval |
+| DD-05 | Latest and historical room context share one exact registered reference identity; lookup failures and trusted Demo do not trigger guessed-source requests. | Real-reader and contradictory supplied-context regressions verified; Sol approval |
+| DD-06 | Every retained reader mode reports actual reference acquisition identity and available/empty/failed/not-acquired outcomes, without extra reads. | Filesystem, JSON syntax, row-shape and timestamp faults verified without existence guessing; Sol approval |
+| DD-07 | Exported humidity/profile helpers accept original argument signatures and preserve legacy output. | Populated legacy byte comparisons verified; Sol approval |
+| DD-08 | Empty configuration Markdown retains the 100-event limit and unknown-history qualification. | Empty/unavailable/deselected export regressions verified; Sol approval |
+
+Parent acceptance before release freeze: **48 focused backend suites / 722 tests** passed with
+100% statements, branches, functions and lines across all ten functionally changed backend modules;
+**152** focused frontend/seam tests and **16** Reports/idle browser cases passed. Build and measured
+bundle checks passed at **531,010 / 573,440** main-JS bytes and **157,704 / 171,008** CSS bytes.
+Existing source-size warnings remain visible; no new soft-cap file warning, baseline exception,
+blanket ignore, weakened coverage threshold, timeout change or assertion deletion was accepted.
+Independent Sol reviews approved DD-01/02/03/06 and DD-04/05/07/08 after corrections. This is focused
+acceptance, not the full integrated gate, publication, deployment or physical Android acceptance.
+The unchanged parameterized app-only rollout helper also passed all **29** synthetic safety tests;
+fresh source/image/rollback binding and the shared deployment lock remain prerequisites for apply.
+
+### Immutable repair source and release reservation
+
+Reviewed application source is frozen at **`f18316f74a9b5b1f4ef0bb9eb2aeb4069174ce2c`**, tree
+**`8d75d0b452bd16e1aef1cf551609b28b7ead3046`**. The official reservation utility ran dry, checked
+both GHCR namespaces and the Git release identity, then appended **3.13.4** for that exact source.
+The prior ledger prefix is unchanged. Format remains **2**. This immutable reservation is not
+publication or deployment, and it will not be retargeted if another production change is required.
+The integrated ledger/documentation candidate still requires its exact full local gate and normal
+merge before publication and the authorized, locked app-only rollout. The last verified live
+revision remains 3.13.3 / `333b6109`; the new runtime must be verified rather than inferred from merge.
+
+Evidence path: reproduce focused failures before fixes; independently rerun real-reader, projection,
+export and UI regressions; preserve strict backend coverage without deleting guards or weakening
+assertions; independent Sol re-review; run the exact integrated 39-command local gate once the
+production candidate is final; normal PR/merge with applicable protected-check assessment; immutable
+release reservation/publication; reviewed locked app-only rollout with a fresh rollback baseline;
+verify actual version, revision, source assets, health and preserved runtime/data bindings. Only
+then record deployment and give Owner checks. Physical Android and Owner acceptance remain distinct.
+
+No AI/provider activation, hardware/Pi restart, sensor-authority/recovery/schema operation, migration,
+care-data rewriting, retention change, credential change or GC is authorized. The existing app-only
+deployment authorization does not lift any unrelated operational hold. Completion hooks are active;
+the host does not expose verification of five-minute watchdog coverage, so that coverage is not
+promised and no polling or monitoring sessions substitute for it.
 
 ## Reports refinement execution brief (2026-10-13)
 
@@ -69,6 +134,7 @@ replaces prominent retrospective schedule counts without AI or causal/welfare cl
 **Exact local acceptance and normal merge:**
 The final unchanged 39-command release gate passed under run **`33a9daa8-e50a-4556-b09b-f35701e1f0bf`**,
 tree **`f8b33b6ef01b06a1ae416b97038dbd27078dda24`**, with zero skips and all 39 commands passing:
+
 - Node unit and coverage suites: 782 test suites / 13,870 passing tests with strict 100% backend
   coverage across statements, branches, functions, and lines.
 - Frontend test suite: 173 files / 2,630 passing tests with v8 coverage (95.09% statements, 88.26%
@@ -79,8 +145,8 @@ tree **`f8b33b6ef01b06a1ae416b97038dbd27078dda24`**, with zero skips and all 39 
   context budget (375/375), and JS/CSS bundle ceilings (530.98 kB / 573.44 kB JS, 157.70 kB / 171.00 kB CSS)
   all passed.
 
-PR #936 merged normally as **`a9dd2b352f0d77fe89dc2881686a75e2fc9711b1`**, resolving tracking issue
-#877. Application source `ab8fd91fc08bbe1b61491ad5e84c7377bdbf7ab7` is an ancestor. Between the
+PR #936 merged normally as **`a9dd2b352f0d77fe89dc2881686a75e2fc9711b1`**, resolving tracking issue #877.
+Application source `ab8fd91fc08bbe1b61491ad5e84c7377bdbf7ab7` is an ancestor. Between the
 accepted candidate and merge, no production files differ.
 
 ### Owner verification tests for Reports refinement

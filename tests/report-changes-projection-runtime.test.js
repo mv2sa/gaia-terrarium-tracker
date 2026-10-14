@@ -357,8 +357,8 @@ describe('report-changes canonical real-chain projection runtime', () => {
 
     const tempComparison = changes.climate.comparisons.find(c => c.metric === 'temp_c');
     expect(tempComparison.status).toBe('available');
-    // Day 1 has 1 sample inside day + 1 carried-over sample from 23:55 = n >= 2
-    expect(tempComparison.from.n).toBeGreaterThanOrEqual(2);
+    // Day 1 has exact 3 contributing samples: 23:55, 00:05, 00:15
+    expect(tempComparison.from.n).toBe(3);
     expect(tempComparison.continuity).toBe('continuous');
   });
 

@@ -25,6 +25,14 @@ afterEach(() => {
   teardownReportsTestContext(controller);
 });
 
+function targetMetricFields(phase, label) {
+  const card = document.querySelector(`[data-report-target="${phase}"]`);
+  const metric = [...card.querySelectorAll('.reports-summary-metric')]
+    .find(section => section.querySelector('h5').textContent === label);
+  return [...metric.querySelectorAll('dl > div')]
+    .map(field => [field.querySelector('dt').textContent, field.querySelector('dd').textContent]);
+}
+
 describe('Reports controls and scope', () => {
   it('defaults to the header enclosure and exposes all presets/native sections without generation', () => {
     expect(ctx.state.reportsView.scopeId).toBe('orchard');
@@ -138,6 +146,57 @@ describe('Reports controls and scope', () => {
 });
 
 describe('Reports evidence rendering', () => {
+  it('applies the legacy-only humidity band to both Day and Night target cards', async () => {
+    const data = report('orchard', { temperature_unit: 'f' });
+    data.sections[0].records = [{ humidity: { min_pct: 50, max_pct: 75 } }];
+    const before = JSON.stringify(data);
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    const expected = [['Minimum', '50% RH'], ['Maximum', '75% RH']];
+    expect(targetMetricFields('night', 'Relative humidity')).toEqual(expected);
+    expect(targetMetricFields('day', 'Relative humidity')).toEqual(expected);
+    expect(JSON.stringify(data)).toBe(before);
+  });
+
+  it('keeps Night temperature unconfigured when only legacy humidity is saved', async () => {
+    const data = report();
+    data.sections[0].records = [{ humidity: { min_pct: 50, max_pct: 75 } }];
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    expect(targetMetricFields('night', 'Air temperature'))
+      .toEqual([['Minimum', 'Not configured'], ['Maximum', 'Not configured']]);
+  });
+
+  it.each([
+    [{ min_pct: 60, max_pct: 70 }, ['60% RH', '70% RH']],
+    [{ min_pct: 60, max_pct: null }, ['60% RH', 'Not configured']],
+    [{ min_pct: null, max_pct: 70 }, ['Not configured', '70% RH']],
+    [{ min_pct: null, max_pct: null }, ['Not configured', 'Not configured']],
+    [{}, ['Not configured', 'Not configured']]
+  ])('keeps explicit modern Night humidity %j authoritative over the legacy band', async (night, values) => {
+    const data = report('orchard', { temperature_unit: 'f' });
+    data.sections[0].records = [{ humidity: { min_pct: 50, max_pct: 75 }, humidity_night: night }];
+    const before = JSON.stringify(data);
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    expect(targetMetricFields('night', 'Relative humidity'))
+      .toEqual([['Minimum', values[0]], ['Maximum', values[1]]]);
+    expect(targetMetricFields('day', 'Relative humidity'))
+      .toEqual([['Minimum', '50% RH'], ['Maximum', '75% RH']]);
+    expect(JSON.stringify(data)).toBe(before);
+  });
+
+  it('keeps modern Night humidity unconfigured without a saved Night or legacy band', async () => {
+    const data = report();
+    data.sections[0].records = [{ humidity_day: { min_pct: 60, max_pct: 80 } }];
+    ctx.deps.requestReport.mockResolvedValue(data);
+    await generateReport(ctx, selected('orchard'));
+    expect(targetMetricFields('night', 'Relative humidity'))
+      .toEqual([['Minimum', 'Not configured'], ['Maximum', 'Not configured']]);
+    expect(targetMetricFields('day', 'Relative humidity'))
+      .toEqual([['Minimum', '60% RH'], ['Maximum', '80% RH']]);
+  });
+
   it('renders only configured basking temperature and explicit missing day/night target bounds without tables', async () => {
     const data = report();
     data.sections[0].records = [{ temperature_day: { min_c: 20.123, max_c: 28 }, humidity: { min_pct: 50, max_pct: 79.999 }, temperature_basking: { min_c: 30, max_c: null } }];
@@ -148,7 +207,8 @@ describe('Reports evidence rendering', () => {
     expect(root.textContent).toContain('20.1 °C');
     expect(root.textContent).toContain('80% RH');
     expect(root.textContent).not.toContain('<80% RH');
-    expect(root.querySelector('[data-report-target="night"]').textContent).toContain('Not configured');
+    expect(targetMetricFields('night', 'Air temperature'))
+      .toEqual([['Minimum', 'Not configured'], ['Maximum', 'Not configured']]);
     expect(root.querySelector('[data-report-target="basking"]').textContent).not.toContain('Relative humidity');
     expect(root.querySelector('table')).toBeNull();
     data.sections[0].state = 'unavailable';
