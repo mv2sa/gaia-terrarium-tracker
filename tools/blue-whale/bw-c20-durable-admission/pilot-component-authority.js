@@ -164,7 +164,8 @@ function careAuthorityProtocol() {
 
 const isCareCohortBound = cohort => Boolean(careProtocol && careProtocol.hasBinding(cohort));
 const careOperationIdAuthorityApi = require('./pilot-care-operation-ids').createAuthorityApi({
-  isBound: isCareCohortBound, protocol: careAuthorityProtocol
+  isBound: isCareCohortBound, protocol: careAuthorityProtocol,
+  requiresBinding: cohort => require('./pilot-file-cohort').getEnrolledPilotCohort(cohort)?.careContinuityEnabled === true
 });
 
 const careConsumers = require('./pilot-component-care-authority-entries').createAuthorityCareConsumers({
@@ -790,7 +791,6 @@ module.exports = {
   executeCareAppendWithTicket: (...args) => require('./pilot-care-continuity-authority').executeCareAppendWithTicket(careAuthorityProtocol, ...args),
   assertCarePendingBeforeBaseline: cohort => isCareCohortBound(cohort) ? careAuthorityProtocol().assertCareContinuityPendingBeforeBaseline(cohort) : true,
   assertCareContinuityWriterReady: (...args) => careAuthorityProtocol().assertCareContinuityWriterReady(...args),
-  assertCareOperationIdAvailable: (cohort, operationId, ticket = null) => careAuthorityProtocol().assertOperationIdAvailable(cohort, operationId, ticket),
   executeNativeUnreservedContinuity: (operation, ticket, cadence) =>
     careAuthorityProtocol().executeNativeUnreservedContinuity(operation, ticket, cadence),
   executeNativeContinuityReplay: (operation, ticket, cadence) =>
