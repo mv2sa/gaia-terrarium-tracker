@@ -51,6 +51,17 @@ acceptance, not the full integrated gate, publication, deployment or physical An
 The unchanged parameterized app-only rollout helper also passed all **29** synthetic safety tests;
 fresh source/image/rollback binding and the shared deployment lock remain prerequisites for apply.
 
+### Immutable repair source and release reservation
+
+Reviewed application source is frozen at **`f18316f74a9b5b1f4ef0bb9eb2aeb4069174ce2c`**, tree
+**`8d75d0b452bd16e1aef1cf551609b28b7ead3046`**. The official reservation utility ran dry, checked
+both GHCR namespaces and the Git release identity, then appended **3.13.4** for that exact source.
+The prior ledger prefix is unchanged. Format remains **2**. This immutable reservation is not
+publication or deployment, and it will not be retargeted if another production change is required.
+The integrated ledger/documentation candidate still requires its exact full local gate and normal
+merge before publication and the authorized, locked app-only rollout. The last verified live
+revision remains 3.13.3 / `333b6109`; the new runtime must be verified rather than inferred from merge.
+
 Evidence path: reproduce focused failures before fixes; independently rerun real-reader, projection,
 export and UI regressions; preserve strict backend coverage without deleting guards or weakening
 assertions; independent Sol re-review; run the exact integrated 39-command local gate once the
