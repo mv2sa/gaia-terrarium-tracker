@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Upstream PR 942 integrated and gate import isolated; narrow audit evidence maintained; exact final full gate and app-only delivery remain."
-next: "Pass exact final integrated ci:all gate, merge normally, publish immutable 3.13.5 and verify app-only rollout; then Owner checks and safe cleanup."
+current: "3.13.5 deployed healthy with exact Reports feedback delivered; app-only rollout verified at f6bbb0a7 with format 2 and zero restarts."
+next: "Owner/physical Android checks of saved snapshots, progress and short ranges; retain the held roadmap and #877 without activation."
 updated: "2026-10-15"
 ---
 
@@ -274,6 +274,71 @@ across four workers with zero retries (**44/44 passed**) in the official isolate
 post-run source/dependency integrity verified. The exact integrated full gate remains pending. All operational
 holds and separate Owner/physical Android acceptance remain retained; release publication and
 deployment remain pending.
+
+### Exact acceptance, merge, and immutable publication (3.13.5)
+
+The final integrated **39-command** local gate passed in run
+**`8868e592-4118-41f9-88f8-01f6f3d78267`**, candidate tree
+**`0de5e9ade9c97944da1bd95b43fb9ad059b80fc0`**, in **2,177.995 seconds**. Parent inspected the
+official receipt, every command status and toolchain reuse before proceeding. The full Node corpus
+reported **829 passed suites / 14,880 passed tests**, with **5 skipped suites and 19 skipped tests**;
+all **210 smoke cases** passed, and all visual suites passed (**63** core, **2** Arcadia, and **13**
+Evergreen visual checks). All repository structure, lint, frontend and Python commands passed cleanly.
+
+Integration **PR #943** merged normally as
+**`7d9db3aaef664bd41cea1099b29705fd21873cee`**. The actual merged tree exactly matched the accepted
+candidate tree `0de5e9ade9c97944da1bd95b43fb9ad059b80fc0`; the merge completed with no admin override
+or check bypass. Hosted **CI run 38816378603** failed before execution across all four jobs due to
+an account payment / spending-limit block with zero steps run. It is **not passed**; local acceptance
+is the authoritative gate, and this records the hosted constraint rather than a general waiver.
+
+The official publisher built detached reserved source
+**`f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`** for **3.13.5**, format **2**. Both GHCR namespaces
+(`ghcr.io/mv2sa/terrarium-tracker` and `ghcr.io/mv2sa/gaia-terrarium-tracker`) were verified:
+
+- Multi-arch index: **`sha256:be8d0768f6ecf0aff283a692f3139d87d97e045f5eb7aad886f9c91eb6226be1`**.
+- amd64 platform: `sha256:13ebb2d100d6a9605eb329056a66e7e8ad779f1bd079190a198fd5e3c6ef1e87`.
+- arm64 platform: `sha256:de68fe530019f591f1f2fdb2ccae46b341914f4cdb824420248b336757af0329`.
+
+Parent verified **36 production file hashes** against reserved source `f6bbb0a7` in a temporary
+networkless container, and confirmed the intentional deletion of `public/app/features/reports/evidence.js`
+(the removed inline viewer is absent).
+
+### Locked app-only cutover and post-deployment verification (3.13.5)
+
+Operational evidence retains the three review attempts; the final admission-order finding was closed
+by parent mechanical regression proof, not a fourth review. The envelope/helper suite passed **79**
+synthetic tests. Preflight failed closed before any deployment mutation when the root-owned `curl`
+binary differed from its recorded hash. Independent package verification matched its exact bytes to
+`curl 8.18.0-1ubuntu2.8`. Only the private curl pin was refreshed; all other pins, wrapper code and
+helpers remained unchanged. The failed preflight receipt was preserved, and 79 regression tests plus
+a fresh locked dry run passed before apply.
+
+The locked apply executed with `imageReferenceOnly` and `appOnly` flags:
+
+- Target reference updated to `ghcr.io/mv2sa/gaia-terrarium-tracker@sha256:be8d0768f6ecf0aff283a692f3139d87d97e045f5eb7aad886f9c91eb6226be1`.
+- Rollback target is verified 3.13.4 index `sha256:541575499ec020ec59b2176a76a4f4504b42a5a085d376ea60bbc148128f0624`.
+- Unrelated `.env` content bytes remained identical; file permissions stayed mode `0600` with a single hard link.
+- Both transaction locks were released, and execution evidence was retained.
+- Primary checkout state preserved all nine unrelated staged recovery files and artwork.
+
+Independent post-deployment verification confirmed:
+
+- Local and external endpoints report **3.13.5**, source revision **`f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`**, and data format **2**.
+- The container is **healthy with zero restarts**, running as user `10001:10001`.
+- All **ten mount destinations and modes**, exposed ports, network bindings and Tailscale-compatible **MTU 1280** remain intact and unchanged.
+- Live inspection matched all 36 production file hashes against `f6bbb0a7` and confirmed the inline viewer remains absent.
+
+**Operational boundaries preserved:** no Pi or hardware operations, no provider or AI activation,
+no recovery/schema/migration execution, no care or sensor history rewriting, no credential rotation,
+and no retention expansion or garbage collection.
+
+**Owner verification and holds:** check saved snapshots after refresh and on another device, with
+the exact Markdown download and no regeneration; confirm the tab ends after **What changed** and
+progress fills cumulatively; inspect honest partial values for short/sparse ranges, including narrow
+layouts and background/resume on physical Android. These human checks remain separate. Deployment does not claim
+Owner acceptance. Documentation acceptance is recorded separately in its PR receipt; issue #877 remains open for
+subsequent roadmap obligations.
 
 ## Reports diligence delivered as 3.13.4 (2026-10-14)
 
