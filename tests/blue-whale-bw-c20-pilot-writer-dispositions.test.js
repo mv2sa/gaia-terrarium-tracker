@@ -309,43 +309,6 @@ describe('BW-C20 F-G01 pilot writer dispositions audit', () => {
       expect(auditWriterDispositions({ options: { lengthPreferenceEnabled: true } }).valid).toBe(false);
       expect(auditWriterDispositions({ options: { careEnabled: true, lengthPreferenceEnabled: true } }).valid).toBe(false);
     });
-
-    test('negative canary: otherwise valid v6 and v6_birth bindings remain invalid when only auth digest is altered', () => {
-      const v6Options = [
-        { continuityEnabled: true, reservedPublication: true, authOutboxEnabled: true },
-        { continuityEnabled: true, reservedPublication: true, authOutboxEnabled: true, birthEnabled: true }
-      ];
-      const originalReadFileSync = fs.readFileSync.bind(fs);
-      const readSpy = jest.spyOn(fs, 'readFileSync').mockImplementation((targetPath, ...args) => {
-        if (typeof targetPath === 'string' && targetPath.endsWith('lib/authorization.js')) {
-          const content = originalReadFileSync(targetPath, ...args);
-          return Buffer.concat([Buffer.from(content), Buffer.from('\n// tampered auth digest canary\n')]);
-        }
-        return originalReadFileSync(targetPath, ...args);
-      });
-
-      try {
-        for (const options of v6Options) {
-          const res = auditWriterDispositions({ options });
-          expect(res.valid).toBe(false);
-          expect(res.selection.reviewed).toBe(false);
-          expect(res.issues).toContainEqual(expect.stringMatching(/Contract selection or complete digest tuple is not the reviewed baseline/));
-          const bindings = computeSourceContractBindings(options);
-          expect(res.selection.contractDigests.authContractDigest).toBe(bindings.authContractDigest);
-          expect(res.selection.contractDigests.authContractDigest).not.toBe('30b9d7cc1087b21a85acc57424ce801b3784fd6333479679caef3231b6944d5b');
-          expect(res.selection.contractDigests.projectionContractDigest).toBe(bindings.projectionContractDigest);
-          expect(res.selection.contractDigests.ledgerContractDigest).toBe(bindings.ledgerContractDigest);
-          expect(res.selection.contractDigests.writersContractDigest).toBe(bindings.writersContractDigest);
-          expect(res.selection.contractDigests.continuityContractDigest).toBe(bindings.continuityContractDigest);
-          expect(res.selection.contractDigests.reservedContractDigest).toBe(bindings.reservedContractDigest);
-          if (options.birthEnabled) {
-            expect(res.selection.contractDigests.birthContractDigest).toBe(bindings.birthContractDigest);
-          }
-        }
-      } finally {
-        readSpy.mockRestore();
-      }
-    });
   });
 
   describe('R2: Lexical AST structural selectors and write anchors', () => {

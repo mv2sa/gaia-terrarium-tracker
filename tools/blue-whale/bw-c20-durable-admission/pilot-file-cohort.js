@@ -7,14 +7,8 @@ const { withObservationLock } = require('../../../lib/observation-lock');
 const { RESIDENT_ID } = require('../../../lib/resident-profile-schema');
 const { ensureTerrariumBaseline } = require('./pilot-file-terrarium-baseline');
 const {
-  ZERO_DIGEST,
-  sha256,
-  canonicalJson,
-  acquirePilotJournalLock,
-  initPilotJournalDirectories,
-  verifyOrPersistBinding,
-  listPreparedIntents,
-  parsePilotPublicationsLogStrict
+  ZERO_DIGEST, sha256, canonicalJson, acquirePilotJournalLock,
+  initPilotJournalDirectories, verifyOrPersistBinding, listPreparedIntents, parsePilotPublicationsLogStrict
 } = require('./pilot-file-journal');
 const { reconcileSingleIntent } = require('./pilot-file-recovery');
 const { validatePublication } = require('./pilot-file-records');
@@ -31,8 +25,10 @@ const COHORT_SERIALIZATIONS = new WeakMap();
 // is no exported arm/set function, so a caller cannot supply or forge a journal.
 const CARE_APPEND_CHANNELS = new WeakMap();
 const LENGTH_PREFERENCE_JOURNALS = new WeakMap();
+const WEIGHT_PREFERENCE_JOURNALS = new WeakMap();
 const cohortMemberAccess = require('./pilot-file-cohort-members').createCohortMemberAccess({
   enrolledCohorts: ENROLLED_PILOT_COHORTS, preferenceJournals: LENGTH_PREFERENCE_JOURNALS,
+  weightPreferenceJournals: WEIGHT_PREFERENCE_JOURNALS,
   careJournals: CARE_APPEND_CHANNELS, serializations: COHORT_SERIALIZATIONS
 });
 const continuityOperations = require('./pilot-file-continuity-operation').createContinuityOperationRegistry();
@@ -68,31 +64,25 @@ function checkIncarnationsComplete(inc, expectedIncarnations) {
 function createPilotFileCohort(options = {}) {
   const careContinuityEnabled = require('./pilot-component-authority-contract').readCareContinuityFlag(options);
   if (careContinuityEnabled) require('./pilot-care-continuity-contract').assertCareContinuityOptions(options);
+  const weightPreferenceContract = require('./pilot-weight-preference-contract');
+  const weightPreferenceEnabled = weightPreferenceContract.readWeightPreferenceFlag(options);
+  if (weightPreferenceEnabled) weightPreferenceContract.assertWeightPreferenceOptions(options);
   const {
-  root,
-  terrariumId = 'forest-1',
-  historyRows = 0,
-  fault = () => {},
-  roots: inputRoots,
-  journalRoot: inputJournalRoot,
-  registry: inputRegistry,
-  incarnations: inputIncarnations,
-  costTracker,
-  reopenOnly = false,
-  authenticatedSession = false,
-  continuityEnabled = false,
-  birthEnabled = false,
-  reservedPublication = false,
-  recoveryEnabled = false,
-  authOutboxEnabled = false,
-  careEnabled = false,
-  lengthEnabled = false,
-  lengthPreferenceEnabled = false
+    root, terrariumId = 'forest-1', historyRows = 0, fault = () => {},
+    roots: inputRoots, journalRoot: inputJournalRoot, registry: inputRegistry,
+    incarnations: inputIncarnations, costTracker, reopenOnly = false,
+    authenticatedSession = false, continuityEnabled = false, birthEnabled = false,
+    reservedPublication = false, recoveryEnabled = false, authOutboxEnabled = false,
+    careEnabled = false, lengthEnabled = false, lengthPreferenceEnabled = false
   } = options;
   if (lengthEnabled && !careEnabled) throw new TypeError('Native length append requires care enablement');
   if (lengthPreferenceEnabled && (!careEnabled || !lengthEnabled || continuityEnabled && !careContinuityEnabled || birthEnabled ||
       reservedPublication || recoveryEnabled || authOutboxEnabled)) {
     throw new TypeError('Native length preferences require care and length with no optional cohorts');
+  }
+  if (weightPreferenceEnabled && (!careEnabled || lengthEnabled || lengthPreferenceEnabled ||
+      continuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled)) {
+    throw new TypeError('Native weight preferences require care and no length or optional cohorts');
   }
   if (careEnabled && continuityEnabled && !careContinuityEnabled) {
     throw Object.assign(new Error('careEnabled cannot combine with continuity without careContinuityEnabled'), { code: 'SOURCE_CONTRACT_MISMATCH' });
@@ -170,7 +160,7 @@ function createPilotFileCohort(options = {}) {
       verifyOrPersistBinding(journalRoot, roots, incarnations);
       initializeFileHistory({ journalRoot, pubsDir, intentsDir, stateDir, freshBinding });
     }
-    parsedLog = parsePilotPublicationsLogStrict(pubsLogPath);
+    parsedLog = parsePilotPublicationsLogStrict(pubsLogPath, { allowWeightPreference: weightPreferenceEnabled });
     validateHistoryCheckpoint(pubsDir, stateDir, parsedLog);
   } catch (err) {
     journalLockHandle.release();
@@ -215,7 +205,7 @@ function createPilotFileCohort(options = {}) {
       }
     };
   }
-  if (lengthPreferenceEnabled && !costs.careCustody.preference) {
+  if ((lengthPreferenceEnabled || weightPreferenceEnabled) && !costs.careCustody.preference) {
     costs.careCustody.preference = {
       historyManifestReads: { count: 0, bytes: 0 },
       historyObjectReads: { count: 0, bytes: 0 }, hashes: { count: 0, bytes: 0 },
@@ -237,6 +227,7 @@ function createPilotFileCohort(options = {}) {
   if (careEnabled) positiveCohorts.push('care_append'); else blockedWorkflows.push('care');
   if (lengthEnabled) positiveCohorts.push('care_length_append');
   if (lengthPreferenceEnabled) positiveCohorts.push('care_preference_replace');
+  if (weightPreferenceEnabled) positiveCohorts.push('care_weight_unit_preference_replace');
   if (continuityEnabled) positiveCohorts.push('continuity_merge'); else blockedWorkflows.push('continuity');
   if (birthEnabled) positiveCohorts.push('observation_birth');
   if (reservedPublication) positiveCohorts.push('continuity_reserved_publish');
@@ -543,6 +534,7 @@ function createPilotFileCohort(options = {}) {
       if (careEnabled) allowedKinds.push('care_append');
       if (lengthEnabled) allowedKinds.push('care_length_append');
       if (lengthPreferenceEnabled) allowedKinds.push('care_preference_replace');
+      if (weightPreferenceEnabled) allowedKinds.push('care_weight_unit_preference_replace');
       if (!allowedKinds.includes(rec.kind)) {
         throw new IntegrityViolationError(`Invalid record kind: ${rec.kind}`);
       }
@@ -555,7 +547,11 @@ function createPilotFileCohort(options = {}) {
       if (rec.kind === 'continuity_merge') require('./pilot-file-continuity').assertInstallationScopeBound({
         roots, terrariumId, incarnation: incarnations.N, scopeSha256: rec.projectedOperation?.installationScopeSha256 });
 
-      validatePublication(rec, { allowLengthAppend: lengthEnabled, allowLengthPreference: lengthPreferenceEnabled });
+      validatePublication(rec, {
+        allowLengthAppend: lengthEnabled,
+        allowLengthPreference: lengthPreferenceEnabled,
+        allowWeightPreference: weightPreferenceEnabled
+      });
       const wire = { ...rec };
       delete wire.digest;
       if (sha256(canonicalJson(wire)) !== rec.digest) throw new IntegrityViolationError('Mutable publication digest mismatch');
@@ -570,7 +566,7 @@ function createPilotFileCohort(options = {}) {
   async function recoverLocked() {
     assertOpen();
     require('./pilot-component-bootstrap').assertAuthenticatedFileWriter(cohort);
-    const reloaded = parsePilotPublicationsLogStrict(pubsLogPath);
+    const reloaded = parsePilotPublicationsLogStrict(pubsLogPath, { allowWeightPreference: weightPreferenceEnabled });
     validateHistoryCheckpoint(pubsDir, stateDir, reloaded);
     seqState.lastSequence = reloaded.lastSequence;
     seqState.lastDigest = reloaded.lastDigest;
@@ -618,25 +614,19 @@ function createPilotFileCohort(options = {}) {
   let appendCareEntry;
   let careCustodyEntry;
   let replaceLengthPreferenceEntry;
+  let replaceWeightUnitPreferenceEntry;
 
   const cohort = {
     registry, roots, journalRoot, contextEvidence, costCounters: costs,
     get costs() { return costs; },
     isOpen: () => !closed,
     isQuiescent: () => Boolean(serialization && serialization.isQuiescent()),
-    appendObservation,
-    putProfile,
-    deleteProfile,
-    mergeContinuity,
-    reserveContinuity,
-    publishReservedContinuity,
-    cursor,
-    readRange,
-    recover,
-    close,
+    appendObservation, putProfile, deleteProfile, mergeContinuity,
+    reserveContinuity, publishReservedContinuity, cursor, readRange, recover, close,
     appendCare: (...args) => appendCareEntry(...args),
     careCustody: (...args) => careCustodyEntry(...args),
     replaceLengthPreference: (...args) => replaceLengthPreferenceEntry(...args),
+    replaceWeightUnitPreference: (...args) => replaceWeightUnitPreferenceEntry(...args),
     ...cohortWorkflowGates.unsupportedMethods
   };
   const careEntries = require('./pilot-file-cohort-care-entries').createCohortCareEntries({
@@ -657,12 +647,17 @@ function createPilotFileCohort(options = {}) {
     terrariumId, roots, incarnations, intentsDir, pubsDir, stateDir, publicationsMap,
     processedTransactions, seqState, costs
   });
+  replaceWeightUnitPreferenceEntry = require('./pilot-file-cohort-preference').createWeightPreferenceOperation({
+    cohort, assertOpen, isEnabled: weightPreferenceEnabled, withEntityLock,
+    blockedUnsupported, registerJournal: (target, journal) => {
+      if (journal) WEIGHT_PREFERENCE_JOURNALS.set(target, journal);
+      else WEIGHT_PREFERENCE_JOURNALS.delete(target);
+    },
+    terrariumId, roots, incarnations, intentsDir, pubsDir, stateDir, publicationsMap,
+    processedTransactions, seqState, costs
+  });
   Object.assign(cohort, require('./pilot-component-care-consumers').createCohortCareConsumerMethods({
-    cohort,
-    careEnabled,
-    lengthEnabled,
-    lengthPreferenceEnabled,
-    assertOpen,
+    cohort, careEnabled, lengthEnabled, lengthPreferenceEnabled, assertOpen,
     blockedCare: () => blockedUnsupported('care', 'CARE_PARTIAL_APPEND_UNCERTAINTY')
   }));
 
@@ -685,13 +680,14 @@ function createPilotFileCohort(options = {}) {
     journalRoot: journalRoot ? path.resolve(journalRoot) : null,
     registry: registry ? Object.freeze({ ...registry }) : null,
     incarnations: incarnations ? Object.freeze({ ...incarnations }) : null,
-    costCounters: costs,
-    terrariumId: terrariumId || null,
+    costCounters: costs, terrariumId: terrariumId || null,
     isOpen: () => !closed, methods: cohortMethods,
     continuityEnabled: Boolean(continuityEnabled), birthEnabled: Boolean(birthEnabled),
     reservedPublication: Boolean(reservedPublication), recoveryEnabled: Boolean(recoveryEnabled),
-    authOutboxEnabled: Boolean(authOutboxEnabled), careEnabled: Boolean(careEnabled), lengthEnabled: Boolean(lengthEnabled),
-    lengthPreferenceEnabled: Boolean(lengthPreferenceEnabled), careContinuityEnabled: Boolean(careContinuityEnabled),
+    authOutboxEnabled: Boolean(authOutboxEnabled), careEnabled: Boolean(careEnabled),
+    lengthEnabled: Boolean(lengthEnabled), lengthPreferenceEnabled: Boolean(lengthPreferenceEnabled),
+    weightPreferenceEnabled: Boolean(weightPreferenceEnabled),
+    careContinuityEnabled: Boolean(careContinuityEnabled),
     freshCareGenesis: Boolean(careEnabled && freshBinding && seqState.lastSequence === '0'), enrolledAtMs: Date.now()
   }));
 

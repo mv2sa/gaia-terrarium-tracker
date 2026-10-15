@@ -56,14 +56,17 @@ function createCarePreferenceOperationOps(deps) {
 
   function issuePreferenceOperation(cohort, request, requestDigest, expectedCurrent, toVersion) {
     const binding = getBinding(cohort);
-    if (!binding.lengthEnabled || !binding.lengthPreferenceEnabled) throw refusal('LENGTH_PREFERENCE_DISABLED');
+    if ((!binding.lengthEnabled || !binding.lengthPreferenceEnabled) && !binding.weightPreferenceEnabled) {
+      throw refusal('PREFERENCE_DISABLED');
+    }
     if (activeByCohort.has(cohort)) throw refusal('PREFERENCE_OPERATION_ALREADY_ACTIVE');
     const pending = readMeta(binding.inst, pendingKey);
     if (pending) throw custodyRefusal('PENDING_UNCERTAIN_APPEND', pending.operationId || 'unknown');
     if (!expectedCurrent || !/^[1-9][0-9]*$/.test(toVersion || '') ||
         BigInt(toVersion) !== BigInt(expectedCurrent.preferenceVersion) + 1n) throw refusal('PREFERENCE_VERSION_RESERVATION');
+    const workflow = binding.weightPreferenceEnabled ? 'weight_unit_preference' : 'length_preference';
     const cap = operations.issue({
-      workflow: 'length_preference', cohort, operationId: request.operationId,
+      workflow, cohort, operationId: request.operationId,
       terrariumId: request.terrariumId, residentId: request.residentId,
       requestDigest, issuedAtMs: Date.now()
     }, { binding, cohort, preference: true, request, expectedCurrent, toVersion });
@@ -75,13 +78,14 @@ function createCarePreferenceOperationOps(deps) {
   function assertPreferenceOperationBoundary(cap, label) {
     const record = operations.lookup(cap);
     const state = lifecycle.get(cap);
-    if (record.preference !== true || cap.workflow !== 'length_preference' || !state || state.released ||
+    const expectedWorkflow = record?.binding?.weightPreferenceEnabled ? 'weight_unit_preference' : 'length_preference';
+    if (record.preference !== true || cap.workflow !== expectedWorkflow || !state || state.released ||
         activeByCohort.get(record.cohort) !== cap || cap.cohort !== record.cohort ||
         record.binding !== getBinding(record.cohort)) throw refusal('PREFERENCE_OPERATION_INVALID', String(label));
     assertCadencePin(record.binding);
     assertSourcePair(cap.cohort, record.binding.source, record.binding.authority);
     const pending = readMeta(record.binding.inst, pendingKey);
-    if (!pending || pending.workflow !== 'length_preference' || pending.operationId !== cap.operationId ||
+    if (!pending || pending.workflow !== expectedWorkflow || pending.operationId !== cap.operationId ||
         pending.requestDigest !== cap.requestDigest || pending.operationId !== record.request.operationId ||
         canonicalJson(pending.request) !== canonicalJson(record.request) ||
         canonicalJson(pending.expectedCurrent) !== canonicalJson(record.expectedCurrent) ||
@@ -116,7 +120,8 @@ function createCarePreferenceOperationOps(deps) {
     const cap = activeByCohort.get(cohort);
     const record = cap ? operations.lookup(cap) : null;
     const state = cap ? lifecycle.get(cap) : null;
-    if (record?.preference === true && cap.workflow === 'length_preference' && cap.operationId === pending.operationId &&
+    const expectedWorkflow = record?.binding?.weightPreferenceEnabled ? 'weight_unit_preference' : 'length_preference';
+    if (record?.preference === true && cap.workflow === expectedWorkflow && cap.operationId === pending.operationId &&
         cap.requestDigest === pending.requestDigest && !state?.released &&
         canonicalJson(pending.request) === canonicalJson(record.request) &&
         canonicalJson(pending.expectedCurrent) === canonicalJson(record.expectedCurrent) &&

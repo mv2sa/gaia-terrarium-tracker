@@ -35,29 +35,30 @@ function createComponentAuthorityPreferences(deps) {
   const runtimes = new WeakMap();
   const preferenceOperations = new WeakMap();
 
-  function runtime(inst, costs = null) {
+  function runtime(inst, costs = null, family = 'length') {
     let value = runtimes.get(inst);
     if (value) {
+      if (value.family !== family) throw records.mismatch('PREFERENCE_FAMILY_MISMATCH');
       if (costs) value.custody.attachCosts(costs);
       return value;
     }
-    const custody = createCarePreferenceCustody({ authorityRoot: inst.authorityRoot, preferenceCosts: costs });
+    const custody = createCarePreferenceCustody({ authorityRoot: inst.authorityRoot, family, preferenceCosts: costs });
     const crypto = require('./pilot-component-authority-crypto');
     const resolver = createCarePreferenceResolver({
       fsImpl: fs, pathImpl: path, custody,
       validateOrdinaryAllocation: (_instance, allocation) => validateOrdinarySourceAllocationMembers({ allocationRecord: allocation }),
-      verifyCatalogueEnvelope: (instance, payload, signature) => crypto.verifyFramedAttestation({
-        publicKey: instance.publicKey, domain: records.DOMAIN, payload, signatureHex: signature
+      verifyCatalogueEnvelope: (instance, payload, signature, domain = records.DOMAIN) => crypto.verifyFramedAttestation({
+        publicKey: instance.publicKey, domain, payload, signatureHex: signature
       }),
-      computeRecordDigest: (_instance, payload) => crypto.computeAttestationSha256(records.DOMAIN, payload)
+      computeRecordDigest: (_instance, payload, domain = records.DOMAIN) => crypto.computeAttestationSha256(domain, payload)
     });
-    value = Object.freeze({ custody, resolver });
+    value = Object.freeze({ custody, resolver, family });
     runtimes.set(inst, value);
     return value;
   }
 
-  function nativeContext(roots, terrariumId) {
-    const scope = createCareScope({ roots, terrariumId, errorPrefix: 'LENGTH' });
+  function nativeContext(roots, terrariumId, errorPrefix = 'LENGTH') {
+    const scope = createCareScope({ roots, terrariumId, errorPrefix });
     const nativeScope = scope.resolveScope(Object.freeze({ generated: 'preference-custody' }), terrariumId);
     const authority = scope.loadAuthority(nativeScope);
     return { scope, nativeScope, contextEpoch: authority.context_epoch };
@@ -107,26 +108,35 @@ function createComponentAuthorityPreferences(deps) {
     const inst = assertAuthorityInstance(authority);
     const dbBinding = validatePilotContext(dbContext, 'db', source?.dbLedger);
     const fileBinding = validatePilotContext(fileContext, 'file', cohort);
-    if (fileBinding.lengthPreferenceEnabled !== true || fileBinding.careEnabled !== true ||
-        fileBinding.lengthEnabled !== true || !cohort || source?.fileCohort !== cohort) {
+    const isWeight = fileBinding.weightPreferenceEnabled === true;
+    if ((!fileBinding.lengthPreferenceEnabled || !fileBinding.lengthEnabled) && !isWeight) {
+      throw records.mismatch('GENESIS_SCOPE');
+    }
+    if (fileBinding.careEnabled !== true || !cohort || source?.fileCohort !== cohort) {
       throw records.mismatch('GENESIS_SCOPE');
     }
     if (inst.db.inTransaction || dbBinding.db.inTransaction) throw records.mismatch('GENESIS_SQL_ACTIVE');
-    const preferencePath = path.join(fileBinding.roots.N, `${fileBinding.terrariumId}/care/resident-length-preferences.json`);
+    const preferenceFilename = isWeight ? 'resident-weight-preferences.json' : 'resident-length-preferences.json';
+    const preferenceCategory = isWeight ? 'care_weight_unit_preference' : 'care_preference';
+    const preferencePath = path.join(fileBinding.roots.N, `${fileBinding.terrariumId}/care/${preferenceFilename}`);
     const provenance = getSeedProvenance(seedRef);
-    const projection = provenance?.projections?.find(file => file.root === 'N' && file.category === 'care_preference' &&
-      file.path === `${fileBinding.terrariumId}/care/resident-length-preferences.json`);
+    const projection = provenance?.projections?.find(file => file.root === 'N' && file.category === preferenceCategory &&
+      file.path === `${fileBinding.terrariumId}/care/${preferenceFilename}`);
     if (!projection || typeof projection.bytes !== 'string' || !Number.isSafeInteger(projection.size)) {
       throw records.mismatch('GENESIS_SEED_PREFERENCE_MISSING');
     }
     const seedBytes = Buffer.from(projection.bytes, 'base64');
     if (seedBytes.toString('base64') !== projection.bytes || seedBytes.length !== projection.size ||
         sha256Hex(seedBytes) !== projection.sha256) throw records.mismatch('GENESIS_SEED_PREFERENCE_INVALID');
-    policy.assertNativePreferenceBytes(seedBytes);
+    if (isWeight) {
+      require('./pilot-weight-preference-policy').assertNativeWeightPreferenceBytes(seedBytes);
+    } else {
+      policy.assertNativePreferenceBytes(seedBytes);
+    }
     const sourceEvidence = readStableEvidence(preferencePath);
     const sourceBytes = sourceEvidence.bytes;
     if (!sourceBytes.equals(seedBytes)) throw records.mismatch('GENESIS_SEED_SOURCE_MISMATCH');
-    const native = nativeContext(fileBinding.roots, fileBinding.terrariumId);
+    const native = nativeContext(fileBinding.roots, fileBinding.terrariumId, isWeight ? 'WEIGHT' : 'LENGTH');
     if (fileBinding.registry?.contexts?.[fileBinding.terrariumId] !== native.contextEpoch) {
       throw records.mismatch('GENESIS_NATIVE_CONTEXT_MISMATCH');
     }
@@ -134,8 +144,10 @@ function createComponentAuthorityPreferences(deps) {
     const allocationV1 = createSourceAllocationRecord({
       authorityRoot: inst.authorityRoot, dbContext, fileContext, seedRef
     });
-    const scope = records.scopeKey({ authorityId: inst.authorityId, terrariumId: fileBinding.terrariumId });
-    const { custody } = runtime(inst, cohort.costCounters?.careCustody?.preference || null);
+    const scope = isWeight
+      ? records.weightScopeKey({ authorityId: inst.authorityId, terrariumId: fileBinding.terrariumId })
+      : records.scopeKey({ authorityId: inst.authorityId, terrariumId: fileBinding.terrariumId });
+    const { custody } = runtime(inst, cohort.costCounters?.careCustody?.preference || null, isWeight ? 'weight-unit' : 'length');
     const sourceStat = fs.lstatSync(preferencePath, { bigint: true });
     if (String(sourceStat.dev) !== sourceEvidence.allocation.dev ||
         String(sourceStat.ino) !== sourceEvidence.allocation.ino || sourceStat.nlink !== 1n) {
@@ -151,25 +163,36 @@ function createComponentAuthorityPreferences(deps) {
     }
     const hRecord = custody.ensureGenesisHistory({ scopeKey: scope, bytes: sourceBytes });
     const preferenceGenesis = Object.freeze({
-      scopeKey: scope, root: 'N', path: `${fileBinding.terrariumId}/care/resident-length-preferences.json`,
+      scopeKey: scope, root: 'N', path: `${fileBinding.terrariumId}/care/${preferenceFilename}`,
       preferenceVersion: '1', nativeDocumentVersion: 1, nativeContextEpoch: native.contextEpoch,
       allocation: anchor.pair, parentAllocation: anchor.parentAllocation,
       retainedParentAllocation: anchor.retainedParentAllocation,
       seedCommitment: Object.freeze({ seedSha256: seedRef.sha256, byteLength: sourceBytes.length, objectHash: sha256Hex(sourceBytes) }),
       history: Object.freeze({ manifest: hRecord.manifest, manifestDigest: hRecord.manifestDigest })
     });
-    const allocationRecord = Object.freeze({
-      ...allocationV1, version: 2, lengthEnabled: true, lengthPreferenceEnabled: true, preferenceGenesis
-    });
-    records.validateAllocationV2(allocationRecord, {
-      authorityId: inst.authorityId, terrariumId: fileBinding.terrariumId,
-      epoch: dbContext.epoch, seedSha256: seedRef.sha256, seedBytes: sourceBytes
-    });
+    const allocationRecord = isWeight
+      ? Object.freeze({
+          ...allocationV1, version: 3, care: allocationV1.care, weightPreferenceEnabled: true, weightPreferenceGenesis: preferenceGenesis
+        })
+      : Object.freeze({
+          ...allocationV1, version: 2, lengthEnabled: true, lengthPreferenceEnabled: true, preferenceGenesis
+        });
+    if (isWeight) {
+      records.validateAllocationV3(allocationRecord, {
+        authorityId: inst.authorityId, terrariumId: fileBinding.terrariumId,
+        epoch: dbContext.epoch, seedSha256: seedRef.sha256, seedBytes: sourceBytes
+      });
+    } else {
+      records.validateAllocationV2(allocationRecord, {
+        authorityId: inst.authorityId, terrariumId: fileBinding.terrariumId,
+        epoch: dbContext.epoch, seedSha256: seedRef.sha256, seedBytes: sourceBytes
+      });
+    }
     validateOrdinarySourceAllocationMembers({ allocationRecord });
     const handle = Object.freeze({});
     preparations.set(handle, {
       authority: inst, cohort, preferencePath, sourceBytes: Buffer.from(sourceBytes), seedBytes: Buffer.from(seedBytes),
-      sourceEvidence, allocationRecord, preferenceGenesis, committed: false
+      sourceEvidence, allocationRecord, preferenceGenesis, isWeight, committed: false
     });
     return handle;
   }
@@ -185,9 +208,10 @@ function createComponentAuthorityPreferences(deps) {
   function readPreparedSource(handle, filePath) {
     const state = preparation(handle);
     if (path.resolve(filePath) !== state.preferencePath) throw records.mismatch('GENESIS_READ_PATH');
+    const genesis = state.isWeight ? state.allocationRecord.weightPreferenceGenesis : state.allocationRecord.preferenceGenesis;
     const bytes = readStable(state.preferencePath, {
-      dev: state.allocationRecord.preferenceGenesis.allocation.dev,
-      ino: state.allocationRecord.preferenceGenesis.allocation.ino
+      dev: genesis.allocation.dev,
+      ino: genesis.allocation.ino
     });
     if (!bytes.equals(state.sourceBytes)) throw records.mismatch('GENESIS_READ_BYTES');
     return Buffer.from(bytes);
@@ -206,11 +230,23 @@ function createComponentAuthorityPreferences(deps) {
     const prepared = preparation(preparationHandle, inst);
     if (prepared.committed) throw records.mismatch('GENESIS_ALREADY_COMMITTED');
     const enrolled = assertEnrollmentCap(enrollment);
-    if (![9, 10].includes(enrolled.payload.contractVersion) ||
-        (enrolled.payload.contractVersion === 10 && !require('./pilot-care-continuity-contract')
-          .isCareContinuityEnrollment(enrolled.payload)) || enrolled.payload.authorityId !== inst.authorityId ||
+    const isWeight = enrolled.payload.contractVersion === 11 &&
+      require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrolled.payload);
+    const isLengthV10 = enrolled.payload.contractVersion === 10 &&
+      require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrolled.payload);
+    const isLengthV9 = enrolled.payload.contractVersion === 9;
+    if (!isWeight && !isLengthV10 && !isLengthV9) throw records.mismatch('GENESIS_ENROLLMENT_BINDING');
+    if (enrolled.payload.authorityId !== inst.authorityId ||
         enrolled.allocationRecord !== prepared.allocationRecord) throw records.mismatch('GENESIS_ENROLLMENT_BINDING');
-    const payload = records.createCataloguePayload({
+    const domain = isWeight ? records.WEIGHT_DOMAIN : records.DOMAIN;
+    const currentMetaKey = isWeight
+      ? `care-weight-preference-current-v1:${prepared.preferenceGenesis.scopeKey}`
+      : `care-preference-current-v1:${prepared.preferenceGenesis.scopeKey}`;
+    const catalogueKey = isWeight
+      ? `care-weight-preference-version-v1:${prepared.preferenceGenesis.scopeKey}:1`
+      : `care-preference-version-v1:${prepared.preferenceGenesis.scopeKey}:1`;
+    const createCatalogue = isWeight ? records.createWeightCataloguePayload : records.createCataloguePayload;
+    const payload = createCatalogue({
       authorityId: inst.authorityId, keyId: inst.keyId, terrariumId: enrolled.payload.terrariumId,
       epoch: enrolled.payload.epoch, enrollmentSha256: enrollment.enrollmentSha256,
       allocationCommitmentSha256: enrolled.payload.allocationCommitmentSha256,
@@ -222,15 +258,15 @@ function createComponentAuthorityPreferences(deps) {
       history: prepared.preferenceGenesis.history
     });
     const crypto = require('./pilot-component-authority-crypto');
-    const signature = crypto.signFramedAttestation({ privateKey: inst.privateKey, domain: records.DOMAIN, payload });
+    const signature = crypto.signFramedAttestation({ privateKey: inst.privateKey, domain, payload });
     const envelope = Object.freeze({ payload, signature });
-    const digest = crypto.computeAttestationSha256(records.DOMAIN, payload);
+    const digest = crypto.computeAttestationSha256(domain, payload);
     const current = Object.freeze({
-      format: records.CURRENT_FORMAT, version: 1, scopeKey: payload.scopeKey,
+      format: isWeight ? records.WEIGHT_CURRENT_FORMAT : records.CURRENT_FORMAT, version: 1, scopeKey: payload.scopeKey,
       preferenceVersion: '1', recordDigest: digest, manifestDigest: payload.history.manifestDigest, publication: null
     });
-    insertMeta(inst, `care-preference-version-v1:${payload.scopeKey}:1`, envelope);
-    insertMeta(inst, `care-preference-current-v1:${payload.scopeKey}`, current);
+    insertMeta(inst, catalogueKey, envelope);
+    insertMeta(inst, currentMetaKey, current);
     prepared.committed = true;
     return true;
   }
@@ -285,6 +321,15 @@ function createComponentAuthorityPreferences(deps) {
     if (!row || row.value !== text) throw records.mismatch('CATALOGUE_INSERT_READBACK');
   }
 
+  function insertWeightCatalogue(inst, scope, ordinal, envelope) {
+    const text = records.canonical(envelope);
+    const key = `care-weight-preference-version-v1:${scope}:${ordinal}`;
+    const result = inst.db.prepare('INSERT INTO authority_meta (key,value) VALUES (?,?)').run(key, text);
+    if (Number(result.changes) !== 1) throw records.mismatch('WEIGHT_CATALOGUE_INSERT');
+    const row = inst.db.prepare('SELECT value FROM authority_meta WHERE key=?').get(key);
+    if (!row || row.value !== text) throw records.mismatch('WEIGHT_CATALOGUE_INSERT_READBACK');
+  }
+
   function compareAndUpdateCurrent(inst, previous, next) {
     const oldText = records.canonical(previous);
     const newText = records.canonical(next);
@@ -293,6 +338,19 @@ function createComponentAuthorityPreferences(deps) {
     if (Number(result.changes) !== 1) throw records.mismatch('CURRENT_CAS');
     const readback = readCurrent(inst, previous.scopeKey);
     if (records.canonical(readback) !== newText) throw records.mismatch('CURRENT_CAS_READBACK');
+  }
+
+  function compareAndUpdateWeightCurrent(inst, previous, next) {
+    const oldText = records.canonical(previous);
+    const newText = records.canonical(next);
+    const result = inst.db.prepare('UPDATE authority_meta SET value=? WHERE key=? AND value=?')
+      .run(newText, `care-weight-preference-current-v1:${previous.scopeKey}`, oldText);
+    if (Number(result.changes) !== 1) throw records.mismatch('WEIGHT_CURRENT_CAS');
+    const row = inst.db.prepare('SELECT value FROM authority_meta WHERE key=?')
+      .get(`care-weight-preference-current-v1:${previous.scopeKey}`);
+    if (!row || records.canonical(records.validateWeightCurrent(require('./core-artifacts').parseStrict(Buffer.from(row.value, 'utf8')), previous.scopeKey)) !== newText) {
+      throw records.mismatch('WEIGHT_CURRENT_CAS_READBACK');
+    }
   }
 
   function authForEnrollmentCap(inst, cap, authority = null) {
@@ -357,14 +415,15 @@ function createComponentAuthorityPreferences(deps) {
   }
 
   function resolveAuth(inst, auth, mode = auth.mode || 'live', headPayload = auth.headPayload || null, costs = null) {
-    const { resolver, custody } = runtime(inst, costs);
+    const family = auth.allocationRecord?.version === 3 ? 'weight-unit' : 'length';
+    const { resolver, custody } = runtime(inst, costs, family);
     const result = resolver.resolve({ inst, ...auth, mode, headPayload });
     return { ...result, custody, auth };
   }
 
   function validatePreferenceAllocation({ authority, enrollmentOrState, allocationRecord }) {
     const inst = assertAuthorityInstance(authority);
-    if (allocationRecord?.version !== 2) return true;
+    if (allocationRecord?.version !== 2 && allocationRecord?.version !== 3) return true;
     const auth = authForEnrollmentCap(inst, enrollmentOrState, authority);
     if (records.canonical(auth.allocationRecord) !== records.canonical(allocationRecord)) throw records.mismatch('ALLOCATION_CAP_MISMATCH');
     assertNoPending(inst);
@@ -381,7 +440,7 @@ function createComponentAuthorityPreferences(deps) {
 
   function assertAuthenticatedPreferenceFile({ authority, enrollmentOrState, allocationRecord, filePath }) {
     const inst = assertAuthorityInstance(authority);
-    if (allocationRecord?.version !== 2) return null;
+    if (allocationRecord?.version !== 2 && allocationRecord?.version !== 3) return null;
     const auth = authForEnrollmentCap(inst, enrollmentOrState, authority);
     if (records.canonical(auth.allocationRecord) !== records.canonical(allocationRecord)) throw records.mismatch('ALLOCATION_CAP_MISMATCH');
     assertNoPending(inst);
@@ -409,19 +468,21 @@ function createComponentAuthorityPreferences(deps) {
   }
 
   function resolveBound(binding, { mode = 'live', headPayload = null } = {}) {
-    if (!binding?.lengthPreferenceEnabled || !binding?.sourceAllocationRecord) throw records.mismatch('PREFERENCE_BINDING_MISSING');
+    if ((!binding?.lengthPreferenceEnabled && !binding?.weightPreferenceEnabled) || !binding?.sourceAllocationRecord) {
+      throw records.mismatch('PREFERENCE_BINDING_MISSING');
+    }
     const auth = authForBinding(binding);
-    return resolveAuth(binding.inst, auth, mode, headPayload || auth.headPayload, binding.costs.preference);
+    return resolveAuth(binding.inst, auth, mode, headPayload || auth.headPayload, binding.costs?.preference);
   }
 
   function assertBoundAllocation(binding) {
-    if (!binding?.lengthPreferenceEnabled) return true;
+    if (!binding?.lengthPreferenceEnabled && !binding?.weightPreferenceEnabled) return true;
     resolveBound(binding, { mode: 'live' });
     return true;
   }
 
   function assertPreferenceOperationIdAvailable(binding, operationId) {
-    if (!binding?.lengthPreferenceEnabled) return true;
+    if (!binding?.lengthPreferenceEnabled && !binding?.weightPreferenceEnabled) return true;
     const resolved = resolveBound(binding, { mode: 'live' });
     if (resolved.cataloguePayloads.some(record => record.request?.operationId === operationId)) {
       throw Object.assign(new Error('Operation ID is already owned by a preference version'), {
@@ -449,75 +510,22 @@ function createComponentAuthorityPreferences(deps) {
       preferenceVersion: result.current.preferenceVersion });
   }
 
-  function publishPreferenceSuccessor(state, nativeResult) {
-    const { inst, binding, protocol, cohort, toVersion, predecessor, preimageBytes, scopeKey, journal } = state;
-    assertPendingOwner(state);
-    const custody = runtime(inst, binding.costs.preference).custody;
-    const successorAnchor = custody.createAnchor({
-      scopeKey, version: toVersion,
-      sourcePath: predecessor.allocation.sourcePath,
-      sourceDev: state.renamed.dev, sourceIno: state.renamed.ino,
-      previousAnchor: { ...predecessor.allocation, bytes: preimageBytes },
-      expectedSourceParent: predecessor.parentAllocation
-    });
-    preferenceProcessFaults.trip('after_retained_anchor', {
-      preferenceVersion: toVersion, dev: successorAnchor.pair.dev, ino: successorAnchor.pair.ino
-    });
-    const liveBytes = readStable(predecessor.allocation.sourcePath, {
-      dev: state.renamed.dev, ino: state.renamed.ino
-    });
-    if (!liveBytes.equals(state.preparedBytes)) throw records.mismatch('SUCCESSOR_SOURCE_BYTES');
-    const hRecord = custody.retainHistoryVersion({ scopeKey, version: toVersion,
-      predecessorDigest: predecessor.history.manifestDigest, bytes: liveBytes });
-    if (!hRecord.bytes.equals(liveBytes)) throw records.mismatch('HISTORY_POSTIMAGE');
-    const payload = records.createCataloguePayload({
-      authorityId: inst.authorityId, keyId: inst.keyId, terrariumId: binding.terrariumId,
-      epoch: state.auth.enrollment.epoch, enrollmentSha256: state.auth.enrollmentSha256,
-      allocationCommitmentSha256: state.auth.enrollment.allocationCommitmentSha256,
-      scopeKey, preferenceVersion: toVersion,
-      predecessorRecordDigest: predecessor.recordDigest,
-      nativeContextEpoch: state.nativeContextEpoch,
-      request: state.request, requestDigest: state.requestDigest, allocation: successorAnchor.pair,
-      parentAllocation: successorAnchor.parentAllocation,
-      retainedParentAllocation: successorAnchor.retainedParentAllocation,
-      history: { manifest: hRecord.manifest, manifestDigest: hRecord.manifestDigest }
-    });
-    const crypto = require('./pilot-component-authority-crypto');
-    const signature = crypto.signFramedAttestation({ privateKey: inst.privateKey, domain: records.DOMAIN, payload });
-    const envelope = Object.freeze({ payload, signature });
-    const recordDigest = crypto.computeAttestationSha256(records.DOMAIN, payload);
-    insertCatalogue(inst, scopeKey, toVersion, envelope);
-    transitionPending(state, 'CATALOGUED', { recordDigest });
-    preferenceProcessFaults.trip('after_catalogue', { preferenceVersion: toVersion, recordDigest });
+  function readWeightPreferenceSource({ authority, enrollmentOrState, filePath, preparationHandle = null } = {}) {
+    return readWeightPreferenceEvidence({ authority, enrollmentOrState, filePath, preparationHandle }).bytes;
+  }
 
-    const journaled = journal.publish({
-      postimageBytes: liveBytes, postimageHash: sha256Hex(liveBytes),
-      preimageBytes, preimageHash: sha256Hex(preimageBytes),
-      fromVersion: state.current.preferenceVersion, toVersion
+  function readWeightPreferenceEvidence({ authority, enrollmentOrState, filePath, preparationHandle = null } = {}) {
+    if (preparationHandle) return Object.freeze({
+      bytes: readPreparedSource(preparationHandle, filePath), checkpointSha256: null, preferenceVersion: '1'
     });
-    const checkpoint = custody.writeImmutableCheckpoint({ scopeKey, version: toVersion,
-      bytes: journaled.checkpointBytes });
-    preferenceProcessFaults.trip('after_checkpoint', { sequence: journaled.publication.sequence,
-      digest: journaled.publication.digest, checkpointSha256: checkpoint.sha256,
-      preferenceVersion: toVersion, transactionId: state.request.operationId });
-    const publication = Object.freeze({ sequence: journaled.publication.sequence,
-      digest: journaled.publication.digest, checkpointSha256: checkpoint.sha256 });
-    transitionPending(state, 'PUBLISHED', { publication });
-    const current = Object.freeze({ format: records.CURRENT_FORMAT, version: 1,
-      scopeKey, preferenceVersion: toVersion, recordDigest,
-      manifestDigest: hRecord.manifestDigest, publication });
-    compareAndUpdateCurrent(inst, state.current, current);
-    preferenceProcessFaults.trip('after_current', { preferenceVersion: toVersion, recordDigest });
-    transitionPending(state, 'CURRENT_COMMITTED');
-    journal.complete(() => assertPendingOwner(state));
-    preferenceProcessFaults.trip('after_intent_cleanup', {
-      preferenceVersion: toVersion, operationId: state.request.operationId
-    });
-    clearPending(inst, state.pending);
-    state.pending = null;
-    return Object.freeze({ status: 'NATIVE_COMMITTED', replayed: false,
-      preferred_unit: nativeResult.preferred_unit, context_epoch: nativeResult.context_epoch,
-      preferenceVersion: toVersion, recordDigest });
+    const inst = assertAuthorityInstance(authority);
+    const auth = authForEnrollmentCap(inst, enrollmentOrState, authority);
+    assertNoPending(inst);
+    const result = resolveAuth(inst, auth, auth.mode, auth.headPayload);
+    if (path.resolve(filePath) !== result.versionRecord.allocation.sourcePath) throw records.mismatch('SOURCE_PATH');
+    return Object.freeze({ bytes: Buffer.from(result.bytes),
+      checkpointSha256: result.current.publication?.checkpointSha256 || null,
+      preferenceVersion: result.current.preferenceVersion });
   }
 
   function assertNoForeignPending(inst, operationState = null) {
@@ -538,7 +546,8 @@ function createComponentAuthorityPreferences(deps) {
     const newIndex = records.PHASES.indexOf(phase);
     if (newIndex !== oldIndex + 1) throw records.mismatch('PENDING_PHASE_ORDER', `${state.pending.value.phase}->${phase}`);
     const next = { ...state.pending.value, ...updates, phase };
-    records.validatePending(next, state.scopeKey);
+    if (state.binding.weightPreferenceEnabled) records.validateWeightPending(next, state.scopeKey);
+    else records.validatePending(next, state.scopeKey);
     state.pending = casPending(state.inst, state.pending, next);
     return state.pending;
   }
@@ -546,6 +555,15 @@ function createComponentAuthorityPreferences(deps) {
   function assertPendingOwner(state) {
     if (preferenceOperations.get(state.cap) !== state) throw records.mismatch('PREFERENCE_OPERATION_NOT_OWNED');
     assertNoForeignPending(state.inst, state);
+    if (state.binding.weightPreferenceEnabled) {
+      const intents = require('./pilot-file-journal').listPreparedIntents(path.join(state.binding.journalRoot, 'intents'));
+      if (intents.some(entry => entry.corrupt || entry.intent?.transactionId !== state.request.operationId ||
+          entry.intent?.kind !== 'care_weight_unit_preference_replace')) {
+        throw Object.assign(new Error('Foreign or malformed intent blocks weight preference cadence'), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'PENDING_UNCERTAIN_APPEND'
+        });
+      }
+    }
     state.protocol.assertPreferenceOperationBoundary(state.cap, state.pending.value.phase);
     state.protocol.assertPreferenceOrdinaryHistories(state.cohort, state.cap);
   }
@@ -561,214 +579,35 @@ function createComponentAuthorityPreferences(deps) {
     const protocol = careAuthorityProtocol();
     const binding = protocol.preferenceBinding(cohort);
     const request = require('./pilot-file-length-preference').snapshotRequest(input);
-    if (!binding.careContinuityEnabled) return replaceLengthPreferenceCore(cohort, request);
+    const execution = require('./pilot-component-preference-execution');
+    const runCore = () => execution.replaceLengthPreferenceCore({
+      cohort, input: request, ticket, binding, protocol,
+      deps: {
+        nativeContext, resolveBound, authForBinding, insertPending, insertCatalogue, compareAndUpdateCurrent,
+        transitionPending, clearPending, assertPendingOwner,
+        assertNoForeignPending, readStable, runtime, preferenceOperations,
+        readOnlyNativeLengthCheck: async (...args) => await require('./pilot-file-length-preference').readOnlyNativeCheck(...args)
+      }
+    });
+    if (!binding.careContinuityEnabled) return runCore();
     return protocol.withCareContinuityCadence(cohort, ticket, async () => {
       await protocol.assertCareContinuityOperationIdAvailable(cohort, request.operationId, ticket);
-      return replaceLengthPreferenceCore(cohort, request, ticket);
-    },
-      () => protocol.assertPreferenceSourcePair(cohort));
+      return runCore();
+    }, () => protocol.assertPreferenceSourcePair(cohort));
   }
 
-  async function replaceLengthPreferenceCore(cohort, input, ticket = null) {
-    const { snapshotRequest, canonicalLengthPreferenceRequestDigest } = require('./pilot-file-length-preference');
-    const request = snapshotRequest(input);
+  async function replaceWeightPreferenceForCohort(cohort, input, ticket = null) {
     const protocol = careAuthorityProtocol();
     const binding = protocol.preferenceBinding(cohort);
-    if (!binding.lengthPreferenceEnabled || !binding.lengthEnabled) throw records.mismatch('PREFERENCE_DISABLED');
-    if (request.terrariumId !== binding.terrariumId) throw records.mismatch('REQUEST_TERRARIUM');
-    const journal = require('./pilot-file-cohort').consumeLengthPreferenceJournal(cohort);
-    if (!journal) throw records.mismatch('PREFERENCE_JOURNAL_MISSING');
-    const inst = binding.inst;
-    protocol.assertPreferenceSourcePair(cohort);
-    protocol.assertPendingBeforeBaseline(cohort);
-    const nativeScope = nativeContext(binding.roots, binding.terrariumId);
-    require('./pilot-file-length-preference').verifyNativePreferenceScope(binding, request, nativeScope);
-    const requestDigest = canonicalLengthPreferenceRequestDigest(request);
-    const initial = resolveBound(binding, { mode: 'live' });
-    const authenticatedEpoch = initial.preferenceGenesis.nativeContextEpoch;
-    const registeredEpoch = binding.fileContext?.registry?.contexts?.[binding.terrariumId];
-    if (typeof registeredEpoch !== 'string' || nativeScope.contextEpoch !== registeredEpoch ||
-        nativeScope.contextEpoch !== authenticatedEpoch || request.body.context_epoch !== authenticatedEpoch ||
-        initial.versionRecord.nativeContextEpoch !== authenticatedEpoch) {
-      throw Object.assign(new Error('Native preference context epoch differs from authenticated genesis'), {
-        code: 'LENGTH_EPOCH_CONFLICT', reason: 'NATIVE_CONTEXT_EPOCH_MISMATCH'
-      });
-    }
-    const latestPayload = initial.cataloguePayloads[initial.cataloguePayloads.length - 1];
-    protocol.assertPreferenceOperationIdAvailable(cohort, request.operationId);
-    const matchesCurrent = latestPayload.request !== null && latestPayload.requestDigest === requestDigest &&
-      canonicalJson(latestPayload.request) === canonicalJson(request);
-
-    if (matchesCurrent) {
-      const noOp = await protocol.withPreferenceReadCadence(cohort, async () => {
-        protocol.assertPreferenceSourcePair(cohort);
-        protocol.assertPreferenceHistories(cohort);
-        const read = await require('./pilot-file-length-preference').readOnlyNativeCheck(
-          binding, request, protocol, initial.versionRecord.allocation
-        );
-        protocol.assertPreferenceSourcePair(cohort);
-        const checked = resolveBound(binding, { mode: 'live' });
-        if (checked.current.recordDigest !== initial.current.recordDigest ||
-            checked.current.preferenceVersion !== initial.current.preferenceVersion ||
-            canonicalJson(checked.cataloguePayloads.at(-1).request) !== canonicalJson(request) ||
-            read.preferred_unit !== request.body.unit || read.context_epoch !== request.body.context_epoch) {
-          throw records.mismatch('NOOP_CURRENT_CHANGED');
-        }
-        return read;
-      }, () => protocol.assertPreferenceSourcePair(cohort), ticket);
-      const fileTransaction = journal.transactionFor(request.operationId);
-      const currentPublication = initial.current.publication;
-      if (!fileTransaction || fileTransaction.kind !== 'care_preference_replace' ||
-          fileTransaction.path !== journal.relativePath || !currentPublication ||
-          fileTransaction.sequence !== currentPublication.sequence || fileTransaction.digest !== currentPublication.digest) {
-        throw Object.assign(new Error('Preference NOOP ID is not owned by its current publication'), {
-          code: 'CARE_AUTHORITY_REFUSED', reason: 'CARE_OPERATION_ID_CONFLICT'
-        });
+    const execution = require('./pilot-component-preference-execution');
+    return execution.replaceWeightPreferenceCore({
+      cohort, input, ticket, binding, protocol,
+      deps: {
+        nativeContext, resolveBound, authForBinding, insertPending, insertWeightCatalogue,
+        transitionPending, clearPending, assertPendingOwner, compareAndUpdateWeightCurrent,
+        assertNoForeignPending, readStable, runtime, preferenceOperations
       }
-      return Object.freeze({ status: 'TOOLS_NOOP', replayed: true,
-        preferred_unit: noOp.preferred_unit, context_epoch: noOp.context_epoch,
-        preferenceVersion: initial.current.preferenceVersion });
-    }
-
-    if (initial.cataloguePayloads.some(item => item.request?.operationId === request.operationId)) {
-      throw Object.assign(new Error('Preference operation ID already belongs to a superseded request'), {
-        code: 'CARE_AUTHORITY_REFUSED', reason: 'CARE_OPERATION_ID_CONFLICT'
-      });
-    }
-    if (!journal.operationIdAvailable(request.operationId)) {
-      throw Object.assign(new Error('Preference operation ID already belongs to a file publication'), {
-        code: 'CARE_AUTHORITY_REFUSED', reason: 'CARE_OPERATION_ID_CONFLICT'
-      });
-    }
-
-    const toVersion = String(BigInt(initial.current.preferenceVersion) + 1n);
-    protocol.assertPreferenceSourcePair(cohort);
-    protocol.assertPendingBeforeBaseline(cohort);
-    const auth = authForBinding(binding);
-    const pendingValue = {
-      format: records.PENDING_FORMAT, version: 1, workflow: 'length_preference', scopeKey: initial.scopeKey,
-      operationId: request.operationId, request, requestDigest, expectedCurrent: initial.current, toVersion,
-      phase: 'RESERVED', prepared: null, recordDigest: null, publication: null
-    };
-    let cap = null;
-    let state = null;
-    let operationError = null;
-    try {
-      preferenceProcessFaults.trip('before_reservation', {
-        operationId: request.operationId, currentVersion: initial.current.preferenceVersion
-      });
-      cap = protocol.issuePreferenceOperation(cohort, request, requestDigest, initial.current, toVersion);
-      state = {
-        cohort, inst, binding, protocol, cap, request, requestDigest, auth, scopeKey: initial.scopeKey,
-        current: initial.current, predecessor: initial.versionRecord, nativeContextEpoch: authenticatedEpoch,
-        preimageBytes: Buffer.from(initial.bytes),
-        toVersion, journal, pending: null, preparedBytes: null, renamed: null, parentSynced: false
-      };
-      preferenceOperations.set(cap, state);
-      state.pending = insertPending(inst, pendingValue);
-      preferenceProcessFaults.trip('after_reservation', {
-        operationId: request.operationId, phase: state.pending.value.phase
-      });
-      const nativeResult = await protocol.withPreferenceCadence(cohort, cap, async (_lockedBinding, pin) => {
-        assertPendingOwner(state);
-        const duringLock = resolveBound(binding, { mode: 'live' });
-        if (duringLock.current.recordDigest !== state.current.recordDigest ||
-            duringLock.current.preferenceVersion !== state.current.preferenceVersion) throw records.mismatch('PREFERENCE_PREDECESSOR_CHANGED');
-        protocol.assertPreferenceHistories(cohort, cap);
-        const lockedNativeScope = nativeContext(binding.roots, binding.terrariumId);
-        require('./pilot-file-length-preference').verifyNativePreferenceScope(binding, request, lockedNativeScope);
-        if (lockedNativeScope.contextEpoch !== authenticatedEpoch ||
-            binding.fileContext?.registry?.contexts?.[binding.terrariumId] !== authenticatedEpoch) {
-          throw Object.assign(new Error('Native context epoch changed while acquiring preference cadence'), {
-            code: 'LENGTH_EPOCH_CONFLICT', reason: 'NATIVE_CONTEXT_EPOCH_MISMATCH'
-          });
-        }
-        const scope = createCareScope({ roots: binding.roots, terrariumId: binding.terrariumId, errorPrefix: 'LENGTH' });
-        const nativeIo = require('./pilot-length-preference-native-io').createLengthPreferenceNativeIo({
-          sourcePath: state.predecessor.allocation.sourcePath, operation: 'length_preference',
-          fsImpl: preferenceProcessFaults.observeNativeFs(fs),
-          onMetrics: snapshot => { if (binding.costs.preference) binding.costs.preference.nativeIO = snapshot; }
-        });
-        const adapter = require('./pilot-length-preference-fs-adapter').createLengthPreferenceFsAdapter({
-          sourcePath: state.predecessor.allocation.sourcePath,
-          retainedPath: state.predecessor.allocation.retainedPath,
-          expectedDev: state.predecessor.allocation.dev, expectedIno: state.predecessor.allocation.ino,
-          parentPath: state.predecessor.parentAllocation.path,
-          expectedParentDev: state.predecessor.parentAllocation.dev,
-          expectedParentIno: state.predecessor.parentAllocation.ino,
-          fsImpl: nativeIo.fs,
-          assertBoundary: label => assertPendingOwner(state, label),
-          onIntent: () => {
-            preferenceProcessFaults.trip('before_intent', { operationId: state.request.operationId });
-            transitionPending(state, 'INTENT');
-            journal.writeIntent({ expectedCurrent: state.current, scopeKey: state.scopeKey, toVersion });
-            preferenceProcessFaults.trip('after_intent', { operationId: state.request.operationId });
-          },
-          onTempCreated: info => {
-            transitionPending(state, 'TEMP_CREATED');
-            preferenceProcessFaults.trip('after_temp_created', info);
-          },
-          onPrepared: prepared => {
-            const bytes = Buffer.from(prepared.bytes);
-            policy.assertNativePreferenceBytes(bytes);
-            if (sha256Hex(bytes) !== prepared.sha256) throw records.mismatch('PREPARED_NATIVE_HASH');
-            state.preparedBytes = Buffer.from(bytes);
-            transitionPending(state, 'PREPARED', { prepared: {
-              byteLength: bytes.length, objectHash: sha256Hex(bytes), bytesBase64: bytes.toString('base64')
-            } });
-            preferenceProcessFaults.trip('after_prepared', {
-              byteLength: bytes.length, objectHash: sha256Hex(bytes), phase: state.pending.value.phase
-            });
-          },
-          onTempSynced: () => transitionPending(state, 'TEMP_SYNCED'),
-          onRenamed: info => {
-            state.renamed = Object.freeze({ dev: info.dev, ino: info.ino, size: info.size, nlink: info.nlink });
-            transitionPending(state, 'RENAMED');
-          },
-          onParentSynced: info => {
-            if (!info.readbackVerified || String(info.dev) !== state.renamed?.dev ||
-                String(info.ino) !== state.renamed?.ino || info.nlink !== '1') throw records.mismatch('NATIVE_PARENT_SYNC_READBACK');
-            state.parentSynced = true;
-          },
-          onOwnedCleanup: () => assertPendingOwner(state)
-        });
-        const result = await require('./pilot-file-length-preference').runNativePreference({
-          scope, adapter, nativeIo, lockPath: binding.baselineLockPath,
-          assertPin: () => protocol.assertCadencePin(binding), request, now: () => new Date(),
-          onSetterCall: () => { binding.costs.preference.setterCalls += 1; }
-        });
-        if (result.context_epoch !== authenticatedEpoch || result.context_epoch !== request.body.context_epoch) {
-          throw Object.assign(new Error('Native preference writer returned a context epoch outside signed genesis'), {
-            code: 'LENGTH_EPOCH_CONFLICT', reason: 'NATIVE_CONTEXT_EPOCH_MISMATCH'
-          });
-        }
-        assertPendingOwner(state);
-        if (!state.parentSynced || !state.preparedBytes || !state.renamed) throw records.mismatch('NATIVE_DURABLE_PROOF_MISSING');
-        const metrics = nativeIo.snapshot();
-        if (metrics.writeFileCalls !== 1 || metrics.tempFsyncCount !== 1 || metrics.parentFsyncCount !== 1 ||
-            metrics.renameCalls !== 1 || metrics.writeFileBytes !== state.preparedBytes.length) {
-          throw records.mismatch('NATIVE_IO_COUNTS');
-        }
-        const postimage = nativeIo.readSourceBytes();
-        if (!postimage.equals(state.preparedBytes)) throw records.mismatch('NATIVE_POSTIMAGE_CHANGED');
-        policy.assertNativePreferenceBytes(postimage);
-        transitionPending(state, 'NATIVE_DURABLE');
-        return publishPreferenceSuccessor(state, result);
-      }, () => {
-        protocol.assertPreferenceSourcePair(cohort);
-        assertNoForeignPending(state.inst, state);
-      }, ticket);
-      return nativeResult;
-    } catch (error) {
-      operationError = error;
-      throw error;
-    } finally {
-      if (cap) {
-        preferenceOperations.delete(cap);
-        try { protocol.releasePreferenceOperation(cap); }
-        catch (releaseError) { if (!operationError) throw releaseError; }
-      }
-    }
+    });
   }
 
   return Object.freeze({
@@ -776,7 +615,10 @@ function createComponentAuthorityPreferences(deps) {
     validatePreferenceAllocation, assertAuthenticatedPreferenceFile,
     resolveEnrollment, assertNoPendingAuthority,
     resolveSigned, assertBoundAllocation, assertPreferenceOperationIdAvailable,
-    assertOwnerPhase, readLengthPreferenceSource, readLengthPreferenceEvidence, replaceLengthPreferenceForCohort
+    assertOwnerPhase, readLengthPreferenceSource, readLengthPreferenceEvidence,
+    replaceLengthPreferenceForCohort,
+    readWeightPreferenceSource, readWeightPreferenceEvidence,
+    replaceWeightPreferenceForCohort
   });
 }
 

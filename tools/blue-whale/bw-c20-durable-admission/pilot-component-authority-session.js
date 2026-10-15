@@ -71,7 +71,7 @@ function createAuthoritySessionOps(deps) {
   function admitAuthorityAllocationScope(options = {}) {
     const inst = assertAuthorityInstance(options.authority);
     const allocationRecord = getPrivateAllocationRecord(options.enrollmentOrState, inst.authorityId);
-    if (allocationRecord?.version === 2) {
+    if (allocationRecord?.version === 2 || allocationRecord?.version === 3) {
       getPreferenceAuthorityOps().validatePreferenceAllocation({
         authority: options.authority, enrollmentOrState: options.enrollmentOrState, allocationRecord
       });
@@ -90,7 +90,7 @@ function createAuthoritySessionOps(deps) {
     const enrollment = require('./core-artifacts').parseStrict(
       Buffer.from(state.enrollRow.signed_enrollment_json, 'utf8')
     );
-    if (enrollment.payload.contractVersion !== 9 && !(enrollment.payload.contractVersion === 10 &&
+    if (enrollment.payload.contractVersion !== 9 && enrollment.payload.contractVersion !== 11 && !(enrollment.payload.contractVersion === 10 &&
       require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment.payload))) {
       return assertAllocationForState({ authority, enrollmentOrState: sessionRecord.state, filePath });
     }
@@ -113,7 +113,7 @@ function createAuthoritySessionOps(deps) {
     const enrollment = require('./core-artifacts').parseStrict(
       Buffer.from(stateRecord.enrollRow.signed_enrollment_json, 'utf8')
     );
-    if (enrollment.payload.contractVersion === 9 || enrollment.payload.contractVersion === 10 &&
+    if (enrollment.payload.contractVersion === 9 || enrollment.payload.contractVersion === 11 || enrollment.payload.contractVersion === 10 &&
         require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment.payload)) {
       const head = require('./core-artifacts').parseStrict(Buffer.from(stateRecord.headRow.signed_head_json, 'utf8')).payload;
       getPreferenceAuthorityOps().resolveSigned({
@@ -142,7 +142,7 @@ function createAuthoritySessionOps(deps) {
     const enrollment = require('./core-artifacts').parseStrict(
       Buffer.from(sessionState.enrollRow.signed_enrollment_json, 'utf8')
     );
-    if (enrollment.payload.contractVersion === 9 || enrollment.payload.contractVersion === 10 &&
+    if (enrollment.payload.contractVersion === 9 || enrollment.payload.contractVersion === 11 || enrollment.payload.contractVersion === 10 &&
         require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment.payload)) {
       const careProtocol = careAuthorityProtocol();
       let activePreferenceOperation = null;
@@ -167,7 +167,7 @@ function createAuthoritySessionOps(deps) {
       if (!row) throw Object.assign(new Error('Enrolled source not found for session terrarium'), { code: 'SOURCE_MISMATCH' });
       assertBoundSource({ source, enrollment: require('./core-artifacts').parseStrict(Buffer.from(row.signed_enrollment_json)).payload });
       const allocationRecord = JSON.parse(row.allocation_record_json);
-      if (allocationRecord.version === 2) validateOrdinarySourceAllocationMembers({ allocationRecord });
+      if (allocationRecord.version === 2 || allocationRecord.version === 3) validateOrdinarySourceAllocationMembers({ allocationRecord });
       else validateSourceAllocationRecord({ allocationRecord });
     }
     return true;

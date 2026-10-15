@@ -1,0 +1,41 @@
+{
+  "expectedMetadataListSha256": "084d1fdd43f258f6df34abe0c318ae880d5f3eb638ad33b6136fc6799adb78ba",
+  "sharedCategoryHashes": {
+    "projection": "4859fbf0744dc3c918a0eea7a60e9a5a241099b51977b4250b633c2f810485d7",
+    "ledger": "9840c8707019c244e8ff381b61b9cad32ba231eace11eb93cd5a5471bb8c966f",
+    "writers": "a8370d5a0a2cdbab3f5dcd96e6dd7d0dd7fb740b3f5565431a4ba8b0c1118459"
+  },
+  "selections": {
+    "v7": {
+      "priorCareCount": 189,
+      "priorCareSha256": "b97bfad4092a5c62b346fd75f56f653d5dc76b1e0eaadef5845371d08567c4a5",
+      "newSuffixSha256": "084d1fdd43f258f6df34abe0c318ae880d5f3eb638ad33b6136fc6799adb78ba",
+      "newSuffixCount": 91
+    },
+    "v8": {
+      "priorCareCount": 194,
+      "priorCareSha256": "9a1668994c7de867c769f8cbc933c0d58aa97895d2dc3aeb71d1539a77614a7c",
+      "newSuffixSha256": "6e6c7c29014cef1ed21153db139a55d3f8e7bb7f3adf1b9bf80dcfcd3eda2ada",
+      "newSuffixCount": 89
+    },
+    "v9": {
+      "priorCareCount": 196,
+      "priorCareSha256": "4aaec906b13f03d6b78eec38ce16574d0ae9f96c912f980b12fd7c7aa827f231",
+      "newSuffixSha256": "6e6c7c29014cef1ed21153db139a55d3f8e7bb7f3adf1b9bf80dcfcd3eda2ada",
+      "newSuffixCount": 89
+    },
+    "v10": {
+      "priorCareCount": 207,
+      "priorCareSha256": "78b5d74bea853f28accf69715c146df71f2c5d76e7948fdea71d96c13b7956ed",
+      "priorContinuitySha256": "3115bba34dca2fe7d85f50d073a6749bec7b12f49e306943cfaa71eafcf056e1",
+      "newSuffixSha256": "6e6c7c29014cef1ed21153db139a55d3f8e7bb7f3adf1b9bf80dcfcd3eda2ada",
+      "newSuffixCount": 89
+    },
+    "v11": {
+      "priorCareCount": 200,
+      "priorCareSha256": "99d003679604d488eff041de9587821ceea654b1c1f9da22a07244b8f5c6e6a1",
+      "newSuffixSha256": "084d1fdd43f258f6df34abe0c318ae880d5f3eb638ad33b6136fc6799adb78ba",
+      "newSuffixCount": 91
+    }
+  }
+}

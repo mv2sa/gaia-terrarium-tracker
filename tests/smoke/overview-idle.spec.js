@@ -195,9 +195,6 @@ function jsonResponse(route, body, status = 200) {
 }
 
 async function verifyIdleReturnLifecycle(page, { expectedUrlPattern = null } = {}) {
-  const currentNow = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(currentNow + 50);
-
   const runtimeAudit = await auditRuntimeGuards(page);
   expect(runtimeAudit.guards).toEqual(CLEAN_GUARDS);
 
@@ -206,8 +203,11 @@ async function verifyIdleReturnLifecycle(page, { expectedUrlPattern = null } = {
 
   await page.evaluate(() => { window.overviewBeforeIdleDocument = true; });
   const exactly4h = 4 * 60 * 60 * 1000;
-  const remainingTo4h = (runtimeAudit.initialActivity + exactly4h) - (currentNow + 50);
-  await page.clock.fastForward(remainingTo4h);
+  const target4h = runtimeAudit.initialActivity + exactly4h;
+  // pauseAt jumps to the actual boundary and freezes in one supported clock operation.
+  // A near-now target can already be in the past by the next browser protocol round trip.
+  await page.clock.pauseAt(target4h);
+  expect(await page.evaluate(() => Date.now())).toBe(target4h);
 
   // Return at exactly 4h from captured initial activity: no reload
   await page.evaluate(() => {

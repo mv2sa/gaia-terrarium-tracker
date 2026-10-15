@@ -10,11 +10,17 @@ const { LENGTH_WORKFLOWS } = require('./pilot-length-policy');
 const CONTRACT_FILES = Object.freeze({
   projection: ['../../../lib/sensor-authority-dla/spec.json', '../../../lib/sensor-authority-dla/codec.js',
     '../../../lib/sensor-authority-dla/source-spec.js', 'db-projection.js', 'file-jsonl.js', 'pilot-file-records.js',
+    'pilot-preference-family.js', 'pilot-preference-policy-core.js', 'pilot-preference-wire-core.js',
     'pilot-length-preference-policy.js', 'pilot-length-preference-wire.js',
+    '../../../lib/resident-length-values.js', '../../../lib/resident-weight-values.js',
+    '../../../lib/resident-measurement-core.js', '../../../lib/occupancy-authority.js', '../../../lib/bioactive.js',
     '../../../lib/backup-export-line-filter.js', '../../../lib/behavior-stats.js', '../../../lib/resident-observation.js'],
   ledger: ['pilot-ledger.js', 'pilot-ledger-sql.js', 'pilot-file-records.js',
-    'pilot-file-journal.js', 'pilot-file-checkpoints.js', 'pilot-length-preference-policy.js',
-    'pilot-length-preference-wire.js'],
+    'pilot-file-journal.js', 'pilot-file-checkpoints.js',
+    'pilot-preference-family.js', 'pilot-preference-policy-core.js', 'pilot-preference-wire-core.js',
+    'pilot-length-preference-policy.js', 'pilot-length-preference-wire.js',
+    '../../../lib/resident-length-values.js', '../../../lib/resident-weight-values.js',
+    '../../../lib/resident-measurement-core.js', '../../../lib/occupancy-authority.js', '../../../lib/bioactive.js'],
   writers: ['pilot-db-workflows.js', 'pilot-file-obs.js', 'pilot-file-profile.js',
     '../../../lib/observation-log-store.js', '../../../lib/observation-lock.js',
     '../../../lib/services/resident-profile-authority.js', '../../../lib/services/sensor-authority.js',
@@ -31,7 +37,21 @@ const CARE_FILES = Object.freeze(['pilot-care-policy.js', 'pilot-care-projection
   'pilot-schema.js', 'pilot-ledger.js', 'pilot-component-verify.js', 'pilot-component-bootstrap-tokens.js',
   'pilot-care-preference-history.js', 'pilot-care-preference-records.js', 'pilot-care-preference-custody.js',
   'pilot-care-preference-resolver.js',
-  'pilot-length-preference-policy.js',
+  'pilot-preference-family.js', 'pilot-preference-policy-core.js', 'pilot-preference-wire-core.js',
+  'pilot-length-preference-policy.js', 'pilot-weight-preference-policy.js', 'pilot-weight-preference-wire.js',
+  'pilot-weight-preference-contract.js', 'pilot-care-authority-bindings.js',
+  'pilot-component-preference-execution.js', 'pilot-file-weight-preference-journal.js', 'pilot-weight-preference-fixtures.js',
+  'pilot-care-preference-records.js', 'pilot-care-preference-custody.js', 'pilot-care-preference-history.js',
+  'pilot-care-preference-resolver.js', 'pilot-component-authority-preferences.js',
+  'pilot-file-cohort-preference.js', 'pilot-file-cohort.js', 'pilot-file-cohort-members.js',
+  'pilot-file-records.js', 'pilot-file-checkpoints.js', 'pilot-context.js', 'pilot-source-allocation.js',
+  'pilot-component-authority.js', 'pilot-component-authority-allocations.js', 'pilot-component-authority-session.js',
+  'pilot-component-authority-proof.js', 'pilot-component-authority-files.js', 'pilot-component-seed.js',
+  'pilot-component-seed-files.js', 'pilot-component-stage.js', 'pilot-component-verify.js',
+  'pilot-component-bootstrap.js', 'pilot-component-bootstrap-verify.js', 'pilot-component-bootstrap-fold.js',
+  'pilot-component-handoff-validation.js', 'pilot-control-wire.js', 'core-file-fold.js',
+  'pilot-comparison-bridge.js', 'reconstruct.js', 'restore-child.js',
+  '../../../lib/resident-length-values.js', '../../../lib/bioactive.js',
   'pilot-care-authority-preference-operations.js',
   'pilot-component-authority-proof.js',
   'pilot-file-cohort-care-entries.js',
@@ -92,7 +112,10 @@ const CARE_FILES = Object.freeze(['pilot-care-policy.js', 'pilot-care-projection
   '../bw-c20-source-proof/engine-points.js']);
 const LENGTH_FILES = Object.freeze([
   'pilot-length-policy.js', 'pilot-length-wire.js', 'pilot-length-native.js', 'pilot-length-fixtures.js',
+  'pilot-preference-family.js', 'pilot-preference-policy-core.js', 'pilot-preference-wire-core.js',
   'pilot-length-preference-policy.js', 'pilot-length-preference-wire.js',
+  '../../../lib/resident-weight-values.js', '../../../lib/resident-measurement-core.js',
+  '../../../lib/occupancy-authority.js', '../../../lib/bioactive.js',
   'pilot-length-preference-fs-adapter.js', 'pilot-length-preference-fs-pins.js',
   'pilot-length-preference-native-io.js', 'pilot-file-length-preference.js', 'pilot-file-length-preference-journal.js',
   '../../../lib/resident-length-ledger.js', '../../../lib/resident-length-values.js',
@@ -100,6 +123,39 @@ const LENGTH_FILES = Object.freeze([
 ]);
 const PREFERENCE_FILES = Object.freeze([
   'pilot-length-preference-worker.js', 'pilot-care-preference-owner-phase.js'
+]);
+const WEIGHT_PREFERENCE_FILES = Object.freeze([
+  'pilot-weight-preference-policy.js',
+  'pilot-weight-preference-wire.js',
+  'pilot-file-weight-preference.js',
+  'pilot-weight-preference-fs-adapter.js',
+  'pilot-weight-preference-fs-pins.js',
+  'pilot-weight-preference-contract.js',
+  'pilot-care-authority-bindings.js',
+  'pilot-component-preference-execution.js',
+  'pilot-file-weight-preference-journal.js'
+]);
+const CONTROL_ADAPTER_HELPERS = Object.freeze(['pilot-control-view-files.js', 'pilot-control-empty-media.js']);
+const SHARED_L_DIRECT_FILES = Object.freeze([
+  'pilot-length-native.js',
+  'pilot-length-preference-fs-adapter.js',
+  'pilot-length-preference-fs-pins.js',
+  '../../../lib/services/resident-lengths.js',
+  '../../../lib/resident-length-ledger.js'
+]);
+const SHARED_R_DIRECT_FILES = Object.freeze([
+  'restoration-origin.js',
+  '../bw-c20-synthetic-evaluation/source-oracle.js',
+  '../bw-c20-synthetic-evaluation/baselines.js',
+  '../../../lib/auth-data-protection.js',
+  '../../../lib/sensor-authority-dla/archive-contract.js'
+]);
+const V11_WEIGHT_PREFERENCE_CLOSURE = Object.freeze([
+  'pilot-care-continuity-authority.js', 'pilot-component-comparison-proof.js',
+  'pilot-control-offline-comparison.js', 'pilot-control-comparison-binding.js',
+  'pilot-control-comparison-record.js', 'oracle-restoration-compare.js', 'reconstruct-v11.js',
+  'pilot-weight-preference-worker.js', 'pilot-weight-preference-process-evidence.js',
+  'pilot-length-preference-native-io.js'
 ]);
 const REVIEWED_WRITERS = Object.freeze(['assignment-domain', 'assignment-machine', 'sensor-authority', 'test-writer']);
 const BASE_COHORTS = Object.freeze(['observation_append', 'profile_put', 'profile_delete']);
@@ -175,7 +231,7 @@ function readSourceContractOptions(options) {
   }
   const values = Object.create(null);
   for (const name of ['continuityEnabled', 'birthEnabled', 'reservedPublication', 'recoveryEnabled',
-    'authOutboxEnabled', 'careEnabled', 'lengthEnabled', 'lengthPreferenceEnabled', 'careContinuityEnabled']) {
+    'authOutboxEnabled', 'careEnabled', 'lengthEnabled', 'lengthPreferenceEnabled', 'careContinuityEnabled', 'weightPreferenceEnabled']) {
     let descriptor;
     try { descriptor = Object.getOwnPropertyDescriptor(options, name); }
     catch (_) { throw Object.assign(new Error(`Source contract option ${name} is not inspectable`), { code: 'SOURCE_CONTRACT_MISMATCH' }); }
@@ -191,19 +247,32 @@ function readSourceContractOptions(options) {
   if (values.careContinuityEnabled === true) {
     require('./pilot-care-continuity-contract').assertCareContinuityOptions(options);
   }
+  if (Object.hasOwn(values, 'weightPreferenceEnabled') && typeof values.weightPreferenceEnabled !== 'boolean') {
+    throw Object.assign(new Error('weightPreferenceEnabled must be an explicit boolean'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (values.weightPreferenceEnabled === true) {
+    require('./pilot-weight-preference-contract').assertWeightPreferenceOptions(options);
+  }
   return values;
 }
 
 function sourceContractInventory({ continuityEnabled = false, birthEnabled = false, reservedPublication = false,
   recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false, lengthEnabled = false,
-  lengthPreferenceEnabled = false, careContinuityEnabled = false } = {}) {
+  lengthPreferenceEnabled = false, careContinuityEnabled = false, weightPreferenceEnabled = false } = {}) {
   let contracts = CONTRACT_FILES;
   if (continuityEnabled) contracts = { ...contracts, continuity: CONTINUITY_FILES };
   if (birthEnabled) contracts = { ...contracts, birth: BIRTH_FILES };
   if (reservedPublication) contracts = { ...contracts, reserved: RESERVED_FILES };
   if (authOutboxEnabled) contracts = { ...contracts, auth: AUTH_FILES };
   if (careEnabled) contracts = { ...contracts,
-    care: [...CARE_FILES, ...(lengthEnabled ? LENGTH_FILES : []), ...(lengthPreferenceEnabled ? PREFERENCE_FILES : [])] };
+    care: [...CARE_FILES, ...WEIGHT_PREFERENCE_FILES,
+      ...(!careContinuityEnabled ? CONTROL_ADAPTER_HELPERS : []),
+      ...(lengthEnabled ? LENGTH_FILES : []),
+      ...(lengthPreferenceEnabled ? PREFERENCE_FILES : []),
+      ...(weightPreferenceEnabled ? V11_WEIGHT_PREFERENCE_CLOSURE : []),
+      ...((!lengthEnabled && !careContinuityEnabled) ? SHARED_L_DIRECT_FILES : []),
+      ...(!careContinuityEnabled ? SHARED_R_DIRECT_FILES : []),
+      ...(weightPreferenceEnabled ? ['pilot-care-preference-owner-phase.js'] : [])] };
   if (careContinuityEnabled) {
     const v10Closure = ['pilot-care-continuity-contract.js', 'pilot-care-continuity-authority.js',
       'pilot-care-continuity-lock.js', 'pilot-care-continuity-preflight.js',
@@ -219,6 +288,8 @@ function sourceContractInventory({ continuityEnabled = false, birthEnabled = fal
       continuity: [...contracts.continuity, ...v10Closure]
     };
   }
+  if (careEnabled) contracts = { ...contracts, care: [...contracts.care,
+    ...require('./pilot-care-executable-source-suffix')] };
   return Object.freeze(Object.fromEntries(Object.entries(contracts).map(([kind, files]) =>
     [kind, Object.freeze([...new Set(files)])])));
 }
@@ -231,13 +302,22 @@ function computeSourceContractBindings(options = {}, testIo = null) {
   const sourceOptions = readSourceContractOptions(options);
   const { continuityEnabled = false, birthEnabled = false, reservedPublication = false,
     recoveryEnabled = false, authOutboxEnabled = false, careEnabled = false, lengthEnabled = false,
-    lengthPreferenceEnabled = false, careContinuityEnabled = false } = sourceOptions;
+    lengthPreferenceEnabled = false, careContinuityEnabled = false, weightPreferenceEnabled = false } = sourceOptions;
+  if (weightPreferenceEnabled && !careEnabled) {
+    throw Object.assign(new Error('weightPreferenceEnabled requires careEnabled'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (weightPreferenceEnabled && (lengthEnabled || lengthPreferenceEnabled || careContinuityEnabled ||
+      continuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled)) {
+    throw Object.assign(new Error('weightPreferenceEnabled cannot combine with length, continuity, birth, reserved, recovery or auth outbox'), {
+      code: 'SOURCE_CONTRACT_MISMATCH'
+    });
+  }
   // V7 remains weight-only; length is a separate explicit v8 inventory requiring
   // care enablement. Other optional feature combinations fail before hashing.
   if (lengthPreferenceEnabled && (!careEnabled || !lengthEnabled)) {
     throw Object.assign(new Error('lengthPreferenceEnabled requires careEnabled and lengthEnabled'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
-  if (careEnabled && (continuityEnabled && !careContinuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled) ||
+  if (careEnabled && !weightPreferenceEnabled && (continuityEnabled && !careContinuityEnabled || birthEnabled || reservedPublication || recoveryEnabled || authOutboxEnabled) ||
       lengthEnabled && !careEnabled) {
     throw Object.assign(new Error('careEnabled cannot combine with continuity/birth/reserved/recovery/authOutbox'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
@@ -252,7 +332,7 @@ function computeSourceContractBindings(options = {}, testIo = null) {
   }
   const digests = {};
   const contracts = sourceContractInventory({ continuityEnabled, birthEnabled, reservedPublication,
-    recoveryEnabled, authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled, careContinuityEnabled });
+    recoveryEnabled, authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled, careContinuityEnabled, weightPreferenceEnabled });
   for (const [kind, files] of Object.entries(contracts)) {
     const hash = crypto.createHash('sha256');
     hash.update(`bw-c20-source-contract:${kind}:v1\n`);
@@ -277,19 +357,24 @@ function computeSourceContractBindings(options = {}, testIo = null) {
   let enabledCohorts = [...BASE_COHORTS];
   let careWorkflows = null;
   if (careEnabled) {
-    contractVersion = careContinuityEnabled ? 10 : lengthPreferenceEnabled ? 9 : lengthEnabled ? 8 : 7;
-    writerEnvelope = careContinuityEnabled
-      ? 'native-research-component-observation-profile-care-weight-length-preference-continuity-v10'
-      : lengthPreferenceEnabled
-        ? 'native-research-component-observation-profile-care-weight-length-preference-v9'
-      : lengthEnabled ? 'native-research-component-observation-profile-care-weight-length-v8'
-        : 'native-research-component-observation-profile-care-v7';
+    contractVersion = weightPreferenceEnabled ? 11 : careContinuityEnabled ? 10 : lengthPreferenceEnabled ? 9 : lengthEnabled ? 8 : 7;
+    writerEnvelope = weightPreferenceEnabled
+      ? 'native-research-component-observation-profile-care-weight-unit-preference-v11'
+      : careContinuityEnabled
+        ? 'native-research-component-observation-profile-care-weight-length-preference-continuity-v10'
+        : lengthPreferenceEnabled
+          ? 'native-research-component-observation-profile-care-weight-length-preference-v9'
+        : lengthEnabled ? 'native-research-component-observation-profile-care-weight-length-v8'
+          : 'native-research-component-observation-profile-care-v7';
     enabledCohorts = [...BASE_COHORTS, 'care_append'];
-    careWorkflows = lengthEnabled
-      ? [...CARE_WEIGHT_WORKFLOWS, ...LENGTH_WORKFLOWS, ...(lengthPreferenceEnabled ? ['length_preference'] : [])]
-      : [...CARE_WEIGHT_WORKFLOWS];
+    careWorkflows = weightPreferenceEnabled
+      ? [...CARE_WEIGHT_WORKFLOWS, 'weight_unit_preference']
+      : lengthEnabled
+        ? [...CARE_WEIGHT_WORKFLOWS, ...LENGTH_WORKFLOWS, ...(lengthPreferenceEnabled ? ['length_preference'] : [])]
+        : [...CARE_WEIGHT_WORKFLOWS];
     if (lengthEnabled) enabledCohorts.push('care_length_append');
     if (lengthPreferenceEnabled) enabledCohorts.push('care_preference_replace');
+    if (weightPreferenceEnabled) enabledCohorts.push('care_weight_unit_preference_replace');
     if (careContinuityEnabled) enabledCohorts.push('continuity_merge');
   } else if (authOutboxEnabled) {
     contractVersion = 6;
@@ -332,9 +417,10 @@ function computeSourceContractBindings(options = {}, testIo = null) {
     enabledCohorts: Object.freeze(enabledCohorts),
     ...digests
   };
-  // v1-v6 keep their exact byte-shape; v7 and v8 bind explicit care workflows.
+  // v1-v6 keep exact byte-shape; optional care tuples bind workflows.
   if (careWorkflows) bindings.careWorkflows = Object.freeze(careWorkflows);
   if (careContinuityEnabled) bindings.careContinuityEnabled = true;
+  if (weightPreferenceEnabled) bindings.weightPreferenceEnabled = true;
   return Object.freeze(bindings);
 }
 
@@ -349,13 +435,21 @@ function assertSourceContractBindings(enrollment, testIo = null) {
   const recoveryEnabled = enrollment.contractVersion === 5;
   // Care is inferred from either the version or the cohort, so a missing cohort
   // (or a stray cohort on an old version) is a contradiction, not silence.
+  const weightPreferenceEnabled = enrollment.contractVersion === 11 &&
+    require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrollment);
   const careContinuityEnabled = enrollment.contractVersion === 10 &&
     require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment);
-  const careEnabled = [7, 8, 9, 10].includes(enrollment.contractVersion) || enrollment.enabledCohorts.includes('care_append');
+  const careEnabled = [7, 8, 9, 10, 11].includes(enrollment.contractVersion) || enrollment.enabledCohorts.includes('care_append');
   const lengthEnabled = [8, 9, 10].includes(enrollment.contractVersion) || enrollment.enabledCohorts.includes('care_length_append');
   const lengthPreferenceEnabled = [9, 10].includes(enrollment.contractVersion) || enrollment.enabledCohorts.includes('care_preference_replace');
   if (!careEnabled && enrollment.careWorkflows !== undefined) {
     throw Object.assign(new Error('Care workflow inventory is present without care enablement'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (enrollment.contractVersion === 11 && !weightPreferenceEnabled) {
+    throw Object.assign(new Error('Signed source enrollment is not the exact v11 weight-preference tuple'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  }
+  if (enrollment.contractVersion !== 11 && Object.hasOwn(enrollment, 'weightPreferenceEnabled')) {
+    throw Object.assign(new Error('Legacy source enrollment cannot import weight-preference opt-in'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
   if (enrollment.contractVersion === 10 && !careContinuityEnabled) {
     throw Object.assign(new Error('Signed source enrollment is not the exact v10 care-continuity tuple'), { code: 'SOURCE_CONTRACT_MISMATCH' });
@@ -364,7 +458,7 @@ function assertSourceContractBindings(enrollment, testIo = null) {
     throw Object.assign(new Error('Legacy source enrollment cannot import care-continuity opt-in'), { code: 'SOURCE_CONTRACT_MISMATCH' });
   }
   const expected = computeSourceContractBindings({ continuityEnabled, birthEnabled, reservedPublication, recoveryEnabled,
-    authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled, careContinuityEnabled }, testIo);
+    authOutboxEnabled, careEnabled, lengthEnabled, lengthPreferenceEnabled, careContinuityEnabled, weightPreferenceEnabled }, testIo);
   if (authOutboxEnabled && (!enrollment.authSource || !enrollment.authSource.initialAllocation ||
       require('./pilot-component-cut').sha256Hex(canonicalJson(enrollment.authSource)) !== enrollment.authSourceDigest)) {
     throw Object.assign(new Error('V6 requires signed initial auth allocation custody'), { code: 'SOURCE_CONTRACT_MISMATCH' });
@@ -377,4 +471,11 @@ function assertSourceContractBindings(enrollment, testIo = null) {
   return expected;
 }
 
-module.exports = { computeSourceContractBindings, assertSourceContractBindings, assertReviewedWriters, sourceContractInventory, readCareContinuityFlag };
+module.exports = {
+  computeSourceContractBindings,
+  assertSourceContractBindings,
+  assertReviewedWriters,
+  sourceContractInventory,
+  readCareContinuityFlag,
+  readWeightPreferenceFlag: require('./pilot-weight-preference-contract').readWeightPreferenceFlag
+};

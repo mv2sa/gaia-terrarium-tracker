@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "EX03 test-only race closed and parent-verified (20/20 EX03, 210/210 smoke); exact full gate acceptance and authorized app-only delivery remain."
-next: "Pass exact local ci:all acceptance, merge normally, publish immutable 3.13.5 and verify app-only rollout; then Owner checks and safe cleanup."
+current: "Upstream PR 942 integrated and gate import isolated; narrow audit evidence maintained; exact final full gate and app-only delivery remain."
+next: "Pass exact final integrated ci:all gate, merge normally, publish immutable 3.13.5 and verify app-only rollout; then Owner checks and safe cleanup."
 updated: "2026-10-15"
 ---
 
@@ -192,6 +192,88 @@ full smoke suite at **210/210 passed** (four workers, zero retries). All failed 
 is preserved; exact `npm run ci:all` has not yet passed. Publication and deployment remain pending.
 All operational holds and separate Owner/physical Android acceptance remain retained; no full-gate
 acceptance, release publication or deployment result is claimed at this checkpoint.
+
+### Upstream integration and pre-delivery gate status
+
+The initial full gate run **`78cc262e-bed7-4a6f-93b7-21389394e431`**, candidate tree
+**`2d3ba00e88aa9ac23fffb9060e3142aa3a107e19`**, failed `npm run check:deadcode` because the new
+inventory transport test imported transitive `playwright` rather than the declared `@playwright/test`
+package. Before fail-fast aborted the run, Node passed **814 suites / 14,573 tests** (5 suites and
+17 tests skipped), and the completed frontend and Python commands passed. Lint, vision pytest,
+browser and visual stages did not run after fail-fast. This run remains failed evidence; no
+acceptance receipt is claimed.
+
+The test-only import was corrected to declared `@playwright/test`; parent verification confirmed the
+6-test inventory suite and `npm run check:deadcode` pass with no dead-code baseline or rule relaxed.
+
+Upstream PR #942 (`875d8490`, Blue Whale v11) merged on remote during gate execution. Normal task
+integration preserves all v11 metadata and retains the reviewed application source freeze at immutable
+**3.13.5 → `f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`** exactly. The new upstream care executable
+closure hashes `lib/authorization.js` and `lib/arcadia-contract.json`. Parent's independent raw
+SHA-256 reconstruction of all 15 selection tuples exactly matched upstream when substituting only
+those two modified files. Narrow integration evidence maintenance updates precisely two authorization
+and five care literal digests; every other tuple, inventory, citation, AST pin and all 21 writer
+identities are preserved, with raw proof verified in private `upstream-audit-raw-proof.json`.
+
+Parent independently passed **93 tests across four focused audit/closure suites**, including positive
+selection checks and authorization/Demo-contract byte-drift canaries. The new canaries live in their
+own focused file; the upstream writer-dispositions test stays byte-identical and below the soft cap.
+An exact final integrated gate
+remains required. All operational holds and separate Owner/physical Android
+acceptance remain retained; publication and deployment remain pending.
+
+### Collector comparison snapshot correction and gate status
+
+The integrated full gate run **`d62b933f-16d6-4dee-97c3-8ce753c5c5b9`**, candidate tree
+**`4983fef6632d576fe81f42f4aac0e9f1891966e6`**, failed two newly integrated upstream weight-preference
+process/collector suites at import. In coordinator comparison base snapshots, `git diff HEAD`
+includes the intentional deletion of `public/app/features/reports/evidence.js`; the collector assumed
+every modified path exists on disk. Node passed **827 suites / 14,812 tests** (2 suite failures, 5
+suites and 17 tests skipped); all structure, lint, frontend and Python commands (including vision
+pytest) passed, while browser and visual suites did not run. Actual failure evidence was archived
+privately and remains failed evidence.
+
+A narrow tools/test-only collector correction records explicit legitimate Git deletion tombstones
+with their HEAD preimage SHA-256 included in the aggregate. Missing required inventory/observer entries
+and unreadable or arbitrary missing inputs continue to fail closed; dangling symlinks and permission
+errors are strictly refused. No application source was modified, the removed viewer was not restored,
+no audit inventory or gate was weakened, and the source freeze at immutable
+**3.13.5 → `f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`** remains exact and unchanged.
+
+Parent verified **11 collector tests** and lint pass. Independent read-only review approved the
+bounded collector diff with no material findings. Parent then passed both affected suites in the
+official isolated comparison-base snapshot: **68 passed tests, 2 skipped**, with the removed viewer
+absent and post-run source/dependency integrity verified. This focused result is not full-gate
+acceptance; the complete exact integrated gate remains required. All operational holds and
+separate Owner/physical Android acceptance remain retained; release publication and deployment
+remain pending.
+
+### Overview-idle smoke clock correction and gate status
+
+The full gate run **`169af05a-13e3-4ac8-81b4-a0d096d4fa1b`**, candidate tree
+**`4d4c30ed9d0ebbaa73d8ebca9a0c843ef04bb2f6`**, failed two `overview-idle` smoke cases with
+`clock.pauseAt Cannot fast-forward to past`. Across the run, smoke passed **208 cases** (2 failed),
+while Arcadia (2), Evergreen (12) and Owner (7) browser checks passed; all repository structure, lint,
+Node, frontend and Python commands passed. Node reported **829 passed suites / 14,880 passed tests**
+(5 suites and 19 tests skipped). Visual suites did not run, and no acceptance receipt is claimed;
+failure evidence was archived privately and remains failed evidence.
+
+Root cause analysis identified a test harness race: the test read `Date.now()`, then dispatched
+`pauseAt(currentNow + 50)`. Under concurrent gate load, Chrome DevTools Protocol (CDP) dispatch delay
+can exceed 50 ms, making the target timestamp appear in the past relative to the browser clock.
+Because Playwright's officially documented `clock.pauseAt` advances and pauses directly, the permanent
+correction is strictly test-only: parent changed only `tests/smoke/overview-idle.spec.js` to audit
+`initialActivity`, jump directly via `pauseAt(initialActivity + exact 4h)`, and assert that evaluated
+`Date.now` equals the target timestamp. Original assertions—including exact 4-hour no-reload,
++1 ms single reload, URL parameter preservation, navigation guard and loop prevention—remain intact.
+No arbitrary timing margin, retry loop, timeout relaxation or application change was introduced.
+
+Application source remains frozen at immutable **3.13.5 → `f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`**
+without alteration. Parent independently passed the complete 11-case overview-idle spec four times
+across four workers with zero retries (**44/44 passed**) in the official isolated snapshot, with
+post-run source/dependency integrity verified. The exact integrated full gate remains pending. All operational
+holds and separate Owner/physical Android acceptance remain retained; release publication and
+deployment remain pending.
 
 ## Reports diligence delivered as 3.13.4 (2026-10-14)
 

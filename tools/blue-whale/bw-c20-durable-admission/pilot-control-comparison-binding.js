@@ -311,10 +311,15 @@ function verifyParticipantExits({ participants, expectedParticipants, p1Identity
       !Array.isArray(expectedParticipants) || expectedParticipants.length !== 3 ||
       !Array.isArray(expectedCuts) || expectedCuts.length !== 2) refuse('PROCESS_EXIT_EVIDENCE_REQUIRED');
   const roles = ['P1', 'P2', 'P3'];
+  const idle = participants[2]?.idleReceipt;
+  const isV11 = idle?.format === 'bw-c20-v11-p3-idle-receipt';
+  const currentBoot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+
   for (let index = 0; index < roles.length; index += 1) {
     const expected = expectedParticipants[index];
     const entry = participants[index], keys = index === 2
-      ? ['role', 'identity', 'exitCode', 'idleReceipt'] : ['role', 'identity', 'exitCode'];
+      ? (entry.idleCandidate !== undefined ? ['role', 'identity', 'exitCode', 'idleReceipt', 'idleCandidate'] : ['role', 'identity', 'exitCode', 'idleReceipt'])
+      : ['role', 'identity', 'exitCode'];
     if (!exactKeys(expected, ['role', 'identity']) || expected.role !== roles[index] ||
         !expected.identity || !Number.isSafeInteger(expected.identity.pid) ||
         !/^[0-9a-f-]{36}$/.test(expected.identity.bootId || '') || !/^\d+$/.test(expected.identity.startTicks || '')) {
@@ -326,6 +331,15 @@ function verifyParticipantExits({ participants, expectedParticipants, p1Identity
         canonicalJson(entry.identity) !== canonicalJson(expected.identity)) {
       refuse('PARTICIPANT_RECEIPT_INVALID');
     }
+    if (isV11) {
+      if (entry.identity.bootId !== currentBoot) {
+        refuse('PARTICIPANT_ALIVE_OR_UNVERIFIABLE');
+      }
+      let dead = false;
+      try { process.kill(entry.identity.pid, 0); }
+      catch (e) { if (e && e.code === 'ESRCH') dead = true; }
+      if (!dead) refuse('PARTICIPANT_ALIVE_OR_UNVERIFIABLE');
+    }
     if (!require('./pilot-component-authority-process').isKnownDeadOwner({ pid: entry.identity.pid,
       owner_boot_id: entry.identity.bootId, owner_start_ticks: entry.identity.startTicks })) {
       refuse('PARTICIPANT_ALIVE_OR_UNVERIFIABLE');
@@ -336,19 +350,34 @@ function verifyParticipantExits({ participants, expectedParticipants, p1Identity
       p2Identity && canonicalJson(participants[1].identity) !== canonicalJson(p2Identity)) {
     refuse('PARTICIPANT_ROLE_OR_IDENTITY_MISMATCH');
   }
-  const idle = participants[2].idleReceipt;
-  if (!idle || idle.format !== 'bw-c20-v10-p3-idle-receipt' || idle.isIdle !== true || idle.committedC3 !== false ||
-      idle.setterCalls !== 0 || canonicalJson(idle.processIdentity) !== canonicalJson(participants[2].identity)) refuse('P3_IDLE_RECEIPT_SHAPE_INVALID');
+  if (!idle || idle.isIdle !== true || idle.committedC3 !== false || idle.setterCalls !== 0 ||
+      canonicalJson(idle.processIdentity) !== canonicalJson(participants[2].identity)) refuse('P3_IDLE_RECEIPT_SHAPE_INVALID');
+  const isV10Receipt = idle.format === 'bw-c20-v10-p3-idle-receipt';
+  const v11Fields = ['format', 'version', 'isIdle', 'committedC3', 'setterCalls', 'processIdentity',
+    'authorityCursor', 'fileCursor', 'c2CutSha256', 'c2HeadSha256', 'candidateOrdinal', 'candidateCutSha256',
+    'currentHeadSha256', 'currentHeadCutSha256', 'weightUnitPreferenceTip'];
+  const isV11Receipt = idle.format === 'bw-c20-v11-p3-idle-receipt' && exactKeys(idle, v11Fields) && idle.version === 1;
+  if (!isV10Receipt && !isV11Receipt) refuse('P3_IDLE_RECEIPT_FORMAT_INVALID');
   if (idle.c2CutSha256 !== expectedCuts[1].cutSha256 || idle.c2HeadSha256 !== expectedCuts[1].headSha256 ||
       idle.candidateOrdinal !== '3' || !/^[0-9a-f]{64}$/.test(idle.candidateCutSha256 || '') ||
       idle.currentHeadSha256 !== expectedCuts[1].headSha256 || idle.currentHeadCutSha256 !== expectedCuts[1].cutSha256) {
     refuse('P3_IDLE_C2_IDENTITY_MISMATCH');
   }
+  if (isV11Receipt) {
+    try {
+      require('./pilot-care-preference-records').validateWeightCurrent(
+        idle.weightUnitPreferenceTip, idle.weightUnitPreferenceTip?.scopeKey);
+    } catch (_) { refuse('P3_IDLE_WEIGHT_TIP_SHAPE_INVALID'); }
+  }
   try {
     normalizeDbCursor(idle.authorityCursor);
     normalizedFileCursor(idle.fileCursor);
   } catch (_) { refuse('P3_IDLE_CURSOR_SHAPE_INVALID'); }
-  return Object.freeze({ participants: Object.freeze(participants.map(item => Object.freeze({ ...item }))), idleReceipt: idle });
+  return Object.freeze({
+    participants: Object.freeze(participants.map(item => Object.freeze({ ...item }))),
+    idleReceipt: idle,
+    idleCandidate: participants[2].idleCandidate || null
+  });
 }
 
 function verifyP3IdleReceiptAgainstProof(participants, proof) {

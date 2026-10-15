@@ -12,11 +12,16 @@ const { checkDirectoryIdentity, checkRegularPrivateFile } = require('./pilot-sou
 const { assertStrictAncestors } = require('./pilot-file-security');
 const { validateAuthoritySchema } = require('./pilot-component-authority-schema');
 const { readCurrentHead } = require('./pilot-component-authority-store');
-const { loadPublicKey, sha256Hex } = require('./pilot-component-authority-crypto');
-const { scopeKey } = require('./pilot-care-preference-records');
+const {
+  loadPublicKey, sha256Hex, verifyFramedAttestation, computeAttestationSha256
+} = require('./pilot-component-authority-crypto');
+const preferenceRecords = require('./pilot-care-preference-records');
+const { scopeKey } = preferenceRecords;
 const {
   validateAuthenticatedRowsWithPublicIdentity, verifyCandidateAncestry, readRetainedCandidateFile
 } = require('./pilot-component-authority-proof');
+
+const AUTHENTICATED_COMPARISON_PROOFS = new WeakMap();
 
 function refuse(code, message) {
   throw Object.assign(new Error(`${code}: ${message}`), { code });
@@ -47,6 +52,54 @@ function assertExactRetainedObjectTree(root, expectedPaths) {
   if (canonicalJson(actual.sort()) !== canonicalJson([...expectedPaths].sort())) {
     refuse('COMPARISON_PROOF_RETAINED_TREE_MISMATCH', 'retained object files differ from authenticated ancestry');
   }
+}
+
+function readWeightPreferenceTip({ db, publicIdentity, enrollment, head, allocationRecord }) {
+  if (!require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrollment)) {
+    refuse('COMPARISON_PROOF_CONTRACT_MISMATCH', 'signed enrollment is not the exact v11 weight-only care tuple');
+  }
+  const allocation = preferenceRecords.validateAllocationV3(allocationRecord, {
+    authorityId: publicIdentity.authorityId,
+    terrariumId: enrollment.terrariumId,
+    epoch: enrollment.epoch,
+    seedSha256: enrollment.seed.sha256
+  });
+  const weightScope = allocation.weightPreferenceGenesis.scopeKey;
+  if (weightScope !== preferenceRecords.weightScopeKey({
+    authorityId: publicIdentity.authorityId, terrariumId: enrollment.terrariumId
+  })) refuse('COMPARISON_PROOF_WEIGHT_SCOPE_MISMATCH', 'weight preference allocation scope differs');
+  const currentRow = db.prepare('SELECT value FROM authority_meta WHERE key=?')
+    .get(`care-weight-preference-current-v1:${weightScope}`);
+  if (!currentRow) refuse('COMPARISON_PROOF_PROTECTED_TIPS_MISSING', 'v11 weight preference CURRENT tip is absent');
+  const current = parseStrict(Buffer.from(currentRow.value, 'utf8'));
+  if (canonicalJson(current) !== currentRow.value) {
+    refuse('COMPARISON_PROOF_PROTECTED_TIPS_INVALID', 'v11 weight preference CURRENT tip is not canonical');
+  }
+  preferenceRecords.validateWeightCurrent(current, weightScope);
+  if (canonicalJson(head.weightUnitPreferenceTip) !== canonicalJson(current)) {
+    refuse('COMPARISON_PROOF_PROTECTED_TIPS_MISMATCH', 'signed head differs from current protected v11 weight tip');
+  }
+  const catalogueRow = db.prepare('SELECT value FROM authority_meta WHERE key=?')
+    .get(`care-weight-preference-version-v1:${weightScope}:${current.preferenceVersion}`);
+  if (!catalogueRow) refuse('COMPARISON_PROOF_WEIGHT_CATALOGUE_MISSING', 'signed current weight catalogue entry is absent');
+  const envelope = parseStrict(Buffer.from(catalogueRow.value, 'utf8'));
+  if (canonicalJson(envelope) !== catalogueRow.value) {
+    refuse('COMPARISON_PROOF_WEIGHT_CATALOGUE_INVALID', 'weight catalogue envelope is not canonical');
+  }
+  const checked = preferenceRecords.validateWeightEnvelope(envelope, (payload, signatureHex) =>
+    verifyFramedAttestation({ publicKey: publicIdentity.publicKey, domain: preferenceRecords.WEIGHT_DOMAIN,
+      payload, signatureHex }));
+  const payload = checked.payload;
+  if (computeAttestationSha256(preferenceRecords.WEIGHT_DOMAIN, payload) !== current.recordDigest ||
+      payload.preferenceVersion !== current.preferenceVersion || payload.scopeKey !== weightScope ||
+      payload.terrariumId !== enrollment.terrariumId || payload.authorityId !== publicIdentity.authorityId ||
+      payload.keyId !== publicIdentity.keyId || payload.epoch !== enrollment.epoch ||
+      payload.enrollmentSha256 !== computeAttestationSha256(require('./pilot-component-authority-crypto').DOMAIN_ENROLLMENT, enrollment) ||
+      payload.allocationCommitmentSha256 !== enrollment.allocationCommitmentSha256 ||
+      payload.history.manifestDigest !== current.manifestDigest) {
+    refuse('COMPARISON_PROOF_WEIGHT_TIP_MISMATCH', 'signed v11 weight catalogue differs from protected CURRENT tip');
+  }
+  return current;
 }
 
 function readPinnedComponentComparisonProof({ authorityRoot, trustedPin, expectedTerrariumId,
@@ -94,9 +147,10 @@ function readPinnedComponentComparisonProof({ authorityRoot, trustedPin, expecte
     });
     const { enrollment, head } = authenticated;
     require('./pilot-component-authority-contract').assertSourceContractBindings(enrollment);
-    if (!require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment)) {
-      refuse('COMPARISON_PROOF_CONTRACT_MISMATCH', 'signed enrollment is not the exact v10 care-continuity tuple');
-    }
+    const isV10 = require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment);
+    const isV11 = enrollment.contractVersion === 11 &&
+      require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrollment);
+    if (!isV10 && !isV11) refuse('COMPARISON_PROOF_CONTRACT_MISMATCH', 'signed enrollment is not the exact v10 or v11 comparison tuple');
     const currentHead = readCurrentHead(db);
     const expectedOrdinal = expectedCuts?.at(-1)?.ordinal;
     if (!currentHead || currentHead.terrariumId !== expectedTerrariumId || currentHead.ordinal !== expectedOrdinal ||
@@ -104,16 +158,23 @@ function readPinnedComponentComparisonProof({ authorityRoot, trustedPin, expecte
         expectedHeadSha256 && currentHead.headSha256 !== expectedHeadSha256) {
       refuse('COMPARISON_PROOF_HEAD_MISMATCH', 'current authenticated head differs from the expected C2');
     }
-    const preferenceScope = scopeKey({ authorityId: publicIdentity.authorityId, terrariumId: expectedTerrariumId });
-    const preferenceRow = db.prepare('SELECT value FROM authority_meta WHERE key=?')
-      .get(`care-preference-current-v1:${preferenceScope}`);
-    const continuityRow = db.prepare('SELECT value FROM authority_meta WHERE key=?').get('continuity-current-v1');
-    if (!preferenceRow || !continuityRow) refuse('COMPARISON_PROOF_PROTECTED_TIPS_MISSING', 'v10 preference or continuity tip is absent');
-    const preferenceTip = parseStrict(Buffer.from(preferenceRow.value, 'utf8'));
-    const continuityCustody = parseStrict(Buffer.from(continuityRow.value, 'utf8'));
-    if (canonicalJson(head.lengthPreferenceTip) !== canonicalJson(preferenceTip) ||
-        head.continuityCustodyDigest !== sha256Hex(canonicalJson(continuityCustody))) {
-      refuse('COMPARISON_PROOF_PROTECTED_TIPS_MISMATCH', 'signed P2 head differs from current protected v10 tips');
+    let protectedTips;
+    if (isV11) {
+      const weightPreferenceTip = readWeightPreferenceTip({ db, publicIdentity, enrollment, head, allocationRecord });
+      protectedTips = { weightPreferenceTip };
+    } else {
+      const preferenceScope = scopeKey({ authorityId: publicIdentity.authorityId, terrariumId: expectedTerrariumId });
+      const preferenceRow = db.prepare('SELECT value FROM authority_meta WHERE key=?')
+        .get(`care-preference-current-v1:${preferenceScope}`);
+      const continuityRow = db.prepare('SELECT value FROM authority_meta WHERE key=?').get('continuity-current-v1');
+      if (!preferenceRow || !continuityRow) refuse('COMPARISON_PROOF_PROTECTED_TIPS_MISSING', 'v10 preference or continuity tip is absent');
+      const preferenceTip = parseStrict(Buffer.from(preferenceRow.value, 'utf8'));
+      const continuityCustody = parseStrict(Buffer.from(continuityRow.value, 'utf8'));
+      if (canonicalJson(head.lengthPreferenceTip) !== canonicalJson(preferenceTip) ||
+          head.continuityCustodyDigest !== sha256Hex(canonicalJson(continuityCustody))) {
+        refuse('COMPARISON_PROOF_PROTECTED_TIPS_MISMATCH', 'signed P2 head differs from current protected v10 tips');
+      }
+      protectedTips = { preferenceTip, continuityCustody };
     }
     const candidateChain = verifyCandidateAncestry({
       authorityRoot: root, publicIdentity, headRow,
@@ -161,11 +222,53 @@ function readPinnedComponentComparisonProof({ authorityRoot, trustedPin, expecte
       }
     }
     assertExactRetainedObjectTree(root, retainedObjects.map(object => object.stored_path));
-    return freezePlain({ authorityId: publicIdentity.authorityId, terrariumId: expectedTerrariumId,
+    const proof = freezePlain({ authorityId: publicIdentity.authorityId, terrariumId: expectedTerrariumId,
       currentHead, enrollment, signedEnrollment: parseStrict(Buffer.from(enrollRow.signed_enrollment_json, 'utf8')),
       signedHead: parseStrict(Buffer.from(headRow.signed_head_json, 'utf8')), candidateChain,
-      retainedObjects, allocationRecord, protectedTips: { preferenceTip, continuityCustody } });
+      retainedObjects, allocationRecord, protectedTips });
+    AUTHENTICATED_COMPARISON_PROOFS.set(proof, Object.freeze({
+      family: isV11 ? 'weight-preference-v11' : 'care-continuity-v10',
+      authorityId: publicIdentity.authorityId,
+      terrariumId: expectedTerrariumId,
+      currentHeadSha256: currentHead.headSha256,
+      currentCutSha256: currentHead.cutSha256,
+      ordinal: currentHead.ordinal,
+      expectedCuts: Object.freeze(expectedCuts.map(cut => Object.freeze({
+        ordinal: cut.ordinal, cutSha256: cut.cutSha256, headSha256: cut.headSha256
+      })))
+    }));
+    return proof;
   } finally { db.close(); }
 }
 
-module.exports = { readPinnedComponentComparisonProof };
+function assertAuthenticatedWeightPreferenceComparisonProof(proof) {
+  const authenticated = proof && typeof proof === 'object' ? AUTHENTICATED_COMPARISON_PROOFS.get(proof) : null;
+  if (!authenticated || authenticated.family !== 'weight-preference-v11' ||
+      proof.enrollment?.contractVersion !== 11 ||
+      proof.currentHead?.headSha256 !== authenticated.currentHeadSha256 ||
+      proof.currentHead?.cutSha256 !== authenticated.currentCutSha256 ||
+      proof.currentHead?.ordinal !== authenticated.ordinal) {
+    refuse('COMPARISON_PROOF_V11_BRAND_REQUIRED', 'fresh authenticated v11 public-key proof is required');
+  }
+  return true;
+}
+
+function getAuthenticatedWeightPreferenceCandidate(proof, expectedCut) {
+  assertAuthenticatedWeightPreferenceComparisonProof(proof);
+  const authenticated = AUTHENTICATED_COMPARISON_PROOFS.get(proof);
+  if (!expectedCut || authenticated.expectedCuts.every(cut =>
+    cut.ordinal !== expectedCut.ordinal || cut.cutSha256 !== expectedCut.cutSha256 || cut.headSha256 !== expectedCut.headSha256)) {
+    refuse('COMPARISON_PROOF_EXPECTED_CUT_MISMATCH', 'control cut is not one of the reader-authenticated expected cuts');
+  }
+  const candidate = proof.candidateChain.find(item => item.ordinal === expectedCut.ordinal);
+  if (!candidate || candidate.sha256 !== expectedCut.cutSha256) {
+    refuse('COMPARISON_PROOF_CANDIDATE_MISMATCH', 'authenticated candidate differs from the selected control cut');
+  }
+  return candidate;
+}
+
+module.exports = {
+  readPinnedComponentComparisonProof,
+  assertAuthenticatedWeightPreferenceComparisonProof,
+  getAuthenticatedWeightPreferenceCandidate
+};

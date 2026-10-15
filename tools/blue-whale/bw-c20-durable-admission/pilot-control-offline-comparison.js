@@ -13,7 +13,10 @@ const { getSourceOracleOrigin, assertRegisteredMaterializedSourceOracle } = requ
 const recordFiles = require('./pilot-control-comparison-record');
 const { getRegisteredRawSourceEvidence, compareIndependentExpectations } = require('./oracle-restoration-compare');
 const { readPinnedComponentComparisonProof } = require('./pilot-component-comparison-proof');
-const { runChildReconstruction, assertReconstructionOriginMatches, isBwrapAvailable } = require('./restore-child');
+const {
+  runChildReconstruction, runV11QualifiedChildReconstruction,
+  assertReconstructionOriginMatches, isBwrapAvailable
+} = require('./restore-child');
 const { DOMAIN_ENROLLMENT, computeAttestationSha256 } = require('./pilot-component-authority-crypto');
 const { privateDirectory } = require('./pilot-file-security');
 
@@ -117,7 +120,11 @@ async function preparePilotControlArchivePair({ cuts, expectedCuts, component, p
       !Array.isArray(rawExpectations) || rawExpectations.length !== 2) {
     refusal('P2_PREPARATION_INPUT_INVALID');
   }
-  const derivedRequiredPaths = comparisonBinding.deriveRequiredSourcePaths({ enrollment, trustedPin, expectedDirectories });
+  const v11WeightPreference = enrollment?.contractVersion === 11 &&
+    require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrollment);
+  const derivedRequiredPaths = v11WeightPreference
+    ? deriveRequiredV11SourcePaths({ enrollment, trustedPin, expectedDirectories })
+    : comparisonBinding.deriveRequiredSourcePaths({ enrollment, trustedPin, expectedDirectories });
   comparisonBinding.validateRequiredSourcePaths({ recorded: requiredSourcePaths, expected: derivedRequiredPaths,
     commitment: comparisonBinding.requiredSourcePathsDigest(derivedRequiredPaths) });
   if (path.resolve(controlRoot) !== derivedRequiredPaths.controlRoot ||
@@ -218,6 +225,188 @@ function expectationsSha256(expectations) {
   }));
 }
 
+function exactKeys(value, keys) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).sort().join('\0') === [...keys].sort().join('\0'));
+}
+
+function strictOwnedPath(value, type) {
+  if (typeof value !== 'string' || !path.isAbsolute(value) || path.resolve(value) !== value) {
+    refusal('V11_SOURCE_PATH_NOT_CANONICAL');
+  }
+  let stat;
+  try { stat = fs.lstatSync(value, { bigint: true }); }
+  catch (_) { refusal('V11_MANDATORY_SOURCE_PATH_MISSING'); }
+  if (stat.isSymbolicLink() || fs.realpathSync(value) !== value ||
+      (type === 'directory' ? !stat.isDirectory() : !stat.isFile()) || stat.uid !== BigInt(process.getuid())) {
+    refusal('V11_MANDATORY_SOURCE_PATH_UNSAFE');
+  }
+  return value;
+}
+
+function overlaps(left, right) {
+  const a = path.resolve(left), b = path.resolve(right);
+  const rel = path.relative(a, b), reverse = path.relative(b, a);
+  return rel === '' || !rel.startsWith('..') && !path.isAbsolute(rel) ||
+    reverse === '' || !reverse.startsWith('..') && !path.isAbsolute(reverse);
+}
+
+function deriveRequiredV11SourcePaths({ enrollment, trustedPin, expectedDirectories } = {}) {
+  if (!enrollment || enrollment.contractVersion !== 11 ||
+      !require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrollment) ||
+      trustedPin?.format !== 'bw-c20-authority-pin-v1' || !exactKeys(enrollment.roots, ['N', 'R', 'T']) ||
+      !exactKeys(expectedDirectories, ['controlRoot', 'stagingRoot', 'sourceCacheRoot', 'sourceCacheSentinel'])) {
+    refusal('V11_TRUSTED_SCOPE_INPUT_INVALID');
+  }
+  const roots = Object.fromEntries(['N', 'T', 'R'].map(root =>
+    [root, strictOwnedPath(enrollment.roots[root], 'directory')]));
+  const sourcePaths = Object.freeze({
+    authorityRoot: strictOwnedPath(trustedPin.authorityRoot, 'directory'),
+    dbPath: strictOwnedPath(enrollment.dbPath, 'file'),
+    roots: Object.freeze(roots),
+    journalRoot: strictOwnedPath(enrollment.journalRoot, 'directory'),
+    controlRoot: strictOwnedPath(expectedDirectories.controlRoot, 'directory'),
+    stagingRoot: strictOwnedPath(expectedDirectories.stagingRoot, 'directory'),
+    sourceCacheRoot: strictOwnedPath(expectedDirectories.sourceCacheRoot, 'directory'),
+    sourceCacheSentinel: strictOwnedPath(expectedDirectories.sourceCacheSentinel, 'file')
+  });
+  if (!sourcePaths.sourceCacheSentinel.startsWith(`${sourcePaths.sourceCacheRoot}${path.sep}`)) {
+    refusal('V11_SOURCE_CACHE_SENTINEL_SCOPE_INVALID');
+  }
+  const disjoint = [sourcePaths.dbPath, ...Object.values(sourcePaths.roots), sourcePaths.journalRoot,
+    sourcePaths.authorityRoot, sourcePaths.controlRoot, sourcePaths.stagingRoot, sourcePaths.sourceCacheRoot];
+  for (let index = 0; index < disjoint.length; index += 1) {
+    if (disjoint.slice(index + 1).some(other => overlaps(disjoint[index], other))) {
+      refusal('V11_REQUIRED_SOURCE_PATHS_OVERLAP');
+    }
+  }
+  const sentinel = fs.lstatSync(sourcePaths.sourceCacheSentinel, { bigint: true });
+  if ((sentinel.mode & 0o777n) !== 0o600n || sentinel.nlink !== 1n) refusal('V11_SOURCE_CACHE_SENTINEL_UNSAFE');
+  return sourcePaths;
+}
+
+function verifyV11IdleReceiptAgainstProof(participants, proof, { stagingRoot = null } = {}) {
+  const idle = participants?.idleReceipt, signedHead = proof?.signedHead?.payload;
+  const fields = ['format', 'version', 'isIdle', 'committedC3', 'setterCalls', 'processIdentity',
+    'authorityCursor', 'fileCursor', 'c2CutSha256', 'c2HeadSha256', 'candidateOrdinal', 'candidateCutSha256',
+    'currentHeadSha256', 'currentHeadCutSha256', 'weightUnitPreferenceTip'];
+  if (!idle || Object.keys(idle).sort().join('\0') !== [...fields].sort().join('\0') ||
+      idle.format !== 'bw-c20-v11-p3-idle-receipt' || idle.version !== 1 ||
+      !signedHead || idle.currentHeadSha256 !== proof.currentHead.headSha256 ||
+      idle.currentHeadCutSha256 !== proof.currentHead.cutSha256 ||
+      canonicalJson(idle.authorityCursor) !== canonicalJson(signedHead.authorityThrough) ||
+      canonicalJson(idle.fileCursor) !== canonicalJson(signedHead.filesThrough) ||
+      canonicalJson(idle.weightUnitPreferenceTip) !== canonicalJson(proof.protectedTips.weightPreferenceTip) ||
+      canonicalJson(idle.weightUnitPreferenceTip) !== canonicalJson(signedHead.weightUnitPreferenceTip)) {
+    refusal('V11_P3_IDLE_PROOF_MISMATCH');
+  }
+  require('./pilot-component-comparison-proof').assertAuthenticatedWeightPreferenceComparisonProof(proof);
+  require('./pilot-care-preference-records').validateWeightCurrent(
+    idle.weightUnitPreferenceTip, proof.protectedTips.weightPreferenceTip.scopeKey);
+
+  const candidate = participants?.idleCandidate;
+  if (!candidate || typeof candidate !== 'object') refusal('V11_P3_IDLE_PROOF_MISMATCH');
+
+  try {
+    require('./pilot-component-cut').validateCandidateShape(candidate);
+  } catch (_) {
+    refusal('V11_P3_IDLE_PROOF_MISMATCH');
+  }
+
+  const c2Candidate = proof.candidateChain?.[1];
+  if (!c2Candidate) refusal('V11_P3_IDLE_PROOF_MISMATCH');
+  const c2Desc = c2Candidate.new_objects?.find(o => o.role === 'descriptor');
+  if (!c2Desc) refusal('V11_P3_IDLE_PROOF_MISMATCH');
+
+  const expectedParentReceipt = sha256Hex(`receipt:${c2Candidate.sha256}:${c2Desc.sha256}:${c2Candidate.ordinal}`);
+
+  if (candidate.ordinal !== '3' || candidate.sha256 !== idle.candidateCutSha256 ||
+      candidate.authority?.fragment !== null || candidate.files?.fragment !== null ||
+      canonicalJson(candidate.authority?.after) !== canonicalJson(signedHead.authorityThrough) ||
+      canonicalJson(candidate.authority?.through) !== canonicalJson(signedHead.authorityThrough) ||
+      canonicalJson(candidate.files?.after) !== canonicalJson(signedHead.filesThrough) ||
+      canonicalJson(candidate.files?.through) !== canonicalJson(signedHead.filesThrough) ||
+      candidate.scope_sha256 !== c2Candidate.scope_sha256 ||
+      candidate.basis_sha256 !== c2Candidate.basis_sha256 ||
+      canonicalJson(candidate.seed) !== canonicalJson(c2Candidate.seed) ||
+      candidate.parent?.cut_sha256 !== c2Candidate.sha256 ||
+      canonicalJson(candidate.parent?.descriptor) !== canonicalJson(c2Desc) ||
+      candidate.parent?.verification_receipt_sha256 !== expectedParentReceipt ||
+      !Array.isArray(candidate.new_objects) || candidate.new_objects.length !== 1 ||
+      candidate.new_objects[0].role !== 'descriptor' ||
+      candidate.new_objects[0].rel_path !== 'descriptors/descriptor-3.json') {
+    refusal('V11_P3_IDLE_PROOF_MISMATCH');
+  }
+
+  const descRef = candidate.new_objects[0];
+  try {
+    require('./pilot-component-cut').validateObjectRef(descRef);
+  } catch (_) {
+    refusal('V11_P3_IDLE_PROOF_MISMATCH');
+  }
+
+  if (!stagingRoot) refusal('V11_P3_IDLE_PROOF_MISMATCH');
+  const descRel = 'descriptors/descriptor-3.json';
+  const descPath = path.join(path.resolve(stagingRoot), 'cut-3', descRel);
+  try {
+    require('./pilot-file-security').assertStrictAncestors(descPath);
+    privateDirectory(path.dirname(descPath));
+    const st = fs.lstatSync(descPath, { bigint: true });
+    if (!st.isFile() || st.isSymbolicLink() || st.uid !== BigInt(process.getuid()) ||
+        (st.mode & 0o777n) !== 0o600n || st.nlink !== 1n || st.size > 10 * 1024 * 1024) {
+      refusal('V11_P3_IDLE_PROOF_MISMATCH');
+    }
+    const fd = fs.openSync(descPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    let descBytes;
+    try {
+      const stFd = fs.fstatSync(fd, { bigint: true });
+      if (stFd.dev !== st.dev || stFd.ino !== st.ino || stFd.size !== st.size) refusal('V11_P3_IDLE_PROOF_MISMATCH');
+      descBytes = Buffer.alloc(Number(st.size));
+      let readBytes = 0;
+      while (readBytes < descBytes.length) {
+        const n = fs.readSync(fd, descBytes, readBytes, descBytes.length - readBytes, readBytes);
+        if (n <= 0) refusal('V11_P3_IDLE_PROOF_MISMATCH');
+        readBytes += n;
+      }
+      const stAfter = fs.fstatSync(fd, { bigint: true });
+      if (stAfter.size !== st.size) refusal('V11_P3_IDLE_PROOF_MISMATCH');
+    } finally { fs.closeSync(fd); }
+
+    const descSha = sha256Hex(descBytes);
+    if (descSha !== descRef.sha256 || descBytes.length !== descRef.size) refusal('V11_P3_IDLE_PROOF_MISMATCH');
+
+    const descObj = require('./core-artifacts').parseStrict(descBytes);
+    const expectedDescFields = [
+      'format', 'version', 'ordinal', 'isIdle', 'authorityRangeCount', 'fileRangeCount',
+      'authorityAfter', 'authorityThrough', 'filesAfter', 'filesThrough', 'timestampMs',
+      'scope_sha256', 'basis_sha256', 'seed_sha256', 'parent_cut_sha256', 'parent_descriptor_sha256',
+      'authorityFragment_sha256', 'fileFragment_sha256'
+    ];
+    if (Object.keys(descObj).sort().join('\0') !== [...expectedDescFields].sort().join('\0') ||
+        descObj.format !== 'bw-c20-component-descriptor' || descObj.version !== 1 ||
+        descObj.ordinal !== '3' || descObj.isIdle !== true ||
+        descObj.authorityRangeCount !== 0 || descObj.fileRangeCount !== 0 ||
+        canonicalJson(descObj.authorityAfter) !== canonicalJson(signedHead.authorityThrough) ||
+        canonicalJson(descObj.authorityThrough) !== canonicalJson(signedHead.authorityThrough) ||
+        canonicalJson(descObj.filesAfter) !== canonicalJson(signedHead.filesThrough) ||
+        canonicalJson(descObj.filesThrough) !== canonicalJson(signedHead.filesThrough) ||
+        descObj.scope_sha256 !== c2Candidate.scope_sha256 ||
+        descObj.basis_sha256 !== c2Candidate.basis_sha256 ||
+        descObj.seed_sha256 !== c2Candidate.seed.sha256 ||
+        descObj.parent_cut_sha256 !== c2Candidate.sha256 ||
+        descObj.parent_descriptor_sha256 !== c2Desc.sha256 ||
+        descObj.authorityFragment_sha256 !== null ||
+        descObj.fileFragment_sha256 !== null) {
+      refusal('V11_P3_IDLE_PROOF_MISMATCH');
+    }
+  } catch (error) {
+    if (error.code === 'OFFLINE_COMPARISON_REFUSED') throw error;
+    refusal('V11_P3_IDLE_PROOF_MISMATCH');
+  }
+
+  return true;
+}
+
 async function runPreparedPilotControlComparison({ recordRef, trustedPin, expectedTerrariumId,
   expectedCuts, participantExits, expectedParticipantIdentities, expectedDirectories, toolsDir, outputRoot } = {}) {
   if (!Array.isArray(expectedCuts) || expectedCuts.length !== 2 ||
@@ -227,7 +416,7 @@ async function runPreparedPilotControlComparison({ recordRef, trustedPin, expect
   }
   const participants = comparisonBinding.verifyParticipantExits({ participants: participantExits,
     expectedParticipants: expectedParticipantIdentities, expectedCuts });
-  const record = recordFiles.readPreparationRecord(recordRef);
+  const record = recordFiles.readPreparationRecordMetadata(recordRef);
   if (canonicalJson(expectedCuts) !== canonicalJson(record.expectedCuts) ||
       canonicalJson(record.phase1Identity) !== canonicalJson(expectedParticipantIdentities[0].identity) ||
       canonicalJson(record.producerIdentity) !== canonicalJson(expectedParticipantIdentities[1].identity)) {
@@ -238,9 +427,24 @@ async function runPreparedPilotControlComparison({ recordRef, trustedPin, expect
   const repoRoot = path.dirname(path.dirname(recordRef.path));
   const proof = readPinnedComponentComparisonProof({ authorityRoot: trustedPin.authorityRoot, trustedPin,
     expectedTerrariumId, expectedHeadSha256: expectedCuts[1].headSha256, expectedCuts });
-  const requiredSourcePaths = comparisonBinding.deriveRequiredSourcePaths({
-    enrollment: proof.enrollment, trustedPin, expectedDirectories
-  });
+  const isV11 = proof.enrollment.contractVersion === 11 &&
+    require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(proof.enrollment);
+  const isV10 = require('./pilot-care-continuity-contract').isCareContinuityEnrollment(proof.enrollment);
+  if (!isV11 && !isV10) refusal('SIGNED_COMPARISON_CONTRACT_UNSUPPORTED');
+
+  const currentBoot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+  if (isV11) {
+    for (const p of participants.participants) {
+      if (p.identity.bootId !== currentBoot) refusal('PARTICIPANT_ALIVE_OR_UNVERIFIABLE');
+      let dead = false;
+      try { process.kill(p.identity.pid, 0); }
+      catch (e) { if (e && e.code === 'ESRCH') dead = true; }
+      if (!dead) refusal('PARTICIPANT_ALIVE_OR_UNVERIFIABLE');
+    }
+  }
+  const requiredSourcePaths = isV11
+    ? deriveRequiredV11SourcePaths({ enrollment: proof.enrollment, trustedPin, expectedDirectories })
+    : comparisonBinding.deriveRequiredSourcePaths({ enrollment: proof.enrollment, trustedPin, expectedDirectories });
   comparisonBinding.validateRequiredSourcePaths({ recorded: record.requiredSourcePaths, expected: requiredSourcePaths,
     commitment: record.scopeCommitmentSha256 });
   comparisonBinding.assertPreparationPathsDenied(repoRoot, record.plaintextPaths);
@@ -248,7 +452,8 @@ async function runPreparedPilotControlComparison({ recordRef, trustedPin, expect
   comparisonBinding.assertEngineCachePaths({ repoRoot,
     cachePaths: Object.fromEntries(record.engines.map(engine => [engine.engine, engine.cacheDir])),
     requiredSourcePaths });
-  comparisonBinding.verifyP3IdleReceiptAgainstProof(participants, proof);
+  if (isV11) verifyV11IdleReceiptAgainstProof(participants, proof, { stagingRoot: expectedDirectories?.stagingRoot });
+  else comparisonBinding.verifyP3IdleReceiptAgainstProof(participants, proof);
   if (record.component.authorityId !== proof.authorityId || record.component.keyId !== trustedPin.keyId ||
       record.component.terrariumId !== proof.terrariumId ||
       record.component.epoch !== proof.enrollment.epoch || record.component.seedSha256 !== proof.enrollment.seed.sha256 ||
@@ -285,6 +490,8 @@ async function runPreparedPilotControlComparison({ recordRef, trustedPin, expect
     }
   }
 
+  recordFiles.validateRecordArtifacts(record);
+
   validateEngineOptIn(toolsDir);
   runner.validateRunnerTools(toolsDir, false);
 
@@ -295,9 +502,14 @@ async function runPreparedPilotControlComparison({ recordRef, trustedPin, expect
     for (const index of [0, 1, 0]) {
       const cut = record.cuts[index], receipt = cut.publication.engine_receipts.find(item => item.engine === engine.engine);
       const targetDir = path.join(output, `${engine.engine}-cut-${cut.ordinal}-${Object.keys(engineResult).length}`);
-      const recon = await runChildReconstruction({ publicationRecord: cut.publication, freshTarget: targetDir,
+      const reconstructionOptions = { publicationRecord: cut.publication, freshTarget: targetDir,
         engineDetails: engineDetails(record, engine.engine, receipt), restoredAppArtifacts: null,
-        restoredMediaArtifacts: null, denyPaths, simulated: false });
+        restoredMediaArtifacts: null, denyPaths, simulated: false };
+      const recon = isV11
+        ? await runV11QualifiedChildReconstruction({ ...reconstructionOptions, comparisonProof: proof,
+          controlCutRecord: (({ expectations: _expectations, ...bindingRecord }) => bindingRecord)(cut),
+          expectedCut: expectedCuts[index] })
+        : await runChildReconstruction(reconstructionOptions);
       assertReconstructionOriginMatches({ childReconstruction: recon, engine: engine.engine, restoredTarget: targetDir,
         seal: cut.seal, capture: { manifest: cut.manifest }, requiredDenialPaths: denyPaths });
       const comparison = compareIndependentExpectations({ expectations: cut.expectations, restoredTarget: targetDir });
@@ -319,4 +531,5 @@ async function runPreparedPilotControlComparison({ recordRef, trustedPin, expect
       ancestryOrdinals: proof.candidateChain.map(candidate => candidate.ordinal) } });
 }
 
-module.exports = { captureRegisteredControlExpectations, preparePilotControlArchivePair, runPreparedPilotControlComparison };
+module.exports = { captureRegisteredControlExpectations, preparePilotControlArchivePair,
+  runPreparedPilotControlComparison, deriveRequiredV11SourcePaths };

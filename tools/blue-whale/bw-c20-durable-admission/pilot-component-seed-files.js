@@ -31,8 +31,12 @@ function captureSeedFile(root, relative, binding) {
   ].includes(relative);
   const carePreference = root === 'N' && binding.lengthPreferenceEnabled === true &&
     relative === `${binding.terrariumId}/care/resident-length-preferences.json`;
+  const weightPreference = root === 'N' && binding.weightPreferenceEnabled === true &&
+    relative === `${binding.terrariumId}/care/resident-weight-preferences.json`;
   if (carePreference && raw.length > 1024 * 1024) throw new Error('Native preference seed exceeds its one-MiB limit');
   if (carePreference) require('./pilot-length-preference-policy').assertNativePreferenceBytes(raw);
+  if (weightPreference && raw.length > 1024 * 1024) throw new Error('Native preference seed exceeds its one-MiB limit');
+  if (weightPreference) require('./pilot-weight-preference-policy').assertNativeWeightPreferenceBytes(raw);
   const projection = observation ? seedProjection({ sourceBuf: raw, category: 'observations' })
     : care ? require('./pilot-care-projection').seedCareProjection({ sourceBuf: raw })
       : null;
@@ -61,7 +65,7 @@ function captureSeedFile(root, relative, binding) {
     root,
     path: relative,
     category: observation ? 'observations' : continuity ? 'continuity' : care ? 'care' :
-      carePreference ? 'care_preference' : root === 'R' ? 'profile' : 'static',
+      carePreference ? 'care_preference' : weightPreference ? 'care_weight_unit_preference' : root === 'R' ? 'profile' : 'static',
     incarnation: binding.incarnations[root],
     size: bytes.length,
     sha256: hash(bytes),
@@ -106,11 +110,12 @@ function captureSeedFiles(binding, {
   const nAllowed = ['terrariums.json', `${tid}/enclosure_baseline.json`, `${tid}/enclosure_baseline.txt`, `${tid}/terrarium.json`];
   if (continuityEnabled) nAllowed.push('keeper-continuity/events.json');
   if (binding.lengthPreferenceEnabled === true) nAllowed.push(`${tid}/care/resident-length-preferences.json`);
+  if (binding.weightPreferenceEnabled === true) nAllowed.push(`${tid}/care/resident-weight-preferences.json`);
   const allowed = (root, relative) => root === 'N' ?
     nAllowed.includes(relative) ||
        (binding.careEnabled === true && [
          `${tid}/care/resident-weights.jsonl`,
-         ...(binding.lengthEnabled === true ? [`${tid}/care/resident-lengths.jsonl`] : [])
+          ...(binding.lengthEnabled === true ? [`${tid}/care/resident-lengths.jsonl`] : [])
        ].includes(relative)) ||
        new RegExp(`^${tid}/observations/\\d{4}-\\d{2}-\\d{2}-observations\\.jsonl$`).test(relative) :
     root === 'R' && new RegExp(`^${tid}/[a-zA-Z0-9_-]+\\.json$`).test(relative);
@@ -165,6 +170,13 @@ function captureSeedFiles(binding, {
       throw new Error('Native-generated present length preference is required before enrollment');
     }
   }
+  if (binding.weightPreferenceEnabled === true) {
+    const relative = `${tid}/care/resident-weight-preferences.json`;
+    const preference = files.find(file => file.root === 'N' && file.path === relative && file.category === 'care_weight_unit_preference');
+    if (!preference || preference.size < 1 || preference.size > 1024 * 1024) {
+      throw new Error('Native-generated present weight preference is required before enrollment');
+    }
+  }
   return files;
 }
 
@@ -210,6 +222,12 @@ function validateSeedFiles(files) {
         throw new Error('Invalid initial care preference seed scope or size');
       }
       require('./pilot-length-preference-policy').assertNativePreferenceBytes(bytes);
+    } else if (file.category === 'care_weight_unit_preference') {
+      if (file.root !== 'N' || !/^[A-Za-z0-9_-]+\/care\/resident-weight-preferences\.json$/.test(file.path) ||
+          file.size < 1 || file.size > 1024 * 1024 || file.projection !== null || bytes.length !== file.size) {
+        throw new Error('Invalid initial weight preference seed scope or size');
+      }
+      require('./pilot-weight-preference-policy').assertNativeWeightPreferenceBytes(bytes);
     } else if (!['profile', 'static'].includes(file.category) || file.projection !== null) throw new Error('Unsupported initial file category');
   }
 }

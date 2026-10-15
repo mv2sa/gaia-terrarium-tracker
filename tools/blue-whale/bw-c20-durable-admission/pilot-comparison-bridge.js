@@ -3,9 +3,9 @@
 const { sha256Hex, ZERO_DIGEST, canonicalJson, validateDbCursor, validateFileCursor } = require('./contracts');
 const { isVerifiedCut, getVerifiedCutProvenance } = require('./pilot-component-verify');
 const { isTrustedSeed, getSeedProvenance, validateTrustedSeedDescriptor } = require('./pilot-component-seed');
-const { materializeLegacyControlView } = require('./pilot-control-adapter');
+const { materializeLegacyControlView, materializeV11WeightPreferenceControlView } = require('./pilot-control-adapter');
 const { validateEnrolledPilotLedger } = require('./pilot-ledger');
-const { validateEnrolledPilotCohort } = require('./pilot-file-cohort');
+const { validateEnrolledPilotCohort, getEnrolledPilotCohort } = require('./pilot-file-cohort');
 
 // Private, non-forgeable bindings between bridged control content and the exact
 // captured seed capability it was materialized from, and between a produced
@@ -268,6 +268,23 @@ function buildComponentCutBinding({ verifiedCut, dbBinding, fileBinding, current
   });
 }
 
+function exactV11WeightPreferenceBinding(binding, enrollment) {
+  const exactFlags = binding?.careEnabled === true && binding.weightPreferenceEnabled === true &&
+    binding.lengthEnabled !== true && binding.lengthPreferenceEnabled !== true &&
+    binding.careContinuityEnabled !== true && binding.continuityEnabled !== true &&
+    binding.birthEnabled !== true && binding.reservedPublication !== true &&
+    binding.recoveryEnabled !== true && binding.authOutboxEnabled !== true;
+  if (!exactFlags) return false;
+  if (enrollment !== null && enrollment !== undefined) {
+    return enrollment.contractVersion === 11 &&
+      require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrollment);
+  }
+  // Initial C1 provenance intentionally has no authenticated-continuation enrollment
+  // payload. Its source contract is the constructor-owned cohort binding protected by
+  // the genuine care-read admission asserted at the bridge entry above.
+  return true;
+}
+
 function bridgeCutDeltaToControl({
   verifiedCut,
   candidate = null,
@@ -290,10 +307,17 @@ function bridgeCutDeltaToControl({
   if (!isGenuineVerifiedCut) throw new Error('Genuine verified component capability required before source cursors');
   const dbBinding = validateEnrolledPilotLedger(source.dbLedger);
   const fileBinding = validateEnrolledPilotCohort(source.fileCohort);
+  const enrolledCohort = getEnrolledPilotCohort(source.fileCohort);
+  if (!enrolledCohort || enrolledCohort !== fileBinding) throw new Error('Private enrolled cohort facts are required');
   if (fileBinding.careEnabled) {
     require('./pilot-component-authority').assertCareReadAdmission(careReadAdmission, source.fileCohort, 'bridge', careReadScope);
   }
-  const verifiedWire = getVerifiedCutProvenance(verifiedCut)?.candidate;
+  const verifiedProvenance = getVerifiedCutProvenance(verifiedCut);
+  const v11WeightPreference = exactV11WeightPreferenceBinding(enrolledCohort, verifiedProvenance?.enrollment);
+  if (enrolledCohort.weightPreferenceEnabled === true && !v11WeightPreference) {
+    throw new Error('Enrolled weight preference source contract is not the exact v11 care-only tuple');
+  }
+  const verifiedWire = verifiedProvenance?.candidate;
   if (!verifiedWire || (candidate && canonicalJson(candidate) !== canonicalJson(verifiedWire))) {
     throw new Error('Verified cut wire provenance mismatch');
   }
@@ -321,7 +345,10 @@ function bridgeCutDeltaToControl({
     currentFileCursor
   });
 
-  const controlView = materializeLegacyControlView({
+  const materializeControlView = v11WeightPreference
+    ? materializeV11WeightPreferenceControlView
+    : materializeLegacyControlView;
+  const controlView = materializeControlView({
     seedTables,
     seedFiles,
     dbTransactions: dbRange,

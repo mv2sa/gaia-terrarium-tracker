@@ -40,7 +40,6 @@ const { BlockedStateError } = require('./file-errors');
 const bootstrapRegistry = createBootstrapTokenRegistry();
 const authenticatedSources = new WeakMap();
 const authenticatedSourcePaths = new Map();
-
 function getAuthenticatedSourceBinding(source) {
   const dbPath = source?.dbLedger && require('./pilot-ledger').getEnrolledPilotLedger(source.dbLedger)?.dbPath;
   const journalRoot = source?.fileCohort && require('./pilot-file-cohort').getEnrolledPilotCohort(source.fileCohort)?.journalRoot;
@@ -53,12 +52,10 @@ function getAuthenticatedSourceBinding(source) {
   assertCurrentComponentSession({ authority: binding.authority, session: binding.session, source });
   return binding;
 }
-
 function getAuthenticatedBindingForCohort(cohort) {
   const journal = require('./pilot-file-cohort').getEnrolledPilotCohort(cohort)?.journalRoot;
   return authenticatedSources.get(cohort) || authenticatedSourcePaths.get(journal) || null;
 }
-
 function assertAuthenticatedFileWriter(cohort, filePath = null, opCap = null) {
   const journal = require('./pilot-file-cohort').getEnrolledPilotCohort(cohort)?.journalRoot;
   const binding = authenticatedSources.get(cohort) || authenticatedSourcePaths.get(journal);
@@ -178,6 +175,10 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       signedEnrollPayload.enabledCohorts.includes('care_length_append'));
     const preferenceDeclared = Boolean(Array.isArray(signedEnrollPayload.enabledCohorts) &&
       signedEnrollPayload.enabledCohorts.includes('care_preference_replace'));
+    const weightPreferenceDeclared = Boolean(Array.isArray(signedEnrollPayload.enabledCohorts) &&
+      signedEnrollPayload.enabledCohorts.includes('care_weight_unit_preference_replace'));
+    const weightPreferenceV11 = signedEnrollPayload.contractVersion === 11 &&
+      require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(signedEnrollPayload);
     const careContinuityDeclared = signedEnrollPayload.contractVersion === 10 && require('./pilot-care-continuity-contract')
       .isCareContinuityEnrollment(signedEnrollPayload);
     // Protected care pending wins before source allocation validation, reopening,
@@ -196,16 +197,19 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       const allowedCareCohorts = ['observation_append', 'profile_put', 'profile_delete', 'care_append',
         ...(lengthDeclared ? ['care_length_append'] : []),
         ...(preferenceDeclared ? ['care_preference_replace'] : []),
+        ...(weightPreferenceDeclared ? ['care_weight_unit_preference_replace'] : []),
         ...(careContinuityDeclared ? ['continuity_merge'] : [])];
-      if (![7, 8, 9].includes(signedEnrollPayload.contractVersion) && !careContinuityDeclared ||
-          (lengthDeclared !== ([8, 9, 10].includes(signedEnrollPayload.contractVersion))) ||
-          (preferenceDeclared !== ([9, 10].includes(signedEnrollPayload.contractVersion))) ||
-          signedEnrollPayload.enabledCohorts.some(name => !allowedCareCohorts.includes(name))) {
+      if (![7, 8, 9].includes(signedEnrollPayload.contractVersion) && !careContinuityDeclared && !weightPreferenceV11 ||
+            (lengthDeclared !== ([8, 9, 10].includes(signedEnrollPayload.contractVersion))) ||
+            (preferenceDeclared !== ([9, 10].includes(signedEnrollPayload.contractVersion))) ||
+            (weightPreferenceDeclared !== weightPreferenceV11) ||
+            signedEnrollPayload.enabledCohorts.some(name => !allowedCareCohorts.includes(name))) {
         throw new BlockedStateError('Signed care optional combination is not qualified');
       }
       const enrolledSource = require('./pilot-file-cohort').validateEnrolledPilotCohort(fileCohort);
         if (!enrolledSource.careEnabled || Boolean(enrolledSource.lengthEnabled) !== lengthDeclared ||
             Boolean(enrolledSource.lengthPreferenceEnabled) !== preferenceDeclared ||
+            Boolean(enrolledSource.weightPreferenceEnabled) !== weightPreferenceDeclared ||
             Boolean(enrolledSource.careContinuityEnabled) !== careContinuityDeclared ||
           enrolledSource.terrariumId !== state.terrariumId ||
           path.resolve(enrolledSource.journalRoot) !== path.resolve(state.journalRoot) ||
@@ -289,12 +293,14 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
       careEnabled: careDeclared,
       lengthEnabled: lengthDeclared,
       lengthPreferenceEnabled: preferenceDeclared,
+      weightPreferenceEnabled: weightPreferenceDeclared,
       fault
     });
 
     const intents = listPreparedIntents(path.join(state.journalRoot, 'intents'));
     if (intents.length > 0) {
-      const careIntent = intents.find(entry => entry.intent && ['care_append', 'care_length_append', 'care_preference_replace'].includes(entry.intent.kind));
+      const careIntent = intents.find(entry => entry.intent &&
+        ['care_append', 'care_length_append', 'care_preference_replace', 'care_weight_unit_preference_replace'].includes(entry.intent.kind));
       if (careIntent) {
         throw new BlockedStateError('Cold bootstrap refused: an uncertain pending care append must be explicitly recovered',
           { reason: 'CARE_PENDING_UNCERTAIN_APPEND', operationId: careIntent.intent.transactionId });
@@ -399,13 +405,14 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         candidateChain: proof.candidateChain,
         expectedSeedSha: state.seedSha256,
         state,
-        lengthPreferenceEnabled: preferenceDeclared
+        lengthPreferenceEnabled: preferenceDeclared,
+        weightPreferenceEnabled: weightPreferenceDeclared
       });
 
       const pubsDir = path.join(state.journalRoot, 'publications');
       const stateDir = path.join(state.journalRoot, 'state');
       const pubsLogPath = path.join(pubsDir, 'publications.jsonl');
-      const parsedLog = parsePilotPublicationsLogStrict(pubsLogPath);
+      const parsedLog = parsePilotPublicationsLogStrict(pubsLogPath, { allowWeightPreference: weightPreferenceDeclared });
 
       validateExactLatestHistoryAndCheckpoints({
         pubsDir,
@@ -414,7 +421,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         latestCandidate,
         careEnabled: careDeclared,
         lengthEnabled: lengthDeclared,
-        lengthPreferenceEnabled: preferenceDeclared
+        lengthPreferenceEnabled: preferenceDeclared,
+        weightPreferenceEnabled: weightPreferenceDeclared
       });
 
       validateRawObservationsOnDisk({
@@ -427,7 +435,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         continuityEnabled: Boolean(continuity),
         careEnabled: careDeclared,
         lengthEnabled: lengthDeclared,
-        lengthPreferenceEnabled: preferenceDeclared
+        lengthPreferenceEnabled: preferenceDeclared,
+        weightPreferenceEnabled: weightPreferenceDeclared
       });
       require('./pilot-component-authority-files').assertSealedFileState({
         fileCohort, authority, enrollmentOrState: state, expected: proof.signedHead.payload.sealedFileState,
@@ -513,6 +522,7 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         careEnabled: careDeclared,
         lengthEnabled: lengthDeclared,
         lengthPreferenceEnabled: preferenceDeclared,
+        weightPreferenceEnabled: weightPreferenceDeclared,
         cohort: careDeclared ? fileCohort : null,
         sourceLedger: careDeclared ? dbLedger : null
       };
@@ -522,7 +532,8 @@ function bootstrapColdComponentCore(options = {}, preopenedCare = null) {
         allFilePublications,
         continuityEnabled: Boolean(continuity),
         careReadAdmission: preopenedCare?.careReadAdmission || null,
-        sourceLedger: careDeclared ? dbLedger : null
+        sourceLedger: careDeclared ? dbLedger : null,
+        weightPreferenceEnabled: weightPreferenceDeclared
       });
       metrics.foldMs = Date.now() - startFoldMs;
 

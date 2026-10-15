@@ -36,7 +36,7 @@ const NATIVE_WRITERS = {
   'native-registry': { kind: 'native', categories: ['registry', 'core'] },
   'native-baseline': { kind: 'native', categories: ['baseline', 'core'] },
   'native-config': { kind: 'native', categories: ['config', 'core'] },
-  'native-prefs': { kind: 'native', categories: ['prefs', 'care_preference', 'core'] },
+  'native-prefs': { kind: 'native', categories: ['prefs', 'care_preference', 'care_weight_unit_preference', 'core'] },
   'native-care': { kind: 'native', categories: ['care', 'core'] },
   'native-obs': { kind: 'native', categories: ['obs', 'observations'] },
   'native-profile': { kind: 'native', categories: ['profile', 'profile_authority'] },
@@ -66,7 +66,7 @@ function checkCaps({ category, path: relPath, size }) {
     }
   }
 
-  if (cat === 'prefs' || cat === 'care_preference' || normalized.includes('preference')) {
+  if (cat === 'prefs' || cat === 'care_preference' || cat === 'care_weight_unit_preference' || normalized.includes('preference')) {
     if (size > CAP_CARE_PREFERENCE) {
       throw new CapsExceededError(
         `File ${relPath} exceeds care preference cap: ${size} > ${CAP_CARE_PREFERENCE} bytes`,

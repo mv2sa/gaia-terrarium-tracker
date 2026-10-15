@@ -22,12 +22,15 @@ async function createEnrolledCareFixture({
   scale = 4,
   lengthEnabled = false,
   lengthPreferenceEnabled = false,
+  weightPreferenceEnabled = false,
+  mutateWeightPreference = null,
   beforeEnroll = null
 } = {}) {
   if (typeof scratchRoot !== 'string' || !path.isAbsolute(scratchRoot)) {
     throw new TypeError('createEnrolledCareFixture requires an absolute scratchRoot');
   }
   if (lengthPreferenceEnabled && !lengthEnabled) throw new TypeError('Preference fixture requires lengthEnabled');
+  if (weightPreferenceEnabled && lengthEnabled) throw new TypeError('Weight preference fixture cannot combine with lengthEnabled');
   fs.mkdirSync(scratchRoot, { recursive: true, mode: 0o700 });
   const authorityRoot = path.join(scratchRoot, 'authority');
   const { authority, trustedPin } = provisionFixtureAuthority({ authorityRoot });
@@ -35,7 +38,7 @@ async function createEnrolledCareFixture({
   const dbFixture = createPilotDbFixture({ scratchRoot: path.join(scratchRoot, 'db'), scale, terrariumId });
   const fileFixture = createPilotFileFixture({
     root: path.join(scratchRoot, 'files'), terrariumId, historyRows, careEnabled: true,
-    lengthEnabled, lengthPreferenceEnabled
+    lengthEnabled, lengthPreferenceEnabled, weightPreferenceEnabled
   });
   const source = { dbLedger: dbFixture.ledger, fileCohort: fileFixture.cohort };
 
@@ -77,6 +80,17 @@ async function createEnrolledCareFixture({
       roots: fileFixture.roots, terrariumId, residentId: fileFixture.residentActive, unit: 'mm'
     });
   }
+  if (weightPreferenceEnabled) {
+    await require('./pilot-file-weight-preference').generateInitialNativeWeightPreference({
+      roots: fileFixture.roots, terrariumId, residentId: fileFixture.residentActive, unit: 'g'
+    });
+    if (mutateWeightPreference) {
+      const preferencePath = path.join(fileFixture.roots.N, terrariumId, 'care', 'resident-weight-preferences.json');
+      const document = JSON.parse(fs.readFileSync(preferencePath, 'utf8'));
+      mutateWeightPreference(document, fileFixture.residentActive, fileFixture.residentArchived);
+      fs.writeFileSync(preferencePath, `${JSON.stringify(document)}\n`, { mode: 0o600 });
+    }
+  }
 
   const seedRoot = path.join(scratchRoot, 'seed');
   fs.mkdirSync(seedRoot, { mode: 0o700 });
@@ -96,6 +110,7 @@ async function createEnrolledCareFixture({
     ledgerPath: path.join(fileFixture.roots.N, terrariumId, 'care', 'resident-weights.jsonl'),
     lengthLedgerPath: path.join(fileFixture.roots.N, terrariumId, 'care', 'resident-lengths.jsonl'),
     preferencePath: path.join(fileFixture.roots.N, terrariumId, 'care', 'resident-length-preferences.json'),
+    weightPreferencePath: path.join(fileFixture.roots.N, terrariumId, 'care', 'resident-weight-preferences.json'),
     cleanup() {
       try { fileFixture.cohort.close(); } catch (_) {}
       try { dbFixture.close(); } catch (_) {}
