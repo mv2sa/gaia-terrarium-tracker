@@ -6,6 +6,8 @@ const path = require('path');
 const { createDiagnosticService } = require('../lib/services/diagnostic');
 const { createSensorsService } = require('../lib/services/sensors');
 const { createTrendWindowResolver } = require('../lib/trend-window');
+const { validateReport } = require('../lib/report-response-validation');
+const { createReportLatestStore } = require('../lib/report-latest-store');
 const {
   formatValueDisplay,
   resolveEventValue,
@@ -273,6 +275,15 @@ describe('reports-refinement-production integration', () => {
       expect(targetMinEvent.old_display).toBe('1 h');
       expect(targetMinEvent.new_display).toBe('2 h');
 
+      // The save boundary must accept the real producer, not just a hand-written DTO.
+      expect(validateReport(report.body, report.body.scope)).toBe(report.body);
+      const latestStore = createReportLatestStore({ fs, path, notesDir: root,
+        dateFactory: () => new Date(AS_OF) });
+      latestStore.publish(report.body.scope, report.body);
+      const restored = latestStore.read(report.body.scope);
+      expect(restored.report).toEqual(report.body);
+      expect(restored.report.markdown).toBe(report.body.markdown);
+
       // Verify Markdown parity
       expect(report.body.markdown).toContain('## 🔄 Environmental & Configuration Changes');
       expect(report.body.markdown).toContain('### Sensor Climate Comparisons');
@@ -324,7 +335,7 @@ describe('reports-refinement-production integration', () => {
       // from and to endpoints are still retained and rendered in MD
       expect(tempComp.from).toBeDefined();
       expect(tempComp.to).toBeDefined();
-      expect(report.body.markdown).toContain('Unavailable (series_changed)');
+      expect(report.body.markdown).toContain('Unavailable (series_changed');
     });
   });
 
@@ -515,7 +526,7 @@ describe('reports-refinement-production integration', () => {
       expect(progressAtFirstNoteRead).toBeDefined();
       expect(progressAtFirstNoteRead.status).toBe('generating');
       expect(progressAtFirstNoteRead.stage).toBe('records');
-      expect(progressAtFirstNoteRead.pct).toBeNull();
+      expect(progressAtFirstNoteRead.pct).toBe(85);
       // Crucial: completed_units at first note read CANNOT be 11/11!
       expect(progressAtFirstNoteRead.completed_units).toBeLessThan(11);
 

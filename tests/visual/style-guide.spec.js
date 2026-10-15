@@ -126,47 +126,87 @@ async function expectReportsGuide(page, name) {
   await expect(reports.locator('.reports-enclosure-context h4')).toHaveText('Example enclosure');
   await expect(reports.locator('.reports-source-status [data-report-source-state="partial"]')).toHaveText('Partial evidence');
   await expect(reports.locator('.reports-source-status [data-report-source-state="unavailable"]')).toHaveText('Unavailable');
-  for (const state of ['Not included', 'Not applicable', 'No records in this range', 'Unavailable', 'Partial evidence', 'Not measured']) {
-    await expect(reports.locator('.reports-section-inventory')).toContainText(state);
-  }
+  await expect(reports.locator('.reports-section-inventory, .reports-details, .reports-section-text, .reports-markdown-text, .reports-saved-change, .reports-table-scroll')).toHaveCount(0);
+  await expect(reports).not.toContainText('Saved configuration changes');
+  await expect(reports).not.toContainText('Full report details');
+  await expect(reports).not.toContainText('Complete Markdown');
   await expect(reports).toContainText('Monitoring support, not veterinary advice.');
   await expect(reports).toContainText('Ambient evidence, not an animal-enclosure assessment.');
   await expect(reports.getByRole('region', { name: 'Example upper ledge Air temperature', exact: true })).toContainText('20.4 h');
   await expect(reports.getByRole('region', { name: 'Example room reference Relative humidity', exact: true })).toContainText('Not measured');
-  const details = reports.locator('.reports-details');
-  const disclosure = details.locator(':scope > summary');
-  await expect(disclosure).toHaveText('Full report details');
-  for (const control of [disclosure, reports.getByRole('button', { name: 'Generate report', exact: true }), reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true })]) {
+  await expect(reports.locator('.reports-snapshot-label')).toHaveText('Saved snapshot · 2026-07-10T12:00:01Z. Not live data.');
+  await expect(reports.locator('.reports-error')).toContainText('The previous server snapshot was not replaced.');
+  await expect(reports.locator('.reports-targets')).toContainText('Not configured');
+  const configuredWordsWhole = await reports.locator('.reports-summary-values dd').evaluateAll(values => values
+    .filter(value => value.textContent === 'Not configured').every(value => {
+      const range = document.createRange();
+      range.setStart(value.firstChild, 4);
+      range.setEnd(value.firstChild, value.textContent.length);
+      return range.getClientRects().length === 1;
+    }));
+  expect(configuredWordsWhole, 'Target availability words remain readable without breaking inside configured').toBe(true);
+  const progress = reports.locator('.reports-progress');
+  await expect(progress).toHaveCount(2);
+  await expect(reports.locator('progress')).toHaveCount(0);
+  await expect(progress.first().getByRole('status')).toHaveText('Reading enclosure history through 2026-07-09');
+  await expect(progress.first().locator('.reports-progress-message p')).toHaveText('250 of 1000 history rows completed in this stage');
+  await expect(progress.last().locator('.reports-progress-message p')).toHaveText('2 windows completed in this stage · total unavailable');
+  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['10%', '40%']);
+  for (const [index, value] of ['10', '40'].entries()) {
+    const example = progress.nth(index);
+    const bar = example.getByRole('progressbar');
+    await expect(bar).toHaveAttribute('aria-valuemin', '0');
+    await expect(bar).toHaveAttribute('aria-valuemax', '100');
+    await expect(bar).toHaveAttribute('aria-valuenow', value);
+    await expect(bar).toHaveAttribute('aria-live', 'off');
+    await expect(example.getByRole('status')).toHaveCount(1);
+    await expect(example.getByRole('status')).toHaveAttribute('aria-live', 'polite');
+    await expect(example.getByRole('status')).toHaveAttribute('aria-atomic', 'true');
+    const fill = await bar.locator('.reports-progress-fill').boundingBox();
+    expect(fill.width / (await bar.boundingBox()).width).toBeCloseTo(Number(value) / 100, 2);
+  }
+  const comparison = reports.locator('.reports-change-card');
+  await expect(comparison.locator('.reports-coverage-notice')).toContainText('Limited time coverage.');
+  await expect(comparison.locator('.reports-coverage-notice')).toContainText('Requested range: 2026-07-01 – 2026-07-10');
+  await expect(comparison.locator('.reports-coverage-notice')).toContainText('Covered hours differ or are incomplete');
+  await expect(comparison).toContainText('Partial date · 2026-07-10T00:00:00Z – 2026-07-10T12:00:00Z');
+  await expect(comparison).toContainText('75% coverage · 9 h supported of 12 h · 12 samples');
+  await expect(reports.locator('.reports-changes > .reports-change-group').last()).toContainText('Room reference');
+  await expect(reports.locator('.reports-changes > .reports-change-group').last()).toContainText('Not measured · Not configured');
+  const disclosures = reports.locator('.reports-info');
+  await expect(disclosures).toHaveCount(2);
+  for (const control of [
+    ...await disclosures.locator(':scope > summary').all(),
+    reports.getByRole('button', { name: 'Generate report', exact: true }),
+    reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true }),
+    reports.getByRole('button', { name: 'Reload saved report', exact: true }),
+    reports.getByRole('button', { name: 'Use selected enclosure: Example enclosure', exact: true })
+  ]) {
     expect((await control.boundingBox()).height, 'Reports actions and disclosure retain 44px touch targets').toBeGreaterThanOrEqual(44);
   }
-  await disclosure.click();
-  await expect(details).toHaveJSProperty('open', true);
-  await expect(details).toContainText('Schedule-aligned associations do not establish causation.');
-  const table = reports.getByRole('region', { name: 'Example report evidence table', exact: true });
-  await expect(table).toHaveAttribute('tabindex', '0');
-  await expect(table.locator('tbody tr')).toHaveCount(2);
-  await expect(table.locator('th[scope="col"]')).toHaveCount(3);
-  const outer = await reports.boundingBox();
-  const inner = await table.boundingBox();
-  expect(inner.x).toBeGreaterThanOrEqual(outer.x);
-  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
-  const scrollEvidence = await table.evaluate(container => {
-    container.scrollLeft = container.scrollWidth;
-    const lastColumn = container.querySelector('th:last-child').getBoundingClientRect();
-    const bounds = container.getBoundingClientRect();
-    const reachable = lastColumn.left >= bounds.left && lastColumn.right <= bounds.right;
-    container.scrollLeft = 0;
-    return { reachable };
-  });
-  expect(scrollEvidence.reachable, 'The final evidence column remains reachable inside its local scroll region').toBe(true);
-  await details.locator('.reports-section-text > summary').click();
-  await expect(details.locator('.reports-markdown-text')).toBeVisible();
-  // This is the complete named widget, including source states, retry, safety, tables and Markdown.
+  for (const disclosure of await disclosures.all()) {
+    await expect(disclosure).toHaveJSProperty('open', false);
+    const summary = disclosure.locator(':scope > summary');
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(disclosure).toHaveJSProperty('open', true);
+    await expect(disclosure.locator('p')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(disclosure).toHaveJSProperty('open', false);
+  }
+  await reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true }).focus();
+  await expect(reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true })).toBeFocused();
+  expect(await reports.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  // Complete named widget: saved snapshot, cumulative/held progress, safety, targets and limited comparisons.
   // No viewport crop, mask, relaxed pixel threshold or unrelated golden update is used.
   await expect(reports).toHaveScreenshot(`style-guide-reports-${name}.png`, {
     animations: 'disabled',
     maxDiffPixelRatio: 0.005
   });
+  const finalCapture = test.info().outputPath(`reports-final-${name}.png`);
+  await reports.screenshot({ path: finalCapture, animations: 'disabled' });
+  await test.info().attach(`reports-final-${name}`, { path: finalCapture, contentType: 'image/png' });
 }
 
 test('style guide desktop baseline', async ({ page }) => {

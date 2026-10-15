@@ -2,14 +2,103 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports diligence repairs are deployed as 3.13.4; exact source, external version, health and preserved bindings are verified."
-next: "Owner checks the deployed Reports workflow; physical Android acceptance remains distinct. Keep unrelated AI/provider and operational holds in place."
-updated: "2026-10-14"
+current: "Reports feedback implemented and independently approved; focused backend, browser and visual checks pass; exact release gate and delivery next."
+next: "Finish test organization, exact local gates and authorized app-only delivery; then Owner verification and safe cleanup."
+updated: "2026-10-15"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Reports feedback execution brief (2026-10-15)
+
+The Owner authorizes this bounded refinement through implementation, tests, independent review,
+normal PR/merge, documentation, app-only deployment and safe cleanup. Earlier receipts below remain
+historical evidence; they do not establish acceptance of this new candidate.
+
+**Observable outcome:** opening Reports restores the enclosure's latest completed server-saved
+snapshot without regeneration. The tab ends after climate/reference **What changed** cards, while
+complete evidence remains in the exact Markdown download. Generation shows a cumulative,
+left-to-right fill rather than stage-local resets or indeterminate bouncing. Limited recorded
+periods remain useful and visibly qualified rather than hiding every available value.
+
+### Settled scope and boundaries
+
+- Remove **Saved configuration changes**, section inventory, full-details disclosure and inline
+  Markdown viewer from the tab. Remove their rendering work, not merely their visible containers.
+  Preserve the eleven section choices, climate/target summaries and complete downloaded evidence.
+- Use real acquisition/calculation checkpoints and work counts, with monotonic cumulative
+  workflow progress. Unknown totals hold the confirmed fill and show ongoing work. No elapsed-time
+  percentage, fake ETA, artificial delay or second history scan just to count work.
+- Prefer existing complete-date comparisons. When fewer than two supported complete dates exist,
+  use distinct installation-local date windows clipped to the report interval, including partial
+  dates. Show actual endpoint bounds, values and support/coverage. One window has no invented
+  delta. Missing continuity stays unverified; changed producer/calibration stays non-comparable.
+  Partial measurement/time coverage remains visible and is not a trend or causal conclusion.
+- Keep one private server-saved complete deterministic report per canonical registered scope,
+  including its exact Markdown. Owner/Keeper generation uses an authenticated mutation operation;
+  latest retrieval and legacy generation remain read-only. No report history, schedule or AI.
+  Preserve the previous slot on definite pre-publication failure. Distinguish post-publication
+  durability uncertainty explicitly; reconcile by validated latest retrieval, never automatic
+  generation retry or a false saved/previous-preserved claim. A restart preserves completed
+  snapshots, not unfinished generation. Derived artifacts are excluded from backups and restore.
+- Scope/account/workspace transitions must never expose another scope's saved result. A same-scope
+  prior result remains downloadable during regeneration or failure. Draft choices do not relabel
+  its recorded date/range/name/units. Demo uses synthetic responses without real persistence.
+
+### Ownership, evidence path and delivery gates
+
+Parent owns integration, shared HTTP/DTO contracts, documentation, independent acceptance,
+release and rollout. Disjoint specialists own comparison/model/export logic, progress/acquisition
+work, durable storage/routes/authorization, and frontend/design. Heavy validation stays serialized;
+no root sessions or monitoring agents are created. Completion hooks are supported; the host does
+not expose authoritative five-minute watchdog coverage, so that coverage is not promised.
+
+Baseline is merged source `ab377aac`. Unrelated staged recovery source/tests and artwork were
+returned to the primary checkout with exact blob/content verification before task edits; primary
+`master` was fast-forwarded without including that work in this candidate. Focused model, storage,
+authorization, backup-exclusion and frontend/browser checks precede the independent integrated
+review and exact `npm run ci:all` gate. Review must cover failure/concurrency/restore boundaries,
+partial dates/DST, source preservation, hydration races, no-reset progress, and exact download
+parity. Intentional style-guide/mobile baselines move with the UI. Merge, immutable publication,
+reviewed locked app-only rollout and actual revision/health verification remain separate gates.
+
+### Focused verification and correction checkpoint
+
+Parent independently passed **815 tests across 48 focused report/diagnostic suites**, with strict
+100% statements, branches, functions and lines across report context, latest storage and persisted
+response validation. Separate comparison/progress checks cover canonical supported intervals,
+lineage, partial dates/DST, legacy compatibility and cumulative work progress. These checks overlap;
+their counts are not summed as a repository total.
+
+The complete native production report now passes the save/read boundary, including formatted saved
+configuration values, Fahrenheit telemetry and registered room-reference evidence. Read validation
+uses the same value formatter as the producer, accepts its bounded unavailable-reference reasons,
+and preserves optional legacy endpoint fields without manufacturing data. A producer reason guard
+keeps reference scopes and deselected sources explicitly not included; registered reference-scope
+generation and exact latest readback are tested with real loader metadata shapes.
+
+Parent also passed **172 focused frontend tests**, the frontend build and measured bundle gate,
+**all eight Reports browser cases** and **three Reports visual cases** with the official prepared
+toolset, `CI=1` and isolated servers. The unmocked browser case saves a complete synthetic report,
+reloads it without another POST and downloads its exact Markdown. Browser checks cover delayed
+and background completion, scope/history races, retained downloads after failure, keyboard access
+and 320px at 200% text. Independent visual inspection passed all six desktop/tablet/mobile/large-text
+captures; only the three intentional Reports baselines changed. Static images do not prove progress
+motion or screen-reader behavior, and these are not physical-device acceptance claims.
+
+Independent comparison/progress, storage/security and integrated source/UX reviews approve their
+corrected scopes. Exact `npm run ci:all` acceptance still precedes release. Two newly oversized test
+files are being split without dropping cases or assertions; no size/dead-code baseline is relaxed.
+The private app-only execution envelope was independently reviewed and its final mechanical
+admission-order correction was verified with a failing-old/passing-new regression and **79**
+synthetic helper/envelope tests. No live deployment step has run at this checkpoint.
+
+**Holds retained:** no provider/AI activation, Pi/hardware operation, recovery/schema/migration,
+care/sensor-history rewrite, credential change, retention expansion or GC. Deployment is not Owner
+or physical Android acceptance. No full-gate acceptance, release publication or deployment result
+is claimed at this checkpoint.
 
 ## Reports diligence delivered as 3.13.4 (2026-10-14)
 

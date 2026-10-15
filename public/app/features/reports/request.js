@@ -1,16 +1,17 @@
-import { validateReport } from './view-model.js';
+import { validateSnapshot } from './view-model.js';
 import { renderReport } from './render.js';
 import { renderProgress } from './progress.js';
 
 const DEADLINE_MS = 20 * 60 * 1000;
 const POLL_MS = 1000;
 export const workspaceKey = ctx => [ctx.state.evidenceEpoch || 0, ctx.state.demoModeActive,
-  ctx.state.demoTerrariumId, ctx.state.activeTerrarium].join('|');
+  ctx.state.demoTerrariumId, ctx.state.activeTerrarium, ctx.state.auth?.userId, ctx.state.auth?.role,
+  ctx.state.auth?.authenticated].join('|');
 
 export function clearResult(doc) {
   doc.getElementById('reports-result').hidden = true;
   doc.getElementById('btn-download-report').disabled = true;
-  for (const id of ['reports-metadata', 'reports-summary', 'reports-details-content', 'reports-markdown-text']) {
+  for (const id of ['reports-metadata', 'reports-summary']) {
     doc.getElementById(id).replaceChildren();
   }
 }
@@ -21,6 +22,9 @@ function elapsed(ms) {
 }
 
 function failureMessage(error) {
+  if (error?.code === 'REPORT_SAVE_FAILED') return 'The new report could not be saved. The previous server snapshot was not replaced. Reload the saved report or try generation again.';
+  if (error?.code === 'REPORT_SAVE_UNCERTAIN') return 'The new report may have been saved, but saving could not be confirmed. Check the saved report before generating again. The snapshot shown may not be the latest.';
+  if (['REPORT_IN_PROGRESS', 'REPORT_GENERATION_IN_PROGRESS'].includes(error?.code)) return 'A report is already being generated for this enclosure. Wait, then reload the saved report or try again.';
   if (error?.code === 'REPORT_TIMEOUT') return 'Report generation timed out after 20 minutes. Nothing was downloaded. Try again or choose a shorter range.';
   if (error?.message === 'REPORT_RESPONSE_INVALID') return 'The report response could not be read. Try again.';
   if (error?.code === 'DATA_REPORT_RANGE_INVALID') return 'The server could not use this date range. Review the dates and try again.';
@@ -29,12 +33,14 @@ function failureMessage(error) {
 
 export async function generateReport(ctx, selection) {
   const view = ctx.state.reportsView;
-  if (view.busy || view.scopeBlocked || selection.scopeId !== ctx.state.activeTerrarium
+  if (view.busy || view.saveUncertain || view.scopeBlocked || selection.scopeId !== ctx.state.activeTerrarium
     || selection.scopeId !== view.scopeId
     || !ctx.state.terrariumsRegistry.some(scope => scope.id === selection.scopeId && scope.role !== 'reference')) return;
   const doc = ctx.deps.document;
   const ports = view.ports;
   const generation = ++view.generation;
+  view.latestIdentity = (view.latestIdentity || 0) + 1;
+  view.latestCancel?.();
   const workspace = workspaceKey(ctx);
   const controller = new AbortController();
   const startedAt = Date.now();
@@ -58,17 +64,17 @@ export async function generateReport(ctx, selection) {
   const cleanup = () => { clearTimeout(deadline); clearTimeout(pollTimer); clearInterval(clock); controller.abort(); pollController?.abort(); };
   view.cancel = () => { cleanup(); stop(Object.assign(new Error('Report cancelled'), { code: 'REPORT_CANCELLED' })); };
   view.busy = true;
-  view.result = null;
   ctx.state.dataReportGenerating = true;
-  clearResult(doc);
   errorNode.hidden = true;
   errorNode.textContent = '';
   progress.hidden = false;
-  renderProgress(doc, { action: 'Preparing report…' });
+  renderProgress(doc, {}, { reset: true });
   doc.getElementById('reports-progress-elapsed').textContent = '0s elapsed';
   doc.getElementById('reports-progress-notice').hidden = true;
   status.textContent = '';
   status.hidden = true;
+  doc.getElementById('reports-snapshot-status').hidden = true;
+  doc.getElementById('btn-reload-report').disabled = true;
   doc.getElementById('reports-form').setAttribute('aria-busy', 'true');
   button.disabled = true;
   button.textContent = 'Generating…';
@@ -100,23 +106,29 @@ export async function generateReport(ctx, selection) {
   }
   pollTimer = setTimeout(poll, POLL_MS);
   try {
-    const report = await wait(ports.requestReport(request));
+    const snapshot = await wait(ports.requestReport(request));
     if (!current()) return;
-    validateReport(report, selection.scopeId);
-    renderReport(ctx, report);
+    validateSnapshot(snapshot, selection.scopeId);
+    const report = snapshot.report;
+    renderReport(ctx, report, snapshot);
     if (!current()) return;
     view.result = report;
+    view.snapshot = snapshot;
+    view.saveUncertain = false;
     view.installationTimezone = report.period.timezone;
-    status.textContent = 'Report ready. Review the summary, expand the full details, or download Markdown.';
+    renderProgress(doc, {}, { complete: snapshot.status === 'saved' });
+    status.textContent = snapshot.status === 'saved' ? 'Report ready and saved. Download Markdown for the complete report.' : 'Demo report ready. Synthetic reports are not saved.';
     status.hidden = false;
     button.textContent = 'Generate report';
   } catch (error) {
     if (!current() || error?.code === 'REPORT_CANCELLED') return;
     errorNode.textContent = failureMessage(error);
     errorNode.hidden = false;
-    status.textContent = 'Report generation failed. Retry is available.';
-    status.hidden = false;
-    button.textContent = 'Retry report';
+    view.saveUncertain = error?.code === 'REPORT_SAVE_UNCERTAIN';
+    doc.getElementById('btn-reload-report').textContent = view.saveUncertain ? 'Check saved report' : 'Reload saved report';
+    status.textContent = view.saveUncertain ? '' : `Report generation failed.${view.result ? ' The previously loaded snapshot is still shown.' : ''} Retry is available.`;
+    status.hidden = view.saveUncertain;
+    button.textContent = view.saveUncertain ? 'Generate report' : 'Retry report';
   } finally {
     cleanup();
     if (ctx.state.reportsView === view && generation === view.generation) {
@@ -125,8 +137,9 @@ export async function generateReport(ctx, selection) {
       ctx.state.dataReportGenerating = false;
       progress.hidden = true;
       doc.getElementById('reports-form').setAttribute('aria-busy', 'false');
-      button.disabled = view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium
+      button.disabled = view.saveUncertain || view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium
         || !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId && scope.role !== 'reference');
+      doc.getElementById('btn-reload-report').disabled = view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium;
     }
   }
 }

@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const request = require('supertest');
+const { migrateLegacyOccupancy } = require('../../lib/occupancy-authority');
 const roots = new Set();
 
 function makeServer() {
@@ -20,7 +21,7 @@ function makeServer() {
   fs.mkdirSync(publicDir, { recursive: true });
   fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify({
     default_terrarium: 'primary',
-    terrariums: [{ id: 'primary', name: 'Primary', species: 'Synthetic fixture', theme: 'tropical', has_sensors: false, has_camera: false }]
+    terrariums: [{ id: 'primary', aliases: ['primary-room'], name: 'Primary', species: 'Synthetic fixture', theme: 'tropical', has_sensors: false, has_camera: false }]
   }));
   fs.writeFileSync(path.join(notesDir, 'primary', 'enclosure_baseline.json'), JSON.stringify({
     resident: { id: 'real-resident', name: 'PRIVATE_REAL_RESIDENT', species: 'Example' },
@@ -95,6 +96,28 @@ test('the mounted server exposes Reports to Owner/Keeper while legacy report end
     expect(progress.status).toBe(200);
     expect(progress.body.status).toBe('idle');
   }
+  expect(fs.existsSync(path.join(root, 'notes', 'primary', '.keeper-reports', 'latest.json'))).toBe(false);
+  const saved = await request(app).post('/api/reports?terrarium=primary&timeframe=3&sensors=false').set('Cookie', ownerCookie);
+  expect(saved.status).toBe(200);
+  expect(saved.headers['cache-control']).toBe('private, no-store');
+  expect(saved.body).toMatchObject({
+    contract_version: 'keeper-report-latest-v1', scope: { id: 'primary', kind: 'enclosure' }, status: 'saved'
+  });
+  expect(saved.body.report.contract_version).toBe('keeper-report-v1');
+  expect(fs.statSync(path.join(root, 'notes', 'primary', '.keeper-reports')).mode & 0o777).toBe(0o700);
+  expect(fs.statSync(path.join(root, 'notes', 'primary', '.keeper-reports', 'latest.json')).mode & 0o777).toBe(0o600);
+  for (const cookie of [ownerCookie, keeperCookie]) {
+    const latest = await request(app).get('/api/reports/latest?terrarium=primary').set('Cookie', cookie);
+    expect(latest.status).toBe(200);
+    expect(latest.headers['cache-control']).toBe('private, no-store');
+    expect(latest.body).toEqual(saved.body);
+  }
+  const aliasRead = await request(app).get('/api/reports/latest?terrarium=primary-room').set('Cookie', ownerCookie);
+  expect(aliasRead.status).toBe(400);
+  expect(aliasRead.body.code).toBe('REPORT_SCOPE_REQUIRED');
+  expect(aliasRead.headers['cache-control']).toBe('private, no-store');
+  const crossOrigin = await request(app).post('/api/reports?terrarium=primary').set('Cookie', keeperCookie).set('Origin', 'https://attacker.invalid');
+  expect(crossOrigin.status).toBe(403);
   expect((await request(app).get('/api/reports?terrarium=missing').set('Cookie', ownerCookie)).status).toBe(404);
   expect((await request(app).get('/api/reports/progress?terrarium=missing&reportId=x').set('Cookie', keeperCookie)).status).toBe(404);
 
@@ -119,9 +142,54 @@ test('a trusted server Demo request returns synthetic Reports without using real
     expect(report.body.telemetry.details.source).toBe('arcadia_demo_simulator');
     expect(report.body.markdown).toContain('Synthetic Demo evidence only');
     expect(JSON.stringify(report.body)).not.toContain('PRIVATE_REAL_');
+    const syntheticAbsent = await request(app).get('/api/reports/latest?terrarium=demo-arcadia').set('Cookie', ownerCookie);
+    expect(syntheticAbsent).toMatchObject({ status: 200, body: { status: 'absent', report: null, saved_at: null } });
+    expect(syntheticAbsent.headers['cache-control']).toBe('private, no-store');
+    const syntheticReport = await request(app).post('/api/reports?terrarium=demo-arcadia&timeframe=7').set('Cookie', ownerCookie);
+    expect(syntheticReport).toMatchObject({ status: 200, body: { status: 'synthetic', saved_at: null,
+      report: { contract_version: 'keeper-report-v1' } } });
+    expect(syntheticReport.headers['cache-control']).toBe('private, no-store');
+    expect(fs.existsSync(path.join(notesDir, 'primary', '.keeper-reports'))).toBe(false);
     expect(global.fetch).not.toHaveBeenCalled();
     expect(fs.readFileSync(path.join(notesDir, 'primary', 'enclosure_baseline.json'))).toEqual(realBaseline);
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test('latest POST accepts a canonical occupancy-seeded synthetic enclosure and its saved caretaker note', async () => {
+  const { app, root, notesDir } = makeServer();
+  const ownerCookie = await setupOwner(app, root);
+  const scope = { id: 'reports-browser-habitat', name: 'Synthetic report habitat', species: 'Synthetic species',
+    resident: 'Example resident', theme: 'wetlands', has_camera: false, has_sensors: false };
+  fs.mkdirSync(path.join(notesDir, scope.id, 'observations'), { recursive: true });
+  const registryFile = path.join(notesDir, 'terrariums.json');
+  const registry = JSON.parse(fs.readFileSync(registryFile, 'utf8'));
+  fs.writeFileSync(registryFile, JSON.stringify({ ...registry,
+    terrariums: [...registry.terrariums.filter(item => item.id !== scope.id), scope] }));
+  const resident = { id: 'report-example-resident', name: scope.resident, species: scope.species,
+    gender: 'unknown_unsexed', gender_confirmed: false, active: true };
+  const authority = migrateLegacyOccupancy({ baseline: {
+    resident, residents: [resident], primary_resident_id: resident.id, care_profiles: [], care_sheet: '', general_instructions: '',
+    enclosure: { dimensions: '', door: '', camera: '', camera_location: 'unknown' },
+    soil: { leaf_litter: '', deep_soil: '', drainage: '' },
+    environment_targets: { temperature_day: { min_c: 22, max_c: 26 }, humidity_day: { min_pct: 50, max_pct: 75 } },
+    schedules: { main_lights: [], uvb_lights: { bulb: '', last_changed_date: '', timer: [] }, fogger: [], mist_king: [],
+      ventilation: { fans: '', airflow: '', timer: [] } },
+    cleanup_crew: { springtails: [], isopods: [], other: [] }, plants: { background: [], cork_mounted: [], ground: [] }
+  }, installationTimezone: 'Etc/UTC', migrationInstant: '2020-01-01T00:00:00.000Z' });
+  fs.writeFileSync(path.join(notesDir, scope.id, 'enclosure_baseline.json'), JSON.stringify(authority));
+  const baseline = await request(app).get(`/api/baseline?terrarium=${scope.id}`).set('Cookie', ownerCookie);
+  expect(baseline.status).toBe(200);
+  expect(baseline.body.residents).toMatchObject([{ id: resident.id, name: resident.name }]);
+  const today = new Date().toISOString().slice(0, 10);
+  const note = 'Synthetic keeper note retained in the complete Markdown download.';
+  const savedNote = await request(app).post(`/api/caretaker-note?terrarium=${scope.id}`).set('Cookie', ownerCookie)
+    .send({ date: today, note });
+  expect(savedNote.status).toBe(200);
+  const generated = await request(app).post(`/api/reports?terrarium=${scope.id}&timeframe=3&sensors=true&reportId=synthetic-browser-request`)
+    .set('Cookie', ownerCookie);
+  expect(generated.status).toBe(200);
+  expect(generated.body.status).toBe('saved');
+  expect(generated.body.report.markdown).toContain(note);
 });

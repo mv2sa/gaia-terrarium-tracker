@@ -1,0 +1,70 @@
+import { validateSnapshot } from './view-model.js';
+import { renderReport } from './render.js';
+import { clearResult, workspaceKey } from './request.js';
+
+function publishSnapshot(ctx, snapshot) {
+  const view = ctx.state.reportsView;
+  renderReport(ctx, snapshot.report, snapshot);
+  view.result = snapshot.report;
+  view.snapshot = snapshot;
+  view.installationTimezone = snapshot.report.period.timezone;
+}
+
+// Hydration never generates. A separate identity plus workspace guards prevent
+// a late GET from replacing a newer POST, even through A → B → A navigation.
+export async function loadLatestReport(ctx) {
+  const view = ctx.state.reportsView;
+  if (view.busy || view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium
+    || !view.ports || !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId && scope.role !== 'reference')) return;
+  view.latestCancel?.();
+  const identity = (view.latestIdentity || 0) + 1;
+  view.latestIdentity = identity;
+  const workspace = workspaceKey(ctx);
+  const scopeId = view.scopeId;
+  const controller = new AbortController();
+  let release;
+  const interrupted = new Promise(resolve => { release = resolve; });
+  const cancel = () => { controller.abort(); release(null); };
+  view.latestCancel = cancel;
+  const current = () => identity === view.latestIdentity
+    && workspace === workspaceKey(ctx) && scopeId === view.scopeId && !view.scopeBlocked
+    && view.ports.getActiveTabId() === 'tab-reports';
+  const doc = ctx.deps.document;
+  const status = doc.getElementById('reports-snapshot-status');
+  const reload = doc.getElementById('btn-reload-report');
+  reload.disabled = true;
+  status.textContent = 'Loading the latest saved report…';
+  status.hidden = false;
+  const deadline = setTimeout(cancel, 30000);
+  try {
+    const snapshot = await Promise.race([view.ports.requestLatestReport({ scopeId, signal: controller.signal }), interrupted]);
+    if (!current()) return;
+    if (controller.signal.aborted) throw new Error('LATEST_TIMEOUT');
+    validateSnapshot(snapshot, scopeId, { latest: true });
+    if (snapshot.status === 'absent') {
+      view.result = null;
+      view.snapshot = null;
+      clearResult(doc);
+      status.textContent = ctx.state.demoModeActive ? 'Demo reports are not saved. Generate a synthetic report when ready.' : 'No saved report for this enclosure. Generate one when ready.';
+    } else {
+      publishSnapshot(ctx, snapshot);
+      status.textContent = 'Latest saved snapshot loaded. Its dates and selections may differ from the controls above.';
+    }
+    view.saveUncertain = false;
+    reload.textContent = 'Reload saved report';
+    doc.getElementById('btn-generate-report').disabled = false;
+    doc.getElementById('reports-error').hidden = true;
+  } catch (error) {
+    if (!current()) return;
+    status.textContent = error?.message === 'REPORT_RESPONSE_INVALID'
+      ? 'The saved report could not be read. Reload to check it again; no report was generated.'
+      : 'The latest saved report could not be loaded. Reload to try again; no report was generated.';
+    if (view.result) status.textContent += ' The snapshot already shown is still available to download.';
+    if (view.saveUncertain) status.textContent += ' It may not be the latest saved report.';
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+    if (view.latestCancel === cancel) view.latestCancel = null;
+    if (current()) reload.disabled = false;
+  }
+}

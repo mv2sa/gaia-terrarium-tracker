@@ -462,6 +462,16 @@ describe('backup-manifest-v2 and validation', () => {
       ];
       expect(validateSelectiveManifest({ ...validManifest, files: opFileInManifest }).valid).toBe(false);
 
+      // Derived keeper report file in manifest
+      const derivedReportInManifest = [
+        ...validManifest.files,
+        { path: 'notes/desert-01/.keeper-reports/latest.json', category: 'core', terrarium_id: 'desert-01', size: 50, sha256: 'b'.repeat(64), transform: 'verbatim' }
+      ];
+      expect(validateSelectiveManifest({ ...validManifest, files: derivedReportInManifest }).valid).toBe(false);
+
+      // Control without derived report file is valid
+      expect(validateSelectiveManifest(validManifest).valid).toBe(true);
+
       // Class unclassified on known baseline file
       const mislabeledClass = validManifest.files.map(f =>
         f.path.includes('enclosure_baseline.json') ? { ...f, class: 'unclassified' } : f

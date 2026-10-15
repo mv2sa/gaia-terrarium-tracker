@@ -20,7 +20,7 @@ it is not an exhaustive code map.
 | Timelapse and stabilization | [`features/timelapse-stabilization-runtime.md`](../features/timelapse-stabilization-runtime.md), [`features/timelapse-media-quality.md`](../features/timelapse-media-quality.md) | `routes/timelapse.js`; `lib/services/timelapse.js`; `vision/timelapse_stabilization*.py` | `npx jest tests/timelapse-stabilization-integration.test.js --coverage=false --runInBand` and `npm run test:vision` |
 | Uploads and media | [`features/uploads.md`](../features/uploads.md) | `routes/uploads.js`, `routes/images.js`; `lib/media-*.js` | `npx jest tests/routes-uploads-images.test.js --coverage=false --runInBand` |
 | Residents, care, weights | [`features/resident-weights.md`](../features/resident-weights.md), [`features/bioactive.md`](../features/bioactive.md) | `routes/residents.js`, `routes/resident-weights.js`; `lib/services/care.js`, `lib/services/resident-weights.js` | `npx jest tests/routes-resident-weights.test.js --coverage=false --runInBand` |
-| Reports and Data Report | [`features/data-report.md`](../features/data-report.md) | `public/app/features/evidence/`; `lib/diagnostic-telemetry*.js`, `lib/data-report-period.js` | `npx jest tests/diagnostic-telemetry-evidence.test.js --coverage=false --runInBand` |
+| Reports and Data Report | [`features/reports-workspace.md`](../features/reports-workspace.md), [`features/reports-latest-snapshot.md`](../features/reports-latest-snapshot.md) | `public/app/features/reports/`; `routes/diagnostic.js`, `lib/services/diagnostic.js`, `lib/report-*.js` | `npx jest tests/routes-reports.test.js tests/report-latest-store.test.js --coverage=false --runInBand` |
 | Repository gates and wiring | [`backend-architecture.md`](../backend-architecture.md#gates-all-blocking-run-before-handoff), [`gate-ladder.md`](gate-ladder.md) | `scripts/local-ci/command-manifest.js`, `scripts/check-*.js`, `lib/route-wiring/*`, `lib/server-wiring/*` | `npm run check:server-wiring`, then `npm run ci:all` |
 
 ## Generated output vs editable source
@@ -44,6 +44,6 @@ generated artifacts below come from committed, editable sources.
   timelapse stabilization remain as image-processing tools; they infer nothing about health. `app.__oracleRuntime` and
   `app.__automation` must be absent, not empty compatibility stubs. See the
   [backend architecture module-load contract](../backend-architecture.md).
-- **Proposed, not shipped:** a deterministic reports workspace with optional bounded Gemini review
-  (Keeper AI, [`projects/project-keeper-ai.md`](../projects/project-keeper-ai.md)); its frame-evidence
-  CV branch is retired. Treat it as a plan, not shipped code.
+- **Current:** deterministic Reports without AI. **Proposed, not shipped:** optional bounded Gemini
+  review (Keeper AI, [`projects/project-keeper-ai.md`](../projects/project-keeper-ai.md)); its
+  frame-evidence CV branch is retired. Do not treat proposed AI capabilities as shipped code.

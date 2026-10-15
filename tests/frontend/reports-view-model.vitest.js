@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { civilDateNumber, rangeErrors, validateReport, loadSectionPreferences, saveSectionPreferences,
-  formatEvidenceValue, fieldLabel, REPORT_SECTIONS, reportFilename, summaryWindows } from '../../public/app/features/reports/view-model.js';
-import { renderEvidence } from '../../public/app/features/reports/render.js';
+import { civilDateNumber, rangeErrors, validateReport, validateSnapshot, loadSectionPreferences, saveSectionPreferences,
+  formatEvidenceValue, REPORT_SECTIONS, reportFilename, summaryWindows } from '../../public/app/features/reports/view-model.js';
 import { reportNumber, reportDuration } from '../../public/app/features/reports/format.js';
 
 const valid = () => ({ contract_version: 'keeper-report-v1', scope: { id: 'custom', name: 'Example custom', kind: 'enclosure' },
@@ -84,6 +83,23 @@ describe('Reports presentation model', () => {
     const legacy = valid();
     expect(validateReport(legacy, 'custom')).toBe(legacy);
     expect(() => validateReport({ ...legacy, changes: {} }, 'custom')).toThrow('REPORT_RESPONSE_INVALID');
+  });
+
+  it('validates saved, absent and synthetic envelopes separately while retaining legacy report DTOs', () => {
+    const data = valid();
+    const saved = { contract_version: 'keeper-report-latest-v1', scope: { id: 'custom', kind: 'enclosure' }, status: 'saved', saved_at: '2026-03-10T12:00:01.000Z', report: data };
+    expect(validateSnapshot(saved, 'custom')).toBe(saved);
+    expect(validateSnapshot(saved, 'custom', { latest: true })).toBe(saved);
+    expect(validateSnapshot({ ...saved, status: 'absent', saved_at: null, report: null }, 'custom', { latest: true }).report).toBeNull();
+    expect(validateSnapshot({ ...saved, status: 'synthetic', saved_at: null }, 'custom').report).toBe(data);
+    for (const overrides of [
+      { status: 'absent', report: null, saved_at: null }, { status: 'saved', saved_at: null },
+      { saved_at: '2026-02-30T12:00:00Z' }, { contract_version: 'future' },
+      { scope: { id: 'other', kind: 'enclosure' } }, { scope: { id: 'custom', kind: 'reference' } },
+      { report: null }, { status: 'synthetic', saved_at: saved.saved_at }
+    ]) expect(() => validateSnapshot({ ...saved, ...overrides }, 'custom')).toThrow('REPORT_RESPONSE_INVALID');
+    expect(() => validateSnapshot({ ...saved, status: 'synthetic', saved_at: null }, 'custom', { latest: true })).toThrow('REPORT_RESPONSE_INVALID');
+    expect(() => validateSnapshot({ ...saved, status: 'absent', saved_at: null }, 'custom', { latest: true })).toThrow('REPORT_RESPONSE_INVALID');
   });
 
   it('uses only boolean preferences, defaults new sections on, and tolerates unavailable storage', () => {
@@ -209,27 +225,6 @@ describe('Reports presentation model', () => {
       expect(formatEvidenceValue(value, 'median', `${aggregateBase}.${aggregatePath}`, unit)).toBe(expected);
     }
     expect(formatEvidenceValue(null, key, directPath, 'f')).toBe('Not recorded');
-  });
-
-  it('renders every heterogeneous member and primitive with readable labels, never raw JSON', () => {
-    const html = renderEvidence({ records: [{ name: 'First', value: 0 }, { name: 'Last', different: ['A', null, true] }], empty: [], details: {} });
-    const root = document.createElement('div'); root.innerHTML = html;
-    expect(root.textContent).toContain('Last');
-    expect(root.textContent).toContain('Different');
-    expect(root.textContent).toContain('Not recorded');
-    expect(root.textContent).toContain('Yes');
-    expect(root.querySelector('tbody').children).toHaveLength(2);
-    expect(root.querySelector('pre')).toBeNull();
-    expect(renderEvidence([{}, {}])).toContain('2 empty records');
-    expect(fieldLabel('sampleCount')).toBe('Sample Count');
-  });
-
-  it('retains exact unfamiliar exclusion-code identity beside readable labels without changing counts', () => {
-    const root = document.createElement('div');
-    root.innerHTML = renderEvidence({ new_reason_code: 3, 'new reason code': 4, '<unfamiliar>': 2, max: 5 }, { path: 'telemetry.temp_c.hygiene.excluded', unit: 'f' });
-    expect([...root.querySelectorAll('code')].map(code => code.textContent)).toEqual(['new_reason_code', 'new reason code', '<unfamiliar>', 'max']);
-    expect([...root.querySelectorAll('dd')].map(cell => cell.textContent)).toEqual(['3', '4', '2', '5']);
-    expect(root.querySelector('unfamiliar')).toBeNull();
   });
 
   it('uses completed scope/date metadata for portable filenames and supports summary projections', () => {

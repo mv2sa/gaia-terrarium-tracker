@@ -29,6 +29,7 @@ describe('core/report-requests', () => {
       ['residents', 'false'], ['terrarium', 'room-reference']
     ]);
     expect(options.signal).toBe(controller.signal);
+    expect(options.method).toBe('POST');
     expect(ports.apiPathForTerrarium).toHaveBeenCalledOnce();
   });
 
@@ -47,6 +48,25 @@ describe('core/report-requests', () => {
     expect(progress.pathname).toBe('/api/reports/progress');
     expect(progress.searchParams.getAll('terrarium')).toEqual(['ambient zone']);
     expect(progress.searchParams.get('reportId')).toBe('r-1');
+    expect(ports.fetch.mock.calls[1][1].method).toBe('GET');
+  });
+
+  it('reads latest without generation or range controls and returns the exact saved envelope', async () => {
+    const saved = { contract_version: 'keeper-report-latest-v1', scope: { id: 'any enclosure', kind: 'enclosure' }, status: 'saved', saved_at: '2026-07-10T12:00:00Z', report: { markdown: '# Exact' } };
+    const ports = createPorts(vi.fn(async () => ({ ok: true, json: async () => saved })));
+    const signal = new AbortController().signal;
+    expect(await ports.requestLatestReport({ scopeId: 'any enclosure', signal })).toBe(saved);
+    const [url, options] = ports.fetch.mock.calls[0];
+    expect(new URL(url, 'http://localhost').pathname).toBe('/api/reports/latest');
+    expect([...new URL(url, 'http://localhost').searchParams.entries()]).toEqual([['terrarium', 'any enclosure']]);
+    expect(options).toEqual({ method: 'GET', signal });
+  });
+
+  it.each([[409, 'REPORT_IN_PROGRESS'], [503, 'REPORT_SAVE_FAILED'], [503, 'REPORT_SAVE_UNCERTAIN']])
+  ('retains only bounded recognized error codes for %s %s with sanitized copy', async (status, code) => {
+    const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ error: '/private/secret', code }), { status })));
+    await expect(ports.requestReport({ scopeId: 'custom' })).rejects.toMatchObject({ code, message: 'Reports could not be generated for this scope.' });
+    await expect(ports.requestLatestReport({ scopeId: 'custom' })).rejects.toMatchObject({ message: 'The saved report could not be loaded for this enclosure.' });
   });
 
   it('returns generic bounded errors for failed requests and response decoding', async () => {

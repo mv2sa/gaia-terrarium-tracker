@@ -21,11 +21,11 @@
         </div>
         <div class="tab-pane reports-workspace" id="tab-reports">
           <header class="evidence-view-heading">
-            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Generate a report for the selected enclosure. Review the summary and full evidence, or download Markdown.</p></div>
+            <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Review the latest saved report or generate a new one for this enclosure.</p></div>
           </header>
           <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate>
             <h3>Choose your report</h3>
-            <p class="evidence-meta">Generated on demand from retained records. No AI or external provider is used to generate this report.</p>
+            <p class="evidence-meta">Reports use retained records. The complete report is available as a Markdown download.</p>
             <div class="reports-control-grid">
               <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4 id="reports-enclosure-name">Loading enclosure…</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
               <div class="form-group">
@@ -61,25 +61,20 @@
               <label class="form-check"><input type="checkbox" id="chk-report-cleanup-crew" data-dirty-ignore="true" checked> Cleanup crew</label>
               <label class="form-check"><input type="checkbox" id="chk-report-substrate" data-dirty-ignore="true" checked> Substrate</label>
             </div></fieldset>
-            <div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" aria-describedby="reports-generation-help" disabled>Generate report</button><p id="reports-generation-help" class="evidence-meta">Large ranges can take several minutes. Keep this page open until the report is ready.</p></div>
+            <div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" aria-describedby="reports-generation-help" disabled>Generate report</button><button type="button" id="btn-reload-report" class="btn secondary" disabled>Reload saved report</button><p id="reports-generation-help" class="evidence-meta">Large ranges can take several minutes. Keep this page open until the report is ready.</p></div>
             <div id="reports-progress" class="reports-progress data-report-progress-container" hidden>
-              <div class="reports-progress-heading"><div id="reports-progress-message" class="reports-progress-message"><span id="reports-progress-stage" role="status" aria-live="polite" aria-atomic="true">Preparing report…</span><p id="reports-progress-units" class="evidence-meta" hidden></p></div><span id="reports-progress-elapsed">0s elapsed</span></div>
-              <progress aria-label="Report generation in progress" aria-live="off"></progress>
+              <div class="reports-progress-heading"><div id="reports-progress-message" class="reports-progress-message"><span id="reports-progress-stage" role="status" aria-live="polite" aria-atomic="true">Requesting report…</span><p id="reports-progress-units" class="evidence-meta" hidden></p></div><div class="reports-progress-numbers"><strong id="reports-progress-percent">0%</strong><span id="reports-progress-elapsed">0s elapsed</span></div></div>
+              <div id="reports-progress-bar" class="reports-progress-track" role="progressbar" aria-label="Report generation" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-live="off"><div id="reports-progress-fill" class="reports-progress-fill"></div></div>
               <p id="reports-progress-notice" class="evidence-meta" hidden>Progress updates are unavailable. The report request is still running.</p>
             </div>
             <p id="reports-error" class="reports-error" role="alert" hidden></p>
             <p id="reports-status" class="reports-status evidence-meta" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+            <p id="reports-snapshot-status" class="reports-status evidence-meta" role="status" aria-live="polite" aria-atomic="true" hidden></p>
           </form>
           <p class="reports-safety evidence-meta">Monitoring support, not veterinary advice.</p>
           <section id="reports-result" aria-labelledby="reports-result-heading" hidden>
             <header class="reports-result-heading"><h2 id="reports-result-heading" tabindex="-1">Report summary</h2><button type="button" id="btn-download-report" class="btn secondary" disabled>Download Markdown (.md)</button></header>
             <div id="reports-metadata" class="glass-card reports-metadata"></div>
             <div id="reports-summary" class="reports-summary"></div>
-            <details id="reports-details" class="glass-card reports-details">
-              <summary>Full report details</summary>
-              <p class="evidence-meta">All returned records, probes, windows and schedule-response evidence. Expand nested fields for their complete entries; no rows are sampled away.</p>
-              <div id="reports-details-content"></div>
-              <details id="reports-markdown" class="reports-section-text"><summary>Complete Markdown</summary><pre id="reports-markdown-text" class="reports-markdown-text"></pre></details>
-            </details>
           </section>
         </div>
