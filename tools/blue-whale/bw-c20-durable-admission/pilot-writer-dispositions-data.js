@@ -268,7 +268,7 @@ const EXPECTED_14_DIGEST_TUPLES = Object.freeze({
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
     continuityContractDigest: '64532e91593de1291fb144d52de90678f7b2ff61f647eb748ea09f207f713d80',
     reservedContractDigest: 'b6de37e53a7091fe8b4fa3c93766667f3c28be984d0fa389b75073aa7ced0f6c',
-    authContractDigest: '9f4053905576a8216803095e6b7bff59cb098ff1ce33f420614bb426063a5adc'
+    authContractDigest: '30b9d7cc1087b21a85acc57424ce801b3784fd6333479679caef3231b6944d5b' // reviewed Keeper auth delta / source f6bbb0
   },
   v6_birth: {
     contractVersion: 6,
@@ -278,7 +278,7 @@ const EXPECTED_14_DIGEST_TUPLES = Object.freeze({
     continuityContractDigest: '64532e91593de1291fb144d52de90678f7b2ff61f647eb748ea09f207f713d80',
     birthContractDigest: 'd0936da6dc37cb1c8cf1e858883d4d0a51c4a6112992cc2eae631c228a337be8',
     reservedContractDigest: 'b6de37e53a7091fe8b4fa3c93766667f3c28be984d0fa389b75073aa7ced0f6c',
-    authContractDigest: '9f4053905576a8216803095e6b7bff59cb098ff1ce33f420614bb426063a5adc'
+    authContractDigest: '30b9d7cc1087b21a85acc57424ce801b3784fd6333479679caef3231b6944d5b' // reviewed Keeper auth delta / source f6bbb0
   },
   v7: {
     contractVersion: 7,

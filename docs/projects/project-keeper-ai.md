@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports feedback implemented and independently approved; focused backend, browser and visual checks pass; exact release gate and delivery next."
-next: "Finish test organization, exact local gates and authorized app-only delivery; then Owner verification and safe cleanup."
+current: "EX03 test-only race closed and parent-verified (20/20 EX03, 210/210 smoke); exact full gate acceptance and authorized app-only delivery remain."
+next: "Pass exact local ci:all acceptance, merge normally, publish immutable 3.13.5 and verify app-only rollout; then Owner checks and safe cleanup."
 updated: "2026-10-15"
 ---
 
@@ -89,16 +89,109 @@ captures; only the three intentional Reports baselines changed. Static images do
 motion or screen-reader behavior, and these are not physical-device acceptance claims.
 
 Independent comparison/progress, storage/security and integrated source/UX reviews approve their
-corrected scopes. Exact `npm run ci:all` acceptance still precedes release. Two newly oversized test
-files are being split without dropping cases or assertions; no size/dead-code baseline is relaxed.
+corrected scopes. Exact `npm run ci:all` acceptance still precedes release. Both newly oversized test
+files were split without dropping cases or assertions; the parent preserved all 172 focused frontend
+cases and 28 backend route/service cases. No size/dead-code baseline is relaxed.
 The private app-only execution envelope was independently reviewed and its final mechanical
 admission-order correction was verified with a failing-old/passing-new regression and **79**
 synthetic helper/envelope tests. No live deployment step has run at this checkpoint.
+
+### Immutable source reservation
+
+Reviewed application source is frozen at **`f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`**, tree
+**`d5c9c90f5429aa7a6d2c22beb587c7f6c5d1bb8c`**. The official reservation utility ran dry, checked
+both GHCR namespaces and then appended **3.13.5** for that exact source. The original ledger prefix
+is byte-identical. Data format remains **2**. This reservation is not publication or deployment;
+it will not be retargeted if production code needs another correction. The integrated
+ledger/documentation candidate still needs exact full local acceptance and normal merge.
+
+### Full-gate corrections and bounded audit maintenance
+
+The first complete execution did **not** pass: a restrictive parent-process umask changed deliberate
+permission-test fixtures into private modes. Focused reruns with the normal test umask and safe
+private scratch clear those failures; no permission guard, assertion or threshold is relaxed.
+The failed run remains failed evidence, and complete acceptance is still required.
+
+One independent static audit failure was caused by the reviewed Keeper authorization delta:
+`GET /api/reports/latest` and `POST /api/reports` join the existing Keeper policy. The research
+auth-source contract hashes the complete authorization file, so only the `v6` and `v6_birth` auth
+digests change. Independent raw-byte recomputation and review justify updating precisely those two
+literal evidence fields. Parent verification preserves every other source/AST/citation pin and all
+21 writer-class definitions; the full fourteen-selection test is unchanged, and a negative canary
+still rejects an altered auth digest. The focused audit/authorization/exclusion set passes **140**
+tests across five suites. This is evidence maintenance, not Blue Whale admission, promotion,
+enrollment rebinding or a new writer class. All Blue Whale operational holds remain in force.
+
+The audit metadata lives under `tools`, which the release build excludes. The immutable
+**3.13.5 → `f6bbb0a7`** reservation remains unchanged; publication must build that exact reserved
+source, not relabel a later amended checkout. Additional test-only work closes new composition and
+service error-path coverage: parent verification passes **630 tests across 49 suites** with strict
+100% coverage for the diagnostic service/router, and **134 tests across 21 suites** with strict
+100% coverage for application/restore/registry composition. The composition test reads the actual
+production restore fence and callback, including epoch increments and prior-callback preservation;
+it does not substitute a copied implementation. Another exact integrated gate remains required.
+
+### Browser gate closure
+
+The normal-umask full run passed **813 Node suites / 14,567 tests** and **174 frontend files /
+2,658 tests**, but failed six smoke checks; it remains failed evidence. Two legacy Reports smoke
+fixtures now return canonical saved/absent envelopes and assert fresh saved targets, range metadata
+and exact Markdown instead of the removed detail UI. Their busy, abort, history and stale-result
+checks remain intact.
+
+The other four failures were unchanged Timelapse style-guide content captured at a different
+fractional document origin after the preceding Reports example changed height. A test-only capture
+adjustment preserves the subject's DOM, computed/pseudo styles and relative geometry; production,
+goldens and comparison tolerances are unchanged. Parent independently passed **all 33 focused
+Reports/Overview/Settings browser cases**, then **all 14 Settings cases** against exact baseline
+assets with the same corrected test. Both runs used the officially admitted toolset and isolated
+runtime directories. The final integrated candidate still requires exact full-gate acceptance.
+
+### Complete visual-suite closure
+
+The next full run passed all **210 smoke cases** but exposed two Data Protection element-capture
+differences in the complete visual suite. Independent old/current rendering confirmed identical
+Data Protection DOM, resolved styles and relative geometry; preceding Reports content changed only
+the fractional document origin. A bounded test helper restores the measured capture origin without
+restyling the subject and restores its temporary preceding-flow adjustment in `finally`.
+
+Parent independently passed **all 63 visual cases**, reran the same helper against exact old and
+current assets at desktop/mobile/tablet widths, and verified all **185 visual golden files** remain
+byte-identical. No screenshot tolerance, production code or golden was changed. This closes the
+focused visual gap; the corrected integrated candidate still needs exact full-gate acceptance.
 
 **Holds retained:** no provider/AI activation, Pi/hardware operation, recovery/schema/migration,
 care/sensor-history rewrite, credential change, retention expansion or GC. Deployment is not Owner
 or physical Android acceptance. No full-gate acceptance, release publication or deployment result
 is claimed at this checkpoint.
+
+### Test-only EX03 transport race closure
+
+Parent causal investigation and verified private `parent-results.json` receipt resolved the
+intermittent EX03 composed smoke reset as a narrow Playwright `APIRequestContext` keep-alive
+connection-pool boundary race. Playwright reused a socket idle for ~6,000.45 ms; the matching server
+socket's 6,000 ms idle timeout fired ~3.18 ms after dispatch, producing an `ECONNRESET`
+before request parsing. Server connection handling, lifecycle and shutdown remained healthy with no
+source or application error; fixture shutdown did not initiate the reset.
+
+The permanent correction is strictly test-only: `tests/helpers/ex03-inventory-transport.js` sets
+`Connection: close` exclusively on the two eight-request original-inventory GET batches and uses
+ordered `Promise.allSettled` settlement so all concurrent tasks resolve before propagating failure.
+Ordinary API requests retain their normal reusable transport. No retries, timeout changes or relaxed
+assertions were introduced; all status, SHA-256 inventory, cursor, stale-URL, scope-isolation and
+Pi-count assertions remain intact. Temporary diagnostic files were archived privately (manifest
+SHA-256 `f5f4606d91e04c2e4578ce56a8e256429857c47a3e1d23f6aaa0c9376d5cc2c2`) and removed.
+`tests/helpers/ex03-composed-fixture.js` and `tests/helpers/ex03-composed-server.js` are restored
+byte-identical to HEAD. Application source is completely untouched and remains frozen at immutable
+**`f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`** (reserved as **3.13.5**); all **185 visual goldens**
+remain unchanged.
+
+Parent verified the fix with **6 passed unit tests** (`tests/ex03-inventory-transport.test.js`),
+the whole EX03 spec at **20/20 passed** (four repeats across four workers with zero retries), and the
+full smoke suite at **210/210 passed** (four workers, zero retries). All failed full-gate evidence
+is preserved; exact `npm run ci:all` has not yet passed. Publication and deployment remain pending.
+All operational holds and separate Owner/physical Android acceptance remain retained; no full-gate
+acceptance, release publication or deployment result is claimed at this checkpoint.
 
 ## Reports diligence delivered as 3.13.4 (2026-10-14)
 

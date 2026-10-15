@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('@playwright/test');
+const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
 // Combined Reports (#877), #925 Timelapse and selective-backup examples grow the guide.
 // Settled 1280/390/700px heights: 25,722 / 38,304 / 28,883px. Keep ~10%
@@ -114,10 +115,16 @@ async function expectSelectiveBackupGuide(page, name) {
   await expect(protection).toContainText('2 rows could not be classified and were kept as-is');
   // Capture the whole section, including the restore evidence below the four
   // choice/state examples; top-of-page and chart baselines remain independent.
-  await expect(protection).toHaveScreenshot(`style-guide-data-protection-${name}.png`, {
-    animations: 'disabled',
-    maxDiffPixelRatio: 0.005
-  });
+  // Exact ab377aac HTML/CSS, prepared Chromium and this freeze procedure measured these phases.
+  const phase = { desktop: 40 / 64, mobile: 57 / 64, tablet: 17 / 64 }[name];
+  const capture = await stabilizeStyleGuideCaptureOrigin(protection, phase);
+  try {
+    await test.info().attach(`data-protection-origin-${name}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+    await expect(protection).toHaveScreenshot(`style-guide-data-protection-${name}.png`, {
+      animations: 'disabled',
+      maxDiffPixelRatio: 0.005
+    });
+  } finally { await capture.restore(); }
 }
 
 async function expectReportsGuide(page, name) {

@@ -63,39 +63,105 @@ const reportSections = [
   ['notes', 'Notes'], ['weights', 'Weights'], ['lengths', 'Resident lengths'], ['sensors', 'Sensors'],
   ['plants', 'Plants'], ['cleanup_crew', 'Cleanup crew'], ['substrate', 'Substrate']
 ];
+const reportScopes = new Map([
+  ['example-treebark', { id: 'example-treebark', name: 'Example treebark', has_sensors: false }],
+  ['example-savannah', { id: 'example-savannah', name: 'Example savannah', has_sensors: false }]
+]);
 const reportMarkdown = marker => `# ${marker}\n\nEvery returned line is retained in this download.\n`;
+const reportInstantMs = Date.parse('2026-11-01T12:00:00.000Z');
 
-function reportBody(scopeId, marker) {
+function reportBody(scopeId, marker, timeframe = '30') {
+  const scope = reportScopes.get(scopeId) || { id: scopeId, name: `Smoke ${scopeId}`, has_sensors: false };
+  const temperatureMinimum = marker.includes('Stale') ? 18 : marker.includes('Fresh') ? 22 : 20;
+  const timeframeDays = Number(timeframe) || 30;
+  const endDateMs = Date.parse('2026-11-01T00:00:00.000Z');
+  const startMs = endDateMs - (timeframeDays - 1) * 86400000;
+  const startDate = new Date(startMs).toISOString().slice(0, 10);
+  const residentOnly = new Set(['residents', 'profiles', 'weights', 'lengths']);
   return {
     contract_version: 'keeper-report-v1',
-    scope: { id: scopeId, name: `Smoke ${scopeId}`, kind: 'enclosure' },
-    period: { startDate: '2026-10-02', endDate: '2026-11-01', timezone: 'Etc/UTC', instantIso: '2026-11-01T12:00:00Z', finalDatePartial: true },
+    scope: { id: scopeId, name: scope.name, kind: 'enclosure' },
+    period: {
+      timeframe: timeframeDays, timezone: 'Etc/UTC', instantMs: reportInstantMs, instantIso: new Date(reportInstantMs).toISOString(),
+      startMs, endMs: reportInstantMs, startDate, endDate: '2026-11-01',
+      finalDatePartial: true, generatedOn: 'Synthetic smoke report date'
+    },
     temperature_unit: 'c', markdown: reportMarkdown(marker),
     sections: reportSections.map(([key, label]) => ({
-      key, label, state: key === 'notes' ? 'included' : 'empty', reason: null,
-      records: key === 'notes' ? [{ date: '2026-11-01', note: marker }] : [], markdown: ''
+      key, label,
+      state: residentOnly.has(key) && !scope.resident ? 'not_applicable'
+        : key === 'sensors' && scope.has_sensors === false ? 'not_measured'
+          : ['notes', 'targets'].includes(key) ? 'included' : 'empty',
+      reason: residentOnly.has(key) && !scope.resident
+        ? 'residentless'
+        : key === 'sensors' && scope.has_sensors === false ? 'not_configured'
+          : ['notes', 'targets'].includes(key) ? null : 'no_records',
+      records: key === 'notes' ? [{ date: '2026-11-01', note: marker }]
+        : key === 'targets' ? [{ temperature_day: { min_c: temperatureMinimum, max_c: temperatureMinimum + 4 },
+          humidity_day: { min_pct: 50, max_pct: 75 } }] : [],
+      markdown: ''
     })),
-    telemetry: { summary: { timezone: 'Etc/UTC', windows: [] }, details: {} }
+    changes: {
+      climate: { status: 'not_measured', reason: 'not_configured', comparisons: [] },
+      reference: { status: 'not_measured', reason: 'not_configured', comparisons: [] },
+      configuration: { status: 'empty', reason: null, events: [], provenance: {
+        source: 'enclosure_change_log', retention_limit: 100, retained_count: 0,
+        invalid_timestamp_count: 0, excluded_count: 0, history_completeness: 'unknown'
+      } }
+    },
+    telemetry: {
+      summary: { history_status: 'not_applicable', latest_status: 'not_applicable', probe_count: 0, windows: [] },
+      details: { history: { status: 'not_applicable' }, latest: { status: 'not_applicable', readings: [] },
+        descriptors: [], evidence: null, event_response: null }
+    }
   };
+}
+
+function savedReport(scopeId, marker, timeframe = '30') {
+  const report = reportBody(scopeId, marker, timeframe);
+  return {
+    contract_version: 'keeper-report-latest-v1',
+    scope: { id: scopeId, kind: report.scope.kind },
+    status: 'saved', saved_at: '2026-11-01T12:00:01.000Z', report
+  };
+}
+
+function absentReport(scopeId) {
+  return { contract_version: 'keeper-report-latest-v1',
+    scope: { id: scopeId, kind: 'enclosure' },
+    status: 'absent', saved_at: null, report: null };
 }
 
 async function mockReports(page, onGenerate) {
   const generations = [];
   const progress = [];
+  const latestRequests = [];
+  const snapshots = new Map();
   await page.route('**/api/reports**', async route => {
     const url = new URL(route.request().url());
     const fulfillJson = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
+    if (url.pathname === '/api/reports/latest') {
+      latestRequests.push(url);
+      const scopeId = url.searchParams.get('terrarium');
+      return fulfillJson(snapshots.get(scopeId) || absentReport(scopeId));
+    }
     if (url.pathname === '/api/reports/progress') {
       progress.push(url);
       return fulfillJson({ status: 'idle' });
     }
-    if (url.pathname !== '/api/reports') return route.continue();
+    if (url.pathname !== '/api/reports' || route.request().method() !== 'POST') return route.continue();
     generations.push(url);
+    const saveReport = (marker, status = 200) => {
+      const scopeId = url.searchParams.get('terrarium');
+      const saved = savedReport(scopeId, marker, url.searchParams.get('timeframe') || '30');
+      if (status === 200) snapshots.set(scopeId, saved);
+      return fulfillJson(saved, status);
+    };
     return onGenerate
-      ? onGenerate(route, url, generations.length - 1)
-      : fulfillJson(reportBody(url.searchParams.get('terrarium'), `Report for ${url.searchParams.get('terrarium')}`));
+      ? onGenerate(route, url, generations.length - 1, saveReport)
+      : saveReport(`Report for ${url.searchParams.get('terrarium')}`);
   });
-  return { generations, progress };
+  return { generations, progress, latestRequests, snapshots };
 }
 
 async function observeReportSignals(page) {
@@ -271,6 +337,7 @@ test('idle Overview remains clean after Reports scope/range changes without gene
   await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example savannah');
   expect(new URL(page.url()).searchParams.get('terrarium')).toBe('example-savannah');
   expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
+  expect(reportApi.latestRequests.map(url => url.searchParams.get('terrarium'))).toContain('example-savannah');
   expect(reportApi.generations).toEqual([]);
   expect(reportApi.progress).toEqual([]);
 
@@ -293,9 +360,9 @@ test('idle Overview remains clean after Reports scope/range changes without gene
 test('explicit Reports generation guards busy work, releases on completion, and downloads one exact result', async ({ page }) => {
   const { errors } = await fixture(page);
   const gate = deferred();
-  const reportApi = await mockReports(page, async (route, url) => {
+  const reportApi = await mockReports(page, async (_route, url, _index, saveReport) => {
     await gate.promise;
-    return jsonResponse(route, reportBody(url.searchParams.get('terrarium'), 'Completed exact smoke report'));
+    return saveReport('Completed exact smoke report');
   });
   let downloads = 0;
   page.on('download', () => { downloads++; });
@@ -342,10 +409,10 @@ test('confirmed Reports exit aborts the active request and leaves idle guards cl
   await observeReportSignals(page);
   const gate = deferred();
   let routeOutcome = 'pending';
-  const reportApi = await mockReports(page, async (route, url) => {
+  const reportApi = await mockReports(page, async (_route, _url, _index, saveReport) => {
     await gate.promise;
     try {
-      await jsonResponse(route, reportBody(url.searchParams.get('terrarium'), 'Late after exit'));
+      await saveReport('Late after exit');
       routeOutcome = 'fulfilled-after-abort';
     } catch (error) {
       if (!expectedRouteAbort(error)) throw error;
@@ -397,11 +464,13 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   await observeReportSignals(page);
   const gates = [deferred(), deferred(), deferred()];
   const routeOutcomes = [];
-  const reportApi = await mockReports(page, async (route, url, index) => {
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
+  const reportApi = await mockReports(page, async (route, url, index, saveReport) => {
     await gates[index].promise;
     try {
       if (index === 1) await jsonResponse(route, { error: '/private/source/path', code: 'REPORT_GENERATION_FAILED' }, 503);
-      else await jsonResponse(route, reportBody(url.searchParams.get('terrarium'), index === 0 ? 'Stale A result' : 'Fresh A result'));
+      else await saveReport(index === 0 ? 'Stale A result' : 'Fresh A result');
       routeOutcomes[index] = 'fulfilled';
     } catch (error) {
       if (!expectedRouteAbort(error)) throw error;
@@ -440,19 +509,29 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('#reports-result')).toBeHidden();
   await expect(page.locator('#reports-error')).toBeHidden();
+  expect(downloads).toBe(0);
   await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example treebark');
   await expect(page.locator('#reports-timeframe')).toHaveValue('14');
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
 
   gates[2].release();
   await expect(page.locator('#reports-result')).toBeVisible();
-  await expect(page.locator('#reports-details-content')).toContainText('Fresh A result');
-  await expect(page.locator('#reports-details-content')).not.toContainText('Stale A result');
+  await expect(page.locator('#reports-summary')).toContainText('Saved target ranges');
+  await expect(page.locator('.reports-targets')).toContainText('22');
+  await expect(page.locator('.reports-targets')).not.toContainText('18');
+  await expect(page.locator('#reports-metadata')).toContainText('2026-10-19 – 2026-11-01 (inclusive)');
+  await expect(page.locator('#reports-metadata')).toContainText('Saved snapshot · 2026-11-01T12:00:01.000Z');
   await expect(page.locator('#reports-error')).toBeHidden();
   await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator('.reports-enclosure-context h4')).toHaveText('Example treebark');
   await expect(page.locator('#reports-timeframe')).toHaveValue('14');
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
+  expect(downloads).toBe(0);
+  const downloadEvent = page.waitForEvent('download');
+  await page.locator('#btn-download-report').click();
+  const freshDownload = await downloadEvent;
+  expect(fs.readFileSync(await freshDownload.path(), 'utf8')).toBe(reportBody('example-treebark', 'Fresh A result', '14').markdown);
+  expect(downloads).toBe(1);
 
   await page.goBack();
   await page.goBack();
