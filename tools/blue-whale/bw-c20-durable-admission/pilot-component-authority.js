@@ -161,7 +161,6 @@ function careAuthorityProtocol() {
   }
   return careProtocol;
 }
-
 const isCareCohortBound = cohort => Boolean(careProtocol && careProtocol.hasBinding(cohort));
 const careOperationIdAuthorityApi = require('./pilot-care-operation-ids').createAuthorityApi({
   isBound: isCareCohortBound, protocol: careAuthorityProtocol,
@@ -194,11 +193,9 @@ preferenceAuthorityOps = require('./pilot-component-authority-preferences').crea
   createCareScope: (...args) => require('./pilot-component-bootstrap-care').createCareScope(...args),
   careAuthorityProtocol, validatePilotContext, assertCurrentComponentSession
 });
-
 function assertAuthenticatedSessionAllocationFile({ authority, session, filePath } = {}) {
   return componentSessionOps.assertAuthenticatedSessionAllocationFile({ authority, session, filePath });
 }
-
 function enrollComponentSources(options = {}) {
   const inst = assertAuthorityInstance(options.authority);
   const careEnabled = options.fileContext?.careEnabled === true;
@@ -218,9 +215,12 @@ function enrollComponentSources(options = {}) {
     require('./pilot-component-bootstrap-continuity').assertContinuityCadence(options.continuity, options.fileContext.roots);
   }
   let preferencePreparation = null;
-  if (options.fileContext?.lengthPreferenceEnabled === true) {
-    if (!careEnabled || options.fileContext.lengthEnabled !== true) {
-      throw Object.assign(new Error('Length preference v9 requires enabled care and length sources'), { code: 'SOURCE_CONTRACT_MISMATCH' });
+  const lengthPreferenceEnabled = options.fileContext?.lengthPreferenceEnabled === true;
+  const weightPreferenceEnabled = options.fileContext?.weightPreferenceEnabled === true;
+  if (lengthPreferenceEnabled || weightPreferenceEnabled) {
+    if (!careEnabled || lengthPreferenceEnabled && options.fileContext.lengthEnabled !== true ||
+        weightPreferenceEnabled && (options.fileContext.lengthEnabled === true || lengthPreferenceEnabled)) {
+      throw Object.assign(new Error('Preference genesis options are not the exact enabled family tuple'), { code: 'SOURCE_CONTRACT_MISMATCH' });
     }
     assertCareReadAdmission(options.careReadAdmission, options.source?.fileCohort, 'enroll', options.careReadScope);
     const sourceDb = validatePilotContext(options.dbContext, 'db', options.source?.dbLedger).db;
@@ -257,11 +257,9 @@ function enrollComponentSources(options = {}) {
   }
   return inst.db.transaction(() => enrollLockedComponentSources({ ...options, preferencePreparation })).immediate();
 }
-
 function enrollLockedComponentSources({ authority, dbContext, fileContext, seedRef, source = null, authSource = null,
   careReadAdmission = null, careReadScope = null, preferencePreparation = null } = {}) {
   const inst = assertAuthorityInstance(authority);
-
   if (!dbContext || !isPilotContext(dbContext) || dbContext.kind !== 'db') {
     throw Object.assign(new Error('Approved enrolled pilot dbContext is required'), { code: 'INVALID_DB_CONTEXT' });
   }
@@ -306,7 +304,8 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
 
   const lengthPreferenceEnabled = sourceContracts.contractVersion === 9 ||
     sourceContracts.contractVersion === 10 && sourceContracts.careContinuityEnabled === true;
-  const allocationRecord = lengthPreferenceEnabled
+  const weightPreferenceEnabled = sourceContracts.contractVersion === 11 && sourceContracts.weightPreferenceEnabled === true;
+  const allocationRecord = lengthPreferenceEnabled || weightPreferenceEnabled
     ? getPreferenceAuthorityOps().allocationRecordForEnrollment(preferencePreparation)
     : createSourceAllocationRecord({ authorityRoot: inst.authorityRoot, dbContext, fileContext, seedRef });
 
@@ -370,7 +369,7 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
   }, {
     payload: enrollmentPayload, signature, allocationRecord, dbContext, fileContext, seedRef
   });
-  if (lengthPreferenceEnabled) {
+  if (lengthPreferenceEnabled || weightPreferenceEnabled) {
     getPreferenceAuthorityOps().commitGenesis({ authority, enrollment: cap, preparationHandle: preferencePreparation });
   }
   if (sourceContracts.enabledCohorts.includes('continuity_merge') || sourceContracts.enabledCohorts.includes('continuity_reserved_publish')) {
@@ -390,7 +389,8 @@ function enrollLockedComponentSources({ authority, dbContext, fileContext, seedR
     const lengthEnabled = sourceContracts.enabledCohorts.includes('care_length_append');
     const { careAllocations, initialBytesByFamily } = require('./pilot-care-source-bindings').initialCareBindingData({
       allocationRecord, terrariumId: dbContext.terrariumId,
-      projections: require('./pilot-component-seed').getSeedProvenance(seedRef)?.projections, lengthEnabled
+      projections: require('./pilot-component-seed').getSeedProvenance(seedRef)?.projections,
+      lengthEnabled
     });
     // Revalidate the cadence; its real source locks are borrowed, never reacquired here.
     assertCareReadAdmission(careReadAdmission, source.fileCohort, 'enroll', careReadScope);
@@ -474,7 +474,9 @@ function commitLockedComponentHandoff({
   }
 
   let preferenceResolution = null;
-  if (enrolledPriv.payload.contractVersion === 9 || enrolledPriv.payload.contractVersion === 10 &&
+  const weightPreferenceEnrolled = enrolledPriv.payload.contractVersion === 11 &&
+    require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrolledPriv.payload);
+  if (weightPreferenceEnrolled || enrolledPriv.payload.contractVersion === 9 || enrolledPriv.payload.contractVersion === 10 &&
       require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrolledPriv.payload)) {
     preferenceResolution = getPreferenceAuthorityOps().resolveEnrollment({ authority, enrollment, mode: 'live' });
     validateOrdinarySourceAllocationMembers({ allocationRecord: enrolledPriv.allocationRecord });
@@ -530,7 +532,8 @@ function commitLockedComponentHandoff({
   assertDisjointPaths(inst.authorityRoot, stagingRoot, 'authorityRoot', 'stagingRoot');
   const priorHead = inst.db.prepare('SELECT signed_head_json FROM authority_head WHERE id=1').get();
   const sealedFiles = validateHandoffSource({ authority, enrollment, source, seedRef: enrolledPriv.seedRef,
-    candidate, priorSignedHead: priorHead?.signed_head_json, birthInventory: birthState, careReadAdmission });
+    candidate, priorSignedHead: priorHead?.signed_head_json, birthInventory: birthState, careReadAdmission,
+    weightPreferenceEnabled: weightPreferenceEnrolled });
 
   // Retain candidate wire, seed, and full new_objects closure
   retainCandidateClosure({
@@ -562,7 +565,9 @@ function commitLockedComponentHandoff({
     continuityCustodyDigest: continuityState ? require('./pilot-component-cut').sha256Hex(canonicalJson(continuityState)) : null,
     birthInventoryDigest: birthState ? require('./pilot-component-cut').sha256Hex(canonicalJson(birthState)) : null,
     reservationCustodyDigest: reservedMod.validateReservationCustody(inst),
-    ...(preferenceResolution ? { lengthPreferenceTip: preferenceResolution.current } : {}),
+    ...(preferenceResolution ? (weightPreferenceEnrolled
+      ? { weightUnitPreferenceTip: preferenceResolution.current }
+      : { lengthPreferenceTip: preferenceResolution.current }) : {}),
     ...(authState ? { authCustodyDigest: require('./pilot-component-cut').sha256Hex(canonicalJson(authState.current)) } : {}),
     committedAtMs: Date.now()
   };
@@ -621,7 +626,6 @@ function readAuthenticatedComponentState({ authority, expectedTerrariumId } = {}
   if (!headRow || headRow.terrarium_id !== expectedTerrariumId) {
     throw Object.assign(new Error(`No committed head found for terrarium ${expectedTerrariumId}`), { code: 'STATE_NOT_FOUND' });
   }
-
   const allocationRecord = require('./core-artifacts').parseStrict(Buffer.from(enrollRow.allocation_record_json, 'utf8'));
   validateAuthenticatedRows({ inst, headRow, enrollRow, allocationRecord });
   const signedEnrollmentEnvelope = require('./core-artifacts').parseStrict(Buffer.from(enrollRow.signed_enrollment_json));
@@ -644,7 +648,7 @@ function readAuthenticatedComponentState({ authority, expectedTerrariumId } = {}
     require('./pilot-component-authority-birth').validateBirthCustody(inst, signedHead.birthInventoryDigest);
   }
   reservedMod.validateReservationCustody(inst);
-  if (signedEnrollment.contractVersion === 9 || signedEnrollment.contractVersion === 10 &&
+  if (signedEnrollment.contractVersion === 11 || signedEnrollment.contractVersion === 9 || signedEnrollment.contractVersion === 10 &&
       require('./pilot-care-continuity-contract').isCareContinuityEnrollment(signedEnrollment)) {
     getPreferenceAuthorityOps().assertNoPendingAuthority(authority);
     getPreferenceAuthorityOps().resolveSigned({ inst, enrollment: signedEnrollment,
@@ -691,7 +695,7 @@ function rebindComponentEnrollment({
     assertCareReadAdmission(careReadAdmission, source?.fileCohort, 'bootstrap', null, authority);
   }
 
-  if (protectedEnrollment.contractVersion === 9 || protectedEnrollment.contractVersion === 10 &&
+  if (protectedEnrollment.contractVersion === 11 || protectedEnrollment.contractVersion === 9 || protectedEnrollment.contractVersion === 10 &&
       require('./pilot-care-continuity-contract').isCareContinuityEnrollment(protectedEnrollment)) {
     const signed = require('./core-artifacts').parseStrict(Buffer.from(statePriv.enrollRow.signed_enrollment_json, 'utf8'));
     const head = require('./core-artifacts').parseStrict(Buffer.from(statePriv.headRow.signed_head_json, 'utf8')).payload;
@@ -730,7 +734,6 @@ function rebindComponentEnrollment({
   }
   return cap;
 }
-
 let recoveryProtocol = null;
 function getRecoveryProtocol() {
   if (!recoveryProtocol) {
@@ -742,7 +745,6 @@ function getRecoveryProtocol() {
   }
   return recoveryProtocol;
 }
-
 module.exports = {
   provisionFixtureAuthority, openPinnedFixtureAuthority, enrollComponentSources,
   commitComponentHandoff, readAuthenticatedComponentState, validateSourceAllocations,
@@ -750,18 +752,19 @@ module.exports = {
   replaceLengthPreferenceForCohort: (cohort, request, ticket = null) => getPreferenceAuthorityOps().replaceLengthPreferenceForCohort(cohort, request, ticket),
   readLengthPreferenceSource: options => getPreferenceAuthorityOps().readLengthPreferenceSource(options),
   readLengthPreferenceEvidence: options => getPreferenceAuthorityOps().readLengthPreferenceEvidence(options),
+  replaceWeightUnitPreferenceForCohort: (cohort, request, ticket = null) => getPreferenceAuthorityOps().replaceWeightPreferenceForCohort(cohort, request, ticket),
+  readWeightPreferenceSource: options => getPreferenceAuthorityOps().readWeightPreferenceSource(options),
+  readWeightPreferenceEvidence: options => getPreferenceAuthorityOps().readWeightPreferenceEvidence(options),
   assertAuthenticatedSessionAllocationFile,
   assertCurrentComponentSession, readAuthenticatedProof, rebindComponentEnrollment,
   assertNativeContinuityPreimage: continuityBridge.assertPreimage, advanceNativeContinuityCustody: continuityBridge.advance,
   readNativeContinuityNoop: continuityBridge.readNoop, recordNativeContinuityNoop: continuityBridge.recordNoop,
   assertContinuityOperationIdAvailable: (cohort, transactionId) => { continuityBridge.assertOperationIdAvailable(cohort, transactionId); reservedProtocol.assertIdAvailable(cohort, transactionId); },
   validateContinuityNoopReceipts: continuityBridge.validateNoopReceipts,
-  getGuardedObservationPaths: args => {
-    return getGuardedObservationPaths(args, {
-      assertAuthorityInstance, getPrivateAllocationRecord,
-      validatePreferenceAllocation: options => getPreferenceAuthorityOps().validatePreferenceAllocation(options)
-    });
-  },
+  getGuardedObservationPaths: args => getGuardedObservationPaths(args, {
+    assertAuthorityInstance, getPrivateAllocationRecord,
+    validatePreferenceAllocation: options => getPreferenceAuthorityOps().validatePreferenceAllocation(options)
+  }),
   getCohortObservationPaths: cohort => getCohortObsPaths(cohort, birthBridge.observationPaths(cohort)),
   getGuardedCohortPolicy: cohort => birthBridge.getGuardedCohortPolicy(cohort),
   isAllocatedObservationFile: (cohort, filePath) => birthBridge.isAllocatedObservationFile(cohort, filePath),
@@ -791,9 +794,7 @@ module.exports = {
   executeCareAppendWithTicket: (...args) => require('./pilot-care-continuity-authority').executeCareAppendWithTicket(careAuthorityProtocol, ...args),
   assertCarePendingBeforeBaseline: cohort => isCareCohortBound(cohort) ? careAuthorityProtocol().assertCareContinuityPendingBeforeBaseline(cohort) : true,
   assertCareContinuityWriterReady: (...args) => careAuthorityProtocol().assertCareContinuityWriterReady(...args),
-  executeNativeUnreservedContinuity: (operation, ticket, cadence) =>
-    careAuthorityProtocol().executeNativeUnreservedContinuity(operation, ticket, cadence),
-  executeNativeContinuityReplay: (operation, ticket, cadence) =>
-    careAuthorityProtocol().executeNativeContinuityReplay(operation, ticket, cadence),
+  executeNativeUnreservedContinuity: (op, tick, cad) => careAuthorityProtocol().executeNativeUnreservedContinuity(op, tick, cad),
+  executeNativeContinuityReplay: (op, tick, cad) => careAuthorityProtocol().executeNativeContinuityReplay(op, tick, cad),
   assertHeldNativeContinuityScope: operation => careAuthorityProtocol().assertHeldNativeContinuityScope(operation)
 };

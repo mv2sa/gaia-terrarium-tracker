@@ -29,6 +29,7 @@ const {
 
 const SECRET_CANARY = 'TEST_CANARY_SECRET_DO_NOT_EXPORT_9876543210';
 const snapshotOrigins = new WeakMap();
+const rawEvidence = new WeakMap();
 const snapshotDigest = snapshot => sha256Hex(canonicalJson({ dbState: snapshot.dbState, filesState: snapshot.filesState,
   sourceTableRoots: snapshot.sourceTableRoots, summary: snapshot.summary }));
 const pinDigest = pins => sha256Hex(canonicalJson(pins.map(pin => ({ rootKey: pin.rootKey, relPath: pin.relPath,
@@ -182,16 +183,24 @@ class OracleSnapshot {
   }
 
   materialize(accounting = null) {
-    if (this.isMaterialized) return;
     const origin = snapshotOrigins.get(this);
-    if (!origin || canonicalJson(this.seal) !== origin.sealCanonical || this.readerDb !== origin.readerDb ||
-        this.filePins !== origin.filePins || pinDigest(this.filePins) !== origin.pinDigest) throw new Error('Oracle snapshot origin was replaced or rebound');
+    if (origin?.materializedDigest) { assertRegisteredMaterializedSourceOracle(this); return; }
+    const recordedPins = origin?.ownedPins || this.filePins;
+    const recordedDb = origin?.readerDb || this.readerDb;
 
     let totalDbRows = 0;
     let totalDbBytes = 0;
     let totalFilesBytes = 0;
+    const stagedRawEntries = new Map();
 
     try {
+      if (this.isMaterialized || !origin || canonicalJson(this.seal) !== origin.sealCanonical || this.readerDb !== origin.readerDb ||
+          this.filePins !== origin.filePins || pinDigest(this.filePins) !== origin.pinDigest) {
+        throw new Error('Oracle snapshot origin was replaced or rebound');
+      }
+
+      if (origin.weightPreferenceEnabled) require('./pilot-control-oracle').assertCareOracleAdmission(origin.v11CareBinding);
+
       if (this.readerDb) {
         for (const tableName of INCLUDED_TABLES) {
           const tableBytes = expectedTableBytes(this.readerDb, tableName);
@@ -228,6 +237,13 @@ class OracleSnapshot {
       for (const pin of this.filePins) {
         if (pin.fd === undefined || pin.fd === null) throw new Error('Missing independent source version pin');
 
+        if (origin.weightPreferenceEnabled) {
+          const stBefore = fs.fstatSync(pin.fd, { bigint: true });
+          if (String(stBefore.dev) !== String(pin.dev) || String(stBefore.ino) !== String(pin.ino) || stBefore.size !== BigInt(pin.size)) {
+            throw new IntegrationContractError('DESCRIPTOR_IDENTITY_CHANGED', `DESCRIPTOR_IDENTITY_CHANGED: Retained source descriptor identity changed for ${pin.relPath}`);
+          }
+        }
+
         const buf = Buffer.alloc(pin.size);
         let bytesRead = 0;
         while (bytesRead < pin.size) {
@@ -236,6 +252,13 @@ class OracleSnapshot {
             throw new IntegrationContractError('SHORT_READ_FAILED', `Short read on pinned file ${pin.relPath}: ${bytesRead}/${pin.size}`);
           }
           bytesRead += n;
+        }
+
+        if (origin.weightPreferenceEnabled) {
+          const stAfter = fs.fstatSync(pin.fd, { bigint: true });
+          if (String(stAfter.dev) !== String(pin.dev) || String(stAfter.ino) !== String(pin.ino) || stAfter.size !== BigInt(pin.size)) {
+            throw new IntegrationContractError('DESCRIPTOR_IDENTITY_CHANGED', `DESCRIPTOR_IDENTITY_CHANGED: Retained source descriptor identity changed for ${pin.relPath}`);
+          }
         }
 
         let expectedBytes = buf;
@@ -247,8 +270,9 @@ class OracleSnapshot {
         const fileKey = `${pin.rootKey}/${pin.relPath}`;
         const registeredOrigin = snapshotOrigins.get(this);
         if (!registeredOrigin) throw new Error('Oracle source pin lost its registered origin');
-        if (registeredOrigin.careContinuityEnabled) require('./oracle-restoration-compare')
-          .registerRawSourceEvidence(this, fileKey, pin.size, sha256Hex(buf));
+        if (registeredOrigin.careContinuityEnabled || registeredOrigin.weightPreferenceEnabled) {
+          stagedRawEntries.set(fileKey, Object.freeze({ size: pin.size, sha256: sha256Hex(buf) }));
+        }
 
         this.filesState[fileKey] = {
           root: pin.rootKey,
@@ -274,110 +298,44 @@ class OracleSnapshot {
 
       this.isMaterialized = true;
       origin.materializedDigest = snapshotDigest(this);
+      if (origin.careContinuityEnabled || origin.weightPreferenceEnabled) {
+        rawEvidence.set(this, Object.freeze(Object.fromEntries(stagedRawEntries)));
+      }
     } finally {
-      // Close reader DB read transaction and connection
-      if (this.readerDb && this.readerDb !== this.db) {
-        try {
-          this.readerDb.exec('ROLLBACK');
-        } catch (_) {}
-        try {
-          this.readerDb.close();
-        } catch (_) {}
-        this.readerDb = null;
+      if (recordedDb && (origin ? origin.ownsReaderDb : recordedDb !== this.db)) {
+        try { recordedDb.exec('ROLLBACK'); } catch (_) {}
+        try { recordedDb.close(); } catch (_) {}
       }
-
-      // Close all retained file descriptors
-      for (const pin of this.filePins) {
-        if (pin.fd !== undefined && pin.fd !== null) {
-          try {
-            fs.closeSync(pin.fd);
-          } catch (_) {}
-          pin.fd = undefined;
-        }
-      }
+      this.readerDb = null;
+      require('./pilot-control-oracle').closeSourceFilePins(recordedPins);
+      for (const pin of origin?.filePins || []) { try { pin.fd = undefined; } catch (_) {} }
     }
   }
 
   close() {
-    if (this.readerDb && this.readerDb !== this.db) {
-      try { if (this.readerDb.inTransaction) this.readerDb.exec('ROLLBACK'); } finally { this.readerDb.close(); this.readerDb = null; }
+    const origin = snapshotOrigins.get(this);
+    const recordedPins = origin?.ownedPins || this.filePins;
+    const recordedDb = origin?.readerDb || this.readerDb;
+    if (recordedDb && recordedDb.open && (origin ? origin.ownsReaderDb : recordedDb !== this.db)) {
+      try { if (recordedDb.inTransaction) recordedDb.exec('ROLLBACK'); } finally { recordedDb.close(); this.readerDb = null; }
     }
-    for (const pin of this.filePins) if (pin.fd !== undefined) { fs.closeSync(pin.fd); pin.fd = undefined; }
+    require('./pilot-control-oracle').closeSourceFilePins(recordedPins);
+    for (const pin of origin?.filePins || []) { try { pin.fd = undefined; } catch (_) {} }
   }
 }
 
 function freezeSourceOracle({ db, dbPath, roots, registry, cutoffUtc = new Date().toISOString(), seal = null,
   journalRoot = null, observationCadence = null, careReadAdmission = null, careFileCohort = null,
   terrariumId = null }) {
-  // Retain opened FDs with O_NOFOLLOW and initial fstat at seal cutoff under the barrier
-  const filePins = [];
+  const { careContinuityEnabled, weightPreferenceEnabled, v11CareBinding } =
+    require('./pilot-control-oracle').assertCareOracleAdmission({
+      careReadAdmission, careFileCohort, terrariumId, roots, journalRoot, db, dbPath
+    });
 
-  function collectPins(rootKey, dir, baseRel = '') {
-    if (!fs.existsSync(dir)) throw new Error('Required independent source root is missing');
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-
-    for (const ent of entries) {
-      const rel = baseRel ? path.posix.join(baseRel, ent.name) : ent.name;
-      const fullPath = path.join(dir, ent.name);
-      if (rootKey === 'N' && require('./pilot-control-oracle').assertCareInstallationLockExemption({
-        roots, terrariumId, relativePath: rel, fullPath, entry: ent, careReadAdmission, careFileCohort
-      })) continue;
-      if (rel.includes('.mutation-lock')) {
-        if (careReadAdmission) {
-          throw new Error(`Unproven mutation-lock debris blocks source-oracle capture: ${rel}`);
-        }
-        continue;
-      }
-      if (rootKey === 'N' && ent.name === '.locks') {
-        const cadence = require('./pilot-file-observation-cadence');
-        if (!cadence.isObservationCadenceActive(observationCadence)) {
-          require('./pilot-file-security').privateDirectory(fullPath);
-          if (fs.readdirSync(fullPath).length) throw new Error('Observation lock inventory requires an active native cadence');
-          continue;
-        }
-        cadence.assertProvenActiveObservationLocks(roots, observationCadence.terrariumId, fullPath);
-        continue;
-      }
-
-      if (ent.isDirectory()) {
-        collectPins(rootKey, fullPath, rel);
-      } else if (ent.isFile()) {
-        if (isSecretOrOperational(rel)) {
-          continue;
-        }
-
-        try {
-          const fd = fs.openSync(fullPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-          const st = fs.fstatSync(fd);
-          filePins.push({
-            rootKey,
-            relPath: rel,
-            fullPath,
-            fd,
-            size: st.size,
-            mtimeMs: st.mtimeMs, // exact double precision
-            ino: st.ino,
-            dev: st.dev
-          });
-        } catch (err) {
-          // If symlink or inaccessible, fail closed
-          if (err && err.code === 'ELOOP') {
-            throw new IntegrationContractError('UNSAFE_SYMLINK_SOURCE', `Forbidden symlink in source root: ${fullPath}`);
-          }
-          throw err;
-        }
-      }
-      else throw new Error('Unsupported or symlink source entry cannot be treated as empty');
-    }
-  }
-
-  try {
-    if (!roots || ['N', 'T', 'R'].some(root => !roots[root])) throw new Error('All independent source roots are required');
-    collectPins('N', roots.N); collectPins('R', roots.R); collectPins('T', roots.T);
-  } catch (error) {
-    for (const pin of filePins) if (pin.fd !== undefined) fs.closeSync(pin.fd);
-    throw error;
-  }
+  const filePins = require('./pilot-control-oracle').collectSourceFilePins({
+    roots, terrariumId, careReadAdmission, careFileCohort, observationCadence,
+    isSecretOrOperational
+  });
 
   const snapshot = new OracleSnapshot({
     cutoffUtc,
@@ -389,30 +347,32 @@ function freezeSourceOracle({ db, dbPath, roots, registry, cutoffUtc = new Date(
     seal
   });
 
-  try { snapshot.pinDatabaseConnection(); }
-  catch (error) { snapshot.close(); throw error; }
-
-  const canonicalDbPath = dbPath ? (fs.existsSync(dbPath) ? fs.realpathSync(dbPath) : path.resolve(dbPath)) : null;
-  const canonicalRoots = roots ? {
-    N: fs.existsSync(roots.N) ? fs.realpathSync(roots.N) : path.resolve(roots.N),
-    T: fs.existsSync(roots.T) ? fs.realpathSync(roots.T) : path.resolve(roots.T),
-    R: fs.existsSync(roots.R) ? fs.realpathSync(roots.R) : path.resolve(roots.R)
-  } : null;
-  const canonicalJournal = journalRoot ? (fs.existsSync(journalRoot) ? fs.realpathSync(journalRoot) : path.resolve(journalRoot)) : null;
-
-  snapshotOrigins.set(snapshot, {
-    sealCanonical: canonicalJson(seal),
-    careContinuityEnabled: Boolean(careReadAdmission && careFileCohort &&
-      require('./pilot-file-cohort').validateEnrolledPilotCohort(careFileCohort).careContinuityEnabled === true),
-    readerDb: snapshot.readerDb,
-    filePins: snapshot.filePins,
-    pinDigest: pinDigest(snapshot.filePins),
-    materializedDigest: null,
-    dbPath: canonicalDbPath,
-    roots: canonicalRoots,
-    journalRoot: canonicalJournal
-  });
-  return snapshot;
+  try {
+    snapshot.pinDatabaseConnection();
+    const canonicalDbPath = dbPath ? (fs.existsSync(dbPath) ? fs.realpathSync(dbPath) : path.resolve(dbPath)) : null;
+    const canonicalRoots = roots ? {
+      N: fs.existsSync(roots.N) ? fs.realpathSync(roots.N) : path.resolve(roots.N),
+      T: fs.existsSync(roots.T) ? fs.realpathSync(roots.T) : path.resolve(roots.T),
+      R: fs.existsSync(roots.R) ? fs.realpathSync(roots.R) : path.resolve(roots.R)
+    } : null;
+    const canonicalJournal = journalRoot ? (fs.existsSync(journalRoot) ? fs.realpathSync(journalRoot) : path.resolve(journalRoot)) : null;
+    snapshotOrigins.set(snapshot, {
+      sealCanonical: canonicalJson(seal),
+      careContinuityEnabled,
+      weightPreferenceEnabled,
+      v11CareBinding,
+      readerDb: snapshot.readerDb,
+      ownsReaderDb: snapshot.readerDb !== snapshot.db,
+      ownedPins: snapshot.filePins.map(pin => ({ fd: pin.fd, dev: pin.dev, ino: pin.ino })),
+      filePins: snapshot.filePins,
+      pinDigest: pinDigest(snapshot.filePins),
+      materializedDigest: null,
+      dbPath: canonicalDbPath,
+      roots: canonicalRoots,
+      journalRoot: canonicalJournal
+    });
+    return snapshot;
+  } catch (error) { snapshot.close(); throw error; }
 }
 
 const verifiedOracleMap = new WeakMap();
@@ -780,9 +740,17 @@ function getSourceOracleOrigin(snapshot) {
 
 function assertRegisteredMaterializedSourceOracle(snapshot) {
   const origin = snapshot && snapshotOrigins.get(snapshot);
-  if (!origin?.materializedDigest || origin.materializedDigest !== snapshotDigest(snapshot)) throw new Error(
+  if (!origin?.materializedDigest || canonicalJson(snapshot.seal) !== origin.sealCanonical ||
+      origin.materializedDigest !== snapshotDigest(snapshot)) throw new Error(
     'Raw source expectations require an unchanged registered materialized oracle');
   return true;
+}
+
+function getRegisteredRawSourceEvidence(snapshot) {
+  assertRegisteredMaterializedSourceOracle(snapshot);
+  const entries = rawEvidence.get(snapshot);
+  if (!entries) throw new Error('Raw source evidence was not registered from pinned descriptors');
+  return entries;
 }
 
 module.exports = {
@@ -796,5 +764,6 @@ module.exports = {
   isVerifiedOracleResult,
   getVerifiedOracleProvenance,
   getSourceOracleOrigin,
-  assertRegisteredMaterializedSourceOracle
+  assertRegisteredMaterializedSourceOracle,
+  getRegisteredRawSourceEvidence
 };

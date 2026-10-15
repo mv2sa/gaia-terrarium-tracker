@@ -122,7 +122,7 @@ function appendPublicationRecord(pubsDir, pubRecord) {
   writeTip(pubsDir, pubRecord.sequence, pubRecord.digest);
 }
 
-function parsePilotPublicationsLogStrict(publicationsLogPath) {
+function parsePilotPublicationsLogStrict(publicationsLogPath, { allowWeightPreference = false } = {}) {
   const publicationsMap = new Map();
   const txMap = new Map();
   const processedTxIds = new Set();
@@ -159,7 +159,7 @@ function parsePilotPublicationsLogStrict(publicationsLogPath) {
       throw new IntegrityViolationError(`Malformed JSON at line ${idx + 1} in publications log: ${err.message}`);
     }
 
-    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference: true });
+    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference: true, allowWeightPreference });
     const seqBig = BigInt(pub.sequence);
     if (seqBig !== expectedSeq) {
       throw new IntegrityViolationError(

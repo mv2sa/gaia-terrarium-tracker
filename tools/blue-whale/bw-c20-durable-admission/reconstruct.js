@@ -10,7 +10,8 @@ const { foldFiles } = require('./core-file-fold');
 const { assertNoSymlinkAncestors, assertPathContained } = require('./file-path-security');
 const { assertDirectoryPermissions } = require('./file-admission');
 
-function reconstructFromArtifacts({ publicationRecord, restoredAppArtifacts, restoredMediaArtifacts, freshTarget, limits = {} }) {
+function reconstructFromArtifactsCore({ publicationRecord, restoredAppArtifacts, restoredMediaArtifacts,
+  freshTarget, limits = {} }, weightPreferenceEnabled) {
   validatePublicationWire(publicationRecord);
   if (publicationRecord.authority.specDigest !== getCanonicalSpecDataSha256()) throw new Error('Unsupported source specification epoch');
   if (!path.isAbsolute(freshTarget || '')) throw new Error('Absolute fresh target is required');
@@ -23,7 +24,7 @@ function reconstructFromArtifacts({ publicationRecord, restoredAppArtifacts, res
   const transactions = readShardChain({ shards: artifacts.manifest.db_shards, artifacts, through: publicationRecord.authority, kind: 'db' });
   const publications = readShardChain({ shards: artifacts.manifest.file_shards, artifacts, through: publicationRecord.files, kind: 'files' });
   const tables = foldTables({ artifacts, transactions });
-  const files = foldFiles({ artifacts, publications });
+  const files = foldFiles({ artifacts, publications, allowWeightPreference: weightPreferenceEnabled });
   const expected = artifacts.seal.resolved_inventory;
   if (!Array.isArray(expected)) throw new Error('Sealed complete inventory is missing');
   const wanted = expected.filter(entry => entry.root !== 'A');
@@ -55,4 +56,12 @@ function reconstructFromArtifacts({ publicationRecord, restoredAppArtifacts, res
     verificationDigest: sha256Hex(canonicalJson(inventory)), freshTarget };
 }
 
-module.exports = { reconstructFromArtifacts };
+function reconstructFromArtifacts(options) {
+  return reconstructFromArtifactsCore(options, false);
+}
+
+function reconstructWeightPreferenceFromArtifacts(options) {
+  return reconstructFromArtifactsCore(options, true);
+}
+
+module.exports = { reconstructFromArtifacts, reconstructWeightPreferenceFromArtifacts };

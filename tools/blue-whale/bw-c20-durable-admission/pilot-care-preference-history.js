@@ -81,7 +81,7 @@ function safeFsError(error, reason, detail) {
   return refusal(reason, suffix);
 }
 
-function makeStore({ root, preferenceCosts = null, fsImpl = nodeFs } = {}) {
+function makeStore({ root, preferenceCosts = null, fsImpl = nodeFs, manifestFormat = FORMAT } = {}) {
   if (typeof root !== 'string' || !path.isAbsolute(root) || path.resolve(root) !== root || root === path.parse(root).root) {
     throw new TypeError('createCarePreferenceHistoryStore requires an absolute canonical non-root directory');
   }
@@ -402,7 +402,7 @@ function makeStore({ root, preferenceCosts = null, fsImpl = nodeFs } = {}) {
 
   function makeManifest(scopeKey, ordinal, predecessorDigest, bytes, allocation) {
     return {
-      format: FORMAT,
+      format: manifestFormat,
       version: FORMAT_VERSION,
       scopeKey,
       ordinal,
@@ -421,7 +421,7 @@ function makeStore({ root, preferenceCosts = null, fsImpl = nodeFs } = {}) {
       manifest = JSON.parse(text);
     } catch (_) { fail('MANIFEST_CORRUPT', ordinal); }
     if (!exactKeys(manifest, MANIFEST_FIELDS) || !exactKeys(manifest.objectAllocation, ALLOCATION_FIELDS) ||
-        manifest.format !== FORMAT || manifest.version !== FORMAT_VERSION || manifest.scopeKey !== scopeKey ||
+        manifest.format !== manifestFormat || manifest.version !== FORMAT_VERSION || manifest.scopeKey !== scopeKey ||
         manifest.ordinal !== ordinal || manifest.predecessorDigest !== expectedPredecessor ||
         !Number.isSafeInteger(manifest.byteLength) || manifest.byteLength < 1 || manifest.byteLength > MAX_BYTES ||
         typeof manifest.objectHash !== 'string' || !SHA256.test(manifest.objectHash) ||

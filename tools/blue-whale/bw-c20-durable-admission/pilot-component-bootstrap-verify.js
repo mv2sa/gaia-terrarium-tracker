@@ -77,7 +77,7 @@ function verifyCandidateAuthorityFragment({ fragBytes, candidate }) {
   return frag;
 }
 
-function verifyCandidateFileFragment({ fragBytes, candidate, allowLengthPreference = false }) {
+function verifyCandidateFileFragment({ fragBytes, candidate, allowLengthPreference = false, allowWeightPreference = false }) {
   const frag = parseStrict(fragBytes);
 
   if (frag.format !== 'bw-c20-pilot-file-fragment' || frag.ordinal !== candidate.ordinal) {
@@ -90,8 +90,8 @@ function verifyCandidateFileFragment({ fragBytes, candidate, allowLengthPreferen
   let prevDigest = candidate.files.after.digest;
   let curSeq = BigInt(candidate.files.after.sequence) + 1n;
   for (const pub of frag.publications) {
-    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference });
-    validateNativeFilePub(pub, String(curSeq), prevDigest);
+    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference, allowWeightPreference });
+    validateNativeFilePub(pub, String(curSeq), prevDigest, { weightPreferenceEnabled: allowWeightPreference });
     prevDigest = pub.digest;
     curSeq += 1n;
   }
@@ -108,7 +108,7 @@ function verifyCandidateFileFragment({ fragBytes, candidate, allowLengthPreferen
 }
 
 function verifyBootstrapAncestralClosure({ authorityRoot, candidateChain, expectedSeedSha, state,
-  lengthPreferenceEnabled = false }) {
+  lengthPreferenceEnabled = false, weightPreferenceEnabled = false }) {
   if (!Array.isArray(candidateChain) || candidateChain.length === 0) {
     throw new Error('Non-empty candidate chain required for bootstrap closure verification');
   }
@@ -210,7 +210,8 @@ function verifyBootstrapAncestralClosure({ authorityRoot, candidateChain, expect
         const frag = verifyCandidateAuthorityFragment({ fragBytes: objBytes, candidate });
         allDbTransactions.push(...frag.transactions);
       } else if (obj.role === 'file_fragment') {
-        const frag = verifyCandidateFileFragment({ fragBytes: objBytes, candidate, allowLengthPreference: lengthPreferenceEnabled });
+        const frag = verifyCandidateFileFragment({ fragBytes: objBytes, candidate,
+          allowLengthPreference: lengthPreferenceEnabled, allowWeightPreference: weightPreferenceEnabled });
         allFilePublications.push(...frag.publications);
       }
     }
@@ -237,7 +238,8 @@ function validateExactLatestHistoryAndCheckpoints({
   latestCandidate = null,
   careEnabled = false,
   lengthEnabled = false,
-  lengthPreferenceEnabled = false
+  lengthPreferenceEnabled = false,
+  weightPreferenceEnabled = false
 }) {
   const tipPath = path.join(pubsDir, 'publication-tip.json');
   const tip = readPrivateJson(tipPath);
@@ -322,6 +324,14 @@ function validateExactLatestHistoryAndCheckpoints({
           code: 'CARE_AUTHORITY_REFUSED', reason: 'PREFERENCE_CHECKPOINT_MISMATCH'
         });
       }
+      if (latestPub.kind === 'care_weight_unit_preference_replace' &&
+          (!weightPreferenceEnabled || state.category !== 'care_weight_unit_preference' ||
+           state.preferenceVersion !== latestPub.projectedOperation.toVersion ||
+           state.rawSha256 !== latestPub.projectedOperation.postimageHash)) {
+        throw Object.assign(new Error(`Weight preference checkpoint differs from its latest publication: ${state.path}`), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'WEIGHT_PREFERENCE_CHECKPOINT_MISMATCH'
+        });
+      }
     }
   }
 
@@ -338,6 +348,11 @@ function validateExactLatestHistoryAndCheckpoints({
           code: 'CARE_AUTHORITY_REFUSED', reason: 'PREFERENCE_CHECKPOINT_MISSING'
         });
       }
+      if (latestPub.kind === 'care_weight_unit_preference_replace') {
+        throw Object.assign(new Error(`Missing private weight preference checkpoint for ${latestPub.path}`), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'WEIGHT_PREFERENCE_CHECKPOINT_MISSING'
+        });
+      }
       throw new BlockedStateError(
         `Missing private file checkpoint for ${latestPub.path} in positive cold bootstrap`
       );
@@ -347,7 +362,7 @@ function validateExactLatestHistoryAndCheckpoints({
   return true;
 }
 
-function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandidate, authority = null, enrollmentOrState = null, continuityEnabled = false, careEnabled = false, lengthEnabled = false, lengthPreferenceEnabled = false }) {
+function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandidate, authority = null, enrollmentOrState = null, continuityEnabled = false, careEnabled = false, lengthEnabled = false, lengthPreferenceEnabled = false, weightPreferenceEnabled = false }) {
   const stateFiles = fs.readdirSync(stateDir);
   for (const entry of stateFiles) {
     if (!/^N_[0-9a-f]+\.json$/.test(entry)) throw new BlockedStateError('Unknown private observation checkpoint');
@@ -436,6 +451,37 @@ function validateRawObservationsOnDisk({ roots, stateDir, parsedLog, latestCandi
       if (String(bytes.length) !== state.rawSize || sha256Hex(bytes) !== state.rawSha256) {
         throw Object.assign(new Error('Live preference bytes differ from the authenticated checkpoint'), {
           code: 'CARE_AUTHORITY_REFUSED', reason: 'PREFERENCE_SOURCE_MISMATCH'
+        });
+      }
+      continue;
+    }
+    if (state.category === 'care_weight_unit_preference') {
+      const expectedPath = Buffer.from(relative, 'utf8').toString('hex');
+      if (!weightPreferenceEnabled || state.root !== 'N' || state.path !== relative ||
+          !require('./pilot-weight-preference-policy').isWeightPreferencePath(relative) ||
+          entry !== `N_${expectedPath}.json` || typeof state.rawSize !== 'string' || !/^[1-9][0-9]*$/.test(state.rawSize) ||
+          !Number.isSafeInteger(Number(state.rawSize)) || Number(state.rawSize) > 1024 * 1024 ||
+          !/^[0-9a-f]{64}$/.test(state.rawSha256 || '') || !/^[1-9][0-9]*$/.test(state.preferenceVersion || '')) {
+        throw new BlockedStateError('Invalid private weight-preference checkpoint structure');
+      }
+      const pubs = [...parsedLog.publicationsMap.values()].filter(pub => pub.root === 'N' && pub.path === relative &&
+        pub.kind === 'care_weight_unit_preference_replace');
+      const latest = pubs.at(-1);
+      if (!latest || state.publicationSequence !== latest.sequence || state.publicationDigest !== latest.digest ||
+          state.preferenceVersion !== latest.projectedOperation?.toVersion ||
+          state.rawSize !== latest.projectedOperation?.postimageSize ||
+          state.rawSha256 !== latest.projectedOperation?.postimageHash) {
+        throw Object.assign(new Error('Private weight preference checkpoint differs from authenticated publication'), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'WEIGHT_PREFERENCE_CHECKPOINT_MISMATCH'
+        });
+      }
+      if (!authority || !enrollmentOrState) throw new BlockedStateError('Weight preference source requires its private authority resolver');
+      const bytes = require('./pilot-component-authority').readWeightPreferenceSource({
+        authority, enrollmentOrState, filePath: path.join(roots.N, relative)
+      });
+      if (String(bytes.length) !== state.rawSize || sha256Hex(bytes) !== state.rawSha256) {
+        throw Object.assign(new Error('Live weight preference bytes differ from authenticated checkpoint'), {
+          code: 'CARE_AUTHORITY_REFUSED', reason: 'WEIGHT_PREFERENCE_SOURCE_MISMATCH'
         });
       }
       continue;

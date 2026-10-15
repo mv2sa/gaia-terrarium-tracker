@@ -17,10 +17,10 @@ function createAuthorityAllocationOps(deps) {
     const inst = assertAuthorityInstance(authority);
     const allocationRecord = getPrivateAllocationRecord(enrollmentOrState, inst.authorityId);
     validatePreferenceAllocation({ authority, enrollmentOrState, allocationRecord });
-    const bindingResult = allocationRecord.version === 2
+    const bindingResult = (allocationRecord.version === 2 || allocationRecord.version === 3)
       ? typeof validateOrdinaryAllocationMembers === 'function'
         ? validateOrdinaryAllocationMembers({ allocationRecord })
-        : (() => { throw Object.assign(new Error('Private v2 ordinary-member validator is unavailable'), {
+        : (() => { throw Object.assign(new Error('Private v2/v3 ordinary-member validator is unavailable'), {
           code: 'PREFERENCE_RESOLVER_REQUIRED'
         }); })()
       : validateSourceAllocationRecord({ allocationRecord });
@@ -53,9 +53,9 @@ function createAuthorityAllocationOps(deps) {
     if (witness) return witness;
     const born = readBornAllocation(inst, filePath);
     if (born) return born;
-    if (allocationRecord.version === 2) {
+    if (allocationRecord.version === 2 || allocationRecord.version === 3) {
       if (typeof assertOrdinaryAllocationFile !== 'function') {
-        throw Object.assign(new Error('Private v2 ordinary-file validator is unavailable'), { code: 'PREFERENCE_RESOLVER_REQUIRED' });
+        throw Object.assign(new Error('Private v2/v3 ordinary-file validator is unavailable'), { code: 'PREFERENCE_RESOLVER_REQUIRED' });
       }
       return assertOrdinaryAllocationFile({ allocationRecord, filePath });
     }

@@ -42,7 +42,8 @@ async function appendCareEnabled({
     }
     channels.arm(cohort, journal);
     try {
-      const combined = require('./pilot-file-cohort').getEnrolledPilotCohort(cohort)?.careContinuityEnabled === true;
+      const enrolledCohort = require('./pilot-file-cohort').getEnrolledPilotCohort(cohort);
+      const combined = enrolledCohort?.careContinuityEnabled === true || enrolledCohort?.weightPreferenceEnabled === true;
       return await (combined
         ? authority.executeCareAppendWithTicket(cohort, request, ticket)
         : authority.executeCareAppend(cohort, request));

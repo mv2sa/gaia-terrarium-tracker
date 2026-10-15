@@ -1,0 +1,17 @@
+{
+  "baseCommit": "ab377aac0113027bf81729bc785445aa8dc597d5",
+  "files": {
+    "pilot-length-preference-policy.js.txt": {
+      "repoPath": "tools/blue-whale/bw-c20-durable-admission/pilot-length-preference-policy.js",
+      "gitBlobOid": "aa39723001a9ed4e4f3c2a385c9221c545f2cea4",
+      "byteLength": 13438,
+      "sha256": "233b937a67b139107bb15ed2b59d714fe587d905b65e47228ef36f427cd4aa82"
+    },
+    "pilot-length-preference-wire.js.txt": {
+      "repoPath": "tools/blue-whale/bw-c20-durable-admission/pilot-length-preference-wire.js",
+      "gitBlobOid": "6c6d38f64ac3d80a54a002b6a756dab6a3cf26a6",
+      "byteLength": 5377,
+      "sha256": "235376124d5986e2bca0ec67f7d989dc9923d6335b76535c772cc3ece7c329ef"
+    }
+  }
+}

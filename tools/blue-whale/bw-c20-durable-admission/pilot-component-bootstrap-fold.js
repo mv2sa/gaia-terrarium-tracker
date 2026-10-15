@@ -63,7 +63,7 @@ function foldAndCompareBootstrapTables({ db, seedData, allTransactions }) {
 
 function foldAndCompareBootstrapFiles({
   fileContext, seedData, allFilePublications, continuityEnabled = false,
-  careReadAdmission = null, sourceLedger = null
+  careReadAdmission = null, sourceLedger = null, weightPreferenceEnabled = false
 }) {
   const fileState = new Map();
   const payloadMap = new Map();
@@ -80,7 +80,8 @@ function foldAndCompareBootstrapFiles({
       'seed',
       legacySeq,
       legacyParent,
-      fileState
+      fileState,
+      { weightPreferenceEnabled }
     );
     legacyPubs.push(legacyRow);
     for (const pb of payloadBuffers) {
@@ -99,7 +100,8 @@ function foldAndCompareBootstrapFiles({
       fileState,
       'delta',
       legacySeq,
-      legacyParent
+      legacyParent,
+      { weightPreferenceEnabled }
     );
     legacyPubs.push(legacyRow);
     for (const pb of payloadBuffers) {
@@ -116,7 +118,8 @@ function foldAndCompareBootstrapFiles({
 
   const foldedFiles = foldFiles({
     artifacts: fileArtifactsFacade,
-    publications: legacyPubs
+    publications: legacyPubs,
+    allowWeightPreference: weightPreferenceEnabled
   });
 
   const currentFiles = captureSeedFiles(fileContext, { continuityEnabled, careReadAdmission, sourceLedger });

@@ -128,7 +128,7 @@ function readControlArtifactRef(ref) {
 
 function validateRef(ref) { readControlArtifactRef(ref); return true; }
 
-function validateRecord(record) {
+function validateRecordMetadata(record) {
   if (!exactKeys(record, ['format', 'version', 'simulated', 'producerIdentity', 'phase1Identity', 'component',
       'expectedCuts', 'cuts', 'engines', 'requiredSourcePaths', 'scopeCommitmentSha256', 'plaintextPaths']) ||
       record.format !== FORMAT || record.version !== 1 || record.simulated !== false ||
@@ -183,7 +183,6 @@ function validateRecord(record) {
           !/^[0-9a-f]{64}$/.test(table.sha256 || '') || !/^[0-9a-f]{64}$/.test(table.tableRoot || '') ||
           !exactKeys(table.ref, ['path', 'size', 'sha256']) ||
           table.ref.size !== table.size || table.ref.sha256 !== table.sha256) refuse('TABLE_RECORD_INVALID');
-      validateRef(table.ref);
       pairBytes += table.size;
     }
     for (const file of cut.expectations.files) {
@@ -196,7 +195,6 @@ function validateRecord(record) {
         refuse('FILE_RECORD_INVALID');
       }
       fileKeys.add(`${file.root}/${file.path}`);
-      validateRef(file.ref);
       pairBytes += file.size;
     }
   }
@@ -215,8 +213,30 @@ function validateRecord(record) {
     for (const file of [engine.binPath, engine.appRepo, engine.mediaRepo, engine.cacheDir, engine.keyRoot]) {
       if (typeof file !== 'string' || !path.isAbsolute(file) || path.resolve(file) !== file) refuse('ENGINE_PATH_INVALID');
     }
+    for (const ref of Object.values(engine.recoveryRefs)) {
+      if (!exactKeys(ref, ['path', 'size', 'sha256']) || !Number.isSafeInteger(ref.size) ||
+          !/^[0-9a-f]{64}$/.test(ref.sha256 || '') || typeof ref.path !== 'string' || !path.isAbsolute(ref.path)) {
+        refuse('ENGINE_RECORD_INVALID');
+      }
+    }
+  }
+  return true;
+}
+
+function validateRecordArtifacts(record) {
+  for (const cut of record.cuts) {
+    for (const table of cut.expectations.tables) validateRef(table.ref);
+    for (const file of cut.expectations.files) validateRef(file.ref);
+  }
+  for (const engine of record.engines) {
     Object.values(engine.recoveryRefs).forEach(validateRef);
   }
+  return true;
+}
+
+function validateRecord(record) {
+  validateRecordMetadata(record);
+  validateRecordArtifacts(record);
   return true;
 }
 
@@ -235,5 +255,14 @@ function readPreparationRecord(recordRef) {
   return record;
 }
 
+function readPreparationRecordMetadata(recordRef) {
+  const bytes = readControlArtifactRef(recordRef);
+  if (bytes.length > MAX_RECORD_BYTES) refuse('RECORD_SIZE_QUOTA');
+  const record = parseStrict(bytes);
+  validateRecordMetadata(record);
+  return record;
+}
+
 module.exports = { writeControlArtifactRef, captureControlArtifactRef, readControlArtifactRef,
-  captureOwnedBorgExportKeyRef, writePreparationRecord, readPreparationRecord, validateRecord };
+  captureOwnedBorgExportKeyRef, writePreparationRecord, readPreparationRecord, readPreparationRecordMetadata,
+  validateRecord, validateRecordMetadata, validateRecordArtifacts };

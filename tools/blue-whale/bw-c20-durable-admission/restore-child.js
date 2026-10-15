@@ -37,7 +37,7 @@ function isBwrapAvailable() {
   }
 }
 
-async function runChildReconstruction({
+async function runChildReconstructionCore({
   publicationRecord,
   restoredAppArtifacts = null,
   restoredMediaArtifacts = null,
@@ -46,13 +46,12 @@ async function runChildReconstruction({
   denyPaths = [],
   limits = {},
   simulated = false
-}) {
+}, reconstructModulePath) {
   const startTime = Date.now();
   if (!freshTarget || typeof freshTarget !== 'string') {
     throw new IntegrationContractError('TARGET_REQUIRED', 'freshTarget is required');
   }
   const resolvedTarget = fs.existsSync(freshTarget) ? fs.realpathSync(freshTarget) : path.resolve(freshTarget);
-  fs.mkdirSync(resolvedTarget, { recursive: true, mode: 0o700 });
 
   // Verify that all denyPaths POSITIVELY exist outside the namespace first
   for (const p of denyPaths) {
@@ -66,8 +65,6 @@ async function runChildReconstruction({
   const canonicalDenyPaths = Object.freeze(denyPaths.map(p => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p))).sort());
 
   const workspaceRoot = path.resolve(__dirname, '../../..');
-  const reconstructModulePath = path.resolve(__dirname, './reconstruct.js');
-  const bwrapReady = isBwrapAvailable();
 
   if (engineDetails) {
     if (!['restic', 'borg'].includes(engineDetails.engineName)) {
@@ -152,12 +149,16 @@ async function runChildReconstruction({
     }
   }
 
+  const bwrapReady = isBwrapAvailable();
   if (!simulated && !bwrapReady) {
     throw new IntegrationContractError(
       'BWRAP_UNAVAILABLE',
       'Native proof requires bubblewrap (bwrap) for source-inaccessible isolation; falling back to unisolated process is forbidden.'
     );
   }
+
+  // Delay all target creation until the denial set and fixed decoder are admitted.
+  fs.mkdirSync(resolvedTarget, { recursive: true, mode: 0o700 });
 
   let recoveryDir = null;
   if (engineDetails) {
@@ -468,7 +469,8 @@ async function runChildReconstruction({
       env: {
         HOME: tmpChildDir,
         TMPDIR: tmpChildDir,
-        PATH: process.env.PATH
+        PATH: process.env.PATH,
+        NODE_PATH: parentNodeModules
       }
     });
   } finally {
@@ -498,6 +500,49 @@ async function runChildReconstruction({
     setupMs,
     executionMs: Date.now() - startTime
   });
+}
+
+const RECONSTRUCT_DEFAULT = path.resolve(__dirname, './reconstruct.js');
+const RECONSTRUCT_V11_WEIGHT_PREFERENCE = path.resolve(__dirname, './reconstruct-v11.js');
+const DECODER_SELECTOR_KEYS = Object.freeze([
+  'modulePath', 'reconstructModulePath', 'reconstructionModulePath', 'decoderFamily',
+  'allowWeightPreference', 'weightPreferenceEnabled'
+]);
+
+function assertNoCallerDecoderSelector(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new IntegrationContractError('RECONSTRUCTION_OPTIONS_INVALID', 'Reconstruction options must be an object');
+  }
+  for (const key of DECODER_SELECTOR_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(options, key)) {
+      throw new IntegrationContractError('RECONSTRUCTION_DECODER_SELECTOR_FORBIDDEN',
+        'Decoder selection is fixed by the authenticated entry point');
+    }
+  }
+}
+
+async function runChildReconstruction(options = {}) {
+  assertNoCallerDecoderSelector(options);
+  return runChildReconstructionCore(options, RECONSTRUCT_DEFAULT);
+}
+
+async function runV11QualifiedChildReconstruction(options = {}) {
+  assertNoCallerDecoderSelector(options);
+  const { comparisonProof, controlCutRecord, expectedCut, ...childOptions } = options;
+  const proofReader = require('./pilot-component-comparison-proof');
+  const candidate = proofReader.getAuthenticatedWeightPreferenceCandidate(comparisonProof, expectedCut);
+  if (!controlCutRecord || !childOptions.publicationRecord ||
+      canonicalJson(controlCutRecord.publication) !== canonicalJson(childOptions.publicationRecord)) {
+    throw new IntegrationContractError('COMPARISON_PROOF_PUBLICATION_MISMATCH',
+      'Publication must exactly match the authenticated control-cut record');
+  }
+  require('./pilot-control-comparison-binding').validateControlCutBinding({
+    record: controlCutRecord,
+    candidate,
+    enrollment: comparisonProof.enrollment,
+    expected: expectedCut
+  });
+  return runChildReconstructionCore(childOptions, RECONSTRUCT_V11_WEIGHT_PREFERENCE);
 }
 
 function getReconstructionOrigin(childResult) {
@@ -557,6 +602,7 @@ function assertReconstructionOriginMatches({ childReconstruction, engine, restor
 module.exports = {
   isBwrapAvailable,
   runChildReconstruction,
+  runV11QualifiedChildReconstruction,
   hasReconstructionOrigin,
   getReconstructionOrigin,
   assertReconstructionOriginMatches

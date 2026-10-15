@@ -40,7 +40,11 @@ function assertPreferenceOwnerPhase({ cap, state, records, resolveBound, runtime
   }
   const bytes = readStable(pair.sourcePath, { dev: state.renamed.dev, ino: state.renamed.ino });
   if (!bytes.equals(state.preparedBytes)) throw records.mismatch('PREFERENCE_OWNER_POSTIMAGE');
-  policy.assertNativePreferenceBytes(bytes);
+  if (state.binding?.weightPreferenceEnabled) {
+    require('./pilot-weight-preference-policy').assertNativeWeightPreferenceBytes(bytes);
+  } else {
+    policy.assertNativePreferenceBytes(bytes);
+  }
   return true;
 }
 

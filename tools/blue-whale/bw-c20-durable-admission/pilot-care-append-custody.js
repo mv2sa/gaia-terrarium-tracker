@@ -51,7 +51,7 @@ function assertAllocationPairs(binding, refusal) {
   }
   try {
     const allocations = require('./pilot-source-allocation');
-    if (owner.sourceAllocationRecord.version === 2) {
+    if (owner.sourceAllocationRecord.version === 2 || owner.sourceAllocationRecord.version === 3) {
       allocations.validateOrdinarySourceAllocationMembers({ allocationRecord: owner.sourceAllocationRecord });
     } else allocations.validateSourceAllocationRecord({ allocationRecord: owner.sourceAllocationRecord });
   } catch (error) {
@@ -154,7 +154,7 @@ function createLedgerCustody({ fs, refusal, custodyRefusal, sha256Hex, readMeta,
     if (pending && pending.operationId !== owningPreferenceOperationId) {
       throw custodyRefusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
     }
-    if (pending && (pending.workflow !== 'length_preference' ||
+    if (pending && (!['length_preference', 'weight_unit_preference'].includes(pending.workflow) ||
         !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(owningPreferenceOperationId || ''))) {
       throw custodyRefusal('PENDING_UNCERTAIN_APPEND', pending.operationId);
     }

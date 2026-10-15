@@ -22,12 +22,14 @@ function refuse(reason, detail) {
   return error;
 }
 
-function createCarePreferenceCustody({ authorityRoot, fsImpl = nodeFs, pathImpl = nodePath, preferenceCosts = null } = {}) {
+function createCarePreferenceCustody({ authorityRoot, family = 'length', fsImpl = nodeFs, pathImpl = nodePath, preferenceCosts = null } = {}) {
   if (typeof authorityRoot !== 'string' || !pathImpl.isAbsolute(authorityRoot) ||
       pathImpl.resolve(authorityRoot) !== authorityRoot) throw new TypeError('Canonical authorityRoot is required');
-  const allocationRoot = pathImpl.join(authorityRoot, 'allocations', 'length-preference');
-  const historyRoot = pathImpl.join(authorityRoot, 'care-preference-history');
-  const checkpointRoot = pathImpl.join(authorityRoot, 'care-preference-checkpoints');
+  const isWeight = family === 'weight-unit';
+  const allocationRoot = pathImpl.join(authorityRoot, 'allocations', isWeight ? 'weight-preference' : 'length-preference');
+  const historyRoot = pathImpl.join(authorityRoot, isWeight ? 'care-weight-preference-history' : 'care-preference-history');
+  const checkpointRoot = pathImpl.join(authorityRoot, isWeight ? 'care-weight-preference-checkpoints' : 'care-preference-checkpoints');
+  const manifestFormat = isWeight ? 'bw-c20-weight-unit-preference-history' : 'bw-c20-length-preference-history';
   const histories = new Map();
   let attachedCosts = preferenceCosts;
 
@@ -145,6 +147,7 @@ function createCarePreferenceCustody({ authorityRoot, fsImpl = nodeFs, pathImpl 
       entry = {
         costs: attachedCosts,
         store: createCarePreferenceHistoryStore({ root: historyRoot, preferenceCosts: attachedCosts,
+          manifestFormat,
           fsImpl: processFaults.observeHistoryFs(fsImpl) })
       };
       histories.set(scopeKey, entry);

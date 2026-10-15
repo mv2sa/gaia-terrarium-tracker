@@ -113,4 +113,42 @@ describe('Pilot file publication privacy, recovery and bounded append evidence',
       expect(fs.readFileSync(file)).toEqual(bytes);
     } finally { cohort.close(); }
   });
+
+  test('weight-preference intent residue fails closed as BLOCKED without positive adoption or tip advance', async () => {
+    fixture.cohort.close();
+    const intentsDir = path.join(fixture.journalRoot, 'intents');
+    fs.mkdirSync(intentsDir, { recursive: true });
+    const intent = {
+      transactionId: 'weight-pref-intent-1',
+      kind: 'care_weight_unit_preference_replace',
+      root: 'N',
+      path: 'forest-1/care/resident-weight-preferences.json',
+      sourceIncarnation: fixture.incarnations.N,
+      basis: { terrariumId: 'forest-1', residentId: fixture.residentActive },
+      body: { context_epoch: fixture.registry.contexts['forest-1'], unit: 'oz' }
+    };
+    const intentPath = path.join(intentsDir, 'weight-pref-intent-1.json');
+    const intentBytes = Buffer.from(JSON.stringify(intent));
+    const preferencePath = path.join(fixture.roots.N, 'forest-1', 'care', 'resident-weight-preferences.json');
+    expect(fs.existsSync(preferencePath)).toBe(false);
+    fs.writeFileSync(intentPath, intentBytes, { mode: 0o600 });
+    const cohort = createPilotFileCohort({
+      root: fixture.root, roots: fixture.roots, journalRoot: fixture.journalRoot,
+      registry: fixture.registry, incarnations: fixture.incarnations,
+      careEnabled: true, weightPreferenceEnabled: true
+    });
+    try {
+      const tipBefore = cohort.cursor();
+      const results = await cohort.recover();
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        transactionId: 'weight-pref-intent-1',
+        status: 'BLOCKED',
+        reason: 'invalid-intent-shape-or-path'
+      });
+      expect(cohort.cursor()).toEqual(tipBefore);
+      expect(fs.readFileSync(intentPath)).toEqual(intentBytes);
+      expect(fs.existsSync(preferencePath)).toBe(false);
+    } finally { cohort.close(); }
+  });
 });

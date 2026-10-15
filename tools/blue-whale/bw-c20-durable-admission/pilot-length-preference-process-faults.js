@@ -67,7 +67,7 @@ function observeFs(fsImpl, { native = false, history = false } = {}) {
       if (native && typeof target === 'string' && typeof flags === 'number' &&
           (flags & C.O_CREAT) !== 0 && (flags & C.O_EXCL) !== 0) {
         const realPath = descriptorPath(fsImpl, fd) || target;
-        if (/\/resident-length-preferences\.json\..+\.tmp$/.test(realPath)) {
+        if (/\/(?:resident-length-preferences|resident-weight-preferences)\.json\.\d+\.\d+\.[0-9a-f]{16}\.tmp$/.test(realPath)) {
           descriptors.set(fd, { kind: 'native-temp', path: realPath });
         }
       }

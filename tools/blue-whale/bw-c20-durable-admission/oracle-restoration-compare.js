@@ -9,18 +9,8 @@ const { normalizeAndAssertPath } = require('./file-path-security');
 const { IntegrationContractError } = require('./contracts');
 const { SECRET_CANARY, computeTableRootFromRestoredRows } = require('./oracle');
 const { readControlArtifactRef } = require('./pilot-control-comparison-record');
-const rawEvidence = new WeakMap();
-
-function registerRawSourceEvidence(snapshot, key, size, sha256) {
-  let entries = rawEvidence.get(snapshot);
-  if (!entries) { entries = new Map(); rawEvidence.set(snapshot, entries); }
-  entries.set(key, Object.freeze({ size, sha256 }));
-}
-
 function getRegisteredRawSourceEvidence(snapshot) {
-  const entries = rawEvidence.get(snapshot);
-  if (!entries) throw new Error('Raw source evidence was not registered from pinned descriptors');
-  return Object.freeze(Object.fromEntries([...entries].map(([key, value]) => [key, value])));
+  return require('./oracle').getRegisteredRawSourceEvidence(snapshot);
 }
 
 function fail(code, message) { throw new IntegrationContractError(code, message); }
@@ -117,4 +107,4 @@ function compareIndependentExpectations({ expectations, restoredTarget } = {}) {
     totalScrubBytes: totalBytes, classA: true, classB: true });
 }
 
-module.exports = { registerRawSourceEvidence, getRegisteredRawSourceEvidence, compareIndependentExpectations };
+module.exports = { getRegisteredRawSourceEvidence, compareIndependentExpectations };

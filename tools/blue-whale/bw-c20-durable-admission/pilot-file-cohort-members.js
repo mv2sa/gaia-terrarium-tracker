@@ -2,7 +2,7 @@
 
 // Private WeakMap membership accessors shared by the cohort factory's exports.
 
-function createCohortMemberAccess({ enrolledCohorts, preferenceJournals, careJournals, serializations } = {}) {
+function createCohortMemberAccess({ enrolledCohorts, preferenceJournals, weightPreferenceJournals, careJournals, serializations } = {}) {
   if (!(enrolledCohorts instanceof WeakMap) || !(preferenceJournals instanceof WeakMap)) {
     throw new TypeError('Private cohort WeakMaps are required');
   }
@@ -14,6 +14,12 @@ function createCohortMemberAccess({ enrolledCohorts, preferenceJournals, careJou
     if (!cohort || typeof cohort !== 'object') return null;
     const journal = preferenceJournals.get(cohort) || null;
     preferenceJournals.delete(cohort);
+    return journal;
+  }
+  function consumeWeightPreferenceJournal(cohort) {
+    if (!cohort || typeof cohort !== 'object' || !weightPreferenceJournals) return null;
+    const journal = weightPreferenceJournals.get(cohort) || null;
+    weightPreferenceJournals.delete(cohort);
     return journal;
   }
   // These maps belong to the cohort constructor. Neither their contents nor a
@@ -36,6 +42,7 @@ function createCohortMemberAccess({ enrolledCohorts, preferenceJournals, careJou
     return journal;
   }
   return Object.freeze({ getEnrolledPilotCohort, consumeLengthPreferenceJournal,
+    consumeWeightPreferenceJournal,
     assertCohortTicket, consumeCareJournal });
 }
 

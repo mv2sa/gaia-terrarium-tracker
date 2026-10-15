@@ -52,9 +52,16 @@ function validateAuthenticatedRowsWithPublicIdentity({ publicIdentity, headRow, 
   const head = authenticatePublicEnvelope(publicIdentity, DOMAIN_HANDOFF, headRow.signed_head_json).payload;
   const v9Preference = enrollment.contractVersion === 9 || enrollment.contractVersion === 10 &&
     require('./pilot-care-continuity-contract').isCareContinuityEnrollment(enrollment);
+  const v11WeightPreference = enrollment.contractVersion === 11 &&
+    require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrollment);
   if (v9Preference !== Object.prototype.hasOwnProperty.call(head, 'lengthPreferenceTip') ||
       (v9Preference && (!head.lengthPreferenceTip || typeof head.lengthPreferenceTip !== 'object' || Array.isArray(head.lengthPreferenceTip)))) {
     corrupt('Handoff preference tip presence differs from the signed source contract');
+  }
+  if (v11WeightPreference !== Object.prototype.hasOwnProperty.call(head, 'weightUnitPreferenceTip') ||
+      (v11WeightPreference && (!head.weightUnitPreferenceTip || typeof head.weightUnitPreferenceTip !== 'object' || Array.isArray(head.weightUnitPreferenceTip))) ||
+      (v11WeightPreference && Object.hasOwn(head, 'lengthPreferenceTip'))) {
+    corrupt('Handoff weight preference tip presence differs from the signed v11 source contract');
   }
   if (enrollment.format !== 'bw-c20-authority-enrollment' || enrollment.version !== 1 ||
       enrollment.terrariumId !== enrollRow.terrarium_id || enrollment.epoch !== enrollRow.epoch ||
@@ -218,7 +225,7 @@ function executeRebindEnrollment({
   }
 
   const allocRecord = statePriv.allocationRecord;
-  if (allocRecord.version === 2) allocations.validateOrdinarySourceAllocationMembers({ allocationRecord: allocRecord });
+  if (allocRecord.version === 2 || allocRecord.version === 3) allocations.validateOrdinarySourceAllocationMembers({ allocationRecord: allocRecord });
   else allocations.validateSourceAllocationRecord({ allocationRecord: allocRecord });
 
   const signedEnroll = JSON.parse(statePriv.enrollRow.signed_enrollment_json);
