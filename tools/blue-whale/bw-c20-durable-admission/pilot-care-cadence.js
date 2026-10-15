@@ -8,13 +8,13 @@ function createCareCadenceOps(deps) {
     fs, path, privateDirectory, readPrivateJson, currentProcessIdentity, refusal, custodyRefusal,
     assertAuthorityInstance, assertCurrentComponentSession, getBinding, assertSourcePair,
     lifecycleWeakMap, setCadencePin, readMetaPending, assertHistoryMatchesCurrent,
-    withBaselineMutationCadence, withInstallationMutationCadence
+    withBaselineMutationCadence, withInstallationMutationCadence, assertCohortTicket
   } = deps || {};
   for (const [name, value] of Object.entries({
     fs, path, privateDirectory, readPrivateJson, currentProcessIdentity, refusal, custodyRefusal,
     assertAuthorityInstance, getBinding, assertSourcePair,
     setCadencePin, readMetaPending, assertHistoryMatchesCurrent, withBaselineMutationCadence,
-    withInstallationMutationCadence
+    withInstallationMutationCadence, assertCohortTicket
   })) {
     if (name === 'fs' || name === 'path') continue;
     if (typeof value !== 'function') throw new TypeError(`Care cadence requires private ${name}`);
@@ -86,19 +86,33 @@ function createCareCadenceOps(deps) {
 
   function withCareCadence(cohort, fn, beforeAcquire = null, ticket = null, ticketKind = 'writer') {
     const binding = getBinding(cohort);
+    const assertV11Ticket = () => {
+      if (binding.weightPreferenceEnabled) {
+        require('./pilot-care-authority-bindings').assertV11BaselineTicket(
+          binding, ticket, ticketKind, refusal, assertCohortTicket
+        );
+      }
+    };
+    assertV11Ticket();
+    const beforeBaselineAcquire = () => {
+      assertV11Ticket();
+      if (beforeAcquire) beforeAcquire();
+    };
     const acquireBaseline = installationCadence => withBaselineMutationCadence(binding.baselineLockPath, async () => {
+      assertV11Ticket();
       assertSourcePair(cohort, binding.source, binding.authority, 'baseline');
       const pin = pinLock(binding.baselineLockPath);
       setCadencePin(binding, pin);
       try {
         assertGenesisOwnerCurrent(binding);
+        assertV11Ticket();
         return await fn(pin, installationCadence);
       } finally {
         setCadencePin(binding, null);
       }
-    }, beforeAcquire, binding);
+    }, beforeBaselineAcquire, binding);
     return binding.careContinuityEnabled
-      ? withInstallationMutationCadence(binding, ticket, ticketKind, acquireBaseline, beforeAcquire)
+      ? withInstallationMutationCadence(binding, ticket, ticketKind, acquireBaseline, beforeBaselineAcquire)
       : acquireBaseline(null);
   }
 

@@ -109,7 +109,7 @@ function createCareAuthorityProtocol(deps) {
     const journal = require('./pilot-file-journal');
     let parsed;
     try {
-      parsed = journal.parsePilotPublicationsLogStrict(logPath);
+      parsed = journal.parsePilotPublicationsLogStrict(logPath, { allowWeightPreference: binding.weightPreferenceEnabled === true });
       require('./pilot-file-checkpoints').validateHistoryCheckpoint(
         path.join(binding.journalRoot, 'publications'),
         path.join(binding.journalRoot, 'state'),
@@ -144,13 +144,11 @@ function createCareAuthorityProtocol(deps) {
     }
     return entry;
   }
-
   const ledgerCustody = careAppendCustody.createLedgerCustody({
     fs, refusal, custodyRefusal: custody.refusal, sha256Hex, readMeta,
     pendingKey: PENDING_KEY, verifyPublication: verifyCarePublicationOnDisk
   });
   const { assertSourceEqualsChain, assertLedgerHistoryMatchesCurrent } = ledgerCustody;
-
   function getBinding(cohort) {
     const binding = cohort && typeof cohort === 'object' ? bindings.get(cohort) : null;
     if (!binding) throw refusal('COHORT_NOT_BOUND');
@@ -192,7 +190,7 @@ function createCareAuthorityProtocol(deps) {
       }
       // Preference replacement has phase-local inode proof; ordinary allocations
       // must remain authentic at every retry and subsequent native/custody boundary.
-      if (binding.lengthPreferenceEnabled) careAppendCustody.assertAllocationPairs(binding, refusal);
+      if (binding.lengthPreferenceEnabled || binding.weightPreferenceEnabled) careAppendCustody.assertAllocationPairs(binding, refusal);
       return true;
     } finally {
       if (injectAuthorityTransaction && binding.inst.db.inTransaction) binding.inst.db.exec('ROLLBACK');
@@ -201,7 +199,7 @@ function createCareAuthorityProtocol(deps) {
 
   const assertAllocationPairs = (binding, preferenceOwner = null) => {
     careAppendCustody.assertAllocationPairs(binding, refusal);
-    if (binding.lengthPreferenceEnabled) assertPreferenceAllocation(binding, preferenceOwner);
+    if (binding.lengthPreferenceEnabled || binding.weightPreferenceEnabled) assertPreferenceAllocation(binding, preferenceOwner);
     return true;
   };
 
@@ -221,6 +219,8 @@ function createCareAuthorityProtocol(deps) {
       enrolled.payload.enabledCohorts.includes('care_length_append');
     const lengthPreferenceEnabled = (enrolled.payload.contractVersion === 9 || careContinuityEnabled) &&
       enrolled.payload.enabledCohorts.includes('care_preference_replace');
+    const weightPreferenceEnabled = enrolled.payload.contractVersion === 11 &&
+      require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(enrolled.payload);
     const bytesByFamily = initialBytesByFamily || { weight: initialBytes };
     const sourceBindings = createCareSourceBindings({
       roots: enrolled.payload.roots, terrariumId, careEnabled: true, lengthEnabled,
@@ -263,7 +263,7 @@ function createCareAuthorityProtocol(deps) {
       sourceAllocationRecord: sourceAllocationRecord || allocation || null,
       careAllocation: ledgers.weight?.allocation || null,
       careAllocations: Object.freeze(Object.values(ledgers).map(item => item.allocation)),
-      ledgers: Object.freeze(ledgers), lengthEnabled, lengthPreferenceEnabled, store,
+      ledgers: Object.freeze(ledgers), lengthEnabled, lengthPreferenceEnabled, weightPreferenceEnabled, store,
       baselineLockPath, roots, terrariumId, epoch: enrolled.payload.epoch, timezone, careContinuityEnabled,
       journalRoot: fileContext?.journalRoot || enrolled.payload.journalRoot || null,
       fileContext: fileContext || null,
@@ -275,7 +275,6 @@ function createCareAuthorityProtocol(deps) {
     bindings.set(cohort, Object.freeze(baseBinding));
     return Object.freeze({ ledgers: Object.keys(ledgers) });
   }
-
   // Initial care bytes come only from the enrolled seed, never a live-source recapture.
   function bind(cohort, { authority, enrollment, source, session = null, allocation, careAllocation,
     careAllocations, fileContext, initialBytes, initialBytesByFamily } = {}) {
@@ -284,7 +283,6 @@ function createCareAuthorityProtocol(deps) {
     return installBinding(cohort, { authority, enrollment, source, session, allocation, careAllocation, careAllocations,
       sourceAllocationRecord: allocation, fileContext, initialBytes, initialBytesByFamily, inst, enrolled });
   }
-
   // Rebind only from signed protected scope and history; no caller allocation or bytes are trusted.
   function bindFromProtected(cohort, { authority, session, source, fileContext = null } = {}) {
     const inst = assertAuthorityInstance(authority);
@@ -318,11 +316,14 @@ function createCareAuthorityProtocol(deps) {
     const careAllocations = Array.isArray(allocation.care) ? allocation.care : [];
     const careContinuityEnabled = payload.contractVersion === 10 &&
       require('./pilot-care-continuity-contract').isCareContinuityEnrollment(payload);
+    const weightPreferenceEnabled = payload.contractVersion === 11 &&
+      require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(payload);
     const lengthEnabled = ([8, 9].includes(payload.contractVersion) || careContinuityEnabled) &&
       payload.enabledCohorts.includes('care_length_append');
     if (!careAllocations.length || (lengthEnabled && careAllocations.length < 2)) throw refusal('BIND_ALLOCATION_MISSING');
-    if ((payload.contractVersion === 9 || careContinuityEnabled) && (!fileContext || fileContext.terrariumId !== terrariumId ||
+    if ((payload.contractVersion === 9 || payload.contractVersion === 11 || careContinuityEnabled) && (!fileContext || fileContext.terrariumId !== terrariumId ||
         Boolean(fileContext.careContinuityEnabled) !== careContinuityEnabled ||
+        Boolean(fileContext.weightPreferenceEnabled) !== weightPreferenceEnabled ||
         canonicalJson(fileContext.roots) !== canonicalJson(payload.roots) ||
         typeof fileContext.registry?.contexts?.[terrariumId] !== 'string')) {
       throw refusal('BIND_FILE_CONTEXT_MISSING', terrariumId);
@@ -350,7 +351,8 @@ function createCareAuthorityProtocol(deps) {
       sourceAllocationRecord: allocation, fileContext,
       initialBytesByFamily, inst, enrolled: { ...enrolled, payload: { ...enrolled.payload,
         contractVersion: payload.contractVersion, enabledCohorts: payload.enabledCohorts,
-        careWorkflows: payload.careWorkflows, careContinuityEnabled: payload.careContinuityEnabled } }
+        careWorkflows: payload.careWorkflows, careContinuityEnabled: payload.careContinuityEnabled,
+        weightPreferenceEnabled } }
     });
     // Cold consumption: refuse a pending/uncertain/rolled-back/foreign/mismatched
     // care boundary as part of the rebind, before any capture/head effect.
@@ -401,7 +403,7 @@ function createCareAuthorityProtocol(deps) {
       lifecycle.set(binding, { ...(lifecycle.get(binding) || {}), cadencePin });
     },
     readMetaPending: inst => readMeta(inst, PENDING_KEY), assertHistoryMatchesCurrent,
-    withBaselineMutationCadence, withInstallationMutationCadence
+    withBaselineMutationCadence, withInstallationMutationCadence, assertCohortTicket
   });
   const { pinLock, assertCadencePin, assertGenesisOwnerCurrent, withCareCadence,
     assertPendingBeforeBaseline, withReadCadence } = careCadence;
@@ -423,7 +425,7 @@ function createCareAuthorityProtocol(deps) {
     careOperationIds.assertVerifiedHistoriesOperationAvailable({
       histories, operationId, costs: binding.costs
     });
-    if (binding.lengthPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
+    if (binding.lengthPreferenceEnabled || binding.weightPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
     if (binding.careContinuityEnabled) getCareContinuityAuthority().assertContinuityFamilyIdAvailable(cohort, operationId);
     return true;
   }
@@ -433,7 +435,7 @@ function createCareAuthorityProtocol(deps) {
     assertSourcePair(cohort, binding.source, binding.authority);
     const histories = assertHistoryMatchesCurrent(binding);
     careOperationIds.assertVerifiedHistoriesOperationAvailable({ histories, operationId, costs: binding.costs });
-    if (binding.lengthPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
+    if (binding.lengthPreferenceEnabled || binding.weightPreferenceEnabled) assertPreferenceIdAvailable(binding, operationId);
     return true;
   }
 
@@ -695,7 +697,7 @@ function createCareAuthorityProtocol(deps) {
       if (binding.careContinuityEnabled) {
         getCareContinuityAuthority().assertContinuityFamilyIdAvailable(cohort, frozen.body.operation_id);
       }
-      if (binding.lengthPreferenceEnabled) {
+      if (binding.lengthPreferenceEnabled || binding.weightPreferenceEnabled) {
         assertPreferenceIdAvailable(binding, frozen.body.operation_id);
         if (typeof journal.assertOperationIdAvailable !== 'function') throw refusal('CARE_JOURNAL_INTERFACE');
         journal.assertOperationIdAvailable();
@@ -754,11 +756,13 @@ function createCareAuthorityProtocol(deps) {
     // Read the real care intent before any cohort/publisher or baseline owner is
     // reopened/reclaimed. This is read-only; it never deletes or reconciles residue.
     const intents = require('./pilot-file-journal').listPreparedIntents(path.join(payload.journalRoot, 'intents'));
-    const careIntent = intents.find(entry => ['care_append', 'care_length_append', 'care_preference_replace'].includes(entry.intent?.kind));
+    const careIntent = intents.find(entry => ['care_append', 'care_length_append', 'care_preference_replace', 'care_weight_unit_preference_replace'].includes(entry.intent?.kind));
     if (careIntent) throw custody.refusal('PENDING_UNCERTAIN_APPEND', careIntent.intent.transactionId);
     if (intents.some(entry => entry.corrupt)) throw custody.refusal('PENDING_UNCERTAIN_APPEND', 'unparseable intent inventory');
     if (payload.contractVersion === 10 && require('./pilot-care-continuity-contract').isCareContinuityEnrollment(payload))
       getCareContinuityAuthority().assertColdContinuityPendingClear(inst, payload, intents);
+    if (payload.contractVersion === 11 && require('./pilot-weight-preference-contract').isWeightPreferenceEnrollment(payload))
+      require('./pilot-care-authority-bindings').assertV11ColdPendingClear(inst, payload, intents, custody.refusal);
     return true;
   }
 

@@ -11,19 +11,19 @@ const { foldAndCompareBootstrapTables, foldAndCompareBootstrapFiles } = require(
 const { captureSealedFileState, assertInitialObservationLineage } = require('./pilot-component-authority-files');
 const { safeFdRead } = require('./pilot-component-authority-store');
 
-function validateHandoffSource({ authority, enrollment, source, seedRef, candidate, priorSignedHead, birthInventory = null, careReadAdmission = null }) {
+function validateHandoffSource({ authority, enrollment, source, seedRef, candidate, priorSignedHead, birthInventory = null, careReadAdmission = null, weightPreferenceEnabled = false }) {
   const files = validateEnrolledPilotCohort(source.fileCohort);
   if (listPreparedIntents(path.join(files.journalRoot, 'intents')).length) throw new Error('Pending source intent blocks handoff');
   const pubsDir = path.join(files.journalRoot, 'publications');
   const stateDir = path.join(files.journalRoot, 'state');
-  const parsed = parsePilotPublicationsLogStrict(path.join(pubsDir, 'publications.jsonl'));
+  const parsed = parsePilotPublicationsLogStrict(path.join(pubsDir, 'publications.jsonl'), { allowWeightPreference: weightPreferenceEnabled });
    validateExactLatestHistoryAndCheckpoints({ pubsDir, stateDir, parsedLog: parsed, latestCandidate: candidate,
-     careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true,
-     lengthPreferenceEnabled: files.lengthPreferenceEnabled === true });
+      careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true,
+      lengthPreferenceEnabled: files.lengthPreferenceEnabled === true, weightPreferenceEnabled });
   validateRawObservationsOnDisk({ roots: files.roots, stateDir, parsedLog: parsed, latestCandidate: candidate,
     authority, enrollmentOrState: enrollment, continuityEnabled: files.continuityEnabled === true,
-      careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true,
-      lengthPreferenceEnabled: files.lengthPreferenceEnabled === true });
+       careEnabled: files.careEnabled === true, lengthEnabled: files.lengthEnabled === true,
+       lengthPreferenceEnabled: files.lengthPreferenceEnabled === true, weightPreferenceEnabled });
 
   const provenance = getSeedProvenance(seedRef);
   if (!provenance) throw new Error('Handoff requires genuine retained seed provenance');
@@ -35,7 +35,7 @@ function validateHandoffSource({ authority, enrollment, source, seedRef, candida
   foldAndCompareBootstrapFiles({ fileContext: { ...files, cohort: careReadAdmission ? source.fileCohort : null }, seedData, allFilePublications: publications,
     continuityEnabled: require('./pilot-file-continuity').isContinuityEnabledCohort(source.fileCohort),
     careReadAdmission,
-    sourceLedger: careReadAdmission ? source.dbLedger : null });
+     sourceLedger: careReadAdmission ? source.dbLedger : null, weightPreferenceEnabled });
 
   const current = captureSealedFileState({ authority, enrollmentOrState: enrollment,
     fileCohort: source.fileCohort, careReadAdmission, sourceLedger: source.dbLedger });

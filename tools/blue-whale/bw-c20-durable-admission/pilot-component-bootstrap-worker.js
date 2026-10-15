@@ -15,7 +15,7 @@ const { stageComponentDelta } = require('./pilot-component-stage');
 const { verifyComponentDelta } = require('./pilot-component-verify');
 const { bridgeCutDeltaToControl, bridgeSeedToControl } = require('./pilot-comparison-bridge');
 const { freezePilotControlSourceOracle } = require('./pilot-control-oracle');
-const { compareCuts } = require('./pilot-component-bootstrap-worker-comparison');
+const workerComparison = require('./pilot-component-bootstrap-worker-comparison');
 const { bootstrapColdComponent } = require('./pilot-component-bootstrap');
 const { admitAuthorityAllocationScope } = require('./pilot-file-security');
 const {
@@ -25,7 +25,7 @@ const {
 } = require('./pilot-cost-fixtures');
 
 async function runPhase1(config) {
-  const careContinuityEnabled = require('./pilot-care-worker').assertCareLengthMode(config);
+  const { careContinuityEnabled, preferenceWorker } = workerComparison.phaseMode(config);
   if (config.authOutbox) {
     const auth = require('./pilot-auth-orchestration');
     return auth.runAuthPhase1(config);
@@ -50,9 +50,9 @@ async function runPhase1(config) {
     careEnabled: Boolean(config.care),
     lengthEnabled: Boolean(config.length),
     lengthPreferenceEnabled: config.lengthPreference === true,
+    weightPreferenceEnabled: config.weightPreference === true,
     careContinuityEnabled
   });
-  const preferenceWorker = config.lengthPreference === true ? require('./pilot-length-preference-worker') : null;
 
   if (config.care) {
     await require('./pilot-care-worker').generateInitialCareLedgers({
@@ -200,7 +200,8 @@ async function runPhase1(config) {
     const verifiedCut1 = verifyComponentDelta({
       candidate: candidate1,
       parentVerifiedCut: null,
-      stagingRoot: stagingCut1
+      stagingRoot: stagingCut1,
+      weightPreferenceEnabled: config.weightPreference === true
     });
 
     const commitHandoff = config.birth
@@ -222,7 +223,7 @@ async function runPhase1(config) {
     fileFixture.cohort.close();
     authority.close();
 
-    const phase1ProcessIdentity = careContinuityEnabled
+    const phase1ProcessIdentity = careContinuityEnabled || config.weightPreference === true
       ? require('./pilot-component-authority-process').currentProcessIdentity() : null;
     return {
       trustedPin,
@@ -266,7 +267,7 @@ async function runPhase2Auth(config) {
   });
   c2Control.controlView.cutOrdinal = 2;
 
-  const comparisonResult = await compareCuts(config, c1Control, c2Control);
+  const comparisonResult = await workerComparison.compareCuts(config, c1Control, c2Control);
 
   c2Bootstrap.close();
 
@@ -276,11 +277,14 @@ async function runPhase2Auth(config) {
     comparisonResult
   };
 }
-
 async function runPhase2(config) {
-  const careContinuityEnabled = require('./pilot-care-worker').assertCareLengthMode(config, 'p2');
+  const careWorker = require('./pilot-care-worker');
+  const careContinuityEnabled = careWorker.assertCareLengthMode(config, 'p2');
+  const { preferenceWorker } = workerComparison.phaseMode(config, 'p2', careContinuityEnabled);
   const continuityWorker = careContinuityEnabled ? require('./pilot-care-continuity-worker') : null;
-  const engineToolsDir = continuityWorker ? continuityWorker.phase2EngineToolsDir(config) : null;
+  const engineToolsDir = continuityWorker
+    ? continuityWorker.phase2EngineToolsDir(config)
+    : config.weightPreference === true ? preferenceWorker.phase2EngineToolsDir(config) : null;
   if (config.authOutbox) return runPhase2Auth(config);
   const bootstrap = config.care
     ? await require('./pilot-component-authority').bootstrapCareComponent({
@@ -343,10 +347,9 @@ async function runPhase2(config) {
     ? await bootstrap.source.fileCohort.bridgeCareCut(c1BridgeArgs)
     : await bridgeCut(c1BridgeArgs);
   const c1RawExpectations = continuityWorker?.captureRawExpectations(c1Control.controlView, config, engineToolsDir, 1);
-  const careWorker = require('./pilot-care-worker');
-  const careC1Expectations = config.length === true
-    ? careWorker.materializeC1CareExpectations({ controlView: c1Control.controlView, config }) : null;
-  const preferenceWorker = config.lengthPreference === true ? require('./pilot-length-preference-worker') : null;
+  const careC1Expectations = config.length === true || config.weightPreference === true
+    ? careWorker.materializeC1CareExpectations({ controlView: c1Control.controlView, config,
+      weightOnly: config.weightPreference === true }) : null;
   let preferenceEvidence = null;
 
   const c1Oracle = (config.continuity || config.care) ? c1Control.controlView.oracleSnapshot : freezePilotControlSourceOracle({
@@ -434,7 +437,7 @@ async function runPhase2(config) {
       const c2Oracle = c2Control.controlView.oracleSnapshot;
       c2Control.controlView.cutOrdinal = 2;
 
-      const comparisonResult = await compareCuts(config, c1Control, c2Control);
+      const comparisonResult = await workerComparison.compareCuts(config, c1Control, c2Control);
 
       bootstrapC2.close();
 
@@ -470,7 +473,6 @@ async function runPhase2(config) {
   }
 
   preferenceEvidence = await preferenceWorker?.runPhase2PreferenceLane({ bootstrap, controlView: c1Control.controlView, config }) ?? null;
-
   if (config.birth) {
     await bootstrap.source.fileCohort.appendObservation({
       transactionId: 'tx-obs-oct2-birth-1',
@@ -555,7 +557,8 @@ async function runPhase2(config) {
   const verifiedCut2 = verifyComponentDelta({
     candidate: candidate2,
     parentVerifiedCut: bootstrap.base,
-    stagingRoot: stagingCut2
+    stagingRoot: stagingCut2,
+    weightPreferenceEnabled: config.weightPreference === true
   });
 
   // Bind the exact C2 source expectation while the current cold session still
@@ -577,7 +580,8 @@ async function runPhase2(config) {
     : await bridgeCut(c2BridgeArgs);
   const c2RawExpectations = continuityWorker?.captureRawExpectations(c2Control.controlView, config, engineToolsDir, 2);
   const careC2PrefixesMatched = careC1Expectations
-    ? careWorker.assertC2CarePrefixes({ controlView: c2Control.controlView, expectations: careC1Expectations, config })
+    ? careWorker.assertC2CarePrefixes({ controlView: c2Control.controlView, expectations: careC1Expectations,
+      config, weightOnly: config.weightPreference === true })
     : null;
 
   // A pre-seal process exit follows genuine C2 native writes, stage, and bridge,
@@ -617,17 +621,11 @@ async function runPhase2(config) {
     ? await bootstrap.source.fileCohort.commitCareHandoff(handoff2)
     : await commitHandoff(handoff2);
 
-  let comparisonResult;
-  let comparisonPreparationRef = null;
-  if (careContinuityEnabled) {
-    const prepared = await continuityWorker.prepareComparison({ bootstrap, config, toolsDir: engineToolsDir,
-      c1Control, c2Control, c1Expectations: c1RawExpectations, c2Expectations: c2RawExpectations,
-      c1Head: bootstrap.state.headSha256, c2Cut: verifiedCut2.sha256, c2Head: head2.headSha256 });
-    comparisonResult = prepared.comparisonResult;
-    comparisonPreparationRef = prepared.preparationRef;
-  } else {
-    comparisonResult = await compareCuts(config, c1Control, c2Control);
-  }
+  const comparison = await workerComparison.finishPhase2Comparison({ config, careContinuityEnabled,
+    continuityWorker, preferenceWorker, engineToolsDir, bootstrap, c1Control, c2Control,
+    c1Expectations: c1RawExpectations, c2Expectations: c2RawExpectations,
+    c1Head: bootstrap.state.headSha256, c2Cut: verifiedCut2.sha256, c2Head: head2.headSha256 });
+  const { comparisonResult, comparisonPreparationRef } = comparison;
 
   bootstrap.close();
 
@@ -636,16 +634,16 @@ async function runPhase2(config) {
     c2HeadSha256: head2.headSha256,
     comparisonResult,
     ...(comparisonPreparationRef ? { comparisonPreparationRef } : {}),
-    ...(careContinuityEnabled ? {
+    ...(careContinuityEnabled || config.weightPreference === true ? {
       phase2ProcessIdentity: require('./pilot-component-authority-process').currentProcessIdentity()
     } : {}),
     ...(careC1Expectations ? { careC1Expectations, careC2PrefixesMatched } : {}),
     ...(preferenceEvidence || {})
   };
 }
-
 async function runPhase3(config) {
   const careContinuityEnabled = require('./pilot-care-worker').assertCareLengthMode(config, 'p3');
+  const { preferenceWorker } = workerComparison.phaseMode(config, 'p3', careContinuityEnabled);
   const bootstrap = config.care
     ? await require('./pilot-component-authority').bootstrapCareComponent({
       authorityRoot: config.authorityRoot, trustedPin: config.trustedPin, expectedTerrariumId: config.terrariumId
@@ -668,7 +666,6 @@ async function runPhase3(config) {
   require('./pilot-component-bootstrap-worker-comparison').assertFreshPhase3Base(
     bootstrap, config, careContinuityEnabled
   );
-
   const stagingRoot = path.resolve(config.stagingRoot);
   const stagingCut3 = path.join(stagingRoot, 'cut-3');
   const stageDelta = config.birth
@@ -694,16 +691,19 @@ async function runPhase3(config) {
   const verifiedCut3 = verifyComponentDelta({
     candidate: candidate3,
     parentVerifiedCut: bootstrap.base,
-    stagingRoot: stagingCut3
+    stagingRoot: stagingCut3,
+    weightPreferenceEnabled: config.weightPreference === true
   });
 
-  const preferenceProcessCounters = config.lengthPreference === true
-    ? require('./pilot-length-preference-worker').preferenceCounters(bootstrap) : null;
+  const preferenceProcessCounters = preferenceWorker ? preferenceWorker.preferenceCounters(bootstrap) : null;
 
   const phase3Evidence = careContinuityEnabled
     ? require('./pilot-care-continuity-process-evidence').captureP3IdleReceipt({
       bootstrap, candidate: candidate3, preferenceProcessCounters
-    }) : null;
+    }) : config.weightPreference === true
+      ? require('./pilot-weight-preference-process-evidence').captureP3IdleReceipt({
+        bootstrap, candidate: candidate3, config, preferenceProcessCounters
+      }) : null;
   bootstrap.close();
 
   return {
@@ -770,6 +770,7 @@ if (require.main === module) {
   else if (phase === 'care-fault') promise = require('./pilot-care-worker').runCareFault(config);
   else if (phase === 'care-inspect') promise = require('./pilot-care-worker').runCareInspect(config);
   else if (phase === 'pref-fault') promise = require('./pilot-length-preference-worker').runPreferenceFault(config);
+  else if (phase === 'weight-pref-fault') promise = require('./pilot-weight-preference-worker').runPreferenceFault(config);
   else if (phase === 'p2-care-preseal') promise = runPhase2({ ...config, careFaultPoint: 'pre_seal' });
   else if (phase === 'p3') promise = runPhase3(config);
   else {
@@ -795,5 +796,5 @@ module.exports = {
   runPhase2Auth,
   runPhase2Crash,
   runPhase3,
-  compareCuts
+  compareCuts: workerComparison.compareCuts
 };

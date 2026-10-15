@@ -4,10 +4,13 @@ const fs = require('fs');
 const path = require('path');
 const acorn = require('acorn');
 const crypto = require('crypto');
+const { sourceContractInventory } = require('../../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
 const {
   CALL_SITES,
   verifyGateway,
-  verifyWorkerCallSites
+  verifyWorkerCallSites,
+  verifyClosedCliImport,
+  verifyWeightWorkerOrigin
 } = require('./bw-c20-pilot-import-call-sites');
 
 // A deliberately finite compatibility proof, not a general data-flow analyzer.
@@ -16,24 +19,25 @@ const {
 // argument, caller or selector origin requires fresh review; matching names alone
 // cannot authorize an unpinned edge. Formatting/comments do not change the AST.
 const QUALIFIED_GRAPH = Object.freeze({
-  'pilot-care-authority-preference-operations.js': 'a794bec67fd45ba52158ed4ef1c4ff670e382eb073208a436c79b6a8c5ccc395',
-  'pilot-care-authority-protocol.js': '7ad102c6390305911f04752d467ae5e7078ac6b6a0fcefed81e8d5b1a62dd0b1',
+  'pilot-care-authority-preference-operations.js': '9d385012d5cdaf1afc102a83c123dc587e42bfb844791f239dea260a0ba7709d',
+  'pilot-care-authority-protocol.js': 'c37065e943f7d0b6d70454de7a9a4b0341df8dd31ed3fcc5a809628e6fd07e36',
   'pilot-care-continuity-authority.js': '53ee9819131c76f878acff7a320feacf70f3d6e1769839579590bde3e31b38ac',
   'pilot-care-continuity-worker.js': '0f288605381b42b697c0a2aec9dca324e16e9f9c2d58486e94a9347b00a8d245',
-  'pilot-care-preference-resolver.js': '14a3fd53f712bb65e2f9882a4d8071d6d42aa5fdbd51ab2e1ad202acc4f10ff1',
-  'pilot-component-authority-contract.js': 'bb06aa1670726c53d7df94b8ab1ba4bf56ac15552b1a9895b15ad5f6cfa6f958',
-  'pilot-component-authority-preferences.js': 'fe150d70472919115bc3026a41deb5968a383cf3d5103c4b61f8b34ccd19ed03',
-  'pilot-component-authority-proof.js': 'af2565b71e3f61d40b0f0b92a2edcabaed598371fd3311a8eb44d305c8fb334a',
-  'pilot-component-authority-session.js': 'e6a7ab411b15f45805dc171e0d52bafe3495c36482e8fffae246633c19bf9f31',
-  'pilot-component-authority.js': '481f1f53fc9097d91082502769f3fda71d321de5c1fd34cfb533d142fe6847a6',
-  'pilot-component-bootstrap-worker-comparison.js': 'e55b975a4f635a7df37654074a3596b961b680d081a933f81d93e9f015d561d5',
-  'pilot-component-bootstrap-worker.js': '4ea9c021e98cb9ec4838166bdf1d7557d0040c1372631d76d7ad0172510ac2f5',
-  'pilot-component-bootstrap.js': 'e8ab5963bd68746924657f3b7e7b4b129e4a02b5a58687bfa872aabbd8b32264',
-  'pilot-component-care-consumers.js': 'edd0ab1fe5bf0190ae57d705356791685caf626745b7cb56eac1f763a0e6eab6',
+  'pilot-care-preference-resolver.js': '9db24d5153d3f59d19c25e954cac898562dd30b3237c1e8ca59d81ece5e51bd5',
+  'pilot-component-authority-contract.js': '7fa63c49ebeb4ce860f1953b735f9b34600838c351b7bb892687ed45a4986c04',
+  'pilot-component-authority-preferences.js': '989eb680f5339615f0459ca2995dde1155ac45b3298e44029911a11e3049f02c',
+  'pilot-component-authority-proof.js': '3235e34a602ad3c93f7cce0cea7e48d5c732016fabd0b60938dc55472875b36a',
+  'pilot-component-authority-session.js': '8bc254d5ada47a5f13870cbc339eac38fbb97fcb55b465d4d9bf9ba098487343',
+  'pilot-component-authority.js': 'da8928231221f26d25d6129b92580a07ca6910e75a16a0c230106d3325569200',
+  'pilot-component-bootstrap-worker-comparison.js': 'b8edc23bd6d7b217146943b08a9f0812a26b22f5ab67a8fc4b16665de4ea5192',
+  'pilot-component-bootstrap-worker.js': 'c62ca1d8b0b9c5f899ce9a264548e50886c022ca4a88e5cca007476a5dbe8def',
+  'pilot-weight-preference-worker.js': '38cf21fea3141403bbcfba25b0ef23e6d93a080b56d4a52433b17c98ddd99ca4',
+  'pilot-component-bootstrap.js': '8b8de092fee6e9ab3548ea86acd0468d7fd667199d67918efcf1bb7ad9e8bfe9',
+  'pilot-component-care-consumers.js': 'dd1bc7b9929e00276d8fa931432e1316de43f2936ca63e874bf344a1aa73beaa',
   'pilot-control-runner.js': '66968ff6dcf5380b2d64a8c830ccfcacd014456a5ab3e1a1a47088e0cf1a1f2e',
-  'pilot-file-care-execution-seam.js': 'eafe18ea3710c3b4dba4227ab9348c4852e3247bfc39893318ffc2408036a206',
-  'pilot-file-cohort.js': '254789de1538f3069a8faab772c66be68b95f4aed09521eb9d9d7b969ea755ce',
-  'pilot-file-fixtures.js': '3d76b63513dde03b3e29cf18560a1352754c7f34e22d2403bc43d1b624ebb679'
+  'pilot-file-care-execution-seam.js': 'f914b629e8a461d725bffb41049ac869609c71897074d46e382ae08a25ff1806',
+  'pilot-file-cohort.js': 'c866cc59e8ddcea69e013499af47dfb88b1a62c80f63c2bc2e224860a50ac5f2',
+  'pilot-file-fixtures.js': '048671f4f927481b1e015da80d147fc681f5fa29b59948e9be2a8c1ede469618'
 });
 
 const PROOF_SITES = Object.freeze([
@@ -75,6 +79,10 @@ const PROOF_SITES = Object.freeze([
 ]);
 
 const semanticCache = new Map();
+const V11_WEIGHT_SOURCE_PATHS = new Set(Object.values(sourceContractInventory({
+  careEnabled: true, weightPreferenceEnabled: true
+})).flat().map(relative => path.resolve(__dirname,
+  '../../tools/blue-whale/bw-c20-durable-admission', relative)));
 
 function semanticAst(value) {
   if (typeof value === 'bigint') return { $bigint: value.toString() };
@@ -116,6 +124,11 @@ function qualifiedGraphMatches(relativeRoot, source, ast, root, sourceOverrides,
     if (entry.digest !== expected) return false;
   }
   return true;
+}
+
+function isExactV11WeightWorkerRequire(relativeRoot, targetRel, node, ancestors) {
+  return require('./bw-c20-pilot-import-call-sites').verifyWeightWorkerOrigin(
+    relativeRoot, targetRel, node, ancestors, resolveLexicalBinding);
 }
 
 function resolveLexicalBinding(ancestors, fnNode, rootName) {
@@ -241,7 +254,7 @@ function resolveLexicalBinding(ancestors, fnNode, rootName) {
       const collection = rootName === 'values' && fnNode.id?.name === 'readSourceContractOptions' &&
         parents.findLast(parent => parent.type === 'ForOfStatement');
       const originalCollection = collection && semanticDigest(collection) ===
-        'abd89562a3bd523c7e94fe07f979dc7b344814e68d7f907b2c4039f70da37477';
+        'b5ee60103513096adbd27c2a6c083601d2376dcdf287beadb1f157a00718225b';
       if (getRootIdentifier(node.left) === rootName && !originalCollection) reassigned = true;
       if (node.left?.type === 'Identifier' && node.left.name === rootName) reassigned = true;
       if (node.left?.type === 'ObjectPattern' || node.left?.type === 'ArrayPattern') {
@@ -511,7 +524,7 @@ function checkWithContext(relativeRoot, source, filePath, selectedPaths, selecte
     const parent = ancestors.at(-1);
     if (node.type === 'Identifier' && node.name === 'require' &&
         !(parent?.type === 'CallExpression' && parent.callee === node) &&
-        !(parent?.type === 'MemberExpression' && parent.object === node && !parent.computed && parent.property.name === 'resolve')) {
+        !(parent?.type === 'MemberExpression' && parent.object === node && !parent.computed && ['resolve', 'main'].includes(parent.property.name))) {
       throw new Error(`${relativeRoot} has an unreviewed dynamic relative require (loader alias)`);
     }
     if (node.type === 'CallExpression' && node.callee.type === 'MemberExpression' &&
@@ -545,17 +558,42 @@ function checkWithContext(relativeRoot, source, filePath, selectedPaths, selecte
           } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
         });
         if (!target) throw new Error(`${relativeRoot} require could not be resolved`);
-        if (!selectedPaths.has(target)) {
-          const targetRel = path.relative(durableAdmissionRoot, target);
-          if (!selectedV10Paths.has(target)) {
-            throw new Error(`${relativeRoot} requires unpinned ${targetRel} outside v10 inventory`);
+        const targetRel = path.relative(durableAdmissionRoot, target);
+        const cliProof = require('./bw-c20-pilot-import-call-sites').verifyClosedCliImport(relativeRoot, targetRel, node,
+          currentAncestors, { resolveLexicalBinding, semanticDigest });
+        if (cliProof !== null && (!cliProof || !graphQualified)) throw new Error(`${relativeRoot} has an unproved CLI phase/member/forwarding origin`);
+        const familyProof = relativeRoot === 'pilot-component-bootstrap-worker-comparison.js' &&
+          ['pilot-weight-preference-worker.js', 'pilot-length-preference-worker.js'].includes(targetRel)
+          ? isExactV11WeightWorkerRequire(relativeRoot, targetRel, node, currentAncestors) : null;
+        if (familyProof !== null && (!familyProof || !graphQualified)) throw new Error('Unproved bound v11 worker origin');
+        if (selectedPaths.has(target) && proofSites.some(site => site.file === relativeRoot && site.target === targetRel)) {
+          if (!graphQualified || (!isProvedByInScopeGuard(node, currentAncestors, relativeRoot,
+            targetRel, proofSites, sourceOverrides, durableAdmissionRoot) && !verifyGateway(relativeRoot, targetRel,
+            node, currentAncestors, ast, sourceOverrides, durableAdmissionRoot, source, { resolveLexicalBinding, semanticDigest }))) {
+            throw new Error(`${relativeRoot} has unproved bound-target loader origin to ${targetRel}`);
           }
-          const hasInScopeGuard = isProvedByInScopeGuard(node, currentAncestors, relativeRoot, targetRel, proofSites, sourceOverrides, durableAdmissionRoot);
-          const isGateway = verifyGateway(relativeRoot, targetRel, node, currentAncestors, ast, sourceOverrides, durableAdmissionRoot, source,
-            { resolveLexicalBinding, semanticDigest });
-          graphQualified ??= qualifiedGraphMatches(relativeRoot, source, ast, durableAdmissionRoot, sourceOverrides, qualifiedGraph);
-          if (!graphQualified || (!hasInScopeGuard && !isGateway)) {
-            throw new Error(`${relativeRoot} has unproved unpinned require to ${targetRel} at line ${node.loc.start.line}`);
+        }
+        if (!selectedPaths.has(target) && cliProof !== true && familyProof !== true) {
+          if (V11_WEIGHT_SOURCE_PATHS.has(target) && relativeRoot === 'pilot-component-bootstrap-worker-comparison.js' &&
+              targetRel === 'pilot-weight-preference-worker.js') {
+            if (!isExactV11WeightWorkerRequire(relativeRoot, targetRel, node, currentAncestors)) {
+              throw new Error(`${relativeRoot} has an unproved v11 weight-worker origin proof at line ${node.loc.start.line}`);
+            }
+            graphQualified ??= qualifiedGraphMatches(relativeRoot, source, ast, durableAdmissionRoot,
+              sourceOverrides, qualifiedGraph);
+            if (!graphQualified) throw new Error(`${relativeRoot} has an unproved v11 weight-worker branch`);
+          } else if (!selectedV10Paths.has(target)) {
+            throw new Error(`${relativeRoot} requires unpinned ${targetRel} outside v10 inventory`);
+          } else {
+            const hasInScopeGuard = isProvedByInScopeGuard(node, currentAncestors, relativeRoot,
+              targetRel, proofSites, sourceOverrides, durableAdmissionRoot);
+            const isGateway = verifyGateway(relativeRoot, targetRel, node, currentAncestors, ast,
+              sourceOverrides, durableAdmissionRoot, source, { resolveLexicalBinding, semanticDigest });
+            graphQualified ??= qualifiedGraphMatches(relativeRoot, source, ast, durableAdmissionRoot,
+              sourceOverrides, qualifiedGraph);
+            if (!graphQualified || (!hasInScopeGuard && !isGateway)) {
+              throw new Error(`${relativeRoot} has unproved unpinned require to ${targetRel} at line ${node.loc.start.line}`);
+            }
           }
         }
       }
@@ -661,14 +699,18 @@ function runCheckerNegativeTests(selectedPaths, selectedV10Paths, durableAdmissi
 
   const callerRelative = 'pilot-file-care-execution-seam.js';
   const callerCode = fs.readFileSync(path.join(durableAdmissionRoot, callerRelative), 'utf8');
-  const callerFrom = "require('./pilot-file-cohort').getEnrolledPilotCohort(cohort)?.careContinuityEnabled === true";
+  const callerFrom = 'const combined = enrolledCohort?.careContinuityEnabled === true || enrolledCohort?.weightPreferenceEnabled === true;';
   if (!callerCode.includes(callerFrom)) throw new Error('Caller mutation anchor is absent');
+  const callerMutant = callerCode.replace(callerFrom, 'const combined = true;');
+  const callerGraph = { ...QUALIFIED_GRAPH, [callerRelative]: semanticDigest(callerMutant) };
   let callerRefused = false;
   try {
-    checkRelativeRequires('pilot-component-authority.js', authCode, authPath,
-      selectedPaths, selectedV10Paths, durableAdmissionRoot,
-      { [callerRelative]: callerCode.replace(callerFrom, 'true') });
-  } catch (error) { callerRefused = /unproved unpinned require/.test(error.message); }
+    checkRelativeRequiresForProof('pilot-component-authority.js', authCode, authPath,
+      selectedPaths, selectedV10Paths, durableAdmissionRoot, {
+        qualifiedGraph: callerGraph,
+        sourceOverrides: { [callerRelative]: callerMutant }
+      });
+  } catch (error) { callerRefused = /call-site proof failed: combined care-ticket selector/.test(error.message); }
   if (!callerRefused) throw new Error('Checker admitted a gateway whose private caller guard was removed');
 
   const dummyPath = path.join(durableAdmissionRoot, 'dummy.js');

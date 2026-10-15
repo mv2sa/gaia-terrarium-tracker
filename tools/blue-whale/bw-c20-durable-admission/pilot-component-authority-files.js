@@ -14,13 +14,18 @@ function readSealedSource(file, authority, enrollmentOrState, allocationRecord, 
       authority, enrollmentOrState, filePath: file, preparationHandle: preferencePreparation
     });
   }
+  if (category === 'care_weight_unit_preference') {
+    return require('./pilot-component-authority').readWeightPreferenceEvidence({
+      authority, enrollmentOrState, filePath: file, preparationHandle: preferencePreparation
+    });
+  }
   const before = fs.lstatSync(file);
   if (before.nlink === 2) {
-    if (allocationRecord?.version === 2 && preferencePreparation) {
+    if ((allocationRecord?.version === 2 || allocationRecord?.version === 3) && preferencePreparation) {
       const allocations = require('./pilot-source-allocation');
       allocations.validateOrdinarySourceAllocationMembers({ allocationRecord });
       allocations.assertOrdinaryAllocationFile({ allocationRecord, filePath: file });
-    } else if (allocationRecord?.version === 2) {
+    } else if (allocationRecord?.version === 2 || allocationRecord?.version === 3) {
       require('./pilot-component-authority').assertAuthenticatedAllocationFile({ authority, enrollmentOrState, filePath: file });
     } else if (allocationRecord) require('./pilot-source-allocation').assertAuthenticatedAllocationFile({ allocationRecord, filePath: file });
     else require('./pilot-component-authority').assertAuthenticatedAllocationFile({ authority, enrollmentOrState, filePath: file });
@@ -57,7 +62,7 @@ function captureSealedFileState({
     bytes += raw.length;
     if (bytes > 512 * 1024 * 1024 || inventory.length > 5000) throw new Error('Sealed file proof exceeds unchanged payload quota');
     const checkpointPath = path.join(binding.journalRoot, 'state', `${entry.root}_${Buffer.from(entry.path).toString('hex')}.json`);
-    const checkpoint = entry.category === 'care_preference'
+    const checkpoint = ['care_preference', 'care_weight_unit_preference'].includes(entry.category)
       ? captured.checkpointSha256
       : ['observations', 'continuity'].includes(entry.category) && privateFile(checkpointPath, true)
         ? sha256Hex(readPrivateFile(checkpointPath)) : null;

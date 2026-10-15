@@ -8,7 +8,7 @@ const acorn = require('acorn');
 const { computeSourceContractBindings } = require('./pilot-component-authority-contract');
 const {
   REVIEWED_BASE, REVIEWED_HASHES, CANONICAL_21_CLASSES,
-  NATIVE_TEST_CITATIONS, EXPECTED_14_DIGEST_TUPLES, REVIEWED_SELECTION_FLAGS,
+  NATIVE_TEST_CITATIONS, EXPECTED_REVIEWED_DIGEST_TUPLES, REVIEWED_SELECTION_FLAGS,
   STRUCTURAL_BASE, ROW_SCHEMAS, AUDIT_LIMITS
 } = require('./pilot-writer-dispositions-data');
 
@@ -16,7 +16,8 @@ const REPO_ROOT = path.resolve(__dirname, '../../..');
 const COVERAGE = 'docs/features/blue-whale-bw-c20-writer-coverage.md';
 const CONTRACT = 'tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract.js';
 const FLAGS = new Set(['continuityEnabled', 'birthEnabled', 'reservedPublication', 'recoveryEnabled',
-  'authOutboxEnabled', 'careEnabled', 'lengthEnabled', 'lengthPreferenceEnabled', 'careContinuityEnabled']);
+  'authOutboxEnabled', 'careEnabled', 'lengthEnabled', 'lengthPreferenceEnabled', 'careContinuityEnabled',
+  'weightPreferenceEnabled']);
 const CLAIM_FIELDS = new Set(['pattern', 'category', 'root', 'operation', 'portable', 'status',
   'cohort', 'careWorkflow', 'sourceRefs', 'evidenceRefs']);
 const sha256 = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -120,7 +121,7 @@ function selectionFrom(options, issues) {
     const trueFlags = Object.keys(options).filter(key => options[key]).sort();
     const selectionKey = Object.keys(REVIEWED_SELECTION_FLAGS).find(key =>
       equalData([...REVIEWED_SELECTION_FLAGS[key]].sort(), trueFlags)) || null;
-    const expected = selectionKey && EXPECTED_14_DIGEST_TUPLES[selectionKey];
+    const expected = selectionKey && EXPECTED_REVIEWED_DIGEST_TUPLES[selectionKey];
     const expectedDigests = expected && Object.fromEntries(Object.entries(expected).filter(([key]) => key !== 'contractVersion'));
     const reviewed = Boolean(expected && expected.contractVersion === bindings.contractVersion && equalData(expectedDigests, digests));
     if (!reviewed) issue(issues, 'Contract selection or complete digest tuple is not the reviewed baseline');

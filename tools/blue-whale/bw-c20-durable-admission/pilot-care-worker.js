@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
+const { types } = require('util');
 
 const weightId = suffix => `00000000-0000-4000-8000-00000000${suffix}`;
 const lengthLedgerRelativePath = tid => `${tid}/care/resident-lengths.jsonl`;
@@ -34,7 +35,75 @@ function assertCareContinuityMode(config) {
   return true;
 }
 
+const WEIGHT_MODE_FLAGS = Object.freeze([
+  'care', 'length', 'lengthEnabled', 'lengthPreference', 'lengthPreferenceEnabled',
+  'continuity', 'careContinuityEnabled', 'birth', 'reservedPublication', 'recovery',
+  'recoveryEnabled', 'authOutbox', 'authOutboxEnabled'
+]);
+
+function invalidWeightMode(reason) {
+  throw Object.assign(new Error(`WEIGHT_PREFERENCE_MODE_INVALID: ${reason}`), {
+    code: 'WEIGHT_PREFERENCE_MODE_INVALID', reason
+  });
+}
+
+function hasInheritedWeightSelector(config, name) {
+  let prototype = Object.getPrototypeOf(config);
+  while (prototype) {
+    if (Object.prototype.hasOwnProperty.call(prototype, name)) return true;
+    prototype = Object.getPrototypeOf(prototype);
+  }
+  return false;
+}
+
+function readWorkerBoolean(config, name) {
+  if (hasInheritedWeightSelector(config, name)) invalidWeightMode(`inherited ${name}`);
+  const descriptor = Object.getOwnPropertyDescriptor(config, name);
+  if (!descriptor) return false;
+  if (!Object.prototype.hasOwnProperty.call(descriptor, 'value') || typeof descriptor.value !== 'boolean') {
+    invalidWeightMode(`${name} must be an own Boolean data property`);
+  }
+  return descriptor.value;
+}
+
+function assertWeightPreferenceMode(config, phase = null) {
+  if (!config || typeof config !== 'object' || Array.isArray(config) || types.isProxy(config)) {
+    invalidWeightMode('configuration must be plain inspectable data');
+  }
+  let prototype;
+  try { prototype = Object.getPrototypeOf(config); }
+  catch (_) { invalidWeightMode('configuration prototype is not inspectable'); }
+  if (prototype !== Object.prototype && prototype !== null) invalidWeightMode('configuration must be plain data');
+  const weightPreference = readWorkerBoolean(config, 'weightPreference');
+  if (!weightPreference) return false;
+  const values = Object.fromEntries(WEIGHT_MODE_FLAGS.map(name => [name, readWorkerBoolean(config, name)]));
+  if (readWorkerBoolean(config, 'simulated')) invalidWeightMode('simulated mode is not a native v11 process qualification');
+  try {
+    require('./pilot-weight-preference-contract').assertWeightPreferenceOptions({
+      careEnabled: values.care,
+      weightPreferenceEnabled: true,
+      lengthEnabled: values.length || values.lengthEnabled,
+      lengthPreferenceEnabled: values.lengthPreference || values.lengthPreferenceEnabled,
+      continuityEnabled: values.continuity,
+      careContinuityEnabled: values.careContinuityEnabled,
+      birthEnabled: values.birth,
+      reservedPublication: values.reservedPublication,
+      recoveryEnabled: values.recovery || values.recoveryEnabled,
+      authOutboxEnabled: values.authOutbox || values.authOutboxEnabled
+    });
+  } catch (error) { invalidWeightMode(error.message); }
+  if (!['p2', 'p3'].includes(phase)) return true;
+  const identityName = phase === 'p2' ? 'phase1ProcessIdentity' : 'phase2ProcessIdentity';
+  const identity = config[identityName];
+  const isDead = identity && require('./pilot-component-authority-process').isKnownDeadOwner({
+    pid: identity.pid, owner_boot_id: identity.bootId, owner_start_ticks: identity.startTicks
+  });
+  if (!isDead) invalidWeightMode(`${phase.toUpperCase()} requires supervisor-observed predecessor death`);
+  return true;
+}
+
 function assertCareLengthMode(config, phase = null) {
+  assertWeightPreferenceMode(config, phase);
   const careContinuityEnabled = assertCareContinuityMode(config);
   if (config.length !== undefined && typeof config.length !== 'boolean') {
     throw Object.assign(new Error('Tools length mode must be an explicit boolean'), { code: 'LENGTH_MODE_INVALID' });
@@ -127,11 +196,9 @@ async function appendCareC2({ cohort, terrariumId, residentId, contextEpoch, len
   if (!(await cohort.appendCare(lengthRequest)).replayed) throw new Error('Care C2 length replay was not replayed');
 }
 
-function materializeC1CareExpectations({ controlView, config }) {
-  const families = [
-    ['weight', weightLedgerRelativePath(config.terrariumId), weightId('c000'), 'resident_weight'],
-    ['length', lengthLedgerRelativePath(config.terrariumId), weightId('c100'), 'resident_length']
-  ];
+function materializeC1CareExpectations({ controlView, config, weightOnly = false }) {
+  const families = [['weight', weightLedgerRelativePath(config.terrariumId), weightId('c000'), 'resident_weight']];
+  if (!weightOnly) families.push(['length', lengthLedgerRelativePath(config.terrariumId), weightId('c100'), 'resident_length']);
   const root = path.join(path.resolve(config.stagingRoot), 'c1-care-ledger-expectations');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const expectations = {};
@@ -151,9 +218,10 @@ function materializeC1CareExpectations({ controlView, config }) {
   return Object.freeze(expectations);
 }
 
-function assertC2CarePrefixes({ controlView, expectations, config }) {
-  for (const [family, relative] of [['weight', weightLedgerRelativePath(config.terrariumId)],
-    ['length', lengthLedgerRelativePath(config.terrariumId)]]) {
+function assertC2CarePrefixes({ controlView, expectations, config, weightOnly = false }) {
+  const families = [['weight', weightLedgerRelativePath(config.terrariumId)]];
+  if (!weightOnly) families.push(['length', lengthLedgerRelativePath(config.terrariumId)]);
+  for (const [family, relative] of families) {
     const expected = fs.readFileSync(expectations[family].file);
     const current = controlView.fileState.get(`N:${relative}`)?.bytes;
     if (!Buffer.isBuffer(current) || !current.subarray(0, expected.length).equals(expected) ||
@@ -276,5 +344,6 @@ module.exports = {
   armCareProcessFault, runCareFault, runCareInspect,
   assertCareLengthMode, generateInitialCareLedgers, appendCareC1, appendCareC2,
   materializeC1CareExpectations, assertC2CarePrefixes, residentFor,
-  normalizeProtectedContinuityPending
+  normalizeProtectedContinuityPending,
+  assertWeightPreferenceMode
 };

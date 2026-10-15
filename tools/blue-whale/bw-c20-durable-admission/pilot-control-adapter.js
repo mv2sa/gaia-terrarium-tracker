@@ -79,7 +79,7 @@ function validateAndFormatDbTransactions({ dbTransactions, afterAuthority, throu
   return Buffer.from(lines.length ? lines.join('\n') + '\n' : '', 'utf8');
 }
 
-function deriveSeedFiles({ seedFiles, fileState, payloadMaps }) {
+function deriveSeedFiles({ seedFiles, fileState, payloadMaps, weightPreferenceEnabled = false }) {
   const seedPubs = [];
   const filesList = Array.isArray(seedFiles) ? seedFiles : (seedFiles ? Object.values(seedFiles) : []);
 
@@ -89,7 +89,8 @@ function deriveSeedFiles({ seedFiles, fileState, payloadMaps }) {
       'seed',
       String(seedPubs.length + 1),
       seedPubs.length ? seedPubs[seedPubs.length - 1].digest : ZERO_DIGEST,
-      fileState
+      fileState,
+      { weightPreferenceEnabled }
     );
     seedPubs.push(legacyRow);
     for (const pb of payloadBuffers) {
@@ -100,7 +101,7 @@ function deriveSeedFiles({ seedFiles, fileState, payloadMaps }) {
   return seedPubs;
 }
 
-function deriveDeltaFilePublication(pub, fileState, payloadMaps, options = {}) {
+function deriveDeltaFilePublicationCore(pub, fileState, payloadMaps, options = {}, weightPreferenceEnabled = false) {
   let pubWithBytes = pub;
   if (Array.isArray(pub.payloads)) {
     const filePub = options.filePublisher || options.parentBridge;
@@ -114,18 +115,24 @@ function deriveDeltaFilePublication(pub, fileState, payloadMaps, options = {}) {
   }
   // Strict original-wire validation (canonical digest, kind, root, path privacy,
   // sourceRange presence) BEFORE any conversion or range mapping.
-  validateNativeFilePub(pubWithBytes, pubWithBytes.sequence, pubWithBytes.parentDigest);
+  validateNativeFilePub(pubWithBytes, pubWithBytes.sequence, pubWithBytes.parentDigest,
+    { weightPreferenceEnabled });
   const { legacyRow, payloadBuffers } = convertNativeFilePubToLegacy(
     pubWithBytes,
     fileState,
     options.sealSha256 || 'delta',
     options.sequence || '1',
-    options.parentDigest || ZERO_DIGEST
+    options.parentDigest || ZERO_DIGEST,
+    { weightPreferenceEnabled }
   );
   for (const pb of payloadBuffers) {
     payloadMaps.set(pb.path, { bytes: pb.bytes, isMedia: (pb.root === 'T') });
   }
   return legacyRow;
+}
+
+function deriveDeltaFilePublication(pub, fileState, payloadMaps, options = {}) {
+  return deriveDeltaFilePublicationCore(pub, fileState, payloadMaps, options, false);
 }
 
 function chainFilePublications({ pubs, afterFiles, rootIncarnations }) {
@@ -324,23 +331,24 @@ function prepareControlFilePublications({
   previousControlView,
   filePublisher,
   parentBridge,
-  sourceFileCursor
+  sourceFileCursor,
+  weightPreferenceEnabled = false
 }) {
   const fileState = new Map(previousControlView?.fileState || []);
   const payloadMaps = new Map();
   const unchainedPubs = [];
 
   if (!previousControlView && seedFiles && seedFiles.length > 0) {
-    const seedPubs = deriveSeedFiles({ seedFiles, fileState, payloadMaps });
+    const seedPubs = deriveSeedFiles({ seedFiles, fileState, payloadMaps, weightPreferenceEnabled });
     unchainedPubs.push(...seedPubs);
   }
 
   const frameId = sha256Hex(`control-frame:${sourceFileCursor.sequence}:${sourceFileCursor.digest}`);
   for (const pub of filePublications) {
-    const derived = deriveDeltaFilePublication(pub, fileState, payloadMaps, {
+    const derived = deriveDeltaFilePublicationCore(pub, fileState, payloadMaps, {
       filePublisher: filePublisher || parentBridge,
       sealSha256: frameId
-    });
+    }, weightPreferenceEnabled);
     unchainedPubs.push(derived);
   }
 
@@ -359,7 +367,7 @@ function prepareControlFilePublications({
   return { fileState, payloadMaps, afterFiles, controlFileCursor, fileShardBytes };
 }
 
-function materializeLegacyControlView({
+function materializeControlViewCore({
   seedTables = null,
   seedFiles = [],
   dbTransactions = [],
@@ -373,7 +381,7 @@ function materializeLegacyControlView({
   previousControlView = null,
   cutoffUtc = new Date().toISOString(),
   limits = {}
-}) {
+}, weightPreferenceEnabled) {
   validateDbCursor(sourceAuthorityCursor);
   validateFileCursor(sourceFileCursor);
 
@@ -406,7 +414,8 @@ function materializeLegacyControlView({
     previousControlView,
     filePublisher,
     parentBridge,
-    sourceFileCursor
+    sourceFileCursor,
+    weightPreferenceEnabled
   });
 
   const seal = buildControlSeal({
@@ -470,6 +479,14 @@ function materializeLegacyControlView({
   });
 
   return view;
+}
+
+function materializeLegacyControlView(options) {
+  return materializeControlViewCore(options, false);
+}
+
+function materializeV11WeightPreferenceControlView(options) {
+  return materializeControlViewCore(options, true);
 }
 
 class PilotControlAdapter {
@@ -612,6 +629,7 @@ function createPilotControlAdapter(options) {
 module.exports = {
   createPilotControlAdapter,
   materializeLegacyControlView,
+  materializeV11WeightPreferenceControlView,
   PilotControlAdapter,
   deriveDeltaFilePublication
 };

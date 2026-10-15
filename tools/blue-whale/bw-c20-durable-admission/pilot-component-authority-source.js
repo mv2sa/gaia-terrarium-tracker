@@ -55,6 +55,7 @@ function validateEnrollmentSources({ dbContext, fileContext, seedRef, source, re
     careEnabled: fileBinding.careEnabled === true,
     lengthEnabled: fileBinding.lengthEnabled === true,
     lengthPreferenceEnabled: fileBinding.lengthPreferenceEnabled === true,
+    weightPreferenceEnabled: fileBinding.weightPreferenceEnabled === true,
     careContinuityEnabled: fileBinding.careContinuityEnabled === true
   }),
     schemaDigest, specDigest, expectedSchemaFingerprint: expectedPilotFingerprintDigest(),
@@ -95,6 +96,9 @@ function validateBoundSource({ source, enrollment }) {
   }
   if (Boolean(files.lengthPreferenceEnabled) !== enrollment.enabledCohorts.includes('care_preference_replace')) {
     refusal('Actual preference cohort differs from signed enablement', 'SOURCE_CONTRACT_MISMATCH');
+  }
+  if (Boolean(files.weightPreferenceEnabled) !== enrollment.enabledCohorts.includes('care_weight_unit_preference_replace')) {
+    refusal('Actual weight preference cohort differs from signed enablement', 'SOURCE_CONTRACT_MISMATCH');
   }
   if (Boolean(files.careContinuityEnabled) !== (enrollment.careContinuityEnabled === true)) {
     refusal('Actual care-continuity opt-in differs from signed enablement', 'SOURCE_CONTRACT_MISMATCH');

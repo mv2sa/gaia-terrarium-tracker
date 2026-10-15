@@ -73,11 +73,16 @@ describe('BW-C20 Phase 2A care authority regressions', () => {
       .toThrow(REF('FORGED_CARE_OPERATION_CAPABILITY'));
 
     const stubThrow = () => { throw Object.assign(new Error('unreachable'), { code: 'UNREACHABLE' }); };
+    const rejectingTicketValidator = jest.fn(() => {
+      throw Object.assign(new Error('deliberately rejecting ticket validator must not be called'), { code: 'UNREACHABLE_TICKET' });
+    });
     const forged = createCareAuthorityProtocol({
       assertAuthorityInstance: stubThrow, assertEnrollmentCap: stubThrow,
-      getPrivateAllocationRecord: stubThrow, operations: createCareOperationRegistry()
+      getPrivateAllocationRecord: stubThrow, operations: createCareOperationRegistry(),
+      assertCohortTicket: rejectingTicketValidator
     });
     expect(() => forged.assertOperationBoundary({}, 'open')).toThrow(REF('FORGED_CARE_OPERATION_CAPABILITY'));
+    expect(rejectingTicketValidator).not.toHaveBeenCalled();
   });
 
   test('F2 C: a foreign line appended to the source refuses before effects, residue unchanged', async () => {

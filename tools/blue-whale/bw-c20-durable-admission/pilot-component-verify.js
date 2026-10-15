@@ -283,7 +283,7 @@ function validateAuthorityFragmentContent(bytes, candidate) {
   }
 }
 
-function validateFileFragmentContent(bytes, candidate) {
+function validateFileFragmentContent(bytes, candidate, { weightPreferenceEnabled = false } = {}) {
   let frag;
   try {
     frag = JSON.parse(bytes.toString('utf8'));
@@ -304,7 +304,7 @@ function validateFileFragmentContent(bytes, candidate) {
   }
   let prevDigest = candidate.files.after.digest;
   for (const pub of frag.publications) {
-    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference: true });
+    validatePublication(pub, { allowLengthAppend: true, allowLengthPreference: true, allowWeightPreference: weightPreferenceEnabled });
     const { digest: pubStoredDigest, ...pubWire } = pub;
     const recomputed = sha256Hex(canonicalJson(pubWire));
     if (recomputed !== pubStoredDigest || pub.digest !== pubStoredDigest) {
@@ -432,6 +432,7 @@ function verifyComponentDelta({
   parentVerifiedCut = null,
   independentNewObjectReadback = null,
   stagingRoot = null,
+  weightPreferenceEnabled = false,
   fsImpl = fs
 } = {}) {
   if (independentNewObjectReadback !== null || (fsImpl && fsImpl !== fs)) {
@@ -472,7 +473,7 @@ function verifyComponentDelta({
     } else if (objRef.role === 'authority_fragment') {
       validateAuthorityFragmentContent(bytes, candidate);
     } else if (objRef.role === 'file_fragment') {
-      validateFileFragmentContent(bytes, candidate);
+      validateFileFragmentContent(bytes, candidate, { weightPreferenceEnabled });
     } else if (objRef.role === 'seed_descriptor') {
       const seedData = JSON.parse(bytes.toString('utf8'));
       validateTrustedSeedDescriptor(seedData);

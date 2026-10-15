@@ -7,7 +7,7 @@ const { canonicalJson, sha256Hex } = require('./contracts');
 const { parseStrict } = require('./core-artifacts');
 const { isCareLedgerPath } = require('./pilot-care-policy');
 
-function foldFiles({ artifacts, publications }) {
+function foldFiles({ artifacts, publications, allowWeightPreference = false }) {
   const files = new Map();
   const continuity = new Map();
   const seenOperations = new Set();
@@ -120,6 +120,39 @@ function foldFiles({ artifacts, publications }) {
       const bytes = payloads[0].bytes;
       try { require('./pilot-length-preference-policy').assertNativePreferenceBytes(bytes); }
       catch (error) { throw new Error(`Invalid native care preference postimage: ${error.message}`); }
+      files.set(key, { root: 'N', path: relative, version: pub.afterVersion,
+        preferenceVersion: transition.toVersion, rawSize: String(bytes.length), bytes: Buffer.from(bytes), media: null });
+      continue;
+    }
+    if (pub.category === 'care_weight_unit_preference') {
+      if (!allowWeightPreference) throw new Error('Weight preference decoding requires the explicit v11 reader');
+      const transition = pub.preferenceTransition;
+      if (pub.seed === true) {
+        if (pub.root !== 'N' || !/^([A-Za-z0-9_-]+)\/care\/resident-weight-preferences\.json$/.test(relative) ||
+            pub.operation !== 'replace' || prior || pub.beforeVersion !== '0' || pub.afterVersion !== '1' ||
+            !Array.isArray(pub.payloads) || pub.payloads.length !== 1 || pub.payloads[0].role !== 'postimage' ||
+            transition !== undefined || (pub.range !== undefined && pub.range !== null) || (pub.media !== undefined && pub.media !== null)) {
+          throw new Error('Invalid weight preference full-version seed');
+        }
+        const bytes = payloads[0].bytes;
+        try { require('./pilot-weight-preference-policy').assertNativeWeightPreferenceBytes(bytes); }
+        catch (error) { throw new Error(`Invalid native weight preference seed: ${error.message}`); }
+        files.set(key, { root: 'N', path: relative, version: '1', preferenceVersion: '1',
+          rawSize: String(bytes.length), bytes: Buffer.from(bytes), media: null });
+        continue;
+      }
+      const fields = transition && typeof transition === 'object' ? Object.keys(transition).sort() : [];
+      if (pub.root !== 'N' || !/^([A-Za-z0-9_-]+)\/care\/resident-weight-preferences\.json$/.test(relative) ||
+          pub.operation !== 'replace' || !prior || !Array.isArray(pub.payloads) || pub.payloads.length !== 1 ||
+          pub.payloads[0].role !== 'postimage' || fields.join(',') !== 'fromVersion,toVersion' ||
+          !/^[1-9][0-9]*$/.test(transition.fromVersion || '') || !/^[1-9][0-9]*$/.test(transition.toVersion || '') ||
+          transition.fromVersion !== prior.preferenceVersion || BigInt(transition.toVersion) !== BigInt(transition.fromVersion) + 1n ||
+          (pub.range !== undefined && pub.range !== null) || (pub.media !== undefined && pub.media !== null)) {
+        throw new Error('Invalid weight preference full-version transition');
+      }
+      const bytes = payloads[0].bytes;
+      try { require('./pilot-weight-preference-policy').assertNativeWeightPreferenceBytes(bytes); }
+      catch (error) { throw new Error(`Invalid native weight preference postimage: ${error.message}`); }
       files.set(key, { root: 'N', path: relative, version: pub.afterVersion,
         preferenceVersion: transition.toVersion, rawSize: String(bytes.length), bytes: Buffer.from(bytes), media: null });
       continue;

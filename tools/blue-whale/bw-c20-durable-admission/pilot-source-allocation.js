@@ -259,6 +259,7 @@ function createSourceAllocationRecord({
   };
   if (fileContext.lengthEnabled === true) record.lengthEnabled = true;
   if (fileContext.careEnabled === true) record.care = careAllocations;
+  if (fileContext.weightPreferenceEnabled === true) record.weightPreferenceEnabled = true;
   if (fileContext.lengthEnabled === true) {
     const requiredPaths = ['weights', 'lengths'].map(name => `${terrariumId}/care/resident-${name}.jsonl`);
     if (!requiredPaths.every(relative => careAllocations.some(item => item.relPath === relative && BigInt(item.initialSize) > 0n))) {
@@ -411,6 +412,18 @@ function validateOrdinarySourceAllocationMembers({ allocationRecord }) {
         code: 'ALLOCATION_VALIDATION_FAILED', reason: 'CARE_ALLOCATION_MISSING'
       });
     }
+    if (allocationRecord.version === 3 && allocationRecord.weightPreferenceEnabled === true) {
+      if (!seen.has(`${terrariumId}/care/resident-weights.jsonl`)) {
+        throw Object.assign(new Error('V11 enrollment is missing a native weight ledger allocation'), {
+          code: 'ALLOCATION_VALIDATION_FAILED', reason: 'CARE_ALLOCATION_MISSING'
+        });
+      }
+      if (seen.has(`${terrariumId}/care/resident-lengths.jsonl`) || allocationRecord.lengthEnabled || allocationRecord.lengthPreferenceEnabled) {
+        throw Object.assign(new Error('V11 allocation must not contain length allocations'), {
+          code: 'ALLOCATION_VALIDATION_FAILED', reason: 'CARE_ALLOCATION_UNEXPECTED'
+        });
+      }
+    }
   }
 
   return Object.freeze({
@@ -500,6 +513,20 @@ function assertOrdinaryAllocationFile({ allocationRecord, filePath }) {
           linkPath: care.linkPath
         });
       }
+    }
+  }
+
+  // Search in weight preference genesis if v3
+  if (allocationRecord.version === 3 && allocationRecord.weightPreferenceGenesis) {
+    const genesisAlloc = allocationRecord.weightPreferenceGenesis.allocation;
+    if (path.resolve(genesisAlloc.sourcePath) === resolved || path.resolve(genesisAlloc.retainedPath) === resolved) {
+      validateAllocationPair(genesisAlloc, 'Weight preference genesis');
+      return Object.freeze({
+        authenticated: true,
+        role: 'weight_preference',
+        filePath: resolved,
+        linkPath: genesisAlloc.retainedPath
+      });
     }
   }
 
