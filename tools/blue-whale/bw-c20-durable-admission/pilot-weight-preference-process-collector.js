@@ -24,23 +24,59 @@ const OBSERVER_SOURCE_INPUTS = Object.freeze([
   'tests/blue-whale-bw-c20-pilot-weight-preference-raw-oracle.test.js'
 ]);
 
+function isPathAbsent(file) {
+  try {
+    fs.lstatSync(file);
+    return false;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return true;
+    throw error;
+  }
+}
+
 function currentSourceManifest() {
   const root = git('rev-parse', '--show-toplevel');
   const changed = `${git('diff', 'HEAD', '--name-only', '-z')}\0${git('ls-files', '--others', '--exclude-standard', '-z')}`;
+  const deletedDiff = git('diff', 'HEAD', '--diff-filter=D', '--name-only', '-z');
+  const deleted = new Set(deletedDiff.split('\0').filter(Boolean).map(file => path.normalize(file)));
+
   const selected = require('./pilot-component-authority-contract').sourceContractInventory({
     careEnabled: true, weightPreferenceEnabled: true
   });
+  const required = new Set();
+  for (const file of Object.values(selected).flat()) {
+    required.add(path.normalize(path.relative(root, path.resolve(__dirname, file))));
+  }
+  for (const file of OBSERVER_SOURCE_INPUTS) {
+    required.add(path.normalize(file));
+  }
+
   const paths = new Set();
   for (const file of changed.split('\0').filter(Boolean)) {
     paths.add(path.normalize(file));
   }
-  for (const file of Object.values(selected).flat()) {
-    paths.add(path.relative(root, path.resolve(__dirname, file)));
+  for (const file of required) {
+    paths.add(file);
   }
-  for (const file of OBSERVER_SOURCE_INPUTS) {
-    paths.add(path.normalize(file));
-  }
-  const artifacts = [...paths].sort().map(file => ({ path: file, sha256: fileHash(path.join(root, file)) }));
+
+  const artifacts = [...paths].sort().map(file => {
+    const fullPath = path.join(root, file);
+    if (!required.has(file) && deleted.has(file) && isPathAbsent(fullPath)) {
+      try {
+        const headBytes = cp.execFileSync('git', ['show', `HEAD:${file}`], { maxBuffer: 32 * 1024 * 1024 });
+        return {
+          path: file,
+          deleted: true,
+          sha256: null,
+          headPreimageSha256: sha256Hex(headBytes)
+        };
+      } catch (_) {
+        return { path: file, sha256: fileHash(fullPath) };
+      }
+    }
+    return { path: file, sha256: fileHash(fullPath) };
+  });
+
   return { head: git('rev-parse', 'HEAD'), artifacts, sha256: sha256Hex(artifacts) };
 }
 

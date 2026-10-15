@@ -288,7 +288,7 @@ test('presentation and context edge cases achieve full branch coverage', () => {
   const map = new Map();
   const dumpHandler = createDumpProgressHandler({ reportId: 'r1', structured: true, progressKey: 'k1', fallbackKey: 'k2', startedAt: 0, activeReportProgress: map });
   dumpHandler(1, 'act', 50, { stage: 'custom', completed_units: 5 });
-  expect(map.get('k1')).toMatchObject({ step: 1, total_steps: 4, stage: 'custom', completed_units: 5, pct: null });
+  expect(map.get('k1')).toMatchObject({ step: 1, total_steps: 4, stage: 'custom', completed_units: 5, pct: 50 });
   dumpHandler(1, 'act', null, 4, {});
   expect(map.get('k1')).toMatchObject({ stage: null, completed_units: null, total_units: null, unit: null });
 

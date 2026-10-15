@@ -1,30 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-const REPORT_SECTIONS = ['targets', 'schedules', 'residents', 'profiles', 'notes', 'weights', 'lengths', 'sensors', 'plants', 'cleanup_crew', 'substrate'];
+import { readFileSync } from 'node:fs';
 
 function reportsMarkup() {
-  const checkboxes = REPORT_SECTIONS.map(key => `<input id="chk-report-${key.replace('_', '-')}" type="checkbox" checked>`).join('');
-  return `
-    <section id="tab-reports" class="tab-pane">
-      <form id="reports-form" aria-busy="false">
-        <h4 id="reports-enclosure-name"></h4>
-        <div id="reports-scope-blocked" hidden><p id="reports-scope-message"></p><button type="button" id="btn-resolve-report-scope" hidden></button></div>
-        <select id="reports-timeframe"><option value="30" selected>30 days</option></select>
-        <div id="reports-custom-range" hidden></div>
-        <input id="reports-start-date"><input id="reports-end-date">
-        <fieldset id="reports-sections">${checkboxes}</fieldset>
-        <button id="btn-generate-report" type="submit">Generate report</button>
-        <p id="reports-status"></p>
-        <div id="reports-progress" hidden></div>
-        <p id="reports-error" hidden></p>
-      </form>
-      <div id="reports-result" hidden>
-        <button id="btn-download-report" disabled></button>
-        <div id="reports-metadata"></div><div id="reports-summary"></div>
-        <div id="reports-details-content"></div><div id="reports-markdown-text"></div>
-      </div>
-    </section>
-  `;
+  const template = document.createElement('template');
+  template.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
+  return template.content.querySelector('#tab-reports').outerHTML;
+}
+
+async function bindReportsFixture(ctx, fetchMock, signal) {
+  const originalFetch = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation((url, options) => {
+    const parsed = typeof url === 'string' ? new URL(url, location.origin) : null;
+    if (parsed?.pathname !== '/api/reports/latest') return originalFetch(url, options);
+    return Promise.resolve({ ok: true, json: async () => ({ contract_version: 'keeper-report-latest-v1',
+      scope: { id: parsed.searchParams.get('terrarium'), kind: 'enclosure' }, status: 'absent', saved_at: null, report: null }) });
+  });
+  const { bindReports } = await import('../../public/app/features/reports/index.js');
+  bindReports(ctx, ctx.deps, { signal });
 }
 
 async function loadApp(search = '', shellMarkup = '') {
@@ -207,6 +199,7 @@ describe('terrarium-scoped window.fetch contract', () => {
     appContext.deps.switchActiveTerrarium = vi.fn(async id => { appContext.state.activeTerrarium = id; return true; });
     const { bindShellListeners } = await import('../../public/app/features/core/event-listeners.js');
     const navigation = new AbortController();
+    await bindReportsFixture(appContext, fetchMock, navigation.signal);
     const fetchConfig = vi.fn();
     bindShellListeners(appContext, {
       getActiveTabId: appContext.deps.getActiveTabId,
@@ -239,7 +232,12 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(appContext.state.activeTerrarium).toBe('chosen-enclosure');
     expect(new URLSearchParams(location.search).get('terrarium')).toBe('chosen-enclosure');
     expect(new URLSearchParams(location.search).has('reportScope')).toBe(false);
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/reports'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => new URL(String(url), location.origin).pathname === '/api/reports')).toBe(false);
+    // Tab entry and the existing URL reconciliation hook each hydrate, never generate.
+    await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest')).toHaveLength(2));
+    const [latestUrl, latestOptions] = fetchMock.mock.calls.find(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest');
+    expect(new URL(latestUrl, location.origin).searchParams.getAll('terrarium')).toEqual(['chosen-enclosure']);
+    expect(latestOptions.method).toBe('GET');
 
     window.history.replaceState({ date: appContext.state.selectedDate, tab: 'tab-overview', terrarium: 'header-enclosure' }, '', `/?date=${appContext.state.selectedDate}&tab=tab-overview&terrarium=header-enclosure`);
     window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
@@ -254,7 +252,12 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
     expect(appContext.state.reportsView.scopeId).toBe('chosen-enclosure');
     expect(appContext.state.activeTerrarium).toBe('chosen-enclosure');
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/reports'))).toBe(false);
+    expect(fetchMock.mock.calls.some(([url]) => new URL(String(url), location.origin).pathname === '/api/reports')).toBe(false);
+    await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest')).toHaveLength(3));
+    for (const [url, options] of fetchMock.mock.calls.filter(([url]) => new URL(String(url), location.origin).pathname === '/api/reports/latest')) {
+      expect(new URL(url, location.origin).searchParams.getAll('terrarium')).toEqual(['chosen-enclosure']);
+      expect(options.method).toBe('GET');
+    }
 
     const cancelRequest = vi.fn();
     Object.assign(appContext.state.reportsView, { busy: true, scopeId: 'chosen-enclosure', cancel: cancelRequest });
@@ -282,7 +285,8 @@ describe('terrarium-scoped window.fetch contract', () => {
     const { appContext } = await import('../../public/app/runtime-context.js');
     appContext.state.terrariumsRegistry = [{ id: 'header-enclosure', role: 'animal', name: 'Header Enclosure' }];
     appContext.state.defaultTerrarium = 'header-enclosure';
-
+    const reportsController = new AbortController();
+    await bindReportsFixture(appContext, fetchMock, reportsController.signal);
     appContext.deps.loadStateFromUrl();
 
     expect(document.querySelector('.tab-btn.active')?.dataset.tab).toBe('tab-reports');
@@ -292,7 +296,9 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(document.getElementById('reports-scope-message').textContent).toContain('unknown-explicit');
     expect(document.getElementById('reports-scope-blocked').hidden).toBe(false);
     expect(document.getElementById('btn-generate-report').disabled).toBe(true);
+    expect(document.getElementById('btn-reload-report').disabled).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/reports'))).toBe(false);
+    reportsController.abort();
   });
 
   it('does not expose a Reports error response body', async () => {

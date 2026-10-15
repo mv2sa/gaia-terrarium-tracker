@@ -187,7 +187,9 @@
       "policy": "simulate_safe_report",
       "routes": [
         "GET /api/reports",
-        "GET /api/reports/progress"
+        "GET /api/reports/progress",
+        "GET /api/reports/latest",
+        "POST /api/reports"
       ]
     },
     {

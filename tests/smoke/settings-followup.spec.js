@@ -29,6 +29,51 @@ async function revealCoverageForScreenshot(panel) {
   });
 }
 
+// Measured from origin/master ab377aac with the unchanged goldens and prepared Chromium 1228.
+// Reports above this example changed its document origin, not Timelapse content or styles.
+const guideCapturePhases = { 320: 9 / 64, 390: 30 / 64, 412: 15 / 64, 1440: 22 / 64 };
+
+async function stabilizeGuideCapture(guide, width) {
+  const phase = guideCapturePhases[width];
+  expect(phase, 'The reviewed baseline origin is required for this viewport').toBeDefined();
+  const evidence = await guide.evaluate(async (root, phase) => {
+    if (!document.body.classList.contains('style-guide-page')) throw new Error('Guide capture positioning is style-guide only.');
+    const preceding = root.previousElementSibling;
+    const originalStyle = preceding.getAttribute('style');
+    const measure = () => {
+      const bounds = root.getBoundingClientRect();
+      const styles = element => ['', '::before', '::after', ...(element.tagName === 'SUMMARY' ? ['::marker'] : [])]
+        .map(pseudo => { const css = getComputedStyle(element, pseudo || null); return [...css].map(key => [key, css.getPropertyValue(key)]); });
+      return { x: bounds.x, y: bounds.y + scrollY, width: bounds.width, height: bounds.height,
+        html: root.outerHTML, styles: [root, ...root.querySelectorAll('*')].map(styles),
+        children: [...root.querySelectorAll('*')].map(element => { const r = element.getBoundingClientRect();
+          return { x: r.width ? r.x - bounds.x : 0, y: r.height ? r.y - bounds.y : 0, width: r.width, height: r.height }; }) };
+    };
+    const before = measure();
+    const offset = phase - (before.y % 1);
+    if (Math.abs(offset) >= 1) throw new Error('Capture positioning must stay below one pixel.');
+    // Shift normal flow through the preceding sibling. Never transform, restyle, hide or reparent
+    // the screenshot subject: text must be laid out at its reviewed fractional pixel origin.
+    preceding.style.marginBottom = `${parseFloat(getComputedStyle(preceding).marginBottom) + offset}px`;
+    await Promise.all(preceding.getAnimations().filter(animation => animation instanceof CSSTransition)
+      .map(animation => animation.finished.catch(() => {})));
+    const after = measure();
+    if (before.x !== after.x || before.width !== after.width || before.height !== after.height
+      || before.html !== after.html || JSON.stringify(before.styles) !== JSON.stringify(after.styles)
+      || JSON.stringify(before.children) !== JSON.stringify(after.children)) throw new Error('Capture positioning altered the Timelapse subject.');
+    if (Math.abs(after.y - before.y - offset) > 1 / 64 || Math.abs((after.y % 1) - phase) > 1 / 64) {
+      throw new Error('Capture positioning did not preserve the reviewed pixel phase.');
+    }
+    return { phase, offset, originalStyle, beforeY: before.y, afterY: after.y, x: after.x,
+      width: after.width, height: after.height, contentStylesAndRelativeGeometryUnchanged: true };
+  }, phase);
+  return { evidence, restore: () => guide.evaluate((root, original) => {
+    const preceding = root.previousElementSibling;
+    if (original === null) preceding.removeAttribute('style');
+    else preceding.setAttribute('style', original);
+  }, evidence.originalStyle) };
+}
+
 async function measureRange(range) {
   return range.evaluate(el => {
     const box = el.getBoundingClientRect();
@@ -233,7 +278,11 @@ for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 14
         await page.goto('/style-guide', { waitUntil: 'networkidle' });
         const guide = page.getByRole('region', { name: 'Timelapse actions and custom range', exact: true });
         await expect(guide.locator('details')).toHaveJSProperty('open', false);
-        await expect(guide).toHaveScreenshot(`${screenshotPrefix}-guide-${width}.png`, { animations: 'disabled' });
+        const capture = await stabilizeGuideCapture(guide, width);
+        try {
+          await info.attach(`timelapse-guide-origin-${width}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+          await expect(guide).toHaveScreenshot(`${screenshotPrefix}-guide-${width}.png`, { animations: 'disabled' });
+        } finally { await capture.restore(); }
       }
       expect(consoleErrors).toEqual([]);
     } finally { await cleanup(); }

@@ -69,6 +69,25 @@ export function validateReport(data, scopeId) {
   return data;
 }
 
+export function validateSnapshot(data, scopeId, { latest = false } = {}) {
+  const states = latest ? ['saved', 'absent'] : ['saved', 'synthetic'];
+  if (data?.contract_version !== 'keeper-report-latest-v1' || !object(data.scope)
+    || data.scope.id !== scopeId || !['enclosure', 'reference'].includes(data.scope.kind)
+    || !states.includes(data.status)) throw new Error('REPORT_RESPONSE_INVALID');
+  if (data.status === 'saved') {
+    if (typeof data.saved_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(data.saved_at)
+      || civilDateNumber(data.saved_at.slice(0, 10)) === null
+      || !Number.isFinite(Date.parse(data.saved_at))) throw new Error('REPORT_RESPONSE_INVALID');
+  } else if (data.saved_at !== null) throw new Error('REPORT_RESPONSE_INVALID');
+  if (data.status === 'absent') {
+    if (data.report !== null) throw new Error('REPORT_RESPONSE_INVALID');
+  } else {
+    validateReport(data.report, scopeId);
+    if (data.report.scope.kind !== data.scope.kind) throw new Error('REPORT_RESPONSE_INVALID');
+  }
+  return data;
+}
+
 export function loadSectionPreferences(storage, scopeId) {
   let saved;
   try { saved = JSON.parse(storage?.getItem(`gaia:data-report-sections:${scopeId}`) || 'null'); } catch { saved = null; }

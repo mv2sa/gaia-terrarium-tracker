@@ -121,6 +121,13 @@ export function report(scopeId = 'orchard', overrides = {}) {
   };
 }
 
+export const snapshot = (data = report(), overrides = {}) => ({
+  contract_version: 'keeper-report-latest-v1', scope: { id: data.scope.id, kind: data.scope.kind },
+  status: 'saved', saved_at: '2026-07-10T12:00:01Z', report: data, ...overrides
+});
+export const absent = (scopeId = 'orchard') => ({ contract_version: 'keeper-report-latest-v1',
+  scope: { id: scopeId, kind: 'enclosure' }, status: 'absent', saved_at: null, report: null });
+
 export function setupReportsTestContext() {
   localStorage.clear();
   document.body.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
@@ -129,7 +136,8 @@ export function setupReportsTestContext() {
     deps: {
       document,
       window,
-      requestReport: vi.fn(async () => report()),
+       requestReport: vi.fn(async () => snapshot()),
+       requestLatestReport: vi.fn(async ({ scopeId }) => absent(scopeId)),
       requestReportProgress: vi.fn(async () => ({
         status: 'generating',
         step: 2,

@@ -274,7 +274,7 @@ describe('report-changes-climate module', () => {
       expect(row.expected_complete_dates).toBe(2);
     });
 
-    test('returns unavailable if comparableCompleteDates < 2', () => {
+    test('returns unavailable with single endpoint if comparableCompleteDates < 2 and 1 qualifying window', () => {
       const startMs = period.startMs;
       const seriesDataOneDay = {
         cadence: { available: true, cadence_ms: 60000 },
@@ -294,6 +294,35 @@ describe('report-changes-climate module', () => {
       expect(row.status).toBe('unavailable');
       expect(row.reason).toBe('insufficient_qualifying_dates');
       expect(row.comparable_complete_dates).toBe(1);
+      expect(row.supported_window_count).toBe(1);
+      expect(row.comparison_basis).toBe('limited_windows');
+      expect(row.coverage_limited).toBe(true);
+      expect(row.limitations).toContain('limited_temporal_coverage');
+      expect(row.from).toMatchObject({
+        date: '2026-10-01',
+        value: 20,
+        partial_date: false,
+        start_ms: startMs,
+        end_ms: startMs + 86400000
+      });
+      expect(row.to).toBeNull();
+      expect(row.delta).toBeNull();
+    });
+
+    test('returns unavailable with null endpoints if 0 qualifying windows exist', () => {
+      const seriesDataEmpty = {
+        cadence: { available: true, cadence_ms: 60000 },
+        supportedIntervals: [],
+        samples: []
+      };
+
+      const row = buildComparisonRow({ descriptor, metric: 'temp_c', seriesData: seriesDataEmpty, period });
+      expect(row.status).toBe('unavailable');
+      expect(row.reason).toBe('insufficient_qualifying_dates');
+      expect(row.comparable_complete_dates).toBe(0);
+      expect(row.supported_window_count).toBe(0);
+      expect(row.comparison_basis).toBe('limited_windows');
+      expect(row.coverage_limited).toBe(true);
       expect(row.from).toBeNull();
       expect(row.to).toBeNull();
       expect(row.delta).toBeNull();
@@ -504,7 +533,23 @@ describe('report-changes-climate module', () => {
         status: 'unavailable',
         reason: 'source_unavailable'
       });
+      expect(buildReferenceComparisonsContainer({ referenceZone: { id: 'ambient', name: 'Ambient Room' }, referenceLoadStatus: 'unavailable' })).toMatchObject({
+        source_id: 'ambient',
+        source_name: 'Ambient Room',
+        status: 'unavailable',
+        reason: 'source_unavailable'
+      });
+      expect(buildReferenceComparisonsContainer({ referenceZone: null, referenceLoadStatus: 'unavailable' })).toMatchObject({
+        source_id: null,
+        source_name: null,
+        status: 'unavailable',
+        reason: 'source_unavailable'
+      });
       expect(buildReferenceComparisonsContainer({ referenceZone: { id: 'ambient' }, ambientEvidence: { descriptors: [] } })).toMatchObject({
+        status: 'unavailable',
+        reason: 'source_unavailable'
+      });
+      expect(buildReferenceComparisonsContainer({ referenceZone: { id: 'ambient' }, ambientEvidence: null, ambientHistory: null })).toMatchObject({
         status: 'unavailable',
         reason: 'source_unavailable'
       });

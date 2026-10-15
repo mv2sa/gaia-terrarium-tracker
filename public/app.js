@@ -296,7 +296,7 @@ function invalidateEvidenceViews(options = {}) {
 function invalidateLightboxMedia() { return invalidateLightboxMediaFeature(appContext); }
 
 const reportRequests = createReportRequests({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
-const { requestReport, requestReportProgress } = reportRequests;
+const { requestReport, requestLatestReport, requestReportProgress } = reportRequests;
 
 function syncReportsScopeToUrl(scopeId) {
   return tabUrlController.syncReportsScopeToUrl(scopeId);
@@ -436,6 +436,7 @@ Object.assign(appContext.deps, {
     referenceZone: () => appState.terrariumsRegistry.find(terrarium => terrarium?.role === 'reference') || null,
     switchTab,
     requestReport,
+    requestLatestReport,
     requestReportProgress,
     syncReportsScopeToUrl,
     startOverviewLivePoll,
@@ -612,7 +613,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
     bindTrendsFeature(ctx);
 
     // 10a. Reports workspace controls use explicit, already-scoped acquisition ports.
-    const reportPorts = { requestReport, requestReportProgress, syncReportsScopeToUrl, getActiveTabId };
+    const reportPorts = { requestReport, requestLatestReport, requestReportProgress, syncReportsScopeToUrl, getActiveTabId };
     bindReportsFeature(ctx, reportPorts, { signal: effectiveSignal });
 
     // 11. Timelapse last BEFORE initial checkRenderStatus

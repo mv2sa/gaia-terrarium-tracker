@@ -110,6 +110,215 @@ describe('BW-v11 empirical evidence completeness boundary', () => {
     expect(() => new V11ProcessEvidenceCollector()).toThrow(expect.objectContaining({ code: 'ENOENT' }));
   });
 
+  test('real temporary Git deletion regression handles staged and unstaged deletions, rejecting dangling symlinks and permission errors', () => {
+    const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-temp-git-del-'));
+    const origExec = cp.execFileSync.bind(cp);
+    const contractModule = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
+    const origInv = contractModule.sourceContractInventory;
+
+    try {
+      cp.execFileSync('git', ['init'], { cwd: tempRepo });
+      cp.execFileSync('git', ['config', 'user.name', 'Tester'], { cwd: tempRepo });
+      cp.execFileSync('git', ['config', 'user.email', 'test@test.com'], { cwd: tempRepo });
+
+      const stagedRel = 'public/app/staged-del.js';
+      const unstagedRel = 'public/app/unstaged-del.js';
+      const danglingRel = 'public/app/dangling-del.js';
+
+      const fullStaged = path.join(tempRepo, stagedRel);
+      const fullUnstaged = path.join(tempRepo, unstagedRel);
+      const fullDangling = path.join(tempRepo, danglingRel);
+
+      fs.mkdirSync(path.dirname(fullStaged), { recursive: true });
+      const stagedContent = 'export const staged = "staged preimage bytes";\n';
+      const unstagedContent = 'export const unstaged = "unstaged preimage bytes";\n';
+      const danglingContent = 'export const dangling = "dangling preimage bytes";\n';
+
+      fs.writeFileSync(fullStaged, stagedContent);
+      fs.writeFileSync(fullUnstaged, unstagedContent);
+      fs.writeFileSync(fullDangling, danglingContent);
+
+      const expectedStagedHash = crypto.createHash('sha256').update(stagedContent).digest('hex');
+      const expectedUnstagedHash = crypto.createHash('sha256').update(unstagedContent).digest('hex');
+
+      const OBSERVER_INPUTS = [
+        'tools/blue-whale/bw-c20-durable-admission/pilot-weight-preference-process-collector.js',
+        'tests/blue-whale-bw-c20-pilot-weight-preference-process.test.js',
+        'tests/helpers/bw-c20-v11-comparison-negatives.js',
+        'tests/helpers/bw-c20-v11-crash-probes.js',
+        'tests/helpers/bw-c20-v11-process-supervisor.js',
+        'tests/blue-whale-bw-c20-pilot-weight-preference-process-collector.test.js',
+        'tests/blue-whale-bw-c20-pilot-weight-preference-raw-oracle.test.js'
+      ];
+      for (const rel of OBSERVER_INPUTS) {
+        const full = path.join(tempRepo, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, '// observer input placeholder\n');
+      }
+
+      cp.execFileSync('git', ['add', '.'], { cwd: tempRepo });
+      cp.execFileSync('git', ['commit', '-m', 'initial commit with test files'], { cwd: tempRepo });
+
+      // Perform staged deletion
+      cp.execFileSync('git', ['rm', stagedRel], { cwd: tempRepo });
+      // Perform unstaged deletion
+      fs.unlinkSync(fullUnstaged);
+
+      contractModule.sourceContractInventory = () => ({ care: [] });
+
+      jest.spyOn(cp, 'execFileSync').mockImplementation((cmd, args, opts) => {
+        if (cmd === 'git') {
+          return origExec('git', args, { ...opts, cwd: tempRepo });
+        }
+        return origExec(cmd, args, opts);
+      });
+
+      // 1. Verify both staged and unstaged deletions produce verified tombstones
+      const delCollector = new V11ProcessEvidenceCollector();
+      delCollector.targetPath = path.join(root, 'del-obs.json');
+      delCollector.recordSourceManifest();
+      const packet = JSON.parse(fs.readFileSync(delCollector.targetPath, 'utf8'));
+
+      const stagedTombstone = packet.sourceManifest.artifacts.find(item => item.path === stagedRel);
+      expect(stagedTombstone).toEqual({
+        path: stagedRel,
+        deleted: true,
+        sha256: null,
+        headPreimageSha256: expectedStagedHash
+      });
+
+      const unstagedTombstone = packet.sourceManifest.artifacts.find(item => item.path === unstagedRel);
+      expect(unstagedTombstone).toEqual({
+        path: unstagedRel,
+        deleted: true,
+        sha256: null,
+        headPreimageSha256: expectedUnstagedHash
+      });
+
+      expect(packet.sourceManifest.sha256).toMatch(/^[0-9a-f]{64}$/);
+      const computedSha = crypto.createHash('sha256').update(JSON.stringify(packet.sourceManifest.artifacts)).digest('hex');
+      expect(packet.sourceManifest.sha256).toBe(computedSha);
+
+      // 2. Dangling symlink false deletion: replace danglingRel with dangling symlink
+      fs.unlinkSync(fullDangling);
+      fs.symlinkSync(path.join(tempRepo, 'nonexistent-target-file.js'), fullDangling);
+      expect(() => new V11ProcessEvidenceCollector()).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+
+      // Clean up dangling symlink for next check
+      fs.unlinkSync(fullDangling);
+
+      // 3. Unexpected permission / lstat error reject: lstatSync throwing EACCES must not be treated as absent
+      const origLstat = fs.lstatSync.bind(fs);
+      const lstatSpy = jest.spyOn(fs, 'lstatSync').mockImplementation((targetPath, ...args) => {
+        if (typeof targetPath === 'string' && targetPath.endsWith(unstagedRel)) {
+          const err = new Error(`EACCES: permission denied, lstat '${targetPath}'`);
+          err.code = 'EACCES';
+          throw err;
+        }
+        return origLstat(targetPath, ...args);
+      });
+
+      try {
+        expect(() => new V11ProcessEvidenceCollector()).toThrow(expect.objectContaining({ code: 'EACCES' }));
+      } finally {
+        lstatSpy.mockRestore();
+      }
+    } finally {
+      contractModule.sourceContractInventory = origInv;
+      fs.rmSync(tempRepo, { recursive: true });
+    }
+  });
+
+  test.each([
+    ['inventory', 'lib/authorization.js'],
+    ['observer', 'tools/blue-whale/bw-c20-durable-admission/pilot-weight-preference-process-collector.js']
+  ])('missing required %s input (%s) fails closed with ENOENT even if marked D', (_type, requiredRel) => {
+    const origExec = cp.execFileSync.bind(cp);
+
+    jest.spyOn(cp, 'execFileSync').mockImplementation((cmd, args, opts) => {
+      if (cmd === 'git') {
+        if (args[0] === 'diff' && args[1] === 'HEAD') {
+          return `${requiredRel}\0`;
+        }
+        if (args[0] === 'ls-files') return '';
+      }
+      return origExec(cmd, args, opts);
+    });
+
+    const origReadFileSync = fs.readFileSync.bind(fs);
+    const readSpy = jest.spyOn(fs, 'readFileSync').mockImplementation((targetPath, ...args) => {
+      if (typeof targetPath === 'string' && targetPath.endsWith(requiredRel)) {
+        const err = new Error(`ENOENT: no such file or directory, open '${targetPath}'`);
+        err.code = 'ENOENT';
+        throw err;
+      }
+      return origReadFileSync(targetPath, ...args);
+    });
+
+    try {
+      expect(() => new V11ProcessEvidenceCollector()).toThrow(expect.objectContaining({ code: 'ENOENT' }));
+    } finally {
+      readSpy.mockRestore();
+    }
+  });
+
+  test('restoring or altering a deleted file invalidates recordSourceManifest', () => {
+    const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-temp-git-restore-'));
+    const origExec = cp.execFileSync.bind(cp);
+    const contractModule = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
+    const origInv = contractModule.sourceContractInventory;
+
+    try {
+      cp.execFileSync('git', ['init'], { cwd: tempRepo });
+      cp.execFileSync('git', ['config', 'user.name', 'Tester'], { cwd: tempRepo });
+      cp.execFileSync('git', ['config', 'user.email', 'test@test.com'], { cwd: tempRepo });
+
+      const deletedRel = 'public/app/features/reports/evidence.js';
+      const fullDel = path.join(tempRepo, deletedRel);
+      fs.mkdirSync(path.dirname(fullDel), { recursive: true });
+      fs.writeFileSync(fullDel, 'export const evidence = "before delete";\n');
+
+      const OBSERVER_INPUTS = [
+        'tools/blue-whale/bw-c20-durable-admission/pilot-weight-preference-process-collector.js',
+        'tests/blue-whale-bw-c20-pilot-weight-preference-process.test.js',
+        'tests/helpers/bw-c20-v11-comparison-negatives.js',
+        'tests/helpers/bw-c20-v11-crash-probes.js',
+        'tests/helpers/bw-c20-v11-process-supervisor.js',
+        'tests/blue-whale-bw-c20-pilot-weight-preference-process-collector.test.js',
+        'tests/blue-whale-bw-c20-pilot-weight-preference-raw-oracle.test.js'
+      ];
+      for (const rel of OBSERVER_INPUTS) {
+        const full = path.join(tempRepo, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, '// observer input placeholder\n');
+      }
+
+      cp.execFileSync('git', ['add', '.'], { cwd: tempRepo });
+      cp.execFileSync('git', ['commit', '-m', 'commit before delete'], { cwd: tempRepo });
+
+      fs.unlinkSync(fullDel);
+
+      contractModule.sourceContractInventory = () => ({ care: [] });
+
+      jest.spyOn(cp, 'execFileSync').mockImplementation((cmd, args, opts) => {
+        if (cmd === 'git') {
+          return origExec('git', args, { ...opts, cwd: tempRepo });
+        }
+        return origExec(cmd, args, opts);
+      });
+
+      const delCollector = new V11ProcessEvidenceCollector();
+      delCollector.targetPath = path.join(root, 'del-restore-obs.json');
+
+      fs.writeFileSync(fullDel, 'export const evidence = "restored content";\n');
+
+      expect(() => delCollector.recordSourceManifest()).toThrow('Process evidence source changed during run');
+    } finally {
+      contractModule.sourceContractInventory = origInv;
+      fs.rmSync(tempRepo, { recursive: true });
+    }
+  });
+
   test('a criterion list or incomplete focused run cannot become COMPLETE', () => {
     collector.packet.crashFaultRows = Array.from({ length: 24 }, (_, point) => ({ point }));
     expect(() => collector.finalize({ required: true })).toThrow('Incomplete BW-v11 process evidence');

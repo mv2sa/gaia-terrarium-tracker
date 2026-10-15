@@ -21,7 +21,7 @@ Backup/Restore and diagnostics bundles must use `lib/auth-data-protection.js` to
 - future `auth.db`
 - interim `local-auth.json`
 
-Archives must not include `.env`, AI credentials, setup tokens, local auth state, passkey material, SMTP credentials, or raw support logs.
+Archives must not include `.env`, AI credentials, setup tokens, local auth state, passkey material, SMTP credentials, raw support logs, or derived `.keeper-reports` snapshots (see [latest-report contract](features/reports-latest-snapshot.md)); restore must reject the same derived subtree.
 
 ## Future server-authority sensor history
 

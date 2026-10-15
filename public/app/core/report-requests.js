@@ -1,5 +1,10 @@
 const MAX_ERROR_BODY_BYTES = 4096;
 const RANGE_ERROR_CODE = 'DATA_REPORT_RANGE_INVALID';
+const ERROR_CODES = Object.freeze({
+  400: [RANGE_ERROR_CODE],
+  409: ['REPORT_IN_PROGRESS', 'REPORT_GENERATION_IN_PROGRESS'],
+  503: ['REPORT_SAVE_FAILED', 'REPORT_SAVE_UNCERTAIN']
+});
 
 function cancelReader(reader) {
   try { Promise.resolve(reader.cancel()).catch(() => {}); } catch {}
@@ -60,26 +65,27 @@ async function readBoundedErrorJson(response, signal) {
   }
 }
 
-function isRangeErrorResponse(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+function safeErrorCode(value, status) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const keys = Object.keys(value);
   return keys.length === 2 && keys.includes('error') && keys.includes('code')
     && typeof value.error === 'string' && value.error.length > 0
-    && value.code === RANGE_ERROR_CODE;
+    && ERROR_CODES[status]?.includes(value.code) ? value.code : null;
 }
 
-async function decodeResponse(fetch, apiPathForTerrarium, path, scopeId, params, signal, failureMessage, allowRangeError = false) {
+async function decodeResponse(fetch, apiPathForTerrarium, path, scopeId, params, signal, failureMessage, method = 'GET') {
   let response;
   try {
-    response = await fetch(buildReportUrl(path, scopeId, params, apiPathForTerrarium), { signal });
+    response = await fetch(buildReportUrl(path, scopeId, params, apiPathForTerrarium), { signal, method });
   } catch {
     throw new Error(failureMessage);
   }
   if (!response?.ok) {
-    if (allowRangeError && response?.status === 400) {
+    if (method === 'POST' && ERROR_CODES[response?.status]) {
       const errorBody = await readBoundedErrorJson(response, signal);
-      if (!signal?.aborted && isRangeErrorResponse(errorBody)) {
-        throw Object.assign(new Error('The requested report range is invalid.'), { code: RANGE_ERROR_CODE });
+      const code = safeErrorCode(errorBody, response.status);
+      if (!signal?.aborted && code) {
+        throw Object.assign(new Error(code === RANGE_ERROR_CODE ? 'The requested report range is invalid.' : failureMessage), { code });
       }
     }
     throw new Error(failureMessage);
@@ -95,6 +101,7 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
   if (typeof fetch !== 'function') throw new TypeError('Reports requests require fetch.');
   if (typeof apiPathForTerrarium !== 'function') throw new TypeError('Reports requests require apiPathForTerrarium.');
 
+  /** @returns {Promise<{contract_version: string, scope: {id: string, kind: string}, status: 'saved'|'synthetic', saved_at: string|null, report: object}>} */
   function requestReport({ scopeId, range = {}, sections = {}, reportId, signal } = {}) {
     const params = new URLSearchParams();
     if (reportId != null) params.set('reportId', String(reportId));
@@ -108,7 +115,13 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
       params.set(key, String(Boolean(selected)));
     }
     return decodeResponse(fetch, apiPathForTerrarium, '/api/reports', scopeId, params, signal,
-      'Reports could not be generated for this scope.', true);
+      'Reports could not be generated for this scope.', 'POST');
+  }
+
+  /** @returns {Promise<{contract_version: string, scope: {id: string, kind: string}, status: 'saved'|'absent', saved_at: string|null, report: object|null}>} */
+  function requestLatestReport({ scopeId, signal } = {}) {
+    return decodeResponse(fetch, apiPathForTerrarium, '/api/reports/latest', scopeId, new URLSearchParams(), signal,
+      'The saved report could not be loaded for this enclosure.');
   }
 
   function requestReportProgress({ scopeId, reportId, signal } = {}) {
@@ -118,5 +131,5 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
       'Reports progress is unavailable.');
   }
 
-  return { requestReport, requestReportProgress };
+  return { requestReport, requestLatestReport, requestReportProgress };
 }

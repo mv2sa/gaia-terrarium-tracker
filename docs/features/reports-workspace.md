@@ -41,7 +41,8 @@ evidence, not animal-enclosure assessments; resident-only sections are explicitl
 Selected saved general keeper instructions remain enclosure context even for residentless/reference
 scopes, under the existing profiles switch. Resident-linked profiles, sheets and overrides remain
 not applicable there; retaining general instructions must not restore or guess resident context.
-No report persistence, source writes, jobs, retention, AI, fleet triage or archive retirement.
+Only the latest completed deterministic snapshot is persisted as described below. No primary-source
+writes, jobs, report-history retention, AI, fleet triage or archive retirement.
 
 ## Workspace and navigation
 
@@ -70,23 +71,24 @@ Overview report links open this workspace with the chosen scope without generati
 Move old report controls out of Settings and the Overview modal; preserve unrelated support,
 historical archive, backup, restore and recovery controls.
 
-Stable IDs: `reports-form`, `reports-timeframe`, `reports-custom-range`,
-`reports-start-date`, `reports-end-date`, `reports-sections`, `btn-generate-report`, `reports-status`,
-`reports-progress`, `reports-error`, `reports-result`, `reports-metadata`, `reports-summary`,
-`btn-download-report`, `reports-details`, `reports-details-content`, `reports-markdown`.
+Stable IDs: `reports-form`, `reports-timeframe`, `reports-custom-range`, `reports-start-date`,
+`reports-end-date`, `reports-sections`, `btn-generate-report`, `reports-status`, `reports-progress`,
+`reports-error`, `reports-result`, `reports-metadata`, `reports-summary`, `btn-download-report`,
+`btn-reload-report`, `reports-snapshot-status`.
 Section controls use `chk-report-<key>` with underscores replaced by hyphens.
 
 The form precedes useful server-derived summary cards and factual **What changed** evidence.
-Retrospective schedule counts belong in optional technical details, not the main summary. Saved
+Retrospective schedule counts remain in complete Markdown, not the main summary. Saved
 day/night and optional configured basking targets reuse the sensor-card layout: temperature/RH
 headings and minimum/maximum values, side-by-side when space permits and stacked without horizontal
 scrolling on mobile. A retained single `humidity` band applies to both phases unless an explicit
 modern phase band is present; explicit null/partial modern bounds remain unconfigured rather than
 being filled from another phase. Structured target Markdown follows the same interpretation.
-Unconfigured values are explicit, not zero-filled. Full evidence is available in a collapsed
-native disclosure with all records/tables, including every returned probe/window/event and unknown
-exclusion code. Complete escaped Markdown is available in a nested disclosure. Download uses that
-completed response's exact Markdown and metadata, with no second generation request.
+Unconfigured values are explicit, not zero-filled. The tab ends after the climate/reference
+**What changed** cards: saved configuration changes, section inventory, full-details disclosure and
+inline Markdown viewer are absent, including their DOM construction. Full evidence remains in the
+complete Markdown download, including all returned probes/windows/events and unknown exclusion
+codes. Download uses the completed snapshot's exact Markdown and metadata, without regeneration.
 
 ## Lifecycle ports
 
@@ -94,21 +96,29 @@ The Reports feature exports `init(ctx)`, `bindReports(ctx, ports, { signal })`,
 `enterReports(ctx, { scopeId })`, and `invalidateReports(ctx, { reason })`. State belongs to
 `ctx.state.reportsView`. Frozen callable ports are:
 
-- `requestReport({ scopeId, range, sections, reportId, signal })`: query `/api/reports` and decode JSON.
+- `requestReport({ scopeId, range, sections, reportId, signal })`: POST `/api/reports` and decode the
+  latest-report envelope. The compatibility GET remains a read-only generation operation.
+- `requestLatestReport({ scopeId, signal })`: retrieve `/api/reports/latest`, without generation.
 - `requestReportProgress({ scopeId, reportId, signal })`: query `/api/reports/progress`.
 - `syncReportsScopeToUrl(scopeId)` and `getActiveTabId()`.
 
 The parent supplies registry/active-enclosure state and shared modal/toast/form helpers through
-normal context dependencies. Changing any controls, scope, trusted workspace or evidence epoch
-invalidates the result and aborts active work. Tab exit releases progress/deadline timers and the
+normal context dependencies. Scope, trusted workspace or evidence-epoch changes invalidate foreign
+results and abort active browser work. Draft control changes do not relabel an existing snapshot;
+its original selection and date remain explicit. Tab exit releases progress/deadline timers and the
 unload guard. Request generation identity protects success, error, progress and cleanup against
 A-to-B-to-A races. No automatic generation or retry. Client deadline is at most 20 minutes,
 including response decoding. One visible/live progress message stays inside the card, with the
-timelapse visual language but no estimated time-based percentage or ETA. Server additions are
+timelapse visual language but no estimated time-based percentage or ETA. Cumulative `pct` describes
+workflow work rather than time remaining; its fill never decreases between stages. Server fields are
 `stage`, `completed_units`, `total_units` (integer or null), and `unit` (null, `history_rows`,
-`windows` or `sections`). Publish genuine acquisition/calculation/records/formatting transitions and
-known completed work; ratios describe only the current stage. Unknown denominators stay
-indeterminate. Yield at genuine work boundaries so progress is observable. Keep identity and
+`windows`, `sections` or `report`). Publish genuine acquisition/calculation/records/formatting/saving
+transitions and
+known completed work; unit ratios describe only their current stage. Unknown denominators hold the
+last confirmed cumulative fill rather than showing a bouncing animation. Yield at genuine work
+boundaries so progress is observable. Acquisition and calculation receive meaningful intermediate
+updates; sorted-history scan position describes the time span scanned, not measurement coverage or
+remaining time. Saving reaches completion only after durable publication. Keep identity and
 cleanup guards. The reported Android one-second unfocus error is unconfirmed: add delayed-request,
 hidden/visible, blur/focus and background-completion checks before any lifecycle fix.
 
@@ -130,12 +140,21 @@ disclosures and local-air measurement limits in context.
 No absence, diagnosis, normal/safe-range, causation or surface-wetness claims.
 
 Acceptance requires model/Markdown parity, one history acquisition, arbitrary/reference scopes,
-Owner/Keeper/Demo authorization and isolation, complete details, source-byte preservation, DST and
+Owner/Keeper/Demo authorization and isolation, complete download, source-byte preservation, DST and
 partial-date correctness, stale callbacks, timeout/retry cleanup, same-evidence download, navigation,
 keyboard/mobile and intentional visuals. Run focused Jest/Vitest and structural checks while
 iterating, then the repository's exact integrated `npm run ci:all` gate and independent review.
 
 ## Factual changes DTO (Owner-approved refinement)
+
+The [latest-snapshot contract](reports-latest-snapshot.md) owns persistence and restoration. Limited
+comparison windows add `comparison_basis`, `coverage_limited`, `limitations` and
+`supported_window_count`; endpoints add `start_ms`, `end_ms` and `partial_date`. Old responses may
+omit these additions. Prefer complete supported dates; if fewer than two exist, use supported
+installation-local date windows clipped to the authoritative report interval, including partial
+dates. Keep actual measurement support and interval bounds visible. A single window retains its
+value but has no delta. Partial measurement coverage and a shorter recorded span require visible
+qualification even when calendar dates are complete. Recorded lineage rules below still apply.
 
 Optional `report.changes` is additive within `keeper-report-v1`; absence means the enhancement is
 unavailable, not unchanged. A supplied malformed enhancement rejects the whole response rather
@@ -157,12 +176,14 @@ use the absolute-temperature offset. Never serialize raw samples, producer crede
 
 - Use canonical `buildMetricSeries` and `measureSupportedWindow` to calculate unrounded
   **supported-time mean**, not rounded point statistics or rendered Markdown. Compare each metric's
-  earliest/latest complete installation-local dates inside the authoritative period having
-  positive supported duration and finite mean. Complete means calendar-complete, not fully measured.
-  Retain final partial dates in the full report, but not this comparison; preserve DST boundaries.
-- Fewer than two qualifying dates, unavailable cadence/support or missing recorded continuity
-  provenance is unavailable. Known producer/calibration discontinuity is `series_changed`; never
-  invent continuity, impose a hidden coverage cutoff or bridge gaps. Different covered hours remain
+  earliest/latest complete installation-local dates with positive supported duration and finite mean
+  when at least two qualify. Complete means calendar-complete, not fully measured. Otherwise use the
+  limited-window fallback above, including clipped partial dates with explicit bounds and coverage.
+  Final partial dates are excluded only from complete-date comparisons; preserve DST boundaries.
+- Fewer than two supported windows has no delta; unavailable cadence/support or missing recorded
+  continuity provenance stays unavailable. Known producer/calibration discontinuity is
+  `series_changed`; never invent continuity, impose a hidden coverage cutoff or bridge gaps.
+  Different covered hours remain
   an explicit comparison limitation, not proof of trend, causation or animal welfare.
   Continuity and contributing `n` follow the actual supported intervals, including readings carried
   from the prior date. Retain per-metric provenance internally; never overwrite temperature lineage
@@ -195,4 +216,5 @@ use the absolute-temperature offset. Never serialize raw samples, producer crede
 - Provenance names source `enclosure_change_log`, retention limit **100**, retained count,
   invalid-timestamp count and unknown historic completeness. Empty means no retained configuration
   changes recorded in this range, not proof that nothing changed. Saved edits do not establish
-  equipment execution or impact. No history rewriting, retention expansion, persistence or AI.
+  equipment execution or impact. These events remain in the download, not the simplified UI.
+  No history rewriting, retention expansion or AI.

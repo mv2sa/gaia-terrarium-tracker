@@ -2,6 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const { createHash } = require('crypto');
 const { startComposedFixture } = require('../helpers/ex03-composed-fixture');
+const { getInventoryOriginal, settleInventoryRequests } = require('../helpers/ex03-inventory-transport');
 
 let fixture, context, page;
 const owner = { email: 'composed-owner@example.test', password: 'synthetic-composed-password' };
@@ -138,8 +139,9 @@ test('composed Keeper reads and demo reset keep workspace-only registry, cursors
   expect(first.next_cursor).toBeTruthy();
   const beforeReset = await timeline({ ...query, limit: '100' });
   expect(beforeReset.next_cursor).toBeNull();
-  const originalInventory = async items => Promise.all(items.map(async item => {
-    const response = await context.request.get(item.media.original_url);
+  // A pooled client socket can be reused at the server idle-timeout boundary; close only these inventory GETs.
+  const originalInventory = async items => settleInventoryRequests(items.map(async item => {
+    const response = await getInventoryOriginal(context.request, item.media.original_url);
     expect(response.status()).toBe(200);
     return `${item.time.at}|${createHash('sha256').update(await response.body()).digest('hex')}`;
   }));

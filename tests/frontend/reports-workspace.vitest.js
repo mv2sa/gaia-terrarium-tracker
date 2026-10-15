@@ -10,6 +10,7 @@ import {
   metric,
   changes,
   report,
+  snapshot,
   setupReportsTestContext,
   teardownReportsTestContext,
   change,
@@ -42,7 +43,7 @@ describe('Reports controls and scope', () => {
     expect(element('reports-timeframe').value).toBe('30');
     expect(element('reports-sections').querySelectorAll('input:checked')).toHaveLength(11);
     expect(element('reports-custom-range').hidden).toBe(true);
-    expect(element('reports-form').textContent).toContain('No AI or external provider is used to generate this report.');
+    expect(element('reports-form').textContent).toContain('Reports use retained records.');
     expect(ctx.deps.requestReport).not.toHaveBeenCalled();
   });
 
@@ -150,7 +151,7 @@ describe('Reports evidence rendering', () => {
     const data = report('orchard', { temperature_unit: 'f' });
     data.sections[0].records = [{ humidity: { min_pct: 50, max_pct: 75 } }];
     const before = JSON.stringify(data);
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     const expected = [['Minimum', '50% RH'], ['Maximum', '75% RH']];
     expect(targetMetricFields('night', 'Relative humidity')).toEqual(expected);
@@ -161,7 +162,7 @@ describe('Reports evidence rendering', () => {
   it('keeps Night temperature unconfigured when only legacy humidity is saved', async () => {
     const data = report();
     data.sections[0].records = [{ humidity: { min_pct: 50, max_pct: 75 } }];
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     expect(targetMetricFields('night', 'Air temperature'))
       .toEqual([['Minimum', 'Not configured'], ['Maximum', 'Not configured']]);
@@ -177,7 +178,7 @@ describe('Reports evidence rendering', () => {
     const data = report('orchard', { temperature_unit: 'f' });
     data.sections[0].records = [{ humidity: { min_pct: 50, max_pct: 75 }, humidity_night: night }];
     const before = JSON.stringify(data);
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     expect(targetMetricFields('night', 'Relative humidity'))
       .toEqual([['Minimum', values[0]], ['Maximum', values[1]]]);
@@ -189,7 +190,7 @@ describe('Reports evidence rendering', () => {
   it('keeps modern Night humidity unconfigured without a saved Night or legacy band', async () => {
     const data = report();
     data.sections[0].records = [{ humidity_day: { min_pct: 60, max_pct: 80 } }];
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     expect(targetMetricFields('night', 'Relative humidity'))
       .toEqual([['Minimum', 'Not configured'], ['Maximum', 'Not configured']]);
@@ -200,7 +201,7 @@ describe('Reports evidence rendering', () => {
   it('renders only configured basking temperature and explicit missing day/night target bounds without tables', async () => {
     const data = report();
     data.sections[0].records = [{ temperature_day: { min_c: 20.123, max_c: 28 }, humidity: { min_pct: 50, max_pct: 79.999 }, temperature_basking: { min_c: 30, max_c: null } }];
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     const root = document.querySelector('.reports-targets');
     expect(root.querySelectorAll('[data-report-target]')).toHaveLength(3);
@@ -221,7 +222,7 @@ describe('Reports evidence rendering', () => {
     const data = report('orchard', { temperature_unit: 'f', changes: changes() });
     data.sections[0].records = [{ temperature_day: { min_c: 22.22, max_c: 25 }, humidity_day: { min_pct: 50, max_pct: 79.96 } }];
     const before = JSON.stringify(data);
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     const targets = document.querySelector('.reports-targets');
     expect(targets.textContent).toContain('72 °F');
@@ -236,7 +237,7 @@ describe('Reports evidence rendering', () => {
     expect(document.querySelector('.reports-change-delta').textContent).toBe('+<0.1 °C');
     expect(JSON.stringify(data)).toBe(celsiusSource);
     expect(JSON.stringify({ ...data, temperature_unit: 'f' })).toBe(before);
-    expect(element('reports-markdown-text').textContent).toBe(data.markdown);
+    expect(ctx.state.reportsView.result.markdown).toBe(data.markdown);
   });
 
   it('renders calculated extremes, coverage/durations and exact metadata without moving focus', async () => {
@@ -250,14 +251,14 @@ describe('Reports evidence rendering', () => {
     expect(element('reports-metadata').textContent).toContain('2026-06-11 – 2026-07-10');
     expect(element('reports-metadata').textContent).toContain('Partial through the report instant');
     expect(document.activeElement).toBe(element('reports-timeframe'));
-    expect(element('reports-details').open).toBe(false);
+    expect(element('reports-details')).toBeNull();
     expect(element('reports-status').getAttribute('aria-live')).toBe('polite');
   });
 
   it('discloses a shorter recorded window without changing requested dates or computing coverage', async () => {
     const data = report();
     Object.assign(data.telemetry.summary.windows[0].window, { is_clamped: true, effective_start_date: '2026-07-01' });
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-summary').textContent).toContain('Recording began on 2026-07-01');
     expect(element('reports-summary').textContent).toContain('Calculations cover this shorter recorded window');
@@ -265,28 +266,21 @@ describe('Reports evidence rendering', () => {
     expect(element('reports-summary').textContent).toContain('85%');
   });
 
-  it('retains all records/windows/probes/events and unfamiliar exclusions as escaped accessible rows', async () => {
+  it('retains all records/windows/probes/events in the completed report without constructing the removed detail tree', async () => {
     const data = report();
     data.sections[4].records = Array.from({ length: 45 }, (_, index) => ({ date: `record-${index}`, note: index === 44 ? '<img src=x onerror=alert(1)> Last keeper record' : `Note ${index}`, resident: null }));
     data.sections[0].records = [{ temperature_day: { min_c: 20, max_c: 28 }, evaluation: { in_target_pct: 75, in_target_duration_ms: 5400000, n: 17 } }];
     data.telemetry.details.evidence.windows = Array.from({ length: 3 }, (_, index) => ({ window: { id: `window-${index}` }, series: [{ series_id: `series-${index}`, name: `probe-${index}`, recorded_label: `probe-${index}`, purpose: null, metrics: { temp_c: { sample_stats: { min: 20, count: 1 } } } }] }));
     data.telemetry.details.event_response = { events: [{ signature: 'event-first', metric: 'temp_c', median: 21, n: 4, timing_uncertainty_ms: 60000 }, { signature: 'event-last', states: ['report_truncated', 'confounded'], n: 12 }], source_exclusions: { new_reason_code: 6 }, coverage_gap_provenance: [{ count: 2, reason: 'source_declared' }] };
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
-    element('reports-details').querySelector('summary').click();
-    expect(element('reports-details').open).toBe(true);
-    expect(document.querySelector('[data-report-section="notes"] tbody').children).toHaveLength(45);
-    expect(element('reports-details-content').textContent).toContain('Last keeper record');
-    for (const text of ['window-0', 'window-1', 'window-2', 'probe-2', 'event-last', 'New reason code', 'Report instant reached before the response period ended', 'Timing uncertainty ms', '17', '75%']) {
-      expect(element('reports-details-content').textContent).toContain(text);
-    }
-    expect(element('reports-details-content').querySelector('img')).toBeNull();
-    for (const table of element('reports-details-content').querySelectorAll('table')) {
-      expect(table.querySelector('caption')).not.toBeNull();
-      expect(table.closest('[tabindex="0"]')).not.toBeNull();
-      expect(table.querySelectorAll('th[scope="col"]').length).toBeGreaterThan(0);
-    }
-    expect(element('reports-details-content').textContent).toContain('Schedule-aligned associations do not establish causation');
+    expect(ctx.state.reportsView.result).toBe(data);
+    expect(ctx.state.reportsView.result.sections[4].records).toHaveLength(45);
+    expect(ctx.state.reportsView.result.telemetry.details.evidence.windows).toHaveLength(3);
+    expect(ctx.state.reportsView.result.telemetry.details.event_response.source_exclusions.new_reason_code).toBe(6);
+    expect(element('reports-details')).toBeNull();
+    expect(document.querySelector('[data-report-section="notes"], .reports-section-inventory, #reports-markdown-text')).toBeNull();
+    expect(element('reports-result').querySelector('img')).toBeNull();
   });
 
   it('displays canonical 24°C exactly once as75.2°F in the real summary/details shape and preserves matching Markdown', async () => {
@@ -304,13 +298,12 @@ describe('Reports evidence rendering', () => {
     data.sections[7].records = data.telemetry.details.descriptors;
     data.sections[7].markdown = 'Minimum air temperature: 75.2 °F\n';
     const sourceBefore = JSON.stringify(data);
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     const probe = document.querySelector('[data-report-probe="upper"]');
     expect(probe.textContent).toContain('75.2 °F');
     expect(probe.textContent).not.toContain('167.36');
-    expect(element('reports-details-content').textContent).toContain('75.2 °F');
-    expect(element('reports-markdown-text').textContent).toBe(data.markdown);
+    expect(ctx.state.reportsView.result.markdown).toBe(data.markdown);
     expect(JSON.stringify(data)).toBe(sourceBefore);
   });
 
@@ -356,38 +349,25 @@ describe('Reports evidence rendering', () => {
         } }
       ] }] }
     };
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
 
     await generateReport(ctx, selected('orchard'));
 
     const summaryText = element('reports-summary').textContent;
-    const detailRoot = element('reports-details-content');
-    const detailsText = detailRoot.textContent;
-    for (const text of [
-      '75.2 °F', '+0.9 °F', '-2.2 °F', '+3.6 °F/h', '4.3 °F',
-      '-5 percentage points', '2 percentage points/h', '75% RH',
-      '64.4 °F', '68 °F', '-2.2 °F'
-    ]) {
-      expect(`${summaryText} ${detailsText}`).toContain(text);
-    }
-    for (const text of ['7', '5', '5 min', '1 min', '1783684800000', '85%', '75%']) {
-      expect(detailsText).toContain(text);
-    }
-    expect(detailRoot.querySelectorAll('[data-report-table]').length).toBeGreaterThan(0);
-    const measurementLabels = [...detailRoot.querySelectorAll('th, dt')].map(label => label.textContent).join(' ');
-    expect(measurementLabels).toContain('Temperature gradient');
-    expect(measurementLabels).not.toMatch(/temp_c|dew_point_c|humidity_pct|temp gradient c|spread temp c/i);
-    expect(`${summaryText} ${detailsText}`).not.toContain('167.36');
-    expect(`${summaryText} ${detailsText}`).not.toContain('24 °C');
+    expect(ctx.state.reportsView.result.telemetry.details.event_response).toBe(data.telemetry.details.event_response);
+    expect(element('reports-details-content')).toBeNull();
+    expect(summaryText).not.toContain('167.36');
+    expect(summaryText).not.toContain('24 °C');
   });
 
   it('keeps every missing-state distinction for a residentless enclosure', async () => {
     const data = report('orchard', { telemetry: null });
     const states = ['not_included', 'not_applicable', 'not_measured', 'empty', 'unavailable', 'partial'];
     data.sections.forEach((section, index) => { section.state = states[index % states.length]; });
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
-    for (const text of ['Not included', 'Not applicable', 'Not measured', 'No records in this range', 'Unavailable', 'Partial evidence']) expect(element('reports-summary').textContent).toContain(text);
+    expect(ctx.state.reportsView.result.sections.map(section => section.state)).toEqual(data.sections.map(section => section.state));
+    expect(document.querySelector('.reports-section-inventory')).toBeNull();
     expect(element('reports-metadata').textContent).toContain('Enclosure evidence');
     expect(ctx.state.activeTerrarium).toBe('orchard');
   });
@@ -398,7 +378,7 @@ describe('Reports evidence rendering', () => {
     data.sections[7].reason = 'SENSOR_HISTORY_UNAVAILABLE';
     data.telemetry = { summary: { history_status: 'unavailable', latest_status: 'no_probes', probe_count: 0, windows: [] },
       details: { history: { status: 'unavailable', error_code: 'SENSOR_HISTORY_UNAVAILABLE' }, latest: { status: 'no_probes', readings: [] }, descriptors: [], evidence: null, event_response: null } };
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-summary').textContent).toContain('Historical readings');
     expect(element('reports-summary').textContent).toContain('Unavailable');
@@ -406,44 +386,86 @@ describe('Reports evidence rendering', () => {
     expect(element('reports-summary').textContent).toContain('No climate measurements were returned');
     expect(element('reports-summary').querySelector('[data-report-probe]')).toBeNull();
     expect(element('reports-result').hidden).toBe(false);
-    expect(element('reports-details-content').textContent).toContain('SENSOR_HISTORY_UNAVAILABLE');
+    expect(ctx.state.reportsView.result.telemetry.details.history.error_code).toBe('SENSOR_HISTORY_UNAVAILABLE');
   });
 
   it('shows target cards and keeps schedule counts and uncertainty in optional full details', async () => {
     const data = report();
     data.sections[0].records = [{ temperature_day: { min_c: 20, max_c: 28 }, in_target_pct: 75, in_target_duration_ms: 5400000 }];
     data.telemetry.details.event_response = { scheduleStatus: 'partial_saved_schedules', evidence: { windows: [{ window: { id: 'selected_30d' }, signatures: [{ signature: 'mist-sequence', probe_name: 'Upper ledge', metric: 'temp_c', scheduled_count: 12, qualifying_count: 4, confounded: true, compound: true, status_counts: { report_truncated: 2 }, coverage: { first60_pct: { median: 90, n: 7 }, full120_pct: { median: 85, n: 5 } }, statistics: { baseline_mean: { median: 21, n: 4 }, timing_uncertainty_ms: 60000 } }] }] } };
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-summary').textContent).toContain('Saved target ranges');
     expect(element('reports-summary').querySelectorAll('[data-report-target]')).toHaveLength(2);
     expect(element('reports-summary').textContent).not.toContain('Scheduled count');
-    for (const text of ['75%', '1 h 30 min', 'Scheduled count', 'Qualifying count', 'Contributing samples', 'First60 pct', 'Scheduled counts do not confirm that equipment operated']) expect(element('reports-details-content').textContent).toContain(text);
-    expect(element('reports-details-content').textContent).toContain('Contributing samples (n)');
-    expect(element('reports-details-content').textContent).toContain('1 min');
+    expect(ctx.state.reportsView.result.telemetry.details.event_response).toBe(data.telemetry.details.event_response);
+    expect(element('reports-details-content')).toBeNull();
   });
 
   it('downloads the exact returned Markdown once without requesting another generation', async () => {
     const data = report();
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     element('btn-download-report').click();
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     const blob = URL.createObjectURL.mock.calls[0][0];
     const text = await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blob); });
     expect(text).toBe(data.markdown);
-    expect(element('reports-markdown-text').textContent).toBe(data.markdown);
+    expect(element('reports-markdown-text')).toBeNull();
     expect(HTMLAnchorElement.prototype.click.mock.instances.at(-1).download).toBe('example-orchard-data-report-2026-06-11-to-2026-07-10.md');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:report');
     expect(document.querySelector('a')).toBeNull();
     change('chk-report-sensors', false);
-    expect(element('reports-result').hidden).toBe(true);
-    expect(element('btn-download-report').disabled).toBe(true);
-    expect(element('reports-details-content').textContent).toBe('');
+    expect(element('reports-result').hidden).toBe(false);
+    expect(element('btn-download-report').disabled).toBe(false);
+    expect(ctx.state.reportsView.result).toBe(data);
+    expect(element('reports-status').textContent).toContain('snapshot shown has not changed');
   });
 });
 
 describe('Reports request identity and cleanup', () => {
+  it('prefers the precise server activity during acquisition without converting counts to overall percent', () => {
+    renderProgress(document, {}, { reset: true });
+    expect(element('reports-progress-stage').textContent).toBe('Requesting report…');
+    renderProgress(document, { stage: 'acquisition', action: 'Fetching latest readings', step: 1, total_steps: 4, pct: 2 });
+    expect(element('reports-progress-stage').textContent).toBe('Stage 1 of 4: Fetching latest readings');
+    renderProgress(document, { stage: 'acquisition', action: 'Reading enclosure history through 2026-07-09',
+      step: 1, total_steps: 4, pct: 15, completed_units: 250, total_units: 1000, unit: 'history_rows' });
+    expect(element('reports-progress-stage').textContent).toBe('Stage 1 of 4: Reading enclosure history through 2026-07-09');
+    expect(element('reports-progress-percent').textContent).toBe('15%');
+    expect(element('reports-progress-units').textContent).toContain('250 of 1000 history rows');
+    expect(document.querySelectorAll('#reports-progress [role="status"]')).toHaveLength(1);
+  });
+
+  it.each([null, '', 'x'.repeat(241), '/private/key-secret', 'Error: private provider details', 'password=private', 'Reading\nprivate error'])
+  ('uses the stage fallback for unavailable or unsafe activity text %s', action => {
+    renderProgress(document, { stage: 'acquisition', action, pct: 2 });
+    expect(element('reports-progress-stage').textContent).toBe('Reading retained evidence');
+  });
+
+  it('never resets cumulative percent at stage boundaries and reserves 100 for durable success', async () => {
+    renderProgress(document, {}, { reset: true });
+    for (const [stage, pct, expected] of [['acquisition', 30, '30'], ['calculation', 60, '60'], ['records', 55, '60'], ['formatting', null, '60'], ['saving', 99, '99']]) {
+      renderProgress(document, { stage, pct, completed_units: 1, total_units: 10, unit: 'sections' });
+      expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe(expected);
+    }
+    renderProgress(document, { stage: 'saving', pct: 100 });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('100');
+    expect(document.querySelector('#reports-progress progress')).toBeNull();
+  });
+
+  it('uses monotonic legacy stage checkpoints rather than a stage work ratio', () => {
+    renderProgress(document, {}, { reset: true });
+    renderProgress(document, { stage: 'calculation', completed_units: 1, total_units: 100, unit: 'windows' });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('40');
+    renderProgress(document, { stage: 'acquisition', completed_units: 100, total_units: 100, unit: 'history_rows' });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('40');
+    renderProgress(document, { action: 'Waiting for evidence', completed_units: 5, total_units: null, unit: 'history_rows' });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-units').textContent).toContain('5 history rows completed');
+  });
   it('keeps unit-only updates outside the live stage and updates each actual stage transition once', async () => {
     const data = { status: 'generating', stage: 'acquisition', completed_units: 250, total_units: 1000, unit: 'history_rows' };
     renderProgress(document, data);
@@ -460,8 +482,8 @@ describe('Reports request identity and cleanup', () => {
       expect(updates).toEqual([]);
       expect(element('reports-progress-units').textContent).toContain('251 of 1000 history rows');
       expect(element('reports-progress-units').closest('[aria-live="polite"]')).toBeNull();
-      const bar = document.querySelector('#reports-progress progress');
-      expect(bar.value).toBe(251);
+      const bar = element('reports-progress-bar');
+      expect(bar.getAttribute('aria-valuenow')).toBe('0');
       expect(bar.getAttribute('aria-live')).toBe('off');
       const calculation = { ...data, stage: 'calculation', completed_units: 2, total_units: null, unit: 'windows' };
       renderProgress(document, calculation);
@@ -474,18 +496,18 @@ describe('Reports request identity and cleanup', () => {
     } finally { observer.disconnect(); }
   });
 
-  it('uses genuine server stage work counts and resets to indeterminate for unknown/invalid denominators', async () => {
+  it('uses cumulative server percent while keeping stage counts separate and holds unknown progress', async () => {
     vi.useFakeTimers();
     const gate = deferred();
     ctx.deps.requestReport.mockReturnValue(gate.promise);
-    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'acquisition', completed_units: 250, total_units: 1000, unit: 'history_rows' });
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'acquisition', pct: 12, completed_units: 250, total_units: 1000, unit: 'history_rows' });
     const pending = generateReport(ctx, selected('orchard'));
-    const bar = document.querySelector('#reports-progress progress');
+    const bar = element('reports-progress-bar');
     expect(element('reports-status').hidden).toBe(true);
     expect(element('reports-status').textContent).toBe('');
     await vi.advanceTimersByTimeAsync(1000);
-    expect(bar.value).toBe(250);
-    expect(bar.max).toBe(1000);
+    expect(bar.getAttribute('aria-valuenow')).toBe('12');
+    expect(element('reports-progress-fill').style.width).toBe('12%');
     expect(element('reports-progress-units').textContent).toContain('250 of 1000 history rows');
     const liveStage = element('reports-progress-stage');
     expect(liveStage.getAttribute('role')).toBe('status');
@@ -494,16 +516,18 @@ describe('Reports request identity and cleanup', () => {
     expect(liveStage.textContent).not.toContain('250 of 1000 history rows');
     expect(liveStage.contains(element('reports-progress-elapsed'))).toBe(false);
     expect(document.querySelectorAll('#reports-progress [role="status"]')).toHaveLength(1);
-    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'calculation', completed_units: 2, total_units: null, unit: 'windows' });
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'calculation', pct: 40, completed_units: 2, total_units: null, unit: 'windows' });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(bar.hasAttribute('value')).toBe(false);
+    expect(bar.getAttribute('aria-valuenow')).toBe('40');
     expect(element('reports-progress-units').textContent).toContain('2 windows completed');
-    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'formatting', completed_units: 2, total_units: 1, unit: 'sections' });
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'formatting', pct: null, completed_units: 2, total_units: 1, unit: 'sections' });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(bar.hasAttribute('value')).toBe(false);
-    expect(element('reports-progress').textContent).not.toMatch(/ETA|%/);
-    gate.resolve(report());
+    expect(bar.getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-percent').textContent).toBe('40%');
+    expect(element('reports-progress').textContent).not.toMatch(/ETA/);
+    gate.resolve(snapshot());
     await pending;
+    expect(bar.getAttribute('aria-valuenow')).toBe('100');
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -519,24 +543,24 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(signal.aborted).toBe(false);
     expect(element('reports-error').hidden).toBe(true);
-    if (mode === 'background-completion') { gate.resolve(report()); await pending; }
+    if (mode === 'background-completion') { gate.resolve(snapshot()); await pending; }
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
     window.dispatchEvent(new Event('focus'));
-    if (mode === 'foreground-return') { gate.resolve(report()); await pending; }
+    if (mode === 'foreground-return') { gate.resolve(snapshot()); await pending; }
     expect(element('reports-result').hidden).toBe(false);
     expect(element('reports-error').hidden).toBe(true);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('starts indeterminate, reports server stages without percent estimates, and survives progress failures', async () => {
+  it('starts at zero, reports real stage checkpoints without elapsed estimates, and survives progress failures', async () => {
     vi.useFakeTimers();
     const gate = deferred();
     ctx.deps.requestReport.mockReturnValue(gate.promise);
     const pending = generateReport(ctx, selected('orchard'));
     expect(element('reports-progress').hidden).toBe(false);
-    expect(element('reports-progress').querySelector('progress').hasAttribute('value')).toBe(false);
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('0');
     expect(blockingReasons()).toContain('data-report');
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress-stage').textContent).toContain('Stage 2 of 5');
@@ -545,7 +569,7 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress-notice').hidden).toBe(false);
     expect(element('reports-progress-notice').textContent).toContain('still running');
-    gate.resolve(report());
+    gate.resolve(snapshot());
     await pending;
     expect(blockingReasons()).not.toContain('data-report');
     expect(vi.getTimerCount()).toBe(0);
@@ -566,7 +590,7 @@ describe('Reports request identity and cleanup', () => {
     await pending;
     expect(signal.aborted).toBe(true);
     progress.resolve({ status: 'generating', action: 'Stale action' });
-    gate.resolve(report());
+    gate.resolve(snapshot());
     await vi.advanceTimersByTimeAsync(0);
     expect(element('reports-result').hidden).toBe(true);
     expect(element('reports-error').hidden).toBe(true);
@@ -590,7 +614,7 @@ describe('Reports request identity and cleanup', () => {
     first.reject(new Error('Old private error'));
     await Promise.resolve();
     expect(element('reports-error').hidden).toBe(true);
-    second.resolve(report());
+    second.resolve(snapshot());
     await fresh;
     expect(ctx.state.reportsView.busy).toBe(false);
     expect(element('reports-result').hidden).toBe(false);
@@ -607,7 +631,7 @@ describe('Reports request identity and cleanup', () => {
     expect(blockingReasons()).not.toContain('data-report');
     expect(vi.getTimerCount()).toBe(0);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
-    ctx.deps.requestReport.mockResolvedValue(report());
+    ctx.deps.requestReport.mockResolvedValue(snapshot());
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-error').hidden).toBe(true);
     expect(element('reports-result').hidden).toBe(false);
@@ -642,7 +666,7 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(11000);
     expect(element('reports-progress-notice').hidden).toBe(false);
     expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
-    result.resolve(report());
+    result.resolve(snapshot());
     await pending;
     progress.resolve({ status: 'generating', action: 'Late progress' });
     await vi.advanceTimersByTimeAsync(0);
@@ -670,7 +694,7 @@ describe('Reports request identity and cleanup', () => {
     if (changeType === 'demo') ctx.state.demoModeActive = true;
     if (changeType === 'header') ctx.state.activeTerrarium = 'room';
     if (changeType === 'hidden-tab') ctx.deps.getActiveTabId.mockReturnValue('tab-overview');
-    gate.resolve(report());
+    gate.resolve(snapshot());
     await pending;
     expect(element('reports-result').hidden).toBe(true);
     expect(ctx.state.reportsView.busy).toBe(false);

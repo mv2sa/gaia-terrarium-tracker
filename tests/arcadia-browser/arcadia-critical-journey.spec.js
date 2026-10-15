@@ -80,7 +80,7 @@ test('Arcadia provides a populated, writable, resettable dashboard without outbo
 
   const reportRequests = [];
   page.on('request', request => {
-    if (new URL(request.url()).pathname.startsWith('/api/reports')) reportRequests.push(request.url());
+    if (new URL(request.url()).pathname === '/api/reports' && request.method() === 'POST') reportRequests.push(request.url());
   });
   const scopedReportsLink = page.locator('#overview-grid a[data-scoped-view="tab-reports"][data-terrarium="demo-arcadia"]').first();
   await expect(scopedReportsLink).toBeVisible();

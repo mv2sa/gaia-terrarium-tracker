@@ -1,255 +1,150 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { generateReport } from '../../public/app/features/reports/request.js';
-import {
-  element,
-  selected,
-  changes,
-  report,
-  setupReportsTestContext,
-  teardownReportsTestContext
-} from './helpers/reports-test-context.js';
+import { element, selected, changes, report, snapshot, setupReportsTestContext, teardownReportsTestContext } from './helpers/reports-test-context.js';
 
 let ctx;
 let controller;
+beforeEach(() => { ({ ctx, controller } = setupReportsTestContext()); });
+afterEach(() => { teardownReportsTestContext(controller); });
 
-beforeEach(() => {
-  ({ ctx, controller } = setupReportsTestContext());
+const limitedRow = () => ({ ...changes().climate.comparisons[0], expected_complete_dates: 29,
+  comparable_complete_dates: 1, supported_window_count: 2, comparison_basis: 'limited_windows', coverage_limited: true,
+  limitations: ['limited_temporal_coverage', 'partial_date_window'],
+  from: { date: '2026-07-09', value: 24, n: 10, supported_ms: 43200000, duration_ms: 86400000, coverage_pct: 50,
+    start_ms: Date.parse('2026-07-09T00:00:00Z'), end_ms: Date.parse('2026-07-10T00:00:00Z'), partial_date: false },
+  to: { date: '2026-07-10', value: 24.04, n: 12, supported_ms: 32400000, duration_ms: 43200000, coverage_pct: 75,
+    start_ms: Date.parse('2026-07-10T00:00:00Z'), end_ms: Date.parse('2026-07-10T12:00:00Z'), partial_date: true }
 });
 
-afterEach(() => {
-  teardownReportsTestContext(controller);
-});
+async function generateWith(row, overrides = {}) {
+  const data = report('orchard', { changes: changes(), ...overrides });
+  data.changes.climate.comparisons = [row];
+  ctx.deps.requestReport.mockResolvedValue(snapshot(data));
+  await generateReport(ctx, selected('orchard'));
+  return data;
+}
 
-describe('Reports evidence rendering - saved changes and comparisons', () => {
-  it('renders supported-time comparisons from the DTO with dates, coverage, units and retained saved changes', async () => {
+describe('Reports climate comparison cards', () => {
+  it('renders legacy supported-time comparisons, dates, coverage and units without constructing removed content', async () => {
     const data = report('orchard', { temperature_unit: 'f', changes: changes() });
     const before = JSON.stringify(data);
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     const root = document.querySelector('.reports-changes');
-    for (const text of ['What changed', '+<0.1 °F', '75.2 °F', '2026-06-11', '2026-07-09', '50% coverage', '75% coverage', '12 h supported of 24 h', '2 comparable of 29 expected complete dates', 'Saved configuration changes', '2026-07-01T12:00:00Z', 'Recorded null', 'Keeper note 2.345', 'up to 100 events', 'historic completeness is unknown']) expect(root.textContent).toContain(text);
-    expect(root.querySelectorAll('.reports-info > summary')).toHaveLength(2);
-    expect(element('reports-details-content').textContent).toContain('Complete change evidence');
-    expect(element('reports-details-content').textContent).toContain('enclosure_change_log');
-    expect(element('reports-markdown-text').textContent).toBe(data.markdown);
+    for (const text of ['What changed', '+<0.1 °F', '75.2 °F', '2026-06-11', '2026-07-09', '50% coverage', '75% coverage', '12 h supported of 24 h', '2 comparable of 29 expected complete dates', 'Limited time coverage']) expect(root.textContent).toContain(text);
+    expect(root.querySelectorAll('.reports-info > summary')).toHaveLength(1);
+    expect(document.querySelectorAll('#reports-details, #reports-markdown, .reports-section-inventory, .reports-saved-change')).toHaveLength(0);
+    expect(root.textContent).not.toContain('Saved configuration changes');
+    expect(ctx.state.reportsView.result.markdown).toBe(data.markdown);
     expect(JSON.stringify(data)).toBe(before);
   });
 
-  it.each([[100, 1], [0, 0]])('shows explicit retained and invalid-timestamp counts (%s, %s)', async (retained, invalid) => {
-    const data = report('orchard', { changes: changes() });
-    Object.assign(data.changes.configuration.provenance, { retained_count: retained, invalid_timestamp_count: invalid });
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    expect(document.querySelector('.reports-changes').textContent).toContain(`${retained} retained events · ${invalid} with invalid timestamps`);
+  it('keeps supported partial endpoints and a real delta adjacent to the requested-versus-actual coverage warning', async () => {
+    await generateWith(limitedRow());
+    const card = document.querySelector('.reports-change-card');
+    for (const text of ['+<0.1 °C', 'Limited time coverage', 'Requested range: 2026-06-11 – 2026-07-10', 'Partial date', '2026-07-10T12:00:00.000Z', '9 h supported of 12 h', 'Covered hours differ', '2 supported windows']) expect(card.textContent).toContain(text);
+    expect(card.querySelector('.reports-coverage-notice').closest('article')).toBe(card);
   });
 
-  it.each([100, 0])('shows optional excluded count %s only in the existing saved-change disclosure', async excluded => {
-    const data = report('orchard', { changes: changes() });
-    data.changes.configuration.provenance.excluded_count = excluded;
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    const disclosure = [...document.querySelectorAll('.reports-changes .reports-info')]
-      .find(details => details.querySelector('summary').textContent === 'About saved changes');
-    expect(disclosure.textContent).toContain(`${excluded} excluded events or fields.`);
-    expect(disclosure.open).toBe(false);
-    expect(document.querySelector('.reports-saved-change').textContent).not.toContain('excluded events or fields');
-    delete data.changes.configuration.provenance.excluded_count;
-    await generateReport(ctx, selected('orchard'));
-    expect(document.querySelector('.reports-changes').textContent).not.toContain('excluded events or fields');
+  it('accepts complete-date comparisons with limited measurement/date coverage and keeps their visible warning', async () => {
+    const row = limitedRow();
+    Object.assign(row, { comparison_basis: 'complete_dates', comparable_complete_dates: 2,
+      coverage_limited: true, limitations: ['limited_temporal_coverage'] });
+    Object.assign(row.from, { date: '2026-07-08', start_ms: Date.parse('2026-07-08T00:00:00Z'), end_ms: Date.parse('2026-07-09T00:00:00Z') });
+    Object.assign(row.to, { date: '2026-07-09', duration_ms: 86400000, supported_ms: 64800000,
+      start_ms: Date.parse('2026-07-09T00:00:00Z'), end_ms: Date.parse('2026-07-10T00:00:00Z'), partial_date: false });
+    await generateWith(row);
+    const card = document.querySelector('.reports-change-card');
+    expect(element('reports-error').hidden).toBe(true);
+    expect(card.querySelector('.reports-change-delta').textContent).toBe('+<0.1 °C');
+    expect(card.querySelector('.reports-coverage-notice').textContent).toContain('Limited time coverage');
+    expect(card.querySelector('.reports-coverage-notice').textContent).toContain('Requested range: 2026-06-11 – 2026-07-10');
+    expect(card.textContent).toContain('2 comparable of 29 expected complete dates');
+    expect(card.textContent).not.toContain('Partial date');
   });
 
-  it.each([
-    ['72 °F', '73 °F'], ['50% RH', '55% RH'], ['+<0.1 percentage points', '-2 percentage points'], ['<1 min', '1 h 5 min']
-  ])('renders backend-generated saved-value presentation exactly: %s → %s', async (oldDisplay, newDisplay) => {
-    const data = report('orchard', { temperature_unit: 'f', changes: changes(), markdown: `# Saved change\n\n${oldDisplay} → ${newDisplay}\n` });
-    Object.assign(data.changes.configuration.events[0], { action: 'changed', old_value: 22.22, new_value: 22.78,
-      old_value_state: 'recorded', new_value_state: 'recorded', old_display: oldDisplay, new_display: newDisplay });
-    const before = JSON.stringify(data);
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    const card = document.querySelector('.reports-saved-change');
-    expect([...card.querySelectorAll('.reports-change-endpoints > section > p')].map(node => node.textContent))
-      .toEqual([oldDisplay, newDisplay]);
-    expect(card.textContent).not.toContain('22.2');
-    expect(card.textContent).not.toContain('°C');
-    expect(JSON.stringify(data)).toBe(before);
-    expect(element('reports-markdown-text').textContent).toBe(data.markdown);
+  it.each(['series_changed', 'series_continuity_unavailable'])('retains real endpoints but no delta for %s', async reason => {
+    await generateWith({ ...limitedRow(), status: 'unavailable', reason, continuity: reason, delta: null,
+      limitations: ['limited_temporal_coverage', 'partial_date_window', reason] });
+    const card = document.querySelector('.reports-change-card');
+    expect(card.querySelectorAll('.reports-change-endpoint')).toHaveLength(2);
+    expect(card.querySelector('.reports-change-delta')).toBeNull();
+    expect(card.textContent).toContain('A difference cannot be compared');
+    expect(card.textContent).toContain('Limited time coverage');
   });
 
-  it('treats supplied saved-value display strings as escaped plain text, not markup', async () => {
-    const data = report('orchard', { changes: changes() });
-    const oldDisplay = '<safe>72 °F</safe>';
-    const newDisplay = '<img src=x onerror=alert(1)>73 °F';
-    Object.assign(data.changes.configuration.events[0], { old_value: 22.22, new_value: 22.78,
-      old_value_state: 'recorded', new_value_state: 'recorded', old_display: oldDisplay, new_display: newDisplay });
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    const card = document.querySelector('.reports-saved-change');
-    expect(card.textContent).toContain(oldDisplay);
-    expect(card.textContent).toContain(newDisplay);
-    expect(card.querySelector('safe, img')).toBeNull();
+  it('shows a single supported window without inventing a to endpoint or zero difference', async () => {
+    const row = limitedRow();
+    await generateWith({ ...row, from: row.to, to: null, supported_window_count: 1, comparable_complete_dates: 0,
+      status: 'unavailable', reason: 'insufficient_qualifying_dates', delta: null });
+    const card = document.querySelector('.reports-change-card');
+    expect(card.querySelectorAll('.reports-change-endpoint')).toHaveLength(1);
+    expect(card.querySelector('.reports-change-delta')).toBeNull();
+    for (const text of ['Recorded window', '24 °C', 'Partial date', 'No difference is calculated', '1 supported window']) expect(card.textContent).toContain(text);
   });
 
-  it.each([
-    ['unset', 'Unset'], ['unavailable', 'Not recorded in this event'], ['withheld', 'Value unavailable']
-  ])('renders explicit %s state before any supplied display hint', async (state, label) => {
-    const data = report('orchard', { changes: changes() });
-    Object.assign(data.changes.configuration.events[0], { old_value: null, new_value: null,
-      old_value_state: state, new_value_state: state, old_display: 'SYNTHETIC_SECRET', new_display: 'SYNTHETIC_SECRET' });
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    const card = document.querySelector('.reports-saved-change');
-    expect([...card.querySelectorAll('.reports-change-endpoints > section > p')].map(node => node.textContent))
-      .toEqual([label, label]);
-    expect(card.textContent).not.toContain('SYNTHETIC_SECRET');
-  });
-
-  it('keeps recorded null distinct from unset when supplied safe presentation is available', async () => {
-    const data = report('orchard', { changes: changes() });
-    Object.assign(data.changes.configuration.events[0], { old_value: null, new_value: null,
-      old_value_state: 'recorded', new_value_state: 'unset', old_display: 'Recorded null', new_display: 'SYNTHETIC_SECRET' });
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    const card = document.querySelector('.reports-saved-change');
-    expect([...card.querySelectorAll('.reports-change-endpoints > section > p')].map(node => node.textContent))
-      .toEqual(['Recorded null', 'Unset']);
-    expect(card.textContent).not.toContain('SYNTHETIC_SECRET');
-  });
-
-  it.each(['added', 'removed'])('keeps explicit recorded null distinct from inferred legacy unset for %s events', async action => {
-    const data = report('orchard', { changes: changes() });
-    Object.assign(data.changes.configuration.events[0], { action, old_value: null, new_value: null,
-      old_value_state: 'recorded', new_value_state: 'recorded' });
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    expect([...document.querySelectorAll('.reports-saved-change .reports-change-endpoints > section > p')]
-      .map(node => node.textContent)).toEqual(['Recorded null', 'Recorded null']);
-  });
-
-  it.each([
-    ['added', null, 'New setting', ['Unset', 'New setting']],
-    ['removed', 'Previous setting', null, ['Previous setting', 'Unset']],
-    ['changed', null, null, ['Recorded null', 'Recorded null']],
-    ['changed', 22.22, 22.78, ['22.2', '22.8']]
-  ])('retains the no-state legacy fallback for %s values', async (action, oldValue, newValue, labels) => {
-    const data = report('orchard', { changes: changes() });
-    Object.assign(data.changes.configuration.events[0], { action, old_value: oldValue, new_value: newValue });
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    expect([...document.querySelectorAll('.reports-saved-change .reports-change-endpoints > section > p')]
-      .map(node => node.textContent)).toEqual(labels);
-  });
-
-  it('keeps missing/unavailable legacy values unavailable even when optional presentation hints are supplied', async () => {
-    const data = report('orchard', { changes: changes() });
-    const event = data.changes.configuration.events[0];
-    Object.assign(event, { old_value: 'SYNTHETIC_SECRET', old_value_available: false,
-      old_display: 'SYNTHETIC_SECRET', new_display: 'SYNTHETIC_SECRET' });
-    delete event.new_value;
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    const card = document.querySelector('.reports-saved-change');
-    expect([...card.querySelectorAll('.reports-change-endpoints > section > p')].map(node => node.textContent))
-      .toEqual(['Not recorded in this event', 'Not recorded in this event']);
-    expect(card.textContent).not.toContain('SYNTHETIC_SECRET');
-  });
-
-  it.each([
-    ['old_value_state', 'unknown'], ['new_value_state', null], ['old_display', 72], ['new_display', { text: '73 °F' }]
-  ])('rejects the whole report when supplied event metadata %s is malformed', async (key, value) => {
-    const data = report('orchard', { changes: changes() });
-    data.changes.configuration.events[0][key] = value;
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    expect(element('reports-result').hidden).toBe(true);
-    expect(ctx.state.reportsView.result).toBeNull();
-    expect(element('reports-markdown-text').textContent).toBe('');
-    expect(element('reports-error').textContent).toContain('could not be read');
-  });
-
-  it.each(['retained_count', 'invalid_timestamp_count', 'excluded_count']
-    .flatMap(key => ['100', -1, 0.5, null].map(value => [key, value])))
-  ('rejects the whole report for malformed optional provenance count %s=%s', async (key, value) => {
-    const data = report('orchard', { changes: changes() });
-    data.changes.configuration.provenance[key] = value;
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    expect(element('reports-result').hidden).toBe(true);
-    expect(ctx.state.reportsView.result).toBeNull();
-    expect(element('reports-error').textContent).toContain('could not be read');
-  });
-
-  it('keeps deselected changes empty when the optional event presentation contract is available', async () => {
-    const data = report('orchard', { changes: changes(), telemetry: null });
-    data.sections.forEach(section => { section.state = 'not_included'; });
-    for (const key of ['climate', 'reference']) Object.assign(data.changes[key], { status: 'not_included', reason: 'deselected', comparisons: [] });
-    Object.assign(data.changes.configuration, { status: 'not_included', reason: 'deselected', events: [] });
-    data.changes.configuration.provenance.excluded_count = 0;
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    expect(document.querySelector('.reports-saved-change')).toBeNull();
-    expect(document.querySelector('.reports-change-card')).toBeNull();
-    expect(document.querySelector('.reports-changes').textContent).toContain('Not included');
-  });
-
-  it('uses the supplied delta, never subtracts endpoint means, and keeps RH deltas in percentage points', async () => {
-    const data = report('orchard', { changes: changes() });
-    const row = data.changes.climate.comparisons[0];
+  it('uses the supplied delta, never subtracts rounded means, and keeps RH deltas in percentage points', async () => {
+    const row = changes().climate.comparisons[0];
     Object.assign(row, { metric: 'humidity_pct', unit: '%RH', delta_unit: 'percentage_points', delta: -0.001 });
     row.from.value = 79.999;
     row.to.value = 80.001;
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
-    const card = document.querySelector('.reports-change-card');
-    expect(card.textContent).toContain('-<0.1 percentage points');
-    expect(card.textContent).toContain('<80% RH');
-    expect(card.textContent).toContain('>80% RH');
+    await generateWith(row);
+    const text = document.querySelector('.reports-change-card').textContent;
+    for (const expected of ['-<0.1 percentage points', '<80% RH', '>80% RH']) expect(text).toContain(expected);
   });
 
-  it('keeps configured room comparison secondary and discloses unavailable/series-changed rows', async () => {
+  it('keeps configured room reference secondary and escapes endpoint labels', async () => {
     const data = report('orchard', { changes: changes() });
-    data.changes.reference = { status: 'partial', reason: 'series_changed', source_id: 'room', source_name: 'Room reference', comparisons: [{ ...data.changes.climate.comparisons[0], status: 'unavailable', reason: 'series_changed', continuity: 'series_changed', delta: null }] };
-    ctx.deps.requestReport.mockResolvedValue(data);
+    data.changes.reference = { status: 'unavailable', reason: 'series_changed', source_id: 'room', source_name: '<img>Room reference',
+      comparisons: [{ ...changes().climate.comparisons[0], status: 'unavailable', reason: 'series_changed', continuity: 'series_changed', delta: null }] };
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
-    expect(document.querySelector('.reports-changes').textContent).toContain('Configured room reference: Room reference');
-    expect(document.querySelector('.reports-changes').textContent).toContain('Comparison unavailable · Series changed');
+    expect(document.querySelector('.reports-changes').textContent).toContain('Configured room reference: <img>Room reference');
+    expect(document.querySelector('.reports-changes img')).toBeNull();
     expect(element('reports-enclosure-name').textContent).toBe('Example orchard');
-    expect(element('reports-scope')).toBeNull();
   });
 
-  it.each(['missing-continuity', 'wrong-delta-unit', 'malformed-endpoint'])('rejects the entire report for a malformed present changes DTO, without a fallback (%s)', async problem => {
-    const data = report('orchard', { changes: changes() });
-    const row = data.changes.climate.comparisons[0];
-    if (problem === 'missing-continuity') delete row.continuity;
-    if (problem === 'wrong-delta-unit') row.delta_unit = 'F';
-    if (problem === 'malformed-endpoint') row.from.supported_ms = null;
-    ctx.deps.requestReport.mockResolvedValue(data);
-    await generateReport(ctx, selected('orchard'));
+  it.each([
+    ['comparison_basis', 'unknown'], ['coverage_limited', false], ['supported_window_count', 1],
+    ['limitations', ['unknown']], ['limitations', 'limited_temporal_coverage'],
+    ['from', { ...limitedRow().from, end_ms: 0 }], ['to', { ...limitedRow().to, partial_date: 'true' }],
+    ['to', { ...limitedRow().to, supported_ms: 999999999 }], ['from', { ...limitedRow().from, date: '2026-02-30' }],
+    ['delta_unit', 'F'], ['continuity', undefined]
+  ])('rejects malformed additive comparison metadata %s', async (key, value) => {
+    await generateWith({ ...limitedRow(), [key]: value });
     expect(element('reports-result').hidden).toBe(true);
-    expect(element('reports-details-content').textContent).toBe('');
-    expect(element('reports-markdown-text').textContent).toBe('');
     expect(ctx.state.reportsView.result).toBeNull();
     expect(element('reports-error').textContent).toContain('could not be read');
-    expect(element('btn-generate-report').textContent).toBe('Retry report');
-    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
   });
 
-  it('distinguishes absent enhancements, not-included sections, empty retained events and missing old values', async () => {
+  it.each(['old_value_state', 'new_value_state', 'old_display', 'new_display'])('still validates hidden complete report metadata %s', async key => {
+    const data = report('orchard', { changes: changes() });
+    data.changes.configuration.events[0][key] = key.endsWith('state') ? 'unknown' : 72;
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-result').hidden).toBe(true);
+    expect(element('reports-error').textContent).toContain('could not be read');
+  });
+
+  it.each(['retained_count', 'invalid_timestamp_count', 'excluded_count'].flatMap(key => ['100', -1, 0.5, null].map(value => [key, value])))
+  ('rejects malformed complete report provenance %s=%s', async (key, value) => {
+    const data = report('orchard', { changes: changes() });
+    data.changes.configuration.provenance[key] = value;
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-result').hidden).toBe(true);
+    expect(element('reports-error').textContent).toContain('could not be read');
+  });
+
+  it('distinguishes absent enhancement and deselected sensors without adding a configuration inventory', async () => {
     await generateReport(ctx, selected('orchard'));
     expect(document.querySelector('.reports-changes').textContent).toContain('does not mean nothing changed');
     const data = report('orchard', { changes: changes() });
     data.sections[7].state = 'not_included';
-    data.sections[0].state = 'not_included';
-    data.changes.configuration.events[0].old_value_available = false;
-    ctx.deps.requestReport.mockResolvedValue(data);
+    ctx.deps.requestReport.mockResolvedValue(snapshot(data));
     await generateReport(ctx, selected('orchard'));
     expect(document.querySelector('.reports-climate')).toBeNull();
     expect(document.querySelector('.reports-change-card')).toBeNull();
-    expect(document.querySelector('[data-report-target]')).toBeNull();
-    expect(document.querySelector('.reports-changes').textContent).toContain('Not recorded in this event');
-    data.changes.configuration.events = [];
-    data.changes.configuration.status = 'empty';
-    await generateReport(ctx, selected('orchard'));
-    expect(document.querySelector('.reports-changes').textContent).toContain('No retained changes recorded in this range');
+    expect(document.querySelector('.reports-changes').textContent).toContain('Not included');
   });
 });

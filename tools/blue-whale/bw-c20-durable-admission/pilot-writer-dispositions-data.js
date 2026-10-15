@@ -278,7 +278,7 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
     continuityContractDigest: '5c39c133cb8cd67ab7487751ce26265ddaa9f9d4b268928e75638848d9b27010',
     reservedContractDigest: '1eb35f74c5bef3678caed51f39bf19b74e5b10b91b45975c3386a17d1297102a',
-    authContractDigest: 'f5d367a7ae4733538d84189a9dc3ca88c156aeafb81b1bdac475c0a5b35f8f99'
+    authContractDigest: '4ccd91c544068eb7185d9075d3d7f9f28ce24ccad072c0cd4bc99b5f47df0dc6' // f6 Keeper delta composed with 875d upstream closure
   },
   v6_birth: {
     contractVersion: 6,
@@ -288,28 +288,28 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     continuityContractDigest: '5c39c133cb8cd67ab7487751ce26265ddaa9f9d4b268928e75638848d9b27010',
     birthContractDigest: '9f9b9fe9d4a6ac8083368696380d30892022105b5d70873437836eb55233e7aa',
     reservedContractDigest: '1eb35f74c5bef3678caed51f39bf19b74e5b10b91b45975c3386a17d1297102a',
-    authContractDigest: 'f5d367a7ae4733538d84189a9dc3ca88c156aeafb81b1bdac475c0a5b35f8f99'
+    authContractDigest: '4ccd91c544068eb7185d9075d3d7f9f28ce24ccad072c0cd4bc99b5f47df0dc6' // f6 Keeper delta composed with 875d upstream closure
   },
   v7: {
     contractVersion: 7,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'a16fa44be4c74a5d6e76b996907be612a3373b34642eef6abb01955b791768ab'
+    careContractDigest: '28f64c2d7b2a400f0a80c5c9b4c80462b911b7853df432f7537c8ae95b2e6678' // f6 Keeper delta composed with 875d upstream closure
   },
   v8: {
     contractVersion: 8,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'f0fc73a766c8243769b4ee0000245360ba5792ab2a9b3cc1ba2810a8e491381c'
+    careContractDigest: '5024894d3ef0bf7458049b9166b270a284abf8930f80709bc3ece86762a190a3' // f6 Keeper delta composed with 875d upstream closure
   },
   v9: {
     contractVersion: 9,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: '397b1a412be453fe53f140d022ebce1d26ddc978ddf5e914f6f2dec82ee81f0f'
+    careContractDigest: 'e5e5510a8a485b2d8ac1a090770155df489994fb3b3f5972928ebb9e8726108e' // f6 Keeper delta composed with 875d upstream closure
   },
   v10: {
     contractVersion: 10,
@@ -317,14 +317,14 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
     continuityContractDigest: 'b7f5c4042eca2a95967a44100b18f58b8f4d3699636feb502b5af7f910dbee47',
-    careContractDigest: 'c4193fe6b4b43e2c4cc0231583e4ba75241346baedc4215381fbd32649249296'
+    careContractDigest: 'af1169e955232b89ca845ec15a75dc2b86e57e03397c13c05e7457e6564c5498' // f6 Keeper delta composed with 875d upstream closure
   },
   v11_weight_preference: {
     contractVersion: 11,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'f4b6b12a5fb69320d4ce6e8d5d8f50b191b3c41317828345a4b326fd7af41df1'
+    careContractDigest: 'ab910ec39a2b7c8249425f4fcd3dda1dcb457794a4b88bb5bed856071234de38' // f6 Keeper delta composed with 875d upstream closure
   }
 });
 

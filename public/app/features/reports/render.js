@@ -2,9 +2,6 @@ import { escapeHtml, escapeAttr } from '../../domain/html-escape.js';
 import { fieldLabel, formatEvidenceValue, SECTION_STATES, summaryWindows } from './view-model.js';
 import { targetsSummary } from './targets.js';
 import { changesSummary } from './changes.js';
-import { renderEvidence } from './evidence.js';
-
-export { renderEvidence } from './evidence.js';
 
 const e = escapeHtml;
 const attr = escapeAttr;
@@ -17,7 +14,7 @@ function statLine(label, value, key, path, unit) {
 
 function metricSummary(metric, key, unit) {
   const label = key === 'temp_c' ? 'Air temperature' : 'Relative humidity';
-  if (!metric || typeof metric !== 'object') return `<section><h5>${label}</h5><p class="evidence-meta">Metric evidence unavailable. Review the source status in the full details.</p></section>`;
+  if (!metric || typeof metric !== 'object') return `<section><h5>${label}</h5><p class="evidence-meta">Metric evidence unavailable.</p></section>`;
   const stats = metric.sample_stats || {};
   const duration = metric.duration || {};
   const path = key;
@@ -27,7 +24,7 @@ function metricSummary(metric, key, unit) {
   if (duration.coverage_pct !== undefined) lines.push(statLine('Measurement coverage', duration.coverage_pct, 'coverage_pct', path, unit));
   const durationKey = ['covered_duration_ms', 'known_duration_ms', 'known_duration_hours', 'covered_duration_hours'].find(candidate => duration[candidate] !== undefined);
   if (durationKey) lines.push(statLine('Supported duration', duration[durationKey], durationKey, path, unit));
-  return `<section class="reports-summary-metric"><h5>${label}</h5>${metric.available === false || duration.available === false ? '<p class="evidence-meta">Some duration evidence is unavailable. Review the full details.</p>' : ''}<dl class="reports-summary-values">${lines.join('')}</dl></section>`;
+  return `<section class="reports-summary-metric"><h5>${label}</h5>${metric.available === false || duration.available === false ? '<p class="evidence-meta">Some duration evidence is unavailable.</p>' : ''}<dl class="reports-summary-values">${lines.join('')}</dl></section>`;
 }
 
 function probeSummary(probe, unit) {
@@ -36,8 +33,8 @@ function probeSummary(probe, unit) {
   return `<article class="reports-probe-card" data-report-probe="${attr(probe.series_id || probe.label || name)}"><h4>${e(name)}</h4>${metricSummary(metrics.temp_c, 'temp_c', unit)}${metricSummary(metrics.humidity_pct, 'humidity_pct', unit)}</article>`;
 }
 
-function climateSummary(telemetry, unit) {
-  if (!telemetry) return '';
+function climateSummary(telemetry, unit, section) {
+  if (!telemetry) return `<section class="reports-climate"><h3>Climate evidence</h3><p class="reports-section-state">${e(section.state === 'included' ? 'Climate measurements unavailable for this report.' : SECTION_STATES[section.state])}${section.reason ? ` · ${e(fieldLabel(section.reason))}` : ''}</p></section>`;
   const summary = telemetry.summary;
   const windows = summaryWindows(summary);
   const climate = windows.map(window => {
@@ -49,23 +46,22 @@ function climateSummary(telemetry, unit) {
       ? `<p class="evidence-meta">Recording began on ${e(bounds.effective_start_date)}. Calculations cover this shorter recorded window; the requested dates remain above.</p>` : '';
     return `<section class="reports-summary-window"><h3>${e(window.label || bounds.label || fieldLabel(bounds.id || 'Selected report range'))}</h3>${start || end ? `<p class="evidence-meta">${e(start || 'Start unavailable')} – ${e(end || 'End unavailable')}</p>` : ''}${coverageNotice}<div class="reports-probe-grid">${probes.map(probe => probeSummary(probe, unit)).join('')}</div></section>`;
   }).join('');
-  const sources = [['Historical readings', summary.history_status], ['Latest reading', summary.latest_status]];
+  const sources = [['Historical readings', summary.history_status], ['Reading at generation', summary.latest_status]];
   const sourceMarkup = `<dl class="reports-source-status">${sources.map(([label, state]) => `<div><dt>${label}</dt><dd data-report-source-state="${attr(state || 'unavailable')}">${e(formatEvidenceValue(state, 'status'))}</dd></div>`).join('')}</dl>`;
   return `<section class="reports-climate"><h3>Climate evidence</h3><details class="reports-info"><summary>About sensor measurements</summary><p class="evidence-meta">SHT31 readings measure local air temperature and relative humidity at each probe, not surface temperature. Air dew point does not establish surface wetness or drying. Coverage and supported duration describe recorded evidence, not a welfare assessment.</p></details>${sourceMarkup}${climate || '<p class="evidence-meta">No climate measurements were returned for this range. Review the source and section states.</p>'}</section>`;
 }
 
-export function renderReport(ctx, report) {
+export function renderReport(ctx, report, snapshot) {
   const doc = ctx.deps.document;
   const unit = report.temperature_unit;
   const period = report.period;
   doc.getElementById('reports-metadata').innerHTML = `<div><p class="evidence-eyebrow">${report.scope.kind === 'reference' ? 'Reference zone · ambient evidence' : 'Enclosure evidence'}</p><h3>${e(report.scope.name)}</h3>${report.scope.kind === 'reference' ? '<p class="evidence-meta">Ambient reference measurements, not an animal-enclosure assessment.</p>' : ''}</div><dl class="reports-metadata-fields"><div><dt>Report dates</dt><dd>${e(period.startDate)} – ${e(period.endDate)} (inclusive)</dd></div><div><dt>Installation timezone</dt><dd>${e(period.timezone)}</dd></div><div><dt>Report instant</dt><dd><time datetime="${attr(period.instantIso)}">${e(period.instantIso)}</time></dd></div><div><dt>Final date</dt><dd>${period.finalDatePartial ? 'Partial through the report instant' : 'Complete'}</dd></div><div><dt>Temperature display</dt><dd>${unit === 'f' ? 'Fahrenheit (°F)' : 'Celsius (°C)'} · source measurements remain Celsius</dd></div></dl>`;
-  const inventory = `<section class="reports-section-inventory"><h3>Report sections</h3><ul>${report.sections.map(section => `<li data-report-section-state="${attr(section.state)}"><strong>${e(section.label)}</strong><span>${e(SECTION_STATES[section.state])}${['included', 'partial'].includes(section.state) ? ` · ${section.records.length} ${section.records.length === 1 ? 'record' : 'records'}` : ''}</span>${section.reason ? `<small>${e(fieldLabel(section.reason))}</small>` : ''}</li>`).join('')}</ul></section>`;
-  const sensorsIncluded = report.sections.find(section => section.key === 'sensors').state !== 'not_included';
-  doc.getElementById('reports-summary').innerHTML = (sensorsIncluded ? climateSummary(report.telemetry, unit) : '') + targetsSummary(report) + changesSummary(report) + inventory;
-  doc.getElementById('reports-details-content').innerHTML = report.sections.map(section => `<section class="reports-full-section" data-report-section="${attr(section.key)}"><h3>${e(section.label)}</h3><p class="reports-section-state" data-report-section-state="${attr(section.state)}">${e(SECTION_STATES[section.state])}${section.reason ? ` · ${e(fieldLabel(section.reason))}` : ''}</p>${renderEvidence(section.records, { title: section.label, path: section.key, unit })}${section.markdown ? `<details class="reports-section-text"><summary>Complete ${e(section.label.toLowerCase())} text</summary><pre class="reports-markdown-text">${e(section.markdown)}</pre></details>` : ''}${section.key === 'sensors' && sensorsIncluded && report.telemetry ? `<div class="reports-telemetry-details"><h4>Complete telemetry evidence</h4><details class="reports-info"><summary>About schedule-aligned evidence</summary><p class="evidence-meta">Current saved schedules are applied retrospectively; historical schedule revisions are unavailable. Schedule-aligned associations do not establish causation. Scheduled counts do not confirm that equipment operated. Partial response periods, sample counts, timing uncertainty, exclusions and gaps remain part of the evidence.</p></details><details class="reports-summary-projection"><summary>Complete server summary</summary>${renderEvidence(report.telemetry.summary, { title: 'Telemetry summary', path: 'telemetry.summary', unit })}</details>${renderEvidence(report.telemetry.details, { title: 'Telemetry evidence', path: 'telemetry', unit })}</div>` : ''}</section>`).join('') + (report.changes ? `<section class="reports-full-section"><h3>Complete change evidence</h3>${renderEvidence(report.changes, { title: 'Change evidence', path: 'comparison_evidence', unit })}</section>` : '');
-  doc.getElementById('reports-markdown-text').textContent = report.markdown;
-  doc.getElementById('reports-details').open = false;
-  doc.getElementById('reports-markdown').open = false;
+  const saved = snapshot?.status === 'saved'
+    ? `Saved snapshot · ${snapshot.saved_at}. Not live data.`
+    : 'Demo report · synthetic evidence. Not saved.';
+  doc.getElementById('reports-metadata').insertAdjacentHTML('afterbegin', `<p class="reports-snapshot-label evidence-meta">${e(saved)}</p>`);
+  const sensors = report.sections.find(section => section.key === 'sensors');
+  doc.getElementById('reports-summary').innerHTML = (sensors.state !== 'not_included' ? climateSummary(report.telemetry, unit, sensors) : '') + targetsSummary(report) + changesSummary(report);
   doc.getElementById('reports-result').hidden = false;
   doc.getElementById('btn-download-report').disabled = false;
 }

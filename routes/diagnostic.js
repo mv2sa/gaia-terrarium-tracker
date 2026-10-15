@@ -50,6 +50,64 @@ function createDiagnosticRouter(deps) {
   }
 
   if (routes.has('reports')) {
+    function explicitLatestScope(req, res) {
+      const explicit = req.query?.terrarium;
+      const scoped = req.tPaths?.terrarium;
+      if (typeof explicit !== 'string' || !explicit || explicit !== explicit.trim() ||
+          !scoped || scoped.id !== explicit || req.tPaths.demo === true) {
+        res.status(400).json({ error: 'An explicit valid report scope is required.', code: 'REPORT_SCOPE_REQUIRED' });
+        return null;
+      }
+      return explicit;
+    }
+
+    function privateNoStore(res) {
+      res.setHeader('Cache-Control', 'private, no-store');
+    }
+
+    function latestFailure(res, error) {
+      const code = error?.code;
+      const known = {
+        REPORT_SCOPE_REQUIRED: [400, 'An explicit valid report scope is required.'],
+        REPORT_SCOPE_UNAVAILABLE: [404, 'The requested report scope is unavailable.'],
+        REPORT_GENERATION_IN_PROGRESS: [409, 'A report is already being generated for this scope.'],
+        REPORT_GENERATION_FAILED: [500, 'Failed to compile report.'],
+        REPORT_SAVE_FAILED: [503, 'The latest report could not be saved.'],
+        REPORT_SAVE_TOO_LARGE: [503, 'The latest report exceeds the storage limit.'],
+        REPORT_SAVE_UNCERTAIN: [503, 'The latest report save outcome is uncertain. Read the latest report to reconcile.'],
+        REPORT_LATEST_UNAVAILABLE: [503, 'The latest report is unavailable.'],
+        REPORT_RESTORE_BLOCKED: [503, 'Report storage is temporarily unavailable.']
+      };
+      const [status, message] = known[code] || [503, 'The latest report is unavailable.'];
+      return res.status(status).json({ error: message, code: known[code] ? code : 'REPORT_LATEST_UNAVAILABLE' });
+    }
+
+    router.get('/api/reports/latest', async (req, res) => {
+      privateNoStore(res);
+      const terrariumId = explicitLatestScope(req, res);
+      if (!terrariumId) return;
+      try {
+        if (typeof service.getLatestReport !== 'function') throw Object.assign(new Error(), { code: 'REPORT_LATEST_UNAVAILABLE' });
+        const result = await service.getLatestReport(req.tPaths, terrariumId);
+        return res.json(result);
+      } catch (error) {
+        return latestFailure(res, error);
+      }
+    });
+
+    router.post('/api/reports', async (req, res) => {
+      privateNoStore(res);
+      const terrariumId = explicitLatestScope(req, res);
+      if (!terrariumId) return;
+      try {
+        if (typeof service.generateLatestReport !== 'function') throw Object.assign(new Error(), { code: 'REPORT_SAVE_FAILED' });
+        const result = await service.generateLatestReport(req.tPaths, req.query, terrariumId);
+        return sendResult(res, result);
+      } catch (error) {
+        return latestFailure(res, error);
+      }
+    });
+
     function explicitReportScope(req, res) {
       const explicit = typeof req.query?.terrarium === 'string' ? req.query.terrarium.trim() : '';
       const scoped = req.tPaths?.terrarium;

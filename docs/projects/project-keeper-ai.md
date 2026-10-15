@@ -2,14 +2,278 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports diligence repairs are deployed as 3.13.4; exact source, external version, health and preserved bindings are verified."
-next: "Owner checks the deployed Reports workflow; physical Android acceptance remains distinct. Keep unrelated AI/provider and operational holds in place."
-updated: "2026-10-14"
+current: "Upstream PR 942 integrated and gate import isolated; narrow audit evidence maintained; exact final full gate and app-only delivery remain."
+next: "Pass exact final integrated ci:all gate, merge normally, publish immutable 3.13.5 and verify app-only rollout; then Owner checks and safe cleanup."
+updated: "2026-10-15"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Reports feedback execution brief (2026-10-15)
+
+The Owner authorizes this bounded refinement through implementation, tests, independent review,
+normal PR/merge, documentation, app-only deployment and safe cleanup. Earlier receipts below remain
+historical evidence; they do not establish acceptance of this new candidate.
+
+**Observable outcome:** opening Reports restores the enclosure's latest completed server-saved
+snapshot without regeneration. The tab ends after climate/reference **What changed** cards, while
+complete evidence remains in the exact Markdown download. Generation shows a cumulative,
+left-to-right fill rather than stage-local resets or indeterminate bouncing. Limited recorded
+periods remain useful and visibly qualified rather than hiding every available value.
+
+### Settled scope and boundaries
+
+- Remove **Saved configuration changes**, section inventory, full-details disclosure and inline
+  Markdown viewer from the tab. Remove their rendering work, not merely their visible containers.
+  Preserve the eleven section choices, climate/target summaries and complete downloaded evidence.
+- Use real acquisition/calculation checkpoints and work counts, with monotonic cumulative
+  workflow progress. Unknown totals hold the confirmed fill and show ongoing work. No elapsed-time
+  percentage, fake ETA, artificial delay or second history scan just to count work.
+- Prefer existing complete-date comparisons. When fewer than two supported complete dates exist,
+  use distinct installation-local date windows clipped to the report interval, including partial
+  dates. Show actual endpoint bounds, values and support/coverage. One window has no invented
+  delta. Missing continuity stays unverified; changed producer/calibration stays non-comparable.
+  Partial measurement/time coverage remains visible and is not a trend or causal conclusion.
+- Keep one private server-saved complete deterministic report per canonical registered scope,
+  including its exact Markdown. Owner/Keeper generation uses an authenticated mutation operation;
+  latest retrieval and legacy generation remain read-only. No report history, schedule or AI.
+  Preserve the previous slot on definite pre-publication failure. Distinguish post-publication
+  durability uncertainty explicitly; reconcile by validated latest retrieval, never automatic
+  generation retry or a false saved/previous-preserved claim. A restart preserves completed
+  snapshots, not unfinished generation. Derived artifacts are excluded from backups and restore.
+- Scope/account/workspace transitions must never expose another scope's saved result. A same-scope
+  prior result remains downloadable during regeneration or failure. Draft choices do not relabel
+  its recorded date/range/name/units. Demo uses synthetic responses without real persistence.
+
+### Ownership, evidence path and delivery gates
+
+Parent owns integration, shared HTTP/DTO contracts, documentation, independent acceptance,
+release and rollout. Disjoint specialists own comparison/model/export logic, progress/acquisition
+work, durable storage/routes/authorization, and frontend/design. Heavy validation stays serialized;
+no root sessions or monitoring agents are created. Completion hooks are supported; the host does
+not expose authoritative five-minute watchdog coverage, so that coverage is not promised.
+
+Baseline is merged source `ab377aac`. Unrelated staged recovery source/tests and artwork were
+returned to the primary checkout with exact blob/content verification before task edits; primary
+`master` was fast-forwarded without including that work in this candidate. Focused model, storage,
+authorization, backup-exclusion and frontend/browser checks precede the independent integrated
+review and exact `npm run ci:all` gate. Review must cover failure/concurrency/restore boundaries,
+partial dates/DST, source preservation, hydration races, no-reset progress, and exact download
+parity. Intentional style-guide/mobile baselines move with the UI. Merge, immutable publication,
+reviewed locked app-only rollout and actual revision/health verification remain separate gates.
+
+### Focused verification and correction checkpoint
+
+Parent independently passed **815 tests across 48 focused report/diagnostic suites**, with strict
+100% statements, branches, functions and lines across report context, latest storage and persisted
+response validation. Separate comparison/progress checks cover canonical supported intervals,
+lineage, partial dates/DST, legacy compatibility and cumulative work progress. These checks overlap;
+their counts are not summed as a repository total.
+
+The complete native production report now passes the save/read boundary, including formatted saved
+configuration values, Fahrenheit telemetry and registered room-reference evidence. Read validation
+uses the same value formatter as the producer, accepts its bounded unavailable-reference reasons,
+and preserves optional legacy endpoint fields without manufacturing data. A producer reason guard
+keeps reference scopes and deselected sources explicitly not included; registered reference-scope
+generation and exact latest readback are tested with real loader metadata shapes.
+
+Parent also passed **172 focused frontend tests**, the frontend build and measured bundle gate,
+**all eight Reports browser cases** and **three Reports visual cases** with the official prepared
+toolset, `CI=1` and isolated servers. The unmocked browser case saves a complete synthetic report,
+reloads it without another POST and downloads its exact Markdown. Browser checks cover delayed
+and background completion, scope/history races, retained downloads after failure, keyboard access
+and 320px at 200% text. Independent visual inspection passed all six desktop/tablet/mobile/large-text
+captures; only the three intentional Reports baselines changed. Static images do not prove progress
+motion or screen-reader behavior, and these are not physical-device acceptance claims.
+
+Independent comparison/progress, storage/security and integrated source/UX reviews approve their
+corrected scopes. Exact `npm run ci:all` acceptance still precedes release. Both newly oversized test
+files were split without dropping cases or assertions; the parent preserved all 172 focused frontend
+cases and 28 backend route/service cases. No size/dead-code baseline is relaxed.
+The private app-only execution envelope was independently reviewed and its final mechanical
+admission-order correction was verified with a failing-old/passing-new regression and **79**
+synthetic helper/envelope tests. No live deployment step has run at this checkpoint.
+
+### Immutable source reservation
+
+Reviewed application source is frozen at **`f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`**, tree
+**`d5c9c90f5429aa7a6d2c22beb587c7f6c5d1bb8c`**. The official reservation utility ran dry, checked
+both GHCR namespaces and then appended **3.13.5** for that exact source. The original ledger prefix
+is byte-identical. Data format remains **2**. This reservation is not publication or deployment;
+it will not be retargeted if production code needs another correction. The integrated
+ledger/documentation candidate still needs exact full local acceptance and normal merge.
+
+### Full-gate corrections and bounded audit maintenance
+
+The first complete execution did **not** pass: a restrictive parent-process umask changed deliberate
+permission-test fixtures into private modes. Focused reruns with the normal test umask and safe
+private scratch clear those failures; no permission guard, assertion or threshold is relaxed.
+The failed run remains failed evidence, and complete acceptance is still required.
+
+One independent static audit failure was caused by the reviewed Keeper authorization delta:
+`GET /api/reports/latest` and `POST /api/reports` join the existing Keeper policy. The research
+auth-source contract hashes the complete authorization file, so only the `v6` and `v6_birth` auth
+digests change. Independent raw-byte recomputation and review justify updating precisely those two
+literal evidence fields. Parent verification preserves every other source/AST/citation pin and all
+21 writer-class definitions; the full fourteen-selection test is unchanged, and a negative canary
+still rejects an altered auth digest. The focused audit/authorization/exclusion set passes **140**
+tests across five suites. This is evidence maintenance, not Blue Whale admission, promotion,
+enrollment rebinding or a new writer class. All Blue Whale operational holds remain in force.
+
+The audit metadata lives under `tools`, which the release build excludes. The immutable
+**3.13.5 → `f6bbb0a7`** reservation remains unchanged; publication must build that exact reserved
+source, not relabel a later amended checkout. Additional test-only work closes new composition and
+service error-path coverage: parent verification passes **630 tests across 49 suites** with strict
+100% coverage for the diagnostic service/router, and **134 tests across 21 suites** with strict
+100% coverage for application/restore/registry composition. The composition test reads the actual
+production restore fence and callback, including epoch increments and prior-callback preservation;
+it does not substitute a copied implementation. Another exact integrated gate remains required.
+
+### Browser gate closure
+
+The normal-umask full run passed **813 Node suites / 14,567 tests** and **174 frontend files /
+2,658 tests**, but failed six smoke checks; it remains failed evidence. Two legacy Reports smoke
+fixtures now return canonical saved/absent envelopes and assert fresh saved targets, range metadata
+and exact Markdown instead of the removed detail UI. Their busy, abort, history and stale-result
+checks remain intact.
+
+The other four failures were unchanged Timelapse style-guide content captured at a different
+fractional document origin after the preceding Reports example changed height. A test-only capture
+adjustment preserves the subject's DOM, computed/pseudo styles and relative geometry; production,
+goldens and comparison tolerances are unchanged. Parent independently passed **all 33 focused
+Reports/Overview/Settings browser cases**, then **all 14 Settings cases** against exact baseline
+assets with the same corrected test. Both runs used the officially admitted toolset and isolated
+runtime directories. The final integrated candidate still requires exact full-gate acceptance.
+
+### Complete visual-suite closure
+
+The next full run passed all **210 smoke cases** but exposed two Data Protection element-capture
+differences in the complete visual suite. Independent old/current rendering confirmed identical
+Data Protection DOM, resolved styles and relative geometry; preceding Reports content changed only
+the fractional document origin. A bounded test helper restores the measured capture origin without
+restyling the subject and restores its temporary preceding-flow adjustment in `finally`.
+
+Parent independently passed **all 63 visual cases**, reran the same helper against exact old and
+current assets at desktop/mobile/tablet widths, and verified all **185 visual golden files** remain
+byte-identical. No screenshot tolerance, production code or golden was changed. This closes the
+focused visual gap; the corrected integrated candidate still needs exact full-gate acceptance.
+
+**Holds retained:** no provider/AI activation, Pi/hardware operation, recovery/schema/migration,
+care/sensor-history rewrite, credential change, retention expansion or GC. Deployment is not Owner
+or physical Android acceptance. No full-gate acceptance, release publication or deployment result
+is claimed at this checkpoint.
+
+### Test-only EX03 transport race closure
+
+Parent causal investigation and verified private `parent-results.json` receipt resolved the
+intermittent EX03 composed smoke reset as a narrow Playwright `APIRequestContext` keep-alive
+connection-pool boundary race. Playwright reused a socket idle for ~6,000.45 ms; the matching server
+socket's 6,000 ms idle timeout fired ~3.18 ms after dispatch, producing an `ECONNRESET`
+before request parsing. Server connection handling, lifecycle and shutdown remained healthy with no
+source or application error; fixture shutdown did not initiate the reset.
+
+The permanent correction is strictly test-only: `tests/helpers/ex03-inventory-transport.js` sets
+`Connection: close` exclusively on the two eight-request original-inventory GET batches and uses
+ordered `Promise.allSettled` settlement so all concurrent tasks resolve before propagating failure.
+Ordinary API requests retain their normal reusable transport. No retries, timeout changes or relaxed
+assertions were introduced; all status, SHA-256 inventory, cursor, stale-URL, scope-isolation and
+Pi-count assertions remain intact. Temporary diagnostic files were archived privately (manifest
+SHA-256 `f5f4606d91e04c2e4578ce56a8e256429857c47a3e1d23f6aaa0c9376d5cc2c2`) and removed.
+`tests/helpers/ex03-composed-fixture.js` and `tests/helpers/ex03-composed-server.js` are restored
+byte-identical to HEAD. Application source is completely untouched and remains frozen at immutable
+**`f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`** (reserved as **3.13.5**); all **185 visual goldens**
+remain unchanged.
+
+Parent verified the fix with **6 passed unit tests** (`tests/ex03-inventory-transport.test.js`),
+the whole EX03 spec at **20/20 passed** (four repeats across four workers with zero retries), and the
+full smoke suite at **210/210 passed** (four workers, zero retries). All failed full-gate evidence
+is preserved; exact `npm run ci:all` has not yet passed. Publication and deployment remain pending.
+All operational holds and separate Owner/physical Android acceptance remain retained; no full-gate
+acceptance, release publication or deployment result is claimed at this checkpoint.
+
+### Upstream integration and pre-delivery gate status
+
+The initial full gate run **`78cc262e-bed7-4a6f-93b7-21389394e431`**, candidate tree
+**`2d3ba00e88aa9ac23fffb9060e3142aa3a107e19`**, failed `npm run check:deadcode` because the new
+inventory transport test imported transitive `playwright` rather than the declared `@playwright/test`
+package. Before fail-fast aborted the run, Node passed **814 suites / 14,573 tests** (5 suites and
+17 tests skipped), and the completed frontend and Python commands passed. Lint, vision pytest,
+browser and visual stages did not run after fail-fast. This run remains failed evidence; no
+acceptance receipt is claimed.
+
+The test-only import was corrected to declared `@playwright/test`; parent verification confirmed the
+6-test inventory suite and `npm run check:deadcode` pass with no dead-code baseline or rule relaxed.
+
+Upstream PR #942 (`875d8490`, Blue Whale v11) merged on remote during gate execution. Normal task
+integration preserves all v11 metadata and retains the reviewed application source freeze at immutable
+**3.13.5 → `f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`** exactly. The new upstream care executable
+closure hashes `lib/authorization.js` and `lib/arcadia-contract.json`. Parent's independent raw
+SHA-256 reconstruction of all 15 selection tuples exactly matched upstream when substituting only
+those two modified files. Narrow integration evidence maintenance updates precisely two authorization
+and five care literal digests; every other tuple, inventory, citation, AST pin and all 21 writer
+identities are preserved, with raw proof verified in private `upstream-audit-raw-proof.json`.
+
+Parent independently passed **93 tests across four focused audit/closure suites**, including positive
+selection checks and authorization/Demo-contract byte-drift canaries. The new canaries live in their
+own focused file; the upstream writer-dispositions test stays byte-identical and below the soft cap.
+An exact final integrated gate
+remains required. All operational holds and separate Owner/physical Android
+acceptance remain retained; publication and deployment remain pending.
+
+### Collector comparison snapshot correction and gate status
+
+The integrated full gate run **`d62b933f-16d6-4dee-97c3-8ce753c5c5b9`**, candidate tree
+**`4983fef6632d576fe81f42f4aac0e9f1891966e6`**, failed two newly integrated upstream weight-preference
+process/collector suites at import. In coordinator comparison base snapshots, `git diff HEAD`
+includes the intentional deletion of `public/app/features/reports/evidence.js`; the collector assumed
+every modified path exists on disk. Node passed **827 suites / 14,812 tests** (2 suite failures, 5
+suites and 17 tests skipped); all structure, lint, frontend and Python commands (including vision
+pytest) passed, while browser and visual suites did not run. Actual failure evidence was archived
+privately and remains failed evidence.
+
+A narrow tools/test-only collector correction records explicit legitimate Git deletion tombstones
+with their HEAD preimage SHA-256 included in the aggregate. Missing required inventory/observer entries
+and unreadable or arbitrary missing inputs continue to fail closed; dangling symlinks and permission
+errors are strictly refused. No application source was modified, the removed viewer was not restored,
+no audit inventory or gate was weakened, and the source freeze at immutable
+**3.13.5 → `f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`** remains exact and unchanged.
+
+Parent verified **11 collector tests** and lint pass. Independent read-only review approved the
+bounded collector diff with no material findings. Parent then passed both affected suites in the
+official isolated comparison-base snapshot: **68 passed tests, 2 skipped**, with the removed viewer
+absent and post-run source/dependency integrity verified. This focused result is not full-gate
+acceptance; the complete exact integrated gate remains required. All operational holds and
+separate Owner/physical Android acceptance remain retained; release publication and deployment
+remain pending.
+
+### Overview-idle smoke clock correction and gate status
+
+The full gate run **`169af05a-13e3-4ac8-81b4-a0d096d4fa1b`**, candidate tree
+**`4d4c30ed9d0ebbaa73d8ebca9a0c843ef04bb2f6`**, failed two `overview-idle` smoke cases with
+`clock.pauseAt Cannot fast-forward to past`. Across the run, smoke passed **208 cases** (2 failed),
+while Arcadia (2), Evergreen (12) and Owner (7) browser checks passed; all repository structure, lint,
+Node, frontend and Python commands passed. Node reported **829 passed suites / 14,880 passed tests**
+(5 suites and 19 tests skipped). Visual suites did not run, and no acceptance receipt is claimed;
+failure evidence was archived privately and remains failed evidence.
+
+Root cause analysis identified a test harness race: the test read `Date.now()`, then dispatched
+`pauseAt(currentNow + 50)`. Under concurrent gate load, Chrome DevTools Protocol (CDP) dispatch delay
+can exceed 50 ms, making the target timestamp appear in the past relative to the browser clock.
+Because Playwright's officially documented `clock.pauseAt` advances and pauses directly, the permanent
+correction is strictly test-only: parent changed only `tests/smoke/overview-idle.spec.js` to audit
+`initialActivity`, jump directly via `pauseAt(initialActivity + exact 4h)`, and assert that evaluated
+`Date.now` equals the target timestamp. Original assertions—including exact 4-hour no-reload,
++1 ms single reload, URL parameter preservation, navigation guard and loop prevention—remain intact.
+No arbitrary timing margin, retry loop, timeout relaxation or application change was introduced.
+
+Application source remains frozen at immutable **3.13.5 → `f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`**
+without alteration. Parent independently passed the complete 11-case overview-idle spec four times
+across four workers with zero retries (**44/44 passed**) in the official isolated snapshot, with
+post-run source/dependency integrity verified. The exact integrated full gate remains pending. All operational
+holds and separate Owner/physical Android acceptance remain retained; release publication and
+deployment remain pending.
 
 ## Reports diligence delivered as 3.13.4 (2026-10-14)
 

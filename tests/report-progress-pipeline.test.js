@@ -1,0 +1,502 @@
+'use strict';
+
+const {
+  createDiagnosticTelemetryReport
+} = require('../lib/diagnostic-telemetry');
+const {
+  analyzeSensorTelemetryEvidence,
+  analyzeSensorTelemetryEvidenceAsync,
+  resolveReportWindows
+} = require('../lib/sensor-report-telemetry');
+const {
+  createDumpProgressHandler,
+  reportProgressKey,
+  getReportProgressExact,
+  stepRecordProgress,
+  stepFormattingProgress
+} = require('../lib/report-progress');
+const {
+  createSensorsService
+} = require('../lib/services/sensors');
+const {
+  createTelemetryProgressTracker
+} = require('../lib/diagnostic-telemetry-presentation');
+
+describe('Reports Progress Pipeline Integration', () => {
+  const AS_OF = '2026-10-15T12:00:00.000Z';
+  const TIMEZONE = 'America/New_York';
+
+  function makeSampleEnvelope(terrariumId, count = 10) {
+    const rows = [];
+    const baseTime = Date.parse('2026-10-08T00:00:00.000Z');
+    for (let i = 0; i < count; i++) {
+      rows.push({
+        timestamp: new Date(baseTime + i * 3600000 * 12).toISOString(),
+        readings: {
+          'probe-1': { temp_c: 24.5, humidity_pct: 70.0 }
+        }
+      });
+    }
+    return {
+      contract_version: 'sensor-telemetry-v2',
+      probe_series: [
+        { series_id: 'probe-1', name: 'Probe 1', recorded_label: 'Basking' }
+      ],
+      rows
+    };
+  }
+
+  describe('analyzeSensorTelemetryEvidenceAsync parity and work-boundary yields', () => {
+    test('produces identical output to synchronous analyzeSensorTelemetryEvidence while yielding and reporting progress', async () => {
+      const history = makeSampleEnvelope('t1', 14);
+      const windows = resolveReportWindows({
+        asOf: AS_OF,
+        selectedDays: 7,
+        timezone: TIMEZONE,
+        terrariumHistory: history
+      });
+
+      const schedule = [
+        { start_time: '08:00', end_time: '20:00' }
+      ];
+
+      // Synchronous run
+      const syncResult = analyzeSensorTelemetryEvidence({
+        asOf: AS_OF,
+        timezone: TIMEZONE,
+        terrariumHistory: history,
+        windows,
+        mainLightsSchedule: schedule
+      });
+
+      // Asynchronous run with yield tracking and onProgress tracking
+      const yields = [];
+      const windowProgress = [];
+      const yieldFn = jest.fn(async () => {
+        yields.push(Date.now());
+      });
+      const onProgress = jest.fn(progress => {
+        windowProgress.push({ ...progress });
+      });
+
+      const asyncResult = await analyzeSensorTelemetryEvidenceAsync({
+        asOf: AS_OF,
+        timezone: TIMEZONE,
+        terrariumHistory: history,
+        windows,
+        mainLightsSchedule: schedule,
+        yieldEventLoop: yieldFn,
+        onProgress
+      });
+
+      // Output contract parity
+      expect(asyncResult.contract_version).toBe(syncResult.contract_version);
+      expect(asyncResult.as_of).toBe(syncResult.as_of);
+      expect(asyncResult.timezone).toBe(syncResult.timezone);
+      expect(asyncResult.status).toEqual(syncResult.status);
+      expect(asyncResult.windows.length).toBe(syncResult.windows.length);
+      for (let i = 0; i < syncResult.windows.length; i++) {
+        expect(asyncResult.windows[i].window.id).toBe(syncResult.windows[i].window.id);
+        expect(asyncResult.windows[i].series.length).toBe(syncResult.windows[i].series.length);
+        expect(asyncResult.windows[i].schedule).toEqual(syncResult.windows[i].schedule);
+      }
+
+      // Progress reporting per window boundary
+      expect(windowProgress.length).toBeGreaterThanOrEqual(windows.length);
+      expect(windowProgress[0].windowIndex).toBe(0);
+      expect(windowProgress[windowProgress.length - 1].windowIndex).toBe(windows.length - 1);
+
+      // Yields occurred at real boundaries
+      expect(yieldFn).toHaveBeenCalled();
+    });
+
+    test('invalid asOf throws expected error', async () => {
+      await expect(analyzeSensorTelemetryEvidenceAsync({ asOf: 'invalid-date' }))
+        .rejects.toMatchObject({ code: 'INVALID_AS_OF' });
+    });
+  });
+
+  describe('Full structured telemetry report progress sequencing', () => {
+    test('emits explicit labels and cumulative monotonic pct across full acquisition and calculation stages', async () => {
+      const recordedSteps = [];
+      const activeProgressMap = new Map();
+      const reportId = 'pipeline-test-rep-42';
+      const terrarium = { id: 'enclosure-a', name: 'Enclosure A', has_sensors: true };
+      const referenceTerrarium = { id: 'room-ref', name: 'Room Ambient', role: 'reference', has_sensors: true };
+
+      const setProgress = createDumpProgressHandler({
+        reportId,
+        structured: true,
+        progressKey: reportProgressKey(terrarium.id, reportId),
+        fallbackKey: reportProgressKey(terrarium.id),
+        startedAt: Date.parse(AS_OF),
+        activeReportProgress: activeProgressMap
+      });
+
+      const wrappedSetProgress = (step, action, pct, totalSteps, stageWork) => {
+        recordedSteps.push({
+          step,
+          action,
+          pct,
+          stage: typeof totalSteps === 'object' ? totalSteps.stage : stageWork?.stage,
+          completed_units: typeof totalSteps === 'object' ? totalSteps.completed_units : stageWork?.completed_units,
+          total_units: typeof totalSteps === 'object' ? totalSteps.total_units : stageWork?.total_units,
+          unit: typeof totalSteps === 'object' ? totalSteps.unit : stageWork?.unit
+        });
+        setProgress(step, action, pct, totalSteps, stageWork);
+      };
+
+      const yieldEventLoop = jest.fn(async () => {});
+
+      const historyEnvelope = makeSampleEnvelope(terrarium.id, 10);
+      const ambientEnvelope = makeSampleEnvelope(referenceTerrarium.id, 5);
+
+      const sensorsService = {
+        trendWindowResolver: { getTimezone: () => TIMEZONE },
+        fetchLatest: jest.fn(async () => ({
+          contract_version: 'sensor-telemetry-v2',
+          timestamp: AS_OF,
+          heater_active: false,
+          probe_series: [{ series_id: 'probe-1', name: 'Basking' }],
+          readings: { 'probe-1': { temp_c: 25.0, humidity_pct: 65.0 } }
+        })),
+        loadSensorHistoryWindow: jest.fn(async (options) => {
+          if (typeof options.onProgress === 'function') {
+            // Simulate enclosure history page
+            options.onProgress({
+              rowCount: 10,
+              currentTimestamp: '2026-10-12T00:00:00.000Z',
+              startISO: '2026-10-08T00:00:00.000Z',
+              endISO: AS_OF,
+              hasMore: false,
+              target: 'enclosure',
+              terrariumId: terrarium.id
+            });
+            // Simulate reference history page
+            options.onProgress({
+              rowCount: 5,
+              currentTimestamp: '2026-10-14T00:00:00.000Z',
+              startISO: '2026-10-08T00:00:00.000Z',
+              endISO: AS_OF,
+              hasMore: false,
+              target: 'reference',
+              terrariumId: referenceTerrarium.id
+            });
+          }
+          return {
+            terrariumHistory: historyEnvelope,
+            ambientHistory: ambientEnvelope,
+            source: 'canonical',
+            metadata: { available: true },
+            diagnostics: []
+          };
+        })
+      };
+
+      const piClient = {
+        getJson: jest.fn(async () => ({
+          probes: { room: { temp_c: 20.0, humidity_pct: 50.0 } }
+        }))
+      };
+
+      const telemetryReport = createDiagnosticTelemetryReport({
+        sensorsService,
+        piClient,
+        isReferenceZone: scope => scope?.role === 'reference',
+        getRegistryTerrariums: () => [terrarium, referenceTerrarium],
+        loadRegistry: () => [terrarium, referenceTerrarium],
+        referenceZoneId: 'room-ref',
+        getSensorTerrariumParam: t => t.id,
+        dateFactory: () => new Date(AS_OF)
+      });
+
+      const reportResult = await telemetryReport.buildSensorTelemetryReport(terrarium, {
+        timeframe: 7,
+        asOf: AS_OF,
+        structured: true,
+        setProgress: wrappedSetProgress,
+        yieldEventLoop,
+        allowReference: true,
+        referenceContext: {
+          referenceZone: referenceTerrarium,
+          configurationError: null
+        }
+      });
+
+      expect(reportResult).toBeDefined();
+      expect(reportResult.evidence).toBeDefined();
+
+      // Verify explicit progress labels were emitted in order
+      const actions = recordedSteps.map(s => s.action);
+
+      // 1. real latest fetch before Pi wait
+      expect(actions.some(a => a.includes('Reading latest sensor readings…'))).toBe(true);
+
+      // 2. enclosure history
+      expect(actions.some(a => a.includes('enclosure history') || a.includes('Enclosure history'))).toBe(true);
+
+      // 3. reference acquisition
+      expect(actions.some(a => a.includes('Reference acquisition'))).toBe(true);
+
+      // 4. climate windows
+      expect(actions.some(a => a.includes('Calculating climate windows'))).toBe(true);
+
+      // 5. room reference/event-response sequencing: activity before ongoing work, completion after
+      const analyzeIdx = actions.findIndex(a => a.includes('Analyzing room reference and event-response'));
+      const completeIdx = actions.findIndex(a => a.includes('Room reference and event-response complete'));
+      expect(analyzeIdx).toBeGreaterThanOrEqual(0);
+      expect(completeIdx).toBeGreaterThan(analyzeIdx);
+
+      // Now verify steps 6 & 7: saved records and formatting
+      await stepRecordProgress(wrappedSetProgress, true, { includeSensors: true }, yieldEventLoop);
+      expect(recordedSteps.at(-1).action).toBe('Preparing saved records');
+      expect(recordedSteps.at(-1).stage).toBe('records');
+
+      await stepFormattingProgress(wrappedSetProgress, true, { includeSensors: true }, yieldEventLoop);
+      expect(recordedSteps.at(-1).action).toBe('Formatting report');
+      expect(recordedSteps.at(-1).stage).toBe('formatting');
+
+      // Verify that progress in activeReportProgress was strictly monotonic throughout
+      const recordedPcts = [];
+      for (const s of recordedSteps) {
+        if (typeof s.pct === 'number') {
+          recordedPcts.push(s.pct);
+        }
+      }
+
+      for (let i = 1; i < recordedPcts.length; i++) {
+        expect(recordedPcts[i]).toBeGreaterThanOrEqual(recordedPcts[i - 1]);
+      }
+
+      // Check final state before cleanup
+      const currentProgress = getReportProgressExact(activeProgressMap, () => new Date(AS_OF), terrarium.id, reportId);
+      expect(currentProgress.status).toBe('generating');
+      expect(currentProgress.pct).toBe(93);
+      expect(currentProgress.stage).toBe('formatting');
+    });
+
+    test('when terrarium has no sensors enabled or reference only without allowReference', async () => {
+      const activeProgressMap = new Map();
+      const reportId = 'no-sens-id';
+      const terrarium = { id: 'enclosure-no-sens', has_sensors: false };
+      const setProgress = createDumpProgressHandler({
+        reportId,
+        structured: true,
+        progressKey: reportProgressKey(terrarium.id, reportId),
+        fallbackKey: reportProgressKey(terrarium.id),
+        startedAt: Date.parse(AS_OF),
+        activeReportProgress: activeProgressMap
+      });
+
+      const telemetryReport = createDiagnosticTelemetryReport({
+        sensorsService: null,
+        piClient: null,
+        dateFactory: () => new Date(AS_OF)
+      });
+
+      const result = await telemetryReport.buildSensorTelemetryReport(terrarium, {
+        structured: true,
+        setProgress
+      });
+
+      expect(result.summary.history_status).toBe('not_applicable');
+      expect(result.markdown).toContain('Sensors are not enabled');
+
+      // Now reference only enclosure without allowReference
+      const refEnclosure = { id: 'ref-zone', has_sensors: true };
+      const refTelemetryReport = createDiagnosticTelemetryReport({
+        sensorsService: null,
+        piClient: null,
+        isReferenceZone: () => true,
+        dateFactory: () => new Date(AS_OF)
+      });
+      const refResult = await refTelemetryReport.buildSensorTelemetryReport(refEnclosure, {
+        structured: true,
+        allowReference: false,
+        setProgress
+      });
+      expect(refResult.summary.history_status).toBe('not_applicable');
+      expect(refResult.markdown).toContain('room-reference zone');
+    });
+
+    test('history error degradation progresses monotonically without throwing', async () => {
+      const activeProgressMap = new Map();
+      const reportId = 'error-rep-id';
+      const terrarium = { id: 'enclosure-err', has_sensors: true };
+
+      const setProgress = createDumpProgressHandler({
+        reportId,
+        structured: true,
+        progressKey: reportProgressKey(terrarium.id, reportId),
+        fallbackKey: reportProgressKey(terrarium.id),
+        startedAt: Date.parse(AS_OF),
+        activeReportProgress: activeProgressMap
+      });
+
+      const sensorsService = {
+        trendWindowResolver: { getTimezone: () => TIMEZONE },
+        fetchLatest: jest.fn(async () => null),
+        loadSensorHistoryWindow: jest.fn(async () => {
+          const err = new Error('Database disk image is malformed');
+          err.code = 'SENSOR_QUERY_FAILED';
+          throw err;
+        })
+      };
+
+      const telemetryReport = createDiagnosticTelemetryReport({
+        sensorsService,
+        piClient: { getJson: jest.fn(async () => null) },
+        dateFactory: () => new Date(AS_OF)
+      });
+
+      const reportResult = await telemetryReport.buildSensorTelemetryReport(terrarium, {
+        asOf: AS_OF,
+        timeframe: 7,
+        structured: true,
+        setProgress
+      });
+
+      expect(reportResult.details.history.error_code).toBe('SENSOR_QUERY_FAILED');
+      expect(reportResult.markdown).toContain('History unavailable');
+    });
+  });
+
+  describe('Sensors service loadServerWindow ambient progress wiring', () => {
+    test('loadServerWindow passes progress wrapper to both enclosure and ambient history readers', async () => {
+      const progressCalls = [];
+      const onProgress = jest.fn(p => progressCalls.push(p));
+
+      const readHistoryCalls = [];
+      const fakeReadAll = jest.fn(async (terrariumId, start, end, opts) => {
+        readHistoryCalls.push({ terrariumId, start, end, opts });
+        if (typeof opts.onProgress === 'function') {
+          opts.onProgress({
+            rowCount: terrariumId === 'ref-zone' ? 3 : 10,
+            rawEventCount: terrariumId === 'ref-zone' ? 3 : 10,
+            currentTimestamp: '2026-10-10T00:00:00.000Z',
+            startISO: start,
+            endISO: end,
+            hasMore: false
+          });
+        }
+        return {
+          contract_version: 'sensor-telemetry-v2',
+          probe_series: [],
+          rows: []
+        };
+      });
+
+      const service = createSensorsService({
+        fs: require('fs'),
+        path: require('path'),
+        notesDir: '/tmp',
+        terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,
+        piClient: { getJson: jest.fn() },
+        selectedSource: 'server',
+        trendFetchAllCanonicalHistory: fakeReadAll
+      });
+
+      const window = {
+        start_at: '2026-10-01T00:00:00.000Z',
+        end_at: '2026-10-08T00:00:00.000Z',
+        end_ms: Date.parse('2026-10-08T00:00:00.000Z'),
+        civil_start_date: '2026-10-01',
+        civil_end_date: '2026-10-07',
+        intersecting_dates: ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07']
+      };
+
+      await service.loadSensorHistoryWindow({
+        query: { as_of: '2026-10-08T00:00:00.000Z' },
+        window,
+        tPaths: { terrarium: { id: 'encl-1', has_sensors: true } },
+        referenceZoneId: 'ref-zone',
+        includeReference: true,
+        onProgress
+      });
+
+      // Both enclosure and ambient readers were called with wrapped onProgress
+      expect(readHistoryCalls.length).toBe(2);
+      expect(readHistoryCalls.map(c => c.terrariumId).sort()).toEqual(['encl-1', 'ref-zone']);
+
+      // onProgress was invoked with targets 'enclosure' and 'reference'
+      expect(progressCalls.some(c => c.target === 'enclosure' && c.terrariumId === 'encl-1')).toBe(true);
+      expect(progressCalls.some(c => c.target === 'reference' && c.terrariumId === 'ref-zone')).toBe(true);
+    });
+
+    test('reference read failure emits terminal failure progress without stranding combined acquisition', async () => {
+      const progressCalls = [];
+      const onProgress = jest.fn(p => progressCalls.push(p));
+
+      const fakeReadAll = jest.fn(async (terrariumId, start, end, opts) => {
+        if (terrariumId === 'ref-zone') {
+          throw new Error('Database I/O error on reference');
+        }
+        if (typeof opts.onProgress === 'function') {
+          opts.onProgress({
+            rowCount: 20,
+            rawEventCount: 20,
+            currentTimestamp: end,
+            startISO: start,
+            endISO: end,
+            hasMore: false
+          });
+        }
+        return {
+          contract_version: 'sensor-telemetry-v2',
+          probe_series: [],
+          rows: []
+        };
+      });
+
+      const service = createSensorsService({
+        fs: require('fs'),
+        path: require('path'),
+        notesDir: '/tmp',
+        terrariumIdPattern: /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/,
+        piClient: { getJson: jest.fn() },
+        selectedSource: 'server',
+        trendFetchAllCanonicalHistory: fakeReadAll
+      });
+
+      const trackerCalls = [];
+      const setProgress = (...args) => trackerCalls.push(args);
+      const tracker = createTelemetryProgressTracker(setProgress, true, {
+        hasReference: true,
+        referenceZoneId: 'ref-zone'
+      });
+
+      const window = {
+        start_at: '2026-10-01T00:00:00.000Z',
+        end_at: '2026-10-08T00:00:00.000Z',
+        end_ms: Date.parse('2026-10-08T00:00:00.000Z'),
+        civil_start_date: '2026-10-01',
+        civil_end_date: '2026-10-07',
+        intersecting_dates: ['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07']
+      };
+
+      const result = await service.loadSensorHistoryWindow({
+        query: { as_of: '2026-10-08T00:00:00.000Z' },
+        window,
+        tPaths: { terrarium: { id: 'encl-1', has_sensors: true } },
+        referenceZoneId: 'ref-zone',
+        includeReference: true,
+        onProgress: payload => {
+          onProgress(payload);
+          tracker(payload);
+        }
+      });
+
+      expect(result.metadata.ambient_acquisition.status).toBe('unavailable');
+
+      // Progress was notified of reference failure
+      const refFail = progressCalls.find(c => c.target === 'reference' && c.failed === true);
+      expect(refFail).toBeDefined();
+      expect(refFail.hasMore).toBe(false);
+
+      // Tracker emitted honest terminal failure label and completed acquisition at 60% without stranding at 50%
+      const terminalCall = trackerCalls.find(c => c[1] === 'Reference acquisition unavailable');
+      expect(terminalCall).toBeDefined();
+      expect(trackerCalls.at(-1)[2]).toBe(60);
+    });
+  });
+});
