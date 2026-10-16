@@ -392,9 +392,47 @@ async function runPilotCostWorker({
   const fixture = resolveFixtureForWorker(config, resolvedOutput, dependencies);
   const startHrtime = process.hrtime.bigint();
 
+  let fixtureClosed = false;
+  let fixtureCloseAttempted = false;
+  let closeMeasured = false;
+  const keepOpen = Boolean(dependencies?.keepOpen);
+
   try {
     await executeStartupHealthPhase(meter, fixture, true);
     const phasesResult = await executeWorkerPhases(meter, fixture, config);
+
+    // Ensure real close happens once BEFORE successful final snapshot/output and close is observed/metered.
+    // Existing injected dependencies.keepOpen seam must remain usable but clearly nonqualifying/close not measured (no fake completed close).
+    if (!keepOpen) {
+      if (typeof fixture?.close !== 'function') {
+        throw new TypeError('Callable fixture.close method is required for worker qualification');
+      }
+
+      meter.startPhase('close-checkpoint', { category: 'close-checkpoint' });
+      closeMeasured = true;
+      fixtureCloseAttempted = true;
+      let closeError = null;
+      let closeFailed = false;
+      try {
+        fixture.close();
+        if (fixture?.db && fixture.db.open !== false) {
+          throw new Error('Fixture database remained open after close: db.open must be false');
+        }
+        fixtureClosed = true;
+      } catch (err) {
+        closeFailed = true;
+        closeError = err;
+      } finally {
+        meter.endPhase('close-checkpoint', {
+          logicalBytes: 0,
+          metadata: { fixtureClosed, includesFixtureClose: true }
+        });
+      }
+      if (closeFailed) {
+        throw closeError;
+      }
+    }
+
     const durationMs = Number(process.hrtime.bigint() - startHrtime) / 1e6;
 
     const snapshot = typeof meter.getSnapshot === 'function' ? meter.getSnapshot() : { phases: meter.phaseRecords };
@@ -444,6 +482,12 @@ async function runPilotCostWorker({
         publicSeedDigest: fixture.publicSeedDigest
       },
       records: buildWorkerRecords(phasesResult.writeRes, phasesResult.warmupRes, phasesResult.logicalBytes, phasesResult.witnessBytes),
+      lifecycle: {
+        fixtureClosed,
+        closeMeasured,
+        keepOpen,
+        qualifying: fixtureClosed && closeMeasured && !keepOpen
+      },
       timestamp: new Date().toISOString()
     };
 
@@ -451,8 +495,25 @@ async function runPilotCostWorker({
 
     return workerResult;
   } finally {
-    if (!dependencies?.keepOpen && typeof fixture.close === 'function') {
-      fixture.close();
+    if (meter?.activePhase) {
+      try {
+        meter.endPhase(meter.activePhase.name, { metadata: { interrupted: true } });
+      } catch (_) {}
+    }
+    if (!keepOpen && !fixtureCloseAttempted) {
+      fixtureCloseAttempted = true;
+      if (typeof fixture?.close === 'function') {
+        try {
+          fixture.close();
+        } catch (_) {
+          // preserve original error context if there was an earlier error
+        }
+      }
+      if (fixture?.db && fixture.db.open !== false) {
+        try {
+          fixture.db.close();
+        } catch (_) {}
+      }
     }
   }
 }

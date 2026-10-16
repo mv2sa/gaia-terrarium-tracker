@@ -232,15 +232,49 @@ async function analyzeTraceFile({
   // For multi-case reused batches: per-trial tracking
   const hasCaseRoles = Boolean(caseRolesMap && typeof caseRolesMap === 'object' && Object.keys(caseRolesMap).length > 0);
   const trialPhaseMap = new Map(); // markerKey -> trialId
-  const expectedMarkers = new Set(phases.map(ph => `${ph.occurrenceIndex}:${ph.phase}`));
-  const completedMarkers = new Set();
-  if (Array.isArray(phases)) {
+  const expectedMarkers = new Set();
+  let duplicateExpectedOccurrence = false;
+  let malformedDeclaredPhases = false;
+  if (!Array.isArray(phases)) {
+    if (phases !== undefined && phases !== null) {
+      malformedDeclaredPhases = true;
+      partitionStatus = 'INCOMPLETE';
+    }
+  } else {
     for (const ph of phases) {
-      if (ph.occurrenceIndex !== undefined && ph.phase && ph.metadata?.trialId) {
-        trialPhaseMap.set(`${ph.occurrenceIndex}:${ph.phase}`, ph.metadata.trialId);
+      if (!ph || typeof ph !== 'object' || typeof ph.phase !== 'string' || !ph.phase.trim()) {
+        malformedDeclaredPhases = true;
+        partitionStatus = 'INCOMPLETE';
+        continue;
+      }
+      if (ph.occurrenceIndex !== undefined && ph.occurrenceIndex !== null) {
+        if (!Number.isSafeInteger(ph.occurrenceIndex) || ph.occurrenceIndex < 0) {
+          malformedDeclaredPhases = true;
+          partitionStatus = 'INCOMPLETE';
+          continue;
+        }
+      }
+      const key = (ph.occurrenceIndex !== undefined && ph.occurrenceIndex !== null)
+        ? `${ph.occurrenceIndex}:${ph.phase}`
+        : `${ph.phase}`;
+      if (expectedMarkers.has(key)) {
+        duplicateExpectedOccurrence = true;
+        partitionStatus = 'INCOMPLETE';
+      }
+      expectedMarkers.add(key);
+      if (ph.metadata?.trialId) {
+        trialPhaseMap.set(key, ph.metadata.trialId);
       }
     }
   }
+
+  const startedMarkers = new Set();
+  const completedMarkers = new Set();
+  const startCounts = new Map();
+  const endCounts = new Map();
+  let repeatedCompletedPair = false;
+  let reusedMarkerDetected = false;
+  let unexpectedMarkerDetected = false;
 
   function flushPhase(mKey) {
     const pBuf = phaseLines[mKey];
@@ -339,7 +373,21 @@ async function analyzeTraceFile({
     // Check for phase marker
     const marker = parseMarkerFromLine(rest);
     if (marker) {
+      if (expectedMarkers.size > 0 && !expectedMarkers.has(marker.key)) {
+        unexpectedMarkerDetected = true;
+        partitionStatus = 'INCOMPLETE';
+      }
+
       if (marker.eventType === 'start') {
+        const sCount = (startCounts.get(marker.key) || 0) + 1;
+        startCounts.set(marker.key, sCount);
+
+        if (startedMarkers.has(marker.key) || completedMarkers.has(marker.key) || sCount > 1) {
+          reusedMarkerDetected = true;
+          partitionStatus = 'INCOMPLETE';
+        }
+        startedMarkers.add(marker.key);
+
         if (currentMarkerKey !== null) {
           overlappingDetected = true;
           partitionStatus = 'INCOMPLETE';
@@ -355,10 +403,22 @@ async function analyzeTraceFile({
           phaseLines[currentMarkerKey] = [];
         }
       } else if (marker.eventType === 'end') {
+        const eCount = (endCounts.get(marker.key) || 0) + 1;
+        endCounts.set(marker.key, eCount);
+
         if (!currentMarkerKey || currentMarkerKey !== marker.key) {
           mismatchedEnd = true;
           partitionStatus = 'INCOMPLETE';
         }
+        if (completedMarkers.has(marker.key) || eCount > 1) {
+          repeatedCompletedPair = true;
+          partitionStatus = 'INCOMPLETE';
+        }
+        if (!startedMarkers.has(marker.key)) {
+          mismatchedEnd = true;
+          partitionStatus = 'INCOMPLETE';
+        }
+
         completedMarkers.add(marker.key);
         if (currentMarkerKey) {
           flushPhase(currentMarkerKey);
@@ -383,6 +443,24 @@ async function analyzeTraceFile({
   if (phasesSeen.length === 0) {
     partitionStatus = 'INCOMPLETE';
   }
+  if (
+    malformedDeclaredPhases ||
+    duplicateExpectedOccurrence ||
+    overlappingDetected ||
+    mismatchedEnd ||
+    reusedMarkerDetected ||
+    repeatedCompletedPair ||
+    unexpectedMarkerDetected ||
+    unclosedPhases.length > 0
+  ) {
+    partitionStatus = 'INCOMPLETE';
+  }
+  for (const count of startCounts.values()) {
+    if (count !== 1) partitionStatus = 'INCOMPLETE';
+  }
+  for (const count of endCounts.values()) {
+    if (count !== 1) partitionStatus = 'INCOMPLETE';
+  }
   if ([...expectedMarkers].some(key => !completedMarkers.has(key)) || completedMarkers.size !== expectedMarkers.size) {
     partitionStatus = 'INCOMPLETE';
   }
@@ -400,7 +478,16 @@ async function analyzeTraceFile({
   }
   phaseAttributions.unassigned = finalizeAttribution(unassignedAccum, effectiveRoles);
 
-  if (overlappingDetected || mismatchedEnd || unclosedPhases.length > 0) {
+  if (
+    malformedDeclaredPhases ||
+    overlappingDetected ||
+    mismatchedEnd ||
+    duplicateExpectedOccurrence ||
+    reusedMarkerDetected ||
+    repeatedCompletedPair ||
+    unexpectedMarkerDetected ||
+    unclosedPhases.length > 0
+  ) {
     partitionStatus = 'INCOMPLETE';
   }
 

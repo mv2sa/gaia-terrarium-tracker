@@ -2,12 +2,118 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: paused
-current: "BW-v11 tools-only qualification verified; independent native proof and Gate3 approved; broader F paused; operational holds retained"
-next: "Await Owner reflection before any next bounded BW-C20:F obligation; preserve all operational holds"
+current: "Integrity repair composed on current Reports base; focused integration verified; final acceptance and delivery evidence belongs in the milestone PR"
+next: "Finish authorized integrity delivery, then review any further bounded F obligation separately; preserve all operational and cleanup holds"
 updated: "2026-10-15"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Foundation integrity repair qualification and delivery boundary (2026-10-15)
+
+The narrowed trace/worker-completion repair is qualified on candidate source based on
+`875d8490c6a31d9875b31d3873f2d3057d635e83`. The approved source/test tree before this documentation
+update is `cd48a7f3c253ca2e74b1dbb207fe029f92504b43`; the final release receipt identifies the complete
+documentation-inclusive candidate. Actual commit, PR, merge and release-run identities are recorded
+in the milestone PR and retained delivery evidence only after they exist, not predicted here.
+
+- Independent provisioned-snapshot acceptance passed **114/114 across nine suites**, with zero failures,
+  skips or todos. The original dependency-less diagnostic failure remains a failed diagnostic, not a
+  runtime regression or retroactive pass. Size, architecture, complexity, documentation, rename and
+  project-index checks passed; normal npm dead-code validation found zero findings and zero baseline
+  entries, and changed-source ESLint passed. A direct diagnostic invocation that could not resolve
+  the Knip executable remains separately retained rather than being relabelled as a static pass.
+- Source review initially required changes for silently dropped malformed phase declarations and
+  swallowed database-close failures. The parent reproduced both; corrected tests exercise genuine
+  bare/coupled database handles and effect ordering. Five additional falsey thrown-close cases failed
+  before the final correction and pass afterward. The targeted source recheck approves the narrowed
+  delta, not release execution or full Foundation acceptance.
+- The real, source-bound existing component CLI passed at **scale 128 in 82.153 seconds**, with two
+  fresh/reused controlled cost cells and eight actual worker outputs. Every worker records exactly one
+  final close phase and successful database closure before output. Both engines independently read
+  C1, C2 and original-ID C1-after-C2: six denied-source readbacks, each matching 41 included tables.
+  Raw comparison SHA-256 is `1b621a021eb18df5fee6cba5bb789580a2ced16dbeaf30987d845b8aa92b8a35`;
+  cost receipt SHA-256 is `c199cecabc8038bed2f1292882e18156a168354376160a4a415a40d6409fe120`.
+
+### Release integration source-binding refresh
+
+The first canonical release attempt failed ten cases in two source-disposition suites; 31 of the
+32 recorded commands passed, with no visual stage executed. The repaired trace source legitimately
+changed five care-contract digests. Exactly those five expected digest literals were refreshed:
+all 32 reviewed source/test hashes still match, ten non-care tuples are unchanged, and all 15
+selection shapes remain closed. No audit rule, test assertion, capability or golden fixture changed.
+Independent acceptance then passed **174/174 across eight binding/affected suites**, without failures,
+skips or todos. The earlier 114-test and CLI receipts retain their original source identities;
+renewed compatibility and final release receipts identify the amended candidate. The failed run is
+checksum-retained and is not relabelled as release acceptance or a waiver.
+
+### Owner-approved test-fixture-only release correction
+
+The amended C20 comparison passed again in 141.553 seconds, preserving eight closed workers,
+two controlled cost cells and six real 41-table readbacks. A subsequent canonical release attempt
+fixed every disposition failure but exceeded the unchanged 5,000 ms deadline in one unrelated
+Evergreen authority-snapshot test. Three unchanged standalone repetitions passed in 4.051 seconds,
+timed out at 6.502 seconds, and passed in 4.163 seconds; neither failure is waived.
+
+Generated-fixture phase comparisons isolated avoidable schema-creation work: unbatched DDL took
+2.8–3.1 seconds versus 55–78 ms in a transaction, with matching V8 schema definitions and empty
+table contents. The real snapshot took 114–153 ms in those diagnostic samples. These observations
+are not a latency guarantee or a substitute for release validation.
+
+The Owner explicitly approved replacing only the generated fixture's schema-creation expression
+in `tests/evergreen-populated-install-preflight.test.js` with a transaction. Production schema,
+migration, backup, fsync, every assertion and the 5,000 ms deadline remain unchanged. Repeated
+whole-file acceptance and the exact final local gate must establish the final candidate; their
+actual identities are retained in the milestone PR. No broader Evergreen or operational scope follows.
+
+### Current-base composition before final acceptance
+
+Latest-base validation detected the already-merged Keeper Reports delivery at
+`6117424aa504df3efce349d4fe6a3d3fbbb246bf`. The parent checksum-preserved all nine owned WIP files
+and index/patch state before fast-forwarding and reapplying that work; the recoverable owned backup
+remains retained. The seven non-overlapping algorithm, test, fixture and contract/tracker files were
+preserved byte-exact during composition.
+
+The composed metadata retains the upstream v6 authentication digests and collector handling of
+non-required deleted observer files. Exactly five care-digest values and the five corresponding
+Keeper canary baseline literals were refreshed for the combined source, without changing canary
+assertions, audit rules, option selections or the 32 reviewed source/test hashes. Independent
+current-base acceptance passed **104/104 across five integration suites**, with zero failures,
+skips or todos; all 15 complete digest tuples match. The generated project index preserves both
+the Blue Whale milestone and Keeper's verified delivery state.
+
+Earlier native and release-attempt evidence retains its evaluated source identities. Fresh composed-
+candidate fixture, native and exact local release receipts must establish final acceptance; current
+source, merge and retained-evidence identities belong in the milestone PR after actual verification.
+
+Broader lifecycle-ledger reporting remains deferred; whole-workflow accounting is still incomplete,
+native admission stays blocked and `fullPointAdmission` remains false. The parent continues the
+authorized exact local release gate, normal Git delivery, actual merged-SHA checks and qualified
+cleanup. Broader F then remains paused; no further adapter, F/I completion, C03 readiness, production
+operation, engine/format adoption, deployment or unknown-consumer cleanup authority follows.
+The existing local-sufficiency/no-Actions direction remains in force.
+
+## Foundation trace and worker-completion integrity repair (2026-10-15)
+
+After reflection, the Owner requested the next bounded milestone, then explicitly selected the
+integrity-only scope for execution: reject duplicate or malformed trace occurrences and prevent
+successful worker output before fixture close succeeds. Broader lifecycle-ledger reporting is
+deferred. This continuation uses one integration owner with direct specialists, not another milestone
+orchestrator, adapter version, research harness or workpackage.
+
+At source `875d8490c6a31d9875b31d3873f2d3057d635e83`, the parent reproduced two complete marker pairs
+reusing one expected occurrence key incorrectly reporting `COMPLETE` and combining 7-byte and
+11-byte reads. Worker source inspection separately found output publication preceding fixture close;
+new failure regressions and exact-candidate verification remain required. An initial focused diagnostic
+passed 39 cases but failed one sanitized-child dependency-resolution case in the dependency-less
+checkout; that failed diagnostic is not accepted as a runtime regression or a passing baseline.
+
+Acceptance requires focused positive/negative tests in a correctly provisioned isolated snapshot,
+one source-bound controlled CLI compatibility run, changed-risk review, exact local release acceptance,
+and normal delivery with actual merged-SHA evidence. Historical qualification receipts remain unchanged.
+No whole-workflow accounting, full F/I, C03 readiness, engine/format adoption, production operation,
+deployment, or unknown-consumer cleanup authority follows. The existing local-validation/no-Actions
+direction remains binding; no billing resolution is required for this milestone.
 
 ## BW-v11 signed weight-preference replacement delivery and dual-engine process proof (2026-10-15)
 
