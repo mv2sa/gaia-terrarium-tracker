@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Gemini reviews and page-only follow-ups merged through PR #947; 3.14.0 reservation and disabled app-only deployment are in progress."
-next: "Validate and merge the release reservation, publish verified images, deploy disabled, verify revision/health, and safely clean merged work."
+current: "3.14.0 deployed with Keeper AI disabled by default; revision, health, and 48-file parity verified live against reserved 482cffcd."
+next: "Owner-protected setup, synthetic test, manual activation, and human acceptance remain future responsibilities; subsequent roadmap milestones held."
 updated: "2026-10-16"
 ---
 
@@ -12,6 +12,45 @@ updated: "2026-10-16"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Exact delivery, release 3.14.0 and deployment verification (2026-10-16)
+
+PR #947 merged normally as `482cffcd65f4ce63645ed743414c679a6de9d0a3`, exactly matching accepted tree `dbebf43ccebdbfd3617d40d45fdaa6837a445a27` with local gate `f4900a03-6bc9-4599-a5f6-38e6f64dc9ae` (39 passed commands in 2,217.509 seconds). Release-reservation PR #948 merged normally as `9c397bc0bb28d512212b4872d72184cdc5390414`, matching reservation tree `c106814d18c88de97c4a41ff680c9142e6043acb` with local gate `4f9d1ce4-8f19-4432-a2d6-e5552a6b89f5` (39 passed commands in 2,137.98 seconds). The release reserves immutable application source `482cffcd65f4ce63645ed743414c679a6de9d0a3`, not the later documentation commit. Hosted master CI run 38889854482 failed before execution across all four jobs due to an account payment/spending-limit block with zero steps run; it is not passed. The earlier upstream trace-qualification failure remains recorded; an unchanged-candidate full rerun passed without a waiver or BlueWhale source changes.
+
+Both GHCR namespaces were verified for 3.14.0 (format 2):
+
+- Multi-arch index: `sha256:112fb0a4ae9b36f9a6acfd559e49906df9eb72336d47e05d6ae8b34fed066000`
+- amd64 platform: `sha256:9c611ea7c97bd837de57876e1a293af189603a51764577648930b12357f9fe45`
+- arm64 platform: `sha256:5f87429897cb6070c7274de4ef7e92c00a29595f3f6a3212ff7217028ba916bb`
+
+The rollout envelope was derived strictly from the reviewed 3.13.5 baseline using the unchanged canonical helper; historical originals remained untouched, all 50 networkless fixture tests passed under independent parent rerun, and Oracle APPROVE controls remained unchanged. Tooling validation enforced identity tool SHA matching rather than timestamp expiry, and wrapper receipts retained HASH shape only so that actual gate, merge, publication, and review contents were verified by the parent before apply.
+
+The locked apply executed with `imageReferenceOnly` and `appOnly` flags (`applied: true`, `dryrun: false`, `health: true`, `evidenceRetained: true`, `lockReleased: true`). The verified 3.13.5 rollback baseline (`f6bbb0a75c0da1b575e7df095107c7f766bdc3fc`, index `sha256:be8d0768f6ecf0aff283a692f3139d87d97e045f5eb7aad886f9c91eb6226be1`) is retained. Only the image-reference line changed; unrelated environment bytes remained identical under the verified wrapper controls, without exposing `.env` contents. All nine staged recovery files and brand artwork were preserved before and after primary fast-forward and apply. Network configuration (Tailscale-compatible MTU 1280), exposed ports, and 10 container mounts remained identical. No Raspberry Pi or hardware operations, schema migrations, data rewrites, credential rotation or computer vision activation occurred.
+
+Independent live parent verification confirmed:
+
+- The local endpoint reports version **3.14.0**, source revision `482cffcd65f4ce63645ed743414c679a6de9d0a3`, and format 2.
+- Container is healthy with zero restarts, running as non-root user `10001:10001` with 10 mounts intact.
+- Production source parity: all 48 changed production files in the running container match their git SHA-256 hashes against reserved source `482cffcd` (48/48, zero mismatch).
+- Live auth Keeper state file is absent, confirming `configured: false` and `enabled: false`.
+- The feature is disabled by default; deployment does not constitute Owner acceptance. No agent performed live Google calls or handled live keys.
+
+**Owner verification and operational checks (pending):**
+
+- **Settings -> Data & Support -> Keeper AI:**
+  - Review Google's current data-use disclosures and the mandatory key-storage confirmation before entering a private key; saving it must not activate AI.
+  - Select compatible Google model from catalog (e.g. `gemini-4-argon`); execute synthetic test against Google with exact stored key revision and model; manually enable only after successful synthetic test.
+- **Reports workspace:**
+  - Confirm *"AI can make mistakes. Check important findings against the evidence."* and the monitoring-not-veterinary-advice reminder remain visible.
+  - Choose existing report; verify exact save and export parity against deterministic baseline.
+  - Test pre-flight snapshot manifest, explicit consent dialog, generated insights, grounded facts, and ephemeral follow-ups (native ESM page-memory DOM state; refresh or discard cleanly terminates review session).
+  - Verify turn cap (maximum initial turn plus 10 follow-up turns) and positive integer daily call cap (default 20 calls/day, single outbound request globally, 30-second account cooldown).
+  - Verify zero outbound calls occur in disabled state before activation.
+  - Verify Demo workspace uses synthetic local fixtures only (zero key reads, zero outbound calls).
+  - Physical Android keyboard and mobile reflow require human physical verification (not claimed tested by agent).
+
+**Closeout status:**
+KA-00 AI projection completion and KA-02 on-demand review are delivered in 3.14.0 (disabled by default; Owner activation pending; AI Save and saved history held as future contracts). Branch and worktree cleanup is currently pending and will be completed by the parent after this closeout PR merges. The parent full gate is required for this documentation PR; no self-pass is claimed.
 
 ### Implementation accepted and merged; release preparation (2026-10-16)
 
@@ -1843,11 +1882,11 @@ To eliminate architectural debt and confusion:
 
 | ID | Status | Deliverable | Acceptance Evidence Path |
 | --- | --- | --- | --- |
-| KA-00 | Merged; AI slice release pending | Shared deterministic report model and fixtures; bounded typed AI projection, redaction and citation indexing merged with KA-02. | Prior deterministic model/export parity, adversarial reads, strict coverage, independent review and all 39 local gates passed; delivered as 3.13.1/4cef1409, format 2. AI completion accepted in run f4900a03 and merged through #947; 3.14.0 deployment pending. |
+| KA-00 | Delivered (3.14.0) | Shared deterministic report model and fixtures; bounded typed AI projection, redaction and citation indexing delivered in 3.14.0. | Prior deterministic model/export parity, adversarial reads, strict coverage, independent review and all 39 local gates passed; delivered as 3.13.1/4cef1409, format 2. AI completion accepted in run f4900a03 and merged through PR #947; deployed in 3.14.0 (SHA 482cffcd); container parity and health verified. |
 | KA-01 | Delivered; Owner acceptance pending | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | UI/DOM, desktop/mobile/200% reflow, same-evidence download, visual baselines and independent review pass; healthy app-only delivery verified. |
 | KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
 | KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
-| KA-02 | Merged; release and Owner activation pending | On-demand Evidence Review: catalog-selected Google model, protected key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights and page-only follow-ups. | Independent review and all 39 integrated local commands passed in run f4900a03; merged through #947 as 482cffcd. Mocked provider and UI journeys passed; 3.14.0 deployment and Owner-private synthetic compatibility/activation remain pending. |
+| KA-02 | Delivered (disabled; Owner activation pending) | On-demand Evidence Review: catalog-selected Google model, protected key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights and page-only follow-ups (ephemeral; AI Save/history held as future contract). | Independent review and all 39 integrated local commands passed in run f4900a03; merged through PR #947 as 482cffcd; release reserved in PR #948 (gate 4f9d1ce4 passed). Deployed in 3.14.0 with feature disabled by default; container parity, health, and rollback baseline verified. Owner-private key entry, synthetic compatibility test, manual activation, and human acceptance remain pending. |
 | KA-03 | Planned | Saturday 05:00 local weekly pipeline, 7-day comparative analysis, per-scope AI opt-in, 12-week retention, and ENOSPC/atomic write isolation. | Scheduled cron tests, DST/timezone boundary tests, catch-up logic tests, disk failure isolation, and simulated weekly sweeps; functions cleanly without camera CV evidence; CV branch retired. |
 | KA-04 | Planned | Deterministic Fleet Review Queue, `baskingProbes` configuration, review state tracking, and optional read-only AI queue briefing. | Triage logic tests, rolling 24h window tests, basking probe separation tests, shared "Reviewed" persistence, and AI briefing tests. |
 | KA-05 | Planned | Grounded Troubleshooter: diagnostic fact collectors, curated Gaia runbook mappings, and strict step-ordering AI explanations. | Subsystem diagnostic tests (Pi, camera, report, backup); hallucination guards; strict rejection when runbooks are missing. |
