@@ -414,4 +414,287 @@ describe('BW-C20 Pilot Paired Cost Measurement & Qualification Lane', () => {
     const persistedPath = path.join(runnerRoot, 'paired-cost-receipt.json');
     expect(fs.existsSync(persistedPath)).toBe(true);
   });
+
+  test('WORKER LIFECYCLE INTEGRITY: real close precedes output, fails closed without written output, and keepOpen seam is nonqualifying', async () => {
+    const lifecycleTestRoot = path.join(tmpRoot, 'lifecycle-integrity');
+    fs.mkdirSync(lifecycleTestRoot, { recursive: true, mode: 0o700 });
+
+    // 1. Owned fixture lifecycle: close happens before output and is observed/metered
+    const ownedRoot = path.join(lifecycleTestRoot, 'owned');
+    fs.mkdirSync(ownedRoot, { recursive: true, mode: 0o700 });
+    const ownedFixture = createBareCostFixture({ scratchRoot: ownedRoot, scale: 16 });
+
+    let closeCallCount = 0;
+    const originalClose = ownedFixture.close;
+    ownedFixture.close = function () {
+      closeCallCount++;
+      return originalClose.call(this);
+    };
+
+    const ownedResult = await runPilotCostWorker({
+      config: {
+        kind: WORKER_KIND_PILOT_COST,
+        variant: 'bare',
+        scale: 16,
+        processCondition: 'fresh',
+        scratchDir: ownedRoot
+      },
+      outputRoot: ownedRoot,
+      dependencies: { fixture: ownedFixture }
+    });
+
+    expect(closeCallCount).toBe(1);
+    expect(ownedResult.status).toBe('COMPLETE');
+    expect(ownedResult.lifecycle.fixtureClosed).toBe(true);
+    expect(ownedResult.lifecycle.closeMeasured).toBe(true);
+    expect(ownedResult.lifecycle.keepOpen).toBe(false);
+    expect(ownedResult.lifecycle.qualifying).toBe(true);
+    expect(ownedResult.phases.some(p => p.phase === 'close-checkpoint')).toBe(true);
+
+    const writtenJson = JSON.parse(fs.readFileSync(path.join(ownedRoot, 'worker-output.json'), 'utf8'));
+    expect(writtenJson.status).toBe('COMPLETE');
+    expect(writtenJson.lifecycle.fixtureClosed).toBe(true);
+
+    // 2. Failure during close cannot leave newly written COMPLETE output
+    const failCloseRoot = path.join(lifecycleTestRoot, 'fail-close');
+    fs.mkdirSync(failCloseRoot, { recursive: true, mode: 0o700 });
+    const failCloseFixture = createBareCostFixture({ scratchRoot: failCloseRoot, scale: 16 });
+    const origFailClose = failCloseFixture.close;
+
+    failCloseFixture.close = function () {
+      throw new Error('SIMULATED_CLOSE_CHECKPOINT_FAILURE');
+    };
+
+    try {
+      await expect(runPilotCostWorker({
+        config: {
+          kind: WORKER_KIND_PILOT_COST,
+          variant: 'bare',
+          scale: 16,
+          processCondition: 'fresh',
+          scratchDir: failCloseRoot
+        },
+        outputRoot: failCloseRoot,
+        dependencies: { fixture: failCloseFixture }
+      })).rejects.toThrow(/SIMULATED_CLOSE_CHECKPOINT_FAILURE/);
+
+      // Output file must NOT exist after failed close
+      expect(fs.existsSync(path.join(failCloseRoot, 'worker-output.json'))).toBe(false);
+    } finally {
+      failCloseFixture.close = origFailClose;
+      failCloseFixture.close();
+      expect(failCloseFixture.db.open).toBe(false);
+    }
+
+    // 3. Injected dependencies.keepOpen seam remains usable but clearly nonqualifying with unmeasured close
+    const keepOpenRoot = path.join(lifecycleTestRoot, 'keep-open');
+    fs.mkdirSync(keepOpenRoot, { recursive: true, mode: 0o700 });
+    const keepOpenFixture = createBareCostFixture({ scratchRoot: keepOpenRoot, scale: 16 });
+
+    try {
+      const keepOpenResult = await runPilotCostWorker({
+        config: {
+          kind: WORKER_KIND_PILOT_COST,
+          variant: 'bare',
+          scale: 16,
+          processCondition: 'fresh',
+          scratchDir: keepOpenRoot
+        },
+        outputRoot: keepOpenRoot,
+        dependencies: { fixture: keepOpenFixture, keepOpen: true }
+      });
+
+      expect(keepOpenResult.status).toBe('COMPLETE');
+      expect(keepOpenResult.lifecycle.fixtureClosed).toBe(false);
+      expect(keepOpenResult.lifecycle.closeMeasured).toBe(false);
+      expect(keepOpenResult.lifecycle.keepOpen).toBe(true);
+      expect(keepOpenResult.lifecycle.qualifying).toBe(false);
+      expect(keepOpenResult.phases.some(p => p.phase === 'close-checkpoint')).toBe(false);
+    } finally {
+      keepOpenFixture.close();
+      expect(keepOpenFixture.db.open).toBe(false);
+    }
+
+    // 4. Earlier failure cleanup: cleans up owned fixture without accidental double-close and preserves original error
+    const earlyFailRoot = path.join(lifecycleTestRoot, 'early-fail');
+    fs.mkdirSync(earlyFailRoot, { recursive: true, mode: 0o700 });
+    const earlyFailFixture = createBareCostFixture({ scratchRoot: earlyFailRoot, scale: 16 });
+
+    let earlyCloseCount = 0;
+    const origEarlyClose = earlyFailFixture.close;
+    earlyFailFixture.close = function () {
+      earlyCloseCount++;
+      return origEarlyClose.call(this);
+    };
+    earlyFailFixture.prepareWorkload = function () {
+      throw new Error('SIMULATED_PREPARATION_FAILURE');
+    };
+
+    try {
+      await expect(runPilotCostWorker({
+        config: {
+          kind: WORKER_KIND_PILOT_COST,
+          variant: 'bare',
+          scale: 16,
+          processCondition: 'fresh',
+          scratchDir: earlyFailRoot
+        },
+        outputRoot: earlyFailRoot,
+        dependencies: { fixture: earlyFailFixture }
+      })).rejects.toThrow(/SIMULATED_PREPARATION_FAILURE/);
+
+      expect(earlyCloseCount).toBe(1);
+      expect(fs.existsSync(path.join(earlyFailRoot, 'worker-output.json'))).toBe(false);
+      expect(earlyFailFixture.db.open).toBe(false);
+    } finally {
+      if (earlyFailFixture.db.open) {
+        earlyFailFixture.close();
+      }
+    }
+
+    // 5. Bare fixture db.close exception swallowed by fixture.close fails closed to rejection, db remains open, no output written
+    const bareDbFailRoot = path.join(lifecycleTestRoot, 'bare-db-fail');
+    fs.mkdirSync(bareDbFailRoot, { recursive: true, mode: 0o700 });
+    const bareDbFailFixture = createBareCostFixture({ scratchRoot: bareDbFailRoot, scale: 16 });
+    const origBareDbClose = bareDbFailFixture.db.close;
+    bareDbFailFixture.db.close = function () {
+      throw new Error('REVIEW_DB_CLOSE_FAILED');
+    };
+
+    try {
+      await expect(runPilotCostWorker({
+        config: {
+          kind: WORKER_KIND_PILOT_COST,
+          variant: 'bare',
+          scale: 16,
+          processCondition: 'fresh',
+          scratchDir: bareDbFailRoot
+        },
+        outputRoot: bareDbFailRoot,
+        dependencies: { fixture: bareDbFailFixture }
+      })).rejects.toThrow();
+
+      // Database remains open because close was swallowed by fixture wrapper
+      expect(bareDbFailFixture.db.open).toBe(true);
+      // No output file written
+      expect(fs.existsSync(path.join(bareDbFailRoot, 'worker-output.json'))).toBe(false);
+    } finally {
+      bareDbFailFixture.db.close = origBareDbClose;
+      bareDbFailFixture.close();
+      expect(bareDbFailFixture.db.open).toBe(false);
+    }
+
+    // 6. Coupled fixture db.close exception swallowed by fixture.close fails closed to rejection, db remains open, no output written
+    const coupledDbFailRoot = path.join(lifecycleTestRoot, 'coupled-db-fail');
+    fs.mkdirSync(coupledDbFailRoot, { recursive: true, mode: 0o700 });
+    const coupledDbFailFixture = createCoupledCostFixture({ scratchRoot: coupledDbFailRoot, scale: 16 });
+    const origCoupledDbClose = coupledDbFailFixture.db.close;
+    coupledDbFailFixture.db.close = function () {
+      throw new Error('REVIEW_COUPLED_DB_CLOSE_FAILED');
+    };
+
+    try {
+      await expect(runPilotCostWorker({
+        config: {
+          kind: WORKER_KIND_PILOT_COST,
+          variant: 'coupled',
+          scale: 16,
+          processCondition: 'fresh',
+          scratchDir: coupledDbFailRoot
+        },
+        outputRoot: coupledDbFailRoot,
+        dependencies: { fixture: coupledDbFailFixture }
+      })).rejects.toThrow();
+
+      expect(coupledDbFailFixture.db.open).toBe(true);
+      expect(fs.existsSync(path.join(coupledDbFailRoot, 'worker-output.json'))).toBe(false);
+    } finally {
+      coupledDbFailFixture.db.close = origCoupledDbClose;
+      coupledDbFailFixture.close();
+      expect(coupledDbFailFixture.db.open).toBe(false);
+    }
+
+    // 7. Callable missing close negative
+    const missingCloseRoot = path.join(lifecycleTestRoot, 'missing-close');
+    fs.mkdirSync(missingCloseRoot, { recursive: true, mode: 0o700 });
+    const missingCloseFixture = createBareCostFixture({ scratchRoot: missingCloseRoot, scale: 16 });
+    const origMissingClose = missingCloseFixture.close;
+    missingCloseFixture.close = null; // missing close method
+
+    try {
+      await expect(runPilotCostWorker({
+        config: {
+          kind: WORKER_KIND_PILOT_COST,
+          variant: 'bare',
+          scale: 16,
+          processCondition: 'fresh',
+          scratchDir: missingCloseRoot
+        },
+        outputRoot: missingCloseRoot,
+        dependencies: { fixture: missingCloseFixture }
+      })).rejects.toThrow(/close/i);
+
+      expect(fs.existsSync(path.join(missingCloseRoot, 'worker-output.json'))).toBe(false);
+    } finally {
+      missingCloseFixture.close = origMissingClose;
+      missingCloseFixture.close();
+      expect(missingCloseFixture.db.open).toBe(false);
+    }
+
+    // 8. Positive close callback verifies output file does NOT yet exist before delegating real close
+    const positiveRoot = path.join(lifecycleTestRoot, 'positive-close');
+    fs.mkdirSync(positiveRoot, { recursive: true, mode: 0o700 });
+    const positiveFixture = createBareCostFixture({ scratchRoot: positiveRoot, scale: 16 });
+    const origPositiveClose = positiveFixture.close;
+    let checkedOutputAbsenceDuringClose = false;
+
+    positiveFixture.close = function () {
+      expect(fs.existsSync(path.join(positiveRoot, 'worker-output.json'))).toBe(false);
+      checkedOutputAbsenceDuringClose = true;
+      return origPositiveClose.call(this);
+    };
+
+    try {
+      const posResult = await runPilotCostWorker({
+        config: {
+          kind: WORKER_KIND_PILOT_COST,
+          variant: 'bare',
+          scale: 16,
+          processCondition: 'fresh',
+          scratchDir: positiveRoot
+        },
+        outputRoot: positiveRoot,
+        dependencies: { fixture: positiveFixture }
+      });
+
+      expect(checkedOutputAbsenceDuringClose).toBe(true);
+      expect(fs.existsSync(path.join(positiveRoot, 'worker-output.json'))).toBe(true);
+      expect(positiveFixture.db.open).toBe(false);
+      expect(posResult.status).toBe('COMPLETE');
+      expect(posResult.lifecycle.fixtureClosed).toBe(true);
+      expect(posResult.lifecycle.qualifying).toBe(true);
+    } finally {
+      if (positiveFixture.db.open) positiveFixture.close();
+    }
+  });
+
+  test.each([null, undefined, false, 0, ''])('close throwing %p cannot publish successful output', async thrown => {
+    const root = fs.mkdtempSync(path.join(tmpRoot, 'falsey-close-'));
+    fs.chmodSync(root, 0o700);
+    const fixture = createBareCostFixture({ scratchRoot: root, scale: 16 });
+    const close = fixture.close;
+    fixture.close = () => { throw thrown; };
+    try {
+      await expect(runPilotCostWorker({
+        config: { kind: WORKER_KIND_PILOT_COST, variant: 'bare', scale: 16,
+          processCondition: 'fresh', window: 'idle', scratchDir: root },
+        outputRoot: root, dependencies: { fixture }
+      })).rejects.toBe(thrown);
+      expect(fs.existsSync(path.join(root, 'worker-output.json'))).toBe(false);
+    } finally {
+      fixture.close = close;
+      fixture.close();
+      expect(fixture.db.open).toBe(false);
+    }
+  });
 });

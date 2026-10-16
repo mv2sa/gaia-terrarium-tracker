@@ -295,21 +295,21 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: '28f64c2d7b2a400f0a80c5c9b4c80462b911b7853df432f7537c8ae95b2e6678' // f6 Keeper delta composed with 875d upstream closure
+    careContractDigest: '7a15985d5cb97a52aa74effca2cf833b3fdad608cee89e74df7eecba8cb44759' // Keeper composed with reviewed-integrity trace closure
   },
   v8: {
     contractVersion: 8,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: '5024894d3ef0bf7458049b9166b270a284abf8930f80709bc3ece86762a190a3' // f6 Keeper delta composed with 875d upstream closure
+    careContractDigest: 'd23e3785521e2f53cef252e8bee4a68cc87090c468cbc641166e37b2ec450985' // Keeper composed with reviewed-integrity trace closure
   },
   v9: {
     contractVersion: 9,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'e5e5510a8a485b2d8ac1a090770155df489994fb3b3f5972928ebb9e8726108e' // f6 Keeper delta composed with 875d upstream closure
+    careContractDigest: '911edec94847a9c8897518ad4fa66f6552cbf3ca78523bed71835b269a9d87ad' // Keeper composed with reviewed-integrity trace closure
   },
   v10: {
     contractVersion: 10,
@@ -317,14 +317,14 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
     continuityContractDigest: 'b7f5c4042eca2a95967a44100b18f58b8f4d3699636feb502b5af7f910dbee47',
-    careContractDigest: 'af1169e955232b89ca845ec15a75dc2b86e57e03397c13c05e7457e6564c5498' // f6 Keeper delta composed with 875d upstream closure
+    careContractDigest: 'f1a283c9fd172766b0b7f66ef7d2eec444419791e8c5535613c93742f10ce358' // Keeper composed with reviewed-integrity trace closure
   },
   v11_weight_preference: {
     contractVersion: 11,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'ab910ec39a2b7c8249425f4fcd3dda1dcb457794a4b88bb5bed856071234de38' // f6 Keeper delta composed with 875d upstream closure
+    careContractDigest: 'f0ce21233d510a74833e01f4a8336f1a68a4eab499b0d06bbaa5a401980bc7b0' // Keeper composed with reviewed-integrity trace closure
   }
 });
 
