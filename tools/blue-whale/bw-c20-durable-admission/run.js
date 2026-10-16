@@ -68,8 +68,8 @@ function parseCliArgs(argv) {
   const options = {
     execute: false,
     toolsDir: null,
-    engines: ['restic', 'borg'],
-    scales: [128, 512, 2048],
+    engines: null,
+    scales: null,
     cuts: 2,
     traceMode: 'classic',
     scratchRoot: null,
@@ -204,11 +204,29 @@ function parseCliArgs(argv) {
       console.error(`--cuts must be 2 for --component-comparison, got ${options.cuts}`);
       process.exit(1);
     }
-    if (!Array.isArray(options.engines) || options.engines.length !== 2 ||
-        !options.engines.includes('restic') || !options.engines.includes('borg')) {
-      console.error('--component-comparison requires both engines [restic, borg]; reduced scope rejected (fail-closed)');
+    if (!options.engines) {
+      options.engines = ['restic'];
+    }
+    for (const e of options.engines) {
+      if (!ALLOWED_ENGINES.has(e)) {
+        console.error(`Unsupported engine rejected: ${e}. Allowed: ${[...ALLOWED_ENGINES].join(', ')}`);
+        process.exit(1);
+      }
+    }
+    if (options.engines.length !== 1 || !['restic', 'borg'].includes(options.engines[0])) {
+      console.error(`Snapshot-first Strategy B requires exactly one candidate engine (['restic'] or ['borg']), got [${options.engines.join(', ')}]`);
       process.exit(1);
     }
+    if (!options.scales) {
+      options.scales = [128];
+    }
+    if (options.scales.length > 1) {
+      console.error(`Multiple scales rejected for snapshot-first component comparison (fail-closed): got ${options.scales.length} scales`);
+      process.exit(1);
+    }
+  } else {
+    if (!options.engines) options.engines = ['restic', 'borg'];
+    if (!options.scales) options.scales = [128, 512, 2048];
   }
 
   return options;
@@ -223,20 +241,20 @@ async function main() {
         mode: 'dry-run',
         status: 'PLAN_VERIFIED',
         componentComparison: true,
-        scope: 'BW-C20-COMPONENT-LEGACY-CONTROL-COMPARISON',
+        strategy: 'B',
+        scope: 'BW-C20-SNAPSHOT-FIRST-B-COMPARISON',
         plan: {
           cuts: 2,
           idleCut: true,
           engines: opts.engines,
-          scales: opts.scales,
-          pairedCostCells: opts.scales.length * 2,
-          pairedCostConditions: ['fresh', 'reused']
+          scales: opts.scales
         },
         nativeBlocked: true,
         fullPointAdmission: false,
         metrics: {
           defaultRuntimeIo: 'NOT_MEASURED',
-          physicalSourceIo: 'NOT_MEASURED',
+          physicalSourceIo: 'EXCLUDED',
+          sourcePhysicalIo: 'EXCLUDED',
           namespaceChildCPURSS: 'NOT_MEASURED',
           wholeWorkflow: 'INCOMPLETE'
         },
@@ -300,7 +318,7 @@ async function main() {
       });
 
       console.log(JSON.stringify(compResult, null, 2));
-      process.exit(compResult && compResult.componentCapsVerified ? 0 : 1);
+      process.exit(compResult && compResult.fixtureVerified ? 0 : 1);
     } catch (err) {
       console.error('Component comparison execution failed:', err);
       process.exit(1);

@@ -2,12 +2,138 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: paused
-current: "Integrity repair composed on current Reports base; focused integration verified; final acceptance and delivery evidence belongs in the milestone PR"
-next: "Finish authorized integrity delivery, then review any further bounded F obligation separately; preserve all operational and cleanup holds"
-updated: "2026-10-15"
+current: "B fixture adaptation and native proof verified; final acceptance belongs in retained run evidence; broader F/I and operational work held"
+next: "Owner review of bounded B result and next scope; preserve production, engine adoption, activation, live-data and cleanup holds"
+updated: "2026-10-16"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Capture Strategy B redirection and bounded adaptation authorization (2026-10-16)
+
+Following simplification review of backup and recovery complexity, the Owner explicitly authorized
+redirecting the incremental capture path to snapshot-first **Capture Strategy B** ("log the decision,
+amend plans then adapt current implementation and validate").
+
+- **Bounded Scope & Status:** Execution is active strictly within the bounded scope of adapting and
+  validating existing generated fixtures under Strategy B. Broad Foundation and Integrated Proof (F/I)
+  remains paused and held. No production deployment, archive activation, live database migration,
+  `BW-C03` production-dataset rehearsal, or operational cleanup is authorized. Strategy B is not
+  claimed qualified until empirical proof is established. At authorization no Strategy B unit tests,
+  native runs, or full gates had been executed.
+- **Strategy B vs. Option B Roadmap DAG:** "Capture Strategy B" denotes the architectural capture
+  strategy (snapshot-first staging via full SQLite backup and DLA projection, offloading deduplication to
+  mature engines), contrasting with Strategy A stream-witness capture. It is **NOT** the Option B
+  roadmap DAG. All 20-package dependency graph edges are preserved until specific future amendment;
+  this redirection simplifies implementation boundaries within `BW-C20` without a 21st workpackage and
+  without bypassing `BW-C20:F -> BW-C03`, `BW-C20:I -> BW-C10`, or `BW-C20:I -> BW-C17`.
+- **Contract Amendment & Historical Reference:** The active `BW-C20:F` acceptance references are
+  redefined: prior requirements mandating routine-history-read avoidance, universal per-writer durable
+  witnesses, and failing routine full SQLite page copies are marked historical for the Strategy B scope.
+  Strategy B explicitly permits measured full SQLite Backup API stepping and DLA projection. All
+  non-negotiable invariants remain: complete inclusion of all supported writes, source immutability,
+  byte-preserving JSONL handling, strict credential exclusion (raw SQLite is NEVER engine payload),
+  defensive secret exclusion, and separately recoverable keys.
+- **Architectural Corrections & Policies:** Routine backup publication requires complete-success graph
+  closure and independent readback verification of newly written objects within declared scope; clean-host
+  full scratch restore is an initial/integrated qualification and drill proof, NOT a daily full-restore
+  requirement. All-category daily cadence, full historical ledger coverage, and separate raw-media
+  pipelines (`BW-C12`–`BW-C14`) are preserved; hypothetical mentions of Airflow or 2-year retention are
+  non-binding context only. Overbudget or incomplete runs publish no recovery point and record increasing
+  age. Quotas (5,000 entries, 50 MiB chunk, 512 MiB uncompressed payload/ZIP cap), writer quiescence without
+  heating interference, and held engine/format selection gates remain binding.
+- **Ledger Parking & Preserved Holds:** The unfinished worker lifecycle cost ledger WIP belongs to parent
+  ownership and is parked without requirement to complete it; previously delivered trace occurrence and
+  worker close integrity repairs are retained. All operational holds, old worktrees, OWN runtime, stash
+  `81f7e5653435d0054ea622356db06aa5c8c0b50f`, parked P1 roots, paused predecessors, and cancelled
+  writers remain untouched. The local-validation/no-Actions policy remains strictly in force.
+
+The bounded adaptation now uses the existing CLI with a single synthetic candidate and scale, genuine
+Backup API/DLA export, independent frozen file and 41-table expectations, and source-denied reconstruction.
+Parent-focused acceptance passed 127 tests across seven suites before composition onto current
+`c7d7430b90ec0f0f81d98d92c38fccc09bee851a`; the fifteen non-index owned files were preserved byte-for-byte.
+The composed candidate then passed **210 tests across ten focused/binding suites**, with all fifteen
+complete tuples and thirty-two reviewed file hashes independently verified. Exactly five care digests
+and two reviewed static hashes changed for the explained executable closure; ten non-care tuples,
+thirty other static hashes, selection flags and v6 authentication pins remain unchanged.
+
+Independent re-review approves **generated-fixture qualification only**. The parent-declared native B
+suite passed **15/15** without skips. One frozen Restic/scale-128 CLI proof independently reconstructed
+C1, C2, original-ID C1 after C2, and idle: four native readbacks, each comparing all 41 typed tables
+and exact expected file content, with authority, notes, profiles and raw-media sources inaccessible.
+Idle durable payload remained unchanged while export metadata changes were disclosed. This is not
+a performance, hardware or complete production recovery qualification.
+
+The proof is bound to source digest
+`75ed6e8cf7f43868b31668cb889dc794a222be238366aa195e4e649bee993ca8` (778 bounded files), on the
+composed base above. Public receipt SHA-256 is
+`79e620a000a35e2ba6f4344f47b84bfab6b9bc5d47c8e1bea4f8c52e4fab9722`; private completion SHA-256 is
+`0e81b3491ea1cde6eaea9981d1eb81dd2f09594bd7ab6eaaca02221c7a1b2708`.
+The native candidate tree was `9dddcee8ae458708c9b74faf85deee80208d80b8`; subsequent documentation-only
+evidence updates require their own exact integrated candidate gate. Actual final gate/tree, delivery
+and any merged identities belong in retained acceptance evidence only after they exist, not predicted
+here. The exact local39/all3visuals acceptance remains mandatory, with no Actions prerequisite or claim.
+
+The first exact integrated attempt failed five assertions in the executable-closure suite because its
+independently frozen suffix fixture still described the pre-B dependency list. That run remains failed;
+no visual-stage success or coverage acceptance is inferred from it. The fixture was updated only for
+the fifteen reviewed dependency additions, with all pre-suffix prefixes, category hashes and assertions
+preserved. Parent-focused closure/binding acceptance then passed **102 tests across four suites**.
+Runtime source bytes remained identical to the native proof; this test-fixture/evidence update requires
+fresh exact integrated acceptance rather than reuse of the failed run.
+
+Broader Foundation/Integrated Proof remains paused; fixture coordination and sampled logical metrics
+do not establish a production writer barrier, full-workflow resource costs, target-device performance,
+archive-format adoption or C03 readiness.
+
+## Bounded worker lifecycle-cost ledger authorization and in-progress execution (2026-10-16)
+
+**Owner pause:** After the initial implementation and independent review, the Owner selected
+"Pause and reassess" to reconsider backup/recovery complexity and off-the-shelf alternatives.
+The nine focused suites passed 116 tests before review corrections; the current partial correction
+is not accepted. Review found incomplete-ledger byte leakage, insufficient public allowlisting and
+invented unavailable metrics. Partial tracked edits and an untracked projection helper are retained;
+no controlled comparison, full release gate, commit, PR, merge or deployment occurred.
+Separately authorized stock toolset preparation was stopped on the pause: the retired generation
+is retained, the replacement is incomplete and its lock is preserved, with no readiness claim.
+Only bounded read-only simplification planning may continue; implementation and qualification need
+renewed Owner authorization. All prior operational and cleanup holds remain unchanged.
+
+The Owner authorized implementation, focused testing, independent review, and normal Git delivery
+for the bounded `BW-C20:F` deferred worker lifecycle-cost ledger under plan
+`1792139043384-bw-c20f-deferred-worker-lifecycle-cost-ledger.md`. Prior PR #946 completed per project
+note `ee029686-b59e-4d05-a178-3e25a26f0f7c` on `master` at actual merge commit
+`b4d5a9e340b6d0e2bf3faae0497b75fc93e6d7ca`, with prior plan `bc856364-bd3b-4b5a-bdf5-8b0e3f80ecd3`
+closed 4/4; historical receipts retain their original source, byte, and scope identities and cannot
+qualify this new ledger. No production deployment, schema migration, C03 readiness, or operational
+activation is authorized.
+
+- **Bounded Scope & Status:** Before the Owner pause, execution was active strictly within the bounded
+  worker lifecycle-cost ledger scope. Broad Foundation and Integrated Proof (F/I) remains paused and held. No 21st
+  workpackage, adapter version (no v12), fourth harness, generic framework, or new package command is
+  introduced; authoring is partitioned between parent integration, fix-1 runtime tools/tests, and
+  documentation writer.
+- **Read-Only Baseline & Toolset Resolver Diagnosis:** Baseline verification passed all 83
+  tests across the three binding suites (`pilot-writer-dispositions`,
+  `keeper-source-bindings`, `pilot-allocation-inventory`) with `coverage=false` diagnostic only.
+  However, the stock prepared toolset resolver currently fails with a manifest mismatch
+  (`resolveGateToolset` error); parent and exp-1 are diagnosing this read-only without installing
+  dependencies, modifying toolset configuration, or mutating manifests. No full gate (`npm run ci:all`)
+  or controlled run success has occurred yet.
+- **Execution Invariants & Contract:** Controlled evaluation uses the existing component runner with
+  intended 128 and 2048 paired cost workers, but control reconstruction exercises `scales[0]` (128 only,
+  restoring 41 typed tables each and denying six source readbacks across both engines); reconstruction
+  at 2048 is not promised or claimed. The ledger contract enforces `root = sum(disjoint phase occurrences) + unassigned`
+  per available I/O role and other bytes; exact phase identity `(occurrenceIndex, phase)` is retained;
+  fresh envelopes remain separate while reused process references resolve once. No subtraction-derived
+  residual CPU, summed RSS, absent-as-zero representations, or forged authority are permitted. Public
+  CLI projection is allowlisted, diagnostic profile remains reported, and `wholeWorkflow: INCOMPLETE`
+  is retained.
+- **Delivery Boundary & Preserved Holds:** Tracked source freeze, one controlled run, and exact local
+  release acceptance remain pending. The local-validation/no-Actions policy remains strictly in force
+  (no GitHub Actions prerequisite or hosted CI claim). All operational holds, old worktrees, OWN
+  runtime, stash `81f7e5653435d0054ea622356db06aa5c8c0b50f`, parked P1 roots, paused predecessors,
+  and cancelled writers remain preserved and untouched.
 
 ## Foundation integrity repair qualification and delivery boundary (2026-10-15)
 

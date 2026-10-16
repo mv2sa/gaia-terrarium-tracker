@@ -77,6 +77,13 @@ const v9Dependencies = Object.freeze([
   'qualification-trace-stream.js', 'qualification-analysis-result.js', 'qualification-source-provenance.js',
   '../../../tests/helpers/dla-fixture.js', '../bw-c20-synthetic-evaluation/fixtures.js',
   '../../../lib/sensor-authority-store-v10.js', '../../../lib/sensor-authority-canonical.js', 'pilot-control-adapter.js',
+  'pilot-snapshot-fixture.js', 'pilot-snapshot-capture.js', 'pilot-snapshot-io.js', 'reconstruct-snapshot.js',
+  '../../../tests/helpers/dla-closure-fixture.js', '../../../lib/backup-manifest-v2-validation.js',
+  '../../../lib/backup-path-policy.js', '../../../lib/backup-selective-quota.js',
+  '../../../lib/backup-sensor-authority-export.js', '../../../lib/backup-v2-categories.js',
+  '../../../lib/sensor-logical-authority-export-maintenance.js',
+  '../../../lib/sensor-logical-authority-export-snapshot.js',
+  '../../../lib/sensor-logical-series-v2-domain.js', '../../../lib/source-ownership.js', '../../../package.json',
   'pilot-length-native.js', 'pilot-care-append-custody.js', 'pilot-care-source-bindings.js',
   'pilot-component-bootstrap-care.js', '../../../lib/keeper-continuity-schema.js',
   '../../../lib/services/keeper-continuity.js'
@@ -105,7 +112,14 @@ const v9DependencyRoots = Object.freeze([
   'pilot-component-bootstrap-worker-comparison.js',
   'pilot-length-preference-process-faults.js', 'pilot-care-preference-custody.js',
   'pilot-file-length-preference-journal.js', 'pilot-component-authority-preferences.js',
-  'pilot-care-preference-owner-phase.js'
+  'pilot-care-preference-owner-phase.js',
+  'pilot-snapshot-fixture.js', 'pilot-snapshot-capture.js', 'pilot-snapshot-io.js', 'reconstruct-snapshot.js',
+  '../../../tests/helpers/dla-closure-fixture.js', '../../../lib/backup-manifest-v2-validation.js',
+  '../../../lib/backup-path-policy.js', '../../../lib/backup-selective-quota.js',
+  '../../../lib/backup-sensor-authority-export.js', '../../../lib/backup-v2-categories.js',
+  '../../../lib/sensor-logical-authority-export-maintenance.js',
+  '../../../lib/sensor-logical-authority-export-snapshot.js',
+  '../../../lib/sensor-logical-series-v2-domain.js', '../../../lib/source-ownership.js'
 ]);
 
 function observeV9Inventory(tamperRelative = null) {
