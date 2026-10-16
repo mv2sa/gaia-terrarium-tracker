@@ -394,4 +394,217 @@ describe('BW-C20 Streaming Trace Analysis and Evidence Recovery', () => {
     expect(fs.existsSync(path.join(evidenceRoot, 'recovered-evidence-index.json'))).toBe(true);
     expect(fs.statSync(path.join(evidenceRoot, 'recovered-evidence-index.json')).mode & 0o777).toBe(0o600);
   });
+
+  test('8. Proven defect regression: repeated completed marker pair for "0:write" fails closed to INCOMPLETE', async () => {
+    const traceLines = [
+      '1 openat(AT_FDCWD, "/source/boot.dat", O_RDONLY) = 3',
+      // Pair 1: 0:write
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-start.marker", O_RDONLY) = 4',
+      '1 read(5</source/data>, "seven__", 7) = 7',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-end.marker", O_RDONLY) = 4',
+      // Intermediate activity
+      '1 openat(AT_FDCWD, "/tmp/intermediate", O_RDONLY) = 6',
+      // Pair 2 (duplicate): 0:write repeated
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-start.marker", O_RDONLY) = 4',
+      '1 read(5</source/data>, "eleven_byte", 11) = 11',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-end.marker", O_RDONLY) = 4'
+    ];
+
+    const traceFile = path.join(tmpRoot, 'duplicate-marker-pair.trace');
+    fs.writeFileSync(traceFile, traceLines.join('\n') + '\n');
+
+    const roles = { sourceBoundaries: ['/source'] };
+    const phases = [{ occurrenceIndex: 0, phase: 'write' }];
+
+    const result = await analyzeTraceFile({ traceFile, roles, phases });
+
+    expect(result.partitionStatus).toBe('INCOMPLETE');
+    expect(result.measurementStatus).toBe('INCOMPLETE');
+    expect(result.rootNodeOverall.sourceReadsBytes).toBeNull();
+    expect(result.phaseAttributions['0:write'].sourceReadsBytes).toBeNull();
+  });
+
+  test('9. Rejection of duplicate expected occurrence keys in phases configuration', async () => {
+    const traceLines = [
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-start.marker", O_RDONLY) = 4',
+      '1 read(5</source/data>, "data", 4) = 4',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-end.marker", O_RDONLY) = 4'
+    ];
+
+    const traceFile = path.join(tmpRoot, 'duplicate-expected.trace');
+    fs.writeFileSync(traceFile, traceLines.join('\n') + '\n');
+
+    const roles = { sourceBoundaries: ['/source'] };
+    // Duplicate occurrence key in phases configuration
+    const phases = [
+      { occurrenceIndex: 0, phase: 'write' },
+      { occurrenceIndex: 0, phase: 'write' }
+    ];
+
+    const result = await analyzeTraceFile({ traceFile, roles, phases });
+
+    expect(result.partitionStatus).toBe('INCOMPLETE');
+    expect(result.measurementStatus).toBe('INCOMPLETE');
+    expect(result.rootNodeOverall.sourceReadsBytes).toBeNull();
+  });
+
+  test('9b. Rejection of malformed declared phases (missing phase, null, or invalid index)', async () => {
+    const traceLines = [
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-start.marker", O_RDONLY) = 4',
+      '1 read(5</source/data>, "seven__", 7) = 7',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-end.marker", O_RDONLY) = 4'
+    ];
+
+    const traceFile = path.join(tmpRoot, 'malformed-declared.trace');
+    fs.writeFileSync(traceFile, traceLines.join('\n') + '\n');
+
+    const roles = { sourceBoundaries: ['/source'] };
+
+    // Case 1: missing phase on second descriptor - exact review counterexample
+    const missingPhaseResult = await analyzeTraceFile({
+      traceFile,
+      roles,
+      phases: [{ occurrenceIndex: 0, phase: 'write' }, { occurrenceIndex: 1 }]
+    });
+    expect(missingPhaseResult.partitionStatus).toBe('INCOMPLETE');
+    expect(missingPhaseResult.measurementStatus).toBe('INCOMPLETE');
+    expect(missingPhaseResult.rootNodeOverall.sourceReadsBytes).toBeNull();
+    expect(missingPhaseResult.phaseAttributions['0:write'].sourceReadsBytes).toBeNull();
+
+    // Case 2: null entry in phases array
+    const nullEntryResult = await analyzeTraceFile({
+      traceFile,
+      roles,
+      phases: [{ occurrenceIndex: 0, phase: 'write' }, null]
+    });
+    expect(nullEntryResult.partitionStatus).toBe('INCOMPLETE');
+    expect(nullEntryResult.measurementStatus).toBe('INCOMPLETE');
+
+    // Case 3: invalid occurrence index (negative)
+    const negIndexResult = await analyzeTraceFile({
+      traceFile,
+      roles,
+      phases: [{ occurrenceIndex: -1, phase: 'write' }]
+    });
+    expect(negIndexResult.partitionStatus).toBe('INCOMPLETE');
+    expect(negIndexResult.measurementStatus).toBe('INCOMPLETE');
+
+    // Case 4: non-integer occurrence index
+    const nonIntResult = await analyzeTraceFile({
+      traceFile,
+      roles,
+      phases: [{ occurrenceIndex: 'zero', phase: 'write' }]
+    });
+    expect(nonIntResult.partitionStatus).toBe('INCOMPLETE');
+    expect(nonIntResult.measurementStatus).toBe('INCOMPLETE');
+
+    // Case 5: empty phase name
+    const emptyPhaseResult = await analyzeTraceFile({
+      traceFile,
+      roles,
+      phases: [{ occurrenceIndex: 0, phase: '' }]
+    });
+    expect(emptyPhaseResult.partitionStatus).toBe('INCOMPLETE');
+    expect(emptyPhaseResult.measurementStatus).toBe('INCOMPLETE');
+
+    // Case 6: non-string phase name
+    const numPhaseResult = await analyzeTraceFile({
+      traceFile,
+      roles,
+      phases: [{ occurrenceIndex: 0, phase: 123 }]
+    });
+    expect(numPhaseResult.partitionStatus).toBe('INCOMPLETE');
+    expect(numPhaseResult.measurementStatus).toBe('INCOMPLETE');
+  });
+
+  test('10. Unexpected start/end markers in trace fail closed to INCOMPLETE', async () => {
+    const traceLines = [
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-start.marker", O_RDONLY) = 4',
+      '1 read(5</source/data>, "data", 4) = 4',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-end.marker", O_RDONLY) = 4',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-99-unexpected-start.marker", O_RDONLY) = 4',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-99-unexpected-end.marker", O_RDONLY) = 4'
+    ];
+
+    const traceFile = path.join(tmpRoot, 'unexpected-marker.trace');
+    fs.writeFileSync(traceFile, traceLines.join('\n') + '\n');
+
+    const roles = { sourceBoundaries: ['/source'] };
+    const phases = [{ occurrenceIndex: 0, phase: 'write' }];
+
+    const result = await analyzeTraceFile({ traceFile, roles, phases });
+
+    expect(result.partitionStatus).toBe('INCOMPLETE');
+    expect(result.measurementStatus).toBe('INCOMPLETE');
+    expect(result.rootNodeOverall.sourceReadsBytes).toBeNull();
+  });
+
+  test('11. Orphan or mismatched end markers fail closed to INCOMPLETE', async () => {
+    // Orphan end marker (no prior start)
+    const orphanLines = [
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-end.marker", O_RDONLY) = 4'
+    ];
+    const orphanFile = path.join(tmpRoot, 'orphan-end.trace');
+    fs.writeFileSync(orphanFile, orphanLines.join('\n') + '\n');
+
+    const roles = { sourceBoundaries: ['/source'] };
+    const orphanRes = await analyzeTraceFile({ traceFile: orphanFile, roles, phases: [{ occurrenceIndex: 0, phase: 'write' }] });
+    expect(orphanRes.partitionStatus).toBe('INCOMPLETE');
+    expect(orphanRes.measurementStatus).toBe('INCOMPLETE');
+
+    // Mismatched end marker
+    const mismatchLines = [
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-start.marker", O_RDONLY) = 4',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-1-write-end.marker", O_RDONLY) = 4'
+    ];
+    const mismatchFile = path.join(tmpRoot, 'mismatch-end.trace');
+    fs.writeFileSync(mismatchFile, mismatchLines.join('\n') + '\n');
+
+    const mismatchRes = await analyzeTraceFile({
+      traceFile: mismatchFile,
+      roles,
+      phases: [{ occurrenceIndex: 0, phase: 'write' }, { occurrenceIndex: 1, phase: 'write' }]
+    });
+    expect(mismatchRes.partitionStatus).toBe('INCOMPLETE');
+    expect(mismatchRes.measurementStatus).toBe('INCOMPLETE');
+  });
+
+  test('12. Positive case: valid distinct occurrences with identical phase name and unassigned intervals', async () => {
+    const traceLines = [
+      '1 openat(AT_FDCWD, "/source/startup", O_RDONLY) = 3',
+      '1 read(3</source/startup>, "start", 5) = 5',
+      // Phase 0:write
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-start.marker", O_RDONLY) = 4',
+      '1 read(5</source/data>, "seven__", 7) = 7',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-0-write-end.marker", O_RDONLY) = 4',
+      // Inter-phase unassigned
+      '1 openat(AT_FDCWD, "/source/inter", O_RDONLY) = 3',
+      '1 read(3</source/inter>, "mid", 3) = 3',
+      // Phase 1:write (same phase name 'write', distinct occurrenceIndex 1)
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-1-write-start.marker", O_RDONLY) = 4',
+      '1 read(5</source/data>, "eleven_byte", 11) = 11',
+      '1 openat(AT_FDCWD, "/control/.marker-bnd-1-write-end.marker", O_RDONLY) = 4',
+      // Shutdown unassigned
+      '1 openat(AT_FDCWD, "/source/shutdown", O_RDONLY) = 3',
+      '1 read(3</source/shutdown>, "bye", 3) = 3'
+    ];
+
+    const traceFile = path.join(tmpRoot, 'valid-distinct.trace');
+    fs.writeFileSync(traceFile, traceLines.join('\n') + '\n');
+
+    const roles = { sourceBoundaries: ['/source'] };
+    const phases = [
+      { occurrenceIndex: 0, phase: 'write' },
+      { occurrenceIndex: 1, phase: 'write' }
+    ];
+
+    const result = await analyzeTraceFile({ traceFile, roles, phases });
+
+    expect(result.partitionStatus).toBe('COMPLETE');
+    expect(result.measurementStatus).toBe('COMPLETE');
+    expect(result.phaseAttributions['0:write'].sourceReadsBytes).toBe(7);
+    expect(result.phaseAttributions['1:write'].sourceReadsBytes).toBe(11);
+    expect(result.phaseAttributions.unassigned.sourceReadsBytes).toBe(11); // 5 + 3 + 3
+    expect(result.rootNodeOverall.sourceReadsBytes).toBe(29); // 7 + 11 + 11
+  });
 });

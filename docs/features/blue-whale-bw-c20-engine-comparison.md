@@ -29,6 +29,12 @@ Keep these evidence domains separate:
   process envelopes are non-additive; never sum them as independent workflow totals.
 - Missing, partial or unavailable metrics are labelled explicitly, not represented as zero or
   inferred from a different workflow, engine, platform or scale.
+- Trace occurrence integrity requires strict rejection of duplicate occurrence keys, repeated
+  completed pairs, unexpected marker boundaries and reused marker windows; invalid partitions fail
+  closed to INCOMPLETE with null numeric syscall claims rather than aggregating duplicate phase reads.
+- Worker fixture lifecycle enforces verified close prior to successful completion snapshot and
+  exclusive output emission; close failure invalidates worker output, while keepOpen test seams
+  remain explicitly nonqualifying with unmeasured close.
 
 Engine-reported block/deduplication/materialization extraction is not established by the current
 profile. Namespace child CPU/RSS, physical source I/O, default runtime I/O and engine execution
