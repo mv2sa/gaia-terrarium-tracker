@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Integrated Gemini review and page-only follow-ups independently reviewed; exact-candidate full validation is next."
-next: "Pass the full local gate, merge normally, deploy disabled by default, verify revision/health, and safely clean merged work."
+current: "Gemini reviews and page-only follow-ups merged through PR #947; 3.14.0 reservation and disabled app-only deployment are in progress."
+next: "Validate and merge the release reservation, publish verified images, deploy disabled, verify revision/health, and safely clean merged work."
 updated: "2026-10-16"
 ---
 
@@ -12,6 +12,36 @@ updated: "2026-10-16"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Implementation accepted and merged; release preparation (2026-10-16)
+
+PR [#947](https://github.com/mv2sa/terrarium-tracker/pull/947) merged normally as
+`482cffcd65f4ce63645ed743414c679a6de9d0a3`. Its tree is exactly the accepted integrated tree
+`dbebf43ccebdbfd3617d40d45fdaa6837a445a27`, including upstream PR #946 without changing the
+reviewed Keeper implementation. All 39 local commands passed in run
+`f4900a03-6bc9-4599-a5f6-38e6f64dc9ae` in 2,217.509 seconds, against comparison base `b4d5a9e3`.
+The parent verified the exact receipt, tree and command statuses before merge. All 218 smoke cases
+passed, as did the other browser suites and all blocking visual suites (63 core, two Arcadia,
+13 Evergreen); strict backend coverage, frontend coverage, Python, structure and lint gates passed.
+Independent integrated closure and mechanical-extraction reviews approved the implementation.
+
+Hosted [CI run 38889854482](https://github.com/mv2sa/terrarium-tracker/actions/runs/38889854482)
+failed before execution: all four jobs have zero steps, with an explicit account payment/spending-limit
+annotation. It is not passed; local exact-candidate validation remains the repository's authoritative
+gate. No protected check was overridden or disabled.
+
+Release **3.14.0** is being reserved for exact merged source `482cffcd65f4ce63645ed743414c679a6de9d0a3`;
+publication and deployment are not yet claimed. The release-specific rollout envelope preserves the
+historical wrapper and uses the same unchanged canonical helper, while pinning the actual 3.13.5
+baseline. Parent inspection and all 50 networkless fixture tests passed; independent operational
+review approved the bounded baseline-only derivation. Hash checks enforce identity, not timestamp
+expiry; receipt-content verification remains parent-owned. Fresh locked admission, immutable image
+verification, health/revision checks and rollback evidence are still required before cutover.
+
+The feature remains disabled by default. Owner-private key entry, exact key/model synthetic validation,
+explicit activation and human acceptance remain separate. Issue #877 stays closed; #945 and all
+unrelated operational holds remain excluded. The primary checkout's unrelated staged files and artwork
+have been preserved. KA-00's AI projection and KA-02 implementation are merged; deployed outcome is pending.
 
 The Owner authorizes this integrated milestone delivering KA-00 AI projection completion and KA-02
 on-demand Gemini review with meaningful insights and page-only follow-ups UI in a single, useful PR.
@@ -1813,11 +1843,11 @@ To eliminate architectural debt and confusion:
 
 | ID | Status | Deliverable | Acceptance Evidence Path |
 | --- | --- | --- | --- |
-| KA-00 | In progress (AI projection completion) | Shared deterministic report model, contracts and synthetic fixtures; AI-specific projection/redaction/citation indexing remains deferred. | Model/export parity, adversarial reads, strict coverage, independent review and all 39 local gates pass; delivered as 3.13.1/4cef1409, format 2; current AI projection completion integrated with KA-02 candidate in progress. |
+| KA-00 | Merged; AI slice release pending | Shared deterministic report model and fixtures; bounded typed AI projection, redaction and citation indexing merged with KA-02. | Prior deterministic model/export parity, adversarial reads, strict coverage, independent review and all 39 local gates passed; delivered as 3.13.1/4cef1409, format 2. AI completion accepted in run f4900a03 and merged through #947; 3.14.0 deployment pending. |
 | KA-01 | Delivered; Owner acceptance pending | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | UI/DOM, desktop/mobile/200% reflow, same-evidence download, visual baselines and independent review pass; healthy app-only delivery verified. |
 | KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
 | KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
-| KA-02 | In progress | On-demand Evidence Review: catalog-selected Google model, key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights, page-only followups UI. | Mocked Google integration tests, 100% backend wiring, real UI manifest/insights/followups journey, strict security/privacy/cap gates, and full npm run ci:all in progress. |
+| KA-02 | Merged; release and Owner activation pending | On-demand Evidence Review: catalog-selected Google model, protected key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights and page-only follow-ups. | Independent review and all 39 integrated local commands passed in run f4900a03; merged through #947 as 482cffcd. Mocked provider and UI journeys passed; 3.14.0 deployment and Owner-private synthetic compatibility/activation remain pending. |
 | KA-03 | Planned | Saturday 05:00 local weekly pipeline, 7-day comparative analysis, per-scope AI opt-in, 12-week retention, and ENOSPC/atomic write isolation. | Scheduled cron tests, DST/timezone boundary tests, catch-up logic tests, disk failure isolation, and simulated weekly sweeps; functions cleanly without camera CV evidence; CV branch retired. |
 | KA-04 | Planned | Deterministic Fleet Review Queue, `baskingProbes` configuration, review state tracking, and optional read-only AI queue briefing. | Triage logic tests, rolling 24h window tests, basking probe separation tests, shared "Reviewed" persistence, and AI briefing tests. |
 | KA-05 | Planned | Grounded Troubleshooter: diagnostic fact collectors, curated Gaia runbook mappings, and strict step-ordering AI explanations. | Subsystem diagnostic tests (Pi, camera, report, backup); hallucination guards; strict rejection when runbooks are missing. |
