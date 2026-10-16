@@ -45,7 +45,9 @@ async function runChildReconstructionCore({
   freshTarget,
   denyPaths = [],
   limits = {},
-  simulated = false
+  simulated = false,
+  expected = null,
+  descriptorDigest = null
 }, reconstructModulePath) {
   const startTime = Date.now();
   if (!freshTarget || typeof freshTarget !== 'string') {
@@ -78,30 +80,32 @@ async function runChildReconstructionCore({
       throw new IntegrationContractError('INVALID_ARCHIVE_ID', `Native archive IDs must be 64-hex strings, got: ${engineDetails.appNativeId}, ${engineDetails.mediaNativeId}`);
     }
 
-    if (!publicationRecord || typeof publicationRecord !== 'object') {
-      throw new IntegrationContractError('PUBLICATION_RECORD_REQUIRED', 'publicationRecord is required for engine extraction');
-    }
-    validatePublicationWire(publicationRecord);
+    if (reconstructModulePath !== RECONSTRUCT_SNAPSHOT_B) {
+      if (!publicationRecord || typeof publicationRecord !== 'object') {
+        throw new IntegrationContractError('PUBLICATION_RECORD_REQUIRED', 'publicationRecord is required for engine extraction');
+      }
+      validatePublicationWire(publicationRecord);
 
-    const receipts = publicationRecord.engine_receipts;
-    if (!Array.isArray(receipts) || receipts.length === 0) {
-      throw new IntegrationContractError('PUBLICATION_RECEIPTS_REQUIRED', 'publicationRecord must contain engine_receipts');
-    }
+      const receipts = publicationRecord.engine_receipts;
+      if (!Array.isArray(receipts) || receipts.length === 0) {
+        throw new IntegrationContractError('PUBLICATION_RECEIPTS_REQUIRED', 'publicationRecord must contain engine_receipts');
+      }
 
-    const engineReceipts = receipts.filter(r => r.engine === engineDetails.engineName);
-    if (engineReceipts.length !== 1) {
-      throw new IntegrationContractError('ENGINE_RECEIPT_DUPLICATE_OR_MISSING', `Expected exactly 1 receipt for engine ${engineDetails.engineName}, found ${engineReceipts.length}`);
-    }
-    const engineReceipt = engineReceipts[0];
-    if (engineReceipt.receipt_status !== 'VERIFIED_NATIVE' || engineReceipt.simulated === true) {
-      throw new IntegrationContractError('NATIVE_RECEIPT_REQUIRED', `Receipt for engine ${engineDetails.engineName} is not verified native`);
-    }
+      const engineReceipts = receipts.filter(r => r.engine === engineDetails.engineName);
+      if (engineReceipts.length !== 1) {
+        throw new IntegrationContractError('ENGINE_RECEIPT_DUPLICATE_OR_MISSING', `Expected exactly 1 receipt for engine ${engineDetails.engineName}, found ${engineReceipts.length}`);
+      }
+      const engineReceipt = engineReceipts[0];
+      if (engineReceipt.receipt_status !== 'VERIFIED_NATIVE' || engineReceipt.simulated === true) {
+        throw new IntegrationContractError('NATIVE_RECEIPT_REQUIRED', `Receipt for engine ${engineDetails.engineName} is not verified native`);
+      }
 
-    if (engineReceipt.app?.native_id !== engineDetails.appNativeId || engineReceipt.media?.native_id !== engineDetails.mediaNativeId) {
-      throw new IntegrationContractError(
-        'ARCHIVE_ID_MISMATCH',
-        `engineDetails IDs do not match publication receipts for ${engineDetails.engineName}`
-      );
+      if (engineReceipt.app?.native_id !== engineDetails.appNativeId || engineReceipt.media?.native_id !== engineDetails.mediaNativeId) {
+        throw new IntegrationContractError(
+          'ARCHIVE_ID_MISMATCH',
+          `engineDetails IDs do not match publication receipts for ${engineDetails.engineName}`
+        );
+      }
     }
 
     if (engineDetails.binPath) {
@@ -187,6 +191,8 @@ async function runChildReconstructionCore({
     targetDir: resolvedTarget,
     limits,
     reconstructModulePath,
+    expected,
+    descriptorDigest,
     engineDetails: engineDetails ? {
       engineName: engineDetails.engineName,
       binPath: engineDetails.binPath ? path.resolve(engineDetails.binPath) : null,
@@ -214,6 +220,7 @@ async function runChildReconstructionCore({
     const { reconstructFromArtifacts } = require(payload.reconstructModulePath);
 
     // 1. Rigorous denial proof: verify child cannot access any denied source path
+    const denyEvidence = [];
     for (const p of payload.denyPaths) {
       if (fs.existsSync(p)) {
         throw new Error('DENIAL_VERIFICATION_FAILED: denied source path was accessible: ' + p);
@@ -225,6 +232,7 @@ async function runChildReconstructionCore({
         if (err.code !== 'ENOENT' && err.code !== 'EACCES') {
           throw err;
         }
+        denyEvidence.push({ path: p, code: err.code });
       }
     }
 
@@ -317,15 +325,27 @@ async function runChildReconstructionCore({
     }
 
     // 3. Execute strict reconstruction from restored artifacts
-    const result = reconstructFromArtifacts({
-      publicationRecord: payload.publicationRecord,
-      restoredAppArtifacts: finalAppDir,
-      restoredMediaArtifacts: finalMediaDir,
-      freshTarget: payload.targetDir,
-      limits: payload.limits
+    Promise.resolve().then(async () => {
+      const result = await reconstructFromArtifacts({
+        publicationRecord: payload.publicationRecord,
+        restoredAppArtifacts: finalAppDir,
+        restoredMediaArtifacts: finalMediaDir,
+        freshTarget: payload.targetDir,
+        limits: payload.limits,
+        denyPaths: payload.denyPaths,
+        expected: payload.expected,
+        descriptorDigest: payload.descriptorDigest
+      });
+      const output = {
+        ...result,
+        sourceDenied: denyEvidence.length > 0,
+        denyEvidence
+      };
+      console.log(JSON.stringify(output));
+    }).catch(err => {
+      console.error(err && err.stack ? err.stack : err);
+      process.exit(1);
     });
-
-    console.log(JSON.stringify(result));
   `;
 
   if (bwrapReady) {
@@ -429,7 +449,7 @@ async function runChildReconstructionCore({
       executionMs: Date.now() - startTime
     });
 
-    if (!simulated && engineDetails && publicationRecord && parsed.tablesReconstructed === 41 && canonicalDenyPaths.length > 0) {
+    if (!simulated && engineDetails && publicationRecord && parsed.tablesReconstructed === 41 && canonicalDenyPaths.length > 0 && reconstructModulePath !== RECONSTRUCT_SNAPSHOT_B) {
       reconstructionOrigins.set(result, Object.freeze({
         qualifying: true,
         engine: engineDetails.engineName,
@@ -504,6 +524,7 @@ async function runChildReconstructionCore({
 
 const RECONSTRUCT_DEFAULT = path.resolve(__dirname, './reconstruct.js');
 const RECONSTRUCT_V11_WEIGHT_PREFERENCE = path.resolve(__dirname, './reconstruct-v11.js');
+const RECONSTRUCT_SNAPSHOT_B = path.resolve(__dirname, './reconstruct-snapshot.js');
 const DECODER_SELECTOR_KEYS = Object.freeze([
   'modulePath', 'reconstructModulePath', 'reconstructionModulePath', 'decoderFamily',
   'allowWeightPreference', 'weightPreferenceEnabled'
@@ -543,6 +564,11 @@ async function runV11QualifiedChildReconstruction(options = {}) {
     expected: expectedCut
   });
   return runChildReconstructionCore(childOptions, RECONSTRUCT_V11_WEIGHT_PREFERENCE);
+}
+
+async function runSnapshotBChildReconstruction(options = {}) {
+  assertNoCallerDecoderSelector(options);
+  return runChildReconstructionCore(options, RECONSTRUCT_SNAPSHOT_B);
 }
 
 function getReconstructionOrigin(childResult) {
@@ -603,6 +629,7 @@ module.exports = {
   isBwrapAvailable,
   runChildReconstruction,
   runV11QualifiedChildReconstruction,
+  runSnapshotBChildReconstruction,
   hasReconstructionOrigin,
   getReconstructionOrigin,
   assertReconstructionOriginMatches

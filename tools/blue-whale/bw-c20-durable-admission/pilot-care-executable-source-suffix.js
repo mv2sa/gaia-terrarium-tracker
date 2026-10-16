@@ -5,6 +5,22 @@
 // Fixed metadata only: no loading, discovery, callbacks, or capability issuance.
 module.exports = Object.freeze([
   'pilot-care-executable-source-suffix.js',
+  // Snapshot-first Strategy B transitive executable closure.
+  'pilot-snapshot-fixture.js',
+  'pilot-snapshot-capture.js',
+  'pilot-snapshot-io.js',
+  'reconstruct-snapshot.js',
+  '../../../package.json',
+  '../../../tests/helpers/dla-closure-fixture.js',
+  '../../../lib/backup-manifest-v2-validation.js',
+  '../../../lib/backup-path-policy.js',
+  '../../../lib/backup-selective-quota.js',
+  '../../../lib/backup-sensor-authority-export.js',
+  '../../../lib/backup-v2-categories.js',
+  '../../../lib/sensor-logical-authority-export-maintenance.js',
+  '../../../lib/sensor-logical-authority-export-snapshot.js',
+  '../../../lib/sensor-logical-series-v2-domain.js',
+  '../../../lib/source-ownership.js',
   // Native/library descendants (including auth-protection and oracle baselines).
   '../../../lib/arcadia-contract.json',
   '../../../lib/archive-helper.js',

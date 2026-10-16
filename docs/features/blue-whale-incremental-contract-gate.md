@@ -5,8 +5,9 @@
 >
 > **Governance:** Governed by the 2026-10-06 Owner Plan Amendment, subsequent Owner daily incremental decisions,
 > the delivered incremental contract gate specification (PR #871, commit `525ed396`, hosted CI run `37535002325`),
-> and the Owner decision approving shared package `BW-C20` under Option B with format marker bootstrap assigned to
-> `BW-C04`/`BW-C17` and synthetic evaluation spike authorized (see execution tracker
+> the Owner decision approving shared package `BW-C20` under Option B with format marker bootstrap assigned to
+> `BW-C04`/`BW-C17` and synthetic evaluation spike authorized (Section L), and the 2026-10-16 Owner decision
+> authorizing redirection to snapshot-first Capture Strategy B and contract amendment (Section M; see execution tracker
 > [`docs/projects/project-blue-whale.md`](../projects/project-blue-whale.md), synthetic evaluation brief
 > [`docs/features/blue-whale-bw-c20-synthetic-evaluation.md`](blue-whale-bw-c20-synthetic-evaluation.md), coverage contract
 > [`docs/features/blue-whale-bw-c01-coverage-recovery-contract.md`](blue-whale-bw-c01-coverage-recovery-contract.md), and recovery
@@ -249,6 +250,8 @@ A complete daily backup must capture a referentially consistent cut across dispa
 
 ## H. Future Evidence Matrix and Measurement Plan
 
+> **Contract Amendment Note (2026-10-16):** Per Owner decision on Capture Strategy B (see [Section M](#m-owner-decision-capture-strategy-b-redirection-and-contract-amendment-2026-10-16)), the prior strict requirement that routine capture must fail acceptance on full SQLite copying or full validation rematerialization is historical for the scope of Capture Strategy B, which explicitly permits measured full SQLite Backup API stepping and DLA projection while offloading deduplication to mature engines. Other invariants (data completeness, credential exclusion, independent readback, fail-closed corruption handling) remain fully binding.
+
 Future implementation of the incremental contract must satisfy a comprehensive evidence plan before any efficiency claims are approved:
 
 | Claim / Scenario | Synthetic Expected Oracle | Focused Seams / Precedent Tests | Measured Acceptance Criteria & Limits | Failure / Negative Oracle |
@@ -470,3 +473,97 @@ The bounded synthetic feasibility and evidence spike was executed independently 
 - **Tooling Scope:** Evaluated candidate tools (Restic 0.19.1, BorgBackup 1.4.5) using privately provisioned, verified CLI binaries against baseline controls (SQLite Backup API + full DLA positive iteration, and projected ZIP compression). No custom deduplication or proprietary archivers were evaluated; neither tool is selected for production.
 - **Core Findings:** While fixture procedures passed cleanly (`fixture_procedure_status: PASS`; all 18 targeted fault injection outcomes passed, application/authority files verified by size and SHA-256, media files additionally by mtime within 2,000 ms), **POLICY CONFORMANCE WAS NOT DEMONSTRATED**. For a constant 32-row committed sensor delta, source read work scaled upward with history ($O(N)$): 886,173 bytes at scale 128, 1,331,381 bytes at scale 512, and 3,114,165 bytes at scale 2048 due to full V10 validation (`PRAGMA integrity_check`, FK checks), growing metadata table rewrites, observation re-filtering, and Class A count prefix hash replaying.
 - **Holdings:** All Slice F (Foundation) and Slice I (Integrated Proof) actual implementation remains strictly **HELD** pending Owner evidence-based review of source witness, validation, and commitment strategies.
+
+---
+
+## M. Owner Decision: Capture Strategy B Redirection and Contract Amendment (2026-10-16)
+
+On 2026-10-16, the Owner authorized redirecting the incremental capture path to snapshot-first
+**Capture Strategy B** ("log the decision, amend plans then adapt current implementation and validate").
+
+> **Governance boundary:** This decision authorizes bounded adaptation and validation on existing
+> generated fixtures using the existing component comparison harness. It does **NOT** authorize production
+> adoption, archive flag activation, full Foundation or Integrated Proof (`BW-C20:I`) completion,
+> `BW-C03` production-dataset rehearsal, service deployment, or cleanup of held operational environments.
+> Capture Strategy B is **NOT** implemented until validated by empirical proof.
+
+### 1. Distinction: Capture Strategy B vs. Option B Roadmap DAG
+
+"Capture Strategy B" refers strictly to the architectural capture mechanism (snapshot-first staging
+using full database copies and logical projection, delegating chunk deduplication to mature storage
+engines), contrasting with Strategy A (per-writer incremental journal and stream-witness capture).
+It is **NOT** the Option B roadmap DAG:
+
+- The 20-workpackage roadmap graph selected in [Section L](#l-owner-decision-bw-c20-approval-option-b-dag-selection-and-synthetic-evaluation-brief-2026-10-06)
+  remains intact.
+- All 20-package dependency edges are preserved until specific future amendment; this redirection does
+  not bypass `BW-C20:F -> BW-C03`, `BW-C20:I -> BW-C10`, or `BW-C20:I -> BW-C17`.
+- No 21st workpackage is created; the implementation boundary is simplified within existing `BW-C20` roles.
+
+### 2. Contract Amendment: Active vs. Historical Acceptance Criteria
+
+For the declared scope of Capture Strategy B, active contract acceptance criteria are amended to reflect
+snapshot-first architecture, marking earlier strict requirements as historical:
+
+- **Historical Acceptance for Strategy B Scope:** The prior contract requirements in Sections D, F, and H
+  mandating strict routine-history-read avoidance, universal per-writer durable incarnation tracking, and
+  failing acceptance on routine full SQLite page copies or full validation rematerializations are
+  retained as historical planning records.
+- **Amended Strategy B Acceptance:** Capture Strategy B explicitly permits measured full SQLite Backup API
+  stepping (`sourceDb.backup()`), positive DLA logical projection, and whole-file processing/rebuilds,
+  relying on mature external chunking engines (e.g. Restic, Borg) to achieve destination incrementality.
+  Universal per-writer durable incarnation witnesses, custom delta protocols, and lost-witness
+  exceptional full-resync protocols are no longer default prerequisites for routine capture.
+
+### 3. Preserved Non-Negotiable Invariants
+
+All core data-integrity and security invariants remain strictly binding:
+
+- **Comprehensive Data Inclusion:** Coherent captured data must include ALL supported legitimate writes
+  across all declared categories (`N`, `T`, `R`, `A`). No data may be omitted to meet sizing targets.
+- **Source Containment & Immutability:** Backup capture must never mutate source databases or JSONL files.
+- **JSONL Semantics:** Byte-preserving JSONL handling, frozen v1 semantics, and v2 verbatim retention of
+  untouched, blank, and unparseable lines must be preserved without in-place modification.
+- **Strict Credential-Free Projection:** Raw SQLite databases contain session tokens, nonces, and
+  credentials. Raw SQLite files must **NEVER** be copied wholesale as engine payload or exposed in
+  engine-input staging roots. Private source snapshots remain separate from the payload; the
+  41-included/6-dropped table positive projection remains strictly mandatory.
+- **Security Boundaries:** Defensive exclusions (misplaced `.env`, `.key`), separately recoverable keys,
+  and trust domain isolation remain strict. Engine metadata skip limits (such as Restic `--ignore-inode`)
+  must not be overclaimed as bitrot or authenticity guarantees.
+
+### 4. Explicit Corrections to Architectural Proposal Traps
+
+To maintain rigorous safety and operational realism, the following boundary rules are explicitly confirmed:
+
+1. **Routine Verification vs. Clean-Host Disaster Recovery:** Routine capture publication requires
+   complete-success graph closure and independent readback verification of newly written objects within the
+   declared verification scope. Full clean-host scratch reconstruction is an initial qualification,
+   integrated proof (`BW-C20:I`), and disaster recovery drill (`BW-C18`/`BW-C19`) proof; it is **NOT** a
+   mandatory daily full-restore requirement.
+2. **Cadence, Coverage, and Separate Pipelines:** The all-category daily 24-hour start cadence (not a
+   hard recovery-point-age bound), full historical ledger coverage, and separate raw-media pipeline policies (`BW-C12`–`BW-C14`) remain
+   mandatory. Hypothetical discussions of Airflow or 2-year retention are non-binding context only, with zero
+   change to coverage or retention policies.
+3. **Overbudget Handling and No "Forever-Stale Success":** If a backup cycle exceeds time/capacity budgets
+   or fails on any category, no complete recovery point may be published. The prior recovery point remains
+   authoritative with an increasing age metric; capacity warnings and explicit growth requalification are
+   triggered. Backups cannot report success when publication is blocked.
+4. **Metric Accounting Separation:** Measurements must rigorously distinguish:
+   - Logical processing volume vs. physical disk/network I/O;
+   - Staging peak scratch space vs. cumulative write volume;
+   - Process RSS vs. archive payload capacity caps;
+   - Writer pause duration vs. overall backup cycle time.
+   Unavailable metrics must be explicitly labelled null/unavailable, never represented as zero. Universal
+   numeric performance thresholds are not established by this amendment.
+5. **System Quotas:** Existing system quotas (5,000 entries, 50 MiB per entry/row chunk, 512 MiB aggregate
+   uncompressed payload, 512 MiB uploaded ZIP cap) remain binding on applicable carriers unless explicitly
+   reviewed and adjusted. They must not be silently extended or waived for deduplicated repositories.
+6. **Writer Quiescence and Environmental Safety:** Quiescence across all writer roots requires careful,
+   lock-bounded coordination. Claims of "brief pause" must never interfere with real-time heater or
+   environmental control safety loops.
+7. **Encryption and Carrier Composition:** Repository encryption is distinct from application-level AES-ZIP
+   interoperability. Actual carrier composition must establish destination incrementality; freshly encrypted
+   ZIP archives do not automatically deduplicate in naive backend engines.
+8. **Selection Gates Held:** Dedicated tool selection gates (storage engine, archive format, key management)
+   remain held; synthetic and comparative evaluation is feasibility evidence, not production adoption.

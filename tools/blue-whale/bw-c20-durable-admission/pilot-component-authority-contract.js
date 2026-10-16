@@ -288,6 +288,7 @@ function sourceContractInventory({ continuityEnabled = false, birthEnabled = fal
       continuity: [...contracts.continuity, ...v10Closure]
     };
   }
+  // The eager suffix includes Snapshot-First B and its executable descendants.
   if (careEnabled) contracts = { ...contracts, care: [...contracts.care,
     ...require('./pilot-care-executable-source-suffix')] };
   return Object.freeze(Object.fromEntries(Object.entries(contracts).map(([kind, files]) =>
