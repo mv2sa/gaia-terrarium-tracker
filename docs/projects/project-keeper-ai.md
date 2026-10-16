@@ -2,14 +2,136 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "3.13.5 deployed healthy with exact Reports feedback delivered; app-only rollout verified at f6bbb0a7 with format 2 and zero restarts."
-next: "Owner/physical Android checks of saved snapshots, progress and short ranges; retain the held roadmap and #877 without activation."
-updated: "2026-10-15"
+current: "Integrated Gemini review and page-only follow-ups independently reviewed; exact-candidate full validation is next."
+next: "Pass the full local gate, merge normally, deploy disabled by default, verify revision/health, and safely clean merged work."
+updated: "2026-10-16"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## On-demand review and follow-ups execution brief (2026-10-15)
+
+The Owner authorizes this integrated milestone delivering KA-00 AI projection completion and KA-02
+on-demand Gemini review with meaningful insights and page-only follow-ups UI in a single, useful PR.
+App-only reviewed, gated, merged slice deployment is authorized. API key entry, model selection from
+the Google catalog, synthetic validation testing, and provider activation remain strictly the Owner's
+responsibility in protected Settings; no agent performs live calls or handles live keys.
+
+**Settled decisions and operational boundaries:**
+
+- **Issue #877 closed:** Tracking issue #877 was owner-closed on 2026-10-14 and remains closed.
+  Subsequent roadmap obligations continue within this active project tracker without reopening #877.
+- **Scope holds preserved:** Issue #945 (loading balance) is excluded from this slice. All other holds
+  remain active: no Raspberry Pi or hardware operations, no disaster recovery or schema migrations,
+  no care or sensor data rewrites, no host or OpenCode agent models changes, no OMOS changes, no
+  background cron pipelines, no persistent conversation history or retention expansion, no retired
+  computer vision subtracks, no autonomous device actuation, and no multi-provider routing tables.
+- **Model selection & protocol:** Configured exclusively in Owner Settings from compatible Google
+  catalog models (no report picker, no silent fallback). Active model identity is pinned per review
+  session. Synthetic test against Google with exact stored key revision and model must succeed before
+  enabling. Desired candidate is official paid `gemini-4-argon`
+  (`https://ai.google.dev/gemini-api/docs/models/gemini-4-argon`); never invent model IDs. Calls use
+  stateless `contents` with `store: false` logging override per official `/api/generate-content`
+  (logging override only, no zero operational retention claim) and structured request config
+  `generationConfig.responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: <JSON schema> } }`.
+  No remote chains or tools.
+- **Copy & provenance:** Provider terms accepted by Owner at key entry; review UI removes provider
+  retention boilerplate. Standard copy: *"AI can make mistakes. Check important findings against the
+  evidence."* and *"Gaia Terrarium Tracker provides environmental monitoring support, not veterinary
+  advice."* UI shows accessible provider (`Google`) and model provenance directly without generic placeholders.
+- **Ephemeral session lifecycle & limits:** Pinned immutable redacted report projection in server memory
+  (never parse rendered Markdown / recompute raw math). Session bound to exact same account, workspace,
+  and enclosure (no role bypass). Enforce current authorization every turn with post-await checks;
+  key/model changes revoke. Native ESM page-memory DOM state (no browser storage); refresh/close ends review
+  with best-effort `DELETE` cleanup, plus 30-minute idle and 2-hour lifetime fallback expiry. Maximum initial
+  turn plus 10 follow-up turns. Ceilings: 16,000 input tokens, 2,000 generation tokens including thinking
+  exact (Argon documentation warns low max output can truncate reasoning; never raise cap or fall back;
+  incompatible models rejected). Previous Q/A is untrusted context. Notes opt-in before prepare and fixed
+  per review; no photos or private paths. Strict whole-response 5-part schema, citation, and safety
+  validations on every turn. Explicit AI Save and saved history deferred in this slice; retains 12-week
+  roadmap future contract without activating retention. Configurable positive integer daily cap
+  (default 20 calls/day; unlimited held as future option); every outbound Google HTTP request counts;
+  current-day durable aggregates only; single outbound request globally; 30-second account cooldown;
+  no hidden retries. Demo uses synthetic fixtures only: zero key reads, zero outbound calls.
+- **Ownership lanes:** Backend fixer (`lib/keeper-ai/**`, `lib/services/keeper-ai.js`, `routes/keeper-ai.js`,
+  tests), Designer (`public` sources, styles, review UI, mobile reflow), Docs lane (owned paths), Parent
+  (integration, validation, read-only review, PR merge, app-only release).
+- **Verification gates:** Mock Google contract + 100% backend wiring tests; real UI journey (prepare
+  manifest display -> explicit consent -> initial turn -> validated insights -> evidence inspection ->
+  follow-ups on desktop and mobile keyboards at 320px); strict secret, auth, snapshot, race, privacy,
+  and cap gates; full `npm run ci:all` passing on integrated candidate before merge.
+
+### Focused verification checkpoint — not delivery acceptance
+
+The integration owner independently ran 122 backend tests with 100% coverage of the new Keeper AI
+modules, the server wiring checks, and 118 focused frontend tests. Frontend build, bundle, design,
+size, complexity, and architecture checks passed. Controlled toolset preparation succeeded after
+supported explicit lint-tool inputs and a private process-local umask; no host configuration or gate
+policy changed. Artifact review nevertheless found authorization/scope, provider accounting, and
+safety-contract gaps missed by those tests. Independent security review and corrections remain owed;
+the full integrated gate, final review, merge, deployment, and cleanup have not yet occurred.
+
+Independent security review reproduced credential resurrection during asynchronous requests,
+opted-out note leakage, missing target evidence, unsafe response acceptance, incomplete request
+accounting, and body-decode timeout failures using synthetic data only. All 13 findings are must-fix
+within this milestone, including the errors, Demo isolation, state-read and model-selection findings.
+Correction ownership is separated: service/state/auth and HTTP composition; Google transport and
+token accounting; deterministic projection/redaction and safety validation; and Designer-owned UI.
+The integration owner will rerun the adversarial regressions and obtain an independent re-review
+after all corrected writer lanes are reconciled. The deployed 3.13.5 application remains untouched.
+
+### Restart recovery and parent-owned Demo lane (2026-10-16)
+
+After the host restart, the Owner explicitly requested parent takeover of live Demo-session
+revalidation. The host reported the retained session idle; its partial changes were preserved and
+independently inspected. Current trusted session identity replaces stale request session tags before
+the existing read-only Demo-workspace check, including between provider dispatches and publication.
+The parent replaced a hand-copied wiring fixture with an actual server-composition test: activating
+Demo during token counting prevents generation and leaves validation unset. The focused wiring/Demo
+checks passed, as did all 520 Keeper tests with strict 100% new-backend coverage before that stronger
+wiring fixture. All eight updated mocked browser journeys also passed. Independent closure review
+is running; the exact integrated full gate and delivery steps remain owed. No provider was activated.
+
+### Independent closure approval (2026-10-16)
+
+The independent Oracle closure review approved the five final bounded findings: fresh production-wired
+Demo workspace revalidation, clinical versus factual-handoff classification, whitespace-safe lexical
+checks, post-turn authentication-loss invalidation, and canonical selected-period projection priority.
+The parent reran 520 tests across 26 Keeper suites with 100% statements, branches, functions and lines
+across the new backend modules, plus server wiring, architecture and coverage-ignore checks. The three
+original baseline-bound files remain byte-identical to `6117424a`; no new native-pilot or digest
+authorization is claimed. All eight mocked Keeper browser journeys passed after the final UI fixes.
+This approval does not assert live Google compatibility, complete natural-language safety, full-gate
+success or delivery. Exact-candidate `npm run ci:all` acceptance and remaining release steps are next.
+
+### Full-gate iteration evidence (2026-10-16)
+
+The full snapshot run with a test-compatible process-local umask passed all 15,400 Node tests
+(855 passed suites; five skipped suites and 19 skipped tests) and strict backend coverage. It still
+failed the structure stage on four new over-cap functions; no full-gate acceptance receipt was issued.
+The initial private-umask run had masked deliberately exposed permission fixtures and was not accepted.
+Transport parsing, response-schema checks and the Demo authorization decision were subsequently
+extracted into cohesive helpers without changing APIs, error codes, raw-response guards or callback
+timing. Parent-focused verification passed with 100% coverage, and the complexity, size, architecture
+and dead-code checks passed. The exact integrated full gate must run again on these final bytes.
+
+### Takeover checkpoint (2026-10-16)
+
+The Owner requested the original parent resume after a model fallback. Before acceptance, the parent
+is auditing fallback edits for privacy/safety regressions, broad suppression of browser errors, and
+changes to pinned reviewed source-binding tuples. Prior focused passes are not independent approval
+of those edits. Read-only lanes cover safety/source bindings, UI request lifecycle, and controlled
+gate execution. Production remains unchanged. The exact integrated full gate, independent final
+review, PR/merge, app-only deployment, revision/health checks and safe cleanup are still owed;
+Owner-only key entry, synthetic validation and manual activation remain unchanged.
+
+The parent independently verified the restored original authorization/source-binding bytes, 267
+authorization/canary tests, 23 new audit regressions, 201 focused UI tests, eight mocked Keeper browser
+journeys and seven style-guide visual checks. Actual generated reports with four to eight probes now
+produce bounded projections with explicit omissions. Final independent review and typed-fixture
+alignment remain in progress; these focused results do not replace the exact integrated full gate.
 
 ## Reports feedback execution brief (2026-10-15)
 
@@ -337,8 +459,8 @@ and no retention expansion or garbage collection.
 the exact Markdown download and no regeneration; confirm the tab ends after **What changed** and
 progress fills cumulatively; inspect honest partial values for short/sparse ranges, including narrow
 layouts and background/resume on physical Android. These human checks remain separate. Deployment does not claim
-Owner acceptance. Documentation acceptance is recorded separately in its PR receipt; issue #877 remains open for
-subsequent roadmap obligations.
+Owner acceptance. Documentation acceptance is recorded separately in its PR receipt; tracking issue #877 was owner-closed on
+2026-10-14 while subsequent roadmap obligations continue in this project tracker.
 
 ## Reports diligence delivered as 3.13.4 (2026-10-14)
 
@@ -961,9 +1083,10 @@ The core design principle is **strict separation between deterministic evidence 
    lights-on/off segmentation, event-response associations, and diagnostic evaluations are computed
    deterministically by server algorithms. Reports and diagnostics remain completely functional,
    informative, and exportable even when AI is absent, disabled, rate-limited, rejected, or unconfigured.
-2. **AI is bounded, optional interpretation:** Google Gemini (`gemini-3.8-flash`) acts strictly as an
-   analytical reader of structured deterministic projections. It cannot calculate new statistics, fetch
-   external data, execute shell commands, alter device configurations, or propose un-grounded hypotheses.
+2. **AI is bounded, optional interpretation:** A catalog-selected Google Gemini model configured in Owner
+   Settings acts strictly as an analytical reader of structured deterministic projections. It cannot calculate
+   new statistics, fetch external data, execute shell commands, alter device configurations, or propose
+   un-grounded hypotheses.
 3. **Whole-response safety and citation gating:** The AI output must strictly reference individual
    evidence IDs from the projection. If any citation is invalid, if the output schema fails, if
    forbidden safety language appears, or if an unsupported directional recommendation is made, the
@@ -1034,13 +1157,26 @@ and provides immediate access to both enclosure-specific and installation-wide e
 
 ## Provider, Key Lifecycle, and Security Boundaries
 
-Provider integration is restricted to a single provider and model to ensure predictable latency,
-reproducible outputs, and strict schema compliance.
+Provider integration is strictly restricted to validated Google models to ensure predictable latency,
+reproducible outputs, and strict schema compliance without provider-routing complexity.
 
 ### Model and Storage Invariants
 
-- **Fixed Model Identity:** Google `gemini-3.8-flash` exclusively. The system contains no model picker,
-  no dynamic model fallbacks, no provider routing table, and no support for alternative cloud or local models.
+- **Google-Only Catalog Selection in Owner Settings:** Model selection is restricted to validated
+  Google models from the official catalog, configured exclusively in Owner Settings. There is no
+  report-level picker, no user-level model selection, no silent fallbacks, and no non-Google providers.
+  The active model identity is pinned per dialogue session upon preparation.
+- **Candidate Models & Gemini 4 Argon:** The official Google `gemini-4-argon` stable paid model
+  (`https://ai.google.dev/gemini-api/docs/models/gemini-4-argon`) is the desired candidate if catalog
+  discovery and synthetic testing within token bounds succeed. Never invent model IDs; catalog
+  availability is not guaranteed. If `gemini-4-argon` is unavailable or rejected by bounds testing,
+  another validated Google-compatible model from the catalog must be explicitly selected and tested
+  by the Owner. OpenCode agent models remain completely untouched.
+- **Stateless API Protocol & Logging Override:** All calls use official Google `generateContent` with
+  stateless `contents` and request `store: false` logging override per official `/api/generate-content`
+  (as a logging override only; no claim of zero operational retention by provider). Structured output
+  uses request configuration `generationConfig.responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: <JSON schema> } }`.
+  Remote chains, Google Interactions, tools, and remote server caches are strictly prohibited.
 - **Write-Only Protected Storage:** The API key is entered exclusively in Owner Settings. It is written
   to an auth-protected local server file with `0600` permissions.
 - **Key Secrecy Invariants:** The API key is write-only in the frontend. It is never returned in API
@@ -1050,9 +1186,9 @@ reproducible outputs, and strict schema compliance.
   environment variables. Missing keys in storage mean the provider is unconfigured.
 - **Historical Oracle Separation:** Any legacy keys or configurations from Project Oracle are ignored and
   never imported or migrated.
-- **Dormant by Default:** The provider ships disabled. Saving or replacing a key does not enable AI.
-  Enablement is blocked until the exact stored key revision successfully executes a synthetic
-  structured-output validation call against Google.
+- **Dormant by Default & Activation Authority:** The provider ships disabled. Saving or replacing a key does
+  not enable AI. Enablement is blocked until the exact stored key revision successfully executes a synthetic
+  structured-output validation call against Google. Agent sessions never perform live API calls or handle live keys.
 - **Demo Mode Isolation:** When running in Demo Mode, all AI features utilize local committed synthetic
   fixtures. The server never reads the production key storage and executes zero outbound network calls.
 
@@ -1060,7 +1196,12 @@ reproducible outputs, and strict schema compliance.
 
 To eliminate attack surfaces and runaway execution, the integration enforces the following boundaries:
 
-- **No Open Chat:** No conversational memory, multi-turn chat loops, or freeform assistants.
+- **Bounded Page-Only Dialogue & Session Binding:** No open-ended freeform chat or unbounded assistant
+  memory. Reviews support an initial turn plus up to 10 follow-up turns constrained strictly to the
+  pinned deterministic report snapshot. All review operations (`prepare`, `turn`, `evidence`, `delete`)
+  are bound to the exact same authenticated account, workspace, and enclosure (with no Owner role bypass).
+  Dialogue state uses native ESM page-memory DOM state (no browser storage) and server ephemeral memory.
+  Refresh or navigation ends visible context with best-effort `DELETE` cleanup and server TTL fallback.
 - **No Tool or Function Calling:** The model cannot trigger external tools, search engines, web scraping,
   or internal server operations.
 - **No Autonomous Image Inspection:** Camera frames, photos, and timelapses are never submitted to the
@@ -1073,19 +1214,21 @@ To eliminate attack surfaces and runaway execution, the integration enforces the
 
 ## Privacy, PII Redaction, and Data-Use Disclosures
 
-### Data-Use Confirmation Modal
+### Data-Use Confirmation and UI Copy Standards
 
 When an Owner enters or replaces a Gemini API key, a mandatory confirmation modal appears before storage:
 
 - **Tier Acceptance:** Both paid and unpaid Google API keys are accepted without automated tier detection.
-- **Data-Use Disclosures:** Explicitly informs the Owner of Google's current API terms, specifically:
-  - Google retains API input and output payloads for up to 55 days for abuse monitoring.
-  - Data processed under unpaid tiers may be reviewed by human annotators and used to train Google models,
-    depending on Google's prevailing terms.
-  - A billing-enabled Cloud project uses Google's paid-service data-use terms; the Owner remains
-    responsible for reviewing the current provider terms for that project.
-- **No Unsupported Claims:** The app avoids all unsupported legal, privacy, or security claims (e.g.,
-  strictly avoids terms like "GDPR certified", "HIPAA compliant", "guaranteed safe", or "fully private").
+- **Data-Use Disclosures in Owner Settings:** Explicitly informs the Owner of Google's current API terms,
+  including operational retention policies and differences between paid and unpaid Cloud projects.
+  The app avoids all unsupported legal, privacy, or security claims (e.g. strictly avoids terms like
+  "guaranteed private" or "zero retention").
+- **Conversational UI Copy:** Provider retention boilerplate is removed from the conversational review UI.
+  Instead, review views display standard accessible copy:
+  - Accuracy: *"AI can make mistakes. Check important findings against the evidence."*
+  - Welfare: *"Gaia Terrarium Tracker provides environmental monitoring support, not veterinary advice."*
+- **Provider and Model Provenance:** The review UI displays accessible provider and model provenance directly
+  (e.g., "Google Gemini 4 Argon"), with no generic "model configured in Owner Settings" caption.
 
 ### Redaction and Sanitization Rules
 
@@ -1173,22 +1316,27 @@ installation-wide execution limits.
 ### Configuration and Observability
 
 - **Configurable Daily Call Cap:** The Owner configures an installation-wide daily invocation limit.
-  The setting includes an explicit "Unlimited" option; the default initial setting is Unlimited.
-- **Comprehensive Invocation Accounting:** Every call to the Google API increments the daily counter,
-  including synthetic connection tests, on-demand reviews, weekly scheduled runs, and manual retries.
-- **Token and Call Observability:** Settings displays total calls, prompt tokens consumed, and output
-  tokens generated for the current installation-local allowance day and the retained 30-day ledger.
+  The setting enforces a configurable positive integer cap with a default of 20 calls/day (an "Unlimited"
+  mode is held as a future roadmap option, not active in this slice).
+- **Comprehensive Invocation Accounting:** Every outbound HTTP request to Google counts toward the daily
+  allowance, including catalog discovery queries (`POST /models`), token counting (`countTokens`), synthetic
+  validation tests (`POST /test`), on-demand review turns (`POST /reviews/:id/turn`), and any client retries.
+- **Token Ceilings and Reasoning Bounds:** Enforces strict token ceilings of 16,000 input tokens and 2,000
+  generation tokens (including reasoning/thinking tokens) exact. Official Google documentation warns that low
+  maximum output tokens can truncate reasoning in models like `gemini-4-argon`. The system never raises the
+  agreed 2,000-token generation ceiling or implements implicit model fallbacks; any model candidate that
+  fails synthetic testing or truncates within bounds is clearly rejected.
+- **Durable Daily Aggregates (Current Slice):** Usage accounting persists current-day durable aggregates
+  (date, call count, prompt tokens, output tokens, thinking tokens) across server restarts. Historical 30-day
+  ledger logging is deferred and held for future roadmap milestones.
+- **Token and Call Observability:** Owner Settings displays total calls, prompt tokens, output tokens, and
+  thinking tokens consumed for the current installation-local allowance day alongside configured limits.
   No financial currency estimates are calculated or displayed.
-- **Single Installation Concurrency & Scheduling Priority:** Provider calls are strictly serialized to
-  exactly one active Gemini call install-wide at any given moment. Interactive on-demand work is prioritized
-  ahead of scheduled background work that has not yet started. Scheduled runs wait for active interactive
-  calls to complete before starting, and active calls run to completion without interruption.
+- **Single Installation Concurrency:** Outbound provider calls are strictly serialized globally to exactly
+  one active Google HTTP request install-wide at any given moment. Concurrent calls block and queue.
 - **Account Throttling:** A 30-second cooldown is enforced per account between manual AI invocations.
 - **No Hidden Provider Retries:** Provider network failures or HTTP errors immediately return an explicit
   failure to the caller. The system never silently burns tokens through automatic background retries.
-- **30-Day Sanitized Ledger:** Invocation metadata (timestamp, user ID, role, scope ID, call type, tokens,
-  and HTTP outcome) is persisted in a local 30-day rolling log. Zero prompt text or response bodies are
-  stored in the usage ledger.
 - **No Role Reserves:** There is no dedicated token allowance reserved for Owners; all accounts draw from
   the same shared daily ceiling.
 
@@ -1227,42 +1375,41 @@ installation-wide execution limits.
 
 ### Capability 1: On-Demand Evidence Review (MVP — KA-02)
 
-The primary interactive tool for keepers to analyze specific enclosure timeframes.
+The primary interactive tool for keepers to analyze specific enclosure timeframes with meaningful insights
+and bounded conversational follow-ups.
 
-- **Trigger:** Explicit user action only (click "Analyze Evidence").
-- **Query Options:** Five curated bounded prompt presets plus a single-turn custom question (max 1,500
-  characters). The presets are:
-  1. What changed
-  2. Why this appeared for review
-  3. Missing evidence
-  4. Equal-period comparison
-  5. Veterinarian handoff
-- **Timeframe Flexibility:** Operates across all ranges currently supported by the Data Report (current live
-  options: 7, 30, 90, and 365 days, plus custom date ranges up to one year).
-- **Section Selection:** All standard sections (climate summary, sensor coverage, lighting/misting events) are
-  included by default; keeper notes are strictly opt-in per execution.
+- **Trigger:** Explicit user action only (click "Analyze Evidence" on a completed report snapshot).
+- **Query Options:** Five curated bounded prompt presets (What changed, Why this appeared for review,
+  Missing evidence, Equal-period comparison, Veterinarian handoff) plus custom questions (max 1,500 characters).
+  Supports an initial turn plus up to 10 follow-up turns per review dialogue session (max 10 follow-ups).
+- **Timeframe Flexibility:** Operates across all ranges supported by the Reports workspace (presets 3, 7,
+  14, 30, 90, and 365 days, plus custom date ranges up to 366 inclusive civil dates per authoritative contract).
+- **Section Selection:** Standard sections (climate summary, sensor coverage, lighting/misting events) are
+  included by default; keeper notes are strictly opt-in per execution before preparation and fixed per review.
 - **Single Source of Truth Projection:** The AI projection is extracted directly from the shared structured
   report model. It never parses rendered Markdown or re-computes raw sensor math.
 - **Deterministic Evidence IDs:** Every summary claim, table row, and metric in the projection is assigned a
   unique alphanumeric evidence ID (e.g., `E-TEMP-01`, `E-EVENT-04`).
-- **Pre-Flight Manifest:** Displays a pre-send summary in the review form showing the selected date range,
-  selected report sections, fact and record counts, compaction and omission state, destination provider,
-  and a prominent keeper-notes inclusion warning prior to API transmission (it does not show the raw
-  payload or make uncommitted token-count promises).
+- **Server Manifest & Flow:** Preparation (`POST /reviews/prepare`) first pins the projection on the server
+  and returns the server manifest (zero outbound calls). The UI presents the server manifest (scope, date bounds,
+  sections, record/evidence counts, compaction/omissions, model provenance, and notes warning). Explicit user
+  consent is confirmed before the initial turn request is transmitted.
 - **Deterministic Compaction:** When telemetry and historical evidence approach context boundaries:
   - Numeric and structured telemetry summaries compact through a versioned deterministic policy.
   - Keeper-authored items (such as log notes) are never truncated mid-record: whole items are retained or
     whole items are omitted with explicit omission counts and date bounds.
   - Telemetry evidence is never vaguely aggregated away; all compactions and omissions are explicitly reported
     in the projection manifest.
-- **Fixed Five-Part Response Schema:** The response must strictly adhere to a validated five-part structure:
-  1. `answer`: Direct, concise answer to the user query or preset. Health, diagnostic, injury, or emergency
-     inquiries refuse diagnostic advice, issue a veterinary referral, and summarize available objective observations.
+- **Fixed Five-Part Response Schema:** Every turn response must strictly adhere to a validated five-part structure:
+  1. `answer`: Direct, concise answer synthesizing independently computed coverage, probe, window, event,
+     and target evidence—not report paraphrasing, medical advice, unfounded causation, or new statistics.
+     Health, diagnostic, injury, or emergency inquiries refuse diagnostic advice, issue a veterinary referral,
+     and summarize available objective observations.
   2. `evidence_backed_findings`: Array of distinct findings derived strictly from the projection. Each finding
-     includes individual evidence IDs, an assigned neutral review-order label, and an uncalibrated model-confidence
-     indicator (`High`, `Medium`, or `Low`). Gated directional environment suggestions (if compliant with all
-     prerequisites) may be included as a bounded field associated with findings/answer, but do not alter or
-     replace the fixed five parts.
+     includes individual evidence IDs, an assigned neutral review-order label (`Review first`, `Review next`,
+     `Context`), and an uncalibrated model-confidence indicator (`High`, `Medium`, or `Low`). Gated directional
+     environment suggestions (if compliant with all prerequisites) may be included as a bounded field associated
+     with findings/answer, but do not alter or replace the fixed five parts.
   3. `missing_limited_evidence`: Explicit inventory of missing data, sensor gaps, unmeasured parameters, or
      truncated intervals.
   4. `manual_questions_checks`: Suggested physical or manual inspection checks for the human keeper to verify
@@ -1272,12 +1419,19 @@ The primary interactive tool for keepers to analyze specific enclosure timeframe
 - **Strict Validation Gating:** If the response violates JSON schema, contains unresolvable evidence IDs,
   uses forbidden safety copy, prescribes exact numerical settings or hardware modifications, or offers
   unsanctioned directional advice, the entire response is rejected.
-- **Lifecycle & Storage:**
-  - Active responses reside ephemerally in server memory for ~30 minutes.
-  - Users may download the response locally as Markdown.
-  - Explicit confirmed Save action persists the exact redacted projection, redacted user question, validated
-    response, provenance, and token usage to disk for 12 weeks.
-  - Saved reports have no manual early deletion.
+- **Lifecycle, Ephemeral Storage & Session Binding:**
+  - Review operations (`prepare`, `turn`, `evidence`, `delete`) are strictly bound to the exact same
+    authenticated user account, active workspace, and enclosure (with no Owner role bypass). Authorization
+    is enforced upon receipt and post-await; database restore, key deletion, or model change immediately
+    revokes all active sessions.
+  - A review session is permanently pinned to its snapshot ID; generating a newer report snapshot does not
+    silently substitute evidence into an active review.
+  - Client state uses native ESM page-memory DOM state only (no browser storage or disk persistence).
+  - Refreshing or navigating away ends visible context with best-effort `DELETE` cleanup; server enforces
+    fallback TTL (30-minute idle timeout, 2-hour total lifetime cap).
+  - Previous Q/A dialogue history is untrusted context, never facts.
+  - Explicit AI Save and saved history are deferred in this slice; retains the original 12-week roadmap
+    future contract without activating or expanding retention.
 
 ### Capability 2: Weekly Scheduled Reports (KA-03)
 
@@ -1626,7 +1780,7 @@ tracker amendment.
   and token usage.
 - **Visual Attribution & Audit Metadata:** All AI-generated content bears a clear, compact visible attribution
   badge: `Keeper AI`. Accessible inspection details and export metadata include:
-  - Provider identity (`Google`), model name (`gemini-3.8-flash`), and model version.
+  - Provider identity (`Google`), model name, and model version.
   - Prompt version and response schema version.
   - Exact generation timestamp.
   - Invoking user display name and assigned role.
@@ -1659,11 +1813,11 @@ To eliminate architectural debt and confusion:
 
 | ID | Status | Deliverable | Acceptance Evidence Path |
 | --- | --- | --- | --- |
-| KA-00 | Deterministic slice delivered; AI-specific foundation deferred | Shared deterministic report model, contracts and synthetic fixtures; AI-specific projection/redaction/citation indexing remains deferred. | Model/export parity, adversarial reads, strict coverage, independent review and all 39 local gates pass; delivered as 3.13.1/4cef1409, format 2. |
+| KA-00 | In progress (AI projection completion) | Shared deterministic report model, contracts and synthetic fixtures; AI-specific projection/redaction/citation indexing remains deferred. | Model/export parity, adversarial reads, strict coverage, independent review and all 39 local gates pass; delivered as 3.13.1/4cef1409, format 2; current AI projection completion integrated with KA-02 candidate in progress. |
 | KA-01 | Delivered; Owner acceptance pending | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | UI/DOM, desktop/mobile/200% reflow, same-evidence download, visual baselines and independent review pass; healthy app-only delivery verified. |
 | KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
 | KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
-| KA-02 | Planned | On-demand Evidence Review MVP: Gemini client, key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, and 12w save. | Integration tests with mocked Google API; Owner synthetic live smoke; rejection tests for schema/safety/citation failures; usage cap enforcement; functions cleanly without camera CV evidence; CV branch retired. |
+| KA-02 | In progress | On-demand Evidence Review: catalog-selected Google model, key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights, page-only followups UI. | Mocked Google integration tests, 100% backend wiring, real UI manifest/insights/followups journey, strict security/privacy/cap gates, and full npm run ci:all in progress. |
 | KA-03 | Planned | Saturday 05:00 local weekly pipeline, 7-day comparative analysis, per-scope AI opt-in, 12-week retention, and ENOSPC/atomic write isolation. | Scheduled cron tests, DST/timezone boundary tests, catch-up logic tests, disk failure isolation, and simulated weekly sweeps; functions cleanly without camera CV evidence; CV branch retired. |
 | KA-04 | Planned | Deterministic Fleet Review Queue, `baskingProbes` configuration, review state tracking, and optional read-only AI queue briefing. | Triage logic tests, rolling 24h window tests, basking probe separation tests, shared "Reviewed" persistence, and AI briefing tests. |
 | KA-05 | Planned | Grounded Troubleshooter: diagnostic fact collectors, curated Gaia runbook mappings, and strict step-ordering AI explanations. | Subsystem diagnostic tests (Pi, camera, report, backup); hallucination guards; strict rejection when runbooks are missing. |
@@ -1721,8 +1875,8 @@ Timelapse Stabilization project)                                           v
 The following capabilities are explicitly outside the scope of Project Keeper AI:
 
 - Multi-provider LLM routing, provider fallback chains, or local Ollama execution.
-- User-selectable model pickers or arbitrary model testing interfaces.
-- Freeform open chat, conversational memory, or interactive chatbots.
+- User-selectable model pickers in report views or arbitrary non-Google provider testing interfaces (Google-compatible catalog selection is restricted to Owner Settings).
+- Unbounded freeform chat, permanent conversational memory, or autonomous interactive agents (dialogue is strictly page-only, bounded to an initial turn plus up to 10 follow-up turns per report snapshot).
 - Autonomous multimodal image, camera frame, or timelapse video interpretation.
 - Frame evidence, camera quality reporting, and weekly sampled-best playback in care reports (subtrack retired 2026-10-09).
 - Timelapse video 2D stabilization (moved to standalone [Project Timelapse Stabilization](project-timelapse-stabilization.md)).

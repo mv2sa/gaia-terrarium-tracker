@@ -62,6 +62,11 @@ import { bindResidentsControls } from './app/features/residents/index.js';
 import { appState } from './app/app-state.js';
 import { appContext } from './app/runtime-context.js';
 import { currentRole, fetchAuthRole } from './app/features/auth/role.js';
+import { createKeeperApi } from './app/features/keeper-ai/api.js';
+import { canUseKeeperProvider, keeperIdentityKey } from './app/features/keeper-ai/identity.js';
+import { createDemoKeeperApi, routeKeeperReviewApi } from './app/features/keeper-ai/demo.js';
+import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from './app/features/keeper-ai/review.js';
+import { bindKeeperSettings, invalidateKeeperSettings, loadKeeperSettings as loadKeeperSettingsFeature } from './app/features/keeper-ai/setup.js';
 import { init as initBrowserCompatibility, installScopedFetch } from './app/core/browser-compatibility.js';
 import { initializeAppShell as initializeAppShellFeature } from './app/core/app-shell-initialization.js';
 import { markAppShellFailed, markAppShellReady } from './app/core/loading-splash.js';
@@ -297,12 +302,27 @@ function invalidateLightboxMedia() { return invalidateLightboxMediaFeature(appCo
 
 const reportRequests = createReportRequests({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
 const { requestReport, requestLatestReport, requestReportProgress } = reportRequests;
+const getKeeperReportContext = () => ({ snapshot: appState.reportsView?.snapshot, scopeId: appState.activeTerrarium,
+  blocked: Boolean(appState.reportsView?.scopeBlocked), demo: appState.demoModeActive,
+  epoch: [appState.evidenceEpoch, keeperIdentityKey(appState.auth)].join('|') });
+const keeperApi = createKeeperApi({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
+const keeperReviewApi = routeKeeperReviewApi(keeperApi, createDemoKeeperApi(getKeeperReportContext), () => appState.demoModeActive);
+const keeperReviewPorts = { api: keeperReviewApi, getReportContext: getKeeperReportContext, getActiveTabId,
+  canUseProvider: () => canUseKeeperProvider(appState.auth), getIdentityKey: () => keeperIdentityKey(appState.auth) };
+function loadKeeperSettings() {
+  if (getActiveTabId() !== 'tab-settings' || appState.activeSettingsSubPage !== 'data-support') return;
+  return loadKeeperSettingsFeature(appContext);
+}
 
 function syncReportsScopeToUrl(scopeId) {
   return tabUrlController.syncReportsScopeToUrl(scopeId);
 }
 
-function enterReports(options) { return enterReportsFeature(appContext, options); }
+function enterReports(options) {
+  const result = enterReportsFeature(appContext, options);
+  void enterKeeperReview(appContext);
+  return result;
+}
 function invalidateReports(options = {}) { return invalidateReportsFeature(appContext, options); }
 async function fetchTerrariums(...args) {
   const result = await fetchTerrariumsFeature(...args);
@@ -488,6 +508,7 @@ Object.assign(appContext.actions, {
     loadSensorAssignment,
     checkRenderStatus,
     loadArchivePage,
+    loadKeeperSettings,
     loadOverviewReading,
     resetOverviewReading,
     resetArchive,
@@ -521,6 +542,7 @@ Object.assign(appContext.actions, {
 });
 
 initReportsFeature(appContext);
+initKeeperReview(appContext, keeperReviewPorts);
 
 bindAppWhitespaceNormalization(typeof document !== 'undefined' ? document : null);
 bindOverview(appContext);
@@ -613,8 +635,20 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
     bindTrendsFeature(ctx);
 
     // 10a. Reports workspace controls use explicit, already-scoped acquisition ports.
-    const reportPorts = { requestReport, requestLatestReport, requestReportProgress, syncReportsScopeToUrl, getActiveTabId };
+    const reportPorts = { requestReport, requestLatestReport, requestReportProgress, syncReportsScopeToUrl, getActiveTabId,
+      onReportSnapshot: () => keeperSnapshotChanged(ctx),
+      onReportInvalidated: options => {
+        invalidateKeeperReview(ctx, options);
+        if (['scope', 'evidence-reset', 'registry-change', 'pagehide', 'unbind'].includes(options.reason)) invalidateKeeperSettings(ctx);
+      },
+      isReviewBusy: () => Boolean(ctx.state.keeperReview?.busy) };
     bindReportsFeature(ctx, reportPorts, { signal: effectiveSignal });
+    bindKeeperReview(ctx, keeperReviewPorts, { signal: effectiveSignal });
+    bindKeeperSettings(ctx, { api: keeperApi, isOwner: () => appState.auth?.role === 'owner',
+      isAuthenticated: () => canUseKeeperProvider(appState.auth),
+      isDemo: () => appState.demoModeActive, getContextKey: () => getKeeperReportContext().epoch + '|' + appState.demoModeActive,
+      configurationChanged: () => invalidateKeeperReview(ctx, { reason: 'settings' }),
+      showConfirmDialog: (...args) => showConfirmDialog(...args) }, { signal: effectiveSignal });
 
     // 11. Timelapse last BEFORE initial checkRenderStatus
     initRenderStatusFeature(ctx, renderStatusPorts, { signal: effectiveSignal });

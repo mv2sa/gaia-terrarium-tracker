@@ -8,16 +8,18 @@ const os = require('os');
 const path = require('path');
 
 const {
-  ROUTE_POLICY_TABLE,
   buildPolicyEntries,
   classifyRoute,
   CLASSIFICATIONS
 } = require('../lib/authorization');
+const {
+  COMPOSED_ROUTE_POLICY_TABLE
+} = require('../lib/keeper-ai/authorization-policy');
 const { trackTempDir, cleanupTempDirs } = require('./temp-dir-cleanup')(fs);
 
 afterAll(cleanupTempDirs);
 
-const POLICY_ENTRIES = buildPolicyEntries(ROUTE_POLICY_TABLE);
+const POLICY_ENTRIES = buildPolicyEntries(COMPOSED_ROUTE_POLICY_TABLE);
 
 const EXEMPT_METHODS = new Set(['_ALL']);
 const EXEMPT_PATHS = new Set();

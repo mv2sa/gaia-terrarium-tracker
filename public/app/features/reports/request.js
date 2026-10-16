@@ -114,6 +114,7 @@ export async function generateReport(ctx, selection) {
     if (!current()) return;
     view.result = report;
     view.snapshot = snapshot;
+    ports.onReportSnapshot?.();
     view.saveUncertain = false;
     view.installationTimezone = report.period.timezone;
     renderProgress(doc, {}, { complete: snapshot.status === 'saved' });

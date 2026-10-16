@@ -1,0 +1,103 @@
+export const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const text = value => typeof value === 'string' && value.length <= 16000;
+const strings = value => Array.isArray(value) && value.length <= 100 && value.every(text);
+const list = values => `<ul>${values.map(value => `<li>${escapeText(value)}</li>`).join('')}</ul>`;
+const facts = pairs => `<dl class="keeper-facts">${pairs.map(([label, value]) => `<div><dt>${escapeText(label)}</dt><dd>${escapeText(value)}</dd></div>`).join('')}</dl>`;
+const evidenceViews = ids => `<div class="keeper-evidence-list">${ids.map(id => `<div><button type="button" class="btn tertiary" data-keeper-evidence="${escapeText(id)}">Inspect fact ${escapeText(id)}</button><div data-keeper-fact="${escapeText(id)}" class="keeper-fact" role="status" hidden></div></div>`).join('')}</div>`;
+
+export function keeperError(error) {
+  const code = String(error?.code || '');
+  if (/DAILY|BUDGET|REQUEST_LIMIT/.test(code)) return 'The daily provider request limit has been reached. Try again on the next usage day, or ask the Owner to review the limit.';
+  if (/COOLDOWN/.test(code)) {
+    const seconds = Number(error?.retryAfter);
+    return `${Number.isFinite(seconds) && seconds > 0 ? `Wait ${seconds} ${seconds === 1 ? 'second' : 'seconds'}` : 'Wait a little'} between AI requests before trying again. This pause applies to this account; no automatic retry will run.`;
+  }
+  if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'Google is limiting requests. Wait before trying again. No automatic retry will run.';
+  if (/BUSY|IN_PROGRESS|CONCURRENT|CAPACITY/.test(code)) return 'Another AI request is running or the review service is at capacity. Wait before trying again.';
+  if (code === 'EVIDENCE_NOT_FOUND') return 'This pinned fact could not be retrieved. Check the saved report or start a new review.';
+  if (/EXPIRED|NOT_FOUND|CONTEXT|SNAPSHOT|STALE/.test(code) || error?.status === 410) return 'This review has ended or its report has changed. Start a new review from the displayed saved report.';
+  if (/REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(code)) return 'The AI response could not be validated and has not been shown. You can try again; no raw response is displayed.';
+  if (/TOKEN|INPUT_TOO|FOLLOWUP|TURN_LIMIT/.test(code)) return 'This conversation has reached its question or token limit. Start a new review with a shorter question if needed.';
+  if (/MODEL|INCOMPATIBLE/.test(code)) return 'The selected model is unavailable, incompatible, or needs a new test. Ask the Owner to refresh candidates and test the selected model. No other model was used.';
+  if (/KEY|TEST|VALIDAT/.test(code)) return 'The saved key and selected model have not passed the required test. The Owner must check setup and test again.';
+  if (/DISABLED|NOT_ENABLED|UNCONFIGURED|NOT_CONFIGURED/.test(code)) return 'Keeper AI is not enabled. The Owner can connect and test a model in Keeper AI Settings.';
+  if (/SCOPE|TERRARIUM|FORBIDDEN|UNAUTHORIZED/.test(code) || [401, 403].includes(error?.status)) return 'This account or enclosure cannot use this review. Check the selected enclosure and your access, then start again.';
+  if (/CONSENT/.test(code)) return 'Review the send information and confirm your consent before continuing.';
+  if (code === 'INVALID_SETTINGS') return 'These settings were not accepted. Refresh candidates, check the selected model and daily limit, then try again.';
+  if (/TIMEOUT/.test(code) || error?.name === 'AbortError') return 'The request did not finish in time. No automatic retry will run. You can try again.';
+  return 'Keeper AI could not complete this request. Your records are unchanged. Try again when ready; no automatic retry will run.';
+}
+
+export function usageText(usage = {}, limit) {
+  return `${Number.isInteger(usage.calls) ? `${usage.calls}${limit ? ` / ${limit}` : ''} provider requests` : 'Provider request count unavailable'}${usage.day ? ` · ${usage.day}` : ''} · ${usage.prompt_tokens ?? 0} prompt tokens · ${usage.output_tokens ?? 0} output tokens · ${usage.thinking_tokens ?? 0} thinking tokens`;
+}
+
+function describe(value) {
+  if (value == null) return 'None';
+  if (Array.isArray(value)) return value.length ? value.map(describe).join('; ') : 'None';
+  if (typeof value === 'object') return Object.entries(value).map(([key, item]) => `${key.replace(/_/g, ' ')}: ${describe(item)}`).join('; ') || 'None';
+  return String(value);
+}
+
+export function manifestHtml(manifest, question) {
+  const period = manifest.period || {};
+  return `<p class="keeper-question-copy">${escapeText(question)}</p>${facts([
+    ['Enclosure', manifest.scope_name], ['Dates', typeof period === 'string' ? period : `${period.startDate || period.start_date || 'Not provided'} – ${period.endDate || period.end_date || 'Not provided'}${period.timezone ? ` · ${period.timezone}` : ''}`],
+    ['Provider / model', `${manifest.model.id === 'local-synthetic' ? 'Local demo — no provider request' : 'Google'} · ${manifest.model.name || manifest.model.id} (${manifest.model.id})`],
+    ['Selected sections', describe(manifest.sections)], ['Evidence facts', manifest.evidence_count], ['Records', manifest.record_count],
+    ['Notes', manifest.notes_included ? 'Included · note text will be sent' : 'Excluded'],
+    ['Compaction', typeof manifest.compaction === 'boolean' ? (manifest.compaction ? 'Some records summarized or bounded to fit this review' : 'No compaction') : describe(manifest.compaction)], ['Omissions', describe(manifest.omissions)]
+  ])}`;
+}
+
+export function validatePrepared(data) {
+  const m = data?.manifest;
+  if (!text(data?.review_id) || !data.review_id || !text(m?.snapshot_id) || !m.snapshot_id || !text(m.scope_name)
+    || !text(m.model?.id) || !m.model.id || !Array.isArray(m.sections)
+    || !Number.isInteger(m.evidence_count) || !Number.isInteger(m.record_count)
+    || typeof m.notes_included !== 'boolean' || !Number.isFinite(Date.parse(data.expires_at))) {
+    throw Object.assign(new Error('Invalid prepared review'), { code: 'RESPONSE_INVALID' });
+  }
+  return data;
+}
+
+export function validateTurn(data, prepared) {
+  const response = data?.response;
+  if (data?.review_id !== prepared.review_id || data.snapshot_id !== prepared.manifest.snapshot_id
+    || !text(response?.answer) || !response.answer.trim()
+    || !Array.isArray(response.evidence_backed_findings) || response.evidence_backed_findings.length > 30
+    || !response.evidence_backed_findings.every(finding => text(finding.title) && text(finding.detail) && strings(finding.evidence_ids)
+      && ['Review first', 'Review next', 'Context'].includes(finding.review_order) && ['High', 'Medium', 'Low'].includes(finding.confidence))
+    || !['missing_limited_evidence', 'manual_questions_checks', 'approved_source_views'].every(key => strings(response[key]))
+    || data.provenance?.provider !== 'Google' || data.provenance?.model !== prepared.manifest.model.id
+    || ![undefined, 'provider', 'local_boundary'].includes(data.provenance.execution)
+    || data.provenance.snapshot_id !== data.snapshot_id || !Number.isFinite(Date.parse(data.provenance.generated_at))
+    || !Number.isInteger(data.remaining_followups) || data.remaining_followups < 0 || data.remaining_followups > 10) {
+    throw Object.assign(new Error('Invalid review response'), { code: 'RESPONSE_INVALID' });
+  }
+  return data;
+}
+
+function findingsHtml(findings, local) {
+  if (!findings.length) return `<section class="keeper-response-section"><h4>Report findings</h4><p>${local ? 'No report findings were generated for this locally handled question.' : 'No evidence-backed findings were returned for this question.'}</p></section>`;
+  return `<div class="keeper-findings">${findings.map(f => `<section class="keeper-finding"><span class="keeper-label">${escapeText(f.review_order)}</span><h4>${escapeText(f.title)}</h4><p>${escapeText(f.detail)}</p><details class="keeper-disclosure"><summary>Supporting evidence · ${f.evidence_ids.length} ${f.evidence_ids.length === 1 ? 'fact' : 'facts'}</summary>${local ? '' : `<p class="evidence-meta">Model confidence: ${escapeText(f.confidence)} · uncalibrated, not a measured probability.</p>`}${evidenceViews(f.evidence_ids)}</details></section>`).join('')}</div>`;
+}
+
+function provenanceHtml(p, local) {
+  const summary = local ? 'Handled locally · No Google request' : `${p.model === 'local-synthetic' ? 'Local synthetic demo' : 'Google'} · ${escapeText(p.model)}`;
+  const metadata = local ? [['Configured model (not used for this response)', p.model]] : [['Model version', p.model_version || 'Not supplied']];
+  return `<details class="keeper-disclosure keeper-provenance"><summary>${summary} · ${escapeText(p.generated_at)}</summary>${facts([...metadata, ['Prompt version', p.prompt_version], ['Response format', p.schema_version]])}</details>`;
+}
+
+export function turnHtml(data, question, index) {
+  const r = data.response;
+  const p = data.provenance;
+  const local = p.execution === 'local_boundary';
+  return `<article class="keeper-turn" aria-labelledby="keeper-answer-${index}"><p class="evidence-eyebrow">${index ? 'Follow-up' : 'Initial review'}${local ? ' · Handled locally · No Google request' : ''}</p><p class="keeper-question-copy">${escapeText(question)}</p>
+    <h3 id="keeper-answer-${index}" tabindex="-1">${local ? 'About this question' : index ? 'A closer look' : 'What stands out'}</h3><p class="keeper-answer">${escapeText(r.answer)}</p>
+    ${findingsHtml(r.evidence_backed_findings, local)}
+    <section class="keeper-response-section"><h4>Missing or limited evidence</h4>${r.missing_limited_evidence.length ? list(r.missing_limited_evidence) : `<p>${local ? 'No additional evidence limits were listed for this local response.' : 'No additional limitations were listed by the model.'} Check the report’s coverage and omissions.</p>`}</section>
+    <section class="keeper-response-section"><h4>Questions and manual checks</h4>${r.manual_questions_checks.length ? list(r.manual_questions_checks) : '<p>No additional checks were proposed.</p>'}</section>
+    <details class="keeper-disclosure" data-keeper-approved-sources><summary>Approved source views</summary>${r.approved_source_views.length ? evidenceViews(r.approved_source_views) : `<p>${local ? 'No report facts were cited for this local response.' : 'No additional source view was listed.'}</p>`}</details>
+    ${provenanceHtml(p, local)}</article>`;
+}

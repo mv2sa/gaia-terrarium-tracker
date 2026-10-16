@@ -1,0 +1,603 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createKeeperApi } from '../../public/app/features/keeper-ai/api.js';
+import { bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from '../../public/app/features/keeper-ai/review.js';
+import { keeperError, validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
+import { createDemoKeeperApi, routeKeeperReviewApi } from '../../public/app/features/keeper-ai/demo.js';
+import { canUseKeeperProvider, keeperIdentityKey } from '../../public/app/features/keeper-ai/identity.js';
+import { report, snapshot, deferred, changes } from './helpers/reports-test-context.js';
+
+const el = id => document.getElementById(id);
+const settle = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
+const submit = id => el(id).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+const VETERINARIAN_PRESET = 'Prepare a factual handoff I could share with a veterinarian using only this saved report: recorded observations, dates, measurements, gaps, and questions. Do not diagnose. Do not recommend treatment. Keep this handoff factual; environmental monitoring is not veterinary advice.';
+const rejectedStatus = (status, code) => ({ ok: false, status, json: async () => ({ code, message: 'Synthetic private error details must not render' }) });
+let ctx, controller, c, api, requests, status, prepared, response, fact, fail, pending, storageSpy, auth;
+const reviewPorts = (adapter = api) => ({ api: adapter, getReportContext: () => c, getActiveTabId: () => 'tab-reports',
+  canUseProvider: () => canUseKeeperProvider(auth), getIdentityKey: () => keeperIdentityKey(auth) });
+
+function responseFixture() {
+  return { review_id: 'review-1', snapshot_id: 'snapshot-1', response: {
+    answer: 'The upper probe’s small mean change needs the coverage context: only two complete dates are comparable. A stable mean does not establish stable conditions during the gaps.',
+    evidence_backed_findings: [{ title: 'Read the mean alongside coverage', detail: 'The mean changed by 0.04 °C while coverage increased from 50% to 75%. Check the missing intervals before comparing the dates.', evidence_ids: ['probe-coverage'], review_order: 'Review first', confidence: 'Medium' }],
+    missing_limited_evidence: ['Only two complete dates are comparable; the report cannot explain conditions in missing intervals.'],
+    manual_questions_checks: ['Check whether the evening gaps coincide with a probe connectivity issue.'],
+    approved_source_views: ['probe-coverage'] },
+    provenance: { provider: 'Google', model: 'gemini-example', model_version: 'example-001', execution: 'provider', generated_at: '2026-10-15T12:00:00Z', prompt_version: 'v1', schema_version: 'v1', snapshot_id: 'snapshot-1' },
+    usage: { prompt_tokens: 1200, output_tokens: 250, thinking_tokens: 30, total_tokens: 1480 }, remaining_followups: 10 };
+}
+
+beforeEach(() => {
+  const template = document.createElement('template');
+  template.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
+  document.body.replaceChildren(template.content.querySelector('#tab-reports'));
+  controller = new AbortController();
+  auth = { enabled: true, authenticated: true, userId: 'synthetic-owner', role: 'owner' };
+  c = { snapshot: snapshot(report('orchard', { changes: changes() })), scopeId: 'orchard', blocked: false, demo: false, epoch: 1 };
+  status = { configured: true, enabled: true, validated: true, model: 'gemini-example', model_name: 'Gemini example', daily_limit: 20, usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } };
+  prepared = { review_id: 'review-1', manifest: { scope_name: 'Example orchard', period: report().period, model: { id: 'gemini-example', name: 'Gemini example' }, sections: ['Sensors', 'Targets'], evidence_count: 12, record_count: 24, compaction: true, omissions: ['Photos excluded'], notes_included: false, snapshot_id: 'snapshot-1' }, expires_at: new Date(Date.now() + 1800000).toISOString(), limits: status.limits };
+  response = responseFixture();
+  fact = { id: 'probe-coverage', label: 'Upper air comparable-date coverage', value: '50% → 75%; 2 comparable dates', section: 'Sensors' };
+  fail = null;
+  pending = null;
+  requests = [];
+  api = createKeeperApi({ apiPathForTerrarium: (path, scope) => `${path}?terrarium=${encodeURIComponent(scope)}`, fetch: vi.fn(async (url, init) => {
+    const path = new URL(url, 'http://localhost').pathname;
+    requests.push({ url, ...init, body: init.body ? JSON.parse(init.body) : undefined });
+    if (fail && path.endsWith(fail.path)) return { ok: false, status: fail.status || 400, json: async () => ({ code: fail.code, message: '<script>private raw provider text</script>' }) };
+    if (pending && path.endsWith(pending.path)) {
+      const override = await pending.promise;
+      if (override) return override;
+    }
+    if (path.endsWith('/turn') && response.provenance.execution !== 'local_boundary') {
+      status.usage.calls += 2;
+      for (const key of ['prompt_tokens', 'output_tokens', 'thinking_tokens']) status.usage[key] = (status.usage[key] || 0) + response.usage[key];
+    }
+    let data = path.endsWith('/status') ? status : path.endsWith('/prepare') ? prepared : path.endsWith('/turn') ? response
+      : path.includes('/evidence/') ? fact : { deleted: true };
+    return { ok: true, json: async () => structuredClone(data) };
+  }) });
+  ctx = { state: {}, deps: { document }, actions: {} };
+  bindKeeperReview(ctx, reviewPorts(), { signal: controller.signal });
+  storageSpy = vi.spyOn(Storage.prototype, 'setItem');
+});
+afterEach(() => { controller.abort(); vi.restoreAllMocks(); vi.useRealTimers(); document.body.replaceChildren(); });
+
+async function prepareReview() {
+  await enterKeeperReview(ctx);
+  submit('keeper-prepare-form');
+  await settle();
+}
+async function generate() {
+  await prepareReview();
+  el('keeper-send-consent').checked = true;
+  el('keeper-send-consent').dispatchEvent(new Event('change'));
+  el('keeper-generate').click();
+  await settle();
+}
+
+async function postTurnStatusGate(followup = false) {
+  if (followup) await generate();
+  else await prepareReview();
+  response.response.answer = 'VALIDATED TURN STILL WAITING FOR STATUS';
+  const gate = deferred(); pending = { path: '/status', ...gate };
+  if (followup) {
+    el('keeper-followup').value = 'Which recorded gaps matter most?';
+    submit('keeper-followup-form');
+  } else {
+    el('keeper-send-consent').click(); el('keeper-generate').click();
+  }
+  await settle();
+  expect(requests.at(-1).url).toBe('/api/keeper-ai/status');
+  expect(el('keeper-transcript').textContent).not.toContain('VALIDATED TURN STILL WAITING FOR STATUS');
+  return { gate, signal: ctx.state.keeperReview.controller.signal };
+}
+
+describe('Keeper AI API-wired review', () => {
+  it.each([[401, 'AUTH_REQUIRED', false], [403, 'FORBIDDEN', false], [401, 'AUTH_REQUIRED', true], [403, 'FORBIDDEN', true]])('does not publish a valid turn when its usage refresh proves access lost (%s, %s, follow-up %s)', async (httpStatus, code, followup) => {
+    const { gate, signal } = await postTurnStatusGate(followup);
+    expect(canUseKeeperProvider(auth)).toBe(true); // Cached display identity has not learned of the lost server session.
+    gate.resolve(rejectedStatus(httpStatus, code)); await settle();
+    expect(signal.aborted).toBe(true);
+    expect(ctx.state.keeperReview.prepared).toBeNull();
+    expect(ctx.state.keeperReview.status).toBeNull();
+    expect(ctx.state.keeperReview.question).toBe('');
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(el('keeper-followup').value).toBe('');
+    expect(el('keeper-conversation').hidden).toBe(true);
+    expect(el('keeper-error').textContent).toContain('access could not be verified');
+    expect(el('keeper-error').textContent).not.toContain('Synthetic private');
+    expect(requests.filter(request => request.url.includes('/turn?'))).toHaveLength(followup ? 2 : 1);
+    expect(requests.filter(request => request.url.endsWith('/status'))).toHaveLength(followup ? 3 : 2);
+    expect(requests.filter(request => request.method === 'DELETE').map(request => request.url)).toEqual(['/api/keeper-ai/reviews/review-1?terrarium=orchard']);
+  });
+
+  it.each(['AUTH_REQUIRED', 'FORBIDDEN', 'AUTHORIZATION_REQUIRED', 'UNAUTHORIZED', 'CONTEXT_EXPIRED', 'CONTEXT_INVALIDATED', 'CONTEXT_CHANGED', 'SNAPSHOT_MISMATCH', 'STALE_CONTEXT'])('propagates authoritative status-refresh error code %s even without a 401/403 status', async code => {
+    const { gate } = await postTurnStatusGate();
+    gate.resolve(rejectedStatus(400, code)); await settle();
+    expect(ctx.state.keeperReview.prepared).toBeNull();
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(el('keeper-error').hidden).toBe(false);
+    expect(requests.filter(request => request.url.includes('/turn?'))).toHaveLength(1);
+  });
+
+  it.each(['network', 500, 503])('retains a validated turn after a usage-only %s failure without inventing installation totals', async failure => {
+    const { gate } = await postTurnStatusGate();
+    if (failure === 'network') gate.reject(new TypeError('Synthetic network failure'));
+    else gate.resolve(rejectedStatus(failure, 'SERVICE_UNAVAILABLE'));
+    await settle();
+    expect(el('keeper-transcript').textContent).toContain('VALIDATED TURN STILL WAITING FOR STATUS');
+    expect(ctx.state.keeperReview.prepared).not.toBeNull();
+    expect(el('keeper-error').hidden).toBe(true);
+    expect(el('keeper-usage').textContent).toContain('Daily provider usage totals are unavailable. This response:');
+    for (const value of ['1200 prompt tokens', '250 output tokens', '30 thinking tokens']) expect(el('keeper-usage').textContent).toContain(value);
+    expect(el('keeper-usage').textContent).not.toMatch(/\d+\s*\/\s*20/);
+    expect(requests.filter(request => request.url.includes('/turn?'))).toHaveLength(1);
+    expect(requests.filter(request => request.url.endsWith('/status'))).toHaveLength(2);
+  });
+
+  it('still invalidates a valid turn when refreshed model validation is revoked', async () => {
+    const { gate } = await postTurnStatusGate();
+    status.validated = false;
+    gate.resolve(); await settle();
+    expect(ctx.state.keeperReview.prepared).toBeNull();
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(el('keeper-error').textContent).toContain('review has ended');
+  });
+
+  it.each(['new-owner', 'scope-A-B-A'])('a late usage-refresh denial cannot clear or delete the new review after %s', async transition => {
+    const { gate, signal } = await postTurnStatusGate();
+    if (transition === 'new-owner') auth = { ...auth, userId: 'new-synthetic-owner' };
+    else {
+      c = { ...c, scopeId: 'another-enclosure', epoch: 2 };
+      invalidateKeeperReview(ctx, { reason: 'scope' });
+      c = { ...c, scopeId: 'orchard', epoch: 3 };
+      invalidateKeeperReview(ctx, { reason: 'scope' });
+    }
+    pending = null;
+    await enterKeeperReview(ctx);
+    submit('keeper-prepare-form'); await settle();
+    const currentPrepared = ctx.state.keeperReview.prepared;
+    expect(currentPrepared).not.toBeNull();
+    expect(signal.aborted).toBe(true);
+    const deletes = requests.filter(request => request.method === 'DELETE').length;
+    expect(deletes).toBe(transition === 'new-owner' ? 0 : 1);
+    gate.resolve(rejectedStatus(403, 'FORBIDDEN')); await settle();
+    expect(ctx.state.keeperReview.prepared).toBe(currentPrepared);
+    expect(ctx.state.keeperReview.status).not.toBeNull();
+    expect(el('keeper-manifest').hidden).toBe(false);
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(requests.filter(request => request.method === 'DELETE')).toHaveLength(deletes);
+    expect(el('keeper-error').hidden).toBe(true);
+  });
+
+  it('aborts evidence on replacement, preserves current status, and cannot paint a late fact into the new snapshot', async () => {
+    await generate();
+    const oldPrepared = ctx.state.keeperReview.prepared;
+    const gate = deferred(); pending = { path: '/evidence/probe-coverage', ...gate };
+    document.querySelector('[data-keeper-evidence]').click(); await settle();
+    const evidenceSignal = requests.at(-1).signal;
+    const statusCount = requests.filter(request => request.url.endsWith('/status')).length;
+    c.snapshot = structuredClone(c.snapshot);
+    keeperSnapshotChanged(ctx);
+    expect(evidenceSignal.aborted).toBe(true);
+    expect(ctx.state.keeperReview.status).not.toBeNull();
+    expect(requests.filter(request => request.url.endsWith('/status'))).toHaveLength(statusCount);
+    expect(el('keeper-availability').textContent).toContain('previous AI review has ended');
+    await enterKeeperReview(ctx);
+    expect(el('keeper-availability').textContent).toContain('previous AI review has ended');
+    pending = null;
+    submit('keeper-prepare-form'); await settle();
+    expect(ctx.state.keeperReview.prepared).not.toBe(oldPrepared);
+    expect(el('keeper-availability').textContent).not.toContain('previous AI review has ended');
+    gate.resolve(); await settle();
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(el('keeper-manifest').hidden).toBe(false);
+    expect(requests.some(request => request.method === 'DELETE' && request.url.endsWith('?terrarium=orchard'))).toBe(true);
+  });
+
+  it('an old status promise cannot clear or overwrite a new pending verified-account request', async () => {
+    const gate = deferred(); pending = { path: '/status', ...gate };
+    const oldLoading = enterKeeperReview(ctx); await settle();
+    const oldSignal = requests[0].signal;
+    auth = { ...auth, userId: 'another-synthetic-owner' };
+    const newGate = deferred(); pending = { path: '/status', ...newGate };
+    const newLoading = enterKeeperReview(ctx); await settle();
+    const newPending = ctx.state.keeperReview.statusRequest;
+    expect(oldSignal.aborted).toBe(true);
+    gate.resolve(); await oldLoading;
+    expect(ctx.state.keeperReview.statusRequest).toBe(newPending);
+    expect(ctx.state.keeperReview.status).toBeNull();
+    newGate.resolve(); await newLoading;
+    expect(ctx.state.keeperReview.statusRequest).toBeNull();
+    expect(el('keeper-prepare-form').hidden).toBe(false);
+    expect(requests.filter(request => request.url.endsWith('/status'))).toHaveLength(2);
+  });
+
+  it('keeps the newest pending status through A–B–A navigation even when old ports ignore abort', async () => {
+    const oldA = deferred(); pending = { path: '/status', ...oldA };
+    const oldLoading = enterKeeperReview(ctx); await settle();
+    c = { ...c, scopeId: 'another-enclosure', epoch: 2 };
+    invalidateKeeperReview(ctx, { reason: 'scope' });
+    const scopeB = deferred(); pending = { path: '/status', ...scopeB };
+    const loadingB = enterKeeperReview(ctx); await settle();
+    c = { ...c, scopeId: 'orchard', epoch: 3 };
+    invalidateKeeperReview(ctx, { reason: 'scope' });
+    const currentA = deferred(); pending = { path: '/status', ...currentA };
+    const currentLoading = enterKeeperReview(ctx); await settle();
+    const newest = ctx.state.keeperReview.statusRequest;
+    expect(requests[0].signal.aborted).toBe(true);
+    expect(requests[1].signal.aborted).toBe(true);
+    oldA.resolve(); await oldLoading;
+    scopeB.resolve(); await loadingB;
+    expect(ctx.state.keeperReview.statusRequest).toBe(newest);
+    expect(ctx.state.keeperReview.status).toBeNull();
+    currentA.resolve(); await currentLoading;
+    expect(ctx.state.keeperReview.statusRequest).toBeNull();
+    expect(el('keeper-prepare-form').hidden).toBe(false);
+    expect(requests.filter(request => request.url.endsWith('/status'))).toHaveLength(3);
+  });
+
+  it('rechecks genuine availability after settings invalidation without generating a review', async () => {
+    await enterKeeperReview(ctx);
+    invalidateKeeperReview(ctx, { reason: 'settings' });
+    status.enabled = false;
+    await enterKeeperReview(ctx);
+    expect(requests.filter(request => request.url.endsWith('/status'))).toHaveLength(2);
+    expect(requests.every(request => request.method === 'GET')).toBe(true);
+    expect(el('keeper-availability').textContent).toContain('Keeper AI is off');
+  });
+
+  it('renders the validated local clinical boundary as local, not as a Google/model-authored review', async () => {
+    response.provenance.execution = 'local_boundary';
+    response.response = { answer: 'This report cannot establish a diagnosis. A qualified veterinarian can assess medical concerns.',
+      evidence_backed_findings: [], missing_limited_evidence: ['No veterinary examination is recorded in this report.'],
+      manual_questions_checks: ['Bring the recorded dates, measurements and keeper observations to a qualified veterinarian.'], approved_source_views: [] };
+    response.usage = { prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0, total_tokens: 0 };
+    await generate();
+    const transcript = el('keeper-transcript');
+    for (const text of ['About this question', 'Report findings', 'Missing or limited evidence', 'Questions and manual checks', 'Approved source views', 'Handled locally', 'No Google request', 'Configured model (not used for this response)']) expect(transcript.textContent).toContain(text);
+    expect(transcript.textContent).not.toContain('Google · gemini-example');
+    expect(transcript.textContent).not.toContain('Model confidence');
+    expect(transcript.textContent).not.toContain('listed by the model');
+    expect(status.usage.calls).toBe(0);
+    expect(el('keeper-review').textContent).toContain('AI can make mistakes. Check important findings against the evidence.');
+  });
+
+  it.each([undefined, null, { enabled: false, authenticated: false, userId: null, role: 'owner' }, { enabled: true, authenticated: false, userId: 'owner', role: 'owner' }])('never calls real Keeper APIs for an unverified identity %j', async identity => {
+    auth = identity;
+    const pinned = c.snapshot;
+    await enterKeeperReview(ctx);
+    submit('keeper-prepare-form');
+    el('keeper-recheck').click();
+    el('keeper-generate').dispatchEvent(new Event('click'));
+    submit('keeper-followup-form'); await settle();
+    expect(requests).toEqual([]);
+    expect(el('keeper-availability').textContent).toContain('requires sign-in');
+    expect(el('keeper-prepare-form').hidden).toBe(true);
+    expect(c.snapshot).toBe(pinned);
+  });
+
+  it('allows an authenticated synthetic Keeper to use the real review ports', async () => {
+    auth = { enabled: true, authenticated: true, userId: 'synthetic-keeper', role: 'keeper' };
+    await generate();
+    expect(requests.some(request => request.url.endsWith('/status'))).toBe(true);
+    expect(requests.some(request => request.url.includes('/turn'))).toBe(true);
+    expect(el('keeper-transcript').textContent).toContain('only two complete dates');
+  });
+
+  it('requires the verified-identity port explicitly rather than defaulting unknown authority to true', () => {
+    const ports = reviewPorts();
+    delete ports.canUseProvider;
+    expect(() => bindKeeperReview(ctx, ports)).toThrow('missing required port canUseProvider');
+  });
+
+  it('aborts a pending status load on logout without repainting or making cleanup calls as an unauthenticated user', async () => {
+    const gate = deferred(); pending = { path: '/status', ...gate };
+    const loading = enterKeeperReview(ctx); await settle();
+    const signal = requests[0].signal;
+    auth = { enabled: true, authenticated: false, userId: null, role: 'owner' };
+    await enterKeeperReview(ctx);
+    expect(signal.aborted).toBe(true);
+    gate.resolve(); await loading;
+    expect(requests).toHaveLength(1);
+    expect(ctx.state.keeperReview.status).toBeNull();
+    expect(el('keeper-availability').textContent).toContain('requires sign-in');
+  });
+
+  it('clears results and drafts and aborts a follow-up on logout; a late response cannot repaint or refresh protected status', async () => {
+    await generate();
+    const gate = deferred(); pending = { path: '/turn', ...gate };
+    el('keeper-followup').value = 'Private synthetic question';
+    submit('keeper-followup-form'); await settle();
+    const count = requests.length, signal = requests.at(-1).signal;
+    auth = undefined;
+    await enterKeeperReview(ctx);
+    expect(signal.aborted).toBe(true);
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(el('keeper-followup').value).toBe('');
+    expect(ctx.state.keeperReview.question).toBe('');
+    gate.resolve(); await settle();
+    expect(requests).toHaveLength(count);
+    expect(el('keeper-transcript').textContent).toBe('');
+  });
+
+  it('aborts evidence inspection on demotion and does not display a late pinned fact', async () => {
+    await generate();
+    const gate = deferred(); pending = { path: '/evidence/probe-coverage', ...gate };
+    const button = document.querySelector('[data-keeper-evidence]');
+    button.click(); await settle();
+    const signal = requests.at(-1).signal;
+    auth = { enabled: true, authenticated: true, userId: 'synthetic-owner', role: 'viewer' };
+    await enterKeeperReview(ctx);
+    expect(signal.aborted).toBe(true);
+    gate.resolve(); await settle();
+    expect(el('keeper-transcript').textContent).toBe('');
+  });
+
+  it('inspects approved source IDs through the same explicitly scoped pinned-fact API', async () => {
+    await generate();
+    const sources = document.querySelector('[data-keeper-approved-sources]');
+    sources.open = true;
+    sources.querySelector('[data-keeper-evidence]').click();
+    await settle();
+    expect(requests.at(-1).url).toBe('/api/keeper-ai/reviews/review-1/evidence/probe-coverage?terrarium=orchard');
+    expect(sources.querySelector('[data-keeper-fact]').textContent).toContain('50% → 75%; 2 comparable dates');
+  });
+
+  it('renders typed object evidence as labelled groups with units, windows, coverage and missing states intact', async () => {
+    fact = { id: 'probe-coverage', label: 'Upper air target and coverage context', section: 'Sensors', value: {
+      targets: { temperature_day: { min_c: 22, max_c: 26 }, humidity_day: { min_pct: 50, max_pct: 75 } },
+      windows: [{ start_at: '2026-10-01T00:00:00Z', end_at: '2026-10-02T00:00:00Z', coverage_pct: 75, sample_count: 24, excluded_count: 0, status: 'partial', temperature: { value: 23.5, unit: 'C' } }],
+      room_reference: { value: null, status: 'not_measured' }, keeper_text: '<svg onload="alert(1)">', applicable: false
+    } };
+    await generate();
+    const finding = document.querySelector('.keeper-finding');
+    finding.querySelector('details').open = true;
+    finding.querySelector('[data-keeper-evidence]').click(); await settle();
+    const result = finding.querySelector('[data-keeper-fact]');
+    expect(result.querySelectorAll('dl').length).toBeGreaterThan(3);
+    for (const expected of ['Targets', 'Temperature day', 'Minimum (°C)', '22', 'Maximum (%)', '75', 'Measurement coverage (%)', 'Contributing samples', '24', 'Excluded count', '0', '2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z', 'Partial evidence', '23.5', '°C', 'Not recorded', 'Not measured', 'No']) expect(result.textContent).toContain(expected);
+    expect(result.textContent).not.toContain('{"');
+    expect(result.textContent).toContain('<svg onload="alert(1)">');
+    expect(result.querySelector('svg')).toBeNull();
+    expect(requests.at(-1).url).toBe('/api/keeper-ai/reviews/review-1/evidence/probe-coverage?terrarium=orchard');
+  });
+
+  it.each(['changed', 'review', 'missing', 'comparison', 'veterinarian'])('prepares the retained %s preset without fetching another period or sending to a provider', async preset => {
+    await enterKeeperReview(ctx);
+    expect([...el('keeper-preset').options].map(option => option.value)).toEqual(['overview', 'changed', 'review', 'missing', 'comparison', 'veterinarian', 'custom']);
+    el('keeper-preset').value = preset;
+    el('keeper-preset').dispatchEvent(new Event('change', { bubbles: true }));
+    submit('keeper-prepare-form'); await settle();
+    expect(requests).toHaveLength(2);
+    expect(requests[1].body.question.length).toBeLessThanOrEqual(1500);
+    if (preset === 'comparison') expect(requests[1].body.question).toContain('do not fetch or invent another period');
+    if (preset === 'veterinarian') {
+      expect(requests[1].body.question).toBe(VETERINARIAN_PRESET);
+      expect(el('keeper-manifest-content').textContent).toContain(VETERINARIAN_PRESET);
+    }
+  });
+  it('prepares the exact displayed snapshot, waits for consent, shows synthesis, retrieves a fact, and follows up without storage', async () => {
+    await prepareReview();
+    expect(requests.map(r => r.url)).toEqual(['/api/keeper-ai/status', '/api/keeper-ai/reviews/prepare?terrarium=orchard']);
+    expect(requests[1].body).toEqual({ saved_at: c.snapshot.saved_at, question: 'What stands out, and what might I have overlooked?', include_notes: false });
+    expect(el('keeper-manifest-content').textContent).toContain('12');
+    expect(el('keeper-manifest-content').textContent).toContain('Google · Gemini example (gemini-example)');
+    expect(el('keeper-manifest-content').textContent).toContain('Some records summarized or bounded');
+    expect(document.activeElement).toBe(el('keeper-manifest-heading'));
+    expect(el('keeper-generate').disabled).toBe(true);
+    expect(el('keeper-transcript').textContent).toBe('');
+    el('keeper-send-consent').click();
+    el('keeper-generate').click();
+    await settle();
+    expect(requests[2].body).toEqual({ question: requests[1].body.question, consent: true });
+    expect(el('keeper-transcript').textContent).toContain('only two complete dates are comparable');
+    expect(document.activeElement).toBe(el('keeper-answer-0'));
+    const disclosure = document.querySelector('.keeper-finding details');
+    expect(disclosure.open).toBe(false);
+    disclosure.open = true;
+    document.querySelector('[data-keeper-evidence]').click();
+    await settle();
+    expect(document.querySelector('[data-keeper-fact]').textContent).toContain('50% → 75%; 2 comparable dates');
+    expect(el('keeper-transcript').textContent).toContain('Model confidence: Medium · uncalibrated');
+    el('keeper-followup').value = '  Which gaps make that comparison weaker?  ';
+    response.remaining_followups = 9;
+    submit('keeper-followup-form');
+    await settle();
+    expect(requests.findLast(request => request.url.includes('/turn?')).body.question).toBe('Which gaps make that comparison weaker?');
+    expect(document.querySelectorAll('.keeper-turn')).toHaveLength(2);
+    expect(document.activeElement).toBe(el('keeper-answer-1'));
+    expect(el('keeper-usage').textContent).toContain('4 / 20 provider requests');
+    expect(el('keeper-usage').textContent).toContain('60 thinking tokens');
+    expect(storageSpy).not.toHaveBeenCalled();
+    expect(location.search).not.toContain('review-1');
+  });
+
+  it.each([
+    [{ configured: false }, 'not connected'], [{ validated: false }, 'successful test'], [{ enabled: false }, 'Keeper AI is off'],
+    [{ usage: { calls: 20 } }, 'limit has been reached']
+  ])('keeps unavailable states useful and never generates: %j', async (overrides, copy) => {
+    Object.assign(status, overrides);
+    await enterKeeperReview(ctx);
+    expect(el('keeper-availability').textContent).toContain(copy);
+    expect(el('keeper-prepare-form').hidden).toBe(true);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('blocks absent and conflicting report scope without using staged controls as the snapshot', async () => {
+    c.snapshot = null;
+    await enterKeeperReview(ctx);
+    expect(el('keeper-availability').textContent).toContain('saved report');
+    c.snapshot = snapshot(report()); c.blocked = true;
+    await enterKeeperReview(ctx);
+    expect(el('keeper-availability').textContent).toContain('Resolve the report scope');
+    expect(el('keeper-prepare-form').hidden).toBe(true);
+  });
+
+  it('keeps notes excluded unless explicitly selected and pins that choice for follow-ups', async () => {
+    await enterKeeperReview(ctx);
+    prepared.manifest.notes_included = true;
+    el('keeper-include-notes').click();
+    submit('keeper-prepare-form'); await settle();
+    expect(requests[1].body.include_notes).toBe(true);
+    expect(el('keeper-manifest-content').textContent).toContain('note text will be sent');
+    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
+    expect(el('keeper-followup-context').textContent).toContain('Notes included');
+    expect(requests.findLast(request => request.url.includes('/turn?')).body).not.toHaveProperty('include_notes');
+  });
+
+  it('validates and focuses a custom question without generation on entry', async () => {
+    await enterKeeperReview(ctx);
+    expect(requests).toHaveLength(1);
+    el('keeper-preset').value = 'custom'; el('keeper-preset').dispatchEvent(new Event('change'));
+    el('keeper-question').value = ' \n ';
+    submit('keeper-prepare-form'); await settle();
+    expect(el('keeper-question').getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(el('keeper-question'));
+    expect(requests).toHaveLength(1);
+    el('keeper-question').value = 'x'.repeat(1501);
+    submit('keeper-prepare-form'); await settle(); expect(requests).toHaveLength(1);
+    el('keeper-question').value = '  How does coverage change the interpretation?  ';
+    submit('keeper-prepare-form'); await settle();
+    expect(requests[1].body.question).toBe('How does coverage change the interpretation?');
+  });
+
+  it('escapes provider and record text, never turning authored source views into links', async () => {
+    response.response.answer = '<img src=x onerror="alert(1)">';
+    response.response.evidence_backed_findings[0].title = '<script>bad()</script>';
+    response.response.approved_source_views = ['https://untrusted.invalid/<script>'];
+    await generate();
+    expect(el('keeper-transcript').textContent).toContain('<img src=x');
+    expect(el('keeper-transcript').querySelectorAll('img, script, a')).toHaveLength(0);
+  });
+
+  it.each(['INVALID_RESPONSE', 'INVALID_EVIDENCE_CITATION', 'SAFETY_POLICY_VIOLATION', 'RESPONSE_REJECTED', 'DAILY_LIMIT', 'PROVIDER_COOLDOWN', 'REVIEW_EXPIRED', 'PROVIDER_ERROR', 'MODEL_INCOMPATIBLE', 'TEST_FAILED', 'CONCURRENT_TURN', 'CAPACITY_EXCEEDED'])('shows bounded explicit errors without raw rejected output: %s', async code => {
+    await prepareReview(); fail = { path: '/turn', code };
+    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
+    expect(el('keeper-error').hidden).toBe(false);
+    expect(el('keeper-error').textContent).not.toContain('private raw');
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(requests.filter(r => r.url.includes('/turn'))).toHaveLength(1);
+    expect(el('keeper-review').getAttribute('aria-busy')).toBe('false');
+  });
+
+  it('rejects a malformed or wrong-model response before any portion is displayed', async () => {
+    response.provenance.model = 'silent-fallback';
+    response.response.answer = 'MUST NOT BE SHOWN';
+    await generate();
+    expect(el('keeper-error').textContent).toContain('could not be validated');
+    expect(el('keeper-transcript').textContent).not.toContain('MUST NOT');
+    expect(() => validateTurn(response, prepared)).toThrow();
+  });
+
+  it('refreshes request totals when the turn returns only per-response token usage', async () => {
+    response.usage = { prompt_tokens: 1200, output_tokens: 250, thinking_tokens: 30 };
+    status.usage = { calls: 1, prompt_tokens: 100, output_tokens: 20, thinking_tokens: 10 };
+    await generate();
+    expect(requests.filter(r => r.url.endsWith('/status'))).toHaveLength(2);
+    expect(el('keeper-usage').textContent).toContain('3 / 20 provider requests');
+    expect(el('keeper-usage').textContent).toContain('40 thinking tokens');
+  });
+
+  it('cleans up an unreadable prepare manifest without showing it or sending provider requests', async () => {
+    prepared.manifest.evidence_count = 'not a count';
+    await prepareReview();
+    expect(el('keeper-manifest').hidden).toBe(true);
+    expect(el('keeper-error').textContent).toContain('could not be validated');
+    expect(requests.at(-1).method).toBe('DELETE');
+    expect(requests.some(r => r.url.endsWith('/turn'))).toBe(false);
+  });
+
+  it('has a real deadline and does not automatically retry a stalled provider request', async () => {
+    vi.useFakeTimers();
+    await prepareReview();
+    const gate = deferred(); pending = { path: '/turn', ...gate };
+    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
+    await vi.advanceTimersByTimeAsync(120001);
+    expect(el('keeper-error').textContent).toContain('did not finish in time');
+    expect(el('keeper-working').hidden).toBe(true);
+    expect(requests.filter(r => r.url.includes('/turn'))).toHaveLength(1);
+    gate.resolve(); await settle();
+    expect(el('keeper-transcript').textContent).toBe('');
+  });
+
+  it('cannot repaint after A–B–A, account/restore invalidation, or full snapshot replacement', async () => {
+    await prepareReview();
+    const gate = deferred(); pending = { path: '/turn', ...gate };
+    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
+    expect(el('keeper-working').textContent).toContain('Reviewing the selected report');
+    c = { ...c, scopeId: 'other', epoch: 2 };
+    invalidateKeeperReview(ctx, { reason: 'scope' });
+    c = { ...c, scopeId: 'orchard', epoch: 3 };
+    keeperSnapshotChanged(ctx);
+    gate.resolve(); await settle();
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(requests.some(r => r.method === 'DELETE' && r.url.endsWith('terrarium=orchard'))).toBe(true);
+    pending = null;
+    await generate();
+    c.snapshot = structuredClone(c.snapshot);
+    keeperSnapshotChanged(ctx);
+    expect(el('keeper-conversation').hidden).toBe(true);
+    expect(el('keeper-transcript').textContent).toBe('');
+    for (const reason of ['evidence-reset', 'settings', 'tab-exit', 'pagehide']) {
+      invalidateKeeperReview(ctx, { reason });
+      expect(el('keeper-followup').value).toBe('');
+    }
+  });
+
+  it('deletes a prepared context that arrives too late, even if the port ignores AbortSignal', async () => {
+    await enterKeeperReview(ctx);
+    const gate = deferred(); pending = { path: '/prepare', ...gate };
+    submit('keeper-prepare-form'); await settle();
+    invalidateKeeperReview(ctx, { reason: 'tab-exit' });
+    gate.resolve(); await settle();
+    expect(el('keeper-manifest').hidden).toBe(true);
+    expect(requests.at(-1).method).toBe('DELETE');
+  });
+
+  it('expires the conversation, releases server context and clears private text', async () => {
+    vi.useFakeTimers();
+    await generate();
+    el('keeper-followup').value = 'Private draft';
+    el('keeper-followup').focus();
+    await vi.advanceTimersByTimeAsync(30 * 60000 + 1);
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(el('keeper-followup').value).toBe('');
+    expect(el('keeper-error').textContent).toContain('expired');
+    expect(document.activeElement).toBe(el('keeper-review-heading'));
+    expect(requests.at(-1).method).toBe('DELETE');
+  });
+
+  it('stops follow-ups at the server limit and restarts with visible keyboard focus', async () => {
+    response.remaining_followups = 0;
+    await generate();
+    expect(el('keeper-send-followup').disabled).toBe(true);
+    expect(el('keeper-followup-context').textContent).toContain('0 of 10');
+    document.querySelector('#keeper-followup-form [data-keeper-restart]').click();
+    expect(document.activeElement).toBe(el('keeper-review-heading'));
+    expect(el('keeper-prepare-form').hidden).toBe(false);
+  });
+
+  it('keeps Demo Mode fully local, with correct cleanup routing after leaving demo', async () => {
+    c.demo = true;
+    const real = Object.fromEntries(['status', 'prepare', 'turn', 'evidence', 'end'].map(key => [key, vi.fn()]));
+    const demo = createDemoKeeperApi(() => c);
+    const routed = routeKeeperReviewApi(real, demo, () => c.demo);
+    controller.abort(); controller = new AbortController();
+    auth = { enabled: false, authenticated: false, userId: null, role: 'owner' };
+    bindKeeperReview(ctx, reviewPorts(routed), { signal: controller.signal });
+    await generate();
+    expect(el('keeper-transcript').textContent).toContain('Local synthetic demo');
+    expect(el('keeper-usage').textContent).toContain('0 provider requests');
+    expect(el('keeper-send-description').textContent).toContain('Nothing is sent to Google');
+    c.demo = false;
+    invalidateKeeperReview(ctx, { reason: 'scope' }); await settle();
+    for (const method of Object.values(real)) expect(method).not.toHaveBeenCalled();
+  });
+
+  it('bounds generic and HTTP access errors rather than echoing arbitrary server messages', () => {
+    expect(keeperError({ message: 'secret', status: 403 })).toContain('access');
+    expect(keeperError({ message: 'secret' })).not.toContain('secret');
+  });
+});
