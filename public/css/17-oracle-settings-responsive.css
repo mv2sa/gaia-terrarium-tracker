@@ -1,1 +1,63 @@
-/* Reserved cascade slot: provider settings were retired in EX-01. */
+/* Keeper AI: an evidence-led reading surface, not a messaging application. */
+.keeper-review { margin-top: var(--space-6); padding: var(--space-6); min-width: 0; }
+.keeper-heading, .keeper-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
+.keeper-heading { align-items: flex-start; margin-bottom: var(--space-5); }
+.keeper-heading h2 { font-family: var(--font-logo); color: var(--forest-light); margin-bottom: var(--space-2); }
+.keeper-heading p, .keeper-stack p { line-height: 1.6; }
+.keeper-heading > div { flex: 1 1 240px; }
+.keeper-stack { display: grid; gap: var(--space-4); min-width: 0; }
+.keeper-review .form-group, #keeper-ai-settings-section .form-group { display: grid; gap: var(--space-2); margin: 0; min-width: 0; }
+.keeper-review textarea, #keeper-ai-settings-section input, #keeper-ai-settings-section select { width: 100%; min-width: 0; }
+.keeper-review textarea { resize: vertical; }
+.keeper-review button, #keeper-ai-settings-section button { min-height: var(--touch-target-min); white-space: normal; overflow-wrap: anywhere; }
+.keeper-review .form-check, #keeper-ai-settings-section .form-check { min-height: var(--touch-target-min); align-items: center; line-height: 1.6; }
+.keeper-review .form-check input, #keeper-ai-settings-section .form-check input { flex-shrink: 0; width: auto; }
+.keeper-notice { padding: var(--space-4); margin: var(--space-4) 0; background: var(--glass-bg); border-left: 2px solid var(--forest-light); border-radius: var(--radius-md); color: var(--text-secondary); line-height: 1.6; }
+.keeper-label { display: inline-flex; align-items: center; padding: var(--space-1) var(--space-3); border: 1px solid var(--card-border); border-radius: var(--radius-pill); font-size: var(--text-sm); color: var(--text-secondary); }
+.keeper-manifest, .keeper-setup-step { padding: var(--space-5); border: 1px solid var(--card-border); border-radius: var(--radius-lg); background: var(--glass-bg); }
+.keeper-manifest { margin-top: var(--space-5); }
+.keeper-review h3, .keeper-review h4 { color: var(--forest-light); }
+.keeper-manifest h3, .keeper-followup h3 { font-family: var(--font-logo); font-size: var(--text-lg); }
+.keeper-actions { justify-content: flex-start; }
+.keeper-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.keeper-facts dt { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--space-1); }
+.keeper-facts dd { margin: 0; overflow-wrap: anywhere; line-height: 1.6; }
+.keeper-error { margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--accent-danger); border-radius: var(--radius-md); color: var(--text-primary); line-height: 1.6; }
+.keeper-safety { border-top: 1px solid var(--card-border); margin-top: var(--space-6); padding-top: var(--space-4); display: grid; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
+#keeper-pinned { margin-bottom: var(--space-4); overflow-wrap: anywhere; }
+.keeper-turn { min-width: 0; padding-top: var(--space-5); border-top: 1px solid var(--card-border); }
+.keeper-turn h3 { font-family: var(--font-logo); font-size: var(--text-xl); margin: var(--space-4) 0 var(--space-3); }
+.keeper-question-copy { color: var(--text-secondary); overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.6; }
+.keeper-answer { font-size: var(--text-md); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.keeper-findings { display: grid; gap: var(--space-4); margin: var(--space-5) 0; }
+.keeper-finding { padding: var(--space-5); border: 1px solid var(--card-border); border-radius: var(--radius-lg); background: linear-gradient(140deg, var(--glass-bg), transparent); min-width: 0; }
+.keeper-finding h4 { margin: var(--space-3) 0 var(--space-2); font-size: var(--text-md); }
+.keeper-finding p, .keeper-response-section li, .keeper-disclosure li { line-height: 1.75; overflow-wrap: anywhere; }
+.keeper-disclosure { margin-top: var(--space-3); min-width: 0; }
+.keeper-disclosure summary { min-height: var(--touch-target-min); padding: var(--space-3) 0; color: var(--text-secondary); cursor: pointer; overflow-wrap: anywhere; line-height: 1.6; }
+.keeper-disclosure summary:hover { color: var(--text-primary); }
+.keeper-disclosure > .keeper-stack, .keeper-disclosure > .keeper-facts { margin-top: var(--space-3); }
+.keeper-evidence-list { display: grid; gap: var(--space-2); }
+.keeper-fact { padding: var(--space-3); border-left: 2px solid var(--card-border); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.keeper-evidence-values { grid-template-columns: minmax(0, 1fr); margin-top: var(--space-2); gap: var(--space-3); }
+ol.keeper-evidence-values { padding-left: var(--space-5); }
+.keeper-evidence-values .keeper-evidence-values { padding-left: var(--space-3); border-left: 1px solid var(--card-border); }
+.keeper-response-section { margin-bottom: var(--space-5); }
+.keeper-response-section h4 { margin-bottom: var(--space-2); }
+.keeper-response-section ul, .keeper-disclosure ul { padding-left: var(--space-5); }
+.keeper-response-section li + li, .keeper-disclosure li + li { margin-top: var(--space-2); }
+.keeper-provenance { font-size: var(--text-sm); }
+.keeper-followup { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--card-border); }
+#keeper-ai-settings-section > .keeper-stack { margin: var(--space-5) 0; }
+#keeper-ai-settings-section a { color: var(--accent-info); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+#keeper-ai-settings-section .keeper-setup-step h4 { color: var(--text-primary); }
+.system-dialog-card.keeper-key-consent { max-block-size: calc(100dvh - var(--space-8)); min-width: 0; min-height: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.keeper-key-consent .system-dialog-copy { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.keeper-key-consent .system-dialog-copy h3 { flex-shrink: 0; }
+.keeper-key-consent .system-dialog-message { min-height: 0; }
+.keeper-key-consent .keeper-actions a { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 600px) {
+  .keeper-review, .keeper-manifest, .keeper-finding, .keeper-setup-step { padding: var(--space-4); }
+  .keeper-facts { grid-template-columns: minmax(0, 1fr); }
+  .keeper-actions > .btn { flex: 1 1 180px; }
+}

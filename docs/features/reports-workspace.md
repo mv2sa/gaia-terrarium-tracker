@@ -2,8 +2,9 @@
 
 Keeper AI's first delivery is an on-demand evidence workspace, not an AI or automated reporting
 system. Reports must remain useful without a provider, camera, resident, or live sensor connection.
-See [Data Report](data-report.md), [safety language](../safety-confidence.md), and the
-[Keeper tracker](../projects/project-keeper-ai.md) for retained calculation contracts and scope.
+See [Data Report](data-report.md), [safety language](../safety-confidence.md),
+[Keeper AI review](keeper-ai-review.md), and the [Keeper tracker](../projects/project-keeper-ai.md)
+for retained calculation contracts, on-demand review, and scope.
 
 ## Frozen response and acquisition contract
 
@@ -42,7 +43,8 @@ Selected saved general keeper instructions remain enclosure context even for res
 scopes, under the existing profiles switch. Resident-linked profiles, sheets and overrides remain
 not applicable there; retaining general instructions must not restore or guess resident context.
 Only the latest completed deterministic snapshot is persisted as described below. No primary-source
-writes, jobs, report-history retention, AI, fleet triage or archive retirement.
+writes, jobs, report-history retention, fleet triage or archive retirement; on-demand AI review is
+ephemeral and specified separately in [Keeper AI review](keeper-ai-review.md).
 
 ## Workspace and navigation
 

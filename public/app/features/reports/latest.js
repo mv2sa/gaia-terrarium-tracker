@@ -8,12 +8,19 @@ function publishSnapshot(ctx, snapshot) {
   view.result = snapshot.report;
   view.snapshot = snapshot;
   view.installationTimezone = snapshot.report.period.timezone;
+  view.ports.onReportSnapshot?.();
 }
 
 // Hydration never generates. A separate identity plus workspace guards prevent
 // a late GET from replacing a newer POST, even through A → B → A navigation.
 export async function loadLatestReport(ctx) {
   const view = ctx.state.reportsView;
+  if (view.ports?.isReviewBusy?.()) {
+    const status = ctx.deps.document.getElementById('reports-snapshot-status');
+    status.textContent = 'An AI review is in progress. Wait or end that review before reloading the saved report.';
+    status.hidden = false;
+    return;
+  }
   if (view.busy || view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium
     || !view.ports || !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId && scope.role !== 'reference')) return;
   view.latestCancel?.();
@@ -40,10 +47,15 @@ export async function loadLatestReport(ctx) {
     const snapshot = await Promise.race([view.ports.requestLatestReport({ scopeId, signal: controller.signal }), interrupted]);
     if (!current()) return;
     if (controller.signal.aborted) throw new Error('LATEST_TIMEOUT');
+    if (view.ports.isReviewBusy?.()) {
+      status.textContent = 'An AI review started while loading. Its pinned snapshot has not changed. Reload after the review finishes if needed.';
+      return;
+    }
     validateSnapshot(snapshot, scopeId, { latest: true });
     if (snapshot.status === 'absent') {
       view.result = null;
       view.snapshot = null;
+      view.ports.onReportSnapshot?.();
       clearResult(doc);
       status.textContent = ctx.state.demoModeActive ? 'Demo reports are not saved. Generate a synthetic report when ready.' : 'No saved report for this enclosure. Generate one when ready.';
     } else {

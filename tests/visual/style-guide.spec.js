@@ -216,6 +216,26 @@ async function expectReportsGuide(page, name) {
   await test.info().attach(`reports-final-${name}`, { path: finalCapture, contentType: 'image/png' });
 }
 
+async function expectKeeperGuide(page, name) {
+  const keeper = page.getByRole('region', { name: 'Keeper AI', exact: true });
+  await expect(keeper).toContainText('AI can make mistakes. Check important findings against the evidence.');
+  await expect(keeper).toContainText('Monitoring support, not veterinary advice.');
+  const evidence = keeper.locator('.keeper-finding details > summary');
+  await evidence.focus();
+  await page.keyboard.press('Enter');
+  await expect(keeper.locator('.keeper-finding details')).toHaveJSProperty('open', true);
+  await expect(keeper.locator('.keeper-finding')).toContainText('uncalibrated, not a measured probability');
+  await page.keyboard.press('Enter');
+  await expect(keeper.locator('.keeper-finding details')).toHaveJSProperty('open', false);
+  const sources = keeper.locator('details').filter({ has: page.locator('summary', { hasText: 'Approved source views' }) });
+  await sources.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(sources.locator('.keeper-fact')).toContainText('Evening coverage: incomplete');
+  await page.keyboard.press('Enter');
+  expect(await keeper.evaluate(root => root.scrollWidth <= root.clientWidth)).toBe(true);
+  await expect(keeper).toHaveScreenshot(`style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+}
+
 test('style guide desktop baseline', async ({ page }) => {
   await openStableStyleGuide(page, { width: 1280, height: 900 }, captureBounds.desktop);
   await expect(page.getByRole('heading', { name: 'Gaia Terrarium Tracker Style Guide' })).toBeVisible();
@@ -269,6 +289,7 @@ test('style guide desktop baseline', async ({ page }) => {
   });
   await expectSelectiveBackupGuide(page, 'desktop');
   await expectReportsGuide(page, 'desktop');
+  await expectKeeperGuide(page, 'desktop');
 });
 
 test('style guide mobile baseline', async ({ page }) => {
@@ -285,6 +306,7 @@ test('style guide mobile baseline', async ({ page }) => {
   });
   await expectSelectiveBackupGuide(page, 'mobile');
   await expectReportsGuide(page, 'mobile');
+  await expectKeeperGuide(page, 'mobile');
 });
 
 test('style guide tablet baseline', async ({ page }) => {
@@ -301,6 +323,7 @@ test('style guide tablet baseline', async ({ page }) => {
   });
   await expectSelectiveBackupGuide(page, 'tablet');
   await expectReportsGuide(page, 'tablet');
+  await expectKeeperGuide(page, 'tablet');
 });
 
 for (const [name, viewport] of [

@@ -43,6 +43,7 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   const preserve = ['controls', 'tab-exit', 'pagehide'].includes(reason) && view.workspace === workspaceKey(ctx);
   if (!preserve) { view.result = null; view.snapshot = null; view.saveUncertain = false; }
   ctx.state.dataReportGenerating = false;
+  if (reason !== 'controls') view.ports?.onReportInvalidated?.({ reason });
   if (!node(ctx, 'reports-form')) return;
   if (!preserve) clearResult(ctx.deps.document);
   node(ctx, 'reports-form').setAttribute('aria-busy', 'false');
@@ -132,7 +133,8 @@ function downloadReport(ctx) {
 export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   init(ctx);
   const view = ctx.state.reportsView;
-  view.ports = requirePorts('reports', ports, REQUIRED_PORTS);
+  const optional = ['onReportSnapshot', 'onReportInvalidated', 'isReviewBusy'].filter(name => typeof ports[name] === 'function');
+  view.ports = requirePorts('reports', ports, [...REQUIRED_PORTS, ...optional]);
   const form = node(ctx, 'reports-form');
   if (!form || signal?.aborted || view.bound) return ctx;
   view.bound = true;

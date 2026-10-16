@@ -1,0 +1,236 @@
+# Keeper AI on-demand review and follow-ups
+
+This feature contract specifies the bounded, on-demand AI evidence review and interactive follow-ups
+capability (integrated KA-00 AI projection completion and KA-02 Gemini review). It defines frozen API
+endpoints, Data Transfer Objects (DTOs), trusted/untrusted boundaries, and lifecycle guarantees.
+
+Keeper AI synthesizes evidence computed deterministically by the [Reports workspace](reports-workspace.md)
+and [Shared Report Model](reports-latest-snapshot.md). It never parses rendered Markdown, recomputes raw
+sensor math, executes remote chains, or provides veterinary diagnoses.
+
+JSON examples below are illustrative, not live report data or evidence of model/key validation.
+
+---
+
+## 1. Frozen API endpoints
+
+All endpoints use prefix `/api/keeper-ai` and emit `Cache-Control: no-store`.
+
+| Method | Path | Auth | Purpose & behavior |
+| --- | --- | --- | --- |
+| `GET` | `/status` | Owner, Keeper | Returns complete public sanitized status/usage DTO (identical shape to `/settings`). 0 outbound. |
+| `GET` | `/settings` | Owner | Returns complete public sanitized settings and usage DTO. Key is write-only and never returned. |
+| `PUT` | `/settings` | Owner | Partial update `{ daily_limit?, model?, enabled? }`. Positive integer `daily_limit` (default 20). |
+| `PUT` | `/key` | Owner | Sets key `{ key, consent: true }` in auth-protected `0600` storage; sets `configured: true`, `validated: false`. |
+| `DELETE` | `/key` | Owner | Deletes stored key, resets `configured`/`enabled`/`validated` to `false`, and revokes all active sessions. |
+| `POST` | `/models` | Owner | Fetches Google catalog `{ models: [{ id, name, input_token_limit, output_token_limit }] }`. Each outbound page request counts. |
+| `POST` | `/test` | Owner | Runs synthetic validation with exact stored key revision + model. Token-count and generation requests each count; success sets `validated`. |
+| `POST` | `/reviews/prepare` | Owner, Keeper | Explicit `terrarium` scope. Pins latest snapshot projection, returns server manifest. 0 outbound calls. |
+| `POST` | `/reviews/:id/turn` | Same session user | Submits turn `{ question, consent: true }`. Initial turn question matches prepare; up to 10 follow-ups. |
+| `GET` | `/reviews/:id/evidence/:evidenceId` | Same session user | Resolves allowlisted evidence item `{ id, label, value, section }` from pinned projection. 0 outbound. |
+| `DELETE` | `/reviews/:id` | Same session user | Best-effort page cleanup. Immediately removes ephemeral server session from memory. |
+
+---
+
+## 2. Frozen Data Transfer Objects (DTOs)
+
+### 2.1 Public status and settings DTO (`GET /status`, `GET /settings`, `PUT /settings`)
+
+`GET /status` and `GET /settings` return the exact same public sanitized object:
+
+```json
+{
+  "configured": true,
+  "enabled": true,
+  "model": "gemini-4-argon",
+  "model_name": "Gemini 4 Argon",
+  "validated": true,
+  "daily_limit": 20,
+  "usage": {
+    "day": "2026-10-15",
+    "calls": 2,
+    "prompt_tokens": 8450,
+    "output_tokens": 1120,
+    "thinking_tokens": 310
+  },
+  "limits": {
+    "input_tokens": 16000,
+    "output_tokens": 2000,
+    "followups": 10,
+    "idle_minutes": 30,
+    "lifetime_minutes": 120
+  }
+}
+```
+
+### 2.2 Review preparation (`POST /reviews/prepare`)
+
+- **Request:** `{ "saved_at": "2026-10-15T08:00:00.000Z", "question": "Why did daytime humidity drop below target?", "include_notes": false }`
+  - `saved_at` must match the completed report snapshot's ISO timestamp string from the server slot.
+  - `question` is maximum 1,500 characters. Notes opt-in is chosen before prepare and fixed per review.
+- **Response:**
+
+```json
+{
+  "review_id": "rev_7f9b2a1c84e249",
+  "manifest": {
+    "scope_name": "Rainforest Vivarium",
+    "period": { "start": "2026-10-08T00:00:00Z", "end": "2026-10-15T00:00:00Z" },
+    "model": { "id": "gemini-4-argon", "name": "Gemini 4 Argon" },
+    "sections": ["targets", "schedules", "climate", "sensors"],
+    "evidence_count": 42,
+    "record_count": 184,
+    "compaction": false,
+    "omissions": 0,
+    "notes_included": false,
+    "snapshot_id": "snap_9a8b7c6d5e"
+  },
+  "expires_at": "2026-10-15T10:30:00.000Z",
+  "limits": { "max_followups": 10, "max_question_length": 1500 }
+}
+```
+
+### 2.3 Review turns (`POST /reviews/:id/turn`)
+
+- **Request:** `{ "question": "Why did daytime humidity drop below target?", "consent": true }`
+  - For the initial turn, `question` must match the prepared question in the manifest.
+  - Follow-up turns provide subsequent questions (up to 10 follow-ups; 11 total turns max).
+- **Response:**
+
+```json
+{
+  "review_id": "rev_7f9b2a1c84e249",
+  "snapshot_id": "snap_9a8b7c6d5e",
+  "response": {
+    "answer": "The daytime humidity drop to 48% RH coincided with an active ventilation cycle while misting was inactive.",
+    "evidence_backed_findings": [
+      {
+        "title": "Daytime humidity below target band",
+        "detail": "Relative humidity reached 48% RH, below the configured daytime minimum target of 65% RH.",
+        "evidence_ids": ["E-HUM-MIN-02", "E-TGT-HUM-DAY"],
+        "review_order": "Review first",
+        "confidence": "High"
+      }
+    ],
+    "missing_limited_evidence": [
+      "Canopy probe experienced a 25-minute data gap during the afternoon window."
+    ],
+    "manual_questions_checks": [
+      "Verify reservoir water level and misting line pressure."
+    ],
+    "approved_source_views": ["E-HUM-MIN-02", "E-TGT-HUM-DAY"]
+  },
+  "provenance": {
+    "provider": "Google",
+    "model": "gemini-4-argon",
+    "model_version": "gemini-4-argon",
+    "generated_at": "2026-10-15T10:14:32.000Z",
+    "prompt_version": "v1.0",
+    "schema_version": "5part-v1",
+    "snapshot_id": "snap_9a8b7c6d5e"
+  },
+  "usage": {
+    "prompt_tokens": 4120,
+    "output_tokens": 340,
+    "thinking_tokens": 120
+  },
+  "remaining_followups": 10
+}
+```
+
+### 2.4 Evidence item lookup (`GET /reviews/:id/evidence/:evidenceId`)
+
+Returns the allowlisted, typed evidence record from the pinned projection:
+
+```json
+{
+  "id": "E-HUM-MIN-02",
+  "label": "Minimum daytime relative humidity",
+  "value": 48.2,
+  "section": "climate"
+}
+```
+
+---
+
+## 3. Interaction flow and lifecycle guarantees
+
+1. **Prepare first:** When the user clicks **Analyze Evidence** in Reports, the client calls
+   `POST /reviews/prepare`. The server resolves the latest snapshot, pins an immutable redacted
+   projection in memory, and returns the manifest without making any outbound Google calls.
+2. **Server manifest presentation:** The UI displays the server manifest: date bounds, sections,
+   record/fact counts, compaction/omissions, model provenance, and notes warning.
+3. **Consent and initial turn:** The user confirms consent and sends the initial turn via
+   `POST /reviews/:id/turn` (with question matching prepare).
+4. **Follow-ups:** The user reviews validated findings, inspects evidence citations via
+   `GET /reviews/:id/evidence/:evidenceId`, and may submit up to 10 follow-up turns (`remaining_followups`
+   decrements from 10 to 0).
+5. **Session isolation and authorization:**
+   - Review operations (`prepare`, `turn`, `evidence`, `delete`) are strictly bound to the **exact same
+     authenticated user account**, active workspace, and enclosure. There is no Owner bypass.
+   - Authorization is checked upon request receipt and re-verified post-await.
+   - Database restore, key deletion/replacement, or model changes immediately revoke all active sessions.
+   - An active review is permanently pinned to its snapshot ID; generating a newer report snapshot does
+     not mutate or silently substitute evidence for an ongoing review.
+6. **Client and server memory lifecycle:**
+   - Browser client uses native ESM with page-memory DOM state only. Zero identifiers, queries, or AI
+     responses are written to browser storage (`localStorage`, `sessionStorage`, or IndexedDB).
+   - Refreshing or closing the tab terminates the visible context and triggers a best-effort `DELETE` request.
+   - Best-effort `DELETE` cannot guarantee cancellation of in-flight outbound requests or execution on
+      abrupt tab close; the server enforces a 30-minute idle TTL and a 2-hour hard lifetime cap as fallback.
+7. **Projection and consent:** Known keeper-authored notes, instructions, care-sheet text, descriptions,
+   observations and freeform summaries are excluded unless opted in. Included text is untrusted context,
+   never quantitative evidence. Typed configured targets and recorded measurements remain distinct.
+   Report context, availability, comparisons and configuration provenance precede redundant window
+   summaries and hourly detail under the deterministic projection policy. The provider text is bounded
+   to 32,000 bytes (with room reserved for omissions); exact token counting still enforces the 16,000-token
+   request ceiling including system instructions and history. Whole-item omissions are aggregated with
+   exact path counts and recorded date bounds; an indivisible oversized essential fact fails closed.
+
+---
+
+## 4. Provider protocol, safety, and accounting
+
+1. **Google Gemini protocol:**
+   - Invocations use `generateContent` with stateless contents. Remote chains, Interaction sessions,
+     tools, and server caches are prohibited.
+   - Request config:
+     `generationConfig.responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: <JSON schema> } }`
+   - Request includes `store: false` as a logging configuration override per `/api/generate-content`.
+     This is a logging override only; the app makes no claim of zero operational retention by Google.
+   - Candidate model `gemini-4-argon` (`https://ai.google.dev/gemini-api/docs/models/gemini-4-argon`) is
+     desired if catalog discovery and synthetic testing succeed. Official docs note maximum output of
+     65,536 tokens, but warn low output ceilings can truncate reasoning. The system enforces the exact
+     2,000 generation token ceiling (including thinking tokens) and never raises it or falls back silently;
+     incompatible models are rejected.
+2. **Safety and validation filter:**
+   - Whole-response rejection if JSON schema fails, any evidence ID in `evidence_ids` or
+     `approved_source_views` does not exist in the pinned projection, or forbidden certainty/medical
+     words are present (`verified safe`, `guaranteed`, `animal is fine`, `normal range`, `diagnosed`, etc.).
+   - Medical/emergency queries must emit veterinary refusal and direct keeper to a reptile veterinarian.
+     Controlled local replies are labelled **Handled locally · No Google request**, not attributed to the model.
+   - Quantity guards admit only typed recorded values and exact recorded chronology, not question text,
+     notes, arbitrary metadata or confidence percentages borrowed from measurement coverage. Schema,
+     citation, quantity and lexical checks are bounded guardrails, not proof of natural-language entailment.
+   - Standard UI copy: *"AI can make mistakes. Check important findings against the evidence."* and
+     *"Gaia Terrarium Tracker provides environmental monitoring support, not veterinary advice."*
+   - Review UI displays accessible provider (`Google`) and model provenance without generic placeholder text.
+3. **Usage and throttling:**
+   - Positive integer configurable daily cap (default 20 calls/day, Owner configurable in Settings).
+     (Unlimited option is held for future roadmap; active contract enforces integer cap).
+   - Every outbound Google HTTP request (catalog, test, turn, retry) increments the current-day durable count.
+   - Strictly 1 outbound Google request globally install-wide; concurrent calls are rejected, not queued or
+     retried automatically. A 30-second account cooldown applies after dispatch, including failed requests.
+   - Explicit AI Save and saved history are deferred in this slice; retains 12-week roadmap contract without activation.
+   - Demo mode uses synthetic fixtures only: zero key reads, zero outbound calls.
+
+---
+
+## 5. Development lanes and verification
+
+- **Lanes:** Backend fixer (`lib/keeper-ai/**`, `lib/services/keeper-ai.js`, `routes/keeper-ai.js`, tests),
+  Designer (`public` sources, styles, review UI, mobile reflow), Docs lane (owned paths), Parent
+  (integration, validation, read-only review, PR merge, app-only release).
+- **Verification:** Mock Google contract + 100% backend wiring tests; UI real journey (prepare manifest ->
+  consent -> initial turn -> validated findings -> evidence inspection -> follow-up turns on desktop/mobile
+  keyboards at 320px); strict secret, auth, snapshot, race, privacy, and cap gates; full `npm run ci:all`.

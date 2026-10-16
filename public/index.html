@@ -666,6 +666,32 @@
             <div id="reports-metadata" class="glass-card reports-metadata"></div>
             <div id="reports-summary" class="reports-summary"></div>
           </section>
+          <section id="keeper-review" class="glass-card keeper-review" aria-labelledby="keeper-review-heading">
+            <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look</p><h2 id="keeper-review-heading" tabindex="-1">Keeper AI</h2><p>Find connections, question gaps, and decide what to check next.</p></div><span class="keeper-label">Optional AI review</span></header>
+            <p id="keeper-availability" class="keeper-notice" role="status" aria-live="polite">Open a saved report to prepare an AI review.</p>
+            <button type="button" id="keeper-recheck" class="btn tertiary">Check AI availability</button>
+            <p id="keeper-pinned" class="evidence-meta" hidden></p>
+            <form id="keeper-prepare-form" class="keeper-stack" novalidate hidden>
+              <div class="form-group"><label for="keeper-preset">Start with a question</label><select id="keeper-preset" class="custom-select" data-dirty-ignore="true"><option value="overview">What stands out, and what might I have overlooked?</option><option value="changed">What changed?</option><option value="review">Why did this appear for review?</option><option value="missing">Missing evidence</option><option value="comparison">Equal-period comparison</option><option value="veterinarian">Factual veterinarian handoff</option><option value="custom">Ask my own question</option></select></div>
+              <div id="keeper-custom-field" class="form-group" hidden><label for="keeper-question">Your question</label><textarea id="keeper-question" class="form-control" rows="3" maxlength="1500" data-dirty-ignore="true" aria-describedby="keeper-question-help"></textarea><small id="keeper-question-help" class="evidence-meta">Up to 1,500 characters. Ask about this report; do not include personal information.</small></div>
+              <label class="form-check keeper-notes-choice"><input id="keeper-include-notes" type="checkbox" data-dirty-ignore="true" aria-describedby="keeper-notes-help"> Include keeper notes in this conversation</label>
+              <p id="keeper-notes-help" class="evidence-meta">Notes are excluded by default. If included, their text is sent with the report and cannot be removed from this conversation. Check for personal or sensitive details first.</p>
+              <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-prepare">Prepare review</button><span class="evidence-meta">Nothing is sent to Google at this step.</span></div>
+            </form>
+            <section id="keeper-manifest" class="keeper-manifest keeper-stack" aria-labelledby="keeper-manifest-heading" hidden>
+              <h3 id="keeper-manifest-heading" tabindex="-1">Review what will be sent</h3><div id="keeper-manifest-content"></div>
+              <p id="keeper-send-description">Your question and the selected report data will be sent to Google for this review and any follow-ups you choose to send. No photos are included.</p>
+              <label class="form-check"><input type="checkbox" id="keeper-send-consent" data-dirty-ignore="true"> <span id="keeper-consent-label">I agree to send this question and report data to Google.</span></label>
+              <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-generate" disabled>Send &amp; review</button><button type="button" class="btn tertiary" data-keeper-restart>Change question or start over</button></div>
+            </section>
+            <p id="keeper-working" class="keeper-notice" role="status" aria-live="polite" hidden></p>
+            <p id="keeper-error" class="keeper-error" role="alert" hidden></p>
+            <div id="keeper-conversation" class="keeper-stack" hidden><div id="keeper-transcript" class="keeper-stack"></div>
+              <form id="keeper-followup-form" class="keeper-followup keeper-stack" novalidate><h3>Look a little closer</h3><p id="keeper-followup-context" class="evidence-meta"></p><div class="form-group"><label for="keeper-followup">Ask about this review</label><textarea id="keeper-followup" class="form-control" rows="3" maxlength="1500" data-dirty-ignore="true" aria-describedby="keeper-followup-help"></textarea><small id="keeper-followup-help" class="evidence-meta">Up to 1,500 characters. Follow-ups use the same report, model, and notes choice.</small></div><div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-send-followup">Send follow-up</button><button type="button" class="btn tertiary" data-keeper-restart>End review &amp; start over</button></div></form>
+            </div>
+            <p id="keeper-usage" class="evidence-meta" hidden></p>
+            <footer class="keeper-safety"><p>AI can make mistakes. Check important findings against the evidence.</p><p>Monitoring support, not veterinary advice.</p><p class="evidence-meta">This conversation ends when you leave Reports, refresh, or close the page. No AI history is saved.</p></footer>
+          </section>
         </div>
         <div class="tab-pane" id="tab-timeline">
           <header class="evidence-view-heading">
@@ -979,7 +1005,27 @@
                 </form>
               </div>
             </div>
-            <!-- Display preferences now share Dashboard Configuration; reserved ordered fragment. -->
+            <section class="settings-section glass-card" id="keeper-ai-settings-section" data-collapsible="false">
+              <h3>Keeper AI</h3>
+              <p class="section-desc">Owner setup · Optional report reviews through Google Gemini. Saving a key does not enable AI.</p>
+              <p id="keeper-settings-status" class="keeper-notice" role="status" aria-live="polite">Open Keeper AI settings to load configuration.</p>
+              <p id="keeper-settings-error" class="keeper-error" role="alert" hidden></p>
+              <div id="keeper-settings-controls" class="keeper-stack" hidden>
+                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-key-heading"><h4 id="keeper-key-heading">1. Connect a key</h4>
+                  <p id="keeper-key-state" class="section-desc"></p>
+                  <details class="keeper-disclosure"><summary>Before connecting: Google data use and consent</summary><div class="keeper-stack">
+                    <p>Keeper AI sends your chosen report data and questions to Google. Notes are excluded unless a keeper explicitly includes them. No photos or private file paths are sent. The key is stored on this installation and is never returned to the browser.</p>
+                    <p>Google’s unpaid Gemini services may use submitted content and responses to improve products, and human reviewers may read them. Do not send sensitive, confidential, or personal information through unpaid services.</p>
+                    <p>For paid services, Google states that prompts and responses are not used to improve its products. Google may still retain data for limited periods for abuse monitoring or other purposes described in its current terms. Billing status and regional terms affect the applicable treatment; a working key or model test does not prove paid status or zero retention.</p>
+                    <p>Review the current <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>, <a href="https://ai.google.dev/gemini-api/docs/usage-policies" target="_blank" rel="noopener noreferrer">usage policies</a>, and <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" rel="noopener noreferrer">billing information</a> before connecting.</p>
+                  </div></details>
+                  <form id="keeper-key-form" class="keeper-stack" novalidate><div class="form-group"><label for="keeper-api-key">New Gemini API key</label><input type="password" id="keeper-api-key" class="form-control" autocomplete="new-password" spellcheck="false" maxlength="512" data-dirty-ignore="true" aria-describedby="keeper-key-help"><small id="keeper-key-help" class="section-desc">Write-only. Leave blank to keep the saved key. A replacement disables AI and requires a new test.</small></div><label class="form-check"><input type="checkbox" id="keeper-key-consent" data-dirty-ignore="true"> I have read the Google data-use information above and agree to connect this key.</label><div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-key">Save key</button><button type="button" class="btn danger" id="keeper-remove-key">Remove saved key</button></div></form>
+                </section>
+                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-model-heading"><h4 id="keeper-model-heading">2. Choose and test a model</h4><p class="section-desc">Refresh compatible candidates, select a model, then test that exact key and model with synthetic data. Refresh and test use provider requests. Candidates are not proof of access or billing status. There is no automatic fallback.</p><div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates</button></div><div class="form-group"><label for="keeper-model">Gemini model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true"><option value="">Refresh candidates to choose a model</option></select></div><p id="keeper-model-state" class="section-desc"></p><div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model">Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model">Test saved key &amp; model</button></div></section>
+                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-enable-heading"><h4 id="keeper-enable-heading">3. Set a limit and enable</h4><form id="keeper-limit-form" class="keeper-stack" novalidate><div class="form-group"><label for="keeper-daily-limit">Daily provider request limit</label><input type="number" id="keeper-daily-limit" class="form-control" min="1" step="1" value="20" inputmode="numeric" data-dirty-ignore="true" aria-describedby="keeper-limit-help"><small id="keeper-limit-help" class="section-desc">Default: 20 provider requests per day. Every provider HTTP request counts, including model catalog refreshes and token counting. This is a request limit, not a currency budget.</small></div><button type="submit" class="btn secondary" id="keeper-save-limit">Save daily limit</button></form><label class="form-check"><input type="checkbox" id="keeper-enabled" class="switch-input" role="switch" data-dirty-ignore="true"> Enable Keeper AI <span class="switch-state" aria-hidden="true"></span></label><p id="keeper-settings-usage" class="section-desc"></p><p class="section-desc">AI can make mistakes. Check important findings against the evidence. Monitoring support, not veterinary advice.</p></section>
+              </div>
+              <button type="button" id="keeper-settings-retry" class="btn secondary">Reload AI settings</button>
+            </section>
             <!-- Sensor Assignment -->
             <div class="settings-section glass-card" id="sensor-assignment-section">
               <h3>🛰️ Sensor Assignment</h3>

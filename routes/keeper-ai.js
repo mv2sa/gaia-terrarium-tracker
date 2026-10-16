@@ -1,0 +1,47 @@
+'use strict';
+
+const express = require('express');
+const { ERROR_CODES } = require('../lib/keeper-ai/constants');
+
+const SAFE_CODES = new Set([...Object.values(ERROR_CODES), 'INVALID_BODY', 'MODEL_CATALOG_REQUIRED', 'RESTORE_BLOCKED',
+  'STATE_MUTATION_CONFLICT', 'STATE_CORRUPT', 'STATE_CLOCK_INVALID', 'STATE_PATH_UNSAFE', 'STATE_FILE_TOO_LARGE',
+  'STATE_WRITE_FAILED', 'PROJECTION_TOO_LARGE', 'PROJECTION_TOO_DEEP', 'PROJECTION_INVALID_VALUE', 'PROJECTION_INVALID_STATE',
+  'PROJECTION_INVALID_SCOPE', 'REQUEST_ABORTED', 'REQUEST_TIMEOUT', 'NETWORK_ERROR', 'GOOGLE_API_ERROR', 'RESPONSE_TOO_LARGE']);
+
+function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
+  const router = createRouter();
+  router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
+  function handler(method, parameters = () => ({})) {
+    return async (req, res) => {
+      const controller = new AbortController();
+      const close = () => { if (!res.writableEnded) controller.abort(); };
+      res.once('close', close);
+      try {
+        const result = await service[method]({ req, body: req.body, signal: controller.signal, ...parameters(req) });
+        if (!res.destroyed) return res.status(200).json(result);
+      } catch (error) {
+        const code = SAFE_CODES.has(error.code) ? error.code : 'KEEPER_AI_ERROR';
+        let status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : 500;
+        if (code === 'GOOGLE_API_ERROR' && [400, 401, 403, 404].includes(status)) {
+          status = 502;
+        }
+        if (!res.destroyed) return res.status(status).json({ code, message: 'Keeper AI could not complete this request. Review the displayed status before trying again.',
+          ...(Number.isSafeInteger(error.retryAfter) && error.retryAfter >= 0 ? { retry_after: error.retryAfter } : {}) });
+      } finally { res.removeListener('close', close); }
+    };
+  }
+  router.get('/api/keeper-ai/status', handler('getStatus', req => ({ demo: req.tPaths?.demo === true })));
+  router.get('/api/keeper-ai/settings', handler('getSettings'));
+  router.put('/api/keeper-ai/settings', handler('updateSettings'));
+  router.put('/api/keeper-ai/key', handler('setKey'));
+  router.delete('/api/keeper-ai/key', handler('deleteKey'));
+  router.post('/api/keeper-ai/models', handler('listModels'));
+  router.post('/api/keeper-ai/test', handler('runTest'));
+  router.post('/api/keeper-ai/reviews/prepare', handler('prepareReview', req => ({ query: req.query })));
+  router.post('/api/keeper-ai/reviews/:id/turn', handler('turnReview', req => ({ reviewId: req.params.id })));
+  router.get('/api/keeper-ai/reviews/:id/evidence/:evidenceId', handler('getEvidence', req => ({ reviewId: req.params.id, evidenceId: req.params.evidenceId })));
+  router.delete('/api/keeper-ai/reviews/:id', handler('deleteReview', req => ({ reviewId: req.params.id })));
+  return router;
+}
+
+module.exports = { createKeeperAiRouter };
