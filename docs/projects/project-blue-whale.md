@@ -2,12 +2,20 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "Manual B application staging implemented and independently reviewed; live/production/adoption/F-I/C03 remain held"
-next: "Keep exact local gate and merged-SHA receipts with the milestone PR; no operational activation without separate Owner authorization"
+current: "Manual B staging complete; remaining roadmap organized into bounded-session cards; operational holds unchanged"
+next: "Review/select a bounded card (recommended C08-a); implementation requires an explicit scoped dispatch"
 updated: "2026-10-17"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Bounded-session planning and dependency ordering (2026-10-17)
+
+The remaining Blue Whale implementation roadmap is organized into a [bounded-session execution plan](blue-whale-bounded-session-plan.md) covering 35 task cards across the 19 open parent packages. Baseline manual Strategy B implementation, native verified restore proof, and local release gates were delivered in merged PR #954 (commit `5735d1f2c94ea9d77b0b839da09e36ee516928e1`, gate 39 passed).
+
+Current status in this section supersedes earlier narrative claims regarding C20 ("F continuation active / bootstrap first") and C08 status without rewriting the historical table: the export preflight delivered in PR #884 and the manual staging delivered in PR #954 do not complete C08, whose remaining restore-admission (C08-a) and destination/shared-filesystem capacity contracts (C08-b) remain open. The parent integration owner will define the exact scoped restore seam for C08-a at kickoff rather than expanding scope now. External camera FTP writers in C13 remain explicitly uncovered and require an explicit supported writer qualification decision rather than an assumed checkbox.
+
+This planning breakdown establishes single-outcome execution bounds, a topologically sound priority queue, and explicit handoff contracts; it is a planning artifact only and confers no authorization for prospective backup activation, live-data access, engine adoption, live schema migration, or retention policy changes.
 
 ## Manual B implementation, review and release-evidence boundary (2026-10-17)
 
