@@ -1,9 +1,9 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: paused
-current: "Release 3.14.1 published; deployment held on baseline mount drift."
-next: "Await explicit Owner authorization for a separate restoration review; keep deployment held."
+status: active
+current: "Keeper 3.14.1 deployed healthy with backup configuration preserved; Owner model retest and manual enablement pending."
+next: "Owner retest saved key/model against v2 prompt/schema, explicitly enable, and verify mobile behavior; Save/history remain held."
 updated: "2026-10-17"
 ---
 
@@ -12,6 +12,90 @@ updated: "2026-10-17"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Keeper-only rollout 3.14.1 deployed; backup topology and settings preserved (2026-10-17)
+
+The Owner-resumed image-only Keeper rollout was executed and verified under outer transaction locks,
+deploying the already reviewed, gated, merged and published release **3.14.1** (format 2, source revision
+`b9d19432496b394beb085e898b3f00d3ebf33f16`, index
+`sha256:96d468a93deceada117f97515ac96d9c190f66abc7aeabfa842d9e61e59bd129`). The rollout trusted and
+preserved the separate backup workstream's current topology and settings without restoring the old
+recovery overlay, inspecting backup internals, activating recovery or Raspberry Pi hardware, rewriting
+care or sensor data, or altering agent configuration.
+
+**Private tooling and verification:**
+
+- Independent Oracle approval bound execution helper
+  `42177dfd87d3f70414c976c8ed4697fa12b9bdcff4dd5952d7584c27b88e2c4c` and envelope
+  `6e7760a2f6a40c021d897c3a89a74fd5811983b74ad788c031cad6619de6ac2c`. All 171 synthetic test cases
+  passed in `final-171-acceptance.log` (176,413.459681 ms, zero failed, zero skipped).
+- Historical 89- and 90-test candidates were rejected by independent counterexamples. The parent took
+  ownership of the boundary and rollback core: resolving Moby CPU thermal-throttle conditional masks
+  (20 paths preserved via public OS metadata without copying running values), pinned Engine build 29.1.3
+  Ubuntu 4.1, pinned Compose canonical whole-JSON dollar decoding inversion once before comparison,
+  Linux-only `ArgsEscaped` exclusion and empty volume zero-entry equivalence, and automatic IPAM
+  request equality preserving allocated subnet and gateway.
+- The old 10-mount guard and 3-file overlay were not restored; the verified rollout preserved the current
+  two-file Compose provenance (`docker-compose.yml`, `docker-compose.internal.yml`) and nine mounts.
+
+**Execution and independent live verification:**
+
+- Apply executed detached from 2026-10-17T21:29:46Z to 21:30:13Z (exit code 0, identity SHA-256
+  `18c496313f3aaa0d1fd1d0a05b16b8f90effef5ac1b1be6a61cb57dc7fb511ee`). Envelope output confirmed:
+  `applied: true`, `dryrun: false`, `health: true`, `evidenceRetained: true`, `lockReleased: true`.
+- Clean-environment post-deploy inspection confirmed the running container is healthy on **3.14.1**
+  (format 2, source `b9d19432496b394beb085e898b3f00d3ebf33f16`), running as non-root user
+  `10001:10001` with zero restarts.
+- All nine persistent mounts are preserved with exact fingerprint
+  `0b90abbac27d539394386959300237b9c743a6de2f45d4132000bb7bda34ec82`. Port publication (3003) and
+  restart policy (`unless-stopped`) are preserved.
+- Complete network metadata hashes match before and after apply (`beforeNetworkSha256 == afterNetworkSha256`),
+  and MTU 1280 is preserved. Complete Config and HostConfig protected representations matched
+  (`expectedProtectedSha256 == observedProtectedSha256`).
+- On-disk mutation was strictly limited to the single `TERRARIUM_IMAGE_REF` assignment in `.env`,
+  preserving all unrelated bytes; no environment values or keys were exposed.
+- Source parity confirmed 23 of 23 changed production files match the reserved 3.14.1 source tree
+  against baseline `482cffcd` with zero mismatches.
+- Primary checkout staged recovery files (nine entries) and artwork `new.svg` (bytes, mode 33204, owner
+  1000:1000) were verified completely preserved pre- and post-apply.
+- Rollback baseline (3.14.0, revision `482cffcd`, image index `sha256:112fb0a4`) was retained guarded
+  and not applied.
+
+**Operational status & boundaries:**
+
+- Deployment to 3.14.1 is complete and healthy; explicit Owner retest of the saved key/model against v2 prompt/schema,
+  manual enablement, and physical mobile verification remain pending. Neither Owner acceptance nor live
+  Gemini response generation is claimed by this deployment step.
+- Application keys and counters were never inspected, read or altered by agents; no live provider API
+  calls were made. Persisted volume state is preserved intact without dumps.
+- Existing operational holds remain strictly intact: issue #877 closed, issue #945 excluded, all
+  Pi/hardware, recovery/schema, data rewrite, CV, and future Save/history expansion holds preserved.
+- Base checkout at apply was `fe206c8e`; remote master is `f5365b6770f89c2fc519c6e3845348e4fad50a8b`.
+  The parent will integrate and clean up branches after documentation closeout; worktree cleanup is not
+  yet complete.
+- Full 39-command repository gate for this documentation PR is pending; historical hosted CI run
+  39004099834 remains recorded as a billing block before execution.
+
+### Keeper-only rollout resumed; backup topology remains authoritative (2026-10-17)
+
+The Owner clarified that a separate backup-overhaul workstream owns the current backup topology and
+explicitly selected **Resume rollout** in a fresh isolated worktree. This supersedes the earlier
+deployment hold only for a reviewed Keeper application-image change that preserves the current
+backup mounts and settings. It does not authorize recovery-mount restoration, backup implementation
+investigation, activation, data rewriting, Raspberry Pi operations, or changes to agent configuration.
+
+Fresh allowlisted app inspection still reports healthy 3.14.0 at the previously verified source and
+image identity, with zero restarts and user `10001:10001`. Its Compose provenance names the base and
+internal files, without the recovery overlay. The existing nine mounts, port publication and restart
+policy are recorded as opaque fingerprints for preservation, not as defects to repair. The old
+10-mount admission and forced recovery-overlay composition are not an appropriate rollout contract
+for that current baseline. A separately reviewed envelope must instead prove preservation of the
+current topology before and after the image-only change, reject concurrent drift, retain transaction
+locks and guarded rollback, and expose no keys, environment values or private records.
+
+The target remains the already reviewed, gated, merged and published 3.14.1 application source;
+deployment has not yet occurred. Owner-only model retesting and explicit enablement remain separate.
+Primary's staged recovery files and artwork remain untouched; all unrelated operational holds remain.
 
 ### Publication 3.14.1 verified; deployment held on mount drift (2026-10-17)
 
@@ -2051,7 +2135,7 @@ To eliminate architectural debt and confusion:
 | KA-01 | Delivered; Owner acceptance pending | Top-level Reports workspace, scope selectors (Enclosures vs. Reference zones), Data Report controls migration, and Overview shortcuts. | UI/DOM, desktop/mobile/200% reflow, same-evidence download, visual baselines and independent review pass; healthy app-only delivery verified. |
 | KA-FE0 | Retired | [RETIRED 2026-10-09] Deep private-archive frame evidence benchmark harness & candidate metric evaluation across existing private data/frames. | Withdrawn by owner directive on 2026-10-09. Exploratory single-scene qualification retained privately; no production promotion; no pending tasks. |
 | KA-FE1 | Retired | [RETIRED 2026-10-09] Gated production frame evidence summary, shared report camera section, and weekly sampled-best playback. | Withdrawn by owner directive on 2026-10-09. All camera evidence and weekly playback proposals removed from active Keeper AI scope; no pending tasks. |
-| KA-02 | Delivered (disabled; Owner activation pending) | On-demand Evidence Review: catalog-selected Google model, protected key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights and page-only follow-ups (ephemeral; AI Save/history held as future contract). | Independent review and all 39 integrated local commands passed in run f4900a03; merged through PR #947 as 482cffcd; release reserved in PR #948 (gate 4f9d1ce4 passed). Deployed in 3.14.0 with feature disabled by default; container parity, health, and rollback baseline verified. Owner-private key entry, synthetic compatibility test, manual activation, and human acceptance remain pending. |
+| KA-02 | Delivered (3.14.1; Owner retest/activation pending) | On-demand Evidence Review: catalog-selected Google model, protected key storage, synthetic test, usage accounting, pre-flight manifest, 5-part schema gate, meaningful insights and page-only follow-ups (ephemeral; AI Save/history held as future contract). | Independent review and all 39 integrated local commands passed in run f4900a03; merged through PR #947 as 482cffcd; release reserved in PR #948 (gate 4f9d1ce4 passed). Corrective release 3.14.1 (PR #951/b9d19432, reservation PR #952, closeout PR #953) deployed healthy under Owner-resumed rollout preserving backup topology; container parity, health, and rollback baseline verified. Owner retest of the saved key/model against v2 prompt/schema, explicit manual activation, and human acceptance remain pending; agents do not inspect private configuration. |
 | KA-03 | Planned | Saturday 05:00 local weekly pipeline, 7-day comparative analysis, per-scope AI opt-in, 12-week retention, and ENOSPC/atomic write isolation. | Scheduled cron tests, DST/timezone boundary tests, catch-up logic tests, disk failure isolation, and simulated weekly sweeps; functions cleanly without camera CV evidence; CV branch retired. |
 | KA-04 | Planned | Deterministic Fleet Review Queue, `baskingProbes` configuration, review state tracking, and optional read-only AI queue briefing. | Triage logic tests, rolling 24h window tests, basking probe separation tests, shared "Reviewed" persistence, and AI briefing tests. |
 | KA-05 | Planned | Grounded Troubleshooter: diagnostic fact collectors, curated Gaia runbook mappings, and strict step-ordering AI explanations. | Subsystem diagnostic tests (Pi, camera, report, backup); hallucination guards; strict rejection when runbooks are missing. |
