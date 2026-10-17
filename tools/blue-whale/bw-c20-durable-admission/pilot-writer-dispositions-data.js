@@ -295,21 +295,21 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'ab56d0e0402fa33ce836a1adf1053a85c03d69be2ee319ce1c75cb45f9f2532a' // Strategy B evaluator and executable closure added to eager care binding
+    careContractDigest: '8648103572b7e192963175245df61095d3804d9ed4e3ffafc991ee9700a2df4a' // Shared source-ownership inventory: temporary sessions and pinned manual restic adapter
   },
   v8: {
     contractVersion: 8,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: '46dc05be3be132b47757d9e549f81d693c6f5100778afa91370522efd525344a' // Strategy B evaluator and executable closure added to eager care binding
+    careContractDigest: 'c33af9a58a5b5bafe2fb667c696c3c48e5d8664a7cea86c2687a853447496ab6' // Shared source-ownership inventory: temporary sessions and pinned manual restic adapter
   },
   v9: {
     contractVersion: 9,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: '4e363711cebbfef36314ed836c8bf3d579582e68b16f63fcbcc768be40a4eebc' // Strategy B evaluator and executable closure added to eager care binding
+    careContractDigest: '51f4e3c4bbb166b3e2d4cb22dc722e618d7435c564c23100c7cbb7799c7eedf4' // Shared source-ownership inventory: temporary sessions and pinned manual restic adapter
   },
   v10: {
     contractVersion: 10,
@@ -317,14 +317,14 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
     continuityContractDigest: 'b7f5c4042eca2a95967a44100b18f58b8f4d3699636feb502b5af7f910dbee47',
-    careContractDigest: '58b9fec02cf33a2e1e3e7e6f63c0d279a8ab779248a32cd270062bdfde313472' // Strategy B evaluator and executable closure added to eager care binding
+    careContractDigest: '11ccc3cad6075c778037e0fde7eb28a43d6d5615842862e84516f860dcd5bcd7' // Shared source-ownership inventory: temporary sessions and pinned manual restic adapter
   },
   v11_weight_preference: {
     contractVersion: 11,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'c2a9268e8c024f68765f5c73793198db483e77baaa7979cb92e47412b8665b24' // Strategy B evaluator and executable closure added to eager care binding
+    careContractDigest: '3bb7941f1ac7bbe1dc7b2fdbb20444cbf5068e834d414ccb7b68f0a809befec1' // Shared source-ownership inventory: temporary sessions and pinned manual restic adapter
   }
 });
 

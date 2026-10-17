@@ -39,7 +39,9 @@ function javascriptExecutionCalls(filePath, source = fs.readFileSync(filePath, '
     'execFileAsyncImpl',
     'execFileSyncImpl',
     'spawn',
-    'spawnImpl'
+    'spawnImpl',
+    'spawnFunc',
+    'spawnSyncImpl'
   ]);
   // Retain the existing live-call scan and extend local-CI coverage to synchronous
   // adapters. run is an execution alias only in modules importing execute from
@@ -158,6 +160,16 @@ describe('executable source ownership', () => {
     })).toBe(true);
   });
 
+  test('source-session and historical marker names are metadata exclusions, never executable-source authority', () => {
+    expect(operationalDataPathReason('N/.gaia-managed-source.json')).toBe('managed-source-profile');
+    expect(operationalDataPathReason('N/.gaia-source.lease')).toBe('managed-source-lease');
+    expect(operationalDataPathReason('session/.gaia-source-session.json')).toBe('temporary-source-session');
+    expect(operationalDataPathReason('session/.gaia-source-session.lease')).toBe('temporary-source-session-lease');
+    const lease = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'managed-source-flock');
+    expect(lease.target).toMatch(/temporary operator-session anchor/);
+    expect(APPROVED_PLATFORM_EXECUTABLES.has('flock')).toBe(true);
+  });
+
   test('rejects unapproved executables and repository sources outside ownership boundaries', () => {
     expect(() => assertRepositoryOwnedSource()).toThrow('required');
     expect(() => assertRepositoryOwnedSource('tool.js', { repositoryRoot: ROOT })).toThrow('required');
@@ -200,7 +212,8 @@ describe('executable source ownership', () => {
   });
 
   test('toolset packages are dependencies, never repository script targets or data-root exemptions', () => {
-    const dependencies = EXECUTION_SOURCE_INVENTORY.filter(item => item.classification === 'approved-tool-dependency');
+    const dependencies = EXECUTION_SOURCE_INVENTORY.filter(item => item.classification === 'approved-tool-dependency' &&
+      item.callsite.startsWith('scripts/local-ci/'));
     expect(dependencies.map(item => item.id)).toEqual([
       'local-ci-jest-config', 'local-ci-jest-tests', 'local-ci-prepared-node-version', 'local-ci-prepare-venv',
       'local-ci-prepare-python-packages', 'local-ci-prepare-python-inventory',
@@ -221,6 +234,21 @@ describe('executable source ownership', () => {
     ]));
     expect(REPOSITORY_OPERATIONAL_TARGETS.some(target => target.includes('node_modules') || target.includes('venv'))).toBe(false);
     expect(new Set(EXECUTION_SOURCE_INVENTORY.map(item => item.id)).size).toBe(EXECUTION_SOURCE_INVENTORY.length);
+  });
+
+  test('the restic candidate adapter is inventoried as pinned tooling, not an executable-source exemption', () => {
+    const candidates = EXECUTION_SOURCE_INVENTORY.filter(item => item.executable === 'restic');
+    expect(candidates).toHaveLength(1);
+    const candidate = candidates[0];
+    expect(candidate).toMatchObject({
+      id: 'manual-b-restic-candidate', callsite: 'lib/backup-engine-restic.js', source: 'lib/backup-engine-restic.js',
+      classification: 'approved-tool-dependency', invocation: 'spawnFunc(binaryPath, args'
+    });
+    const { RESTIC_PINNED_SHA256 } = require('../lib/backup-engine-restic');
+    expect(candidate.toolDependencies).toEqual([expect.stringContaining(RESTIC_PINNED_SHA256)]);
+    expect(javascriptExecutionCalls(path.join(ROOT, candidate.callsite))).toEqual([expect.stringMatching(/^spawnFunc\(binaryPath, args/)]);
+    expect(() => assertExecutionSourceInventory({ repositoryRoot: ROOT, path, inventory: [candidate],
+      operationalTargets: [], dataRoots: [path.join(ROOT, 'lib')] })).toThrow('data root');
   });
 
   test('execution scanner exposes new Python adapter calls and rejects uninventoried launcher commands', () => {

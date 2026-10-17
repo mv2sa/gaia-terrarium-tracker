@@ -559,3 +559,78 @@ describe('runRenameCheck: live repository check', () => {
     expect(errors).toHaveLength(0);
   });
 });
+
+describe('EV-04 protocol compatibility regression tests for backup-recovery wire identifiers', () => {
+  it('confirms all newly registered backup-recovery files are classified as retained_internal or test_fixture', () => {
+    const targetPaths = [
+      'lib/backup-recovery/capture.js',
+      'lib/backup-recovery/completed-job.js',
+      'lib/backup-recovery/materialize-files.js',
+      'lib/backup-recovery/materialize.js',
+      'tests/backup-recovery-capture.test.js',
+      'tests/backup-recovery-completed-job.test.js',
+      'tests/backup-recovery-manual.test.js',
+      'tests/backup-recovery-materialize-files-safety.test.js',
+      'tests/backup-recovery-materialize-safety.test.js',
+      'tests/backup-selective-dataset.test.js',
+      'tests/helpers/backup-recovery-evidence-fixture.js',
+      'tests/helpers/backup-recovery-installation.js',
+      'tests/materialize-edges.test.js'
+    ];
+
+    for (const relPath of targetPaths) {
+      const entries = ENTRIES.filter(e => e.path === relPath);
+      expect(entries.length).toBeGreaterThan(0);
+      for (const entry of entries) {
+        expect(['retained_internal', 'test_fixture']).toContain(entry.classification);
+        expect(entry.literal).toBe('terrarium-tracker');
+      }
+    }
+  });
+
+  it('rejects an unrelated new old-brand string in a registered file when unexpected count occurs', () => {
+    const samplePath = 'lib/backup-recovery/capture.js';
+    const originalContent = fs.readFileSync(path.join(REPOSITORY_ROOT, samplePath), 'utf8');
+    const injectedContent = `${originalContent}\n// injected extra brand string: terrarium-tracker\n`;
+
+    const fakeReader = filePath => {
+      if (normalizePath(path.relative(REPOSITORY_ROOT, filePath)) === samplePath) {
+        return injectedContent;
+      }
+      return fs.readFileSync(filePath, 'utf8');
+    };
+
+    const { errors } = runRenameCheck({
+      readFileSyncImpl: fakeReader
+    });
+
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.some(e => e.includes('Occurrence count drift in "lib/backup-recovery/capture.js"') ||
+      e.includes('Unknown old-name occurrence in "lib/backup-recovery/capture.js"'))).toBe(true);
+  });
+
+  it('rejects an unrelated new old-brand string in an uncatalogued new file', () => {
+    const tmpDir = makeTempTree({
+      'lib/backup-recovery/unknown-new-file.js': "const brand = 'terrarium-tracker';\n"
+    });
+    const { errors } = runRenameCheck({
+      cwd: tmpDir,
+      trackedFiles: ['lib/backup-recovery/unknown-new-file.js'],
+      entries: ENTRIES
+    });
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.some(e => e.includes('Unknown old-name occurrence in "lib/backup-recovery/unknown-new-file.js"'))).toBe(true);
+  });
+
+  it('rejects mutation of frozen wire identifier format literals', () => {
+    const badEntries = ENTRIES.map(e => {
+      if (e.path === 'lib/backup-export.js' && e.literal === 'terrarium-tracker') {
+        return { ...e, classification: 'migrate' };
+      }
+      return e;
+    });
+    const errors = checkFrozenIdentifiers(badEntries);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.some(e => e.includes('has forbidden classification "migrate"'))).toBe(true);
+  });
+});
