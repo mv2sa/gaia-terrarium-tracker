@@ -4,14 +4,19 @@
 .keeper-heading { align-items: flex-start; margin-bottom: var(--space-5); }
 .keeper-heading h2 { font-family: var(--font-logo); color: var(--forest-light); margin-bottom: var(--space-2); }
 .keeper-heading p, .keeper-stack p { line-height: 1.6; }
-.keeper-heading > div { flex: 1 1 240px; }
+.keeper-heading > div { flex: 1 1 auto; min-width: 0; }
+.keeper-description { margin-bottom: var(--space-4); line-height: 1.6; }
 .keeper-stack { display: grid; gap: var(--space-4); min-width: 0; }
 .keeper-review .form-group, #keeper-ai-settings-section .form-group { display: grid; gap: var(--space-2); margin: 0; min-width: 0; }
-.keeper-review textarea, #keeper-ai-settings-section input, #keeper-ai-settings-section select { width: 100%; min-width: 0; }
+.keeper-review textarea, #keeper-ai-settings-section input:not([type="checkbox"]), #keeper-ai-settings-section select { width: 100%; min-width: 0; }
 .keeper-review textarea { resize: vertical; }
 .keeper-review button, #keeper-ai-settings-section button { min-height: var(--touch-target-min); white-space: normal; overflow-wrap: anywhere; }
-.keeper-review .form-check, #keeper-ai-settings-section .form-check { min-height: var(--touch-target-min); align-items: center; line-height: 1.6; }
-.keeper-review .form-check input, #keeper-ai-settings-section .form-check input { flex-shrink: 0; width: auto; }
+.keeper-review .form-check, #keeper-ai-settings-section .form-check { display: flex; min-height: var(--touch-target-min); align-items: center; gap: var(--space-3); line-height: 1.6; }
+.keeper-review .form-check input[type="checkbox"], #keeper-ai-settings-section .form-check input[type="checkbox"] { inline-size: var(--space-4-5); block-size: var(--space-4-5); flex: 0 0 var(--space-4-5); }
+.keeper-review .form-check input.switch-input, #keeper-ai-settings-section .form-check input.switch-input { inline-size: calc(var(--space-10) - var(--space-0-5)); block-size: calc(var(--space-5) + var(--space-hairline)); flex-basis: calc(var(--space-10) - var(--space-0-5)); }
+.keeper-check-label { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.keeper-review .form-check:has(input:disabled), #keeper-ai-settings-section .form-check:has(input:disabled) { cursor: not-allowed; }
+#keeper-ai-settings-section .form-check:has(input:disabled) .keeper-check-label { color: var(--text-secondary); }
 .keeper-notice { padding: var(--space-4); margin: var(--space-4) 0; background: var(--glass-bg); border-left: 2px solid var(--forest-light); border-radius: var(--radius-md); color: var(--text-secondary); line-height: 1.6; }
 .keeper-label { display: inline-flex; align-items: center; padding: var(--space-1) var(--space-3); border: 1px solid var(--card-border); border-radius: var(--radius-pill); font-size: var(--text-sm); color: var(--text-secondary); }
 .keeper-manifest, .keeper-setup-step { padding: var(--space-5); border: 1px solid var(--card-border); border-radius: var(--radius-lg); background: var(--glass-bg); }
@@ -22,7 +27,7 @@
 .keeper-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
 .keeper-facts dt { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--space-1); }
 .keeper-facts dd { margin: 0; overflow-wrap: anywhere; line-height: 1.6; }
-.keeper-error { margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--accent-danger); border-radius: var(--radius-md); color: var(--text-primary); line-height: 1.6; }
+.keeper-error { margin: var(--space-4) 0; padding: var(--space-4); border: 1px solid var(--accent-danger); border-radius: var(--radius-md); color: var(--text-primary); line-height: 1.6; overflow-wrap: anywhere; }
 .keeper-safety { border-top: 1px solid var(--card-border); margin-top: var(--space-6); padding-top: var(--space-4); display: grid; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.6; }
 #keeper-pinned { margin-bottom: var(--space-4); overflow-wrap: anywhere; }
 .keeper-turn { min-width: 0; padding-top: var(--space-5); border-top: 1px solid var(--card-border); }
@@ -48,7 +53,7 @@ ol.keeper-evidence-values { padding-left: var(--space-5); }
 .keeper-response-section li + li, .keeper-disclosure li + li { margin-top: var(--space-2); }
 .keeper-provenance { font-size: var(--text-sm); }
 .keeper-followup { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--card-border); }
-#keeper-ai-settings-section > .keeper-stack { margin: var(--space-5) 0; }
+#keeper-ai-settings-section > .keeper-stack, #keeper-ai-settings-section .settings-section-content > .keeper-stack { margin: var(--space-5) 0; }
 #keeper-ai-settings-section a { color: var(--accent-info); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 #keeper-ai-settings-section .keeper-setup-step h4 { color: var(--text-primary); }
 .system-dialog-card.keeper-key-consent { max-block-size: calc(100dvh - var(--space-8)); min-width: 0; min-height: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }

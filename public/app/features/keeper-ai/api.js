@@ -1,11 +1,34 @@
 const PREFIX = '/api/keeper-ai';
+const SERVER_REJECTIONS = Object.freeze({
+  provider_output: ['OUTPUT_TRUNCATED', 'INVALID_OUTPUT_JSON', 'INVALID_OUTPUT_PARTS', 'INVALID_OUTPUT_USAGE'],
+  schema: ['INVALID_SCHEMA'], citation: ['UNKNOWN_CITATION'], quantity: ['UNSUPPORTED_QUANTITY'], policy: ['POLICY_BOUNDARY']
+});
+
+export function sanitizeServerRejection(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { stage, reason } = value;
+  if (typeof stage !== 'string' || typeof reason !== 'string' || !Object.hasOwn(SERVER_REJECTIONS, stage)
+    || !SERVER_REJECTIONS[stage].includes(reason)) return undefined;
+  return Object.freeze({ stage, reason });
+}
+
+export function clientContractError(message) {
+  return Object.assign(new Error(message), { code: 'RESPONSE_INVALID',
+    rejection: Object.freeze({ stage: 'client_contract', reason: 'CLIENT_CONTRACT' }) });
+}
+
+function retryAfterValue(value) {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : undefined;
+  if (typeof value === 'string' && value.length <= 32 && /^\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value))) return value;
+  return undefined;
+}
 
 function statusResponse(data) {
   if (!data || !['configured', 'enabled', 'validated'].every(key => typeof data[key] === 'boolean')
     || !(data.model === null || typeof data.model === 'string')
     || !Number.isInteger(data.daily_limit) || data.daily_limit < 1
     || !Number.isInteger(data.usage?.calls) || data.usage.calls < 0) {
-    throw Object.assign(new Error('Unreadable configuration'), { code: 'RESPONSE_INVALID' });
+    throw clientContractError('Unreadable configuration');
   }
   return data;
 }
@@ -27,10 +50,13 @@ export function createKeeperApi({ fetch, apiPathForTerrarium }) {
         ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
       if (response.ok && response.status === 204) return null;
       let data;
-      try { data = await response.json(); } catch { throw Object.assign(new Error('Unreadable response'), { code: 'RESPONSE_INVALID' }); }
+      try { data = await response.json(); }
+      catch { throw Object.assign(clientContractError('Unreadable response'), { status: response.status }); }
+      const rejection = sanitizeServerRejection(data?.rejection);
       if (!response.ok) throw Object.assign(new Error('Keeper request failed'), {
         code: typeof data?.code === 'string' ? data.code.slice(0, 100) : 'REQUEST_FAILED', status: response.status,
-        retryAfter: data?.retry_after ?? response.headers?.get?.('Retry-After') ?? undefined
+        ...(rejection ? { rejection } : {}),
+        retryAfter: retryAfterValue(data?.retry_after) ?? retryAfterValue(response.headers?.get?.('Retry-After'))
       });
       return data;
     };

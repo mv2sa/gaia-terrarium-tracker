@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "3.14.0 deployed with Keeper AI disabled by default; revision, health, and 48-file parity verified live against reserved 482cffcd."
-next: "Owner-protected setup, synthetic test, manual activation, and human acceptance remain future responsibilities; subsequent roadmap milestones held."
+current: "Corrective backend approved; mobile and protected-page fixes pass focused checks. Final UI review and exact integrated release gate pending."
+next: "Complete independent UI closure and the full gate, then merge, publish and verify the authorized corrective app-only release."
 updated: "2026-10-16"
 ---
 
@@ -12,6 +12,83 @@ updated: "2026-10-16"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Owner-feedback corrective slice (2026-10-16; in progress)
+
+Owner acceptance testing found malformed checkbox/switch geometry, inconsistent setup affordances,
+and repeated rejected report answers despite a successful synthetic key/model test. The earlier
+delivery receipts remain evidence of the previous candidate, not acceptance of these corrections.
+
+**Approved outcomes:**
+
+- Reports description spans the card width. Unconfigured copy becomes
+  **Keeper AI is not available, set it up in Keeper AI Settings.**
+- Keeper Settings uses the standard initially collapsed card. Remove the ordinary configuration-loaded
+  banner and the candidate-access/no-fallback sentence from the setup step, retaining mandatory data-use consent.
+- Repair native checkbox and switch geometry, label spacing, keyboard focus and visible disabled states
+  across key consent, note inclusion, send consent and enablement. Enablement still requires a saved key,
+  selected model and exact successful synthetic validation.
+- Disable new-key entry while a key is saved; explicit removal clears and unlocks it. Saving a new key
+  triggers one catalog refresh after consent/storage, not on typing or Settings entry. Keep model selection
+  disabled until candidates are available; loading, empty and failed-catalog states offer an explicit retry.
+- Successful model testing produces a current-context success toast. Explain/test request accounting:
+  a single catalog page plus token counting and generation totals three provider HTTP requests, not three
+  reviews or an assumed three-call synthetic test. Pagination and failures remain counted.
+- Use visible change-question buttons and intent-focused choices with explicit expected outcomes.
+  Preserve the factual-veterinary handoff boundary and report-scoped, page-only conversation lifecycle.
+- Diagnose schema, citation, quantity, policy and truncation rejection separately through safe static reason
+  codes; never display raw rejected output or log private prompts, responses or credential material.
+  Establish a successful evidence-grounded initial answer and follow-up without weakening safeguards.
+
+**Execution and verification:** one parent integration owner; Designer owns browser sources and UI tests;
+Oracle provides read-only backend diagnosis before bounded implementation. Capture realistic computed
+report fixtures, successful and adversarial response paths, exact per-action request counts, and mobile
+320px/200%-text control dimensions. Then run independent review, the exact integrated local full gate,
+normal PR/merge, authorized app-only release verification and safe cleanup. No live provider calls or
+use of the Owner's key by agents are authorized by this slice. Existing token/daily/turn limits, privacy,
+authorization and veterinary boundaries remain fixed. Issue #877 stays closed; #945 and all unrelated
+operational holds remain excluded. Primary's nine staged recovery files and artwork stay untouched in
+the separately approved clean worktree workflow. No production changes or new acceptance are claimed yet.
+
+**Focused corrective evidence:** parent inspection reproduced legitimate rejection of canonical humidity
+percentage-point deltas, canonical `grams` readings and numbered-list syntax. Bounded repairs now pass
+540 Keeper tests across 27 suites with 100% statements, branches, functions and lines across the new
+backend; complexity, dead-code, architecture and coverage-ignore checks also pass. The UI passes
+280 focused tests, build, bundle/design and source lint checks. Browser control-geometry and visual
+verification plus independent integrated review remain in progress. The exact prior live rejection
+reason remains unknown; static diagnostic pairs will make any new rejection distinguishable without
+exposing raw responses. New v2 prompt/schema receipts require an Owner retest and explicit enablement
+after deployment, while preserving the saved key and allowance; no agent may perform those actions.
+
+**Corrective backend review closure:** independent review identified four must-fix defects in the
+first corrective candidate: overly broad ordinal stripping, coercible diagnostic fields and scope
+leakage, inaccurate non-STOP finish categorization, and omitted chronology/continuity instructions.
+All four were corrected and independently approved. Parent acceptance passes 588 Keeper tests across
+28 suites with strict 100% backend coverage, plus a separate rerun of all 68 focused closure tests.
+Only true field/newline Markdown markers are stripped, unit-qualified unsupported quantities still
+reject, diagnostic fields must be primitive strings and belong to a validation-only error code, and
+only `MAX_TOKENS` is labeled truncation. Literal ISO chronology and uncertainty guidance are restored.
+This is backend closure evidence, not full-candidate acceptance or live-model compatibility proof.
+
+**Final UI acceptance findings (open):** the focused browser and style-guide runs passed, but persisted
+320px/200%-text geometry exposed a missing-consent error squeezed into an excessively tall flex row.
+The UI lane is correcting error placement and adding an available-label-width assertion. Independent
+protected-setup review also found that status-check 401 and evidence-lookup 403 responses retained a
+previously valid protected conversation when cached client identity had not yet changed. Those read
+paths must invalidate the active context/transcript on confirmed authority loss, preserve stale-response
+guards, and keep a missing fact as a local lookup error. Parent reran 283 focused frontend tests; their
+success does not close these new counterexamples. Full-candidate acceptance remains pending both fixes,
+independent closure review and the exact integrated full gate; no corrective deployment is claimed.
+
+**Final focused UI evidence:** the bounded consent-error placement and protected-page invalidation fixes
+are implemented. Parent independently reran 295 frontend tests in nine files, all 12 Keeper browser
+journeys and all seven style-guide cases successfully. Real-form assertions cover square 18×18px
+checkboxes, 38×21px switches, separated labels, 44px-or-larger touch rows and full available label width
+at 320px/200% text. Status/evidence denials clear the active review while stale denials preserve its
+replacement; missing-fact errors remain local. All 12 normal visual baselines are byte-identical;
+only the three intentional Keeper baselines differ from the prior release. The finite style-guide
+height bounds retain measured headroom without cropping examples or weakening screenshot thresholds.
+Independent final UI closure and exact full-candidate gates remain required before delivery.
 
 ### Exact delivery, release 3.14.0 and deployment verification (2026-10-16)
 

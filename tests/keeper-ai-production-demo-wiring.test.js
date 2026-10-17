@@ -45,7 +45,9 @@ test('actual server composition rechecks the fresh session workspace after a pro
     expect(options.isActiveDemoSession({ auth: { session: { id: 'fresh-trusted-session' } } })).toBe(false);
     const user = { id: 'synthetic-owner', role: 'owner' };
     const req = { query: { terrarium: 'primary' }, tPaths: { demo: false }, auth: { session: { id: 'stale-request-session' } } };
-    const stateStore = require('../lib/keeper-ai/state-store').createStateStore({ notesDir: options.notesDir });
+    const stateStore = require('../lib/keeper-ai/state-store').createStateStore({
+      notesDir: options.notesDir, clock: () => new Date(options.clock()), resolveDay: options.resolveDay
+    });
     stateStore.mutateState(state => {
       state.key = 'synthetic-key-no-network'; state.key_revision = 'synthetic-key-revision'; state.model = 'gemini-example';
       state.catalog_key_revision = state.key_revision;

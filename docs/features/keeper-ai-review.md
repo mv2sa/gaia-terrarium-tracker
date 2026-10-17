@@ -10,6 +10,63 @@ sensor math, executes remote chains, or provides veterinary diagnoses.
 
 JSON examples below are illustrative, not live report data or evidence of model/key validation.
 
+## Owner-feedback correction contract
+
+The corrective slice following 3.14.0 preserves all authorization, privacy, citation and token limits.
+Its acceptance requires the following observable behavior, not only synthetic setup success:
+
+- Native checkboxes retain their normal square dimensions and switches retain track/thumb geometry,
+  with separated labels, visible disabled/focus states and touch-sized rows at narrow/200%-text layouts.
+- Keeper Settings starts collapsed using the shared Settings behavior. Saved-key entry is locked until
+  explicit removal. A consent-confirmed successful key save initiates one catalog refresh; opening
+  Settings or typing a key initiates none. Empty/failed catalogs keep selection disabled with manual
+  recovery. Exact-model test success produces a current-context toast and never enables AI automatically.
+- Question choices communicate an intent and its expected result. Changing the question is a visible
+  button; notes and send consent remain explicit and independently accessible.
+- Canonical `grams` readings are quantitative weight evidence. Humidity `percentage_points` deltas are
+  distinct from relative percentages and absolute `% RH` values. Syntactic numbered-list markers are
+  not measurements, but numbered care/device directives remain subject to raw safety checks.
+- Generation uses a concise schema whose citation enums contain only the pinned evidence IDs. The same
+  schema is submitted for token counting and generation. Send only documented provider keywords:
+  `additionalProperties`, `required`, string `enum`, and array `minItems`/`maxItems` are supported; local
+  character caps remain mandatory even where provider string-length keywords are not documented.
+- Rejections retain their existing error codes and may include only a closed static diagnostic pair
+  `rejection: { stage, reason }`. Provider-output, schema, citation, quantity and policy failures are
+  distinguishable; local browser-contract failures use their own static reference. Never include raw
+  responses, prompts, numbers, unknown IDs, parser paths, exception messages or arbitrary properties.
+  Rejection diagnostics are ephemeral, not persisted logs or transcripts, and do not trigger retries.
+- A realistically computed, compacted report must support a useful validated initial synthesis and a
+  follow-up on the same immutable evidence. Exact values/signs/units and recorded chronology remain
+  enforced; do not broaden numeric tolerance to accept invented rounding or unsupported conversions.
+
+One catalog page plus synthetic token counting and generation consumes three provider HTTP requests.
+The synthetic test itself consumes two; additional catalog pages are additional requests. Preparation
+uses none. A dispatched review can consume requests even when its answer is rejected.
+
+### Corrective response contract and upgrade behavior
+
+The corrected prompt and schema are versioned `keeper-ai-turn-v2` / `keeper-ai-response-v2`.
+An earlier synthetic-validation receipt does not validate that changed contract: the saved key and
+usage counters remain intact, but the Owner must retest the saved model and explicitly enable it
+before another real review. Agents do not run that private compatibility test or reactivate AI.
+
+An error may add `rejection: { stage, reason }` while preserving its existing `code`:
+
+| Stage | Allowed reasons |
+| --- | --- |
+| `provider_output` | `OUTPUT_TRUNCATED`, `INVALID_OUTPUT_JSON`, `INVALID_OUTPUT_PARTS`, `INVALID_OUTPUT_USAGE` |
+| `schema` | `INVALID_SCHEMA` |
+| `citation` | `UNKNOWN_CITATION` |
+| `quantity` | `UNSUPPORTED_QUANTITY` |
+| `policy` | `POLICY_BOUNDARY` |
+
+Only those exact pairs cross the server boundary; authentication/scope failures do not acquire a
+rejection diagnostic. The browser marks its own unreadable-contract failures as
+`client_contract/CLIENT_CONTRACT`, not as a server-supplied diagnosis. Unknown pairs and all unrelated
+properties are ignored, and static UI copy never repeats raw exception text. This observable reference
+does not identify the Owner's earlier failure retrospectively; one later Owner-controlled review can
+identify which boundary rejected a new response without exposing private payloads.
+
 ---
 
 ## 1. Frozen API endpoints
@@ -146,7 +203,7 @@ Returns the allowlisted, typed evidence record from the pinned projection:
 {
   "id": "E-HUM-MIN-02",
   "label": "Minimum daytime relative humidity",
-  "value": 48.2,
+  "value": { "humidity_pct": 48.2 },
   "section": "climate"
 }
 ```

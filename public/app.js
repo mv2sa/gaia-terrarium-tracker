@@ -648,7 +648,7 @@ function bindAppControls(ctx = appContext, { signal } = {}) {
       isAuthenticated: () => canUseKeeperProvider(appState.auth),
       isDemo: () => appState.demoModeActive, getContextKey: () => getKeeperReportContext().epoch + '|' + appState.demoModeActive,
       configurationChanged: () => invalidateKeeperReview(ctx, { reason: 'settings' }),
-      showConfirmDialog: (...args) => showConfirmDialog(...args) }, { signal: effectiveSignal });
+      showConfirmDialog: (...args) => showConfirmDialog(...args), showToast }, { signal: effectiveSignal });
 
     // 11. Timelapse last BEFORE initial checkRenderStatus
     initRenderStatusFeature(ctx, renderStatusPorts, { signal: effectiveSignal });

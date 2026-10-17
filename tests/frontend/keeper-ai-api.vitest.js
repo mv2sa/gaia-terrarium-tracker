@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createKeeperApi } from '../../public/app/features/keeper-ai/api.js';
+import { clientContractError, createKeeperApi, sanitizeServerRejection } from '../../public/app/features/keeper-ai/api.js';
 import { keeperError, manifestHtml, turnHtml, usageText, validatePrepared, validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
 import { evidenceHtml } from '../../public/app/features/keeper-ai/evidence.js';
 
@@ -7,9 +7,87 @@ const apiWith = fetch => createKeeperApi({ fetch, apiPathForTerrarium: (path, sc
 const status = { configured: true, enabled: false, validated: false, model: null, model_name: null, daily_limit: 20,
   usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 },
   limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } };
+const REJECTIONS = [
+  ['provider_output', 'OUTPUT_TRUNCATED', 'The model reached the response limit before finishing. Nothing was shown.'],
+  ['provider_output', 'INVALID_OUTPUT_JSON', 'The model response could not be read as the required report format and was not shown.'],
+  ['provider_output', 'INVALID_OUTPUT_PARTS', 'The model response did not contain a readable report and was not shown.'],
+  ['provider_output', 'INVALID_OUTPUT_USAGE', 'The response usage information could not be validated. Nothing was shown.'],
+  ['schema', 'INVALID_SCHEMA', 'The response did not match the required report format and was not shown.'],
+  ['citation', 'UNKNOWN_CITATION', 'The response cited evidence that is not in this report and was not shown.'],
+  ['quantity', 'UNSUPPORTED_QUANTITY', 'The response included a value that could not be matched to its cited evidence and was not shown.'],
+  ['policy', 'POLICY_BOUNDARY', 'The response crossed the monitoring-only boundary and was not shown.']
+];
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Keeper API bounded response handling', () => {
+  it.each(REJECTIONS)('propagates only the closed server diagnostic %s/%s and renders static copy', async (stage, reason, copy) => {
+    const raw = 'RAW_SENTINEL_PRIVATE_PROMPT_OR_VALUE';
+    const payload = { code: 'INVALID_RESPONSE', message: raw, stack: raw, retry_after: { private: raw }, rejection: { stage, reason, path: raw, value: raw, text: raw, id: raw } };
+    let error;
+    try { await apiWith(async () => ({ ok: false, status: 422, json: async () => payload })).turn({ scopeId: 'orchard', reviewId: 'review', question: 'Recorded patterns?' }); }
+    catch (caught) { error = caught; }
+    expect(error).toMatchObject({ code: 'INVALID_RESPONSE', status: 422, message: 'Keeper request failed' });
+    expect(error.rejection).toEqual({ stage, reason });
+    expect(Object.keys(error.rejection)).toEqual(['stage', 'reason']);
+    expect(Object.isFrozen(error.rejection)).toBe(true);
+    expect(error.rejection).not.toBe(payload.rejection);
+    expect(JSON.stringify(error)).not.toContain(raw);
+    expect(keeperError(error)).toBe(`${copy} Reference: ${stage}/${reason}.`);
+    expect(keeperError(error)).not.toMatch(/try again/i);
+  });
+
+  it.each([undefined, null, [], 'RAW_SENTINEL', {}, { stage: 'schema', reason: 'RAW_SENTINEL' },
+    { stage: 'RAW_SENTINEL', reason: 'INVALID_SCHEMA' }, { stage: 'Schema', reason: 'INVALID_SCHEMA' },
+    { stage: 'schema', reason: 'invalid_schema' }, { stage: 'quantity', reason: 'UNKNOWN_CITATION' },
+    { stage: '__proto__', reason: 'INVALID_SCHEMA' }, { stage: 'schema', reason: {} },
+    { stage: {}, reason: 'INVALID_SCHEMA' }, { stage: 'client_contract', reason: 'CLIENT_CONTRACT' }])('drops invalid or client-only wire diagnostics %j without leaking them into legacy copy', async rejection => {
+    const api = apiWith(async () => ({ ok: false, status: 422, json: async () => ({ code: 'INVALID_RESPONSE', message: 'RAW_SENTINEL', rejection }) }));
+    let error;
+    try { await api.test(); } catch (caught) { error = caught; }
+    expect(sanitizeServerRejection(rejection)).toBeUndefined();
+    expect(error).not.toHaveProperty('rejection');
+    expect(keeperError(error)).toContain('could not be validated');
+    expect(keeperError(error)).not.toContain('RAW_SENTINEL');
+    expect(keeperError(error)).not.toContain('Reference:');
+  });
+
+  it('marks unreadable successful JSON and malformed configuration as local client-contract failures', async () => {
+    for (const read of [async () => { throw new Error('RAW_SENTINEL'); }, async () => ({ configured: 'RAW_SENTINEL' })]) {
+      let error;
+      try { await apiWith(async () => ({ ok: true, status: 200, json: read })).settings(); } catch (caught) { error = caught; }
+      expect(error).toMatchObject({ code: 'RESPONSE_INVALID', rejection: { stage: 'client_contract', reason: 'CLIENT_CONTRACT' } });
+      expect(keeperError(error)).toContain('could not be read by this version of the app');
+      expect(keeperError(error)).toContain('Reference: client_contract/CLIENT_CONTRACT');
+      expect(keeperError(error)).not.toContain('RAW_SENTINEL');
+    }
+  });
+
+  it.each([401, 403])('preserves HTTP %s priority even when an authorization response is not readable JSON', async httpStatus => {
+    let error;
+    try { await apiWith(async () => ({ ok: false, status: httpStatus, json: async () => { throw new Error('RAW_SENTINEL'); } })).status(); }
+    catch (caught) { error = caught; }
+    expect(error.status).toBe(httpStatus);
+    expect(keeperError(error)).toContain('your access');
+    expect(keeperError(error)).not.toContain('CLIENT_CONTRACT');
+  });
+
+  it.each([{ status: 401 }, { status: 403 }, { code: 'AUTH_REQUIRED' }, { code: 'AUTHORIZATION_REQUIRED' }, { code: 'FORBIDDEN' }, { code: 'CONTEXT_EXPIRED' }, { code: 'SNAPSHOT_MISMATCH' }, { status: 410 }])('keeps access/context failures ahead of rejection details: %j', failure => {
+    const copy = keeperError({ ...failure, rejection: { stage: 'schema', reason: 'INVALID_SCHEMA' }, message: 'RAW_SENTINEL' });
+    expect(copy).not.toContain('required report format');
+    expect(copy).not.toContain('Reference:');
+    expect(copy).not.toContain('RAW_SENTINEL');
+  });
+
+  it('ignores unknown rejection pairs in direct formatting and preserves legacy no-detail response codes', () => {
+    for (const code of ['INVALID_RESPONSE', 'RESPONSE_INVALID', 'SAFETY_POLICY_VIOLATION']) {
+      const copy = keeperError({ code, message: 'RAW_SENTINEL', rejection: { stage: 'policy', reason: 'RAW_SENTINEL' } });
+      expect(copy).toContain('could not be validated');
+      expect(copy).not.toContain('RAW_SENTINEL');
+      expect(copy).not.toContain('Reference:');
+      expect(copy).not.toMatch(/try again/i);
+    }
+    expect(keeperError(clientContractError('Static internal message'))).toContain('client_contract/CLIENT_CONTRACT');
+  });
   it('accepts a successful empty 204 delete without attempting JSON decoding', async () => {
     const json = vi.fn(() => { throw new Error('No body'); });
     const fetch = vi.fn(async () => ({ ok: true, status: 204, json }));
@@ -32,6 +110,15 @@ describe('Keeper API bounded response handling', () => {
     expect(keeperError({ code: 'QUOTA_EXCEEDED', status: 429 })).toContain('Google is limiting requests');
     const headerApi = apiWith(async () => ({ ok: false, status: 429, headers: { get: () => '12' }, json: async () => ({ code: 'COOLDOWN_ACTIVE' }) }));
     await expect(headerApi.models()).rejects.toMatchObject({ retryAfter: '12' });
+  });
+
+  it.each([{ private: 'RAW_SENTINEL' }, 'RAW_SENTINEL', -1, Infinity, '9'.repeat(40)])('does not copy an invalid cooldown value into the error: %j', async retry_after => {
+    let error;
+    try { await apiWith(async () => ({ ok: false, status: 429, json: async () => ({ code: 'COOLDOWN_ACTIVE', retry_after }) })).models(); }
+    catch (caught) { error = caught; }
+    expect(error.retryAfter).toBeUndefined();
+    expect(keeperError(error)).not.toContain('RAW_SENTINEL');
+    expect(keeperError(error)).toContain('Wait a little between AI requests');
   });
 
   it('bounds unknown errors, rejects unreadable JSON and malformed settings, and never echoes server messages', async () => {
@@ -122,5 +209,10 @@ describe('Keeper presentation fallbacks remain explicit and safe', () => {
     expect(usageText()).toContain('Provider request count unavailable');
     expect(() => validatePrepared({})).toThrow();
     expect(() => validateTurn({}, { review_id: 'x', manifest: { snapshot_id: 'x' } })).toThrow();
+    for (const validate of [() => validatePrepared({}), () => validateTurn({}, { review_id: 'x', manifest: { snapshot_id: 'x' } })]) {
+      let error;
+      try { validate(); } catch (caught) { error = caught; }
+      expect(error).toMatchObject({ code: 'RESPONSE_INVALID', rejection: { stage: 'client_contract', reason: 'CLIENT_CONTRACT' } });
+    }
   });
 });

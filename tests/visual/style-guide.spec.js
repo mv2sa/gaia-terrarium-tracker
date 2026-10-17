@@ -3,10 +3,10 @@ const path = require('path');
 const { expect, test } = require('@playwright/test');
 const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
-// Combined Reports (#877), #925 Timelapse and selective-backup examples grow the guide.
-// Settled 1280/390/700px heights: 25,722 / 38,304 / 28,883px. Keep ~10%
+// Keeper's intent and native-consent examples extend the complete guide.
+// Measured 1280/390/700px heights: 28,667 / 42,651 / 32,050px. Retain ~10%
 // measured headroom and a finite growth guard; never crop the required examples.
-const captureBounds = { desktop: 28_300, mobile: 42_200, tablet: 31_800 };
+const captureBounds = { desktop: 31_600, mobile: 47_000, tablet: 35_300 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);

@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { ERROR_CODES } = require('../lib/keeper-ai/constants');
+const { serializeRejection, isAuthError } = require('../lib/keeper-ai/rejection');
 
 const SAFE_CODES = new Set([...Object.values(ERROR_CODES), 'INVALID_BODY', 'MODEL_CATALOG_REQUIRED', 'RESTORE_BLOCKED',
   'STATE_MUTATION_CONFLICT', 'STATE_CORRUPT', 'STATE_CLOCK_INVALID', 'STATE_PATH_UNSAFE', 'STATE_FILE_TOO_LARGE',
@@ -25,7 +26,10 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
         if (code === 'GOOGLE_API_ERROR' && [400, 401, 403, 404].includes(status)) {
           status = 502;
         }
+        const auth = isAuthError(code, status);
+        const rejection = !auth ? serializeRejection(error) : null;
         if (!res.destroyed) return res.status(status).json({ code, message: 'Keeper AI could not complete this request. Review the displayed status before trying again.',
+          ...(rejection ? { rejection } : {}),
           ...(Number.isSafeInteger(error.retryAfter) && error.retryAfter >= 0 ? { retry_after: error.retryAfter } : {}) });
       } finally { res.removeListener('close', close); }
     };

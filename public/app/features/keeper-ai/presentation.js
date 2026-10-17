@@ -1,12 +1,32 @@
+import { clientContractError, sanitizeServerRejection } from './api.js';
+
 export const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const text = value => typeof value === 'string' && value.length <= 16000;
 const strings = value => Array.isArray(value) && value.length <= 100 && value.every(text);
 const list = values => `<ul>${values.map(value => `<li>${escapeText(value)}</li>`).join('')}</ul>`;
 const facts = pairs => `<dl class="keeper-facts">${pairs.map(([label, value]) => `<div><dt>${escapeText(label)}</dt><dd>${escapeText(value)}</dd></div>`).join('')}</dl>`;
 const evidenceViews = ids => `<div class="keeper-evidence-list">${ids.map(id => `<div><button type="button" class="btn tertiary" data-keeper-evidence="${escapeText(id)}">Inspect fact ${escapeText(id)}</button><div data-keeper-fact="${escapeText(id)}" class="keeper-fact" role="status" hidden></div></div>`).join('')}</div>`;
+const REJECTION_COPY = Object.freeze({
+  OUTPUT_TRUNCATED: 'The model reached the response limit before finishing. Nothing was shown.',
+  INVALID_OUTPUT_JSON: 'The model response could not be read as the required report format and was not shown.',
+  INVALID_OUTPUT_PARTS: 'The model response did not contain a readable report and was not shown.',
+  INVALID_OUTPUT_USAGE: 'The response usage information could not be validated. Nothing was shown.',
+  INVALID_SCHEMA: 'The response did not match the required report format and was not shown.',
+  UNKNOWN_CITATION: 'The response cited evidence that is not in this report and was not shown.',
+  UNSUPPORTED_QUANTITY: 'The response included a value that could not be matched to its cited evidence and was not shown.',
+  POLICY_BOUNDARY: 'The response crossed the monitoring-only boundary and was not shown.',
+  CLIENT_CONTRACT: 'The response could not be read by this version of the app. Nothing was shown.'
+});
 
 export function keeperError(error) {
   const code = String(error?.code || '');
+  if (/^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED)$/.test(code) || /SCOPE|TERRARIUM|FORBIDDEN|UNAUTHORIZED/.test(code) || [401, 403].includes(error?.status)) return 'This account or enclosure cannot use this review. Check the selected enclosure and your access, then start again.';
+  if (code === 'EVIDENCE_NOT_FOUND') return 'This pinned fact could not be retrieved. Check the saved report or start a new review.';
+  if (/EXPIRED|NOT_FOUND|CONTEXT|SNAPSHOT|STALE/.test(code) || error?.status === 410) return 'This review has ended or its report has changed. Start a new review from the displayed saved report.';
+  const rejection = sanitizeServerRejection(error?.rejection)
+    || (code === 'RESPONSE_INVALID' && error?.rejection?.stage === 'client_contract' && error.rejection.reason === 'CLIENT_CONTRACT'
+      ? { stage: 'client_contract', reason: 'CLIENT_CONTRACT' } : undefined);
+  if (rejection) return `${REJECTION_COPY[rejection.reason]} Reference: ${rejection.stage}/${rejection.reason}.`;
   if (/DAILY|BUDGET|REQUEST_LIMIT/.test(code)) return 'The daily provider request limit has been reached. Try again on the next usage day, or ask the Owner to review the limit.';
   if (/COOLDOWN/.test(code)) {
     const seconds = Number(error?.retryAfter);
@@ -14,14 +34,11 @@ export function keeperError(error) {
   }
   if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'Google is limiting requests. Wait before trying again. No automatic retry will run.';
   if (/BUSY|IN_PROGRESS|CONCURRENT|CAPACITY/.test(code)) return 'Another AI request is running or the review service is at capacity. Wait before trying again.';
-  if (code === 'EVIDENCE_NOT_FOUND') return 'This pinned fact could not be retrieved. Check the saved report or start a new review.';
-  if (/EXPIRED|NOT_FOUND|CONTEXT|SNAPSHOT|STALE/.test(code) || error?.status === 410) return 'This review has ended or its report has changed. Start a new review from the displayed saved report.';
-  if (/REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(code)) return 'The AI response could not be validated and has not been shown. You can try again; no raw response is displayed.';
+  if (/REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(code)) return 'The AI response could not be validated and has not been shown. Change the question before sending another review; no raw response is displayed.';
   if (/TOKEN|INPUT_TOO|FOLLOWUP|TURN_LIMIT/.test(code)) return 'This conversation has reached its question or token limit. Start a new review with a shorter question if needed.';
   if (/MODEL|INCOMPATIBLE/.test(code)) return 'The selected model is unavailable, incompatible, or needs a new test. Ask the Owner to refresh candidates and test the selected model. No other model was used.';
   if (/KEY|TEST|VALIDAT/.test(code)) return 'The saved key and selected model have not passed the required test. The Owner must check setup and test again.';
   if (/DISABLED|NOT_ENABLED|UNCONFIGURED|NOT_CONFIGURED/.test(code)) return 'Keeper AI is not enabled. The Owner can connect and test a model in Keeper AI Settings.';
-  if (/SCOPE|TERRARIUM|FORBIDDEN|UNAUTHORIZED/.test(code) || [401, 403].includes(error?.status)) return 'This account or enclosure cannot use this review. Check the selected enclosure and your access, then start again.';
   if (/CONSENT/.test(code)) return 'Review the send information and confirm your consent before continuing.';
   if (code === 'INVALID_SETTINGS') return 'These settings were not accepted. Refresh candidates, check the selected model and daily limit, then try again.';
   if (/TIMEOUT/.test(code) || error?.name === 'AbortError') return 'The request did not finish in time. No automatic retry will run. You can try again.';
@@ -56,7 +73,7 @@ export function validatePrepared(data) {
     || !text(m.model?.id) || !m.model.id || !Array.isArray(m.sections)
     || !Number.isInteger(m.evidence_count) || !Number.isInteger(m.record_count)
     || typeof m.notes_included !== 'boolean' || !Number.isFinite(Date.parse(data.expires_at))) {
-    throw Object.assign(new Error('Invalid prepared review'), { code: 'RESPONSE_INVALID' });
+    throw clientContractError('Invalid prepared review');
   }
   return data;
 }
@@ -73,7 +90,7 @@ export function validateTurn(data, prepared) {
     || ![undefined, 'provider', 'local_boundary'].includes(data.provenance.execution)
     || data.provenance.snapshot_id !== data.snapshot_id || !Number.isFinite(Date.parse(data.provenance.generated_at))
     || !Number.isInteger(data.remaining_followups) || data.remaining_followups < 0 || data.remaining_followups > 10) {
-    throw Object.assign(new Error('Invalid review response'), { code: 'RESPONSE_INVALID' });
+    throw clientContractError('Invalid review response');
   }
   return data;
 }
