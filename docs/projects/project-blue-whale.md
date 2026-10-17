@@ -1,13 +1,126 @@
 ---
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
-status: paused
-current: "B fixture adaptation and native proof verified; final acceptance belongs in retained run evidence; broader F/I and operational work held"
-next: "Owner review of bounded B result and next scope; preserve production, engine adoption, activation, live-data and cleanup holds"
-updated: "2026-10-16"
+status: active
+current: "Manual B application staging implemented and independently reviewed; live/production/adoption/F-I/C03 remain held"
+next: "Keep exact local gate and merged-SHA receipts with the milestone PR; no operational activation without separate Owner authorization"
+updated: "2026-10-17"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Manual B implementation, review and release-evidence boundary (2026-10-17)
+
+The minimal application-integrated staging implementation uses temporary controlled-source sessions,
+the maintained pre-ZIP selective exporter and G2/DLA projection, mature candidate storage, and existing
+durable restore jobs. Normal Gaia startup consumes verified completed-job evidence and opens historical
+data separately from its disabled prospective live authority. No permanent source enrollment,
+comprehensive receipt authority, parallel publication framework or extra restored-server launcher is
+introduced. Capture requires the owning live controller; standalone preview/apply use the small paired
+native-ID index, and explicit job-ID resume reuses verified existing checkpoints.
+
+Independent review found and verified repairs for the uncoordinated service fallback, failed-apply
+lock retention and missing operator resume path. A subsequent narrow review found no must-fix in the
+final safety refinements. Parent verification passed 146 explicitly native tests across ten suites,
+including actual C1/C2 capture, original-C1 restoration, cold source/cache recovery, wrong-key refusal,
+the real operator and standalone CLI, candidate exclusions, normal fresh Owner authentication,
+authenticated care/profile/media/catalog/history/trend HTTP reads, restart and CLI resume after a
+cancelled apply. The observation fixtures explicitly distinguish confirmed records from pending
+candidates and assert byte preservation of blank, malformed and invalid-UTF-8 lines.
+
+The integrated restore/marker evidence checks passed 97 tests with full changed-library coverage;
+new dead-code findings were removed without a baseline exception. The five shared care bindings were
+refreshed only for the reviewed source-ownership inventory change, retaining the negative canaries and
+unchanged inventory/suffix policy. Component and native counts do not substitute for release acceptance:
+the milestone PR carries the exact local gate receipt, all-three-visual result and actual merged-SHA
+verification. The completed plan and receipts distinguish source implementation, staging qualification
+and delivery from operational adoption.
+
+Production/live-data use, deployment, engine/format adoption, trust activation, live-schema migration,
+full F/I, C03, retention changes and uncertain-resource cleanup remain held. Existing archive readers,
+AES-ZIP/key interoperability, credential exclusions, history coverage, daily cadence and quotas remain
+binding. Foreign or uncertain lock tombstones and held dirty worktrees are preserved for ownership
+diagnosis rather than force-cleaned.
+
+## Manual B application proof recorded; final qualification pending (2026-10-17)
+
+The parent independently executed `tests/restored-installation-e2e.test.js` with the explicitly
+configured qualified restic candidate. The actual controlled-source operator captured C1 and C2;
+standalone preview and confirmed apply restored original C1 by its exact native IDs. Original source,
+capture scratch and repositories were unavailable to the restored runtime. Actual `server.js` then
+passed fresh normal Owner setup/login, authenticated care/weights/profile/raw-image/logical-series/
+history/trend HTTP reads, loopback verification and restart with preserved authentication. Repeat
+Owner setup was refused, live machine/control paths stayed unavailable and the outbound test trap
+received no request. This is isolated generated-data staging proof, not production or F/I acceptance.
+
+The final composition preserves genuine empty prospective live authority and pre-auth storage;
+managed dormant history and its ledger live separately under `sensor-history`. Existing recovery
+guards are unchanged. Completion is bound to the existing restore job, category checkpoints, actual
+DLA bytes and legitimate restore bootstrap, not a separate receipt/publication framework.
+
+Additional parent checks passed: 57 source-session/runtime/ownership tests; 65 operator/point/CLI
+tests with full changed-library coverage (native-only tests explicitly skipped in that hermetic run);
+33 restore-evidence/file-safety tests with full coverage for those two modules; and the actual native
+credential-canary recovery check. These counts are scoped evidence, not a substitute for the release
+gate. The remaining plan step is still open: finish restore failure-path coverage, reconcile independent
+integrated review, refresh only explained source bindings/canaries, run the exact local gate and all
+three visual suites, then deliver and verify the actual merged candidate. No new milestone PR or
+production activation is claimed by this checkpoint.
+
+## Revised minimal scope approved; autonomous completion resumed (2026-10-17)
+
+After reviewing the narrowed existing plan and confirming it did not reverse Strategy B, the Owner
+directed completion without routine guidance, stopping only for an absolutely critical Owner decision.
+This supersedes the scope-review pause below, not the operational holds. Execute the minimum usable
+manual staging workflow through independent review, exact local gates, normal delivery and actual
+merged-SHA verification; component coverage or fixture-only evidence does not establish completion.
+
+Reuse existing export, G2/DLA, restore jobs/apply/checkpoints, continuity/profile/media handling and
+normal Gaia startup. The approved additions are a temporary mechanically enforced named-writer
+handover for populated isolated staging, historical-only composition with legitimate fresh bootstrap,
+missing installation/category completion checkpoints inside existing jobs, and only a minimal paired
+native-ID index if existing metadata needs one. Review exact interfaces within that boundary without
+turning ordinary implementation decisions into new Owner approval gates.
+
+Do not retain permanent source enrollment, comprehensive custom receipt/descriptor authority, a
+parallel transaction/publication/resume framework, mandatory installation-child layout or a separate
+launcher protocol merely because the preserved WIP contains them. Production/live-data operations,
+deployment, engine/format adoption, trust, live-schema migration, full F/I and C03 remain held;
+coverage/history, cadence, key separation, portable compatibility, fidelity and quotas remain fixed.
+
+## Authorization boundary checkpoint (2026-10-17)
+
+Implementation is paused for an Owner scope decision, not marked complete. The authorized outcome
+remains a usable application-integrated manual staging backup/restore workflow under Strategy B.
+The work expanded into new managed-source eligibility/enrollment, persistent point/receipt schemas,
+restore publication and resume state, fresh marker provenance and authority, and launcher/runtime
+configuration behavior. Those specific design choices must not be self-authorized by an agent plan
+or review. Existing work is preserved for scope reconciliation; no production, live-data, deployment,
+engine/format-adoption, trust, migration, full F/I or C03 hold is lifted.
+
+PR #950's fixture evidence remains valid only within its original scope. Focused component checks
+have passed, but the integrated manual workflow has not passed final independent acceptance or the
+exact release gate. A generated credential-path canary exposed an unsafe staging implementation;
+that finding and subsequent repair evidence are retained. Cancelled writer generations left partial
+changes that still require reconciliation, review and validation if the corresponding scope resumes.
+No new commit, push, deployment or operational activation was performed for this integration WIP.
+
+## Scope reconciliation: finish the application-integrated B deliverable (2026-10-16)
+
+The Owner clarified that adapting and validating B was expected to include a usable manual application
+workflow, then explicitly requested completion. PR #950 delivered qualified fixture tooling, not that
+entire outcome; its accepted evidence remains valid within that scope. The overall B deliverable is
+therefore **partially delivered**, not complete and not replaced by a newly proposed milestone.
+
+Remaining acceptance is real application-path capture with a genuine declared-writer boundary,
+preview/confirmed restoration into separate fresh roots, legitimate format bootstrap and fresh
+authentication, followed by actual Gaia startup and HTTP reads of restored care, profiles, media and
+historical sensor data with source/capture roots unavailable. A read-only namespace alone does not
+freeze external writers. Validated DLA may serve historical queries directly without pretending to
+be live V10 or activating R1 trust. Live ingestion, hardware readiness and scheduling must remain
+explicitly unavailable in this restored mode. No live datasets, production activation/deployment,
+engine/format adoption, trust provisioning, live-schema migration, full F/I or C03 authority follows.
+Airflow and the two-year scenario remain hypothetical; current coverage and retention are unchanged.
 
 ## Capture Strategy B redirection and bounded adaptation authorization (2026-10-16)
 

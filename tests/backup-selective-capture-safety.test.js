@@ -254,15 +254,17 @@ describe('source callback / quota / temp-unlink failure ownership', () => {
     const destPath = path.join(out, 'o.zip');
     const tmpPath = path.join(out, 'o.zip.tmp');
 
-    const realUnlink = unlinkExportJobFile;
-    const jobs = require('../lib/backup-export-jobs');
-    const spy = jest.spyOn(jobs, 'unlinkExportJobFile').mockImplementation(p => {
+    const realUnlink = fs.unlinkSync;
+    const spy = jest.spyOn(fs, 'unlinkSync').mockImplementation(p => {
       if (p === tmpPath) {
         const err = new Error('permission denied');
         err.code = 'EACCES';
         throw err;
       }
       return realUnlink(p);
+    });
+    const renameSpy = jest.spyOn(fs, 'rename').mockImplementation((_source, _destination, callback) => {
+      callback(Object.assign(new Error('Publication refused'), { code: 'EPERM' }));
     });
 
     try {
@@ -276,9 +278,13 @@ describe('source callback / quota / temp-unlink failure ownership', () => {
           selection: { format_version: 2, terrariums: ['primary'] },
           ports: { snapshotBaselineFiles: () => [] }
         })
-      ).rejects.toMatchObject({ code: 'EACCES' });
+      ).rejects.toMatchObject({
+        code: 'EPERM',
+        errors: [expect.objectContaining({ code: 'EPERM' }), expect.objectContaining({ code: 'EACCES' })]
+      });
     } finally {
       spy.mockRestore();
+      renameSpy.mockRestore();
     }
   });
 

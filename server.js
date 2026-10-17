@@ -21,6 +21,8 @@ const { resolveRestoreStagingDir } = require('./lib/restore-jobs');
 const { createMediaSensorsGroup } = require('./lib/server-wiring/media-sensors-group');
 const { createDiagnosticsObservabilityGroup } = require('./lib/server-wiring/diagnostics-observability-group');
 const { createSensorAuthorityGroup } = require('./lib/server-wiring/sensor-authority-group');
+const { resolveManagedSourceLease } = require('./lib/server-wiring/managed-source-group');
+const { resolveRestoredInstallationContext } = require('./lib/server-wiring/restored-installation-group');
 const { createBaselineActivationGroup } = require('./lib/server-wiring/baseline-activation-group');
 const { createProtectedResidentProfileGroup } = require('./lib/server-wiring/protected-resident-profile-group');
 const { buildRouteWiringDeps } = require('./lib/server-wiring/route-wiring-deps');
@@ -111,7 +113,8 @@ return { localAuthRuntime, authService, keeperContinuityService };
 
 function createHttpRuntime({ runtimeConstants, runtimeLifecycle, registryService, mediaSensorsGroup,
   timelapseGroup, diagnosticsObservability, authService, localAuthRuntime, piClient,
-  skippedTimelapseImageCache, renderStates, routeWiring, baselineResidentHelpers, generateBaselineMarkdown }) {
+  skippedTimelapseImageCache, renderStates, routeWiring, baselineResidentHelpers, generateBaselineMarkdown,
+  restoredInstallationGate = null }) {
   const { NOTES_DIR, TIMELAPSE_DIR, PUBLIC_DIR, DEFAULT_TIMELAPSE_VIDEO_PATH, TRUST_PROXY,
     LOCAL_AUTH_API_PATHS, LOCAL_AUTH_PRE_AUTH_ASSET_PATHS, LOCAL_AUTH_STYLEGUIDE_BYPASS, LOCAL_AUTH_STYLEGUIDE_PATHS } = runtimeConstants;
   const { explicitTerrariumId, invalidTerrariumId, getTerrariumPaths, rejectUnresolvedTerrariumScope,
@@ -129,7 +132,7 @@ function createHttpRuntime({ runtimeConstants, runtimeLifecycle, registryService
       getRenderState: timelapseGroup.getRenderState,
       diagnosticsLogRing: diagnosticsObservability.diagnosticsLogRing,
       diagnosticsLogger: diagnosticsObservability.diagnosticsLogger },
-    middleware: { explicitTerrariumId, invalidTerrariumId, getTerrariumPaths,
+    middleware: { restoredInstallationGate, explicitTerrariumId, invalidTerrariumId, getTerrariumPaths,
       rejectUnresolvedTerrariumScope, isTerrariumScopedRequestPath, isDemoTerrariumId, localAuthEnabled,
       localAuthApiPaths: LOCAL_AUTH_API_PATHS, localAuthPreAuthAssetPaths: LOCAL_AUTH_PRE_AUTH_ASSET_PATHS,
       localAuthStyleguideBypass: () => LOCAL_AUTH_STYLEGUIDE_BYPASS,
@@ -164,7 +167,8 @@ function createMediaAndSensorsPipeline({
   writeBaselineFiles,
   normalizeBaselineResidents,
   piClient,
-  SENSOR_HISTORY_SOURCE
+  SENSOR_HISTORY_SOURCE,
+  spawn: pipelineSpawn = spawn
 }) {
   const {
     NOTES_DIR, DEMO_NOTES_DIR, TIMELAPSE_DIR, PUBLIC_DIR, RESIDENT_PROFILE_AUTHORITY_DIR,
@@ -179,7 +183,7 @@ function createMediaAndSensorsPipeline({
 
   const skippedTimelapseImageCache = new Map();
   const renderStates = new Map();
-  const timelapseGroup = createTimelapseServiceGroup({ fs, path, spawn, rootDir: __dirname,
+  const timelapseGroup = createTimelapseServiceGroup({ fs, path, spawn: pipelineSpawn, rootDir: __dirname,
     runtimeLifecycle, Database, env: process.env,
     stagingForbiddenRoots: [NOTES_DIR, DEMO_NOTES_DIR, TIMELAPSE_DIR, PUBLIC_DIR, RESIDENT_PROFILE_AUTHORITY_DIR,
       resolveExportStagingDir({ env: process.env, notesDir: NOTES_DIR }),
@@ -190,7 +194,7 @@ function createMediaAndSensorsPipeline({
     observationJsonlPath: (...args) => mediaSensorsGroup.observationJsonlPath(...args),
     getTerrariumPaths, pathInsideDir, resolveTerrarium, getTerrariumTimelapseOutputDir,
     getTerrariumTimelapseVideoPath, getTerrariumTimelapseVideoUrl, loadRegistry });
-  const mediaSensorsGroup = createMediaSensorsGroup({ fs, path, spawn, notesDir: NOTES_DIR,
+  const mediaSensorsGroup = createMediaSensorsGroup({ fs, path, spawn: pipelineSpawn, notesDir: NOTES_DIR,
     runtimeLifecycle,
     getLocalDateStr, cameraFramesForDate: timelapseGroup.cameraFramesForDate,
     timelapseImageUrl: timelapseGroup.timelapseImageUrl, pathInsideDir,
@@ -269,6 +273,38 @@ function createResidentLifecycleGroup({
   return { residentlessPublication, baselineActivation, lifecycleService, protectedResidentProfileGroup };
 }
 
+function resolveServerExecutionContext({ notesDir, runtimeConstants, env, fs, path, spawn, Database, runtimeLifecycle, loadRegistry }) {
+  const managedSourceContext = resolveManagedSourceLease({
+    notesDir,
+    runtimeConstants,
+    env,
+    fsImpl: fs,
+    pathImpl: path,
+    baseSpawn: spawn
+  });
+  const configuredPaths = {
+    notesDir: path.resolve(notesDir),
+    profileDir: path.resolve(runtimeConstants.RESIDENT_PROFILE_AUTHORITY_DIR),
+    timelapseDir: path.resolve(runtimeConstants.TIMELAPSE_DIR),
+    authorityDir: path.resolve(env.SENSOR_AUTHORITY_DIR || path.join(path.dirname(notesDir), 'sensor-authority')),
+    installationStateDir: path.resolve(env.EVERGREEN_INSTALLATION_STATE_DIR || path.join(path.dirname(notesDir), 'evergreen-installation-state')),
+    historyDbPath: env.GAIA_RESTORED_JOB
+      ? (env.GAIA_RESTORED_HISTORY_DB ? path.resolve(env.GAIA_RESTORED_HISTORY_DB) : '')
+      : path.resolve(env.SENSOR_AUTHORITY_DIR || path.join(path.dirname(notesDir), 'sensor-authority'), 'sensor-authority.db')
+  };
+  const restoredContext = resolveRestoredInstallationContext({
+    env,
+    configuredPaths,
+    fs,
+    Database,
+    runtimeLifecycle,
+    localAuthEnabled: runtimeConstants.LOCAL_AUTH_ENABLED,
+    registryLoader: () => loadRegistry({ strict: true })
+  });
+  const effectiveEnv = restoredContext?.sanitizedEnv || env;
+  return { activeSpawn: managedSourceContext.spawn, restoredContext, effectiveEnv };
+}
+
 function composeServer() {
 const SENSOR_HISTORY_SOURCE = readSensorHistorySource(process.env);
 const runtimeConstants = createRuntimeConstants({ rootDir: __dirname, env: process.env });
@@ -280,6 +316,7 @@ const {
   CAMERA_LOCATION_VALUES, CAMERA_LOCATION_LABELS, REFERENCE_ROLE, REFERENCE_ZONE_ID,
   REFERENCE_ZONE_NAME, RESERVED_TERRARIUM_IDS, EVERGREEN_CUTOVER
 } = runtimeConstants;
+
 const { writeFileAtomic } = createAtomicWriter({ fs });
 const residentContextReader = createResidentContextReader({ capabilities: EVERGREEN_CUTOVER, snapshot: snapshotResidentContext });
 const diagnosticsObservability = createDiagnosticsObservabilityGroup({
@@ -289,13 +326,6 @@ const diagnosticsObservability = createDiagnosticsObservabilityGroup({
   underlying: console, dateFactory: () => new Date()
 });
 
-const { localAuthRuntime, authService, keeperContinuityService } = createAuthRuntime({
-  notesDir: NOTES_DIR, env: process.env, runtimeLifecycle, enabled: LOCAL_AUTH_ENABLED });
-const { getLocalAuthService } = authService;
-const piClient = createPiClient({ runtimeLifecycle, baseUrl: Object.prototype.hasOwnProperty.call(process.env, 'PI_API_URL')
-  ? process.env.PI_API_URL : DEFAULT_PI_API_URL });
-wrapPiClientForDemo(piClient);
-
 const registryService = createRegistryGroup({ fs, path, notesDir: NOTES_DIR, publicDir: PUBLIC_DIR,
   registryFile: REGISTRY_FILE, terrariumIdPattern: TERRARIUM_ID_PATTERN,
   reservedTerrariumIds: RESERVED_TERRARIUM_IDS, referenceRole: REFERENCE_ROLE,
@@ -303,6 +333,29 @@ const registryService = createRegistryGroup({ fs, path, notesDir: NOTES_DIR, pub
   localAuthApiPaths: LOCAL_AUTH_API_PATHS, writeFileAtomic });
 const { writeSensorLogAtomic, loadRegistry, getRegistryTerrariums,
   ensureTerrariumManifests, getSensorTerrariumParam, getTerrariumPaths } = registryService;
+
+const { activeSpawn, restoredContext, effectiveEnv } = resolveServerExecutionContext({
+  notesDir: NOTES_DIR,
+  runtimeConstants,
+  env: process.env,
+  fs,
+  path,
+  spawn,
+  Database,
+  runtimeLifecycle,
+  loadRegistry
+});
+
+const { localAuthRuntime, authService, keeperContinuityService } = createAuthRuntime({
+  notesDir: NOTES_DIR, env: effectiveEnv, runtimeLifecycle, enabled: LOCAL_AUTH_ENABLED });
+const { getLocalAuthService } = authService;
+const piClient = restoredContext?.enabled
+  ? restoredContext.inertPi
+  : createPiClient({ runtimeLifecycle, baseUrl: Object.prototype.hasOwnProperty.call(effectiveEnv, 'PI_API_URL')
+      ? effectiveEnv.PI_API_URL : DEFAULT_PI_API_URL });
+if (!restoredContext?.enabled) {
+  wrapPiClientForDemo(piClient);
+}
 
 const STAGING_DIR = process.env.UPLOAD_STAGING_DIR || path.join(os.tmpdir(), `terrarium-tracker-upload-staging-${process.pid}`);
 initializeUploadDirectories({ fs, stagingDir: STAGING_DIR, helpersOnly: TERRARIUM_HELPERS_ONLY, getTerrariumPaths });
@@ -318,11 +371,13 @@ const baselineResidentHelpers = createBaselineResidentGroup({
   safeResidentReferencePhotoPath: (...args) => residentsService.safeResidentReferencePhotoPath(...args)
 });
 const { normalizeBaselineResidents } = baselineResidentHelpers;
-const sensorAuthorityGroup = createSensorAuthorityGroup({ env: process.env, notesDir: NOTES_DIR,
-  runtimeLifecycle,
-  authDir: path.join(NOTES_DIR, 'auth'), registryFile: REGISTRY_FILE, referenceZoneId: REFERENCE_ZONE_ID,
-  loadRegistry, getRegistryTerrariums, fs, Database });
-if (SENSOR_HISTORY_SOURCE === 'server') sensorAuthorityGroup.service.assertHistoryReadReady();
+const sensorAuthorityGroup = restoredContext?.enabled
+  ? restoredContext.sensorAuthorityGroup
+  : createSensorAuthorityGroup({ env: effectiveEnv, notesDir: NOTES_DIR,
+      runtimeLifecycle,
+      authDir: path.join(NOTES_DIR, 'auth'), registryFile: REGISTRY_FILE, referenceZoneId: REFERENCE_ZONE_ID,
+      loadRegistry, getRegistryTerrariums, fs, Database });
+if (SENSOR_HISTORY_SOURCE === 'server' || restoredContext?.enabled) sensorAuthorityGroup.service.assertHistoryReadReady();
 const careBaselineConfigGroup = createCareBaselineConfigGroup({ fs, getTerrariumPaths,
   residentContextReader, ...baselineResidentHelpers, formatScheduleEntry });
 const { generateBaselineMarkdown, writeBaselineFiles } = careBaselineConfigGroup;
@@ -337,7 +392,8 @@ const {
 } = createMediaAndSensorsPipeline({
   runtimeConstants, runtimeLifecycle, registryService, sensorAuthorityGroup,
   lifecycleService, writeBaselineFiles, normalizeBaselineResidents, piClient,
-  SENSOR_HISTORY_SOURCE
+  SENSOR_HISTORY_SOURCE: restoredContext?.enabled ? 'server' : SENSOR_HISTORY_SOURCE,
+  spawn: activeSpawn
 });
 
 const routeWiring = wireServerRoutes(buildRouteWiringDeps({ rootDir: __dirname, runtimeConstants,
@@ -345,36 +401,44 @@ const routeWiring = wireServerRoutes(buildRouteWiringDeps({ rootDir: __dirname, 
   registryService, baselineResidentHelpers, careBaselineConfigGroup, timelapseGroup, residentsService,
   mediaSensorsGroup, diagnosticsObservability, authService, piClient, renderStates,
   stagingDir: STAGING_DIR, writeFileAtomic, machineAuthority: sensorAuthorityGroup,
-  protectedResidentProfileGroup, lifecycleService, keeperContinuityService }));
+  protectedResidentProfileGroup,
+  core: { fs, path, os, crypto, spawn: activeSpawn },
+  restoredInstallationContext: restoredContext,
+  env: effectiveEnv,
+  lifecycleService, keeperContinuityService }));
 const { app, runtime } = createHttpRuntime({ runtimeConstants, runtimeLifecycle, registryService,
   mediaSensorsGroup, timelapseGroup, diagnosticsObservability, authService, localAuthRuntime, piClient,
-  skippedTimelapseImageCache, renderStates, routeWiring, baselineResidentHelpers, generateBaselineMarkdown });
+  skippedTimelapseImageCache, renderStates, routeWiring, baselineResidentHelpers, generateBaselineMarkdown,
+  restoredInstallationGate: restoredContext?.restoredGate });
 app.__baselineActivation = baselineActivation;
+
 const PORT = process.env.PORT || 3003;
 if (require.main === module) {
   void runtimeProcess.start(async () => {
-    if (!TERRARIUM_HELPERS_ONLY) {
-      registryService.recoverPendingPublicationAtStartup();
-      ensureTerrariumManifests();
-      const startupRegistry = registryService.loadRegistry({ strict: true });
-      const registered = registryService.getAnimalTerrariums(startupRegistry).map(terrarium => terrarium.id);
-      const discovered = lifecycleService.discoverRestoreRepairIds({ notesDir: NOTES_DIR,
-        terrariumIdPattern: TERRARIUM_ID_PATTERN,
-        referenceIds: startupRegistry.terrariums.filter(terrarium => registryService.isReferenceZone(terrarium)).map(terrarium => terrarium.id) });
-      for (const id of [...new Set([...registered, ...discovered])].sort()) {
-        const tPaths = registered.includes(id) ? getTerrariumPaths(id) : {
-          terrariumId: id, terrarium: { id }, notesDir: path.join(NOTES_DIR, id),
-          baselineFile: path.join(NOTES_DIR, id, 'enclosure_baseline.txt'),
-          baselineJsonFile: path.join(NOTES_DIR, id, 'enclosure_baseline.json')
-        };
-        await lifecycleService.recoverAtStartup(tPaths);
+    if (!restoredContext?.enabled) {
+      if (!TERRARIUM_HELPERS_ONLY) {
+        registryService.recoverPendingPublicationAtStartup();
+        ensureTerrariumManifests();
+        const startupRegistry = registryService.loadRegistry({ strict: true });
+        const registered = registryService.getAnimalTerrariums(startupRegistry).map(terrarium => terrarium.id);
+        const discovered = lifecycleService.discoverRestoreRepairIds({ notesDir: NOTES_DIR,
+          terrariumIdPattern: TERRARIUM_ID_PATTERN,
+          referenceIds: startupRegistry.terrariums.filter(terrarium => registryService.isReferenceZone(terrarium)).map(terrarium => terrarium.id) });
+        for (const id of [...new Set([...registered, ...discovered])].sort()) {
+          const tPaths = registered.includes(id) ? getTerrariumPaths(id) : {
+            terrariumId: id, terrarium: { id }, notesDir: path.join(NOTES_DIR, id),
+            baselineFile: path.join(NOTES_DIR, id, 'enclosure_baseline.txt'),
+            baselineJsonFile: path.join(NOTES_DIR, id, 'enclosure_baseline.json')
+          };
+          await lifecycleService.recoverAtStartup(tPaths);
+        }
       }
+      if (EVERGREEN_CUTOVER.residentless_creation === true) await residentlessPublication.recover();
+      await baselineActivation.verify();
+      await recoverFeedbackBeforeStartup({ capabilities: EVERGREEN_CUTOVER, loadRegistry,
+        getRegistryTerrariums, getTerrariumPaths,
+        recoverPendingFeedbackTransactions: feedbackRecovery.recoverPendingFeedbackTransactions });
     }
-    if (EVERGREEN_CUTOVER.residentless_creation === true) await residentlessPublication.recover();
-    await baselineActivation.verify();
-    await recoverFeedbackBeforeStartup({ capabilities: EVERGREEN_CUTOVER, loadRegistry,
-      getRegistryTerrariums, getTerrariumPaths,
-      recoverPendingFeedbackTransactions: feedbackRecovery.recoverPendingFeedbackTransactions });
     if (LOCAL_AUTH_ENABLED) {
       ensureAuthStorage(NOTES_DIR);
       if (typeof getLocalAuthService().ready === 'function') await getLocalAuthService().ready();
@@ -382,12 +446,12 @@ if (require.main === module) {
       console.log('Local Auth storage ready. Setup token is stored in NOTES_DIR/setup-token.txt.');
     }
     if (!runtimeLifecycle.isAccepting()) return;
-    if (!process.env.JEST_WORKER_ID && !TERRARIUM_HELPERS_ONLY) startSchedulers({ runtime, cron, fs, path, piClient: runtime.services.piClient,
+    if (!process.env.JEST_WORKER_ID && !TERRARIUM_HELPERS_ONLY && !restoredContext?.enabled) startSchedulers({ runtime, cron, fs, path, piClient: runtime.services.piClient,
       loadRegistry, getRegistryTerrariums, getSensorTerrariumParam, getTerrariumPaths,
       writeSensorLogAtomic, sensorHistorySource: SENSOR_HISTORY_SOURCE,
       sweepIdleSessionWorkspaces, demoNotesDir: DEMO_NOTES_DIR, notesDir: NOTES_DIR,
       demoWorkspaceIdleTtlMs: DEFAULT_WORKSPACE_IDLE_TTL_MS, logger: console, now: () => new Date() });
-    runtimeProcess.listen(app, PORT, () => console.log(`Gaia Terrarium Tracker Backend listening on port ${PORT}`));
+    runtimeProcess.listen(app, PORT && restoredContext?.enabled ? { port: PORT, host: '127.0.0.1' } : PORT, () => console.log(`Gaia Terrarium Tracker Backend listening on port ${PORT}`));
   });
 }
 

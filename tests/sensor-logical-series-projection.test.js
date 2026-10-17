@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { createSensorLogicalProjectionResolver } = require('../lib/sensor-logical-series-projection');
 const { v7Database } = require('./helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
@@ -10,6 +13,9 @@ const {
   canonicalPurposeRequest
 } = require('../lib/sensor-authority-schema-v10');
 const { canonicalBytes, sha256 } = require('../lib/sensor-logical-series-canonical');
+const Database = require('better-sqlite3');
+const { createDlaSchema, DLA_APPLICATION_ID, DLA_USER_VERSION } = require('../lib/sensor-authority-dla/schema');
+const { createPositiveClosureFixture, copyV10ToDla } = require('./helpers/dla-closure-fixture');
 
 function createV9Db() {
   const db = v7Database();
@@ -587,5 +593,145 @@ describe('sensor-logical-series-projection', () => {
     expect(seriesRowV2Adv2.purpose_version).toBe(3);
 
     db.close();
+  });
+
+  test('sourceKind: "backup-dla" explicitly enables V2 projection on verified readonly DLA file while plain DBs and flags fail closed', () => {
+    // 1. Genuine DLA file on disk opened readonly with query_only = ON
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dla-proj-disk-'));
+    fs.chmodSync(tmpDir, 0o700);
+    const dbPath = path.join(tmpDir, 'dla.sqlite');
+
+    const fix = createPositiveClosureFixture();
+    const initDb = new Database(dbPath);
+    createDlaSchema(initDb);
+    copyV10ToDla(fix.v10Db, initDb);
+    initDb.close();
+    fix.v10Db.close();
+    fs.chmodSync(dbPath, 0o600);
+
+    const dlaDb = new Database(dbPath, { readonly: true });
+    dlaDb.pragma('query_only = ON');
+
+    // Genuine DLA with sourceKind: 'backup-dla' resolves V1 and V2
+    const dlaResolver = createSensorLogicalProjectionResolver({
+      database: dlaDb,
+      sourceKind: 'backup-dla'
+    });
+    const descV1 = dlaResolver.resolveDescriptor({ producerId: 'producer-a', version: 1 });
+    expect(descV1.metadata_status).toBe('resolved');
+    expect('purpose_version' in descV1).toBe(false);
+
+    const descV2 = dlaResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 });
+    expect(descV2.metadata_status).toBe('resolved');
+    expect(descV2.purpose_version).toBe(2);
+
+    const listV1 = dlaResolver.listLogicalSeries({ version: 1 });
+    expect(listV1.contract_version).toBe('sensor-logical-series-browser-v1');
+
+    const listV2 = dlaResolver.listLogicalSeries({ version: 2 });
+    expect(listV2.contract_version).toBe('sensor-logical-series-browser-v2');
+    expect(listV2.series[0].purpose_version).toBe(2);
+
+    // 2. In-memory DLA database with sourceKind: 'backup-dla' fails closed (not a readonly file handle)
+    const inMemDla = new Database(':memory:');
+    createDlaSchema(inMemDla);
+    inMemDla.pragma('query_only = ON');
+    const inMemResolver = createSensorLogicalProjectionResolver({
+      database: inMemDla,
+      sourceKind: 'backup-dla'
+    });
+    expect(() => inMemResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE', status: 400 })
+    );
+    inMemDla.close();
+
+    // 3. Plain V1 DB with sourceKind: 'backup-dla' fails closed with SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE
+    const plainPath = path.join(tmpDir, 'plain.sqlite');
+    const plainDbInit = new Database(plainPath);
+    plainDbInit.prepare('CREATE TABLE sensor_logical_series (x INT)').run();
+    plainDbInit.pragma('user_version = 1');
+    plainDbInit.close();
+    fs.chmodSync(plainPath, 0o600);
+
+    const plainDb = new Database(plainPath, { readonly: true });
+    plainDb.pragma('query_only = ON');
+    const plainResolver = createSensorLogicalProjectionResolver({
+      database: plainDb,
+      sourceKind: 'backup-dla'
+    });
+    expect(() => plainResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE', status: 400 })
+    );
+    expect(() => plainResolver.listLogicalSeries({ version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE', status: 400 })
+    );
+    plainDb.close();
+
+    // 4. Writable DLA database on disk with sourceKind: 'backup-dla' fails closed (readonly !== true)
+    const writableDlaDb = new Database(dbPath);
+    writableDlaDb.pragma('query_only = OFF');
+    const writableResolver = createSensorLogicalProjectionResolver({
+      database: writableDlaDb,
+      sourceKind: 'backup-dla'
+    });
+    expect(() => writableResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE', status: 400 })
+    );
+    writableDlaDb.close();
+
+    // 5. Boolean flag or invalid string sourceKind does NOT bypass live V10 check on V9 database
+    const v9Db = createV9Db();
+    const boolResolver = createSensorLogicalProjectionResolver({
+      database: v9Db,
+      sourceKind: true
+    });
+    expect(() => boolResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' })
+    );
+
+    const r1Resolver = createSensorLogicalProjectionResolver({
+      database: v9Db,
+      sourceKind: 'r1'
+    });
+    expect(() => r1Resolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' })
+    );
+
+    // 6. Non-conforming database handles for backup-dla branch (no pragma, empty name, memory flag, not query_only)
+    const noPragmaResolver = createSensorLogicalProjectionResolver({
+      database: { readonly: true, name: '/a/b.db', prepare: () => ({ get: () => null }) },
+      sourceKind: 'backup-dla'
+    });
+    expect(() => noPragmaResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' })
+    );
+
+    const noNameResolver = createSensorLogicalProjectionResolver({
+      database: { readonly: true, name: '', pragma: () => 1, prepare: () => ({ get: () => null }) },
+      sourceKind: 'backup-dla'
+    });
+    expect(() => noNameResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' })
+    );
+
+    const memFlagResolver = createSensorLogicalProjectionResolver({
+      database: { readonly: true, name: '/a/b.db', memory: true, pragma: () => 1, prepare: () => ({ get: () => null }) },
+      sourceKind: 'backup-dla'
+    });
+    expect(() => memFlagResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' })
+    );
+
+    const notQueryOnlyResolver = createSensorLogicalProjectionResolver({
+      database: { readonly: true, name: '/a/b.db', pragma: () => 0, prepare: () => ({ get: () => null }) },
+      sourceKind: 'backup-dla'
+    });
+    expect(() => notQueryOnlyResolver.resolveDescriptor({ producerId: 'producer-a', version: 2 })).toThrow(
+      expect.objectContaining({ code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' })
+    );
+
+    v9Db.close();
+    dlaDb.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });
