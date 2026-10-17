@@ -5,64 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const { fsyncDirectory } = require('../../lib/atomic-write');
 const { authorizeMarkerInitialization } = require('./update-journal');
-
-const FILE = 'app-data-format.json';
-const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-
-function fail(message, code = 'APP_DATA_FORMAT_MARKER_INVALID') {
-  throw Object.assign(new Error(message), { code });
-}
-function markerPath(stateDir) { return path.join(path.resolve(stateDir), FILE); }
-function canonicalUtc(value) {
-  return typeof value === 'string' && UTC.test(value) && new Date(value).toISOString() === value;
-}
-function validateMarker(value) {
-  if (!value || value.schema_version !== 1 || ![1, 2].includes(value.app_data_format_version) ||
-      !canonicalUtc(value.initialized_at)) fail('App data format marker is malformed or unsupported.');
-  if (value.app_data_format_version === 2 &&
-      (typeof value.migration_operation_id !== 'string' || !/^[-a-f0-9]{36}$/.test(value.migration_operation_id) ||
-       typeof value.migration_plan_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.migration_plan_sha256))) {
-    fail('Format-2 marker migration binding is invalid.');
-  }
-  return value;
-}
-function privateRoot(stateDir, fsImpl = fs, requireRuntimeOwner = false) {
-  const root = path.resolve(stateDir), stat = fsImpl.lstatSync(root);
-  if (stat.isSymbolicLink() || !stat.isDirectory() || (stat.mode & 0o777) !== 0o700 ||
-      fsImpl.realpathSync(root) !== root) fail('Marker state directory is unsafe.');
-  if (requireRuntimeOwner && (stat.uid !== 10001 || stat.gid !== 10001)) {
-    fail('Marker state directory must belong to runtime UID/GID 10001.');
-  }
-  return { root, stat };
-}
-function readRaw(root, fsImpl = fs) {
-  const file = markerPath(root), fd = fsImpl.openSync(file,
-    fsImpl.constants.O_RDONLY | (fsImpl.constants.O_NOFOLLOW || 0));
-  try {
-    const stat = fsImpl.fstatSync(fd);
-    if (!stat.isFile() || (stat.mode & 0o777) !== 0o600) fail('Marker path is unsafe.');
-    const bytes = fsImpl.readFileSync(fd);
-    return { bytes, value: validateMarker(JSON.parse(bytes.toString('utf8'))) };
-  } finally { fsImpl.closeSync(fd); }
-}
-function readMarker({ stateDir, fsImpl = fs }) {
-  const { root } = privateRoot(stateDir, fsImpl);
-  try { return readRaw(root, fsImpl).value; }
-  catch (error) {
-    if (error.code === 'ENOENT') fail('App data format marker is missing.', 'APP_DATA_FORMAT_MARKER_MISSING');
-    throw error;
-  }
-}
-function writeExclusive(file, bytes, owner, fsImpl) {
-  const fd = fsImpl.openSync(file, fsImpl.constants.O_CREAT | fsImpl.constants.O_EXCL |
-    fsImpl.constants.O_WRONLY | (fsImpl.constants.O_NOFOLLOW || 0), 0o600);
-  try {
-    fsImpl.fchownSync(fd, owner.uid, owner.gid);
-    fsImpl.fchmodSync(fd, 0o600);
-    fsImpl.writeFileSync(fd, bytes);
-    fsImpl.fsyncSync(fd);
-  } finally { fsImpl.closeSync(fd); }
-}
+const { fail, markerPath, canonicalUtc, privateRoot, readRaw, readMarker,
+  writeExclusive, renderFormat2RestoreMarker, initializeRestoreMarker,
+  FILE, RESTORE_SOURCE, validateMarker } = require('../../lib/app-data-format-marker-core');
 function withMarkerLock(root, fsImpl, fn) {
   const lock = path.join(root, '.app-data-format.lock');
   try { fsImpl.mkdirSync(lock, { mode: 0o700 }); }
@@ -171,4 +116,13 @@ function advanceMarkerToFormat2({ stateDir, markerStateDir = stateDir, token, ar
   });
 }
 
-module.exports = { readMarker, advanceMarkerToFormat2, renderFormat2Marker };
+module.exports = {
+  readMarker,
+  advanceMarkerToFormat2,
+  renderFormat2Marker,
+  renderFormat2RestoreMarker,
+  initializeRestoreMarker,
+  validateMarker,
+  RESTORE_SOURCE,
+  FILE
+};

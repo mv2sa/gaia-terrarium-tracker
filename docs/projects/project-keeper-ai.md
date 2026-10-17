@@ -66,13 +66,13 @@ care or sensor data, or altering agent configuration.
 - Deployment to 3.14.1 is complete and healthy; explicit Owner retest of the saved key/model against v2 prompt/schema,
   manual enablement, and physical mobile verification remain pending. Neither Owner acceptance nor live
   Gemini response generation is claimed by this deployment step.
-- Application keys and counters were never inspected, read or altered by agents; no live provider API
-  calls were made. Persisted volume state is preserved intact without dumps.
+- Application keys and counters were not inspected or edited by agents; no live provider API calls were
+  made. Persistent mount identities are unchanged; private state contents were not dumped or rewritten.
 - Existing operational holds remain strictly intact: issue #877 closed, issue #945 excluded, all
   Pi/hardware, recovery/schema, data rewrite, CV, and future Save/history expansion holds preserved.
-- Base checkout at apply was `fe206c8e`; remote master is `f5365b6770f89c2fc519c6e3845348e4fad50a8b`.
-  The parent will integrate and clean up branches after documentation closeout; worktree cleanup is not
-  yet complete.
+- Base checkout at apply was `fe206c8e`. The delivery branch incorporates upstream through
+  `f5365b6770f89c2fc519c6e3845348e4fad50a8b` unchanged, without reviewing or modifying the separate
+  backup implementation. Branch/worktree cleanup remains parent-owned after the documentation PR merges.
 - Full 39-command repository gate for this documentation PR is pending; historical hosted CI run
   39004099834 remains recorded as a billing block before execution.
 

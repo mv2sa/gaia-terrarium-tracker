@@ -43,9 +43,11 @@ function createSensorAssignmentBrowserRouter({
   runtimeSchema = 'v7',
   assignmentControlsEnabled,
   controlsEnabled,
-  purposeEditEnabled = false
+  purposeEditEnabled = false,
+  historicalCatalog = false
 } = {}) {
   const schema = normalizeSchema(runtimeSchema);
+  const isHistorical = Boolean(historicalCatalog || service?.historicalCatalog);
   const isControlsEnabled = normalizeControlsEnabled(assignmentControlsEnabled, controlsEnabled);
   const controlsHeaderValue = isControlsEnabled ? 'enabled' : 'disabled';
   if (typeof purposeEditEnabled !== 'boolean') throw Object.assign(new Error('Invalid Purpose edit flag'), { code: 'SENSOR_PURPOSE_EDIT_FLAG_INVALID' });
@@ -85,10 +87,14 @@ function createSensorAssignmentBrowserRouter({
     ? next()
     : send(res, 409, { code: 'SENSOR_LOGICAL_SERIES_V9_REQUIRED' });
 
+  const requireLogicalSeriesRead = (_req, res, next) => (schema === 'v9' || schema === 'v10' || isHistorical)
+    ? next()
+    : send(res, 409, { code: 'SENSOR_LOGICAL_SERIES_V9_REQUIRED' });
+
   router.get('/api/sensors/map', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    if (schema === 'v7') return next();
-    res.set('X-Sensor-Logical-Series', (schema === 'v9' || schema === 'v10') ? 'available' : 'unavailable');
+    if (schema === 'v7' && !isHistorical) return next();
+    res.set('X-Sensor-Logical-Series', (schema === 'v9' || schema === 'v10' || isHistorical) ? 'available' : 'unavailable');
     res.set('X-Sensor-Assignment-Controls', controlsHeaderValue);
     res.set('X-Sensor-Purpose-Edit', purposeHeaderValue);
     return run(() => service.list(), res);
@@ -103,11 +109,11 @@ function createSensorAssignmentBrowserRouter({
     return run(() => service.cancel(req.body, req.auth?.user?.id), res);
   });
 
-  router.get('/api/sensors/logical-series', requireLogicalSeriesV9, (req, res) => {
+  router.get('/api/sensors/logical-series', requireLogicalSeriesRead, (req, res) => {
     res.set('X-Sensor-Purpose-Edit', purposeHeaderValue);
     const format = req.query.format;
     if (format !== undefined && format !== 'v1' && format !== 'v2') return send(res, 400, { code: 'SENSOR_LOGICAL_PROJECTION_VERSION_INVALID' });
-    if (schema !== 'v10' && format === 'v2') return send(res, 400, { code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' });
+    if (schema !== 'v10' && !isHistorical && format === 'v2') return send(res, 400, { code: 'SENSOR_LOGICAL_PROJECTION_V2_UNAVAILABLE' });
     return run(() => service.listLogicalSeries(format === 'v2' ? 2 : 1), res);
   });
 

@@ -74,6 +74,7 @@ test('app runtime wiring preserves static headers and app contracts', () => {
       recordLedgerAttempt: jest.fn()
     },
     middleware: {
+      restoredInstallationGate: jest.fn((req, res, next) => next()),
       explicitTerrariumId: jest.fn(),
       invalidTerrariumId: 'bad',
       getTerrariumPaths: jest.fn(),
@@ -104,6 +105,7 @@ test('app runtime wiring preserves static headers and app contracts', () => {
   expect(runtime.services.diagnosticsLogRing).toBe(diagnosticsLogRing);
   expect(runtime.services.diagnosticsLogger).toBe(diagnosticsLogger);
   expect(runtime.services.isActiveDemoSession).toBe(routeWiring.demoScopeResolver.isActiveDemoSession);
+  expect(runtime.middleware.restoredInstallationGate).toBeDefined();
   expect(runtime.middleware.localAuth.localAuthPreAuthAssetPaths).toBe(localAuthPreAuthAssetPaths);
   expect(routeWiring.mountAuthRoutes).toHaveBeenCalledWith(app, runtime);
   expect(routeWiring.mountAuthV2PreParser).toHaveBeenCalledWith(app, runtime);
