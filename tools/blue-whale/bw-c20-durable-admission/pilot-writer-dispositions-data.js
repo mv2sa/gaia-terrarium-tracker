@@ -20,7 +20,7 @@ const REVIEWED_HASHES = Object.freeze({
   'lib/backup-v2-categories.js': 'abbfba6aead5bda11ccf6fce9d8684910e8474ddcc35523827141fedf9ff12dc',
   'lib/services/keeper-continuity.js': 'a43071f295f2cbfb9460e08f04efc637c538405337c2ef56c5188413c1d08457',
   'lib/services/resident-profile-authority.js': 'f741a18fe8e58d37714aa6e4cb3d805508b61ab2cc59c221c5940d7651f151a9',
-  'tests/blue-whale-bw-c20-pilot-allocation-inventory.test.js': 'c0de8cc83d47d472e13bd4667e26ba064f45644ba3b81cd91bd164a2682d4aec',
+  'tests/blue-whale-bw-c20-pilot-allocation-inventory.test.js': '4d9ef5bc3e46d79c90e6bfd3efdd2a02da740266d6c63fb348ee2bb988b3aa79',
   'tests/blue-whale-bw-c20-pilot-care-append.test.js': 'ed0b3e95057498fc9089d9c96cea642fd1e037dad7efa93260c5c1844365b26c',
   'tests/blue-whale-bw-c20-pilot-length-append.test.js': 'd6c978c9d8064ac26b7f688af0da788a03bc5efe2a6ce5322064bd41754b2498',
   'tests/blue-whale-bw-c20-pilot-length-preference-native-admission.test.js': '9d44e304770674b7dc4c99ca958f15bdf84ba0cece8c34ee9aa34a4cb0c33093',
@@ -36,7 +36,7 @@ const REVIEWED_HASHES = Object.freeze({
   'lib/backup-export.js': '5bb9ddde812cd6ebe6bff57c3e86bdbfaa4459d3c81f28e4887e359714eb526b',
   'lib/backup-selective-baseline-capture.js': '6dbe36ab40d241913648b64fc4f4673858eb3834d71078f1772eae764af31441',
   'scripts/migrate-environment-events.js': '36955ff47b6250d78540a39df31fb78a171619cdc13eac3f63c305bee9178f03',
-  'tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract.js': 'f3ed8985f2a096e2c4722d9f04bf25c1e9cd2049404890e8f910870f8da4505f',
+  'tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract.js': '1f8e8c1e6af1f601937339694dd9a476ba4d0cbed6f3137f30625658800d0af5',
   'tools/blue-whale/bw-c20-durable-admission/pilot-file-observation-birth.js': '82f49f7bba20ee9ddc2bd95cfdfbcf067e7602f658619398b1385c2f4d8eb347',
   'tools/blue-whale/bw-c20-durable-admission/pilot-component-bootstrap-birth.js': 'a67b2bbb7f6acde0fb31732772c9f3a6b4769723445d9e01b98d7e46976263ea'
 });
@@ -295,21 +295,21 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: '7a15985d5cb97a52aa74effca2cf833b3fdad608cee89e74df7eecba8cb44759' // Keeper composed with reviewed-integrity trace closure
+    careContractDigest: 'ab56d0e0402fa33ce836a1adf1053a85c03d69be2ee319ce1c75cb45f9f2532a' // Strategy B evaluator and executable closure added to eager care binding
   },
   v8: {
     contractVersion: 8,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'd23e3785521e2f53cef252e8bee4a68cc87090c468cbc641166e37b2ec450985' // Keeper composed with reviewed-integrity trace closure
+    careContractDigest: '46dc05be3be132b47757d9e549f81d693c6f5100778afa91370522efd525344a' // Strategy B evaluator and executable closure added to eager care binding
   },
   v9: {
     contractVersion: 9,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: '911edec94847a9c8897518ad4fa66f6552cbf3ca78523bed71835b269a9d87ad' // Keeper composed with reviewed-integrity trace closure
+    careContractDigest: '4e363711cebbfef36314ed836c8bf3d579582e68b16f63fcbcc768be40a4eebc' // Strategy B evaluator and executable closure added to eager care binding
   },
   v10: {
     contractVersion: 10,
@@ -317,14 +317,14 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
     continuityContractDigest: 'b7f5c4042eca2a95967a44100b18f58b8f4d3699636feb502b5af7f910dbee47',
-    careContractDigest: 'f1a283c9fd172766b0b7f66ef7d2eec444419791e8c5535613c93742f10ce358' // Keeper composed with reviewed-integrity trace closure
+    careContractDigest: '58b9fec02cf33a2e1e3e7e6f63c0d279a8ab779248a32cd270062bdfde313472' // Strategy B evaluator and executable closure added to eager care binding
   },
   v11_weight_preference: {
     contractVersion: 11,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b6626a07b9664842c4cee94d3cc21c02eacd590e65553e6164f459a61f9ffcf9',
-    careContractDigest: 'f0ce21233d510a74833e01f4a8336f1a68a4eab499b0d06bbaa5a401980bc7b0' // Keeper composed with reviewed-integrity trace closure
+    careContractDigest: 'c2a9268e8c024f68765f5c73793198db483e77baaa7979cb92e47412b8665b24' // Strategy B evaluator and executable closure added to eager care binding
   }
 });
 

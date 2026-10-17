@@ -106,8 +106,10 @@ describe('BW-C20 Pilot Component Comparison: CLI Interface & Options Parser', ()
     expect(parsed.mode).toBe('dry-run');
     expect(parsed.status).toBe('PLAN_VERIFIED');
     expect(parsed.componentComparison).toBe(true);
+    expect(parsed.strategy).toBe('B');
     expect(parsed.configuration.cuts).toBe(2);
-    expect(parsed.configuration.scales).toEqual([128, 512, 2048]);
+    expect(parsed.configuration.scales).toEqual([128]);
+    expect(parsed.configuration.engines).toEqual(['restic']);
   });
 
   test('CLI: rejects combining --component-comparison with --qualification', () => {
@@ -253,5 +255,38 @@ describe('BW-C20 Pilot Component Comparison: CLI Interface & Options Parser', ()
     expect(extScratchDir.startsWith(cwd + path.sep)).toBe(false);
     expect(extScratchDir === '/tmp' || extScratchDir.startsWith('/tmp' + path.sep)).toBe(false);
     expect(fs.statSync(extScratchDir).mode & 0o777).toBe(0o700);
+  });
+
+  test('CLI: allows single candidate engine like --engines restic or --engines borg in dry-run', () => {
+    const resRestic = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison', '--engines', 'restic'], { encoding: 'utf8' });
+    expect(resRestic.status).toBe(0);
+    const parsedRestic = JSON.parse(resRestic.stdout);
+    expect(parsedRestic.configuration.engines).toEqual(['restic']);
+
+    const resBorg = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison', '--engines', 'borg'], { encoding: 'utf8' });
+    expect(resBorg.status).toBe(0);
+    const parsedBorg = JSON.parse(resBorg.stdout);
+    expect(parsedBorg.configuration.engines).toEqual(['borg']);
+  });
+
+  test('CLI: rejects multiple engines with fail-closed error for Strategy B component comparison', () => {
+    const res = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison', '--engines', 'restic,borg'], { encoding: 'utf8' });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('Snapshot-first Strategy B requires exactly one candidate engine');
+  });
+
+  test('CLI: rejects multiple scales with fail-closed error for component comparison', () => {
+    const res = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison', '--scales', '128,512'], { encoding: 'utf8' });
+    expect(res.status).toBe(1);
+    expect(res.stderr).toContain('Multiple scales rejected');
+  });
+
+  test('CLI: whole serialized dry-run output contains no host paths or canaries', () => {
+    const res = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison'], { encoding: 'utf8' });
+    expect(res.status).toBe(0);
+    const out = res.stdout;
+    expect(out).not.toContain('/home/');
+    expect(out).not.toContain('CANARY');
+    expect(out).not.toContain('SECRET');
   });
 });

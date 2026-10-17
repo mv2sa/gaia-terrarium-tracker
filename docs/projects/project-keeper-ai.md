@@ -90,6 +90,17 @@ only the three intentional Keeper baselines differ from the prior release. The f
 height bounds retain measured headroom without cropping examples or weakening screenshot thresholds.
 Independent final UI closure and exact full-candidate gates remain required before delivery.
 
+**Independent acceptance and integration:** final backend and protected-UI closure reviews approved the
+bounded fixes; parent browser, visual and focused evidence above remains valid. The first full run
+passed 15,478 Node tests but failed the explicit design-review signal; no failed check was waived.
+After guide/asset review the flagged design check passed. The flagged rerun survived a server restart,
+then was deliberately interrupted when `master` advanced through unrelated PR #950. Its completed
+28 checks passed, but it is not a full-gate receipt. The integrated candidate must include that upstream
+work unchanged, regenerate only the shared project index and pass a fresh exact-candidate gate before
+merge or publication. The separately derived app-only rollout copy passed all 50 networkless fixture
+tests under parent rerun and independent baseline-only review; actual release identity, publication
+verification and fresh locked admission remain prerequisites, not implied by that tooling approval.
+
 ### Exact delivery, release 3.14.0 and deployment verification (2026-10-16)
 
 PR #947 merged normally as `482cffcd65f4ce63645ed743414c679a6de9d0a3`, exactly matching accepted tree `dbebf43ccebdbfd3617d40d45fdaa6837a445a27` with local gate `f4900a03-6bc9-4599-a5f6-38e6f64dc9ae` (39 passed commands in 2,217.509 seconds). Release-reservation PR #948 merged normally as `9c397bc0bb28d512212b4872d72184cdc5390414`, matching reservation tree `c106814d18c88de97c4a41ff680c9142e6043acb` with local gate `4f9d1ce4-8f19-4432-a2d6-e5552a6b89f5` (39 passed commands in 2,137.98 seconds). The release reserves immutable application source `482cffcd65f4ce63645ed743414c679a6de9d0a3`, not the later documentation commit. Hosted master CI run 38889854482 failed before execution across all four jobs due to an account payment/spending-limit block with zero steps run; it is not passed. The earlier upstream trace-qualification failure remains recorded; an unchanged-candidate full rerun passed without a waiver or BlueWhale source changes.

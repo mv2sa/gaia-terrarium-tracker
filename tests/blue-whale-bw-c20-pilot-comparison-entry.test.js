@@ -188,15 +188,16 @@ describe('BW-C20 Pilot Comparison Entry: CLI, dry-run, and bridge artifacts', ()
     expect(parsed.mode).toBe('dry-run');
     expect(parsed.status).toBe('PLAN_VERIFIED');
     expect(parsed.componentComparison).toBe(true);
-    expect(parsed.scope).toBe('BW-C20-COMPONENT-LEGACY-CONTROL-COMPARISON');
+    expect(parsed.strategy).toBe('B');
+    expect(parsed.scope).toBe('BW-C20-SNAPSHOT-FIRST-B-COMPARISON');
     expect(parsed.plan.cuts).toBe(2);
     expect(parsed.plan.idleCut).toBe(true);
-    expect(parsed.plan.pairedCostCells).toBe(6);
-    expect(parsed.plan.engines).toEqual(['restic', 'borg']);
+    expect(parsed.plan.scales).toEqual([128]);
+    expect(parsed.plan.engines).toEqual(['restic']);
     expect(parsed.nativeBlocked).toBe(true);
     expect(parsed.fullPointAdmission).toBe(false);
     expect(parsed.metrics.defaultRuntimeIo).toBe('NOT_MEASURED');
-    expect(parsed.metrics.physicalSourceIo).toBe('NOT_MEASURED');
+    expect(parsed.metrics.physicalSourceIo).toBe('EXCLUDED');
     expect(parsed.metrics.namespaceChildCPURSS).toBe('NOT_MEASURED');
     expect(parsed.metrics.wholeWorkflow).toBe('INCOMPLETE');
     // No side effects on the filesystem for dry-run
@@ -213,14 +214,14 @@ describe('BW-C20 Pilot Comparison Entry: CLI, dry-run, and bridge artifacts', ()
     expect(s.stderr).toContain('Cannot combine --component-comparison');
   });
 
-  test('CLI: rejects reduced cuts or engine scope for --component-comparison', () => {
+  test('CLI: rejects invalid cuts or unsupported engine for --component-comparison', () => {
     const c = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison', '--cuts', '1'], { encoding: 'utf8' });
     expect(c.status).toBe(1);
     expect(c.stderr).toContain('--cuts must be 2');
 
-    const e = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison', '--engines', 'restic'], { encoding: 'utf8' });
+    const e = spawnSync(process.execPath, [RUN_CLI_PATH, '--component-comparison', '--engines', 'invalid-engine'], { encoding: 'utf8' });
     expect(e.status).toBe(1);
-    expect(e.stderr).toContain('requires both engines [restic, borg]');
+    expect(e.stderr).toContain('Unsupported engine rejected');
   });
 
   test('CLI: --execute requires fresh scratch root and verified tools dir (no simulation fallback)', () => {

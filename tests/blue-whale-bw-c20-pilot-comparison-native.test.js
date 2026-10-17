@@ -181,4 +181,59 @@ describe('BW-C20 Pilot Comparison Native: V11 component + legacy control proof (
       engines: ['restic', 'borg']
     })).rejects.toThrow(/does not exist/);
   }, 30000);
+
+  nativeTest('Snapshot-first Strategy B native comparison: C1, C2, C1_after_C2 readback, and Idle', async () => {
+    const { runSnapshotBComparison } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-comparison-runner');
+    const scratch = path.join(tmpRoot, 'scratch-b');
+    const result = await runSnapshotBComparison({
+      scratchRoot: scratch,
+      toolsDir: TOOLS_DIR,
+      scales: [128],
+      cuts: 2,
+      engines: ['restic'],
+      simulated: false
+    });
+
+    expect(result.strategy).toBe('B');
+    expect(result.status).toBe('COMPLETED');
+    expect(result.fixtureVerified).toBe(true);
+    expect(result.exactNativeIdReadbacks).toBe(true);
+    expect(result.sourceDenied).toBe(true);
+    expect(result.procedureSuccess).toBe(true);
+    expect(result.sourceProvenance.injected).toBe(false);
+    expect(result.cuts.C1.verified).toBe(true);
+    expect(result.cuts.C2.verified).toBe(true);
+    expect(result.cuts.C1_after_C2.verified).toBe(true);
+    expect(result.cuts.C1_after_C2.readOriginalC1Ids).toBe(true);
+    expect(result.cuts.Idle.verified).toBe(true);
+    expect(result.cuts.Idle.isIdle).toBe(true);
+    expect(result.cuts.Idle.durablePayloadUnchanged).toBe(true);
+    expect(result.nativeBlocked).toBe(true);
+    expect(result.fullPointAdmission).toBe(false);
+  }, 240000);
+
+  nativeTest('Snapshot-first Strategy B diagnostic mode: injected dependencies return DIAGNOSTIC_NONQUALIFYING', async () => {
+    const { runSnapshotBComparison } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-comparison-runner');
+    const scratch = path.join(tmpRoot, 'scratch-b-diag');
+    const result = await runSnapshotBComparison({
+      scratchRoot: scratch,
+      toolsDir: TOOLS_DIR,
+      scales: [128],
+      cuts: 2,
+      engines: ['restic'],
+      simulated: false,
+      dependencies: {
+        captureProvenance: stableProvenance(),
+        mockHead: 'native-frozen-head'
+      }
+    });
+
+    expect(result.strategy).toBe('B');
+    expect(result.status).toBe('DIAGNOSTIC_NONQUALIFYING');
+    expect(result.fixtureVerified).toBe(false);
+    expect(result.exactNativeIdReadbacks).toBe(false);
+    expect(result.procedureSuccess).toBe(true);
+    expect(result.sourceProvenance.injected).toBe(true);
+    expect(result.cuts.C1.verified).toBe(true);
+  }, 240000);
 });
