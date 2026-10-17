@@ -1,9 +1,9 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: active
-current: "Release 3.14.1 reserved pending publication/deploy."
-next: "Normal gated reservation merge/publish, verify locked app-only rollback 3.14.0."
+status: paused
+current: "Release 3.14.1 published; deployment held on baseline mount drift."
+next: "Await explicit Owner authorization for a separate restoration review; keep deployment held."
 updated: "2026-10-17"
 ---
 
@@ -12,6 +12,53 @@ updated: "2026-10-17"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Publication 3.14.1 verified; deployment held on mount drift (2026-10-17)
+
+Reservation PR #952 merged normally as `7b850a22eea032681ae067e73fb2109b248a4d41`, matching accepted
+candidate tree `1a4f4ef925c3db3437d5f57859e8c1c09d26edca`. All 39 local gate commands passed in run
+`8be49145-5448-4f39-884f-2c0ae4f7cdbe` in 1,877.671 seconds. An initial gate run
+`d6079d83-0262-4620-b924-ecebedf77586` on the same candidate tree failed only the `test` command, in
+`tests/blue-whale-bw-c20-durable-qualification-trace.test.js:91` (expected `COMPLETE`, received
+`INCOMPLETE`). It is recorded as failed and was not waived. An isolated six-test run and an unchanged
+full retry (`8be49145-5448-4f39-884f-2c0ae4f7cdbe`) then passed, with no changes to tests, integrity
+checks or pins.
+
+Release **3.14.1** (format 2, source revision `b9d19432496b394beb085e898b3f00d3ebf33f16`) was published
+to both GHCR namespaces (`ghcr.io/mv2sa/terrarium-tracker` and `ghcr.io/mv2sa/gaia-terrarium-tracker`).
+The parent independently ran `verify-dual-image` and `verify-published-metadata`, confirming:
+
+- Multi-arch index: `sha256:96d468a93deceada117f97515ac96d9c190f66abc7aeabfa842d9e61e59bd129`
+- amd64 platform: `sha256:142146489b8a51750742e79c07c9545323b38f7c8029821f84639fee40efe9eb`
+- arm64 platform: `sha256:cd22385f7e989a5ea10f183996b8c8fe25c63f5fc285014c8ce57fec3518f6b8`
+
+**Deployment status: NOT DONE.** A non-mutating fresh dryrun failed with `ENVELOPE_EXECUTION_FAILED`.
+Independent review confirmed a separate hard block: the live running container has nine mounts,
+whereas the reviewed baseline specifies ten mounts (the target `/data/sensor-recovery` mount is absent
+on the running container). The cause, intent, or prior operation is unknown; no narrative or intent is
+assumed. The current live public instance remains healthy on version **3.14.0**, source revision
+`482cffcd65f4ce63645ed743414c679a6de9d0a3`, format 2, image index
+`sha256:112fb0a4ae9b36f9a6acfd559e49906df9eb72336d47e05d6ae8b34fed066000`, running as user
+`10001:10001` with zero restarts and nine mounts. All toolchain binary, compose, checker, and helper
+hashes match; the 10-mount guard was not weakened; no apply, provisioning, chown, recovery activation,
+Raspberry Pi, schema migration, computer vision, or care/sensor data rewriting was attempted. Missing
+dormant mount restoration touches the HELD sensor boundary outside image-only approval and requires an
+explicit Owner decision under separate review. The Owner chose **Keep deployment held**; no restoration
+review, mount repair or deployment is authorized by that decision.
+
+**Operational status & boundaries:**
+
+- Explicit Owner retest of prompt/schema v2 and manual enablement remain required only AFTER deployment;
+  keys and counters were not read or changed by agents.
+- The primary checkout was fast-forwarded to `master` `7b850a22` with before and after states of all nine
+  staged entries/hashes and new `.svg` bytes/metadata preserved exact. Merged PR #951 and PR #952 local
+  and remote branches were deleted.
+- The closeout branch and worktree remain active pending gate and documentation PR; cleanup cannot be
+  claimed until completion.
+- Existing operational holds remain strictly intact: issue #877 closed, issue #945 excluded, all
+  Pi/hardware, recovery/schema, data rewrite, CV, and history expansion holds preserved.
+- Hosted application CI run 39004099834 (billing block) was not passed; reservation run status is not
+  invented.
 
 ### Owner-feedback corrections accepted and merged; release 3.14.1 reservation (2026-10-17)
 
