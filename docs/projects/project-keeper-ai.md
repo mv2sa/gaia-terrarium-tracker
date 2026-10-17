@@ -2,9 +2,9 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Corrective backend approved; mobile and protected-page fixes pass focused checks. Final UI review and exact integrated release gate pending."
-next: "Complete independent UI closure and the full gate, then merge, publish and verify the authorized corrective app-only release."
-updated: "2026-10-16"
+current: "Release 3.14.1 reserved pending publication/deploy."
+next: "Normal gated reservation merge/publish, verify locked app-only rollback 3.14.0."
+updated: "2026-10-17"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -12,6 +12,36 @@ updated: "2026-10-16"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Owner-feedback corrections accepted and merged; release 3.14.1 reservation (2026-10-17)
+
+Application PR [#951](https://github.com/mv2sa/terrarium-tracker/pull/951) merged normally as
+`b9d19432496b394beb085e898b3f00d3ebf33f16`. Its tree is exactly the accepted candidate tree
+`0ebcc82be0dd76cc6b0a9a495a222b0c4b73cf0f`, against comparison base `bff9e698`. All 39 local gate
+commands passed in run `4c65f483-dfc1-4dcd-bfdc-741a44abf096` in 1,895.953 seconds; the parent
+verified the authoritative `current.json` acceptance receipt before merge. Focused verification
+passed: 588 backend tests with strict 100% full coverage across all 28 Keeper suites, 295 frontend
+tests in nine files, all 12 Keeper browser journeys, seven style-guide visual checks, and 50
+networkless rollout fixture tests with independent reviews approved.
+
+Hosted master CI run 39004099834 failed before execution: all four jobs have zero steps, with an
+explicit annotation that jobs were not started because account payments failed or spending limits
+need to be increased. It is recorded as blocked before execution, not passed or waived; local
+39-command exact-candidate validation remains the repository's authoritative gate per contract.
+Master `protected: false` and required checks empty were verified before PR #951 merge. The earlier
+full gate run interrupted during Node tests after upstream PR #950 was not success; it is recorded
+truthfully as incomplete without deleting history, while run `4c65f483` provides complete acceptance.
+
+Release **3.14.1** is reserved for merged application source `b9d19432496b394beb085e898b3f00d3ebf33f16`
+by `mv2sa`. Publication has not started; deployment is not done. This is an app-only release; v2
+prompt and schema receipts require an Owner retest and explicit manual enablement in protected
+Settings. The Owner's configured private key and call counters remain intact in server storage and
+are never inspected or modified by agents; no live provider calls occurred. The verified rollback
+baseline remains 3.14.0 (`482cffcd65f4ce63645ed743414c679a6de9d0a3`, multi-arch index
+`sha256:112fb0a4ae9b36f9a6acfd559e49906df9eb72336d47e05d6ae8b34fed066000`). Existing operational
+holds remain active: issue #877 stays closed, issue #945 (loading balance) is excluded, and all
+operational holds (Raspberry Pi/hardware, recovery/schema migrations, data rewrites, computer vision,
+history expansion) remain strictly in force.
 
 ### Owner-feedback corrective slice (2026-10-16; in progress)
 
