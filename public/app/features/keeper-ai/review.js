@@ -2,13 +2,23 @@ import { requirePorts } from '../../core/ports.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
 import { keeperError, manifestHtml, turnHtml, usageText, validatePrepared, validateTurn } from './presentation.js';
 import { evidenceHtml } from './evidence.js';
+import { clientContractError } from './api.js';
 
-const PRESETS = Object.freeze({ overview: 'What stands out, and what might I have overlooked?',
+const PRESETS = Object.freeze({ overview: 'Find meaningful patterns and connections in this saved report, explain the supporting facts and evidence limits, and point out what I might have overlooked. Do not invent statistics or assume causes.',
   changed: 'What changed in this report? Connect recorded trends and changes only where this saved snapshot supports them.',
   review: 'Why did these items appear for review? Explain the supporting facts and their limits without diagnosing a cause.',
   missing: 'What evidence is missing, and which gaps most limit the interpretation of this report?',
   comparison: 'What can an equal-period comparison tell me using only comparisons already present in this saved report? If no comparable evidence is included, say what is missing; do not fetch or invent another period.',
   veterinarian: 'Prepare a factual handoff I could share with a veterinarian using only this saved report: recorded observations, dates, measurements, gaps, and questions. Do not diagnose. Do not recommend treatment. Keep this handoff factual; environmental monitoring is not veterinary advice.' });
+const PRESET_HELP = Object.freeze({
+  overview: 'Look for connections across recorded trends, probes, targets and timing, with supporting facts and clear limits.',
+  changed: 'Explain changes actually recorded in this snapshot, and distinguish supported comparisons from missing history.',
+  review: 'Explain which recorded facts deserve a closer look and why, without treating review priorities as a diagnosis.',
+  missing: 'Identify gaps that could change the interpretation, and suggest which retained evidence to inspect next.',
+  comparison: 'Compare equal periods only where this snapshot already contains compatible evidence. No other period is fetched.',
+  veterinarian: 'Organize recorded observations, dates, measurements and gaps for a factual discussion with a veterinarian.',
+  custom: 'Ask about the displayed saved report. The answer must stay within its recorded evidence and limits.'
+});
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const view = ctx => ctx.state.keeperReview;
 const context = ctx => view(ctx).ports.getReportContext();
@@ -17,6 +27,21 @@ const allowed = ctx => context(ctx).demo || view(ctx).ports.canUseProvider() ===
 const authorizationFailure = error => [401, 403].includes(error?.status)
   || /^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED|FORBIDDEN|UNAUTHORIZED)$/.test(String(error?.code || ''));
 const contextFailure = error => error?.status === 410 || /EXPIRED|CONTEXT|SNAPSHOT|STALE|NOT_FOUND/.test(String(error?.code || ''));
+const AUTH_END_MESSAGE = 'This review has ended because access could not be verified. Sign in again or check your account access before starting a new review.';
+
+function invalidateRejectedContext(ctx, error) {
+  const reason = authorizationFailure(error) ? 'auth'
+    : error?.code !== 'EVIDENCE_NOT_FOUND' && contextFailure(error) ? 'expired' : null;
+  if (!reason) return false;
+  const message = reason === 'auth' ? AUTH_END_MESSAGE : keeperError(error);
+  invalidateKeeperReview(ctx, { reason });
+  setMessage(ctx, 'keeper-error', message);
+  return true;
+}
+
+function renderPresetHelp(ctx) {
+  node(ctx, 'keeper-preset-help').textContent = PRESET_HELP[node(ctx, 'keeper-preset').value] || PRESET_HELP.custom;
+}
 
 function ensureAccess(ctx) {
   const v = view(ctx), key = v.ports.getIdentityKey();
@@ -53,7 +78,7 @@ function availability(ctx) {
   if (!c.snapshot?.report || (!c.demo && c.snapshot.status !== 'saved')) return 'Generate or load a saved report above before preparing a review.';
   if (c.demo) return 'Synthetic demo · this review runs locally. No key, Google request, or real record is used.';
   if (!s) return 'AI availability has not loaded. Reopen Reports to check again.';
-  if (!s.configured) return 'Keeper AI is not connected. The Owner can set it up in Keeper AI Settings. Your report and download are still available.';
+  if (!s.configured) return 'Keeper AI is not available, set it up in Keeper AI Settings.';
   if (!s.validated) return 'The saved key and model need a successful test in Keeper AI Settings before a review can run.';
   if (!s.enabled) return 'Keeper AI is off. The Owner can enable it in Keeper AI Settings. Your report and download are still available.';
   if (s.usage?.calls >= s.daily_limit) return 'The daily provider request limit has been reached. Reviews can resume on the next usage day.';
@@ -115,6 +140,7 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false 
   node(ctx, 'keeper-send-consent').checked = false;
   node(ctx, 'keeper-include-notes').checked = false;
   node(ctx, 'keeper-preset').value = 'overview';
+  renderPresetHelp(ctx);
   node(ctx, 'keeper-custom-field').hidden = true;
   setBusy(ctx, false);
   renderKeeperAvailability(ctx);
@@ -162,6 +188,7 @@ export async function enterKeeperReview(ctx) {
       renderKeeperAvailability(ctx);
     } catch (error) {
       if (current()) {
+        if (invalidateRejectedContext(ctx, error)) return;
         v.statusError = keeperError(error);
         setMessage(ctx, 'keeper-error', v.statusError);
       }
@@ -220,7 +247,7 @@ async function operation(ctx, message, work, publish) {
   } catch (error) {
     if (current()) {
       const authLost = authorizationFailure(error), code = String(error?.code || '');
-      const message = authLost ? 'This review has ended because access could not be verified. Sign in again or check your account access before starting a new review.' : keeperError(error);
+      const message = authLost ? AUTH_END_MESSAGE : keeperError(error);
       if (authLost) {
         invalidateKeeperReview(ctx, { reason: 'auth' });
       } else if (contextFailure(error)) {
@@ -251,7 +278,7 @@ async function prepare(ctx) {
     let prepared;
     try { prepared = validatePrepared(data); }
     catch (error) { releaseContext(ctx, data, c.scopeId, c.demo, session); throw error; }
-    if (prepared.manifest.notes_included !== includeNotes) { releaseContext(ctx, prepared, c.scopeId, c.demo, session); throw Object.assign(new Error('Notes choice mismatch'), { code: 'RESPONSE_INVALID' }); }
+    if (prepared.manifest.notes_included !== includeNotes) { releaseContext(ctx, prepared, c.scopeId, c.demo, session); throw clientContractError('Notes choice mismatch'); }
     return prepared;
   }, data => {
     Object.assign(v, { prepared: data, question, scopeId: c.scopeId, pinned: c.snapshot, started: Date.now(), remaining: 10, local: c.demo });
@@ -326,10 +353,10 @@ async function inspectEvidence(ctx, button) {
   try {
     const fact = await v.ports.api.evidence({ scopeId: v.scopeId, reviewId: prepared.review_id, evidenceId: button.dataset.keeperEvidence, signal: controller.signal });
     if (!current()) return;
-    if (fact?.id !== button.dataset.keeperEvidence || typeof fact.label !== 'string') throw Object.assign(new Error('Invalid fact'), { code: 'RESPONSE_INVALID' });
+    if (fact?.id !== button.dataset.keeperEvidence || typeof fact.label !== 'string') throw clientContractError('Invalid fact');
     target.innerHTML = evidenceHtml(fact);
   } catch (error) {
-    if (current()) target.textContent = keeperError(error);
+    if (current() && !invalidateRejectedContext(ctx, error)) target.textContent = keeperError(error);
   } finally {
     v.evidenceRequests.delete(controller);
     if (prepared === v.prepared && v.identityKey === session && (!allowed(ctx) || session !== v.ports.getIdentityKey())) invalidateKeeperReview(ctx, { reason: 'auth' });
@@ -342,13 +369,17 @@ export function bindKeeperReview(ctx, ports, { signal } = {}) {
   const root = node(ctx, 'keeper-review');
   if (!root || view(ctx).bound || signal?.aborted) return;
   view(ctx).bound = true;
+  renderPresetHelp(ctx);
   const options = signal ? { signal } : undefined;
   node(ctx, 'keeper-prepare-form').addEventListener('submit', event => { event.preventDefault(); void prepare(ctx); }, options);
   node(ctx, 'keeper-followup-form').addEventListener('submit', event => { event.preventDefault(); void sendTurn(ctx, true); }, options);
   node(ctx, 'keeper-generate').addEventListener('click', () => { void sendTurn(ctx); }, options);
   node(ctx, 'keeper-recheck').addEventListener('click', () => { void enterKeeperReview(ctx); }, options);
   node(ctx, 'keeper-send-consent').addEventListener('change', () => { node(ctx, 'keeper-generate').disabled = view(ctx).busy || view(ctx).sendBlocked || !node(ctx, 'keeper-send-consent').checked; }, options);
-  node(ctx, 'keeper-preset').addEventListener('change', () => { node(ctx, 'keeper-custom-field').hidden = node(ctx, 'keeper-preset').value !== 'custom'; }, options);
+  node(ctx, 'keeper-preset').addEventListener('change', () => {
+    node(ctx, 'keeper-custom-field').hidden = node(ctx, 'keeper-preset').value !== 'custom';
+    renderPresetHelp(ctx);
+  }, options);
   root.addEventListener('input', event => { if (event.target.matches('textarea')) clearFieldValidity(event.target); }, options);
   root.addEventListener('click', event => {
     if (event.target.closest('[data-keeper-restart]')) invalidateKeeperReview(ctx, { reason: 'restart', focus: true });

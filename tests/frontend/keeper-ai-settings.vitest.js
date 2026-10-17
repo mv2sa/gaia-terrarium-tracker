@@ -7,16 +7,20 @@ import { installScopedFetch } from '../../public/app/core/browser-compatibility.
 import { deferred } from './helpers/reports-test-context.js';
 import { SETTINGS_SUBPAGES } from '../../public/app/features/settings/constants.js';
 import { canUseKeeperProvider, keeperIdentityKey } from '../../public/app/features/keeper-ai/identity.js';
+import { setupSettingsCollapsibles } from '../../public/app/features/settings/state.js';
 
 const el = id => document.getElementById(id);
 const submit = id => el(id).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-let ctx, controller, ports, data, requests, fail, owner, demo, key, pending, auth;
+const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+let ctx, controller, ports, data, requests, fail, owner, demo, key, pending, auth, catalog, testValidates, catalogCalls;
 beforeEach(() => {
   document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
   controller = new AbortController();
   data = { configured: false, enabled: false, model: null, model_name: null, validated: false, daily_limit: 20, usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 } };
   requests = []; fail = null; pending = null; owner = true; demo = false; key = 1;
+  catalog = [{ id: 'models/gemini-a', name: 'Gemini A', input_token_limit: 32000, output_token_limit: 8000 }, { id: 'models/gemini-b', name: 'Gemini B', input_token_limit: 32000, output_token_limit: 8000 }];
+  testValidates = true;
+  catalogCalls = 1;
   auth = { enabled: true, authenticated: true, userId: 'synthetic-owner', role: 'owner' };
   const api = createKeeperApi({ apiPathForTerrarium: (path, scope) => `${path}?terrarium=${scope}`, fetch: vi.fn(async (url, init) => {
     const path = new URL(url, 'http://localhost').pathname;
@@ -25,23 +29,151 @@ beforeEach(() => {
     if (pending && path.endsWith(pending.path)) await pending.promise;
     if (fail && path.endsWith(fail.path) && init.method !== 'GET') return { ok: false, status: 400, json: async () => ({ code: fail.code, message: 'raw private failure MUST NOT SHOW' }) };
     let result;
-    if (path.endsWith('/key')) { data.configured = init.method === 'PUT'; data.enabled = false; data.validated = false; }
+    if (path.endsWith('/key')) { data.configured = init.method === 'PUT'; data.enabled = false; data.validated = false; data.model = null; data.model_name = null; }
     if (path.endsWith('/settings') && init.method === 'PUT') {
       if (body.model && body.model !== data.model) { data.enabled = false; data.validated = false; }
       Object.assign(data, body);
     }
-    if (path.endsWith('/models')) { data.usage.calls++; result = { models: [{ id: 'models/gemini-a', name: 'Gemini A', input_token_limit: 32000, output_token_limit: 8000 }, { id: 'models/gemini-b', name: 'Gemini B', input_token_limit: 32000, output_token_limit: 8000 }] }; }
-    if (path.endsWith('/test')) { data.validated = true; data.usage.calls += 2; result = { validated: true }; }
+    if (path.endsWith('/models')) { data.usage.calls += catalogCalls; result = { models: catalog }; }
+    if (path.endsWith('/test')) { data.validated = testValidates; data.usage.calls += 2; result = { validated: testValidates }; }
     return { ok: true, json: async () => structuredClone(result || data) };
   }) });
   ports = { api, isAuthenticated: () => canUseKeeperProvider(auth), isOwner: () => owner && auth?.role === 'owner', isDemo: () => demo,
-    getContextKey: () => `${key}|${keeperIdentityKey(auth)}`, configurationChanged: vi.fn(), showConfirmDialog: vi.fn(async () => true) };
+    getContextKey: () => `${key}|${keeperIdentityKey(auth)}`, configurationChanged: vi.fn(), showConfirmDialog: vi.fn(async () => true), showToast: vi.fn() };
   ctx = { state: {}, deps: { document }, actions: {} };
   bindKeeperSettings(ctx, ports, { signal: controller.signal });
 });
 afterEach(() => { controller.abort(); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 describe('Keeper AI Owner Settings', () => {
+  it('uses the shared collapsed Settings card and loads no provider catalog on ordinary open or expansion', async () => {
+    setupSettingsCollapsibles();
+    const section = el('keeper-ai-settings-section'), toggle = section.querySelector('.settings-section-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(section.querySelector('.settings-section-content').hidden).toBe(true);
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-settings-status').hidden).toBe(true);
+    toggle.click(); await settle();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(section.querySelector('.settings-section-content').hidden).toBe(false);
+    expect(requests.map(request => request.url)).toEqual(['/api/keeper-ai/settings']);
+  });
+
+  it('locks unknown and already-saved key entry, including synthetic replacement attempts, until explicit removal', async () => {
+    expect(el('keeper-api-key').disabled).toBe(true);
+    el('keeper-api-key').value = 'synthetic-unknown-config'; el('keeper-key-consent').checked = true;
+    submit('keeper-key-form'); await settle();
+    expect(requests).toEqual([]);
+    data.configured = true;
+    await loadKeeperSettings(ctx);
+    for (const id of ['keeper-api-key', 'keeper-key-consent', 'keeper-save-key']) expect(el(id).disabled).toBe(true);
+    expect(el('keeper-api-key').value).toBe('');
+    el('keeper-api-key').value = 'synthetic-replacement'; el('keeper-key-consent').checked = true;
+    submit('keeper-key-form'); await settle();
+    expect(requests.filter(request => request.url.endsWith('/key'))).toEqual([]);
+    expect(ports.showConfirmDialog).not.toHaveBeenCalled();
+    expect(el('keeper-api-key').value).toBe('');
+    el('keeper-remove-key').click(); await settle();
+    expect(el('keeper-api-key').disabled).toBe(false);
+    expect(el('keeper-key-consent').checked).toBe(false);
+    expect(el('keeper-model').disabled).toBe(true);
+    expect(el('keeper-enabled').disabled).toBe(true);
+    expect(data).toMatchObject({ configured: false, model: null, validated: false, enabled: false });
+    expect(requests.some(request => request.url.endsWith('/models'))).toBe(false);
+  });
+
+  it('keeps a successfully saved key locked after catalog failure and recovers only through manual refresh', async () => {
+    await loadKeeperSettings(ctx);
+    fail = { path: '/models', code: 'PROVIDER_ERROR' };
+    el('keeper-api-key').value = 'synthetic-key'; el('keeper-key-consent').checked = true;
+    submit('keeper-key-form'); await settle();
+    expect(data.configured).toBe(true);
+    expect(data.enabled).toBe(false);
+    expect(el('keeper-api-key').disabled).toBe(true);
+    expect(el('keeper-model').disabled).toBe(true);
+    expect(el('keeper-model').options[0].textContent).toContain('could not be loaded');
+    expect(el('keeper-settings-status').textContent).toContain('key remains saved');
+    expect(requests.filter(request => request.url.endsWith('/models'))).toHaveLength(1);
+    expect(requests.filter(request => request.url.endsWith('/key'))).toHaveLength(1);
+    expect(requests.some(request => request.url.endsWith('/test') || request.method === 'DELETE')).toBe(false);
+    fail = null;
+    el('keeper-refresh-models').click(); await settle();
+    expect(el('keeper-model').disabled).toBe(false);
+    expect(requests.filter(request => request.url.endsWith('/models'))).toHaveLength(2);
+    expect(requests.filter(request => request.url.endsWith('/key'))).toHaveLength(1);
+  });
+
+  it('shows honest loading and empty catalog states and refuses testing or enabling without a saved compatible model', async () => {
+    data.configured = true;
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-model').disabled).toBe(true);
+    const gate = deferred(); pending = { path: '/models', ...gate };
+    el('keeper-refresh-models').click(); await settle();
+    expect(el('keeper-model').options[0].textContent).toContain('Loading compatible models');
+    expect(el('keeper-model').disabled).toBe(true);
+    catalog = []; gate.resolve(); await settle(); pending = null;
+    expect(el('keeper-model').options[0].textContent).toBe('No compatible models returned');
+    expect(el('keeper-model').disabled).toBe(true);
+    el('keeper-test-model').dispatchEvent(new Event('click'));
+    el('keeper-enabled').checked = true; el('keeper-enabled').dispatchEvent(new Event('change')); await settle();
+    expect(requests.some(request => request.url.endsWith('/test') || (request.method === 'PUT' && request.body?.enabled))).toBe(false);
+    expect(el('keeper-enabled').checked).toBe(false);
+    expect(ports.showToast).not.toHaveBeenCalled();
+  });
+
+  it('reports malformed successful catalog data as a local client-contract failure without exposing rejected fields', async () => {
+    data.configured = true;
+    await loadKeeperSettings(ctx);
+    catalog = [{ id: { private: 'RAW_SENTINEL' }, name: 'RAW_SENTINEL' }];
+    el('keeper-refresh-models').click(); await settle();
+    expect(el('keeper-settings-error').textContent).toContain('Reference: client_contract/CLIENT_CONTRACT');
+    expect(el('keeper-settings-error').textContent).not.toContain('RAW_SENTINEL');
+    expect(el('keeper-model').textContent).not.toContain('RAW_SENTINEL');
+    expect(el('keeper-model').disabled).toBe(true);
+    expect(data.configured).toBe(true);
+    expect(data.enabled).toBe(false);
+  });
+
+  it('displays an existing selected model read-only before catalog refresh without fetching paid candidates', async () => {
+    Object.assign(data, { configured: true, model: 'models/gemini-a', model_name: 'Gemini A' });
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-model').value).toBe('models/gemini-a');
+    expect(el('keeper-model').textContent).toContain('saved model (read-only)');
+    expect(el('keeper-model').disabled).toBe(true);
+    expect(el('keeper-test-model').disabled).toBe(true);
+    expect(requests.some(request => request.url.endsWith('/models'))).toBe(false);
+  });
+
+  it('displays the server request total for a paginated catalog rather than equating one app refresh with one provider call', async () => {
+    catalogCalls = 3;
+    await loadKeeperSettings(ctx);
+    el('keeper-api-key').value = 'synthetic-key'; el('keeper-key-consent').checked = true;
+    submit('keeper-key-form'); await settle();
+    expect(requests.filter(request => request.url.endsWith('/models'))).toHaveLength(1);
+    expect(el('keeper-settings-usage').textContent).toContain('3 / 20 provider requests');
+    el('keeper-model').value = 'models/gemini-a'; el('keeper-model').dispatchEvent(new Event('change'));
+    el('keeper-save-model').click(); await settle();
+    el('keeper-test-model').click(); await settle();
+    expect(el('keeper-settings-usage').textContent).toContain('5 / 20 provider requests');
+    expect(ports.showToast).toHaveBeenCalledTimes(1);
+    expect(data.enabled).toBe(false);
+  });
+
+  it.each(['revoked', 'identity-change', 'model-change'])('does not announce a test success after %s and never enables on test completion', async outcome => {
+    Object.assign(data, { configured: true, model: 'models/gemini-a' });
+    await loadKeeperSettings(ctx);
+    el('keeper-refresh-models').click(); await settle();
+    if (outcome === 'revoked') testValidates = false;
+    const gate = deferred(); pending = { path: '/test', ...gate };
+    el('keeper-test-model').click(); await settle();
+    if (outcome === 'identity-change') { key = 2; await loadKeeperSettings(ctx); }
+    if (outcome === 'model-change') data.model = 'models/gemini-b';
+    gate.resolve(); await settle();
+    expect(ports.showToast).not.toHaveBeenCalled();
+    expect(data.enabled).toBe(false);
+    expect(requests.some(request => request.method === 'PUT' && request.body?.enabled === true)).toBe(false);
+  });
+
   it.each([undefined, { enabled: false, authenticated: false, role: 'owner', userId: null }, { enabled: true, authenticated: false, role: 'owner', userId: 'synthetic-owner' }])('makes no setup or provider requests for an unverified display Owner %j', async identity => {
     auth = identity;
     await loadKeeperSettings(ctx);
@@ -86,6 +218,8 @@ describe('Keeper AI Owner Settings', () => {
   it('requires setup consent, saves a byte-exact write-only key without enabling, then explicitly refreshes, selects, tests and enables', async () => {
     expect(requests).toHaveLength(0);
     await loadKeeperSettings(ctx);
+    expect(el('keeper-settings-status').hidden).toBe(true);
+    expect(requests.some(request => request.url.endsWith('/models'))).toBe(false);
     expect(el('keeper-enabled').disabled).toBe(true);
     el('keeper-api-key').value = '  synthetic-only-key  ';
     submit('keeper-key-form'); await settle();
@@ -104,10 +238,14 @@ describe('Keeper AI Owner Settings', () => {
     expect(requests.find(r => r.url.endsWith('/key')).body).toEqual({ key: '  synthetic-only-key  ', consent: true });
     expect(el('keeper-api-key').value).toBe('');
     expect(el('keeper-enabled').checked).toBe(false);
-    expect(requests.some(r => r.url.endsWith('/models') || r.url.endsWith('/test'))).toBe(false);
+    expect(requests.filter(r => r.url.endsWith('/models'))).toHaveLength(1);
+    expect(requests.some(r => r.url.endsWith('/test'))).toBe(false);
     expect(document.body.textContent).not.toContain('synthetic-only-key');
-    el('keeper-refresh-models').click(); await settle();
     expect(el('keeper-model').options).toHaveLength(3);
+    expect(el('keeper-model').disabled).toBe(false);
+    expect(el('keeper-api-key').disabled).toBe(true);
+    expect(el('keeper-key-consent').disabled).toBe(true);
+    expect(el('keeper-save-key').disabled).toBe(true);
     expect(el('keeper-model').textContent).toContain('32000 input / 8000 output tokens');
     el('keeper-model').value = 'models/gemini-a'; el('keeper-model').dispatchEvent(new Event('change'));
     expect(el('keeper-test-model').disabled).toBe(true);
@@ -116,6 +254,7 @@ describe('Keeper AI Owner Settings', () => {
     expect(el('keeper-enabled').disabled).toBe(true);
     el('keeper-test-model').click(); await settle();
     expect(data.validated).toBe(true);
+    expect(ports.showToast).toHaveBeenCalledWith('Key and model test passed.', 'success');
     expect(el('keeper-enabled').checked).toBe(false);
     expect(el('keeper-enabled').disabled).toBe(false);
     el('keeper-enabled').click(); await settle();
@@ -136,6 +275,18 @@ describe('Keeper AI Owner Settings', () => {
     expect(el('keeper-api-key').value).toBe('synthetic-cancelled-key');
     expect(el('keeper-key-consent').checked).toBe(true);
     expect(el('keeper-settings-status').textContent).toContain('Key not saved');
+  });
+
+  it('places the missing-consent error inside the wrapped label while preserving its validation link and blocking storage', async () => {
+    await loadKeeperSettings(ctx);
+    el('keeper-api-key').value = 'synthetic-unconfirmed-key';
+    submit('keeper-key-form'); await settle();
+    const consent = el('keeper-key-consent'), label = consent.closest('label'), error = label.querySelector('.field-error');
+    expect(error.parentElement).toBe(label.querySelector('.keeper-check-label'));
+    expect(consent.getAttribute('aria-describedby').split(/\s+/)).toContain(error.id);
+    expect(consent.getAttribute('aria-invalid')).toBe('true');
+    expect(ports.showConfirmDialog).not.toHaveBeenCalled();
+    expect(requests.filter(request => request.url.endsWith('/key'))).toHaveLength(0);
   });
 
   it('uses the shared focus-trapped structured modal, links official terms, excludes the key and restores focus on Cancel', async () => {
@@ -211,6 +362,26 @@ describe('Keeper AI Owner Settings', () => {
     expect(requests.filter(r => r.url.endsWith('/test'))).toHaveLength(0);
   });
 
+  it('restores the switch focus after its verified enable request when no other control has taken focus', async () => {
+    Object.assign(data, { configured: true, model: 'models/gemini-a', validated: true });
+    await loadKeeperSettings(ctx);
+    el('keeper-enabled').focus();
+    el('keeper-enabled').click(); await settle();
+    expect(el('keeper-enabled').checked).toBe(true);
+    expect(el('keeper-enabled').disabled).toBe(false);
+    expect(document.activeElement).toBe(el('keeper-enabled'));
+  });
+
+  it('does not steal focus back from another control while an enable request is pending', async () => {
+    Object.assign(data, { configured: true, model: 'models/gemini-a', validated: true });
+    await loadKeeperSettings(ctx);
+    const outside = document.createElement('button'); outside.textContent = 'Other page action'; document.body.append(outside);
+    const gate = deferred(); pending = { path: '/settings', ...gate };
+    el('keeper-enabled').focus(); el('keeper-enabled').click(); await settle();
+    outside.focus(); gate.resolve(); await settle();
+    expect(document.activeElement).toBe(outside);
+  });
+
   it('validates the positive daily provider-request limit and saves it independently', async () => {
     await loadKeeperSettings(ctx);
     for (const value of ['0', '-1', '2.5', '']) {
@@ -231,6 +402,7 @@ describe('Keeper AI Owner Settings', () => {
   it.each(['TEST_FAILED', 'MODEL_INCOMPATIBLE', 'PROVIDER_ERROR', 'DAILY_LIMIT'])('shows safe explicit setup errors and does not enable on %s', async code => {
     Object.assign(data, { configured: true, model: 'models/gemini-a' });
     await loadKeeperSettings(ctx);
+    el('keeper-refresh-models').click(); await settle();
     fail = { path: '/test', code };
     el('keeper-test-model').click(); await settle();
     expect(el('keeper-settings-error').hidden).toBe(false);
@@ -303,7 +475,7 @@ describe('Keeper AI Owner Settings', () => {
     expect(el('keeper-model').options).toHaveLength(3);
     expect(el('keeper-enabled').checked).toBe(true);
     expect(ports.configurationChanged).not.toHaveBeenCalled();
-    expect(el('keeper-settings-status').textContent).toContain('Candidates refreshed');
+    expect(el('keeper-settings-status').textContent).toContain('Model candidates loaded');
   });
 
   it('does not turn an old Owner’s delayed removal confirmation into a new Owner’s delete', async () => {
@@ -332,7 +504,7 @@ describe('Keeper AI Owner Settings', () => {
     gate.resolve({}); await settle();
     expect(ports.configurationChanged).not.toHaveBeenCalled();
     expect(el('keeper-model').value).toBe('models/gemini-a');
-    expect(el('keeper-settings-status').textContent).toContain('Configuration loaded');
+    expect(el('keeper-settings-status').hidden).toBe(true);
   });
 
   it('blocks synthetic events after a role/demo transition, not only native disabled controls', async () => {
