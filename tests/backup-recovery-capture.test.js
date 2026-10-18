@@ -279,7 +279,7 @@ describe('stageApplicationRecoveryDataset negative & boundary validations', () =
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'PROFILE_INVALID' });
   });
 
-  test('keeper continuity negative: pending reservations, malformed reservations, export failure', async () => {
+  test('keeper continuity negative: pending reservations', async () => {
     const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
     const resPath = path.join(roots.N, 'keeper-continuity', 'reservations.json');
 
@@ -288,32 +288,40 @@ describe('stageApplicationRecoveryDataset negative & boundary validations', () =
       reservations: [{ event_id: '22222222-2222-4222-8222-222222222222', timestamp: '2026-10-16T12:00:00.000Z', transition: 'owner_promoted', actor_label: 'admin', subject_label: 'keeper' }]
     }));
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'DOMAIN_PENDING_STATE' });
+  });
 
+  test('keeper continuity negative: malformed reservations', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
+    const resPath = path.join(roots.N, 'keeper-continuity', 'reservations.json');
     fs.writeFileSync(resPath, 'bad-json');
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'CONTINUITY_INVALID' });
-    fs.unlinkSync(resPath);
+  });
 
+  test('keeper continuity negative: export failure', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
     const failingFactory = () => ({ exportSnapshot: async () => { throw new Error('Simulated continuity export failure'); } });
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots, createKeeperContinuityService: failingFactory })).rejects.toMatchObject({ code: 'CONTINUITY_EXPORT_FAILED' });
   });
 
-  test('raw media negative: symlink in media, invalid jpeg magic bytes, unsupported extension', async () => {
+  test('raw media negative: unsupported extension', async () => {
     const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
     const camDir = path.join(roots.T, 'cam-1', '2026', '10', '16');
-
-    const badFile = path.join(camDir, 'readme.txt');
-    fs.writeFileSync(badFile, 'notes');
+    fs.writeFileSync(path.join(camDir, 'readme.txt'), 'notes');
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'MEDIA_FORMAT_UNSUPPORTED' });
-    fs.unlinkSync(badFile);
+  });
 
-    const corruptJpeg = path.join(camDir, 'corrupt.jpg');
-    fs.writeFileSync(corruptJpeg, Buffer.from([0x00, 0x01, 0x02, 0x03]));
+  test('raw media negative: invalid jpeg magic bytes', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
+    const camDir = path.join(roots.T, 'cam-1', '2026', '10', '16');
+    fs.writeFileSync(path.join(camDir, 'corrupt.jpg'), Buffer.from([0x00, 0x01, 0x02, 0x03]));
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'MEDIA_FORMAT_INVALID' });
-    fs.unlinkSync(corruptJpeg);
+  });
 
+  test('raw media negative: symlink in media', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
+    const camDir = path.join(roots.T, 'cam-1', '2026', '10', '16');
     const linkTarget = path.join(camDir, 'cam-1_20261016120000.jpg');
-    const symlinkFile = path.join(camDir, 'symlink.jpg');
-    fs.symlinkSync(linkTarget, symlinkFile);
+    fs.symlinkSync(linkTarget, path.join(camDir, 'symlink.jpg'));
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'SYMLINK_FORBIDDEN' });
   });
 

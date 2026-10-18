@@ -2,8 +2,8 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "C08-a source qualified; 3.15.0 reserved; test-only gate corrections independently approved; fresh full gate pending"
-next: "Verify fixture repairs, rerun exact release gate, then deliver the image-only checkpoint; C08-b remains unselected"
+current: "C08-a source qualified; 3.15.0 reserved; all gate-fixture corrections independently approved; third exact full gate pending"
+next: "Verify remaining isolated capture cases, rerun exact release gate, then deliver the image-only checkpoint; C08-b remains unselected"
 updated: "2026-10-18"
 ---
 
@@ -12,6 +12,26 @@ updated: "2026-10-18"
 ## C08-a bounded manual restore capacity admission (2026-10-17)
 
 ### Qualified source; release acceptance pending (2026-10-18)
+
+The second exact gate, run `77b1fec1-6795-4bcc-8f01-4d4b1954c0bc` on tree
+`3bc361097a47b55b829b30c5f2e6112e11916754`, also **failed**: 31 commands passed before
+the Node command reported two unchanged 5,000 ms deadline failures in the compound continuity/media
+capture-negative tests. All permission-fixture failures were repaired. Browser/visual stages again
+were not reached. The 2,120.354-second failed run is privately retained with log SHA-256
+`05bed3a0a98d00dd42b64e086b1bed9ff8c88ca3b7334061bb96cc895d9c82fb`.
+Those last two three-scenario batches are being isolated into six independent cases without changing
+their fault premises, expected codes, default deadline, skip policy or production source.
+
+The resulting capture file passed all 38 stock cases (one existing native opt-in case skipped).
+Three bounded parallel repetitions each passed all six isolated continuity/media negatives, retaining
+the default per-test deadline; their 6.420–6.556-second whole-process durations include test setup
+and do not claim production performance or full-gate success. Re-review and renewed exact integrated
+acceptance remain pending.
+
+The final capture-only re-review approved the six isolated continuity/media tests, verified an
+identical original assertion list and equivalent fresh-fixture premises, and confirmed no timeout,
+umask, source or skip changes. Its artifact hash matches the parent-tested file. The next exact
+gate must establish the complete integrated result; both prior failures remain preserved.
 
 The first exact integrated gate, run `0fdae0de-6149-4ef2-ab4f-ad6cba4173f7` on tree
 `3ce7913ee0c31918065810c484e3f78066f0a2e1`, **failed** after 1,853.868 seconds: 31 commands
