@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports integrated 25 tests / 63+2+13 visuals pass, final exact full gate pending."
-next: "Gate/merge/fresh release/app-only delivery with Gaia/physical Android owner checks."
+current: "Reports source passed all 39 gates; 3.15.2 reserved for that source. Final ledger-inclusive acceptance pending."
+next: "Gate the final tree, merge and publish 3.15.2; deliver the reviewed app-only rollout. Gaia and physical Android checks remain Owner-only."
 updated: "2026-10-18"
 ---
 
@@ -219,6 +219,20 @@ readmission passed, with no full gate run yet. The fresh live baseline was indep
 healthy on release 3.15.1 (source revision `7cf90c074bee5b83ba7544464835db47049a03d7`, multi-arch
 index `sha256:d2b582f2c0e7953093717f9a5c685d3af11764f4b167c38b93d698b6ee33f800`), running as
 non-root `10001:10001` with 9 mounts and zero restarts. The original 3.14.2 reservation remains unused.
+
+### Source gate passed; fresh 3.15.2 identity reserved (2026-10-18)
+
+Integrated source `50117129808908c29ca2bca5358851e25eb14141` passed the exact 39-command full gate
+in run `702c8e7e-1aa0-4a84-9806-8bb3e37aaf2e`, tree `d063a381dde86d757272030fb2cb60f2af0a2bfd`
+(2,578.171 seconds). Independent receipt verification matched the candidate fingerprint, source,
+comparison base, dependencies and toolchain, with all 39 commands passing. Node acceptance passed
+908 suites / 16,172 tests (eight suites / 29 tests skipped); frontend passed 181 files. Functional
+browser suites passed 229 + 2 + 12 + 7 cases and visual suites passed 63 + 2 + 13 cases.
+
+The official dry-run/apply workflow confirmed both registry tags absent and reserved **3.15.2**
+for that exact accepted source. The original 3.14.2 reservation remains immutable and unpublished.
+The final ledger/documentation-inclusive tree still requires its own exact gate before push and
+normal merge. Publication, reviewed image-only rollout and Owner acceptance have not occurred.
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
 
