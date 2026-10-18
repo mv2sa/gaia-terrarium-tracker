@@ -62,12 +62,14 @@ function report(scope) {
   };
 }
 
-async function fixture(page, { failure = false, delayed = false, saved = false } = {}) {
+async function fixture(page, { failure = false, delayed = false, saved = false, failureCode = 'REPORT_SAVE_FAILED',
+  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10 } = {}) {
   const requests = [];
   const latestRequests = [];
   const snapshots = new Map(saved ? [[enclosure.id, snapshot(report(enclosure))]] : []);
   const errors = [];
   let release;
+  let latestFailure = false;
   const pending = delayed ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)).+/, route => route.abort());
@@ -82,15 +84,17 @@ async function fixture(page, { failure = false, delayed = false, saved = false }
     if (url.pathname === '/api/overview') return json({ scope: 'installation', checked_at: '2026-07-10T12:00:00Z', timezone: 'Etc/UTC', items: [enclosure, secondEnclosure].map(terrarium => ({ terrarium, sensors: { status: 'not_configured', probes: [] }, camera: { status: 'not_configured' }, targets: { status: 'empty' } })), next_cursor: null });
     if (url.pathname === '/api/reports/latest') {
       latestRequests.push(url);
+      if (latestFailure) return json({ error: '/private/saved-report', code: 'REPORT_LATEST_UNAVAILABLE' }, 503);
       const id = url.searchParams.get('terrarium');
       return json(snapshots.get(id) || absent(id));
     }
-    if (url.pathname === '/api/reports/progress') return json({ status: 'generating', pct: 10, stage: 'acquisition', completed_units: 25, total_units: 100, unit: 'history_rows', action: 'Reading retained telemetry…' });
+    if (url.pathname === '/api/reports/progress') return json({ status: 'generating', pct: progressPct, stage: 'acquisition',
+      completed_units: 25, total_units: 100, unit: 'history_rows', action: progressAction });
     if (url.pathname === '/api/reports') {
       requests.push(url);
       expect(route.request().method()).toBe('POST');
-      if (failure && requests.length === 1) return json({ error: 'Private source path must not be shown', code: 'REPORT_SAVE_FAILED' }, 503);
       await pending;
+      if (failure && requests.length === 1) return json({ error: 'Private source path must not be shown', code: failureCode }, failureStatus);
       const scope = [enclosure, secondEnclosure, reference].find(item => item.id === url.searchParams.get('terrarium'));
       if (!scope) return json({ code: 'SCOPE_UNAVAILABLE' }, 404);
       const generated = snapshot(report(scope));
@@ -99,7 +103,7 @@ async function fixture(page, { failure = false, delayed = false, saved = false }
     }
     return json({});
   });
-  return { requests, latestRequests, errors, release, snapshots };
+  return { requests, latestRequests, errors, release, snapshots, setLatestFailure: value => { latestFailure = value; } };
 }
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 320, height: 740 }]]) {
@@ -200,7 +204,7 @@ test('Saved Reports restore across refresh, keep draft controls separate and sur
   await page.locator('#reports-timeframe').selectOption('7');
   await expect(page.locator('#reports-metadata')).toContainText('2026-06-11 – 2026-07-10');
   await page.locator('#btn-generate-report').click();
-  await expect(page.locator('#reports-error')).toContainText('previous server snapshot was not replaced');
+  await expect(page.locator('#reports-error')).toContainText('This attempt did not replace the saved report');
   await expect(page.locator('#reports-error')).not.toContainText('Private source path');
   await expect(page.locator('#reports-result')).toBeVisible();
   const downloadEvent = page.waitForEvent('download');
@@ -287,6 +291,84 @@ test('Header switching cancels stale Reports and Back/Forward restores enclosure
   expect(new URL(page.url()).searchParams.has('reportScope')).toBe(false);
   expect(requests).toHaveLength(1);
   expect(errors).toEqual([]);
+});
+
+for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large text', 320, '200%']]) {
+  test(`Reports unknown result requires a saved-report check and preserves the exact download at ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const state = await fixture(page, { saved: true, delayed: true, failure: true, failureCode: 'FUTURE_REPORT_FAILURE',
+      progressPct: 64, progressAction: 'Reference acquisition through 2026-07-09' });
+    await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#reports-result')).toBeVisible();
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, textSize);
+    const metadata = await page.locator('#reports-metadata').textContent();
+    await page.locator('#reports-timeframe').selectOption('90');
+    await page.locator('#btn-generate-report').click();
+    await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
+    await expect(page.locator('#reports-progress-stage')).toHaveText('Reference acquisition through 2026-07-09');
+    state.release();
+    await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
+    await expect(page.locator('#reports-error')).toContainText('may have been saved');
+    await expect(page.locator('#reports-error')).not.toContainText(/Private|FUTURE_REPORT_FAILURE|not replace|Reference acquisition/);
+    await expect(page.locator('#reports-status')).toBeHidden();
+    await expect(page.locator('#btn-generate-report')).toBeDisabled();
+    await page.locator('#chk-report-notes').uncheck();
+    await expect(page.locator('#btn-generate-report')).toBeDisabled();
+    expect(await page.locator('#reports-metadata').textContent()).toBe(metadata);
+    const downloadEvent = page.waitForEvent('download');
+    await page.locator('#btn-download-report').click();
+    expect(fs.readFileSync(await (await downloadEvent).path(), 'utf8')).toBe(markdown);
+    expect(state.requests).toHaveLength(1);
+    state.setLatestFailure(true);
+    const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+    await check.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+    await expect(page.locator('#btn-generate-report')).toBeDisabled();
+    await expect(check).toBeEnabled();
+    expect(state.requests).toHaveLength(1);
+    await expectReadableReportsLayout(page);
+    state.setLatestFailure(false);
+    await check.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request may still be running');
+    await expect(page.locator('#btn-generate-report')).toBeEnabled();
+    expect(state.requests).toHaveLength(1);
+    expect(await page.locator('#reports-metadata').textContent()).toBe(metadata);
+    await page.locator('#btn-generate-report').click();
+    await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+    expect(state.requests).toHaveLength(2);
+    expect(state.errors).toEqual([]);
+  });
+}
+
+test('Reports final validation failure is the same after different progress labels above 50 percent', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const messages = [];
+  for (const progressAction of ['Reference acquisition through 2026-07-09', 'Calculating climate evidence']) {
+    const state = await fixture(page, { saved: true, delayed: true, failure: true,
+      failureCode: 'REPORT_VALIDATION_FAILED', failureStatus: 500, progressPct: 64, progressAction });
+    await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#reports-result')).toBeVisible();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await page.locator('#reports-timeframe').selectOption('90');
+    await page.locator('#btn-generate-report').click();
+    await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
+    await expect(page.locator('#reports-progress-stage')).toHaveText(progressAction);
+    state.release();
+    await expect(page.locator('#reports-error')).toContainText('format checks and was not saved');
+    await expect(page.locator('#reports-error')).toContainText('Error code: REPORT_VALIDATION_FAILED');
+    await expect(page.locator('#reports-error')).not.toContainText(/Private|Reference acquisition|Calculating climate|shorter date range/);
+    await expect(page.locator('#btn-generate-report')).toBeEnabled();
+    await expect(page.locator('#btn-generate-report')).toHaveText('Retry report');
+    await expectReadableReportsLayout(page);
+    messages.push(await page.locator('#reports-error').textContent());
+    expect(state.requests).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+  }
+  expect(messages[1]).toBe(messages[0]);
 });
 
 test('Integrated Reports POST saves once and real latest restores the exact download across browser refresh', async ({ page }, info) => {

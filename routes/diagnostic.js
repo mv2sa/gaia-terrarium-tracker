@@ -72,11 +72,14 @@ function createDiagnosticRouter(deps) {
         REPORT_SCOPE_UNAVAILABLE: [404, 'The requested report scope is unavailable.'],
         REPORT_GENERATION_IN_PROGRESS: [409, 'A report is already being generated for this scope.'],
         REPORT_GENERATION_FAILED: [500, 'Failed to compile report.'],
+        REPORT_VALIDATION_FAILED: [500, 'Failed to validate report.'],
         REPORT_SAVE_FAILED: [503, 'The latest report could not be saved.'],
         REPORT_SAVE_TOO_LARGE: [503, 'The latest report exceeds the storage limit.'],
         REPORT_SAVE_UNCERTAIN: [503, 'The latest report save outcome is uncertain. Read the latest report to reconcile.'],
         REPORT_LATEST_UNAVAILABLE: [503, 'The latest report is unavailable.'],
-        REPORT_RESTORE_BLOCKED: [503, 'Report storage is temporarily unavailable.']
+        REPORT_RESTORE_BLOCKED: [503, 'Report storage is temporarily unavailable.'],
+        RESIDENT_CONTEXT_UNAVAILABLE: [503, 'Saved enclosure context is unavailable.'],
+        RESIDENT_CONTEXT_AMBIGUOUS: [503, 'Saved enclosure context is ambiguous.']
       };
       const [status, message] = known[code] || [503, 'The latest report is unavailable.'];
       return res.status(status).json({ error: message, code: known[code] ? code : 'REPORT_LATEST_UNAVAILABLE' });
@@ -102,6 +105,12 @@ function createDiagnosticRouter(deps) {
       try {
         if (typeof service.generateLatestReport !== 'function') throw Object.assign(new Error(), { code: 'REPORT_SAVE_FAILED' });
         const result = await service.generateLatestReport(req.tPaths, req.query, terrariumId);
+        if (result?.status && result?.body?.code && ['RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS'].includes(result.body.code)) {
+          const message = result.body.code === 'RESIDENT_CONTEXT_AMBIGUOUS'
+            ? 'Saved enclosure context is ambiguous.'
+            : 'Saved enclosure context is unavailable.';
+          return res.status(result.status).json({ error: message, code: result.body.code });
+        }
         return sendResult(res, result);
       } catch (error) {
         return latestFailure(res, error);

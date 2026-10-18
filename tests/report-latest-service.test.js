@@ -106,12 +106,12 @@ test('save progress keeps the same report id at 97 until publish and reports 100
       { sensors: 'false', reportId: 'save-stage-report' }, 'custom-enclosure');
     expect(result.body.status).toBe('saved');
     expect(savingProgress).toMatchObject({
-      status: 'generating', stage: 'saving', action: 'Saving report', pct: 97,
-      completed_units: 0, total_units: 1, unit: 'report'
+      status: 'generating', stage: 'saving', action: 'Saving report', pct: 87,
+      completed_units: 1, total_units: 2, unit: 'work_items'
     });
     expect(completedProgress).toMatchObject({
       status: 'generating', stage: 'saving', action: 'Report saved', pct: 100,
-      completed_units: 1, total_units: 1, unit: 'report'
+      completed_units: 2, total_units: 2, unit: 'work_items'
     });
     expect(service.reportProgressExact('custom-enclosure', 'save-stage-report')).toEqual({ status: 'idle' });
   } finally {
@@ -151,7 +151,7 @@ test('indeterminate publication never emits terminal 100-percent progress', asyn
     await expect(service.generateLatestReport(paths, {
       sensors: 'false', reportId: 'uncertain-stage-report'
     }, 'custom-enclosure')).rejects.toMatchObject({ code: 'REPORT_SAVE_UNCERTAIN' });
-    expect(savingProgress).toMatchObject({ stage: 'saving', pct: 97, completed_units: 0, total_units: 1 });
+    expect(savingProgress).toMatchObject({ stage: 'saving', pct: 87, completed_units: 1, total_units: 2, unit: 'work_items' });
     expect(terminalProgress).toBeUndefined();
     expect(service.reportProgressExact('custom-enclosure', 'uncertain-stage-report')).toEqual({ status: 'idle' });
   } finally {

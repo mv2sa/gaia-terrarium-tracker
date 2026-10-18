@@ -56,8 +56,9 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   node(ctx, 'btn-generate-report').disabled = !reportScopeReady(ctx) || view.saveUncertain;
   node(ctx, 'btn-reload-report').disabled = !reportScopeReady(ctx) || Boolean(view.latestCancel);
   if (reason !== 'controls') node(ctx, 'reports-snapshot-status').hidden = true;
-  node(ctx, 'reports-status').textContent = reason === 'controls' ? `Selections changed. Generate a report for the new choices.${view.result ? ' The snapshot shown has not changed.' : ''}` : '';
-  node(ctx, 'reports-status').hidden = reason !== 'controls';
+  const draftStatus = reason === 'controls' && !view.saveUncertain;
+  node(ctx, 'reports-status').textContent = draftStatus ? `Selections changed. Generate a report for the new choices.${view.result ? ' The snapshot shown has not changed.' : ''}` : '';
+  node(ctx, 'reports-status').hidden = !draftStatus;
 }
 
 function renderScopeContext(ctx) {
