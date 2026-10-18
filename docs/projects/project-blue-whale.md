@@ -2,12 +2,130 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "C08-a source qualified; 3.15.0 reserved; all gate-fixture corrections independently approved; third exact full gate pending"
-next: "Verify remaining isolated capture cases, rerun exact release gate, then deliver the image-only checkpoint; C08-b remains unselected"
+current: "C08-a delivered in 3.15.0: native, gate and rollout proofs verified; unexplained availability-stall follow-up retained"
+next: "Owner read-only version/CLI verification; C08-b needs a new scoped dispatch; all operational holds unchanged"
 updated: "2026-10-18"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## C08-a delivered in 3.15.0; operational holds retained (2026-10-18)
+
+The third exact integrated local gate **passed all 39 commands**, including all three blocking visual
+suites, in run `ba19adc9-751d-4b0e-926e-2b36613c448d` (2,710.616 seconds). Its candidate tree
+`d47ab0436abf997993352d73def3a8e2da1d0914` exactly matches the actual merged tree of
+[PR #957](https://github.com/mv2sa/terrarium-tracker/pull/957), merge commit
+`222a6daa20ca1e3dce79255836c5f37c6971012d`. Normal hooks and identity-scoped outgoing commits
+were used; no protected check was bypassed. Earlier failed runs below remain failures.
+
+The acceptance receipt SHA-256 is
+`5bfce6960a86b430dea28b3c4b076921ab24de2213af5b4a94587fb1c0d1c98b`; complete gate log SHA-256 is
+`7022c2b56d32eebbebeb0375299466afa925fda388f7f9373515b908b4b0e44e`. Parent native qualification
+remains 314 tests across 27 suites with zero skips and strict 100% coverage of all five changed
+backend modules. Independent correctness/security source and test-only correction reviews approved
+the checked bytes, without weakening assertions, deadlines, skip policy, quotas or durability.
+
+The actual merged-source check and primary fast-forward preserved all nine staged recovery files,
+the untracked artwork, their modes/ownership and the exact staged patch. The merged feature branch
+was deleted locally and remotely only after ancestry proof; the owned worktree is retained for the
+release and documentation closeout. Other sessions' worktrees remain untouched.
+
+[Hosted CI run 39098139584](https://github.com/mv2sa/terrarium-tracker/actions/runs/39098139584)
+failed all four jobs before executing any steps. Each annotation identifies an account payment or
+spending-limit block, not an observed code failure. It is not a hosted pass; no billing, workflow or
+validation policy changed. The existing Owner local-validation/no-Actions-prerequisite direction
+remains in effect, and credible code regressions are not ignored.
+
+The official non-publishing amd64/arm64 OCI rehearsal passed with embedded metadata verification.
+Release **3.15.0**, format **2**, was then published once to both GHCR namespaces for immutable
+source `0a30bf52280e522eab575d8ac717849a73eed567`. Independent registry readback and published
+metadata verification established:
+
+- Common index: `sha256:d5e742f023e546bb8edc4fd68aa03727f93a0856bc25e76cc064241689f2610a`.
+- `linux/amd64`: `sha256:25e6b92859fa05ac2f0e66f96dac3098607678fc503ae105cb3f156f7f04d11c`.
+- `linux/arm64`: `sha256:a4ec0e5f1910e2ea71ee650be8a47b3c5a9147df7efa9cc9c5022eba180c11b3`.
+- Publication log SHA-256: `8810f7df41135d6ba7516391cd8f90abd81e4c4fec82926477b5799caa3f32ba`.
+
+**The authorized image-only rollout completed.** Private copies of the previously reviewed helper
+and envelope were derived only by exact release/baseline/path substitutions; parent verification
+proved byte-for-byte mechanical derivation, and unrelated toolchain/source/Compose/outer-lock pins
+remain unchanged. Parent synthetic acceptance passed **171/171**, zero failures/skips, and independent
+rollout review approved the checked helper/envelope/pins and evidence-bound identity. The default
+dry-run passed before explicit apply; apply reported healthy, evidence retained and locks released.
+
+The helper SHA-256 is `1719d82b9bbddd736fafa7dd884ef2dbcabd3945e1945e3bedb0d297c38fe2f8`;
+envelope SHA-256 is `a319484898d13fde6bec67a4478da1a9821588f81a3e81b3eb879f6031f29d4e`;
+identity SHA-256 is `ff3ce97b9f52e806215b320a574712d92873d1b7f0580145c6e235709601e9c4`.
+The actual deployment record SHA-256 is
+`b81d4621dd0992b3445d15cd821733f9a0b07ddcce7eca0f08be19df937a3827`.
+
+Parent live verification confirms **3.15.0**, exact source `0a30bf52`, format **2**, healthy with
+zero restarts and non-root user `10001:10001`. All nine mounts, two-file Compose provenance, port
+publication and restart policy are preserved; complete protected Config/HostConfig and network
+fingerprints match, with MTU **1280**. The on-disk change was limited to the image-reference
+assignment; the 3.14.1 rollback preimage is retained privately with mode 0600 and verified checksum.
+All ten user-work files and the exact staged patch remain preserved after apply.
+
+Independent direct readback compared **36 changed production files** against reserved Git source,
+with zero mismatches. The deployed operator's `--help` succeeds without constructing a recovery
+service; no live capture, preview or restore was executed.
+
+Two initial host `/api/version` verification requests timed out at 10 and 15 seconds after apply.
+Read-only health metadata subsequently showed three failed probes followed by successful probes;
+inside-container and clean host requests then returned the exact 3.15.0 identity, with the later host
+request taking 0.001012 seconds and no container restart. **The latency cause is not established.**
+This observation is retained rather than attributed to a proxy or silently waived. Independent
+post-deploy review approved closing the bounded image-only checkpoint: its separate clean host GET
+returned HTTP 200 in 0.131324 seconds at the exact identity, with failing streak zero and all five
+retained health probes successful. No current must-fix, rollback need or additional Owner decision
+was established. This does not resolve the cause or establish sustained-performance qualification.
+
+The project backlog retains **Unexplained post-restart availability stalls and health-status
+freshness** with both failed requests and failed probes. Do not label the episode normal warm-up,
+proxy failure, a C08 regression or root-cause resolution without evidence. A repeated timeout,
+health failure, restart, identity/configuration drift or integrity concern reopens assessment before
+any mutating remedy; live-data and hardware investigation permissions remain separate.
+
+This is C08-a delivery evidence, not full C08 completion, Owner acceptance, production backup
+activation, live restore, engine/format adoption, trust/schema changes, retention, full F/I, C03 or
+authorization to dispatch C08-b. Remaining operational holds are unchanged.
+
+### Documentation receipt validation
+
+The first exact receipt-candidate gate, run `27824688-6f34-4bd0-8629-2bfeaedf113a` on tree
+`e5104e63564fce5b477f59766d51e7cc409fdb86`, **failed** after 1,969.428 seconds: 31 commands
+passed, while three unchanged generated migration-CLI tests exceeded their default 5,000 ms deadline.
+Browser/visual stages were not reached. The failed log is privately retained with SHA-256
+`cd5097fcf23ff18c839bfbdf562519ba6946a10dd5d379ef5535f54f5d88c64d`.
+This does not relabel the earlier successful source/release gate or establish a production migration
+failure. The receipt changes exactly one generated-fixture line in
+`tests/sensor-authority-migration-v9-cli.test.js`: initial `V7_SCHEMA` construction now runs inside one
+transaction. Oracle comparison established identical V7/V8 logical schemas, all typed rows, pragmas,
+integrity/FK checks and complete V8 preflight reports/tokens. All seven seed inserts and the real
+V7-to-V8 migration remain outside that wrapper; production migration, backup/fsync operations,
+dependent recovery assertions, default 5,000 ms deadline and full-gate policy are unchanged.
+
+Parent focused acceptance on the gate's ext4 filesystem passed all 14 CLI cases in 4.218 seconds for
+the whole file. Independent focused ext4 repetitions also passed 14/14 under the original deadline.
+These are logical/functional and matched-filesystem focused checks, not proof of full-gate timing
+resilience or resolution of the separate live availability episode. The final exact full gate still
+decides receipt acceptance. Publication/merge and final owned cleanup require that actual success;
+no failing result is waived.
+
+### Owner verification and remaining roadmap
+
+- Read-only installation check: `curl -fsS http://127.0.0.1:3003/api/version` should report 3.15.0,
+  source `0a30bf52280e522eab575d8ac717849a73eed567` and format 2.
+- Read-only deployed operator check:
+  `docker exec terrarium-monitor node scripts/blue-whale-backup.js --help` should show capture,
+  preview, apply and explicit same-job resume flags. It does not construct a recovery service.
+- Functional restoration remains an isolated generated-data workflow under the existing
+  [manual staging contract](../features/blue-whale-manual-staging.md); do not run production capture,
+  preview/apply, activate backups or use private datasets merely to verify this deployment.
+- C08-a is the delivered selected card. C08-b and every later card require their existing scoped
+  selection/prerequisites; full C08 and Blue Whale project completion are not claimed.
+- The delivery-receipt PR and retained evidence carry their actual final gate, merge and cleanup
+  identities only after verification. No prospective identity or future acceptance is asserted here.
 
 ## C08-a bounded manual restore capacity admission (2026-10-17)
 
