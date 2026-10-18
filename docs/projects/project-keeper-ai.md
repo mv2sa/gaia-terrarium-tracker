@@ -2,9 +2,9 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Keeper 3.14.1 deployed healthy with backup configuration preserved; Owner model retest and manual enablement pending."
-next: "Owner retest saved key/model against v2 prompt/schema, explicitly enable, and verify mobile behavior; Save/history remain held."
-updated: "2026-10-17"
+current: "Keeper source passed all 39 gates; 3.15.1 reserved for qualified source; final ledger/documentation-inclusive acceptance pending."
+next: "Finish exact integrated acceptance, normal PR/merge, dual-image publication/verification and topology-preserving image-only deployment."
+updated: "2026-10-18"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -12,6 +12,174 @@ updated: "2026-10-17"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Post-3.14.1 Owner acceptance findings: corrective slice in progress (2026-10-17)
+
+The Owner completed release testing and reported an absent Settings heading emoji, redundant disabled
+key-entry controls after saving a key, distant success/error feedback, a synthetic model test that
+failed quantity validation before passing on retry, and repeated `quantity/UNSUPPORTED_QUANTITY`
+rejections across preset report questions. Screenshots establish the Settings usability defects;
+they do not expose the rejected payload or establish the exact live numeric failure.
+
+**Approved outcome and evidence path:** show compact saved-key status and removal, with connection
+controls restored only after removal; preserve accessible Google data-use information; place clear
+feedback beside the relevant action; and accept supported, explicitly cited recorded quantities
+without admitting invented values, conversions, incorrect units/signs, or unsafe care claims.
+The Owner authorized implementation, independent review, exact local validation, normal PR/merge,
+documentation, app-only milestone deployment, and safe cleanup. Deployment is not Owner acceptance.
+
+**Ownership and dependencies:** one parent integration owner owns contracts, tracker/index,
+verification, delivery and cleanup. Designer owns Settings browser sources, action-local feedback,
+focused UI/browser tests and relevant visual assets. Backend Fixer owns quantity extraction,
+validator citation consistency, synthetic-test schema alignment and backend regression tests after
+read-only Oracle diagnosis. Independent review follows reconciled implementation. The separate
+backup workstream and primary checkout's staged recovery changes/artwork remain untouched.
+
+**Baseline findings:** networkless parent reproductions confirm an exact numeric answer cited through
+`approved_source_views` is rejected by a redundant finding-only check, while adding that citation to
+a finding passes. Exact canonical `millimetres`, temperature IQR and cadence-minute facts also fail
+the current closed extraction map. Oracle additionally identified producer-backed telemetry,
+container-inheritance and chronology gaps for bounded regression coverage. These establish false
+rejection paths, not the cause of any particular private Owner response. No raw provider payload,
+key, care record or private transcript is captured.
+
+**Acceptance and holds:** run focused backend/UI/preset-and-follow-up journeys, mobile/keyboard
+checks, independent read-only review, and the full exact-candidate `npm run ci:all` gate before merge.
+Use the existing release ledger and dual-image publication checks; preserve the current backup
+topology/settings under the reviewed image-only deployment boundary and retain verified rollback.
+No agent provider calls, key inspection, automatic activation/retries, Pi/hardware operations,
+recovery/schema activation, care/sensor rewrites, CV, Save/history expansion, or issue #945 work.
+Completion hooks are available; periodic five-minute host-watchdog coverage is not exposed and
+cannot be independently verified by this session. No monitoring sessions or polling loops are used.
+
+**Verification progress (not release acceptance):** parent independently passed 59 Settings unit
+tests, frontend build and bundle limits, followed by 14 Keeper browser journeys and three
+style-guide viewport baselines. Independent visual review found the mobile test-failure notice
+below the viewport despite those passing tests; Designer is correcting visibility and adding a
+viewport-bound acceptance assertion. Those initial browser passes do not establish that correction.
+Controlled-toolset preparation initially failed on missing explicit lint-tool paths, then on
+group-writable dependency payloads from ambient umask `0002`. Both incomplete toolsets were retired
+through the supported lifecycle. Re-preparation with command-local umask `0022` and the existing
+trusted binaries succeeded; the parent independently resolved its pinned identity. No gate,
+dependency pin, user configuration or permission invariant was weakened.
+
+The revised Settings candidate independently passed 67 unit tests, 16 Keeper browser journeys,
+frontend build/bundle checks and three style-guide viewport baselines. Independent screenshot review
+resolved the initial mobile visibility finding using a 320px viewport, computed 32px root font,
+retained Test focus and measured outcome bounds below the sticky header. Independent code review
+then found stale enabled-success feedback after retesting disables AI; a bounded state/copy and
+realistic-mock correction remains required before acceptance. Real screen-reader announcement
+behavior is unverified and retained as a follow-up, not claimed from DOM assertions.
+
+Parent verification of the corrected backend passed all 607 Keeper tests with 100% statements,
+branches, functions and lines on the three changed backend files, plus complexity/dead-code and
+architecture guards. The parent rejected overly broad clock-label admission and then added a
+failing counterexample for genuinely nested untrusted profiles/bins before closing that bounded
+guard directly. Production-computed telemetry now exercises initial and follow-up responses for
+all six preset intents. A test-only split is required to meet existing file-size limits without
+dropping evidence; independent backend review and the exact integrated full gate remain pending.
+
+Independent backend review requested changes for two additional counterexamples: new minute-unit
+matching misread numbered `Min temperature` headings, and hourly profiles' complete 24-label set
+incorrectly authorized invented schedule times. Parent reproduced both. The bounded correction keeps
+recorded schedule clocks separate from exact bin/statistic/value/unit measurement tuples, accepts
+only a closed standalone hourly measurement clause, and preserves unsupported-minute rejection while
+recognizing statistical list headings. Oracle independently checked same-sentence piggybacking and
+cross-bin/statistic borrowing; those are explicit regression cases, not accepted limitations.
+The prompt must describe the accepted clause and advance to v3 (schema remains v2), preserving keys
+and counters while requiring a new Owner model test and manual enablement. Re-review follows those
+corrections; no deployment or private compatibility test has occurred.
+
+The v3 backend candidate independently passed 155 focused tests and the complete 775-test
+Keeper/continuity subset across 34 suites, with 100% statements, branches, functions and lines on
+all four changed backend files. Complexity, dead-code and architecture checks passed. Parent's
+original static counterexamples now accept statistical `Min` headings and reject invented
+lights-on times even when an hourly profile is cited. Independent security re-review is pending.
+The Settings re-review confirmed stale enable-success removal but found that pre-dispatch cooldown
+or busy failures can leave AI enabled; generic failure copy must not claim AI is off, and unavailable
+canonical status must remain explicitly unknown. A state-neutral copy and pre-dispatch regression
+correction is underway, preserving the visual design and existing per-action feedback.
+
+Release preflight independently verified that the stock selected BuildKit builder can execute
+the deployed image's arm64 Python import set using its bundled emulator: a non-publishing,
+cache-only build printed `KEEPER_PREFLIGHT_ARCH=aarch64`. No privileged binfmt registration,
+builder reconfiguration, host/client modification or application restart was performed. This is
+infrastructure preflight only; the eventual reserved source still requires normal dual-image
+publication and exact metadata verification after code review, local full-gate acceptance and merge.
+
+**Integrated candidate ready for the full gate:** independent backend security review approved the
+four frozen production files, independently reproducing real-producer empty-bin, cross-bin/statistic,
+unit/sign, repeated-clock and schedule-piggyback boundaries. Parent retained the real-producer
+empty-bin case as a passing regression without changing production code. Independent UI review
+approved the state-neutral outcomes after testing cooldown/busy rejection while enabled and
+unrecoverable canonical status. Parent matched all reviewed production hashes and independently
+passed the 74 combined Settings/feedback tests, build/bundle, design/baseline, documentation and
+size checks. The final parent rerun passed all 16 Keeper browser journeys and three style-guide
+viewport baselines. The exact integrated full gate is next; no commit, merge, release reservation,
+publication or deployment is claimed by this entry.
+Screen-reader announcements remain an explicitly unverified non-blocking follow-up; live model
+compatibility and enablement remain Owner-only after delivery, never inferred from mocked tests.
+
+**Full-gate attempts and validation admission:** both full attempts against candidate tree
+`3ae9c0df6c45d511dff1b8e05c67b2d0cf294fab` failed and remain failures. The first used the preparation
+umask during validation, masking deliberately insecure permission fixtures, and encountered disk
+timeouts. Normal validation umask with private scratch preserves those fixtures; all 79 affected
+focused cases passed unchanged on tmpfs. The second full attempt cleared those failures but hit an
+unchanged camera test's 20ms/30ms wall-clock assertion and a Blue Whale snapshot comparison whose
+filtered lock entries still affect retained directory sizes on tmpfs. Parent reproduced the directory
+metadata difference with synthetic files, and the camera plus Keeper unit suites passed together
+(104 tests). Another active full validation was independently identified on the host; it is left
+untouched while a one-shot kernel exit notification defers this session's next heavy run.
+Read-only Oracle review supports a quiet, normal-umask, private disk-scratch preflight and complete
+fresh full gate. No tests, timeouts, fingerprints, coverage thresholds or backup implementation are
+changed or waived; passing portions of failed runs are not combined into release acceptance.
+
+**Owner scope decision and blocked handoff:** the separate validation process and its known workers
+exited. With normal umask and private disk-backed scratch, the quiet focused preflight still failed
+`tests/materialize-edges.test.js:311` at its unchanged 60-second limit (78 other tests passed).
+The Owner explicitly selected **Keep Keeper-only scope**, declining unrelated test/fixture repairs.
+This session therefore does not alter the restore, Blue Whale snapshot or Overview timer tests,
+does not retry the full gate blindly, and does not push, open a PR, merge, reserve or publish a
+release, or deploy without complete acceptance. The reviewed Keeper implementation and documentation
+are retained as a local checkpoint in the isolated corrective branch; primary's unrelated work is
+preserved. Resume only after the gate owners resolve the unrelated blockers, with a fresh exact
+full run before delivery. Deployment tooling is privately derived, synthetically tested and
+derivation-reviewed only; real release pins/identity and apply authority remain unsealed.
+
+**Upstream-qualified unblock, without expanding Keeper scope (2026-10-18):** after local checkpoint
+`484ae423`, upstream PR #957 merged normally as `222a6daa`. Its gate-owner fixes establish actual
+insecure permission fixtures, await existing rejection assertions, and split the compound restore
+edge/capture cases while preserving original assertions and deadlines. The upstream PR records an
+independently reviewed **39/39** exact gate, run `ba19adc9-751d-4b0e-926e-2b36613c448d`, accepted
+tree `d47ab0436abf997993352d73def3a8e2da1d0914`. This session integrates that accepted baseline
+unchanged; it does not author the unrelated repairs the Owner declined. All eleven reviewed Keeper
+production hashes remain identical. A refreshed focused preflight and complete exact integrated
+gate remain mandatory; the earlier failures are retained, not retroactively passed.
+
+The separate upstream release reservation is **3.15.0**. Keeper must use the next appropriate unused
+patch verified by the official reservation workflow, not the earlier unreserved 3.14.2 assumption.
+Pending private deployment placeholders are not a release identity and cannot authorize execution.
+Current backup topology/settings and all operational holds remain unchanged.
+
+**Qualified application source and 3.15.1 reservation (2026-10-18):** the parent independently verified
+the complete **39/39** local gate for application source `7cf90c074bee5b83ba7544464835db47049a03d7`,
+accepted tree `1b185c8fcc3054bc5c0a264c041874b648fa323f` against upstream `222a6daa`, in run
+`e2154e4e-8b87-4400-b0c4-8527860be8ab` (2,710.140 seconds). Every exact command passed, including
+all three blocking visual suites. The accepted receipt SHA-256 is
+`a3723b82f7e70a0f3839d18cedc9bbddaabc0dd1a224ec2c675f178cc8cce463`; it is distinct from both
+retained failed attempts. All eleven independently reviewed Keeper production hashes remain intact.
+
+The official release CLI checked Git tags and both GHCR namespaces, then reserved **3.15.1** for
+that exact qualified application source with format **2**. Parent verification confirmed the ledger
+append preserved all historical bytes verbatim. The reservation and this evidence update remain in
+the same integrated corrective branch; a fresh exact gate must cover these final metadata bytes
+before push and normal PR/merge. Reservation is not publication, deployment or Owner acceptance.
+The application source stays pinned to `7cf90c07`, not a later ledger or documentation commit.
+
+No provider calls, key inspection, automatic enablement or unrelated repairs were performed.
+After a reviewed, gated and merged release is actually delivered, prompt v3 requires a fresh
+Owner-controlled saved-model test and explicit enablement. Current backup topology/settings and all
+operational holds must remain intact; pending private helper placeholders are never execution pins.
 
 ### Keeper-only rollout 3.14.1 deployed; backup topology and settings preserved (2026-10-17)
 

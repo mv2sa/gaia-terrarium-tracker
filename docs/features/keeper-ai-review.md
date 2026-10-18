@@ -43,10 +43,42 @@ One catalog page plus synthetic token counting and generation consumes three pro
 The synthetic test itself consumes two; additional catalog pages are additional requests. Preparation
 uses none. A dispatched review can consume requests even when its answer is rejected.
 
+### Post-3.14.1 acceptance corrections
+
+- Settings uses a decorative robot emoji beside its accessible Keeper AI heading. Once configured,
+  Step 1 shows saved-key status and removal rather than an unusable connection form. Successful
+  removal restores connection instructions, key entry, explicit consent and Save; failed removal
+  leaves the saved-key state intact. Google data-use information remains independently accessible.
+- Key, model/catalog/test, daily-limit and enablement actions show progress and a single clear result
+  beside their controls. Settings-wide reload/access/context messages remain global. A rejected model
+  test is response-validation failure, not proof that credentials are invalid; success never enables AI.
+  Compact outcomes retain expandable static failure details and are revealed only when needed without
+  pulling focus or a keeper who moved away back to the action. Retesting disables AI; prior enablement
+  success must clear so the visible outcome never contradicts the reloaded switch state.
+- Finding titles/details must use their own cited evidence. Answer, limitation and manual-check prose
+  may use the union of explicitly cited findings and `approved_source_views`, never every pinned fact
+  implicitly. An exact recorded value is not rejected merely because its citation appears only among
+  approved source views; unknown citations still fail before quantity validation.
+- Quantity extraction follows closed mappings for actual report-producer fields and typed containers,
+  including canonical decimal-string resident lengths and recorded telemetry statistics, durations and
+  chronology. Notes, names, arbitrary metadata and question text never become numeric evidence.
+  This does not authorize model-computed statistics, conversions, approximate values, changed signs,
+  or confusing absolute humidity with percentage-point differences.
+- Hourly profile labels are not schedule evidence. A clock derived from an hourly bin is usable only
+  in the closed standalone measurement clause `The recorded <statistic> at HH:MM is <value><unit>.`,
+  matching that same trusted bin's recorded statistic, exact value and metric unit. Empty bins,
+  cross-bin/statistic borrowing and additional schedule claims confer no clock authority. Ordinary
+  recorded schedule times retain their separate validation. The model is instructed to use the literal
+  clause or omit unnecessary hourly chronology; the guard does not claim general language entailment.
+- Synthetic model testing and report turns both constrain citation IDs to their own projection in the
+  identical schema passed to token counting and generation. No automatic retries, extra requests,
+  provider-key access by agents, or private rejected-output retention are introduced.
+
 ### Corrective response contract and upgrade behavior
 
-The corrected prompt and schema are versioned `keeper-ai-turn-v2` / `keeper-ai-response-v2`.
-An earlier synthetic-validation receipt does not validate that changed contract: the saved key and
+The prior correction used prompt/schema `keeper-ai-turn-v2` / `keeper-ai-response-v2`; the hourly
+measurement correction advances the prompt to `keeper-ai-turn-v3` while retaining response schema v2.
+An earlier synthetic-validation receipt does not validate the changed contract: the saved key and
 usage counters remain intact, but the Owner must retest the saved model and explicitly enable it
 before another real review. Agents do not run that private compatibility test or reactivate AI.
 

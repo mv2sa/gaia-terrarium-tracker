@@ -55,7 +55,14 @@ ol.keeper-evidence-values { padding-left: var(--space-5); }
 .keeper-followup { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--card-border); }
 #keeper-ai-settings-section > .keeper-stack, #keeper-ai-settings-section .settings-section-content > .keeper-stack { margin: var(--space-5) 0; }
 #keeper-ai-settings-section a { color: var(--accent-info); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+#keeper-ai-settings-section > h3 { color: var(--accent-cyan); }
 #keeper-ai-settings-section .keeper-setup-step h4 { color: var(--text-primary); }
+.keeper-setup-step.keeper-stack { grid-template-columns: minmax(0, 1fr); }
+.keeper-setup-step .keeper-notice, .keeper-setup-step .keeper-error { margin: 0; }
+.keeper-setup-step .keeper-notice { border-left-color: var(--accent-info); }
+.keeper-setup-step [data-keeper-outcome] { display: block; }
+.keeper-setup-step .keeper-error > .keeper-disclosure p { margin: var(--space-2) 0 0; }
+#keeper-settings-controls > .keeper-disclosure { margin: 0; }
 .system-dialog-card.keeper-key-consent { max-block-size: calc(100dvh - var(--space-8)); min-width: 0; min-height: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 .keeper-key-consent .system-dialog-copy { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .keeper-key-consent .system-dialog-copy h3 { flex-shrink: 0; }

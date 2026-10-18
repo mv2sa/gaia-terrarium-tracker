@@ -31,7 +31,7 @@ const saved = { contract_version: 'keeper-report-latest-v1', scope: { id: scope.
   report: { contract_version: 'keeper-report-v1', scope: { id: scope.id, name: scope.name, kind: 'enclosure' }, period, temperature_unit: 'c', markdown: '# Synthetic saved report\n\nUpper air coverage: 50% then 75%, two comparable dates.\n',
     sections: keys.map(key => ({ key, label: key.replace(/_/g, ' '), state: key === 'sensors' ? 'included' : 'empty', records: key === 'sensors' ? [{ probe: 'Upper air', comparable_complete_dates: 2, from_coverage_pct: 50, to_coverage_pct: 75, mean_change_c: 0.04 }] : [], reason: null, markdown: '' })) } };
 
-async function fixture(page, { configured = true, localBoundary = false, holdTurn = false, holdPrepare = false, holdCatalog = false, catalogState = 'ready', malformedTurn = false, authStatus = { enabled: true, authenticated: true, user: { id: 'owner-example', role: 'owner', username: 'owner-example', display_name: 'Synthetic Owner' } } } = {}) {
+async function fixture(page, { configured = true, localBoundary = false, holdTurn = false, holdPrepare = false, holdCatalog = false, catalogState = 'ready', testState = 'ready', holdTest = false, malformedTurn = false, authStatus = { enabled: true, authenticated: true, user: { id: 'owner-example', role: 'owner', username: 'owner-example', display_name: 'Synthetic Owner' } } } = {}) {
   const requests = [], errors = [];
   const config = { configured, enabled: configured, validated: configured, model: configured ? 'gemini-example' : null, model_name: configured ? 'Gemini example' : null,
     daily_limit: 20, usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } };
@@ -44,6 +44,8 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
   const prepareGate = holdPrepare ? new Promise(resolve => { releasePrepare = resolve; }) : null;
   let releaseCatalog, catalogMode = catalogState;
   const catalogGate = holdCatalog ? new Promise(resolve => { releaseCatalog = resolve; }) : null;
+  let releaseTest, testMode = testState;
+  const testGate = holdTest ? new Promise(resolve => { releaseTest = resolve; }) : null;
   const guard = consoleGuard(errors);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => guard.capture(message));
@@ -69,7 +71,15 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
         if (catalogMode === 'error') return json({ code: 'PROVIDER_ERROR' }, 503);
         return json({ models: catalogMode === 'empty' ? [] : [{ id: 'gemini-example', name: 'Gemini example', input_token_limit: 32000, output_token_limit: 8000 }, { id: 'gemini-other', name: 'Gemini other', input_token_limit: 32000, output_token_limit: 8000 }] });
       }
-      if (url.pathname.endsWith('/test')) { config.validated = true; config.usage.calls += 2; return json({ validated: true }); }
+      if (url.pathname.endsWith('/test')) {
+        config.enabled = false;
+        config.validated = false;
+        if (testGate) await testGate;
+        config.usage.calls += 2;
+        if (testMode === 'rejected') return json({ code: 'INVALID_RESPONSE', rejection: { stage: 'quantity', reason: 'UNSUPPORTED_QUANTITY' }, message: 'RAW_SENTINEL_PRIVATE_RESPONSE' }, 422);
+        config.validated = testMode === 'ready';
+        return json({ validated: config.validated });
+      }
       if (url.pathname.endsWith('/prepare')) { if (prepareGate) await prepareGate; prepared.manifest.notes_included = body.include_notes; return json(prepared); }
       if (url.pathname.includes('/evidence/')) return json({ id: 'coverage', label: 'Upper air comparable-date coverage', value: { summary: '50% → 75%; 2 comparable dates', from: { coverage_pct: 50 }, to: { coverage_pct: 75 }, comparable_complete_dates: 2, windows: [{ start_at: period.startDate, end_at: period.endDate, status: 'partial' }], room_reference: { value: null, status: 'not_measured' } }, section: 'Sensors' });
       if (url.pathname.endsWith('/turn')) {
@@ -103,7 +113,7 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
     if (url.pathname === '/api/overview') return json({ items: [], next_cursor: null });
     return json({});
   });
-  return { requests, errors, config, releaseTurn: () => releaseTurn?.(), releasePrepare: () => releasePrepare?.(), releaseCatalog: () => releaseCatalog?.(), setCatalog: value => { catalogMode = value; }, rejectionAudit: guard.audit, rejectNext: diagnostic => {
+  return { requests, errors, config, releaseTurn: () => releaseTurn?.(), releasePrepare: () => releasePrepare?.(), releaseCatalog: () => releaseCatalog?.(), releaseTest: () => releaseTest?.(), setTest: value => { testMode = value; }, setCatalog: value => { catalogMode = value; }, rejectionAudit: guard.audit, rejectNext: diagnostic => {
     const url = new URL('/api/keeper-ai/reviews/browser-review/turn', page.url());
     url.searchParams.set('terrarium', scope.id);
     guard.arm(url.href);
@@ -150,6 +160,26 @@ async function openKeeperSettings(page) {
   await expect(section.locator('.settings-section-content')).toBeHidden();
   await toggle.focus(); await expect(toggle).toBeFocused(); await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle.locator('.settings-section-title > span')).toHaveAttribute('aria-hidden', 'true');
+  await expect(toggle.locator('.settings-section-title > span')).toHaveText('🤖');
+}
+
+async function expectKeeperOutcomeInViewport(page, selector) {
+  const outcome = page.locator(`${selector} [data-keeper-outcome]`);
+  await expect(outcome).toBeVisible();
+  await expect.poll(() => outcome.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const overlays = [...document.querySelectorAll('.app-header, .control-panel, #demo-mode-ribbon')]
+      .filter(item => ['sticky', 'fixed'].includes(getComputedStyle(item).position))
+      .map(item => item.getBoundingClientRect()).filter(box => box.bottom > 0 && box.top < innerHeight && box.left < rect.right && box.right > rect.left);
+    const shellBottom = Math.max(0, ...overlays.map(box => box.bottom));
+    const toasts = document.querySelector('.toast-container');
+    const toastBox = toasts?.childElementCount ? toasts.getBoundingClientRect() : null;
+    const toastTop = toastBox && toastBox.left < rect.right && toastBox.right > rect.left ? toastBox.top : innerHeight;
+    const hit = y => el.closest('.keeper-notice, .keeper-error').contains(document.elementFromPoint((rect.left + rect.right) / 2, y));
+    return { belowShell: rect.top >= shellBottom, withinViewport: rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+      aboveToasts: rect.bottom <= toastTop, unobscured: hit(rect.top + 1) && hit(rect.bottom - 1) };
+  })).toEqual({ belowShell: true, withinViewport: true, aboveToasts: true, unobscured: true });
 }
 
 async function confirmKeyWithKeyboard(page, f, width, testInfo) {
@@ -393,11 +423,15 @@ test('Keeper catalog loading, failure, cooldown and empty states keep the saved 
   await expect(page.locator('#keeper-model option').first()).toHaveText('Loading compatible models…');
   await expect(page.locator('#keeper-model')).toBeDisabled();
   await expect(page.locator('#keeper-api-key')).toBeDisabled();
+  await expect(page.locator('#keeper-key-entry')).toBeHidden();
+  await expect(page.locator('#keeper-remove-key')).toBeVisible();
   const catalogUrl = new URL('/api/keeper-ai/models', page.url()).href;
   const failed = page.waitForResponse(response => response.url() === catalogUrl && response.request().method() === 'POST' && response.status() === 503);
   const failureConsole = page.waitForEvent('console', message => message.type() === 'error' && message.location().url === catalogUrl && /status of 503\b/.test(message.text()));
   f.releaseCatalog(); expect((await failed).status()).toBe(503); await failureConsole;
-  await expect(page.locator('#keeper-settings-status')).toContainText('key remains saved');
+  await expect(page.locator('#keeper-model-error')).toContainText('key remains saved');
+  await expect(page.locator('#keeper-model-status')).toBeHidden();
+  await expect(page.locator('#keeper-settings-status')).toBeHidden();
   await expect(page.locator('#keeper-refresh-models')).toBeEnabled();
   await expect(page.locator('#keeper-model option').first()).toHaveText('Model candidates could not be loaded');
   expect(f.requests.filter(request => request.path.endsWith('/models'))).toHaveLength(1);
@@ -406,8 +440,8 @@ test('Keeper catalog loading, failure, cooldown and empty states keep the saved 
   const cooldown = page.waitForResponse(response => response.url() === catalogUrl && response.request().method() === 'POST' && response.status() === 429);
   const cooldownConsole = page.waitForEvent('console', message => message.type() === 'error' && message.location().url === catalogUrl && /status of 429\b/.test(message.text()));
   await page.locator('#keeper-refresh-models').click(); expect((await cooldown).status()).toBe(429); await cooldownConsole;
-  await expect(page.locator('#keeper-settings-error')).toContainText('Wait 30 seconds between AI requests');
-  await expect(page.locator('#keeper-settings-error')).not.toContainText('Google is limiting');
+  await expect(page.locator('#keeper-model-error')).toContainText('Wait 30 seconds between AI requests');
+  await expect(page.locator('#keeper-model-error')).not.toContainText('Google is limiting');
   expect(f.config.usage.calls).toBe(1);
   f.setCatalog('empty'); await page.locator('#keeper-refresh-models').click();
   await expect(page.locator('#keeper-model option').first()).toHaveText('No compatible models returned');
@@ -442,11 +476,16 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   await confirmKeyWithKeyboard(page, f, width, testInfo);
   await expect(page.locator('#keeper-api-key')).toHaveValue('');
   await expect(page.locator('#keeper-key-state')).toContainText('A key is saved');
+  await expect(page.locator('#keeper-key-entry')).toBeHidden();
+  await expect(page.locator('#keeper-remove-key')).toBeVisible();
+  await expect(page.locator('#keeper-data-use > summary')).toBeVisible();
+  await expect(page.locator('#keeper-data-use')).not.toHaveJSProperty('open', true);
+  await expect(page.locator('#keeper-key-state')).toBeFocused();
   expect(f.config.enabled).toBe(false);
   await expect(page.locator('#keeper-model option')).toHaveCount(3);
   expect(f.requests.filter(r => r.path.endsWith('/models'))).toHaveLength(1);
   for (const id of ['keeper-api-key', 'keeper-key-consent', 'keeper-save-key']) await expect(page.locator(`#${id}`)).toBeDisabled();
-  await expectNativeKeeperControl(page, '#keeper-key-consent', { disabled: true });
+  for (const id of ['keeper-api-key', 'keeper-key-consent', 'keeper-save-key']) await expect(page.locator(`#${id}`)).toBeHidden();
   await page.evaluate(() => {
     document.getElementById('keeper-api-key').value = 'synthetic-replacement-must-not-save';
     document.getElementById('keeper-key-consent').checked = true;
@@ -454,6 +493,8 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   });
   await expect(page.locator('#keeper-api-key')).toHaveValue('');
   expect(f.requests.filter(request => request.path.endsWith('/key'))).toHaveLength(1);
+  await page.locator('#keeper-settings-retry').click();
+  await expect(page.locator('#keeper-key-error')).toBeHidden();
   await page.locator('#keeper-model').selectOption('gemini-example');
   await page.locator('#keeper-save-model').click();
   await expect(page.locator('#keeper-model-state')).toContainText('Not tested');
@@ -464,11 +505,14 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   await expect(page.locator('#keeper-enabled')).not.toBeChecked();
   await expectNativeKeeperControl(page, '#keeper-enabled', { toggle: true });
   await page.locator('#keeper-enabled').focus(); await page.keyboard.press('Space');
-  await expect(page.locator('#keeper-settings-status')).toContainText('Keeper AI enabled');
+  await expect(page.locator('#keeper-enable-status')).toContainText('Keeper AI enabled');
+  await expect(page.locator('#keeper-settings-status')).toBeHidden();
   await expect(page.locator('#keeper-enabled')).toBeChecked();
   await expectNativeKeeperControl(page, '#keeper-enabled', { checked: true, toggle: true, keyboard: true });
   await page.locator('#keeper-enabled').locator('..').screenshot({ path: testInfo.outputPath(`keeper-enable-control-${width}.png`), animations: 'disabled' });
   await page.locator('#keeper-ai-settings-section').screenshot({ path: testInfo.outputPath(`keeper-settings-${width}.png`), animations: 'disabled' });
+  fs.mkdirSync('/tmp/opencode/keeper-settings-feedback', { recursive: true });
+  fs.copyFileSync(testInfo.outputPath(`keeper-settings-${width}.png`), `/tmp/opencode/keeper-settings-feedback/settings-configured-${width}.png`);
   await page.locator('#keeper-model').selectOption('gemini-other');
   await page.locator('#keeper-save-model').click();
   await expect(page.locator('#keeper-enabled')).not.toBeChecked();
@@ -476,11 +520,16 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   await expectNativeKeeperControl(page, '#keeper-enabled', { disabled: true, toggle: true });
   await page.locator('#keeper-daily-limit').fill('25');
   await page.locator('#keeper-save-limit').click();
-  await expect(page.locator('#keeper-settings-status')).toContainText('limit saved');
+  await expect(page.locator('#keeper-limit-status')).toContainText('limit saved');
+  await expect(page.locator('#keeper-enable-status')).toBeHidden();
+  await expect(page.locator('#keeper-settings-status')).toBeHidden();
   expect(f.config.daily_limit).toBe(25);
   await page.locator('#keeper-remove-key').click();
   await page.getByRole('dialog', { name: 'Remove the Keeper AI key?', exact: true }).getByRole('button', { name: 'Remove key', exact: true }).click();
   await expect(page.locator('#keeper-api-key')).toBeEnabled();
+  await expect(page.locator('#keeper-key-entry')).toBeVisible();
+  await expect(page.locator('#keeper-remove-key')).toBeHidden();
+  await expect(page.locator('#keeper-key-status')).toContainText('Key removed');
   await expect(page.locator('#keeper-api-key')).toHaveValue('');
   await expect(page.locator('#keeper-key-consent')).not.toBeChecked();
   await expect(page.locator('#keeper-model')).toBeDisabled();
@@ -491,4 +540,130 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   expect(f.requests.every(r => r.path.includes('/reviews/') || r.scope === null)).toBe(true);
   expect(f.errors).toEqual([]);
 });
+}
+
+for (const [name, width, enlarged] of [['desktop', 1280, false], ['320px with 200% text', 320, true]]) {
+  test(`Keeper Settings action-local test rejection, stable focus and independent limit feedback at ${name}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const f = await fixture(page, { testState: 'rejected', holdTest: true });
+    await page.goto(`/?tab=tab-settings&settings=data-support&terrarium=${scope.id}`);
+    await openKeeperSettings(page);
+    const normalRootFont = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+    if (enlarged) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    expect(await page.evaluate(() => ({ width: innerWidth, rootFont: parseFloat(getComputedStyle(document.documentElement).fontSize) })))
+      .toEqual({ width, rootFont: normalRootFont * (enlarged ? 2 : 1) });
+    await expect(page.locator('#keeper-key-entry')).toBeHidden();
+    await expect(page.locator('#keeper-remove-key')).toBeVisible();
+    await page.locator('#keeper-data-use > summary').click();
+    await expect(page.locator('#keeper-data-use')).toContainText('human reviewers');
+    await expect(page.locator('#keeper-data-use a').first()).toBeVisible();
+    await page.locator('#keeper-data-use > summary').click();
+    await page.locator('#keeper-refresh-models').click();
+    await expect(page.locator('#keeper-model-status')).toContainText('Model candidates loaded');
+    await page.locator('#keeper-model').selectOption('gemini-other');
+    await page.locator('#keeper-save-model').click();
+    await expect(page.locator('#keeper-model-status')).toContainText('Model saved');
+    const button = page.locator('#keeper-test-model');
+    await button.scrollIntoViewIfNeeded();
+    await button.focus();
+    // Model the real narrow-screen case: the keeper reaches Test near the bottom of the viewport.
+    await button.evaluate(el => {
+      scrollBy({ top: el.getBoundingClientRect().bottom - (innerHeight - 24), behavior: 'instant' });
+      el.focus({ preventScroll: true });
+    });
+    const actionStartedAt = await page.evaluate(() => scrollY);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#keeper-model-status')).toContainText('Testing the saved key');
+    await expect(page.locator('#keeper-model-error')).toBeHidden();
+    await expect(page.locator('#keeper-settings-status')).toBeHidden();
+    await expect(button).toBeDisabled();
+    const testUrl = new URL('/api/keeper-ai/test', page.url()).href;
+    const rejected = page.waitForResponse(response => response.url() === testUrl && response.status() === 422);
+    const rejectionConsole = page.waitForEvent('console', message => expected422Console(message, testUrl));
+    f.releaseTest();
+    expect((await rejected).status()).toBe(422); await rejectionConsole;
+    await expect(page.locator('#keeper-model-error')).toContainText('synthetic response failed validation');
+    await expect(page.locator('#keeper-model-error')).toContainText('does not mean the saved key is invalid');
+    await expect(page.locator('#keeper-model-error')).toContainText('Reference: quantity/UNSUPPORTED_QUANTITY');
+    await expect(page.locator('#keeper-model-error')).not.toContainText('AI is off');
+    await expect(page.locator('#keeper-model-error')).not.toContainText('remains off');
+    await expect(page.locator('#keeper-model-status')).toBeHidden();
+    await expect(page.locator('#keeper-settings-error')).toBeHidden();
+    await expect(page.locator('#keeper-ai-settings-section')).not.toContainText('RAW_SENTINEL');
+    await expect(button).toBeFocused();
+    await expectKeeperOutcomeInViewport(page, '#keeper-model-error');
+    await expect(page.locator('#keeper-model-error [data-keeper-outcome]')).toHaveText('Response validation failed.');
+    await expect(page.locator('#keeper-model-error details')).not.toHaveJSProperty('open', true);
+    await expect(page.locator('#keeper-enabled')).not.toBeChecked();
+    await expect(page.locator('#keeper-enabled')).toBeDisabled();
+    await expect(page.locator('#toast-container .toast.success')).toHaveCount(0);
+    expect(f.requests.filter(request => request.path.endsWith('/test'))).toHaveLength(1);
+    fs.mkdirSync('/tmp/opencode/keeper-settings-feedback', { recursive: true });
+    await page.screenshot({ path: `/tmp/opencode/keeper-settings-feedback/test-rejection-viewport-${width}.png`, animations: 'disabled' });
+    fs.writeFileSync(`/tmp/opencode/keeper-settings-feedback/test-rejection-layout-${width}.json`, JSON.stringify(await page.evaluate(() => ({ width: innerWidth, height: innerHeight,
+      rootFontSize: getComputedStyle(document.documentElement).fontSize, focus: document.activeElement.id,
+      outcome: document.querySelector('#keeper-model-error [data-keeper-outcome]').getBoundingClientRect().toJSON(),
+      header: document.querySelector('.app-header').getBoundingClientRect().toJSON() })), null, 2));
+    fs.writeFileSync(`/tmp/opencode/keeper-settings-feedback/test-rejection-reveal-${width}.json`, JSON.stringify({ actionStartedAt, completedAt: await page.evaluate(() => scrollY) }, null, 2));
+    const modelStep = page.locator('[aria-labelledby="keeper-model-heading"]');
+    await modelStep.screenshot({ path: testInfo.outputPath(`keeper-test-rejection-${width}.png`), animations: 'disabled' });
+    fs.copyFileSync(testInfo.outputPath(`keeper-test-rejection-${width}.png`), `/tmp/opencode/keeper-settings-feedback/test-rejection-${width}.png`);
+    const details = page.locator('#keeper-model-error details');
+    await details.locator('summary').focus(); await page.keyboard.press('Enter');
+    await expect(details).toHaveJSProperty('open', true);
+    await expect(details.locator('p')).toContainText('Reference: quantity/UNSUPPORTED_QUANTITY');
+    await expect(details.locator('p')).toContainText('does not mean the saved key is invalid');
+    await page.keyboard.press('Enter');
+    await expect(details).toHaveJSProperty('open', false);
+    await page.locator('#keeper-daily-limit').fill('25');
+    await page.locator('#keeper-save-limit').click();
+    await expect(page.locator('#keeper-limit-status')).toHaveText('Daily provider request limit saved.');
+    await expect(page.locator('#keeper-model-error')).toBeVisible();
+    await expect(page.locator('#keeper-enable-status')).toBeHidden();
+    await expect(page.locator('#keeper-settings-status')).toBeHidden();
+    const limitStep = page.locator('[aria-labelledby="keeper-enable-heading"]');
+    await limitStep.screenshot({ path: `/tmp/opencode/keeper-settings-feedback/limit-feedback-${width}.png`, animations: 'disabled' });
+    f.setTest('ready');
+    await button.click();
+    await expect(page.locator('#keeper-model-status')).toHaveText('Test passed. Enable AI when ready.');
+    await expect(button).toBeFocused();
+    await expectKeeperOutcomeInViewport(page, '#keeper-model-status');
+    await expect(page.locator('#keeper-model-error')).toBeHidden();
+    await expect(page.locator('#keeper-limit-status')).toHaveText('Daily provider request limit saved.');
+    await expect(page.locator('#toast-container .toast.success')).toContainText('Key and model test passed.');
+    await expect(page.locator('#keeper-enabled')).not.toBeChecked();
+    await page.screenshot({ path: `/tmp/opencode/keeper-settings-feedback/test-success-viewport-${width}.png`, animations: 'disabled' });
+    expect(f.errors).toHaveLength(1); // The deliberate setup rejection is recorded, not whitelisted.
+    expect(f.errors[0]).toMatch(/status of 422\b/);
+    expect(f.rejectionAudit()).toBeUndefined();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+for (const movement of ['scroll', 'focus']) {
+  test(`Keeper Settings does not pull the user back to a completed test after ${movement} moves away`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const f = await fixture(page, { holdTest: true });
+    await page.goto(`/?tab=tab-settings&settings=data-support&terrarium=${scope.id}`);
+    await openKeeperSettings(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    expect(await page.evaluate(() => ({ width: innerWidth, font: getComputedStyle(document.documentElement).fontSize }))).toEqual({ width: 320, font: '32px' });
+    await page.locator('#keeper-refresh-models').click();
+    await page.locator('#keeper-model').selectOption('gemini-other');
+    await page.locator('#keeper-save-model').click();
+    const button = page.locator('#keeper-test-model');
+    await expect(button).toBeEnabled();
+    await button.click();
+    await expect(page.locator('#keeper-model-status')).toContainText('Testing the saved key');
+    const outside = page.locator('#gaia-overview-link');
+    if (movement === 'focus') await outside.focus();
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    f.releaseTest();
+    await expect(page.locator('#keeper-model-status')).toHaveText('Test passed. Enable AI when ready.');
+    await expect(button).toBeEnabled();
+    if (movement === 'focus') await expect(outside).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    expect(f.requests.filter(request => request.path.endsWith('/test'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+  });
 }
