@@ -2,7 +2,7 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "C08-a native qualification passed 314 tests at strict coverage; source independently approved; release and delivery pending"
+current: "C08-a source reviewed and natively qualified; 3.15.0 reserved; exact release acceptance and delivery pending"
 next: "Run exact C08-a release gate, deliver and verify the authorized image-only checkpoint; C08-b remains unselected"
 updated: "2026-10-18"
 ---
@@ -35,6 +35,13 @@ three source-binding suites passed 83 tests without digest or capability changes
 The exact documentation-inclusive release gate, immutable release reservation, PR/merge, image
 publication, deployed revision/health/preservation checks and safe owned cleanup remain pending.
 Actual delivery identities belong in the milestone PR and retained receipts only after they exist.
+
+The normal identity-scoped source commit is `0a30bf52280e522eab575d8ac717849a73eed567`.
+The official release CLI first checked both GHCR namespaces and Git tags without mutation, then
+reserved **3.15.0** for that exact source in the append-only ledger. Format remains **2**. The
+reservation and this evidence update belong to the same vertical-slice delivery branch; reservation
+is not publication, merge, deployment or operational backup adoption. The exact integrated gate
+must include these ledger/documentation bytes.
 
 The Owner selected and authorized the planned C08-a manual Strategy B restore slice through
 implementation, independent verification/review, normal PR delivery and safe cleanup. The existing
