@@ -234,7 +234,13 @@ async function expectKeeperGuide(page, name) {
   await expect(sources.locator('.keeper-fact')).toContainText('Evening coverage: incomplete');
   await page.keyboard.press('Enter');
   expect(await keeper.evaluate(root => root.scrollWidth <= root.clientWidth)).toBe(true);
-  await expect(keeper).toHaveScreenshot(`style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+  // Reports' normal-flow height can change Keeper's raster phase without changing its content.
+  const phase = { desktop: 46 / 64, mobile: 50 / 64, tablet: 7 / 64 }[name];
+  const capture = await stabilizeStyleGuideCaptureOrigin(keeper, phase);
+  try {
+    await test.info().attach(`keeper-origin-${name}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+    await expect(keeper).toHaveScreenshot(`style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+  } finally { await capture.restore(); }
 }
 
 test('style guide desktop baseline', async ({ page }) => {
