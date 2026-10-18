@@ -22,7 +22,7 @@ function createV8Fixture() {
   const dbPath = path.join(tempDir, 'sensor-authority.db');
 
   const db = new Database(dbPath);
-  db.exec(V7_SCHEMA);
+  db.transaction(() => db.exec(V7_SCHEMA))();
   db.pragma('user_version = 7');
   db.prepare('INSERT INTO sensor_producers VALUES (?,?,?,?,?)').run('producer-1', 'node-1', 'terra-1', 'temp', 100);
   db.prepare('INSERT INTO sensor_node_credentials VALUES (?,?,?,?,?)').run('cred-1', 'node-1', 'active', 100, null);
