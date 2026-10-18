@@ -2,8 +2,8 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "C08-a source reviewed and natively qualified; 3.15.0 reserved; exact release acceptance and delivery pending"
-next: "Run exact C08-a release gate, deliver and verify the authorized image-only checkpoint; C08-b remains unselected"
+current: "C08-a source qualified; 3.15.0 reserved; test-only gate corrections independently approved; fresh full gate pending"
+next: "Verify fixture repairs, rerun exact release gate, then deliver the image-only checkpoint; C08-b remains unselected"
 updated: "2026-10-18"
 ---
 
@@ -12,6 +12,34 @@ updated: "2026-10-18"
 ## C08-a bounded manual restore capacity admission (2026-10-17)
 
 ### Qualified source; release acceptance pending (2026-10-18)
+
+The first exact integrated gate, run `0fdae0de-6149-4ef2-ab4f-ad6cba4173f7` on tree
+`3ce7913ee0c31918065810c484e3f78066f0a2e1`, **failed** after 1,853.868 seconds: 31 commands
+passed and the Node command failed with eight assertions across three suites. Browser/visual stages
+were not reached. Failure evidence and its log SHA-256
+`ffda36284b6f35c03ed0c3486787b531b45b0770ca4f678f6b4485f4e55b81a1` are retained privately.
+
+Parent reproduction confirmed that insecure permission fixtures created without explicit `chmod`
+become safe-looking under umask 022; an unawaited rejection also races fixture cleanup. A separate
+six-scenario capture-negative test exceeded its unchanged 5,000 ms cumulative deadline under full
+load. Bounded corrections own only those three test files: establish actual insecure inode modes,
+await existing rejection assertions and separate independent negative scenarios without weakening
+assertions, deadlines, durability or production checks. All five reviewed production modules remain
+byte-identical to reserved source `0a30bf52`; the native/source proof below remains valid within its
+scope, but does not substitute for renewed exact integrated release acceptance.
+
+Parent verification of those test-only corrections passed 34 capture cases (one existing native-port
+opt-in case skipped in this stock diagnostic) and all 60 permission/operation cases separately under
+umasks **022, 002 and 077**. Insecure fixture bits are explicitly established and asserted, and the
+previously unawaited rejection checks are now awaited. The capture negatives are six independently
+initialized cases under the unchanged default deadline. Independent review and a fresh full gate
+remain required; the failed first run is not relabelled as a pass.
+
+Independent test-only re-review subsequently approved all three corrections: the original assertion
+multiset is preserved, seven fixture-bit assertions strengthen the negative premises, all asynchronous
+rejection checks are awaited, and no timeout or skip was added. Parent artifact hashes match that
+approval. A fresh documentation-inclusive exact gate must qualify the corrected candidate before
+push/merge or publication; the immutable source reservation remains unchanged.
 
 The final parent-controlled generated-data/native run passed **314 tests across 27 suites**, with
 zero skips and strict **100% statements, branches, functions and lines** for all five changed

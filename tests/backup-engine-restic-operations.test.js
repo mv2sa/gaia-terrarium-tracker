@@ -141,33 +141,35 @@ describe('Restic Repository Engine Operations Suite (Backup, Restore, Verify, In
       await expect(repo.backup()).rejects.toThrow(/Backup inputDir must be a non-empty string/);
     });
 
-    test('validates inputDir: missing, non-string, relative, null byte, not found, symlink, file, owner, non-private, canonical, overlap', () => {
-      expect(repo.backup({ inputDir: '' })).rejects.toThrow(/Backup inputDir must be a non-empty string/);
-      expect(repo.backup({ inputDir: null })).rejects.toThrow(/Backup inputDir must be a non-empty string/);
-      expect(repo.backup({ inputDir: '/path\0with/null' })).rejects.toThrow(/Backup inputDir contains null byte/);
-      expect(repo.backup({ inputDir: 'relative/dir' })).rejects.toThrow(/Backup inputDir must be absolute/);
-      expect(repo.backup({ inputDir: path.join(tempRoot, 'absent-input') })).rejects.toThrow(/Backup input directory does not exist/);
+    test('validates inputDir: missing, non-string, relative, null byte, not found, symlink, file, owner, non-private, canonical, overlap', async () => {
+      await expect(repo.backup({ inputDir: '' })).rejects.toThrow(/Backup inputDir must be a non-empty string/);
+      await expect(repo.backup({ inputDir: null })).rejects.toThrow(/Backup inputDir must be a non-empty string/);
+      await expect(repo.backup({ inputDir: '/path\0with/null' })).rejects.toThrow(/Backup inputDir contains null byte/);
+      await expect(repo.backup({ inputDir: 'relative/dir' })).rejects.toThrow(/Backup inputDir must be absolute/);
+      await expect(repo.backup({ inputDir: path.join(tempRoot, 'absent-input') })).rejects.toThrow(/Backup input directory does not exist/);
 
       const symlinkInput = path.join(tempRoot, 'input-symlink');
       fs.symlinkSync(validSource, symlinkInput);
-      expect(repo.backup({ inputDir: symlinkInput, tag: 't' })).rejects.toThrow(/Backup input directory is a symlink/);
+      await expect(repo.backup({ inputDir: symlinkInput, tag: 't' })).rejects.toThrow(/Backup input directory is a symlink/);
 
       const fileInput = path.join(tempRoot, 'input-file');
       fs.writeFileSync(fileInput, 'data', { mode: 0o600 });
-      expect(repo.backup({ inputDir: fileInput, tag: 't' })).rejects.toThrow(/Backup input directory is not a directory/);
+      await expect(repo.backup({ inputDir: fileInput, tag: 't' })).rejects.toThrow(/Backup input directory is not a directory/);
 
       fs.chmodSync(validSource, 0o755);
-      expect(repo.backup({ inputDir: validSource, tag: 't' })).rejects.toThrow(/Backup input directory permissions must be private/);
+      await expect(repo.backup({ inputDir: validSource, tag: 't' })).rejects.toThrow(/Backup input directory permissions must be private/);
       fs.chmodSync(validSource, 0o700);
 
-      expect(repo.backup({ inputDir: validScratch, tag: 't' })).rejects.toThrow(/overlaps with/);
-      expect(repo.backup({ inputDir: path.dirname(validPassword), tag: 't' })).rejects.toThrow(/overlaps with/);
+      await expect(repo.backup({ inputDir: validScratch, tag: 't' })).rejects.toThrow(/overlaps with/);
+      await expect(repo.backup({ inputDir: path.dirname(validPassword), tag: 't' })).rejects.toThrow(/overlaps with/);
 
       const insecureParent = path.join(tempRoot, 'insecure-input-parent');
       fs.mkdirSync(insecureParent, { mode: 0o777 });
+      fs.chmodSync(insecureParent, 0o777);
+      expect(fs.statSync(insecureParent).mode & 0o022).toBe(0o022);
       const subInput = path.join(insecureParent, 'input');
       fs.mkdirSync(subInput, { mode: 0o700 });
-      expect(repo.backup({ inputDir: subInput, tag: 't' })).rejects.toThrow(/Backup input parent directory has insecure writable permissions/);
+      await expect(repo.backup({ inputDir: subInput, tag: 't' })).rejects.toThrow(/Backup input parent directory has insecure writable permissions/);
 
       const fakeFsOwner = {
         ...fs,
@@ -186,7 +188,7 @@ describe('Restic Repository Engine Operations Suite (Backup, Restore, Verify, In
         scratchDir: validScratch,
         fs: fakeFsOwner
       });
-      expect(repoOwnerMismatch.backup({ inputDir: validSource, tag: 't' })).rejects.toThrow(/Backup input directory owner UID .* does not match current process UID/);
+      await expect(repoOwnerMismatch.backup({ inputDir: validSource, tag: 't' })).rejects.toThrow(/Backup input directory owner UID .* does not match current process UID/);
 
       const fakeFsCanonical = {
         ...fs,
@@ -202,16 +204,16 @@ describe('Restic Repository Engine Operations Suite (Backup, Restore, Verify, In
         scratchDir: validScratch,
         fs: fakeFsCanonical
       });
-      expect(repoCanonicalMismatch.backup({ inputDir: validSource, tag: 't' })).rejects.toThrow(/Backup input directory path must be canonical/);
+      await expect(repoCanonicalMismatch.backup({ inputDir: validSource, tag: 't' })).rejects.toThrow(/Backup input directory path must be canonical/);
     });
 
-    test('validates tag parameter: non-string, empty, length bound, control characters', () => {
-      expect(repo.backup({ inputDir: validSource, tag: '' })).rejects.toThrow(/Tag must be a non-empty string/);
-      expect(repo.backup({ inputDir: validSource, tag: '   ' })).rejects.toThrow(/Tag must be a non-empty string/);
-      expect(repo.backup({ inputDir: validSource, tag: null })).rejects.toThrow(/Tag must be a non-empty string/);
-      expect(repo.backup({ inputDir: validSource, tag: 'tag,with,comma' })).rejects.toThrow(/Tag contains forbidden control characters or commas/);
-      expect(repo.backup({ inputDir: validSource, tag: 'tag\nnewline' })).rejects.toThrow(/Tag contains forbidden control characters or commas/);
-      expect(repo.backup({ inputDir: validSource, tag: 'a'.repeat(257) })).rejects.toThrow(/Tag exceeds maximum allowed length/);
+    test('validates tag parameter: non-string, empty, length bound, control characters', async () => {
+      await expect(repo.backup({ inputDir: validSource, tag: '' })).rejects.toThrow(/Tag must be a non-empty string/);
+      await expect(repo.backup({ inputDir: validSource, tag: '   ' })).rejects.toThrow(/Tag must be a non-empty string/);
+      await expect(repo.backup({ inputDir: validSource, tag: null })).rejects.toThrow(/Tag must be a non-empty string/);
+      await expect(repo.backup({ inputDir: validSource, tag: 'tag,with,comma' })).rejects.toThrow(/Tag contains forbidden control characters or commas/);
+      await expect(repo.backup({ inputDir: validSource, tag: 'tag\nnewline' })).rejects.toThrow(/Tag contains forbidden control characters or commas/);
+      await expect(repo.backup({ inputDir: validSource, tag: 'a'.repeat(257) })).rejects.toThrow(/Tag exceeds maximum allowed length/);
     });
 
     test('rejects malformed JSON output from backup command', async () => {
@@ -477,6 +479,8 @@ describe('Restic Repository Engine Operations Suite (Backup, Restore, Verify, In
 
       const insecureParent = path.join(tempRoot, 'insecure-target-parent');
       fs.mkdirSync(insecureParent, { mode: 0o777 });
+      fs.chmodSync(insecureParent, 0o777);
+      expect(fs.statSync(insecureParent).mode & 0o022).toBe(0o022);
       await expect(repo.restore({ nativeId: validId, targetDir: path.join(insecureParent, 't') }))
         .rejects.toThrow(/Restore target parent directory has insecure writable permissions/);
     });

@@ -235,35 +235,46 @@ describe('stageApplicationRecoveryDataset negative & boundary validations', () =
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'DOMAIN_PENDING_STATE' });
   });
 
-  test('resident profiles negative: unenrolled terrarium, resident mismatch, symlink, hardlink, invalid json', async () => {
+  test('resident profiles negative: loose file invalid', async () => {
     const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
-
     fs.writeFileSync(path.join(roots.R, 'loose.json'), '{}');
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'PROFILE_INVALID' });
-    fs.unlinkSync(path.join(roots.R, 'loose.json'));
+  });
 
+  test('resident profiles negative: unregistered terrarium', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
     const unregDir = path.join(roots.R, 'unregistered-terra');
     fs.mkdirSync(unregDir, { mode: 0o700 });
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'PROFILE_TERRARIUM_MISMATCH' });
-    fs.rmSync(unregDir, { recursive: true });
+  });
 
+  test('resident profiles negative: symlink in profile tree', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
     const profFile = path.join(roots.R, 'terra-1', 'resident-1.json'), profTarget = path.join(baseDir, 'real-prof.json');
     fs.renameSync(profFile, profTarget);
     fs.symlinkSync(profTarget, profFile);
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'SYMLINK_FORBIDDEN' });
-    fs.unlinkSync(profFile);
-    fs.renameSync(profTarget, profFile);
+  });
 
+  test('resident profiles negative: alien resident', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
     const alienProf = makeProfile({ terrariumId: 'terra-1', residentId: 'resident-alien', story: 'Alien' });
     fs.writeFileSync(path.join(roots.R, 'terra-1', 'resident-alien.json'), JSON.stringify(alienProf));
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'PROFILE_RESIDENT_MISMATCH' });
-    fs.unlinkSync(path.join(roots.R, 'terra-1', 'resident-alien.json'));
+  });
 
+  test('resident profiles negative: mismatched resident id', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
+    const profFile = path.join(roots.R, 'terra-1', 'resident-1.json');
     const mismatchProf = makeProfile({ terrariumId: 'terra-1', residentId: 'resident-1', story: 'Mismatch' });
     mismatchProf.resident_id = 'resident-other';
     fs.writeFileSync(profFile, JSON.stringify(mismatchProf));
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'PROFILE_RESIDENT_MISMATCH' });
+  });
 
+  test('resident profiles negative: unparseable JSON', async () => {
+    const baseDir = tempDir(), { roots } = setupTestInstallation(baseDir);
+    const profFile = path.join(roots.R, 'terra-1', 'resident-1.json');
     fs.writeFileSync(profFile, 'not-valid-json');
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots })).rejects.toMatchObject({ code: 'PROFILE_INVALID' });
   });
