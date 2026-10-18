@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Keeper corrections independently reviewed; accepted upstream gate-owner fixes integrated unchanged; refreshed full validation pending."
-next: "Validate the integrated candidate, merge normally, reserve an unused patch after 3.15.0, publish/verify and deploy the image-only milestone."
+current: "Keeper source passed all 39 gates; 3.15.1 reserved for qualified source; final ledger/documentation-inclusive acceptance pending."
+next: "Finish exact integrated acceptance, normal PR/merge, dual-image publication/verification and topology-preserving image-only deployment."
 updated: "2026-10-18"
 ---
 
@@ -160,6 +160,26 @@ The separate upstream release reservation is **3.15.0**. Keeper must use the nex
 patch verified by the official reservation workflow, not the earlier unreserved 3.14.2 assumption.
 Pending private deployment placeholders are not a release identity and cannot authorize execution.
 Current backup topology/settings and all operational holds remain unchanged.
+
+**Qualified application source and 3.15.1 reservation (2026-10-18):** the parent independently verified
+the complete **39/39** local gate for application source `7cf90c074bee5b83ba7544464835db47049a03d7`,
+accepted tree `1b185c8fcc3054bc5c0a264c041874b648fa323f` against upstream `222a6daa`, in run
+`e2154e4e-8b87-4400-b0c4-8527860be8ab` (2,710.140 seconds). Every exact command passed, including
+all three blocking visual suites. The accepted receipt SHA-256 is
+`a3723b82f7e70a0f3839d18cedc9bbddaabc0dd1a224ec2c675f178cc8cce463`; it is distinct from both
+retained failed attempts. All eleven independently reviewed Keeper production hashes remain intact.
+
+The official release CLI checked Git tags and both GHCR namespaces, then reserved **3.15.1** for
+that exact qualified application source with format **2**. Parent verification confirmed the ledger
+append preserved all historical bytes verbatim. The reservation and this evidence update remain in
+the same integrated corrective branch; a fresh exact gate must cover these final metadata bytes
+before push and normal PR/merge. Reservation is not publication, deployment or Owner acceptance.
+The application source stays pinned to `7cf90c07`, not a later ledger or documentation commit.
+
+No provider calls, key inspection, automatic enablement or unrelated repairs were performed.
+After a reviewed, gated and merged release is actually delivered, prompt v3 requires a fresh
+Owner-controlled saved-model test and explicit enablement. Current backup topology/settings and all
+operational holds must remain intact; pending private helper placeholders are never execution pins.
 
 ### Keeper-only rollout 3.14.1 deployed; backup topology and settings preserved (2026-10-17)
 
