@@ -189,6 +189,8 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
 
       const groupWritable = path.join(tempRoot, 'bin-group-writable');
       fs.writeFileSync(groupWritable, FAKE_BIN_CONTENT, { mode: 0o770 });
+      fs.chmodSync(groupWritable, 0o770);
+      expect(fs.statSync(groupWritable).mode & 0o022).toBe(0o020);
       expect(() => createResticRepository({ ...validBase(), binaryPath: groupWritable }))
         .toThrow(/Binary must not be group- or world-writable/);
     });
@@ -295,6 +297,7 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
     test('rejects password file permissions other than 0600', () => {
       const pw644 = path.join(tempRoot, 'pw-644');
       fs.writeFileSync(pw644, 'pass\n', { mode: 0o644 });
+      fs.chmodSync(pw644, 0o644);
       expect(() => createResticRepository({ ...validBase(), passwordFile: pw644 }))
         .toThrow(/Password file permissions must be 0600/);
 
@@ -307,6 +310,8 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
     test('rejects password file in insecure parent directory', () => {
       const insecureParent = path.join(tempRoot, 'insecure-parent');
       fs.mkdirSync(insecureParent, { mode: 0o777 });
+      fs.chmodSync(insecureParent, 0o777);
+      expect(fs.statSync(insecureParent).mode & 0o022).toBe(0o022);
       const pw = path.join(insecureParent, 'key.txt');
       fs.writeFileSync(pw, 'pass\n', { mode: 0o600 });
       expect(() => createResticRepository({ ...validBase(), passwordFile: pw }))
@@ -381,6 +386,7 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
     test('rejects scratch directory permissions other than 0700', () => {
       const sc755 = path.join(tempRoot, 'scratch-755');
       fs.mkdirSync(sc755, { mode: 0o755 });
+      fs.chmodSync(sc755, 0o755);
       expect(() => createResticRepository({ ...validBase(), scratchDir: sc755 }))
         .toThrow(/Scratch directory permissions must be 0700/);
     });
@@ -388,6 +394,8 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
     test('rejects scratch directory with insecure parent directory', () => {
       const insecure = path.join(tempRoot, 'insecure-dir');
       fs.mkdirSync(insecure, { mode: 0o777 });
+      fs.chmodSync(insecure, 0o777);
+      expect(fs.statSync(insecure).mode & 0o022).toBe(0o022);
       const sc = path.join(insecure, 'sc');
       fs.mkdirSync(sc, { mode: 0o700 });
       expect(() => createResticRepository({ ...validBase(), scratchDir: sc }))
@@ -427,6 +435,7 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
       const scMode = path.join(tempRoot, 'sc-mode-sub');
       fs.mkdirSync(scMode, { mode: 0o700 });
       fs.mkdirSync(path.join(scMode, 'cache'), { mode: 0o755 });
+      fs.chmodSync(path.join(scMode, 'cache'), 0o755);
       expect(() => createResticRepository({ ...validBase(), scratchDir: scMode }))
         .toThrow(/Scratch cache directory permissions must be 0700/);
 
@@ -562,6 +571,8 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
 
       fs.rmSync(path.join(existingDir, 'config'));
       fs.writeFileSync(path.join(existingDir, 'config'), 'restic-config-stub', { mode: 0o660 });
+      fs.chmodSync(path.join(existingDir, 'config'), 0o660);
+      expect(fs.statSync(path.join(existingDir, 'config')).mode & 0o022).toBe(0o020);
       expect(() => createResticRepository({ ...validBase(), repositoryDir: existingDir }))
         .toThrow(/Repository config must not be group\/world writable/);
 
@@ -588,6 +599,8 @@ describe('Restic Repository Engine Configuration and Path Validation Suite', () 
 
       const insecureParent = path.join(tempRoot, 'parent-insecure');
       fs.mkdirSync(insecureParent, { mode: 0o777 });
+      fs.chmodSync(insecureParent, 0o777);
+      expect(fs.statSync(insecureParent).mode & 0o022).toBe(0o022);
       expect(() => createResticRepository({ ...validBase(), repositoryDir: path.join(insecureParent, 'repo') }))
         .toThrow(/Repository parent directory has insecure writable permissions/);
     });
