@@ -2,12 +2,144 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "Manual B staging complete; remaining roadmap organized into bounded-session cards; operational holds unchanged"
-next: "Review/select a bounded card (recommended C08-a); implementation requires an explicit scoped dispatch"
-updated: "2026-10-17"
+current: "C08-a source qualified; 3.15.0 reserved; all gate-fixture corrections independently approved; third exact full gate pending"
+next: "Verify remaining isolated capture cases, rerun exact release gate, then deliver the image-only checkpoint; C08-b remains unselected"
+updated: "2026-10-18"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## C08-a bounded manual restore capacity admission (2026-10-17)
+
+### Qualified source; release acceptance pending (2026-10-18)
+
+The second exact gate, run `77b1fec1-6795-4bcc-8f01-4d4b1954c0bc` on tree
+`3bc361097a47b55b829b30c5f2e6112e11916754`, also **failed**: 31 commands passed before
+the Node command reported two unchanged 5,000 ms deadline failures in the compound continuity/media
+capture-negative tests. All permission-fixture failures were repaired. Browser/visual stages again
+were not reached. The 2,120.354-second failed run is privately retained with log SHA-256
+`05bed3a0a98d00dd42b64e086b1bed9ff8c88ca3b7334061bb96cc895d9c82fb`.
+Those last two three-scenario batches are being isolated into six independent cases without changing
+their fault premises, expected codes, default deadline, skip policy or production source.
+
+The resulting capture file passed all 38 stock cases (one existing native opt-in case skipped).
+Three bounded parallel repetitions each passed all six isolated continuity/media negatives, retaining
+the default per-test deadline; their 6.420–6.556-second whole-process durations include test setup
+and do not claim production performance or full-gate success. Re-review and renewed exact integrated
+acceptance remain pending.
+
+The final capture-only re-review approved the six isolated continuity/media tests, verified an
+identical original assertion list and equivalent fresh-fixture premises, and confirmed no timeout,
+umask, source or skip changes. Its artifact hash matches the parent-tested file. The next exact
+gate must establish the complete integrated result; both prior failures remain preserved.
+
+The first exact integrated gate, run `0fdae0de-6149-4ef2-ab4f-ad6cba4173f7` on tree
+`3ce7913ee0c31918065810c484e3f78066f0a2e1`, **failed** after 1,853.868 seconds: 31 commands
+passed and the Node command failed with eight assertions across three suites. Browser/visual stages
+were not reached. Failure evidence and its log SHA-256
+`ffda36284b6f35c03ed0c3486787b531b45b0770ca4f678f6b4485f4e55b81a1` are retained privately.
+
+Parent reproduction confirmed that insecure permission fixtures created without explicit `chmod`
+become safe-looking under umask 022; an unawaited rejection also races fixture cleanup. A separate
+six-scenario capture-negative test exceeded its unchanged 5,000 ms cumulative deadline under full
+load. Bounded corrections own only those three test files: establish actual insecure inode modes,
+await existing rejection assertions and separate independent negative scenarios without weakening
+assertions, deadlines, durability or production checks. All five reviewed production modules remain
+byte-identical to reserved source `0a30bf52`; the native/source proof below remains valid within its
+scope, but does not substitute for renewed exact integrated release acceptance.
+
+Parent verification of those test-only corrections passed 34 capture cases (one existing native-port
+opt-in case skipped in this stock diagnostic) and all 60 permission/operation cases separately under
+umasks **022, 002 and 077**. Insecure fixture bits are explicitly established and asserted, and the
+previously unawaited rejection checks are now awaited. The capture negatives are six independently
+initialized cases under the unchanged default deadline. Independent review and a fresh full gate
+remain required; the failed first run is not relabelled as a pass.
+
+Independent test-only re-review subsequently approved all three corrections: the original assertion
+multiset is preserved, seven fixture-bit assertions strengthen the negative premises, all asynchronous
+rejection checks are awaited, and no timeout or skip was added. Parent artifact hashes match that
+approval. A fresh documentation-inclusive exact gate must qualify the corrected candidate before
+push/merge or publication; the immutable source reservation remains unchanged.
+
+The final parent-controlled generated-data/native run passed **314 tests across 27 suites**, with
+zero skips and strict **100% statements, branches, functions and lines** for all five changed
+backend modules. It includes actual capture, original-point restoration, application startup and
+HTTP/restart proof, same-job recovery and the focused capacity failure matrix. This is isolated
+staging evidence, not physical storage, NAS, live-data, target-hardware or full F/I qualification.
+
+Independent security re-review approved token-bound lock/error behavior. Final independent correctness
+review approved the source and phase-peak accounting: shared pools gate the maximum justified
+concurrent phase total, not a false sum of continuity scratch with later media. The extracted context
+validator, canonical serialization and history-root helper were AST-equivalent to baseline; moving
+them and the existing error helpers preserved readable source without increasing budgets.
+
+The inherited cumulative edge test was split into 16 independent scenarios under the unchanged
+60,000 ms deadline. Parent AST comparison preserved all 93 original scenario statements exactly;
+the complete edge file passed all 20 tests, and the native coverage run includes them. Historical
+timeouts and the earlier insufficient-coverage run remain failed diagnostics, not retroactive passes.
+The five-suite capacity group separately passed 58 tests with full capacity-module coverage; the
+three source-binding suites passed 83 tests without digest or capability changes.
+
+The exact documentation-inclusive release gate, immutable release reservation, PR/merge, image
+publication, deployed revision/health/preservation checks and safe owned cleanup remain pending.
+Actual delivery identities belong in the milestone PR and retained receipts only after they exist.
+
+The normal identity-scoped source commit is `0a30bf52280e522eab575d8ac717849a73eed567`.
+The official release CLI first checked both GHCR namespaces and Git tags without mutation, then
+reserved **3.15.0** for that exact source in the append-only ledger. Format remains **2**. The
+reservation and this evidence update belong to the same vertical-slice delivery branch; reservation
+is not publication, merge, deployment or operational backup adoption. The exact integrated gate
+must include these ledger/documentation bytes.
+
+The Owner selected and authorized the planned C08-a manual Strategy B restore slice through
+implementation, independent verification/review, normal PR delivery and safe cleanup. The existing
+export advisory policy is explicitly extended to this restore card: unknown, provisional,
+root/unverified or estimated capacity is advisory; only demonstrable insufficiency blocks. No
+reserve floor, bypass flag, quota increase or complete-operation sufficiency guarantee is introduced.
+
+The single integration owner coordinates one implementation lane over the existing manual recovery
+service/materializer and focused tests. Admission belongs before engine payload extraction and
+before destination roots, recovery evidence or restored payloads are written. Scratch, staged upload
+and destination allocations must account for shared filesystems without counting already-allocated
+bytes twice. Existing durable checkpoints, job identity, cancellation, owned cleanup and fail-closed
+resume remain binding. No sensor-recovery-internal edits or unrelated staged work are included.
+
+Baseline at `b79c3f5b26fad14c646e9f0189a6867ff4a2f0e7` passed 77 tests across the three capacity
+suites, materializer and manual-workflow suite using borrowed dependencies (focused diagnostic,
+not full-gate proof). Independent review, strict changed-module coverage, the exact integrated
+local gate with all three visuals, delivery and merged-source verification remain pending.
+
+The first parent native generated-data run passed 272 tests across 22 suites with zero skips,
+including application startup and same-job resume, but its selected corpus did not reach strict
+changed-module coverage (95.11% statements, 92.71% branches). That command remains failed;
+the initial component-only coverage claim is not release acceptance. The integration owner is
+reconciling the independent correctness/security reviews before candidate freeze and complete
+focused coverage; one unused import also remains to be corrected.
+
+Both independent reviews requested changes on the initial candidate. Required corrections cover
+process-owned, lock-store-scoped retry authority (a same-PID foreign lock was independently
+reproduced), preservation of notes/DLA disk-full classification, byte rather than file-count preview
+metrics, advisory treatment of transformed source sizes, fresh post-upload admission, future
+continuity scratch/bootstrap allocations, and verified resume accounting without recounting existing
+output. Passing native happy paths do not waive these negative cases. The original implementation
+lane owns the bounded correction; no release candidate or deployment is accepted at this checkpoint.
+
+After the second implementation under-delivered, the parent took over the remaining bounded repairs.
+Parent acceptance now passes all 56 C08-a regressions across five suites, including actual notes
+atomic-write disk exhaustion, completed-category/absent-marker retry, retained-token replacement,
+independent continuity scratch, scratch/staging pooling and partial allocation accounting. Independent
+security re-review approves the exact checked source; correctness re-review, investigation of an
+existing combined materializer-edge timeout, strict changed-module coverage and release acceptance
+remain open. No deadline, assertion or gate failure is waived. The retained deployment helper/envelope
+hashes match the prior independently reviewed rollout, and its 171 synthetic tests pass; release-specific
+binding and deployment are still pending.
+
+App-image deployment is authorized only after review, required gates and merge at this observable
+checkpoint, preserving the running nine-mount, two-Compose-file topology, non-root identity,
+format 2, MTU 1280 and current backup configuration. The running 3.14.1 image remains the rollback
+baseline until an actual qualified release is published. This is not permission for backup activation,
+live-data restore/rehearsal, engine adoption, trust activation, schema migration, retention changes,
+full F/I, C03 or cleanup of uncertain resources. C08-b and every later card remain unselected.
 
 ## Bounded-session planning and dependency ordering (2026-10-17)
 

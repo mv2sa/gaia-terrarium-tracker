@@ -77,8 +77,10 @@ resume only the same existing durable restore job with matching verified checkpo
 nonempty directory is not resumable authority.
 
 Resume by supplying the same verified job ID with `apply --job-id <uuid>` and the original point
-and confirmation hash. Failed applies persist interrupted state and release only their own operation
-lock; a different live apply remains locked out. Do not delete foreign locks or partial outputs to
+and confirmation hash. Failed applies persist interrupted state. Capacity refusals and runtime
+disk-full retain the owned operation lock for same-job recovery; other failures release only their
+own operation lock. Same-process retry authority is bound to the retained token pair and job store,
+never merely a matching PID. A different live apply remains locked out. Do not delete foreign locks or partial outputs to
 force a retry. Uncertain release tombstones or a stale lock whose PID was reused require ownership
 diagnosis and preservation, not automatic cleanup.
 
