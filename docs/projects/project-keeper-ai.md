@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports reliability code independently approved; strict focused coverage passes; immutable source/reservation and integrated full gate next."
-next: "Run exact full gate, merge and deploy Reports app-only; Owner Android/Gaia verification and Keeper model retest remain separate."
+current: "Reports reliability code approved; 3.14.2 reserved for e02a5d44; exact integrated full gate pending before merge/publication."
+next: "Pass exact full gate, merge, publish and deploy Reports app-only; Owner Android/Gaia checks and Keeper retest remain separate."
 updated: "2026-10-18"
 ---
 
@@ -127,6 +127,16 @@ reran the final source-attempt/coverage/fail-soft cases (**19 tests**) and targe
 These are code/focused evidence, not full-release acceptance. The exact integrated full gate and
 immutable release/deployment chain remain required; live Gaia and physical Android checks remain
 Owner verification rather than claims derived from synthetic tests.
+
+### Immutable source and 3.14.2 reservation (2026-10-18)
+
+The reviewed application source is frozen at `e02a5d44209f1f0f918ee4785243138d089b2b4c`.
+The normal release-reservation tool first completed a non-mutating dry run, confirmed the new tag
+absent in both GHCR namespaces, then appended **3.14.2** for that exact revision to the durable ledger.
+The source checkpoint and reservation/documentation checkpoint remain in one integrated delivery
+branch; the final candidate still requires its exact full local gate before push and normal merge.
+Publication must build that reserved source, not an uncommitted checkout or a later documentation
+revision. Publication and deployment have not occurred; the known healthy rollback remains 3.14.1.
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
 
