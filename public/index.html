@@ -1007,23 +1007,58 @@
               </div>
             </div>
             <section class="settings-section glass-card" id="keeper-ai-settings-section">
-              <h3>Keeper AI</h3>
+              <h3><span aria-hidden="true">🤖</span> Keeper AI</h3>
               <p class="section-desc">Owner setup · Optional report reviews through Google Gemini. Saving a key does not enable AI.</p>
-              <p id="keeper-settings-status" class="keeper-notice" role="status" aria-live="polite">Open Keeper AI settings to load configuration.</p>
-              <p id="keeper-settings-error" class="keeper-error" role="alert" hidden></p>
+              <p id="keeper-settings-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true">Open Keeper AI settings to load configuration.</p>
+              <div id="keeper-settings-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
               <div id="keeper-settings-controls" class="keeper-stack" hidden>
-                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-key-heading"><h4 id="keeper-key-heading">1. Connect a key</h4>
-                  <p id="keeper-key-state" class="section-desc"></p>
-                  <details class="keeper-disclosure"><summary>Before connecting: Google data use and consent</summary><div class="keeper-stack">
-                    <p>Keeper AI sends your chosen report data and questions to Google. Notes are excluded unless a keeper explicitly includes them. No photos or private file paths are sent. The key is stored on this installation and is never returned to the browser.</p>
-                    <p>Google’s unpaid Gemini services may use submitted content and responses to improve products, and human reviewers may read them. Do not send sensitive, confidential, or personal information through unpaid services.</p>
-                    <p>For paid services, Google states that prompts and responses are not used to improve its products. Google may still retain data for limited periods for abuse monitoring or other purposes described in its current terms. Billing status and regional terms affect the applicable treatment; a working key or model test does not prove paid status or zero retention.</p>
-                    <p>Review the current <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>, <a href="https://ai.google.dev/gemini-api/docs/usage-policies" target="_blank" rel="noopener noreferrer">usage policies</a>, and <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" rel="noopener noreferrer">billing information</a> before connecting.</p>
-                  </div></details>
-                  <form id="keeper-key-form" class="keeper-stack" novalidate><div class="form-group"><label for="keeper-api-key">New Gemini API key</label><input type="password" id="keeper-api-key" class="form-control" autocomplete="new-password" spellcheck="false" maxlength="512" data-dirty-ignore="true" aria-describedby="keeper-key-help" disabled><small id="keeper-key-help" class="section-desc">Write-only. Remove the saved key before connecting another one. Saving a key leaves AI off and requires a new model test.</small></div><label class="form-check"><input type="checkbox" id="keeper-key-consent" data-dirty-ignore="true" disabled><span class="keeper-check-label">I have read the Google data-use information above and agree to connect this key.</span></label><div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-key" disabled>Save key</button><button type="button" class="btn danger" id="keeper-remove-key" disabled>Remove saved key</button></div></form>
+                <details id="keeper-data-use" class="keeper-disclosure"><summary>Google data use and key storage</summary><div class="keeper-stack">
+                  <p>Keeper AI sends your chosen report data and questions to Google. Notes are excluded unless a keeper explicitly includes them. No photos or private file paths are sent. The key is stored on this installation and is never returned to the browser.</p>
+                  <p>Google’s unpaid Gemini services may use submitted content and responses to improve products, and human reviewers may read them. Do not send sensitive, confidential, or personal information through unpaid services.</p>
+                  <p>For paid services, Google states that prompts and responses are not used to improve its products. Google may still retain data for limited periods for abuse monitoring or other purposes described in its current terms. Billing status and regional terms affect the applicable treatment; a working key or model test does not prove paid status or zero retention.</p>
+                  <p>Review the current <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">Gemini API terms</a>, <a href="https://ai.google.dev/gemini-api/docs/usage-policies" target="_blank" rel="noopener noreferrer">usage policies</a>, and <a href="https://ai.google.dev/gemini-api/docs/billing" target="_blank" rel="noopener noreferrer">billing information</a> before connecting.</p>
+                </div></details>
+                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-key-heading">
+                  <h4 id="keeper-key-heading">1. Connect a key</h4>
+                  <p id="keeper-key-state" class="section-desc" tabindex="-1"></p>
+                  <div id="keeper-key-entry" class="keeper-stack" hidden>
+                    <p class="section-desc">Read the Google data-use information above before connecting a new key.</p>
+                    <form id="keeper-key-form" class="keeper-stack" novalidate>
+                      <div class="form-group"><label for="keeper-api-key">New Gemini API key</label><input type="password" id="keeper-api-key" class="form-control" autocomplete="new-password" spellcheck="false" maxlength="512" data-dirty-ignore="true" aria-describedby="keeper-key-help" disabled><small id="keeper-key-help" class="section-desc">Write-only. Saving a key leaves AI off and requires a new model test.</small></div>
+                      <label class="form-check"><input type="checkbox" id="keeper-key-consent" data-dirty-ignore="true" disabled><span class="keeper-check-label">I have read the Google data-use information above and agree to connect this key.</span></label>
+                      <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-key" disabled>Save key</button></div>
+                    </form>
+                  </div>
+                  <div id="keeper-saved-key-actions" class="keeper-actions" hidden><button type="button" class="btn danger" id="keeper-remove-key" disabled>Remove saved key</button></div>
+                  <p id="keeper-key-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                  <div id="keeper-key-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
                 </section>
-                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-model-heading"><h4 id="keeper-model-heading">2. Choose and test a model</h4><p class="section-desc">Saving a key refreshes compatible model candidates once. Choose a model, save the selection, then test that exact key and model with synthetic data. A catalog may span several provider requests. Token counting and the test response also count; check the usage total below. Wait for any requested cooldown before testing.</p><div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates</button></div><div class="form-group"><label for="keeper-model">Gemini model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true" disabled><option value="">Connect a key, then load model candidates</option></select></div><p id="keeper-model-state" class="section-desc"></p><div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model" disabled>Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model" disabled>Test saved key &amp; model</button></div></section>
-                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-enable-heading"><h4 id="keeper-enable-heading">3. Set a limit and enable</h4><form id="keeper-limit-form" class="keeper-stack" novalidate><div class="form-group"><label for="keeper-daily-limit">Daily provider request limit</label><input type="number" id="keeper-daily-limit" class="form-control" min="1" step="1" value="20" inputmode="numeric" data-dirty-ignore="true" aria-describedby="keeper-limit-help"><small id="keeper-limit-help" class="section-desc">Default: 20 provider requests per day. Every provider HTTP request counts, including model catalog refreshes and token counting. This is a request limit, not a currency budget.</small></div><button type="submit" class="btn secondary" id="keeper-save-limit">Save daily limit</button></form><label class="form-check"><input type="checkbox" id="keeper-enabled" class="switch-input" role="switch" data-dirty-ignore="true" disabled><span class="keeper-check-label">Enable Keeper AI</span><span class="switch-state" aria-hidden="true"></span></label><p id="keeper-settings-usage" class="section-desc"></p><p class="section-desc">AI can make mistakes. Check important findings against the evidence. Monitoring support, not veterinary advice.</p></section>
+                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-model-heading">
+                  <h4 id="keeper-model-heading">2. Choose and test a model</h4>
+                  <p class="section-desc">Saving a key refreshes compatible model candidates once. Choose a model, save the selection, then test that exact key and model with synthetic data. A catalog may span several provider requests. Token counting and the test response also count; check the usage total below. Wait for any requested cooldown before testing.</p>
+                  <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates</button></div>
+                  <div class="form-group"><label for="keeper-model">Gemini model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true" disabled><option value="">Connect a key, then load model candidates</option></select></div>
+                  <p id="keeper-model-state" class="section-desc"></p>
+                  <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model" disabled>Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model" disabled>Test saved key &amp; model</button></div>
+                  <p id="keeper-model-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                  <div id="keeper-model-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
+                </section>
+                <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-enable-heading">
+                  <h4 id="keeper-enable-heading">3. Set a limit and enable</h4>
+                  <form id="keeper-limit-form" class="keeper-stack" novalidate>
+                    <div class="form-group"><label for="keeper-daily-limit">Daily provider request limit</label><input type="number" id="keeper-daily-limit" class="form-control" min="1" step="1" value="20" inputmode="numeric" data-dirty-ignore="true" aria-describedby="keeper-limit-help"><small id="keeper-limit-help" class="section-desc">Default: 20 provider requests per day. Every provider HTTP request counts, including model catalog refreshes and token counting. This is a request limit, not a currency budget.</small></div>
+                    <div class="keeper-actions"><button type="submit" class="btn secondary" id="keeper-save-limit">Save daily limit</button></div>
+                    <p id="keeper-limit-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                    <div id="keeper-limit-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
+                  </form>
+                  <div class="keeper-stack">
+                    <label class="form-check"><input type="checkbox" id="keeper-enabled" class="switch-input" role="switch" data-dirty-ignore="true" disabled><span class="keeper-check-label">Enable Keeper AI</span><span class="switch-state" aria-hidden="true"></span></label>
+                    <p id="keeper-enable-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+                    <div id="keeper-enable-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
+                  </div>
+                  <p id="keeper-settings-usage" class="section-desc"></p>
+                  <p class="section-desc">AI can make mistakes. Check important findings against the evidence. Monitoring support, not veterinary advice.</p>
+                </section>
               </div>
               <button type="button" id="keeper-settings-retry" class="btn secondary">Reload AI settings</button>
             </section>
