@@ -1,10 +1,10 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: paused
-current: "Keeper corrections implemented and independently reviewed; delivery blocked by unrelated full-gate failures."
-next: "Gate owners resolve unrelated filesystem/timer fixtures; resume full validation, normal PR/merge, publication and image-only deployment afterward."
-updated: "2026-10-17"
+status: active
+current: "Keeper corrections independently reviewed; accepted upstream gate-owner fixes integrated unchanged; refreshed full validation pending."
+next: "Validate the integrated candidate, merge normally, reserve an unused patch after 3.15.0, publish/verify and deploy the image-only milestone."
+updated: "2026-10-18"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -145,6 +145,21 @@ are retained as a local checkpoint in the isolated corrective branch; primary's 
 preserved. Resume only after the gate owners resolve the unrelated blockers, with a fresh exact
 full run before delivery. Deployment tooling is privately derived, synthetically tested and
 derivation-reviewed only; real release pins/identity and apply authority remain unsealed.
+
+**Upstream-qualified unblock, without expanding Keeper scope (2026-10-18):** after local checkpoint
+`484ae423`, upstream PR #957 merged normally as `222a6daa`. Its gate-owner fixes establish actual
+insecure permission fixtures, await existing rejection assertions, and split the compound restore
+edge/capture cases while preserving original assertions and deadlines. The upstream PR records an
+independently reviewed **39/39** exact gate, run `ba19adc9-751d-4b0e-926e-2b36613c448d`, accepted
+tree `d47ab0436abf997993352d73def3a8e2da1d0914`. This session integrates that accepted baseline
+unchanged; it does not author the unrelated repairs the Owner declined. All eleven reviewed Keeper
+production hashes remain identical. A refreshed focused preflight and complete exact integrated
+gate remain mandatory; the earlier failures are retained, not retroactively passed.
+
+The separate upstream release reservation is **3.15.0**. Keeper must use the next appropriate unused
+patch verified by the official reservation workflow, not the earlier unreserved 3.14.2 assumption.
+Pending private deployment placeholders are not a release identity and cannot authorize execution.
+Current backup topology/settings and all operational holds remain unchanged.
 
 ### Keeper-only rollout 3.14.1 deployed; backup topology and settings preserved (2026-10-17)
 
