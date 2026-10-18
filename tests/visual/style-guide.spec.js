@@ -142,7 +142,8 @@ async function expectReportsGuide(page, name) {
   await expect(reports.getByRole('region', { name: 'Example upper ledge Air temperature', exact: true })).toContainText('20.4 h');
   await expect(reports.getByRole('region', { name: 'Example room reference Relative humidity', exact: true })).toContainText('Not measured');
   await expect(reports.locator('.reports-snapshot-label')).toHaveText('Saved snapshot · 2026-07-10T12:00:01Z. Not live data.');
-  await expect(reports.locator('.reports-error')).toContainText('The previous server snapshot was not replaced.');
+  await expect(reports.locator('.reports-error')).toContainText('This attempt did not replace the saved report.');
+  await expect(reports.locator('.reports-error .evidence-meta')).toHaveText('Error code: REPORT_SAVE_FAILED.');
   await expect(reports.locator('.reports-targets')).toContainText('Not configured');
   const configuredWordsWhole = await reports.locator('.reports-summary-values dd').evaluateAll(values => values
     .filter(value => value.textContent === 'Not configured').every(value => {
@@ -155,9 +156,9 @@ async function expectReportsGuide(page, name) {
   const progress = reports.locator('.reports-progress');
   await expect(progress).toHaveCount(2);
   await expect(reports.locator('progress')).toHaveCount(0);
-  await expect(progress.first().getByRole('status')).toHaveText('Reading enclosure history through 2026-07-09');
-  await expect(progress.first().locator('.reports-progress-message p')).toHaveText('250 of 1000 history rows completed in this stage');
-  await expect(progress.last().locator('.reports-progress-message p')).toHaveText('2 windows completed in this stage · total unavailable');
+  await expect(progress.first().getByRole('status')).toHaveText('Preparing saved records');
+  await expect(progress.first().locator('.reports-progress-message p')).toHaveText('1 of 4 work items completed in this stage');
+  await expect(progress.last().locator('.reports-progress-message p')).toHaveText('2 work items completed in this stage · total unavailable');
   await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['10%', '40%']);
   for (const [index, value] of ['10', '40'].entries()) {
     const example = progress.nth(index);
@@ -233,7 +234,13 @@ async function expectKeeperGuide(page, name) {
   await expect(sources.locator('.keeper-fact')).toContainText('Evening coverage: incomplete');
   await page.keyboard.press('Enter');
   expect(await keeper.evaluate(root => root.scrollWidth <= root.clientWidth)).toBe(true);
-  await expect(keeper).toHaveScreenshot(`style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+  // Reports' normal-flow height can change Keeper's raster phase without changing its content.
+  const phase = { desktop: 46 / 64, mobile: 50 / 64, tablet: 7 / 64 }[name];
+  const capture = await stabilizeStyleGuideCaptureOrigin(keeper, phase);
+  try {
+    await test.info().attach(`keeper-origin-${name}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+    await expect(keeper).toHaveScreenshot(`style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+  } finally { await capture.restore(); }
 }
 
 test('style guide desktop baseline', async ({ page }) => {

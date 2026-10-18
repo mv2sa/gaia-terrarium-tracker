@@ -1,0 +1,256 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { generateReport } from '../../public/app/features/reports/request.js';
+import { loadLatestReport } from '../../public/app/features/reports/latest.js';
+import { enterReports } from '../../public/app/features/reports/index.js';
+import { renderProgress } from '../../public/app/features/reports/progress.js';
+import { createReportRequests } from '../../public/app/core/report-requests.js';
+import { reportFailure } from '../../public/app/features/reports/errors.js';
+import { element, deferred, selected, report, snapshot, absent, change, submit,
+  setupReportsTestContext, teardownReportsTestContext } from './helpers/reports-test-context.js';
+
+let ctx, controller;
+beforeEach(async () => {
+  ({ ctx, controller } = setupReportsTestContext());
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+});
+afterEach(() => teardownReportsTestContext(controller));
+
+async function downloadedText() {
+  element('btn-download-report').click();
+  const blob = URL.createObjectURL.mock.calls.at(-1)[0];
+  return new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blob); });
+}
+
+describe('Reports known failures and unknown request outcomes', () => {
+  it.each([
+    ['REPORT_GENERATION_FAILED', 'could not be completed'],
+    ['REPORT_VALIDATION_FAILED', 'format checks'],
+    ['REPORT_SAVE_FAILED', 'could not be saved'],
+    ['REPORT_SAVE_TOO_LARGE', 'too large to save'],
+    ['DATA_REPORT_RANGE_INVALID', 'Review the dates'],
+    ['REPORT_SCOPE_REQUIRED', 'Select a registered enclosure'],
+    ['REPORT_SCOPE_UNAVAILABLE', 'Select a registered enclosure'],
+    ['RESIDENT_CONTEXT_UNAVAILABLE', 'Saved enclosure information'],
+    ['RESIDENT_CONTEXT_AMBIGUOUS', 'Saved enclosure information']
+  ])('gives grounded %s recovery and a static support code without replacing the exact loaded snapshot', async (code, phrase) => {
+    await generateReport(ctx, selected('orchard'));
+    const prior = ctx.state.reportsView.result;
+    const metadata = element('reports-metadata').textContent;
+    ctx.deps.requestReport.mockRejectedValue(Object.assign(new Error('/private/secret report content'), { code }));
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-error').textContent).toContain(phrase);
+    expect(element('reports-error').textContent).not.toMatch(/secret|room-reference/);
+    // Reducing a range is appropriate only for a confirmed storage-size failure.
+    if (code === 'REPORT_SAVE_TOO_LARGE') expect(element('reports-error').textContent).toContain('shorter date range');
+    else expect(element('reports-error').textContent).not.toContain('shorter date range');
+    expect(element('reports-error').querySelector('.evidence-meta').textContent).toBe(`Error code: ${code}.`);
+    expect(element('reports-error').getAttribute('role')).toBe('alert');
+    expect(element('reports-status').hidden).toBe(true);
+    expect(element('btn-generate-report').textContent).toBe('Retry report');
+    expect(element('btn-generate-report').disabled).toBe(false);
+    expect(ctx.state.reportsView.result).toBe(prior);
+    expect(element('reports-metadata').textContent).toBe(metadata);
+    expect(await downloadedText()).toBe(prior.markdown);
+    expect(ctx.deps.requestReport).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['network', 'decode', 'contract', 'unknown-code', 'save-uncertain'])
+  ('requires a latest check for %s, keeps draft edits from clearing it and retains exact download', async kind => {
+    await generateReport(ctx, selected('orchard'));
+    const prior = ctx.state.reportsView.result;
+    const metadata = element('reports-metadata').textContent;
+    if (kind === 'contract') ctx.deps.requestReport.mockResolvedValue({ status: 'saved', report: { markdown: 'invalid private data' } });
+    else ctx.deps.requestReport.mockRejectedValue(Object.assign(new Error('/private/secret'), {
+      code: { decode: 'REPORT_RESPONSE_UNREADABLE', 'unknown-code': '/private/FUTURE_ERROR', 'save-uncertain': 'REPORT_SAVE_UNCERTAIN' }[kind]
+    }));
+    await generateReport(ctx, selected('orchard'));
+    const message = element('reports-error').textContent;
+    expect(message).toContain('may have been saved');
+    expect(message).not.toMatch(/secret|FUTURE_ERROR|private|not replace|unchanged|generation failed|shorter/);
+    const reference = { decode: 'REPORT_RESPONSE_UNREADABLE', contract: 'REPORT_RESPONSE_INVALID',
+      'save-uncertain': 'REPORT_SAVE_UNCERTAIN' }[kind] || 'REPORT_RESULT_UNCONFIRMED';
+    expect(element('reports-error').querySelector('.evidence-meta').textContent).toBe(`Error code: ${reference}.`);
+    expect(element('btn-generate-report').textContent).toBe('Generate report');
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('btn-reload-report').textContent).toBe('Check saved report');
+    change('reports-timeframe', '90');
+    change('chk-report-plants', false);
+    submit();
+    await generateReport(ctx, selected('orchard'));
+    expect(ctx.deps.requestReport).toHaveBeenCalledTimes(2);
+    expect(element('reports-error').textContent).toBe(message);
+    expect(element('reports-status').hidden).toBe(true);
+    expect(element('reports-metadata').textContent).toBe(metadata);
+    expect(await downloadedText()).toBe(prior.markdown);
+  });
+
+  it.each([
+    [undefined, 'REPORT_RESULT_UNCONFIRMED'],
+    [new Error('/private/SENTINEL_REPORT_CONTENT'), 'REPORT_RESULT_UNCONFIRMED'],
+    [{ code: '/private/SENTINEL_REPORT_CONTENT', message: 'secret SENTINEL_REPORT_CONTENT' }, 'REPORT_RESULT_UNCONFIRMED'],
+    [{ code: 'REPORT_TIMEOUT_SENTINEL_REPORT_CONTENT', message: '/private/path' }, 'REPORT_RESULT_UNCONFIRMED'],
+    [{ code: 'REPORT_RESPONSE_UNREADABLE_SENTINEL_REPORT_CONTENT' }, 'REPORT_RESULT_UNCONFIRMED'],
+    [{ code: { toString: () => 'REPORT_SAVE_FAILED_SENTINEL_REPORT_CONTENT' } }, 'REPORT_RESULT_UNCONFIRMED'],
+    [{ code: ['REPORT_SAVE_FAILED'], message: '/private/SENTINEL_REPORT_CONTENT' }, 'REPORT_RESULT_UNCONFIRMED'],
+    [{ code: '__proto__', message: '/private/SENTINEL_REPORT_CONTENT' }, 'REPORT_RESULT_UNCONFIRMED'],
+    [{ code: 'REPORT_TIMEOUT', message: '/private/SENTINEL_REPORT_CONTENT' }, 'REPORT_TIMEOUT'],
+    [{ code: 'REPORT_RESPONSE_UNREADABLE', message: '/private/SENTINEL_REPORT_CONTENT' }, 'REPORT_RESPONSE_UNREADABLE'],
+    [{ code: '/private/SENTINEL_REPORT_CONTENT', message: 'REPORT_RESPONSE_INVALID' }, 'REPORT_RESPONSE_INVALID']
+  ])('uses only a reviewed local diagnostic reference for unexpected input %j', async (error, reference) => {
+    const failure = reportFailure(error);
+    expect(failure.supportCode).toBe(reference);
+    expect(failure.checkFirst).toBe(true);
+    expect(failure.message).toContain('may have been saved');
+    expect(failure.message).not.toMatch(/SENTINEL_REPORT_CONTENT|private|secret|not replace|was not saved/);
+    ctx.deps.requestReport.mockRejectedValue(error);
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-error').querySelector('.evidence-meta').textContent).toBe(`Error code: ${reference}.`);
+    expect(element('reports-error').textContent).not.toMatch(/SENTINEL_REPORT_CONTENT|private|secret/);
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('btn-reload-report').textContent).toBe('Check saved report');
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+  });
+
+  it.each(['network', 'invalid', 'timeout'])('a failed %s latest check cannot release an unknown outcome', async kind => {
+    ctx.deps.requestReport.mockRejectedValue(new Error('lost response'));
+    await generateReport(ctx, selected('orchard'));
+    if (kind === 'timeout') {
+      vi.useFakeTimers();
+      ctx.deps.requestLatestReport.mockReturnValue(new Promise(() => {}));
+    } else if (kind === 'invalid') ctx.deps.requestLatestReport.mockResolvedValue(snapshot(report(), { saved_at: 'invalid' }));
+    else ctx.deps.requestLatestReport.mockRejectedValue(new Error('/private/path'));
+    const pending = loadLatestReport(ctx);
+    if (kind === 'timeout') await vi.advanceTimersByTimeAsync(30000);
+    await pending;
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('btn-reload-report').textContent).toBe('Check saved report');
+    expect(element('btn-reload-report').disabled).toBe(false);
+    expect(element('reports-snapshot-status').textContent).toContain('earlier request is still unconfirmed');
+    expect(element('reports-snapshot-status').textContent).not.toMatch(/no report was generated|private/);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['REPORT_SCOPE_REQUIRED', 'Select a registered enclosure'],
+    ['REPORT_SCOPE_UNAVAILABLE', 'Select a registered enclosure'],
+    ['REPORT_RESTORE_BLOCKED', 'storage is temporarily unavailable'],
+    ['REPORT_LATEST_UNAVAILABLE', 'This check did not request a new report'],
+    ['FUTURE_READ_ERROR', 'This check did not request a new report']
+  ])('uses read-only wording for latest %s and never loses the retained snapshot or gate', async (code, phrase) => {
+    await generateReport(ctx, selected('orchard'));
+    const prior = ctx.state.reportsView.result;
+    ctx.deps.requestReport.mockRejectedValue(new Error('lost response'));
+    await generateReport(ctx, selected('orchard'));
+    ctx.deps.requestLatestReport.mockRejectedValue(Object.assign(new Error('/private/secret'), { code }));
+    await loadLatestReport(ctx);
+    expect(element('reports-snapshot-status').textContent).toContain(phrase);
+    expect(element('reports-snapshot-status').textContent).not.toMatch(/private|secret|FUTURE_READ_ERROR/);
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(ctx.state.reportsView.result).toBe(prior);
+    expect(await downloadedText()).toBe(prior.markdown);
+  });
+
+  it.each(['saved', 'absent'])('valid latest %s releases only a new manual generation, not proof earlier work stopped', async state => {
+    ctx.deps.requestReport.mockRejectedValue(new Error('lost response'));
+    await generateReport(ctx, selected('orchard'));
+    ctx.deps.requestLatestReport.mockResolvedValue(state === 'saved' ? snapshot() : absent());
+    await loadLatestReport(ctx);
+    expect(element('reports-snapshot-status').textContent).toContain('earlier request may still be running');
+    expect(element('reports-snapshot-status').textContent).toContain('started manually');
+    expect(element('btn-generate-report').disabled).toBe(false);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    ctx.deps.requestReport.mockRejectedValue(Object.assign(new Error('active'), { code: 'REPORT_GENERATION_IN_PROGRESS' }));
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-error').textContent).toContain('already being generated');
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('reports-error').textContent).not.toContain('not replace');
+    expect(ctx.deps.requestReport).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['REPORT_RESTORE_BLOCKED', 'REPORT_IN_PROGRESS'])('offers check-first recovery for %s, not automatic Retry', async code => {
+    ctx.deps.requestReport.mockRejectedValue(Object.assign(new Error('private'), { code }));
+    await generateReport(ctx, selected('orchard'));
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('btn-reload-report').textContent).toBe('Check saved report');
+    expect(element('reports-error').textContent).not.toMatch(/generation failed|not replace|private/);
+  });
+
+  it('late A→B→A latest responses cannot release a newer unknown outcome', async () => {
+    ctx.deps.requestReport.mockRejectedValue(new Error('lost response'));
+    await generateReport(ctx, selected('orchard'));
+    const old = deferred(), fresh = deferred();
+    ctx.deps.requestLatestReport.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    const checking = loadLatestReport(ctx);
+    ctx.state.activeTerrarium = 'room';
+    enterReports(ctx);
+    ctx.state.activeTerrarium = 'orchard';
+    enterReports(ctx);
+    await generateReport(ctx, selected('orchard'));
+    old.resolve(snapshot());
+    fresh.resolve(snapshot());
+    await checking;
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('reports-error').textContent).toContain('could not be confirmed');
+    expect(ctx.deps.requestReport).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats rejected successful response decoding as unknown even through the real transport', async () => {
+    const ports = createReportRequests({ fetch: async () => new Response('{malformed', { status: 200 }), apiPathForTerrarium: url => url });
+    ctx.state.reportsView.ports = { ...ctx.state.reportsView.ports, requestReport: ports.requestReport };
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-error').textContent).toContain('response could not be read');
+    expect(element('reports-error').textContent).not.toContain('was not saved');
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('reports-result').hidden).toBe(true);
+  });
+
+  it.each(['REPORT_GENERATION_FAILED', 'REPORT_VALIDATION_FAILED', 'REPORT_SAVE_FAILED', undefined])
+  ('classifies %s identically after different observed reference/calculation actions above 50 percent', async code => {
+    vi.useFakeTimers();
+    const messages = [];
+    for (const [stage, action] of [['acquisition', 'Reference acquisition through 2026-07-09'], ['calculation', 'Calculating climate evidence']]) {
+      const result = deferred();
+      ctx.deps.requestReport.mockReturnValue(result.promise);
+      ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage, action, pct: 64,
+        completed_units: 8, total_units: 12, unit: 'work_items' });
+      const pending = generateReport(ctx, selected('orchard'));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(element('reports-progress-percent').textContent).toBe('64%');
+      expect(element('reports-progress-stage').textContent).toBe(action);
+      result.reject(Object.assign(new Error('/private/fault'), { code }));
+      await pending;
+      messages.push(element('reports-error').textContent);
+      expect(element('reports-error').textContent).not.toMatch(/Reference acquisition|Calculating climate|private/);
+      if (!code) await loadLatestReport(ctx);
+    }
+    expect(messages[1]).toBe(messages[0]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('Confirmed progress with heterogeneous work', () => {
+  it.each([undefined, null, NaN, Infinity, -1, 100, '85'])('holds rather than guessing at a saving-stage pct %s', pct => {
+    renderProgress(document, {}, { reset: true });
+    renderProgress(document, { stage: 'calculation', pct: 61 });
+    const data = { stage: 'saving', completed_units: 1, total_units: 1, unit: 'report' };
+    if (pct !== undefined) data.pct = pct;
+    renderProgress(document, data);
+    expect(element('reports-progress-fill').style.width).toBe('61%');
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('61');
+    expect(element('reports-progress-bar').getAttribute('aria-valuetext')).toContain('61%');
+  });
+
+  it('shows discovery row counts at zero and completed work items separately from cumulative server fill', () => {
+    renderProgress(document, {}, { reset: true });
+    renderProgress(document, { stage: 'acquisition', completed_units: 129600, total_units: null, unit: 'history_rows' });
+    expect(element('reports-progress-percent').textContent).toBe('0%');
+    expect(element('reports-progress-units').textContent).toContain('129600 history rows completed in this stage · total unavailable');
+    renderProgress(document, { stage: 'calculation', pct: 54, completed_units: 2, total_units: 9, unit: 'work_items' });
+    expect(element('reports-progress-units').textContent).toBe('2 of 9 work items completed in this stage');
+    expect(element('reports-progress-percent').textContent).toBe('54%');
+    renderProgress(document, { stage: 'calculation', pct: null, completed_units: 3, total_units: null, unit: 'work_items' });
+    expect(element('reports-progress-percent').textContent).toBe('54%');
+    expect(element('reports-progress-units').textContent).toContain('3 work items completed in this stage · total unavailable');
+  });
+});

@@ -56,7 +56,7 @@ describe('Saved report restoration', () => {
     expect(ctx.state.reportsView.result).toBe(prior);
     gate.reject(Object.assign(new Error('/private/secret'), { code: 'REPORT_SAVE_FAILED' }));
     await pending;
-    expect(element('reports-error').textContent).toContain('previous server snapshot was not replaced');
+    expect(element('reports-error').textContent).toContain('This attempt did not replace the saved report');
     expect(ctx.state.reportsView.result).toBe(prior);
     element('btn-download-report').click();
     expect(URL.createObjectURL).toHaveBeenCalledOnce();

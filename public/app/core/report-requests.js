@@ -1,9 +1,19 @@
 const MAX_ERROR_BODY_BYTES = 4096;
 const RANGE_ERROR_CODE = 'DATA_REPORT_RANGE_INVALID';
 const ERROR_CODES = Object.freeze({
-  400: [RANGE_ERROR_CODE],
-  409: ['REPORT_IN_PROGRESS', 'REPORT_GENERATION_IN_PROGRESS'],
-  503: ['REPORT_SAVE_FAILED', 'REPORT_SAVE_UNCERTAIN']
+  'POST /api/reports': {
+    400: [RANGE_ERROR_CODE, 'REPORT_SCOPE_REQUIRED'],
+    404: ['REPORT_SCOPE_UNAVAILABLE'],
+    409: ['REPORT_IN_PROGRESS', 'REPORT_GENERATION_IN_PROGRESS'],
+    500: ['REPORT_GENERATION_FAILED', 'REPORT_VALIDATION_FAILED'],
+    503: ['REPORT_SAVE_FAILED', 'REPORT_SAVE_TOO_LARGE', 'REPORT_SAVE_UNCERTAIN',
+      'REPORT_RESTORE_BLOCKED', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS']
+  },
+  'GET /api/reports/latest': {
+    400: ['REPORT_SCOPE_REQUIRED'],
+    404: ['REPORT_SCOPE_UNAVAILABLE'],
+    503: ['REPORT_LATEST_UNAVAILABLE', 'REPORT_RESTORE_BLOCKED']
+  }
 });
 
 function cancelReader(reader) {
@@ -25,7 +35,7 @@ async function readBoundedErrorJson(response, signal) {
   if (!reader) return null;
 
   const read = (async () => {
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
     let text = '';
     let bytes = 0;
     while (true) {
@@ -65,12 +75,12 @@ async function readBoundedErrorJson(response, signal) {
   }
 }
 
-function safeErrorCode(value, status) {
+function safeErrorCode(value, allowed) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const keys = Object.keys(value);
   return keys.length === 2 && keys.includes('error') && keys.includes('code')
     && typeof value.error === 'string' && value.error.length > 0
-    && ERROR_CODES[status]?.includes(value.code) ? value.code : null;
+    && allowed.includes(value.code) ? value.code : null;
 }
 
 async function decodeResponse(fetch, apiPathForTerrarium, path, scopeId, params, signal, failureMessage, method = 'GET') {
@@ -81,9 +91,10 @@ async function decodeResponse(fetch, apiPathForTerrarium, path, scopeId, params,
     throw new Error(failureMessage);
   }
   if (!response?.ok) {
-    if (method === 'POST' && ERROR_CODES[response?.status]) {
+    const allowed = ERROR_CODES[`${method} ${path}`]?.[response?.status];
+    if (allowed) {
       const errorBody = await readBoundedErrorJson(response, signal);
-      const code = safeErrorCode(errorBody, response.status);
+      const code = safeErrorCode(errorBody, allowed);
       if (!signal?.aborted && code) {
         throw Object.assign(new Error(code === RANGE_ERROR_CODE ? 'The requested report range is invalid.' : failureMessage), { code });
       }
@@ -93,7 +104,7 @@ async function decodeResponse(fetch, apiPathForTerrarium, path, scopeId, params,
   try {
     return await response.json();
   } catch {
-    throw new Error('The Reports response could not be read.');
+    throw Object.assign(new Error('The Reports response could not be read.'), { code: 'REPORT_RESPONSE_UNREADABLE' });
   }
 }
 

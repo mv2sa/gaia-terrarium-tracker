@@ -114,15 +114,27 @@ including response decoding. One visible/live progress message stays inside the 
 timelapse visual language but no estimated time-based percentage or ETA. Cumulative `pct` describes
 workflow work rather than time remaining; its fill never decreases between stages. Server fields are
 `stage`, `completed_units`, `total_units` (integer or null), and `unit` (null, `history_rows`,
-`windows`, `sections` or `report`). Publish genuine acquisition/calculation/records/formatting/saving
-transitions and
-known completed work; unit ratios describe only their current stage. Unknown denominators hold the
-last confirmed cumulative fill rather than showing a bouncing animation. Yield at genuine work
-boundaries so progress is observable. Acquisition and calculation receive meaningful intermediate
-updates; sorted-history scan position describes the time span scanned, not measurement coverage or
-remaining time. Saving reaches completion only after durable publication. Keep identity and
+`windows`, `sections`, `report` or heterogeneous `work_items`). Discovery reports real acquisition
+rows at 0% until the downstream task inventory is known. Seal that inventory without extra scans;
+credit each actual task once after it returns. Cumulative fill is the floored completed/planned task
+fraction, capped at 99 before durable publication, not stage weighting or time. Stage counts remain
+separate. Missing, null or invalid `pct` holds the confirmed fill; the browser never guesses a stage
+checkpoint. Publish genuine acquisition/calculation/records/formatting/saving transitions and yield
+at real work boundaries. Scan position is descriptive, not measurement coverage or time remaining.
+Saving reaches completion only after durable publication. Keep identity and
 cleanup guards. The reported Android one-second unfocus error is unconfirmed: add delayed-request,
 hidden/visible, blur/focus and background-completion checks before any lifecycle fix.
+
+Errors use static reviewed copy and a bounded endpoint/method/status/code allowlist, never raw server
+text or the last polled stage as a cause. Exact `{error, code}` bodies are limited to 4096 bytes.
+Known compilation (`REPORT_GENERATION_FAILED`), server pre-save validation
+(`REPORT_VALIDATION_FAILED`), saved-context and definite storage failures remain distinct; only a
+confirmed storage-size failure suggests reducing range/sections. Support codes are allowlisted and
+wrap within the existing alert. Unknown POST outcomes, network/decode loss, rejected successful
+responses and the browser deadline require **Check saved report** before a new manual generation;
+they never claim the saved slot was preserved. Draft edits do not clear that gate. Failed or malformed
+latest reads stay gated; valid reads show what is saved now without proving disconnected work stopped.
+No automatic POST or retry. See the [save-outcome contract](reports-latest-snapshot.md#publication-and-failures).
 
 ## Presentation and acceptance
 

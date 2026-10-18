@@ -2,14 +2,237 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Rollout 3.15.1 deployed healthy; backup topology, 9 mounts, and settings preserved; prompt v3 and action-local UI live. Deployment is not Owner acceptance."
-next: "Owner retest of the saved model on prompt v3/schema 2, explicit enablement after success, Reports follow-up and physical mobile verification."
+current: "Reports source passed all 39 gates; 3.15.2 reserved for that source. Final ledger-inclusive acceptance pending."
+next: "Gate the final tree, merge and publish 3.15.2; deliver the reviewed app-only rollout. Gaia and physical Android checks remain Owner-only."
 updated: "2026-10-18"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Reports reliability execution brief (2026-10-18)
+
+The Owner approved the consolidated Reports plan through implementation, independent review,
+exact-candidate local gates, necessary PRs/merges, documentation, milestone app-only deployment and
+safe cleanup. This newly scoped work includes [#945](https://github.com/mv2sa/terrarium-tracker/issues/945),
+the reported Gaia 90-day generation failure and actionable error messages. Historical exclusions of
+issue #945 below describe earlier deliveries and are preserved; they do not prohibit this approved slice.
+
+**Observable outcomes:** supported 90-day reports generate correctly without regressing 30-day
+reports; cumulative progress reflects real work; failures provide safe, actionable explanations and
+truthful saved-state guidance. Constant-speed animation is not a goal.
+
+**Owner reproduction:** 30 days succeeds; 90 days fails after 50%, during or after room-reference
+work, with the generic generation error. The last polled stage is not proof of the failing operation.
+The root cause remains unconfirmed. Initial helper checks reproduce large percentage jumps, while
+the pre-execution focused baseline passed 43 backend and 82 frontend tests; those checks do not
+establish balanced pacing or reproduce the Owner's failure.
+
+**Dependency and ownership:** one parent integration owner first establishes a synthetic real-producer
+failure/progress trace and the shared error contract. Backend correction/accounting and frontend
+error UX may then proceed in disjoint ownership lanes. Independent read-only review precedes the
+exact integrated `npm run ci:all` gate. Release/deployment follows normal immutable reservation,
+publication, reviewed topology-preserving image-only rollout and revision/health verification.
+
+**Fixed acceptance:** no truncation, weakened validation, arbitrary timeout/size increases, artificial
+delays, time-derived percentages, fake ETAs or extra history scans solely for smoothing. Unknown
+totals cannot invent completion; 100% requires confirmed durable publication. Preserve previous
+same-scope snapshots, exact Markdown, scope/account identity guards and explicit uncertain-save
+reconciliation. Test representative sparse/large and asymmetric reference histories. Physical
+Android background/resume evidence remains separate from desktop simulation and deployment health.
+
+**Boundaries:** no paid/provider calls, key inspection, AI activation, report-history expansion,
+Raspberry Pi/hardware/recovery activation, migrations or care/sensor data rewrites. Preserve the
+current backup topology/settings as opaque operational boundaries and MTU at or below 1280.
+Primary-checkout staged recovery edits and untracked artwork are preserved in place; implementation
+uses an isolated worktree. Keeper model retest/manual enablement remains Owner-controlled.
+
+**Monitoring limitation:** completion notifications are available, but the exposed host tools do not
+establish five-minute runtime-watchdog coverage. No recurring root sessions, monitoring agents,
+polling loops or agent configuration changes are introduced as a substitute.
+
+**Milestone ledger:** implementation, focused validation and independent code review are complete;
+exact full gate, merge, publication and deployment are not yet complete. The live preflight remains healthy
+3.14.1, source `b9d19432496b394beb085e898b3f00d3ebf33f16`, format 2. No live report generation or
+private-data inspection has been performed by this slice.
+
+### Diagnosis and implementation contract (2026-10-18)
+
+Parent-run synthetic factory reproduction confirms a 30-day success and 90-day failure when a
+historical probe has temperature readings but no humidity samples: the active/archive classifier
+dereferences the missing metric's `last_sample.ts_ms` immediately after the room-reference analysis
+checkpoint. Separate statistics reproduction succeeds with 43,200 samples but overflows the argument
+stack with 129,600 samples. These are confirmed code defects, not confirmation of live Gaia's exact
+data or cause; no private records were inspected. Correct actual extrema/counts, rather than merely
+a successful HTTP status, are required because calculation errors can otherwise degrade fail-soft.
+
+Independent diagnosis/contract review approved finite historical timestamp handling and bounded-arity
+extrema while preserving existing evidence, classification and validation. Progress will use a
+discovery-first inventory of actual enabled operation checkpoints: acquisition reports real row
+counts with unknown total and holds confirmed fill; once inventory is known, completed tasks advance
+the cumulative fraction. No calendar-span weighting or extra history scan is introduced. Missing
+browser percentages hold prior fill; only confirmed durable publication permits 100%.
+
+Error review distinguishes known pre-publication failures from uncertain saves and unknown request
+outcomes. The latter require checking the saved report before another manual generation, without
+claiming the server stopped or the prior saved slot was preserved. Parent baseline checks passed
+116 tests across seven telemetry/progress suites using the successfully prepared isolated toolset.
+Backend and frontend implementation now proceed in disjoint ownership lanes; integrated acceptance,
+review, full gate and deployment remain outstanding.
+
+### Focused verification and review remediation (2026-10-18)
+
+The first integrated review requested changes, and the parent broader run recorded five failed
+suites rather than treating 1,018 passing tests as acceptance. Corrections restore safe descriptor
+fallback and poisoned-descriptor isolation, separate stage-local counts from the global task fraction,
+credit actual collectors after return, preserve remaining ambient/event work on fail-soft primary
+failure, and reuse prepared analysis inputs. The history loader is one opaque operation rather than
+invented or double-counted reference-source work; an override has one actual opaque completion.
+
+The parent closed the remaining strict-coverage and volume-test gaps directly after the bounded
+backend remediation still failed its coverage command. Latest focused acceptance passed **69 suites /
+1,065 tests**, with **100% statements, branches, functions and lines across all ten checked backend
+modules**. A populated **129,600-sample, 90-day** synthetic report reaches real validation, durable
+publication and readback with exact sample counts/extrema and available evidence. A **130,000-gap**
+test verifies exact gap count, maximum and total beyond the former argument-spread failure range.
+Immutable service trace snapshots additionally verify exact global fractions, stage-local counts,
+no denominator growth, monotonicity and durable-only completion on normal, skipped and unavailable
+paths; the parent reran the affected 23 tests after that test-only strengthening.
+
+Frontend error/recovery verification passed 165 focused tests plus 15 unchanged seam checks, build
+and measured bundle budgets. Reports browser acceptance passed 11 journeys and the three scoped
+Reports visual cases passed after review of exactly three intentional baseline updates. The initial
+screenshot mismatches remain failed evidence, not passes. Independent image inspection confirmed
+readable long references; missing controls in error-node-only crops are not evidence of missing
+application actions, which the keyboard browser journeys exercise at 320px with 200% text.
+
+Independent re-review and final integrated frontend/browser checks are in progress. These focused
+results are not the exact full-gate receipt, publication, deployment, live Gaia acceptance, physical
+Android suspension/resume or actual screen-reader proof. No gates, limits or validation were waived;
+no provider calls, private record inspection or unrelated operational changes occurred.
+
+### Independent code approval; integrated gate pending (2026-10-18)
+
+Final re-review approved the remaining bounded corrections without unresolved material findings.
+Source-attempt credit now distinguishes actual calls from Demo or missing-reader skips, while an
+invoked source that fails still receives its completed-attempt checkpoint. Both structured and legacy
+ambient execution reuse the same prepared inputs, with public-factory tests proving once-per-source
+preparation, sync/async parity and isolated ambient failure without repeated acquisition.
+
+Final focused backend acceptance passed **70 suites / 1,074 tests**, retaining strict **100% across
+all ten checked backend modules**. Full frontend acceptance passed **180 files / 2,958 tests** and its
+declared coverage thresholds; Reports smoke passed **11/11** and Reports visuals **3/3**. Parent also
+reran the final source-attempt/coverage/fail-soft cases (**19 tests**) and targeted lint after review.
+These are code/focused evidence, not full-release acceptance. The exact integrated full gate and
+immutable release/deployment chain remain required; live Gaia and physical Android checks remain
+Owner verification rather than claims derived from synthetic tests.
+
+### Immutable source and 3.14.2 reservation (2026-10-18)
+
+The reviewed application source is frozen at `e02a5d44209f1f0f918ee4785243138d089b2b4c`.
+The normal release-reservation tool first completed a non-mutating dry run, confirmed the new tag
+absent in both GHCR namespaces, then appended **3.14.2** for that exact revision to the durable ledger.
+The source checkpoint and reservation/documentation checkpoint remain in one integrated delivery
+branch; the final candidate still requires its exact full local gate before push and normal merge.
+Publication must build that reserved source, not an uncommitted checkout or a later documentation
+revision. Publication and deployment have not occurred; the known healthy rollback remains 3.14.1.
+
+### Integrated gate recovery and upstream reconciliation (2026-10-18)
+
+The first exact integrated attempt at `06e7fe2b` failed and remains failed evidence: the Node corpus
+reported six failed suites, 12 failed tests, 893 passed suites, 16,035 passed tests and 29 skipped
+tests. One deterministic failure came from the new issue reference: the retained-internal rename
+inventory expected four tracker URLs rather than five. That inventory entry and rationale were
+corrected without changing its classification; the normal checker and targeted real-repository
+regression passed.
+
+An independent read-only environment review recommended process-local fixture validation rather
+than weakening checks. The parent reran the unchanged permission and timeout suites sequentially:
+108 tests passed and one remained skipped, with the existing deadlines intact. No backup
+implementation, live records, retention, credential or deployment settings were changed for this
+diagnosis. The original failing gate was not promoted to a pass.
+
+While validation ran, upstream milestone PR #957 merged at `222a6daa`. Its separate owner-reviewed
+C08-a delivery includes explicit permission-fixture modes and split negative scenarios under
+unchanged deadlines, with its own recorded 39-command acceptance. It was merged unchanged into the
+Reports integration branch. The only conflict was resolved by preserving the complete upstream
+release-ledger prefix and retaining the original 3.14.2 reservation verbatim after it. No backup
+implementation investigation or held production operation was performed by this Reports slice.
+
+The original **3.14.2 → `e02a5d44`** reservation remains immutable, unused and unpublished. It will not
+identify the corrected/integrated candidate or inherit that candidate's acceptance. A fresh release
+identity will be selected through the normal workflow only after the corrected source passes its
+exact gate; the upstream 3.15.0 reservation is also preserved. Current live preflight still reports
+healthy 3.14.1, format 2; no Reports deployment has occurred.
+
+### CLI qualification correction reviewed; fresh gate required (2026-10-18)
+
+The second exact gate at `97c15b5e` cleared the inventory and permission-fixture failures but still
+failed six migration-CLI cases at their default five-second deadlines; 903 suites and 16,123 tests
+passed, with 29 tests skipped. That run remains failed evidence. An unchanged Babel-instrumented
+CLI-only diagnostic passed all 14 cases, while pairing it with the large-report suite reproduced
+three CLI timeouts. These focused probes establish context sensitivity, not a measured CPU or I/O
+cause, and their global-coverage rejection was never described as gate acceptance.
+
+The bounded correction changes only the CLI test: fixture construction, real preflight and already-V9
+preparation are isolated in scoped hooks. Every hook and body retains its default five-second limit.
+Fault injection, exact error classification, permission repair and clean recovery of the same failed
+fixture remain together in a single five-second body. Separately timed setup increases the aggregate
+workflow allowance; it is explicitly not an unchanged aggregate five-second SLA. The original usage,
+`runIfMain`, fixture helpers and entire six-case SIGKILL suffix remain byte-identical to the baseline.
+
+The successful CLI workflow is now three independent cases, with actual CLI dry-run output feeding
+the token into apply and verify-forward on the same fresh database and backup path. Setup checks
+actual CLI apply success and V9 schema, and already-V9 fault cases assert their real V9 premise.
+Independent read-only security/test review approved the correction without material findings.
+Parent final acceptance passed all **16 CLI cases** (exit 0, 10.207 seconds) and all **25 paired
+instrumented cases** (57.732 seconds), with no test or hook timeout. The focused wrapper still exited
+1 solely because repository-wide coverage was incomplete; that is not a full-gate pass.
+
+No production migration, hardware, private data, configuration, scheduler or timeout policy changed.
+The corrected, reviewed test and documentation bytes must now pass a fresh exact integrated gate
+before any push, merge, publication or deployment. The unused 3.14.2 reservation remains unchanged.
+
+### Capture correction and integrated handoff (2026-10-18)
+
+The third exact gate at `0b57fb67` passed 904 Node suites / 16,131 tests, with eight suites and
+29 tests skipped, but failed two Keeper visual captures; it is not full-gate acceptance. Controlled
+comparison isolated the preceding Reports section's effect on Keeper's fractional capture origin,
+without changes to Keeper content, styles, fonts or relative geometry. The independently approved
+test-only wrapper at `1f3495ff` normalizes the measured capture phase, enforces subject invariants and
+restores the page in `finally`. Parent qualification passed six focused and all 63 visual cases;
+no golden, threshold, viewport or mask changed for this correction.
+
+The Reports delivery handoff established a new sole integration owner. Staged reconciliation with
+upstream `d09a0fa7` preserves incoming Keeper production bytes, its reviewed goldens, the Reports-only
+shared style-guide changes, and the reviewed CLI setup isolation plus upstream's transaction fixture.
+The complete incoming ledger prefix and immutable 3.14.2, 3.15.0 and 3.15.1 reservations are preserved.
+Fresh controlled-snapshot visual qualification against the incoming goldens and the exact integrated
+39-command gate remain required before push, merge or publication. The original 3.14.2 remains unused;
+live Gaia and physical Android acceptance are still Owner-only, not established by synthetic evidence.
+
+Owner-independent controlled snapshot qualification completed at candidate HEAD `00b4fc30` (tree
+`87c9e997d63a251f48dc2839318909d54a52f530`, base `8fbfb3ef`): 25 focused tests, 6 focused visuals,
+and 63 main + 2 Arcadia + 13 Evergreen visual cases all passed with exit 0; invariants, cleanup and
+readmission passed, with no full gate run yet. The fresh live baseline was independently verified
+healthy on release 3.15.1 (source revision `7cf90c074bee5b83ba7544464835db47049a03d7`, multi-arch
+index `sha256:d2b582f2c0e7953093717f9a5c685d3af11764f4b167c38b93d698b6ee33f800`), running as
+non-root `10001:10001` with 9 mounts and zero restarts. The original 3.14.2 reservation remains unused.
+
+### Source gate passed; fresh 3.15.2 identity reserved (2026-10-18)
+
+Integrated source `50117129808908c29ca2bca5358851e25eb14141` passed the exact 39-command full gate
+in run `702c8e7e-1aa0-4a84-9806-8bb3e37aaf2e`, tree `d063a381dde86d757272030fb2cb60f2af0a2bfd`
+(2,578.171 seconds). Independent receipt verification matched the candidate fingerprint, source,
+comparison base, dependencies and toolchain, with all 39 commands passing. Node acceptance passed
+908 suites / 16,172 tests (eight suites / 29 tests skipped); frontend passed 181 files. Functional
+browser suites passed 229 + 2 + 12 + 7 cases and visual suites passed 63 + 2 + 13 cases.
+
+The official dry-run/apply workflow confirmed both registry tags absent and reserved **3.15.2**
+for that exact accepted source. The original 3.14.2 reservation remains immutable and unpublished.
+The final ledger/documentation-inclusive tree still requires its own exact gate before push and
+normal merge. Publication, reviewed image-only rollout and Owner acceptance have not occurred.
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
 

@@ -145,6 +145,67 @@ describe('core/report-requests', () => {
     expect(fetch.mock.calls[0][1].signal).toBe(controller.signal);
   });
 
+  it.each([
+    [400, 'REPORT_SCOPE_REQUIRED'], [404, 'REPORT_SCOPE_UNAVAILABLE'],
+    [409, 'REPORT_GENERATION_IN_PROGRESS'], [500, 'REPORT_GENERATION_FAILED'], [500, 'REPORT_VALIDATION_FAILED'],
+    [503, 'REPORT_SAVE_TOO_LARGE'], [503, 'REPORT_RESTORE_BLOCKED'],
+    [503, 'RESIDENT_CONTEXT_UNAVAILABLE'], [503, 'RESIDENT_CONTEXT_AMBIGUOUS']
+  ])('retains the exact known POST status/code pair %s %s without raw server copy', async (status, code) => {
+    const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ error: '<private report text>', code }), { status })));
+    const error = await ports.requestReport({ scopeId: 'custom' }).catch(reason => reason);
+    expect(error.code).toBe(code);
+    expect(error.message).toBe('Reports could not be generated for this scope.');
+    expect(error.message).not.toContain('private');
+  });
+
+  it.each([[400, 'REPORT_SCOPE_REQUIRED'], [404, 'REPORT_SCOPE_UNAVAILABLE'],
+    [503, 'REPORT_LATEST_UNAVAILABLE'], [503, 'REPORT_RESTORE_BLOCKED']])
+  ('retains only read-specific latest errors for %s %s, never progress errors', async (status, code) => {
+    const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ error: '/private/path', code }), { status })));
+    await expect(ports.requestLatestReport({ scopeId: 'custom' })).rejects.toMatchObject({ code });
+    const progress = await ports.requestReportProgress({ scopeId: 'custom', reportId: 'r1' }).catch(error => error);
+    expect(progress.code).toBeUndefined();
+    expect(progress.message).toBe('Reports progress is unavailable.');
+  });
+
+  it.each([
+    [503, { error: 'private', code: 'REPORT_LATEST_UNAVAILABLE' }],
+    [503, { error: 'private', code: 'FUTURE_ERROR' }],
+    [500, { error: 'private', code: 'REPORT_SAVE_FAILED' }],
+    [503, { error: 'private', code: 'REPORT_VALIDATION_FAILED' }],
+    [503, { error: 'private', code: 'REPORT_SAVE_FAILED', details: 'private' }],
+    [503, { outcome: 'unavailable', code: 'RESIDENT_CONTEXT_UNAVAILABLE' }],
+    [503, { error: '', code: 'REPORT_SAVE_FAILED' }],
+    [503, null], [503, []], [503, '{truncated'],
+    [503, { error: 'x'.repeat(4096), code: 'REPORT_SAVE_FAILED' }]
+  ])('does not trust unknown, mismatched, malformed or oversized POST errors: %s %j', async (status, body) => {
+    const ports = createPorts(vi.fn(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })));
+    const error = await ports.requestReport({ scopeId: 'custom' }).catch(reason => reason);
+    expect(error.code).toBeUndefined();
+    expect(error.message).toBe('Reports could not be generated for this scope.');
+  });
+
+  it('bounds streamed bytes without Content-Length and rejects malformed UTF-8 before trusting a code', async () => {
+    const encoder = new TextEncoder();
+    const cases = [
+      [encoder.encode('{"error":"'), encoder.encode('x'.repeat(4096)), encoder.encode('","code":"REPORT_SAVE_FAILED"}')],
+      [encoder.encode('{"error":"'), new Uint8Array([0xff]), encoder.encode('","code":"REPORT_SAVE_FAILED"}')]
+    ];
+    for (const chunks of cases) {
+      const body = new ReadableStream({ start(stream) { chunks.forEach(chunk => stream.enqueue(chunk)); stream.close(); } });
+      const ports = createPorts(vi.fn(async () => new Response(body, { status: 503 })));
+      const error = await ports.requestReport({ scopeId: 'custom' }).catch(reason => reason);
+      expect(error.code).toBeUndefined();
+    }
+  });
+
+  it('never applies POST preservation codes to latest GET or successful-response decoding failures', async () => {
+    const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ error: 'private', code: 'REPORT_SAVE_FAILED' }), { status: 503 })));
+    expect((await ports.requestLatestReport({ scopeId: 'custom' }).catch(error => error)).code).toBeUndefined();
+    const unreadable = createPorts(vi.fn(async () => new Response('{broken', { status: 200 })));
+    await expect(unreadable.requestReport({ scopeId: 'custom' })).rejects.toMatchObject({ code: 'REPORT_RESPONSE_UNREADABLE' });
+  });
+
   it('requires its explicit fetch and terrarium URL dependencies', () => {
     expect(() => createReportRequests({ apiPathForTerrarium: () => '' })).toThrow(/require fetch/);
     expect(() => createReportRequests({ fetch: vi.fn() })).toThrow(/require apiPathForTerrarium/);

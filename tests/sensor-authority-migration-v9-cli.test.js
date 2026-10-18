@@ -48,77 +48,132 @@ function createSeparateBackupDir() {
   return dir;
 }
 
+function cleanupFixture(fixture, backupDir) {
+  if (fixture?.tempDir) {
+    fs.rmSync(fixture.tempDir, { recursive: true, force: true });
+  }
+  if (backupDir) {
+    fs.rmSync(backupDir, { recursive: true, force: true });
+  }
+}
+
 afterEach(() => {
   jest.restoreAllMocks();
 });
 
 describe('migrate-sensor-authority-v9 CLI execution and recovery', () => {
-  test('CLI main dry-run, apply, and verify-forward return 0 and emit sanitized JSON without private paths', async () => {
-    const { tempDir, dbPath } = createV8Fixture();
-    const backupDir = createSeparateBackupDir();
-    const backupPath = path.join(backupDir, 'sensor-authority-backup.db');
+  describe('success workflow independent scenarios', () => {
+    let fixture;
+    let backupDir;
+    let backupPath;
+    let logs;
+    let logger;
 
-    const logs = [];
-    const logger = {
-      log: msg => logs.push(msg),
-      error: () => {}
-    };
-
-    // 1. Dry run via CLI
-    const codeDry = await main({
-      argv: ['--authority-db', dbPath, '--pretty'],
-      logger,
-      dependencies: { fs, path, Database }
+    beforeEach(() => {
+      fixture = createV8Fixture();
+      backupDir = createSeparateBackupDir();
+      backupPath = path.join(backupDir, 'sensor-authority-backup.db');
+      logs = [];
+      logger = {
+        log: msg => logs.push(msg),
+        error: () => {}
+      };
     });
-    expect(codeDry).toBe(0);
-    const parsedDry = JSON.parse(logs[0]);
-    expect(parsedDry.status).toBe('dry_run_success');
-    expect(parsedDry.applied).toBe(false);
-    expect(parsedDry.preflight_sha256).toHaveLength(64);
-    expect(logs[0]).not.toContain(tempDir);
 
-    const token = parsedDry.preflight_sha256;
-    logs.length = 0;
-
-    // 2. Apply via CLI
-    const codeApply = await main({
-      argv: [
-        '--authority-db', dbPath,
-        '--backup-file', backupPath,
-        '--apply',
-        '--expected-preflight-sha256', token,
-        '--offline-confirmation', OFFLINE_CONFIRMATION_PHRASE
-      ],
-      logger,
-      dependencies: { fs, path, Database }
+    afterEach(() => {
+      cleanupFixture(fixture, backupDir);
     });
-    expect(codeApply).toBe(0);
-    const parsedApply = JSON.parse(logs[0]);
-    expect(parsedApply.status).toBe('applied_success');
-    expect(parsedApply.applied).toBe(true);
-    expect(parsedApply.postflight.schema_version).toBe('v9');
-    expect(logs[0]).not.toContain(tempDir);
 
-    logs.length = 0;
-
-    // 3. Verify-forward via CLI
-    const codeVerify = await main({
-      argv: [
-        '--authority-db', dbPath,
-        '--backup-file', backupPath,
-        '--verify-forward',
-        '--expected-preflight-sha256', token
-      ],
-      logger,
-      dependencies: { fs, path, Database }
+    test('CLI main dry-run returns 0 and emits sanitized JSON without private paths', async () => {
+      const codeDry = await main({
+        argv: ['--authority-db', fixture.dbPath, '--pretty'],
+        logger,
+        dependencies: { fs, path, Database }
+      });
+      expect(codeDry).toBe(0);
+      const parsedDry = JSON.parse(logs[0]);
+      expect(parsedDry.status).toBe('dry_run_success');
+      expect(parsedDry.applied).toBe(false);
+      expect(parsedDry.preflight_sha256).toHaveLength(64);
+      expect(logs[0]).not.toContain(fixture.tempDir);
     });
-    expect(codeVerify).toBe(0);
-    const parsedVerify = JSON.parse(logs[0]);
-    expect(parsedVerify.status).toBe('forward_verified_success');
-    expect(parsedVerify.applied).toBe(true);
 
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    fs.rmSync(backupDir, { recursive: true, force: true });
+    describe('apply and verify-forward with scoped preparation', () => {
+      let token;
+
+      beforeEach(async () => {
+        const code = await main({ argv: ['--authority-db', fixture.dbPath, '--pretty'], logger,
+          dependencies: { fs, path, Database } });
+        expect(code).toBe(0);
+        const dry = JSON.parse(logs[0]);
+        expect(dry.status).toBe('dry_run_success');
+        expect(dry.applied).toBe(false);
+        expect(dry.preflight_sha256).toHaveLength(64);
+        expect(logs[0]).not.toContain(fixture.tempDir);
+        token = dry.preflight_sha256;
+        logs.length = 0;
+      });
+
+      test('CLI main apply returns 0 and emits sanitized JSON without private paths', async () => {
+        const codeApply = await main({
+          argv: [
+            '--authority-db', fixture.dbPath,
+            '--backup-file', backupPath,
+            '--apply',
+            '--expected-preflight-sha256', token,
+            '--offline-confirmation', OFFLINE_CONFIRMATION_PHRASE
+          ],
+          logger,
+          dependencies: { fs, path, Database }
+        });
+        expect(codeApply).toBe(0);
+        const parsedApply = JSON.parse(logs[0]);
+        expect(parsedApply.status).toBe('applied_success');
+        expect(parsedApply.applied).toBe(true);
+        expect(parsedApply.postflight.schema_version).toBe('v9');
+        expect(logs[0]).not.toContain(fixture.tempDir);
+      });
+
+      describe('verify-forward independent scenario', () => {
+        beforeEach(async () => {
+          const code = await main({
+            argv: [
+              '--authority-db', fixture.dbPath,
+              '--backup-file', backupPath,
+              '--apply',
+              '--expected-preflight-sha256', token,
+              '--offline-confirmation', OFFLINE_CONFIRMATION_PHRASE
+            ],
+            logger,
+            dependencies: { fs, path, Database }
+          });
+          expect(code).toBe(0);
+          const applied = JSON.parse(logs[0]);
+          expect(applied.status).toBe('applied_success');
+          expect(applied.applied).toBe(true);
+          expect(applied.postflight.schema_version).toBe('v9');
+          expect(logs[0]).not.toContain(fixture.tempDir);
+          logs.length = 0;
+        });
+
+        test('CLI main verify-forward returns 0 and emits sanitized JSON without private paths', async () => {
+          const codeVerify = await main({
+            argv: [
+              '--authority-db', fixture.dbPath,
+              '--backup-file', backupPath,
+              '--verify-forward',
+              '--expected-preflight-sha256', token
+            ],
+            logger,
+            dependencies: { fs, path, Database }
+          });
+          expect(codeVerify).toBe(0);
+          const parsedVerify = JSON.parse(logs[0]);
+          expect(parsedVerify.status).toBe('forward_verified_success');
+          expect(parsedVerify.applied).toBe(true);
+        });
+      });
+    });
   });
 
   test('CLI main returns exit code 2 on usage errors and exit code 1 on operational errors with sanitized stderr JSON', async () => {
@@ -198,90 +253,142 @@ describe('migrate-sensor-authority-v9 CLI execution and recovery', () => {
     expect(codeDefault).toBe(2);
   });
 
-  test('CLI reports forward verification required when success output fails after commit', async () => {
-    const { tempDir, dbPath } = createV8Fixture();
-    const backupDir = createSeparateBackupDir();
-    const backupPath = path.join(backupDir, 'output-failure.db');
-    const dry = await migrateSensorAuthorityV9({ authorityDb: dbPath, apply: false, fs, path, Database });
-    const errors = [];
-    const code = await main({
-      argv: ['--authority-db', dbPath, '--backup-file', backupPath, '--apply',
-        '--expected-preflight-sha256', dry.preflight_sha256,
-        '--offline-confirmation', OFFLINE_CONFIRMATION_PHRASE],
-      logger: { log: () => { throw new Error('output unavailable'); }, error: value => errors.push(JSON.parse(value)) },
-      dependencies: { fs, path, Database }
+  describe('forward verification recovery on commit output failure', () => {
+    let fixture;
+    let backupDir;
+    let backupPath;
+    let token;
+
+    beforeEach(() => {
+      fixture = createV8Fixture();
+      backupDir = createSeparateBackupDir();
+      backupPath = path.join(backupDir, 'output-failure.db');
     });
-    expect(code).toBe(1);
-    expect(errors).toEqual([{ status: 'error', code: 'SENSOR_AUTHORITY_FORWARD_VERIFICATION_REQUIRED' }]);
-    await expect(migrateSensorAuthorityV9({ authorityDb: dbPath, backupFile: backupPath, verifyForward: true,
-      expectedPreflightSha256: dry.preflight_sha256, fs, path, Database })).resolves.toMatchObject({ status: 'forward_verified_success' });
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    fs.rmSync(backupDir, { recursive: true, force: true });
+
+    beforeEach(async () => {
+      const dry = await migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, apply: false, fs, path, Database });
+      token = dry.preflight_sha256;
+    });
+
+    afterEach(() => {
+      cleanupFixture(fixture, backupDir);
+    });
+
+    test('CLI reports forward verification required when success output fails after commit', async () => {
+      const errors = [];
+      const code = await main({
+        argv: ['--authority-db', fixture.dbPath, '--backup-file', backupPath, '--apply',
+          '--expected-preflight-sha256', token,
+          '--offline-confirmation', OFFLINE_CONFIRMATION_PHRASE],
+        logger: { log: () => { throw new Error('output unavailable'); }, error: value => errors.push(JSON.parse(value)) },
+        dependencies: { fs, path, Database }
+      });
+      expect(code).toBe(1);
+      expect(errors).toEqual([{ status: 'error', code: 'SENSOR_AUTHORITY_FORWARD_VERIFICATION_REQUIRED' }]);
+      await expect(migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, backupFile: backupPath, verifyForward: true,
+        expectedPreflightSha256: token, fs, path, Database })).resolves.toMatchObject({ status: 'forward_verified_success' });
+    });
   });
 
-  test.each(['close', 'permissions'])('post-commit %s failure requires forward verification and remains recoverable', async failure => {
-    const { tempDir, dbPath } = createV8Fixture();
-    const backupDir = createSeparateBackupDir();
-    const backupPath = path.join(backupDir, `${failure}-failure.db`);
-    const dry = await migrateSensorAuthorityV9({ authorityDb: dbPath, apply: false, fs, path, Database });
-    let DatabaseImpl = Database;
-    let step;
-    if (failure === 'close') {
-      DatabaseImpl = function CloseFailDatabase(...args) {
-        const db = new Database(...args);
-        const close = db.close.bind(db);
-        db.close = () => {
-          const version = db.open ? db.pragma('user_version', { simple: true }) : 0;
-          close();
-          if (version === 9) throw new Error('close failed after commit');
+  describe('post-commit failure requiring forward verification', () => {
+    let fixture;
+    let backupDir;
+    let token;
+
+    beforeEach(() => {
+      fixture = createV8Fixture();
+      backupDir = createSeparateBackupDir();
+    });
+
+    beforeEach(async () => {
+      const dry = await migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, apply: false, fs, path, Database });
+      token = dry.preflight_sha256;
+    });
+
+    afterEach(() => {
+      cleanupFixture(fixture, backupDir);
+    });
+
+    test.each(['close', 'permissions'])('post-commit %s failure requires forward verification and remains recoverable', async failure => {
+      const backupPath = path.join(backupDir, `${failure}-failure.db`);
+      let DatabaseImpl = Database;
+      let step;
+      if (failure === 'close') {
+        DatabaseImpl = function CloseFailDatabase(...args) {
+          const db = new Database(...args);
+          const close = db.close.bind(db);
+          db.close = () => {
+            const version = db.open ? db.pragma('user_version', { simple: true }) : 0;
+            close();
+            if (version === 9) throw new Error('close failed after commit');
+          };
+          return db;
         };
+      } else {
+        step = name => { if (name === 'v9-after-commit') fs.chmodSync(fixture.dbPath, 0o640); };
+      }
+      await expect(migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, backupFile: backupPath, apply: true,
+        expectedPreflightSha256: token, offlineConfirmation: OFFLINE_CONFIRMATION_PHRASE,
+        fs, path, Database: DatabaseImpl, step })).rejects.toMatchObject({ code: 'SENSOR_AUTHORITY_FORWARD_VERIFICATION_REQUIRED' });
+      fs.chmodSync(fixture.dbPath, 0o600);
+      await expect(migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, backupFile: backupPath, verifyForward: true,
+        expectedPreflightSha256: token, fs, path, Database })).resolves.toMatchObject({ status: 'forward_verified_success' });
+    });
+  });
+
+  describe('already-V9 cases with scoped V9 apply preparation', () => {
+    let fixture;
+    let backupDir;
+    let backupPath;
+    let token;
+
+    beforeEach(() => {
+      fixture = createV8Fixture();
+      backupDir = createSeparateBackupDir();
+      backupPath = path.join(backupDir, 'already-v9.db');
+    });
+
+    beforeEach(async () => {
+      const dry = await migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, apply: false, fs, path, Database });
+      token = dry.preflight_sha256;
+    });
+
+    beforeEach(async () => {
+      const applied = await migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, backupFile: backupPath, apply: true,
+        expectedPreflightSha256: token, offlineConfirmation: OFFLINE_CONFIRMATION_PHRASE, fs, path, Database });
+      expect(applied.status).toBe('applied_success');
+      expect(applied.postflight.schema_version).toBe('v9');
+    });
+
+    afterEach(() => {
+      cleanupFixture(fixture, backupDir);
+    });
+
+    test.each([
+      ['direct verify-forward close', 'verify', 'close'],
+      ['already-V9 apply permission', 'apply', 'permissions']
+    ])('%s failure is classified and a clean forward verification succeeds', async (_name, mode, failure) => {
+      const DatabaseImpl = function FinalizationFailDatabase(file, options) {
+        const db = new Database(file, options);
+        if (file === fixture.dbPath) {
+          const close = db.close.bind(db);
+          db.close = () => {
+            close();
+            if (failure === 'close') throw new Error('verified V9 close failed');
+            fs.chmodSync(fixture.dbPath, 0o640);
+          };
+        }
         return db;
       };
-    } else {
-      step = name => { if (name === 'v9-after-commit') fs.chmodSync(dbPath, 0o640); };
-    }
-    await expect(migrateSensorAuthorityV9({ authorityDb: dbPath, backupFile: backupPath, apply: true,
-      expectedPreflightSha256: dry.preflight_sha256, offlineConfirmation: OFFLINE_CONFIRMATION_PHRASE,
-      fs, path, Database: DatabaseImpl, step })).rejects.toMatchObject({ code: 'SENSOR_AUTHORITY_FORWARD_VERIFICATION_REQUIRED' });
-    fs.chmodSync(dbPath, 0o600);
-    await expect(migrateSensorAuthorityV9({ authorityDb: dbPath, backupFile: backupPath, verifyForward: true,
-      expectedPreflightSha256: dry.preflight_sha256, fs, path, Database })).resolves.toMatchObject({ status: 'forward_verified_success' });
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    fs.rmSync(backupDir, { recursive: true, force: true });
-  });
-
-  test.each([
-    ['direct verify-forward close', 'verify', 'close'],
-    ['already-V9 apply permission', 'apply', 'permissions']
-  ])('%s failure is classified and a clean forward verification succeeds', async (_name, mode, failure) => {
-    const { tempDir, dbPath } = createV8Fixture();
-    const backupDir = createSeparateBackupDir();
-    const backupPath = path.join(backupDir, 'already-v9.db');
-    const dry = await migrateSensorAuthorityV9({ authorityDb: dbPath, apply: false, fs, path, Database });
-    await migrateSensorAuthorityV9({ authorityDb: dbPath, backupFile: backupPath, apply: true,
-      expectedPreflightSha256: dry.preflight_sha256, offlineConfirmation: OFFLINE_CONFIRMATION_PHRASE, fs, path, Database });
-    const DatabaseImpl = function FinalizationFailDatabase(file, options) {
-      const db = new Database(file, options);
-      if (file === dbPath) {
-        const close = db.close.bind(db);
-        db.close = () => {
-          close();
-          if (failure === 'close') throw new Error('verified V9 close failed');
-          fs.chmodSync(dbPath, 0o640);
-        };
-      }
-      return db;
-    };
-    const input = { authorityDb: dbPath, backupFile: backupPath, expectedPreflightSha256: dry.preflight_sha256,
-      fs, path, Database: DatabaseImpl };
-    if (mode === 'verify') input.verifyForward = true;
-    else Object.assign(input, { apply: true, offlineConfirmation: OFFLINE_CONFIRMATION_PHRASE });
-    await expect(migrateSensorAuthorityV9(input)).rejects.toMatchObject({ code: 'SENSOR_AUTHORITY_FORWARD_VERIFICATION_REQUIRED' });
-    fs.chmodSync(dbPath, 0o600);
-    await expect(migrateSensorAuthorityV9({ authorityDb: dbPath, backupFile: backupPath, verifyForward: true,
-      expectedPreflightSha256: dry.preflight_sha256, fs, path, Database })).resolves.toMatchObject({ status: 'forward_verified_success' });
-    fs.rmSync(tempDir, { recursive: true, force: true });
-    fs.rmSync(backupDir, { recursive: true, force: true });
+      const input = { authorityDb: fixture.dbPath, backupFile: backupPath, expectedPreflightSha256: token,
+        fs, path, Database: DatabaseImpl };
+      if (mode === 'verify') input.verifyForward = true;
+      else Object.assign(input, { apply: true, offlineConfirmation: OFFLINE_CONFIRMATION_PHRASE });
+      await expect(migrateSensorAuthorityV9(input)).rejects.toMatchObject({ code: 'SENSOR_AUTHORITY_FORWARD_VERIFICATION_REQUIRED' });
+      fs.chmodSync(fixture.dbPath, 0o600);
+      await expect(migrateSensorAuthorityV9({ authorityDb: fixture.dbPath, backupFile: backupPath, verifyForward: true,
+        expectedPreflightSha256: token, fs, path, Database })).resolves.toMatchObject({ status: 'forward_verified_success' });
+    });
   });
 
   test('runIfMain executes main and assigns process.exitCode', async () => {

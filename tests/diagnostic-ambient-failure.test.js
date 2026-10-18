@@ -7,10 +7,17 @@ test('an ambient calculation failure degrades that evidence without discarding t
   jest.resetModules();
   jest.doMock('../lib/sensor-report-telemetry', () => {
     const actual = jest.requireActual('../lib/sensor-report-telemetry');
-    return { ...actual, analyzeSensorTelemetryEvidence: options => {
-      if (options.terrariumHistory === ambient) throw failure;
-      return actual.analyzeSensorTelemetryEvidence(options);
-    } };
+    return {
+      ...actual,
+      analyzeSensorTelemetryEvidenceAsync: async options => {
+        if (options.terrariumHistory === ambient || options.isAmbient) throw failure;
+        return actual.analyzeSensorTelemetryEvidenceAsync(options);
+      },
+      analyzeSensorTelemetryEvidence: options => {
+        if (options.terrariumHistory === ambient || options.isAmbient) throw failure;
+        return actual.analyzeSensorTelemetryEvidence(options);
+      }
+    };
   });
   try {
     const { createDiagnosticTelemetryReport } = require('../lib/diagnostic-telemetry');

@@ -180,8 +180,8 @@ test('report_id alias and missing initial progress entry use one report-id save-
     { sensors: 'false', report_id: 'legacy-report-id' }, 'coverage-enclosure');
   expect(legacyAliasResult.body.status).toBe('saved');
   expect(progressDuringPublish).toMatchObject({
-    status: 'generating', stage: 'saving', action: 'Saving report', pct: 97,
-    completed_units: 0, total_units: 1, unit: 'report'
+    status: 'generating', stage: 'saving', action: 'Saving report', pct: 87,
+    completed_units: 1, total_units: 2, unit: 'work_items'
   });
   expect(service.reportProgressExact('coverage-enclosure', 'legacy-report-id')).toEqual({ status: 'idle' });
 });
@@ -223,7 +223,7 @@ test('report validator failure preserves the previous slot and cleans the same r
       });
       const result = await service.generateLatestReport(paths,
         { sensors: 'false', reportId: 'validator-rejects' }, 'coverage-enclosure');
-      expect(result).toMatchObject({ status: 500, body: { code: 'REPORT_GENERATION_FAILED' } });
+      expect(result).toMatchObject({ status: 500, body: { code: 'REPORT_VALIDATION_FAILED' } });
       expect(store.publish).not.toHaveBeenCalled();
       expect(service.reportProgressExact('coverage-enclosure', 'validator-rejects')).toEqual({ status: 'idle' });
     } finally {

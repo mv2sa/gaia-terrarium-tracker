@@ -3,6 +3,7 @@ import { bindReports, enterReports, invalidateReports } from '../../public/app/f
 import { generateReport } from '../../public/app/features/reports/request.js';
 import { blockingReasons } from '../../public/app/core/unload-guard.js';
 import { renderProgress } from '../../public/app/features/reports/progress.js';
+import { loadLatestReport } from '../../public/app/features/reports/latest.js';
 import {
   element,
   deferred,
@@ -456,14 +457,15 @@ describe('Reports request identity and cleanup', () => {
     expect(document.querySelector('#reports-progress progress')).toBeNull();
   });
 
-  it('uses monotonic legacy stage checkpoints rather than a stage work ratio', () => {
+  it('holds confirmed progress without a server percentage instead of guessing stage checkpoints or ratios', () => {
     renderProgress(document, {}, { reset: true });
+    renderProgress(document, { pct: 37 });
     renderProgress(document, { stage: 'calculation', completed_units: 1, total_units: 100, unit: 'windows' });
-    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('37');
     renderProgress(document, { stage: 'acquisition', completed_units: 100, total_units: 100, unit: 'history_rows' });
-    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('37');
     renderProgress(document, { action: 'Waiting for evidence', completed_units: 5, total_units: null, unit: 'history_rows' });
-    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('37');
     expect(element('reports-progress-units').textContent).toContain('5 history rows completed');
   });
   it('keeps unit-only updates outside the live stage and updates each actual stage transition once', async () => {
@@ -554,7 +556,7 @@ describe('Reports request identity and cleanup', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('starts at zero, reports real stage checkpoints without elapsed estimates, and survives progress failures', async () => {
+  it('starts at zero, reports real activity without elapsed estimates, and survives progress failures', async () => {
     vi.useFakeTimers();
     const gate = deferred();
     ctx.deps.requestReport.mockReturnValue(gate.promise);
@@ -620,18 +622,22 @@ describe('Reports request identity and cleanup', () => {
     expect(element('reports-result').hidden).toBe(false);
   });
 
-  it('bounds the whole request including decoding, releases all guards, and allows manual retry', async () => {
+  it('bounds the whole request including decoding and requires a saved-report check before a new manual generation', async () => {
     vi.useFakeTimers();
     ctx.deps.requestReport.mockImplementation(() => new Promise(() => {}));
     const pending = generateReport(ctx, selected('orchard'));
     await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
     await pending;
-    expect(element('reports-error').textContent).toContain('timed out after 20 minutes');
-    expect(element('btn-generate-report').textContent).toBe('Retry report');
+    expect(element('reports-error').textContent).toContain('No report result was received within 20 minutes');
+    expect(element('btn-generate-report').disabled).toBe(true);
+    expect(element('btn-reload-report').textContent).toBe('Check saved report');
     expect(blockingReasons()).not.toContain('data-report');
     expect(vi.getTimerCount()).toBe(0);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     ctx.deps.requestReport.mockResolvedValue(snapshot());
+    await generateReport(ctx, selected('orchard'));
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await loadLatestReport(ctx);
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-error').hidden).toBe(true);
     expect(element('reports-result').hidden).toBe(false);
@@ -650,7 +656,8 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
     await pending;
     expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(true);
-    expect(element('reports-error').textContent).toContain('timed out');
+    expect(element('reports-error').textContent).toContain('No report result was received within 20 minutes');
+    expect(element('btn-generate-report').disabled).toBe(true);
     expect(ctx.state.dataReportGenerating).toBe(false);
     expect(blockingReasons()).not.toContain('data-report');
     expect(vi.getTimerCount()).toBe(0);
@@ -679,7 +686,8 @@ describe('Reports request identity and cleanup', () => {
     ctx.deps.requestReport.mockRejectedValueOnce(new Error('/private/token secret')).mockResolvedValueOnce({ markdown: '# Incomplete' });
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-error').textContent).not.toContain('secret');
-    expect(element('btn-generate-report').disabled).toBe(false);
+    expect(element('btn-generate-report').disabled).toBe(true);
+    await loadLatestReport(ctx);
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-error').textContent).toContain('could not be read');
     expect(element('reports-result').hidden).toBe(true);

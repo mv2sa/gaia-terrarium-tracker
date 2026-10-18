@@ -1,7 +1,6 @@
 const STAGES = Object.freeze({ acquisition: 'Reading retained evidence', calculation: 'Calculating climate evidence',
   records: 'Preparing saved records', formatting: 'Formatting report', saving: 'Saving report' });
-const CHECKPOINTS = Object.freeze({ acquisition: 0, calculation: 40, records: 75, formatting: 90, saving: 97 });
-const UNITS = Object.freeze({ history_rows: 'history rows', windows: 'windows', sections: 'sections', report: 'reports' });
+const UNITS = Object.freeze({ history_rows: 'history rows', windows: 'windows', sections: 'sections', report: 'reports', work_items: 'work items' });
 
 function safeAction(value) {
   if (typeof value !== 'string') return '';
@@ -22,7 +21,7 @@ export function renderProgress(doc, data, { reset = false, complete = false } = 
   const bar = doc.getElementById('reports-progress-bar');
   const confirmed = Number(bar.getAttribute('aria-valuenow')) || 0;
   const pct = typeof data?.pct === 'number' && Number.isFinite(data.pct) && data.pct >= 0 && data.pct <= 99
-    ? data.pct : Object.hasOwn(CHECKPOINTS, data?.stage) && !Object.hasOwn(data, 'pct') ? CHECKPOINTS[data.stage] : confirmed;
+    ? data.pct : confirmed;
   const value = complete ? 100 : reset ? 0 : Math.max(confirmed, pct);
   bar.setAttribute('aria-valuenow', String(value));
   bar.setAttribute('aria-valuetext', `${value}% · ${text}`);

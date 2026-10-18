@@ -1,6 +1,7 @@
 import { validateSnapshot } from './view-model.js';
 import { renderReport } from './render.js';
 import { clearResult, workspaceKey } from './request.js';
+import { latestFailureMessage } from './errors.js';
 
 function publishSnapshot(ctx, snapshot) {
   const view = ctx.state.reportsView;
@@ -39,6 +40,7 @@ export async function loadLatestReport(ctx) {
   const doc = ctx.deps.document;
   const status = doc.getElementById('reports-snapshot-status');
   const reload = doc.getElementById('btn-reload-report');
+  const checkingOutcome = view.saveUncertain;
   reload.disabled = true;
   status.textContent = 'Loading the latest saved report…';
   status.hidden = false;
@@ -62,17 +64,18 @@ export async function loadLatestReport(ctx) {
       publishSnapshot(ctx, snapshot);
       status.textContent = 'Latest saved snapshot loaded. Its dates and selections may differ from the controls above.';
     }
+    if (!current()) return;
+    if (checkingOutcome) status.textContent += ' This shows what is saved now; an earlier request may still be running. Any new generation must be started manually.';
     view.saveUncertain = false;
     reload.textContent = 'Reload saved report';
+    doc.getElementById('btn-generate-report').textContent = 'Generate report';
     doc.getElementById('btn-generate-report').disabled = false;
     doc.getElementById('reports-error').hidden = true;
   } catch (error) {
     if (!current()) return;
-    status.textContent = error?.message === 'REPORT_RESPONSE_INVALID'
-      ? 'The saved report could not be read. Reload to check it again; no report was generated.'
-      : 'The latest saved report could not be loaded. Reload to try again; no report was generated.';
+    status.textContent = latestFailureMessage(error);
     if (view.result) status.textContent += ' The snapshot already shown is still available to download.';
-    if (view.saveUncertain) status.textContent += ' It may not be the latest saved report.';
+    if (view.saveUncertain) status.textContent += ' The result of the earlier request is still unconfirmed. Any snapshot shown may not be the latest saved report.';
   } finally {
     clearTimeout(deadline);
     controller.abort();

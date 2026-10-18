@@ -1,6 +1,7 @@
 import { validateSnapshot } from './view-model.js';
 import { renderReport } from './render.js';
 import { renderProgress } from './progress.js';
+import { reportFailure, showReportFailure } from './errors.js';
 
 const DEADLINE_MS = 20 * 60 * 1000;
 const POLL_MS = 1000;
@@ -19,16 +20,6 @@ export function clearResult(doc) {
 function elapsed(ms) {
   const seconds = Math.floor(ms / 1000);
   return seconds < 60 ? `${seconds}s elapsed` : `${Math.floor(seconds / 60)}m ${seconds % 60}s elapsed`;
-}
-
-function failureMessage(error) {
-  if (error?.code === 'REPORT_SAVE_FAILED') return 'The new report could not be saved. The previous server snapshot was not replaced. Reload the saved report or try generation again.';
-  if (error?.code === 'REPORT_SAVE_UNCERTAIN') return 'The new report may have been saved, but saving could not be confirmed. Check the saved report before generating again. The snapshot shown may not be the latest.';
-  if (['REPORT_IN_PROGRESS', 'REPORT_GENERATION_IN_PROGRESS'].includes(error?.code)) return 'A report is already being generated for this enclosure. Wait, then reload the saved report or try again.';
-  if (error?.code === 'REPORT_TIMEOUT') return 'Report generation timed out after 20 minutes. Nothing was downloaded. Try again or choose a shorter range.';
-  if (error?.message === 'REPORT_RESPONSE_INVALID') return 'The report response could not be read. Try again.';
-  if (error?.code === 'DATA_REPORT_RANGE_INVALID') return 'The server could not use this date range. Review the dates and try again.';
-  return 'The report could not be generated. Your records are unchanged. Try again.';
 }
 
 export async function generateReport(ctx, selection) {
@@ -123,12 +114,13 @@ export async function generateReport(ctx, selection) {
     button.textContent = 'Generate report';
   } catch (error) {
     if (!current() || error?.code === 'REPORT_CANCELLED') return;
-    errorNode.textContent = failureMessage(error);
-    errorNode.hidden = false;
-    view.saveUncertain = error?.code === 'REPORT_SAVE_UNCERTAIN';
+    const failure = reportFailure(error);
+    showReportFailure(errorNode, failure);
+    // Also gates unknown POST outcomes: losing a response does not undo a save.
+    view.saveUncertain = failure.checkFirst;
     doc.getElementById('btn-reload-report').textContent = view.saveUncertain ? 'Check saved report' : 'Reload saved report';
-    status.textContent = view.saveUncertain ? '' : `Report generation failed.${view.result ? ' The previously loaded snapshot is still shown.' : ''} Retry is available.`;
-    status.hidden = view.saveUncertain;
+    status.textContent = '';
+    status.hidden = true;
     button.textContent = view.saveUncertain ? 'Generate report' : 'Retry report';
   } finally {
     cleanup();

@@ -194,13 +194,13 @@ test('real-reader structured output uses measured RH thresholds and plain saved 
 test('work counts are observed after real collection/construction, with correct windows and formatting order', async () => {
   const fixture = reviewFixture();
   const result = await fixture.service.buildReport(fixture.tPaths, fixture.query);
-  expect(fixture.getNoteRead()).toMatchObject({ stage: 'records', completed_units: 0 });
+  expect(fixture.getNoteRead()).toMatchObject({ stage: 'records', completed_units: 3, total_units: 5 });
   expect(result.body.telemetry.details.history).toMatchObject({ status: 'ok', error_code: null });
   const records = fixture.progress.filter(item => item.stage === 'records');
-  expect(records.at(-1)).toMatchObject({ completed_units: result.body.sections.length, total_units: result.body.sections.length });
+  expect(records.at(-1)).toMatchObject({ completed_units: 5, total_units: 5 });
   const calculation = fixture.progress.filter(item => item.stage === 'calculation');
-  expect(calculation.at(-1).completed_units).toBe(result.body.telemetry.details.evidence.windows.length);
-  expect(calculation.at(-1).total_units).toBe(result.body.telemetry.details.evidence.windows.length);
+  expect(calculation.at(-1).completed_units).toBe(calculation.at(-1).total_units);
+  expect(calculation.at(-1).total_units).toBeGreaterThan(0);
   const formatting = fixture.progress.filter(item => item.stage === 'formatting');
   expect(formatting[0].completed_units).toBe(0);
   expect(formatting.at(-1).completed_units).toBe(1);

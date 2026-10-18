@@ -51,12 +51,23 @@ the selected period's end date, file mtime or wall-clock ordering. Revalidate sc
 restore-maintenance state before publication. This is the supported single-Node writer boundary,
 not a cross-replica coordination claim.
 
-Fatal compilation/validation and definite pre-publication storage failure preserve the prior slot.
+Fatal compilation (`REPORT_GENERATION_FAILED`), server pre-publication validation
+(`REPORT_VALIDATION_FAILED`) and definite pre-publication storage failure preserve the prior slot.
+`REPORT_SAVE_TOO_LARGE` identifies the existing whole-artifact limit; never truncate evidence.
 `REPORT_SAVE_FAILED` must not claim success. After rename, failure to confirm durability is
 `REPORT_SAVE_UNCERTAIN`: publication may have happened. Never falsely claim that the old report
 is still selected, and never retry POST automatically. Reconcile with a validated latest read;
 an unreadable outcome remains visibly unresolved. Response-transport loss after durable commit
 does not undo that commit. Restart preserves the last completed snapshot, not unfinished work.
+
+Unknown POST codes, malformed/unreadable success responses, browser validation, network loss and
+client deadline are unconfirmed outcomes, not proof of failed generation or an unchanged server slot.
+Like uncertain saves, they require **Check saved report** before another manual generation. Failed,
+malformed or timed-out latest checks remain unresolved; draft edits cannot release the gate. A valid
+latest read establishes only the saved slot available now and may enable a new manual request. It
+does not prove that disconnected work stopped; a subsequent manual POST may still receive the active
+generation conflict. Never queue/replay POST. Already loaded same-scope downloads keep their exact
+original Markdown and metadata; their availability does not assert they are the current server slot.
 
 ## Browser lifecycle and evidence
 
