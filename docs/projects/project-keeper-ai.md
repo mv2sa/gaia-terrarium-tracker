@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports reliability code approved; 3.14.2 reserved for e02a5d44; exact integrated full gate pending before merge/publication."
-next: "Pass exact full gate, merge, publish and deploy Reports app-only; Owner Android/Gaia checks and Keeper retest remain separate."
+current: "Reports code approved; initial full gate failed; upstream 222a6daa integrated for fresh validation. Reserved 3.14.2 remains unpublished."
+next: "Gate the corrected candidate, select a fresh source-bound release, then merge/publish/deploy; Owner Android/Gaia and Keeper checks remain separate."
 updated: "2026-10-18"
 ---
 
@@ -137,6 +137,34 @@ The source checkpoint and reservation/documentation checkpoint remain in one int
 branch; the final candidate still requires its exact full local gate before push and normal merge.
 Publication must build that reserved source, not an uncommitted checkout or a later documentation
 revision. Publication and deployment have not occurred; the known healthy rollback remains 3.14.1.
+
+### Integrated gate recovery and upstream reconciliation (2026-10-18)
+
+The first exact integrated attempt at `06e7fe2b` failed and remains failed evidence: the Node corpus
+reported six failed suites, 12 failed tests, 893 passed suites, 16,035 passed tests and 29 skipped
+tests. One deterministic failure came from the new issue reference: the retained-internal rename
+inventory expected four tracker URLs rather than five. That inventory entry and rationale were
+corrected without changing its classification; the normal checker and targeted real-repository
+regression passed.
+
+An independent read-only environment review recommended process-local fixture validation rather
+than weakening checks. The parent reran the unchanged permission and timeout suites sequentially:
+108 tests passed and one remained skipped, with the existing deadlines intact. No backup
+implementation, live records, retention, credential or deployment settings were changed for this
+diagnosis. The original failing gate was not promoted to a pass.
+
+While validation ran, upstream milestone PR #957 merged at `222a6daa`. Its separate owner-reviewed
+C08-a delivery includes explicit permission-fixture modes and split negative scenarios under
+unchanged deadlines, with its own recorded 39-command acceptance. It was merged unchanged into the
+Reports integration branch. The only conflict was resolved by preserving the complete upstream
+release-ledger prefix and retaining the original 3.14.2 reservation verbatim after it. No backup
+implementation investigation or held production operation was performed by this Reports slice.
+
+The original **3.14.2 → `e02a5d44`** reservation remains immutable, unused and unpublished. It will not
+identify the corrected/integrated candidate or inherit that candidate's acceptance. A fresh release
+identity will be selected through the normal workflow only after the corrected source passes its
+exact gate; the upstream 3.15.0 reservation is also preserved. Current live preflight still reports
+healthy 3.14.1, format 2; no Reports deployment has occurred.
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
 
