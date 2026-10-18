@@ -2,12 +2,89 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
-current: "Manual B staging complete; remaining roadmap organized into bounded-session cards; operational holds unchanged"
-next: "Review/select a bounded card (recommended C08-a); implementation requires an explicit scoped dispatch"
-updated: "2026-10-17"
+current: "C08-a native qualification passed 314 tests at strict coverage; source independently approved; release and delivery pending"
+next: "Run exact C08-a release gate, deliver and verify the authorized image-only checkpoint; C08-b remains unselected"
+updated: "2026-10-18"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## C08-a bounded manual restore capacity admission (2026-10-17)
+
+### Qualified source; release acceptance pending (2026-10-18)
+
+The final parent-controlled generated-data/native run passed **314 tests across 27 suites**, with
+zero skips and strict **100% statements, branches, functions and lines** for all five changed
+backend modules. It includes actual capture, original-point restoration, application startup and
+HTTP/restart proof, same-job recovery and the focused capacity failure matrix. This is isolated
+staging evidence, not physical storage, NAS, live-data, target-hardware or full F/I qualification.
+
+Independent security re-review approved token-bound lock/error behavior. Final independent correctness
+review approved the source and phase-peak accounting: shared pools gate the maximum justified
+concurrent phase total, not a false sum of continuity scratch with later media. The extracted context
+validator, canonical serialization and history-root helper were AST-equivalent to baseline; moving
+them and the existing error helpers preserved readable source without increasing budgets.
+
+The inherited cumulative edge test was split into 16 independent scenarios under the unchanged
+60,000 ms deadline. Parent AST comparison preserved all 93 original scenario statements exactly;
+the complete edge file passed all 20 tests, and the native coverage run includes them. Historical
+timeouts and the earlier insufficient-coverage run remain failed diagnostics, not retroactive passes.
+The five-suite capacity group separately passed 58 tests with full capacity-module coverage; the
+three source-binding suites passed 83 tests without digest or capability changes.
+
+The exact documentation-inclusive release gate, immutable release reservation, PR/merge, image
+publication, deployed revision/health/preservation checks and safe owned cleanup remain pending.
+Actual delivery identities belong in the milestone PR and retained receipts only after they exist.
+
+The Owner selected and authorized the planned C08-a manual Strategy B restore slice through
+implementation, independent verification/review, normal PR delivery and safe cleanup. The existing
+export advisory policy is explicitly extended to this restore card: unknown, provisional,
+root/unverified or estimated capacity is advisory; only demonstrable insufficiency blocks. No
+reserve floor, bypass flag, quota increase or complete-operation sufficiency guarantee is introduced.
+
+The single integration owner coordinates one implementation lane over the existing manual recovery
+service/materializer and focused tests. Admission belongs before engine payload extraction and
+before destination roots, recovery evidence or restored payloads are written. Scratch, staged upload
+and destination allocations must account for shared filesystems without counting already-allocated
+bytes twice. Existing durable checkpoints, job identity, cancellation, owned cleanup and fail-closed
+resume remain binding. No sensor-recovery-internal edits or unrelated staged work are included.
+
+Baseline at `b79c3f5b26fad14c646e9f0189a6867ff4a2f0e7` passed 77 tests across the three capacity
+suites, materializer and manual-workflow suite using borrowed dependencies (focused diagnostic,
+not full-gate proof). Independent review, strict changed-module coverage, the exact integrated
+local gate with all three visuals, delivery and merged-source verification remain pending.
+
+The first parent native generated-data run passed 272 tests across 22 suites with zero skips,
+including application startup and same-job resume, but its selected corpus did not reach strict
+changed-module coverage (95.11% statements, 92.71% branches). That command remains failed;
+the initial component-only coverage claim is not release acceptance. The integration owner is
+reconciling the independent correctness/security reviews before candidate freeze and complete
+focused coverage; one unused import also remains to be corrected.
+
+Both independent reviews requested changes on the initial candidate. Required corrections cover
+process-owned, lock-store-scoped retry authority (a same-PID foreign lock was independently
+reproduced), preservation of notes/DLA disk-full classification, byte rather than file-count preview
+metrics, advisory treatment of transformed source sizes, fresh post-upload admission, future
+continuity scratch/bootstrap allocations, and verified resume accounting without recounting existing
+output. Passing native happy paths do not waive these negative cases. The original implementation
+lane owns the bounded correction; no release candidate or deployment is accepted at this checkpoint.
+
+After the second implementation under-delivered, the parent took over the remaining bounded repairs.
+Parent acceptance now passes all 56 C08-a regressions across five suites, including actual notes
+atomic-write disk exhaustion, completed-category/absent-marker retry, retained-token replacement,
+independent continuity scratch, scratch/staging pooling and partial allocation accounting. Independent
+security re-review approves the exact checked source; correctness re-review, investigation of an
+existing combined materializer-edge timeout, strict changed-module coverage and release acceptance
+remain open. No deadline, assertion or gate failure is waived. The retained deployment helper/envelope
+hashes match the prior independently reviewed rollout, and its 171 synthetic tests pass; release-specific
+binding and deployment are still pending.
+
+App-image deployment is authorized only after review, required gates and merge at this observable
+checkpoint, preserving the running nine-mount, two-Compose-file topology, non-root identity,
+format 2, MTU 1280 and current backup configuration. The running 3.14.1 image remains the rollback
+baseline until an actual qualified release is published. This is not permission for backup activation,
+live-data restore/rehearsal, engine adoption, trust activation, schema migration, retention changes,
+full F/I, C03 or cleanup of uncertain resources. C08-b and every later card remain unselected.
 
 ## Bounded-session planning and dependency ordering (2026-10-17)
 

@@ -124,3 +124,50 @@ Manual post-deployment inspection is read-only: in an existing Owner session, in
 to `GET /api/backup/export/options` for additive `capacity` metadata and unchanged limits. Do not create
 an export or restore merely to inspect capacity. Availability is a point-in-time observation, not a
 reservation, destination activation, complete size estimate or write-permission guarantee.
+
+## C08-a manual Strategy B restore admission
+
+This separately authorized card extends the advisory policy above to the existing manual native-point
+preview/apply workflow. The original selective-export contract remains unchanged. Legacy synchronous,
+ordinary upload-job and protected-profile restore paths are not silently included in this rollout;
+destination adapters and full C08 completion remain C08-b work.
+
+### Admission boundaries
+
+- Probe the actual operation scratch filesystem after validating the selected native point and before
+  invoking engine payload extraction, for both preview and apply.
+- Recheck additional staging/output allocations before publishing restored roots, evidence or payload.
+  A preview is not a reservation and cannot substitute for apply-time measurements.
+- Treat scratch, staged upload and destination roots sharing a verified filesystem as one capacity
+  pool for concurrent future allocations. Already allocated scratch/upload/output bytes are reflected
+  in current free space, not added to future demand again. Distinct filesystems are assessed separately.
+  Use the maximum of justified phase totals, not the sum of allocations that never coexist: the
+  continuity ZIP is removed before profile/media copying and format bootstrap, while the staged
+  upload persists through both phases.
+- Keep exact decimal-string byte metrics. Missing, malformed, provisional, root/unverified and
+  estimated measurements remain visibly unknown/advisory; they never become invented sufficiency.
+- Only a justified additional-output lower bound can establish insufficiency. Plan estimates, DLA
+  NDJSON sizes, SQLite page assumptions and quota maxima are not exact final filesystem demand.
+  There is no new reserve margin, override bypass or quota increase.
+
+### Refusal and recovery
+
+Demonstrable insufficiency is reported as a restore-specific disk-full failure, not an export error.
+Admission refusal before destination publication leaves its payload/evidence unchanged. Owned scratch
+and control records may exist; the contract does not claim request-wide rollback or zero residue after
+arbitrary runtime/cleanup faults. Raw host paths and filesystem error details are not public metadata.
+
+An interrupted restore retains its existing job identity, verified checkpoints and required lock. A
+capacity refusal must not discard the journal, unlock earlier partial output or count completed work
+as new allocation. An explicit same-job retry remeasures capacity; ordinary checkpoint validation
+still decides what may safely be reused. Runtime `ENOSPC`, cancellation and owned cleanup protections
+remain necessary because other writers can consume space immediately after admission.
+
+### Evidence boundary
+
+Generated-fixture tests must independently control insufficient/adequate/unknown capacity, device
+identity and capacity changes. They assert extraction is not invoked on scratch refusal, destination
+and source/sentinel bytes remain unchanged on output refusal, shared-volume accounting is not doubled,
+and existing cancellation/resume behavior survives. Strict changed-module coverage and the exact
+integrated release gate remain required. Native generated-data proof is distinct from live-data,
+physical disk-full, NAS, target-hardware, production activation and full F/I qualification.

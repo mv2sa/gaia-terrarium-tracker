@@ -308,22 +308,24 @@ describe('restore materialization edge cases and fault injection', () => {
     op.cleanup();
   });
 
-  test('validates pipeline collaborator outcomes, abort cancellation, and marker binding', async () => {
+  async function setupEdgeEnv() {
     const base = createSandbox(tempRoots);
     const fixture = await createMinimalCaptureFixture(base, LIMITS_INPUT);
-    const limits = normalizeRecoveryLimits(LIMITS_INPUT);
-    const { factory } = createTestApplyContextFactory();
+    return { base, fixture, limits: normalizeRecoveryLimits(LIMITS_INPUT), factory: createTestApplyContextFactory().factory };
+  }
 
-    // 1. Abort signal triggered in apply pipeline
+  test('collaborator outcome 1: abort signal triggered in apply pipeline', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const a = await runEdgePreview(fixture, base, 'pipe-abort', limits);
     const controller = new AbortController();
     controller.abort();
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, a.dest, a.prev, a.store, a.op, a.prot, factory, {
-      signal: controller.signal
-    }))).rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, a.dest, a.prev, a.store, a.op, a.prot, factory, { signal: controller.signal })))
+      .rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
     a.op.cleanup();
+  });
 
-    // 2. Marker binding mismatch when marker differs from current job
+  test('collaborator outcome 2: marker binding mismatch when marker differs from current job', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const m = await runEdgePreview(fixture, base, 'pipe-marker', limits);
     const markerJobId = '22222222-3333-4444-8555-666666666666';
     const stateDir = path.join(m.dest, 'evergreen-installation-state');
@@ -343,8 +345,10 @@ describe('restore materialization edge cases and fault injection', () => {
       jobId: markerJobId, check: injectMarkerCheck
     }))).rejects.toMatchObject({ code: 'MARKER_BINDING_MISMATCH' });
     m.op.cleanup();
+  });
 
-    // 3. persistJobSafely catches write error and returns error (lines 441-448 AggregateError)
+  test('collaborator outcome 3: persistJobSafely catches write error and returns AggregateError', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const p = await runEdgePreview(fixture, base, 'pipe-pjs', limits);
     const checkPjs = phase => {
       p.op.check();
@@ -354,27 +358,29 @@ describe('restore materialization edge cases and fault injection', () => {
       }
     };
     let caughtPjs = null;
-    try {
-      await materializeRestoration(makeMaterializeArgs(fixture, p.dest, p.prev, p.store, p.op, p.prot, factory, { check: checkPjs }));
-    } catch (err) { caughtPjs = err; }
+    try { await materializeRestoration(makeMaterializeArgs(fixture, p.dest, p.prev, p.store, p.op, p.prot, factory, { check: checkPjs })); }
+    catch (err) { caughtPjs = err; }
     finally { try { fs.chmodSync(p.store, 0o700); } catch (_) {} }
     expect(caughtPjs).toBeInstanceOf(AggregateError);
     expect(caughtPjs.message).toBe('Restore failed and durable cleanup also failed.');
     expect(caughtPjs.cleanupErrors.length).toBeGreaterThan(0);
     p.op.cleanup();
+  });
 
-    // 4. Archive creation failure in copyInputToOwnedArchive releases reservation
+  test('collaborator outcome 4: archive creation failure in copyInputToOwnedArchive releases reservation', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const zf = await runEdgePreview(fixture, base, 'pipe-zipfail', limits);
     const checkZipChunk = phase => {
       zf.op.check();
       if (phase === 'zip-chunk') throw new Error('simulated zip fail');
     };
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, zf.dest, zf.prev, zf.store, zf.op, zf.prot, factory, {
-      check: checkZipChunk
-    }))).rejects.toThrow('simulated zip fail');
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, zf.dest, zf.prev, zf.store, zf.op, zf.prot, factory, { check: checkZipChunk })))
+      .rejects.toThrow('simulated zip fail');
     zf.op.cleanup();
+  });
 
-    // 5. Restore lock release failure on success (lines 422, 679-681)
+  test('collaborator outcome 5: restore lock release failure on success (lines 422, 679-681)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const lr = await runEdgePreview(fixture, base, 'pipe-lockrel', limits);
     const checkLockRel = phase => {
       lr.op.check();
@@ -383,12 +389,13 @@ describe('restore materialization edge cases and fault injection', () => {
         if (fs.existsSync(lp)) fs.rmSync(lp);
       }
     };
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, lr.dest, lr.prev, lr.store, lr.op, lr.prot, factory, {
-      check: checkLockRel
-    }))).rejects.toMatchObject({ code: 'RESTORE_LOCK_RELEASE_FAILED' });
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, lr.dest, lr.prev, lr.store, lr.op, lr.prot, factory, { check: checkLockRel })))
+      .rejects.toMatchObject({ code: 'RESTORE_LOCK_RELEASE_FAILED' });
     lr.op.cleanup();
+  });
 
-    // 6. persistJobSafely catches error and returns error object (line 254)
+  test('collaborator outcome 6: persistJobSafely catches error and returns error object (line 254)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const p2 = await runEdgePreview(fixture, base, 'pjs2', limits);
     let persistSafelyResult = null;
     const customApplyFactory = async (args) => {
@@ -401,8 +408,10 @@ describe('restore materialization edge cases and fault injection', () => {
     await materializeRestoration(makeMaterializeArgs(fixture, p2.dest, p2.prev, p2.store, p2.op, p2.prot, customApplyFactory));
     expect(Boolean(persistSafelyResult && persistSafelyResult.message)).toBe(true);
     p2.op.cleanup();
+  });
 
-    // 7. writeRestoreJobFilesForApply returns incomplete without body.code (branch 141 arm 1)
+  test('collaborator outcome 7: writeRestoreJobFilesForApply returns incomplete without body.code (branch 141 arm 1)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const nc = await runEdgePreview(fixture, base, 'nocode', limits);
     const factoryNoCode = async (args) => {
       const genuine = await factory(args);
@@ -417,8 +426,10 @@ describe('restore materialization edge cases and fault injection', () => {
     await expect(materializeRestoration(makeMaterializeArgs(fixture, nc.dest, nc.prev, nc.store, nc.op, nc.prot, factoryNoCode)))
       .rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
     nc.op.cleanup();
+  });
 
-    // 8. Marker mismatch where restore_point_binding differs (branch 150 arm 2)
+  test('collaborator outcome 8: marker mismatch where restore_point_binding differs (branch 150 arm 2)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const ms = await runEdgePreview(fixture, base, 'markersha', limits);
     const markerShaJobId = '55555555-4444-4333-8222-111111111111';
     const stateDirSha = path.join(ms.dest, 'evergreen-installation-state');
@@ -438,8 +449,10 @@ describe('restore materialization edge cases and fault injection', () => {
       jobId: markerShaJobId, check: injectWrongShaCheck
     }))).rejects.toMatchObject({ code: 'MARKER_BINDING_MISMATCH' });
     ms.op.cleanup();
+  });
 
-    // 9. Continuity apply returns no completion result (line 597)
+  test('collaborator outcome 9: continuity apply returns no completion result (line 597)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const nr = await runEdgePreview(fixture, base, 'nores', limits);
     const factoryNoRes = async (args) => {
       const genuine = await factory(args);
@@ -449,8 +462,10 @@ describe('restore materialization edge cases and fault injection', () => {
     await expect(materializeRestoration(makeMaterializeArgs(fixture, nr.dest, nr.prev, nr.store, nr.op, nr.prot, factoryNoRes)))
       .rejects.toMatchObject({ code: 'RESTORE_CONTINUITY_INCOMPLETE' });
     nr.op.cleanup();
+  });
 
-    // 10. Incomplete category checkpoints before finalize (line 629)
+  test('collaborator outcome 10: incomplete category checkpoints before finalize (line 629)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const ic = await runEdgePreview(fixture, base, 'incomp', limits);
     const factoryIncomplete = async (args) => {
       const genuine = await factory(args);
@@ -470,8 +485,10 @@ describe('restore materialization edge cases and fault injection', () => {
     await expect(materializeRestoration(makeMaterializeArgs(fixture, ic.dest, ic.prev, ic.store, ic.op, ic.prot, factoryIncomplete)))
       .rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
     ic.op.cleanup();
+  });
 
-    // 11. Non-object string error thrown (line 413 asErrorRecord defaults)
+  test('collaborator outcome 11: non-object string error thrown (line 413 asErrorRecord defaults)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const str = await runEdgePreview(fixture, base, 'str', limits);
     const checkStr = phase => {
       str.op.check();
@@ -480,8 +497,10 @@ describe('restore materialization edge cases and fault injection', () => {
     await expect(materializeRestoration(makeMaterializeArgs(fixture, str.dest, str.prev, str.store, str.op, str.prot, factory, { check: checkStr })))
       .rejects.toBe('plain string failure');
     str.op.cleanup();
+  });
 
-    // 12. Error after completionVerified = true (branch 153 arm 1)
+  test('collaborator outcome 12: error after completionVerified = true (branch 153 arm 1)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const comp = await runEdgePreview(fixture, base, 'comp', limits);
     let throwAfterReadCompleted = false;
     let realRecovery = null;
@@ -507,12 +526,13 @@ describe('restore materialization edge cases and fault injection', () => {
         return fd;
       }
     };
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, comp.dest, comp.prev, comp.store, comp.op, comp.prot, factoryComp, {
-      fsImpl: fsComp
-    }))).rejects.toThrow('throw after completionVerified');
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, comp.dest, comp.prev, comp.store, comp.op, comp.prot, factoryComp, { fsImpl: fsComp })))
+      .rejects.toThrow('throw after completionVerified');
     comp.op.cleanup();
+  });
 
-    // 13. copyInputToOwnedArchive when archivePath exists on rejection (branch 84 arm 1)
+  test('collaborator outcome 13: copyInputToOwnedArchive when archivePath exists on rejection (branch 84 arm 1)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const ze = await runEdgePreview(fixture, base, 'zipex', limits);
     const zipExJobId = '77777777-6666-4555-8444-333333333333';
     const checkZipEx = phase => {
@@ -523,14 +543,15 @@ describe('restore materialization edge cases and fault injection', () => {
         throw new Error('zip build failed with archive present');
       }
     };
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, ze.dest, ze.prev, ze.store, ze.op, ze.prot, factory, {
-      jobId: zipExJobId, check: checkZipEx
-    }))).rejects.toThrow('zip build failed with archive present');
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, ze.dest, ze.prev, ze.store, ze.op, ze.prot, factory, { jobId: zipExJobId, check: checkZipEx })))
+      .rejects.toThrow('zip build failed with archive present');
     const upEx = restoreJobPaths(ze.store, zipExJobId).uploadPath;
     if (fs.existsSync(upEx)) fs.rmSync(upEx);
     ze.op.cleanup();
+  });
 
-    // 14. Non-object null error thrown (line 413 asErrorRecord defaults)
+  test('collaborator outcome 14: non-object null error thrown (line 413 asErrorRecord defaults)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const ne = await runEdgePreview(fixture, base, 'nullerr', limits);
     const checkNullErr = phase => {
       ne.op.check();
@@ -539,8 +560,10 @@ describe('restore materialization edge cases and fault injection', () => {
     await expect(materializeRestoration(makeMaterializeArgs(fixture, ne.dest, ne.prev, ne.store, ne.op, ne.prot, factory, { check: checkNullErr })))
       .rejects.toBeNull();
     ne.op.cleanup();
+  });
 
-    // 15. Resume with dlaPublished = true, timelapse complete, and matching marker (covers branches 146, 150 arm 1)
+  test('collaborator outcome 15: resume with dlaPublished = true, timelapse complete, and matching marker (covers branches 146, 150 arm 1)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const r3 = await runEdgePreview(fixture, base, 'res3', limits);
     const r3JobId = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
     let pubCount = 0;
@@ -551,29 +574,25 @@ describe('restore materialization edge cases and fault injection', () => {
         if (pubCount === 2) throw Object.assign(new Error('stop at 2nd publish'), { code: 'ABORT_ERR' });
       }
     };
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, r3.dest, r3.prev, r3.store, r3.op, r3.prot, factory, {
-      jobId: r3JobId, check: checkStopPub
-    }))).rejects.toThrow('stop at 2nd publish');
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, r3.dest, r3.prev, r3.store, r3.op, r3.prot, factory, { jobId: r3JobId, check: checkStopPub })))
+      .rejects.toThrow('stop at 2nd publish');
 
     const r3Paths = restoreJobPaths(r3.store, r3JobId);
     const r3Rec = readRestoreJobRecord(r3Paths.recordPath);
     markerCore.initializeRestoreMarker({
-      stateDir: path.join(r3.dest, 'evergreen-installation-state'),
-      restoreOperationId: r3JobId,
-      pointBinding: r3Rec.sha256,
-      restoreInstant: new Date().toISOString(),
-      fsImpl: fs
+      stateDir: path.join(r3.dest, 'evergreen-installation-state'), restoreOperationId: r3JobId,
+      pointBinding: r3Rec.sha256, restoreInstant: new Date().toISOString(), fsImpl: fs
     });
     cleanDirectoryPartials(path.join(r3.dest, 'timelapse'));
     r3Rec.categoryCheckpoints.timelapse = { phase: 'complete', completedAt: Date.now() };
     writeRestoreJobRecord(r3Paths.recordPath, r3Rec);
-    const r3Resumed = await materializeRestoration(makeMaterializeArgs(fixture, r3.dest, r3.prev, r3.store, r3.op, r3.prot, factory, {
-      jobId: r3JobId
-    }));
+    const r3Resumed = await materializeRestoration(makeMaterializeArgs(fixture, r3.dest, r3.prev, r3.store, r3.op, r3.prot, factory, { jobId: r3JobId }));
     expect(r3Resumed.job.status).toBe('applied');
     r3.op.cleanup();
+  });
 
-    // 16. Resume with dlaPublished = true and notes pending (branch 138 arm 1)
+  test('collaborator outcome 16: resume with dlaPublished = true and notes pending (branch 138 arm 1)', async () => {
+    const { base, fixture, limits, factory } = await setupEdgeEnv();
     const dres = await runEdgePreview(fixture, base, 'dres', limits);
     const dresJobId = '77777777-1111-4222-8333-444444444444';
     const firstFactory = async (args) => {
@@ -585,13 +604,11 @@ describe('restore materialization edge cases and fault injection', () => {
       };
       return genuine;
     };
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, dres.dest, dres.prev, dres.store, dres.op, dres.prot, firstFactory, {
-      jobId: dresJobId
-    }))).rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, dres.dest, dres.prev, dres.store, dres.op, dres.prot, firstFactory, { jobId: dresJobId })))
+      .rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
 
-    await expect(materializeRestoration(makeMaterializeArgs(fixture, dres.dest, dres.prev, dres.store, dres.op, dres.prot, factory, {
-      jobId: dresJobId
-    }))).rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
+    await expect(materializeRestoration(makeMaterializeArgs(fixture, dres.dest, dres.prev, dres.store, dres.op, dres.prot, factory, { jobId: dresJobId })))
+      .rejects.toMatchObject({ code: 'RESTORE_APPLY_INCOMPLETE' });
     dres.op.cleanup();
   });
 
