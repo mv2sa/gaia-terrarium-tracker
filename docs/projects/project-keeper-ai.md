@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports code approved; initial full gate failed; upstream 222a6daa integrated for fresh validation. Reserved 3.14.2 remains unpublished."
-next: "Gate the corrected candidate, select a fresh source-bound release, then merge/publish/deploy; Owner Android/Gaia and Keeper checks remain separate."
+current: "Reports and CLI test-only qualification independently approved; parent 16/25-case checks pass. Fresh exact gate next; 3.14.2 remains unpublished."
+next: "Pass exact candidate gate, merge source, reserve a fresh release, publish/deploy; physical Owner checks and Keeper retest remain separate."
 updated: "2026-10-18"
 ---
 
@@ -165,6 +165,34 @@ identify the corrected/integrated candidate or inherit that candidate's acceptan
 identity will be selected through the normal workflow only after the corrected source passes its
 exact gate; the upstream 3.15.0 reservation is also preserved. Current live preflight still reports
 healthy 3.14.1, format 2; no Reports deployment has occurred.
+
+### CLI qualification correction reviewed; fresh gate required (2026-10-18)
+
+The second exact gate at `97c15b5e` cleared the inventory and permission-fixture failures but still
+failed six migration-CLI cases at their default five-second deadlines; 903 suites and 16,123 tests
+passed, with 29 tests skipped. That run remains failed evidence. An unchanged Babel-instrumented
+CLI-only diagnostic passed all 14 cases, while pairing it with the large-report suite reproduced
+three CLI timeouts. These focused probes establish context sensitivity, not a measured CPU or I/O
+cause, and their global-coverage rejection was never described as gate acceptance.
+
+The bounded correction changes only the CLI test: fixture construction, real preflight and already-V9
+preparation are isolated in scoped hooks. Every hook and body retains its default five-second limit.
+Fault injection, exact error classification, permission repair and clean recovery of the same failed
+fixture remain together in a single five-second body. Separately timed setup increases the aggregate
+workflow allowance; it is explicitly not an unchanged aggregate five-second SLA. The original usage,
+`runIfMain`, fixture helpers and entire six-case SIGKILL suffix remain byte-identical to the baseline.
+
+The successful CLI workflow is now three independent cases, with actual CLI dry-run output feeding
+the token into apply and verify-forward on the same fresh database and backup path. Setup checks
+actual CLI apply success and V9 schema, and already-V9 fault cases assert their real V9 premise.
+Independent read-only security/test review approved the correction without material findings.
+Parent final acceptance passed all **16 CLI cases** (exit 0, 10.207 seconds) and all **25 paired
+instrumented cases** (57.732 seconds), with no test or hook timeout. The focused wrapper still exited
+1 solely because repository-wide coverage was incomplete; that is not a full-gate pass.
+
+No production migration, hardware, private data, configuration, scheduler or timeout policy changed.
+The corrected, reviewed test and documentation bytes must now pass a fresh exact integrated gate
+before any push, merge, publication or deployment. The unused 3.14.2 reservation remains unchanged.
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
 
