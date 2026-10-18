@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports source passed all 39 gates; 3.15.2 reserved for that source. Final ledger-inclusive acceptance pending."
-next: "Gate the final tree, merge and publish 3.15.2; deliver the reviewed app-only rollout. Gaia and physical Android checks remain Owner-only."
+current: "Reports 3.15.2 deployed healthy; all 39 gates passed. Live Gaia 90-day and physical Android verification remain pending Owner acceptance."
+next: "Owner live Gaia 90-day and physical Android background/resume checks; Keeper saved model retest on prompt v3/schema 2 and explicit manual enablement."
 updated: "2026-10-18"
 ---
 
@@ -233,6 +233,73 @@ The official dry-run/apply workflow confirmed both registry tags absent and rese
 for that exact accepted source. The original 3.14.2 reservation remains immutable and unpublished.
 The final ledger/documentation-inclusive tree still requires its own exact gate before push and
 normal merge. Publication, reviewed image-only rollout and Owner acceptance have not occurred.
+
+### Reports reliability rollout 3.15.2 deployed; backup topology and settings preserved (2026-10-18)
+
+The Owner-authorized image-only Reports reliability rollout was executed and verified under outer
+transaction locks, deploying release **3.15.2** (format 2, source revision `50117129808908c29ca2bca5358851e25eb14141`,
+multi-arch index `sha256:f804c09f77aebe8629102bc3d6ad605e500e9d127a5dbef0f8a36c58bde0ac34`).
+The rollout trusted and preserved the existing application baseline **3.15.1** (source revision
+`7cf90c074bee5b83ba7544464835db47049a03d7`, index `sha256:d2b582f2c0e7953093717f9a5c685d3af11764f4b167c38b93d698b6ee33f800`).
+No rollback was needed; guarded rollback to 3.15.1 was retained. No recovery overlay was restored,
+backup internals were not inspected, and no data was rewritten.
+
+**Publication, verification and merge:**
+
+- Multi-arch publication to both container registry namespaces was verified independently: amd64 platform
+  `sha256:81efa432699ced1088cfaa5dd9104d21d9affe2acee5787475e806c7c41565db`, arm64 platform
+  `sha256:9311153ec644b75ba9ed9ce7784ef21a4ad4158d673cecc990dace4bebb86ca4`.
+- Application source `50117129` passed its complete local 39-command gate in run
+  `702c8e7e-1aa0-4a84-9806-8bb3e37aaf2e` (2,578.171s, tree `d063a381...`). The final ledger commit
+  `fc4c7786` passed the 39-command gate in run `2ce53b10-f28c-4bf5-98c6-ab6972b68e34` (2,025.914s, tree `00f0d4ab...`).
+  Push hook verification passed all 39 commands in run `600c45f1-38ae-421e-8e13-250fc7b10fcd` (2,003.235s;
+  receipt retained in delivery artifacts).
+- Application PR #961 merged normally as `084904d4ae54ee56b13558eaeab6a5ccbe02a8a0`, exactly matching
+  accepted tree `00f0d4abf8aff3702cf410dc6b3205dd0ad0bb21`. Issue #945 is closed as an implemented
+  delivery, not Owner acceptance. Master `protected: false` and empty required checks were verified;
+  no check was bypassed. Hosted CI run 39150520661 failed before execution (all four jobs 0 steps)
+  due to an explicit billing/spending-limit block; local acceptance remains authoritative.
+
+**Private execution tooling:**
+
+- Literal retargeting derived from historical sources was verified with all 171 networkless synthetic
+  test cases passing with zero failures and zero skips. Rejected preliminary preparation was quarantined
+  under private storage.
+- Corrected baseline, toolchain pins and identity were independently reviewed and approved
+  (`APPROVE_BOUND_IDENTITY` `a474f69f84e541d6e38f29009494147ff2dd6b2d76e438c97dce22eadbd06f49`), binding
+  helper SHA-256 `8c22afa1d78628e2ea3380393af47cb0767d331d08c04c43ab38fb22b8d580eb` and envelope
+  SHA-256 `ba7c287c7cf6f7f8ce65eabb1e934a7ded27475596c56b7a0a9e95cb7a5ef0e3`.
+- Locked non-mutating dry run and apply both confirmed `health: true`, `evidenceRetained: true`,
+  and `lockReleased: true` under outer transaction locks.
+
+**Post-deployment independent verification:**
+
+- Local container is healthy on **3.15.2** (format 2, source `50117129`), running as non-root user
+  `10001:10001` with zero restarts. Parent post-deploy source parity matched 15 production JavaScript files
+  against source revision `50117129`.
+- Exact nine mounts preserved with fingerprint `0b90abbac27d539394386959300237b9c743a6de2f45d4132000bb7bda34ec82`.
+  Two-file Compose provenance (`docker-compose.yml`, `docker-compose.internal.yml`), port publication (3003)
+  and restart policy (`unless-stopped`) remain intact without the recovery overlay.
+- Network MTU 1280 was verified. Full protected Config, HostConfig and environment preservation were
+  verified by the reviewed envelope. Primary working tree preserves all 9 staged recovery files and
+  untracked artwork in place, fast-forwarded to `084904d4`.
+- Retained baseline 3.15.1 (`7cf90c07`, index `sha256:d2b582f2c0e7953093717f9a5c685d3af11764f4b167c38b93d698b6ee33f800`)
+  remains available for rollback. The original 3.14.2 reservation at `e02a5d44` remains unused and
+  unpublished; never repointed.
+- No agent called external providers, inspected keys, auto-enabled AI features, or altered hardware,
+  recovery, schema, or care records.
+
+**Operational status & Owner verification checks (pending):**
+
+- Deployment is complete and healthy; deployment is not Owner acceptance. Live Gaia 90-day generation,
+  physical Android suspension/resume and real screen-reader announcements are not verified by synthetic tests
+  and remain pending Owner verification.
+- **Owner checks on deployed instance:**
+  1. In Reports, verify supported 90-day generation completes on live Gaia data with realistic progress
+     accounting and actionable error guidance on failure.
+  2. Test physical Android background suspension and resume behavior during report generation.
+  3. In **Settings -> 🤖 Keeper AI**, verify saved-key card status and Google data-use disclosure.
+  4. Retest the saved model on prompt v3 / schema 2, and explicitly enable only after confirmed success.
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
 
