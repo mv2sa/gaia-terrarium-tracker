@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Keeper source passed all 39 gates; 3.15.1 reserved for qualified source; final ledger/documentation-inclusive acceptance pending."
-next: "Finish exact integrated acceptance, normal PR/merge, dual-image publication/verification and topology-preserving image-only deployment."
+current: "Rollout 3.15.1 deployed healthy; backup topology, 9 mounts, and settings preserved; prompt v3 and action-local UI live. Deployment is not Owner acceptance."
+next: "Owner retest of the saved model on prompt v3/schema 2, explicit enablement after success, Reports follow-up and physical mobile verification."
 updated: "2026-10-18"
 ---
 
@@ -12,6 +12,77 @@ updated: "2026-10-18"
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
 
 ## On-demand review and follow-ups execution brief (2026-10-15)
+
+### Keeper-only rollout 3.15.1 deployed; backup topology and settings preserved (2026-10-18)
+
+The Owner-authorized image-only Keeper rollout was executed and verified under outer transaction locks,
+deploying release **3.15.1** (format 2, source revision `7cf90c074bee5b83ba7544464835db47049a03d7`,
+multi-arch index `sha256:d2b582f2c0e7953093717f9a5c685d3af11764f4b167c38b93d698b6ee33f800`).
+The rollout trusted and preserved the separate backup workstream's current baseline **3.15.0** (source
+`0a30bf52280e522eab575d8ac717849a73eed567`, index `sha256:d5e742f023e546bb8edc4fd68aa03727f93a0856bc25e76cc064241689f2610a`),
+not the earlier 3.14.1 release. No rollback was needed; guarded rollback to 3.15.0 was retained.
+No recovery overlay was restored, backup internals were not inspected, and no data was rewritten.
+
+**Publication, verification and merge:**
+
+- Multi-arch publication to both GHCR namespaces (`ghcr.io/mv2sa/gaia-terrarium-tracker` and
+  `ghcr.io/mv2sa/terrarium-tracker`) was verified independently: amd64 platform
+  `sha256:7ef38c28fb3af295971baf7bde9054c51356291d2d0ad9b93e4188ddd16fece9`, arm64 platform
+  `sha256:32ee9b967d25432d119d7ac8db67e99c28dc1368c1e72be7a53bdb8eef69f967`. Non-publishing
+  reserved-source OCI rehearsal passed.
+- Application source `7cf90c07` passed its complete local 39-command gate in run
+  `e2154e4e-8b87-4400-b0c4-8527860be8ab` (2,710.140s, tree `1b185c8f...`). The final metadata
+  commit passed the 39-command gate in run `31a4b203-ebeb-4b04-9f23-29312ea48082` (2,695.690s, receipt
+  SHA-256 `1bf15d18a0df373e7d2733cc113b3f2eea64ce62d33ec50ea98c152e0ff6dc2f`).
+- PR #958 merged normally as `0faa40b4047d6a2f92b80706bd004be9ab9ddbad`, exactly matching accepted tree
+  `6317ee666a67d77cb14fb96ff935817a22be6bea`. Master `protected: false` and empty required checks
+  were verified; no check was bypassed. Hosted CI run 39105901974 failed before execution (all four jobs
+  0 steps) due to an explicit billing/spending-limit block; local acceptance remains authoritative.
+
+**Private execution tooling:**
+
+- Literal retargeting derived from original historical sources was independently reviewed and sealed
+  (identity SHA-256 `3ec5e1c59db76660aca9715227e0b1c8e503e4cb33d91d6406e73ea53312ba61`, helper SHA-256
+  `482911f8959d63aa543b18c889be3964aeb173ee91f946c215cf0f297162deca`, envelope SHA-256
+  `e813ad8337dd910b23325229ef67b7d2ebb72a7d339da3b8d7011f6b7634c4b6`).
+- All 171 networkless synthetic test cases passed (220,261.32 ms, zero failed, zero skipped).
+- Locked dry run and apply both confirmed `health: true`, `evidenceRetained: true`, `lockReleased: true`.
+  All 83 protected toolchain inputs, engine pins and outer lock pins remained unchanged.
+
+**Post-deployment independent verification:**
+
+- Local container is healthy on **3.15.1** (format 2, source `7cf90c07`), running as non-root user
+  `10001:10001` with zero restarts. Source parity matched all 11 changed files against review hashes.
+- Exact nine mounts preserved with fingerprint `0b90abbac27d539394386959300237b9c743a6de2f45d4132000bb7bda34ec82`.
+  Two-file Compose provenance (`docker-compose.yml`, `docker-compose.internal.yml`), port publication (3003)
+  and restart policy (`unless-stopped`) remain intact without the recovery overlay.
+- Target-expected and observed protected Config/HostConfig representations matched
+  (`fc0d1cdac67b183db352469b28a391282a5fd76be1eee4a3eadb4d37e71ca93e`).
+  Network metadata matched (`ea7a49a694bb5377a86297b2758e137b14aaea240a74d9f431275a4ded518ba3`) and MTU 1280
+  was verified.
+- Byte-level `.env` comparison proved only `TERRARIUM_IMAGE_REF` changed; all unrelated bytes were preserved
+  and no raw environment variables were emitted. Apply transaction `2026-10-18T07-46-05-212Z-2c0ad2b1c60ccfbf`
+  completed at 07:46:38Z.
+- No agent inspected keys or call counters, called Gemini, auto-enabled features, or altered Pi/hardware,
+  recovery, schema, or care records. Upstream C08 baseline was adopted unchanged; Owner's decision to
+  decline unrelated test repairs was honored.
+
+**Operational status & Owner verification checks (pending):**
+
+- Deployment is complete and healthy; deployment is not Owner acceptance. Real screen-reader announcements
+  remain an unverified non-blocking follow-up. Hardware/Pi, recovery, schema, CV, data-rewrite and
+  Save/history holds remain active. Issue #877 stays closed; issue #945 is outside this corrective scope.
+- **Owner checks on deployed instance:**
+  1. Reload application in browser.
+  2. In **Settings -> 🤖 Keeper AI**, verify saved-key card displays compact status, remove action, and
+     accessible Google data-use disclosure. Existing key and call counters remain intact in storage.
+  3. Refresh candidates if needed, select/save a compatible model if required, and wait for any cooldown.
+     Test the exact saved model against prompt v3 / schema 2, then explicitly enable only after success.
+     No key re-entry is required to test.
+  4. In Reports, test a preset question, verify grounded facts and follow-up turns, and check physical
+     mobile controls and layout.
+  5. If rejected, report only the static diagnostic reference code; do not capture private keys, raw
+     responses, or report transcripts.
 
 ### Post-3.14.1 Owner acceptance findings: corrective slice in progress (2026-10-17)
 
