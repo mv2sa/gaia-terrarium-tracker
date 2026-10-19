@@ -32,18 +32,16 @@ atomic, and the generator checks the whole family for drift.
 Runtime generation is forbidden.
 
 Canonical-source promotion alone is not a deployment claim. The current operational record is the
-healthy Gaia 3.13.2 / `8c4a6fe71fb3ee71e1400bfcdbef814e977a0f26` format-2 runtime, with zero restarts
-as `10001:10001`, after app-only deployment of shared image index
-`sha256:18339860463c7d3bd0afc7a8411a75b1a2ca909145ff1c88a96a1952ff5acb7f`.
-The deployed 14-file canonical/build/inline/public/favicon/shell set matches the immutable source.
-The owner separately authorized this corrected-source slice on 2026-10-12 for full implementation,
-review, necessary PRs/merges, immutable publication, and app-only milestone deployment after gates,
-review, and merge; that authorized delivery is complete. Parent read-only browser verification passed
+healthy Gaia 3.16.0 / `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78` format-2 runtime, with zero restarts
+as `10001:10001`, after Owner-authorized app-only deployment of shared image index
+`sha256:f325cab767dd19abea5f0a02c247e93175f8affef6b1b1e827f503e477fae419`.
+The deployed 15-file canonical/build/inline/public/favicon/font/shell set matches the immutable source;
+see the [3.16.0 brand, iconography, and typography delivery receipt](../projects/project-evergreen.md#3160-new_v2svg-brand-iconography-and-typography-delivery-complete-2026-10-19).
+For the earlier 2026-10-12 `new.svg` (3.13.2) correction, parent read-only browser verification passed
 for public Auth and favicon surfaces at four viewports with exact approved-source parity and no
-unexpected page, console, or HTTP errors (one expected passkey-capability 401 was handled). This does
-not verify authenticated header or splash handoff; owner read-only checks remain. See the
+unexpected page, console, or HTTP errors (one expected passkey-capability 401 was handled); see the
 [3.13.2 corrected-artwork delivery receipt](../projects/project-evergreen.md#3132-corrected-artwork-delivery-complete-2026-10-12).
-This scope-specific authorization is distinct from generic logo approval and does not release the
+These scope-specific authorizations are distinct from generic logo approval and do not release the
 repository rename, signing, quarantine, Pi, migration, data, or credential holds; EV-05 remains paused.
 
 ## Surface use
