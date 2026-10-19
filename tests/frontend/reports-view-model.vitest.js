@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { civilDateNumber, rangeErrors, validateReport, validateSnapshot, loadSectionPreferences, saveSectionPreferences,
+import { civilDateNumber, rangeErrors, validateReport, validateSnapshot, validateProgress, loadSectionPreferences, saveSectionPreferences,
   formatEvidenceValue, REPORT_SECTIONS, reportFilename, summaryWindows } from '../../public/app/features/reports/view-model.js';
 import { reportNumber, reportDuration } from '../../public/app/features/reports/format.js';
 
@@ -8,6 +8,26 @@ const valid = () => ({ contract_version: 'keeper-report-v1', scope: { id: 'custo
   sections: REPORT_SECTIONS.map(([key, label]) => ({ key, label, state: 'included', reason: null, records: [], markdown: '' })) });
 
 describe('Reports presentation model', () => {
+  it('validates server receipt identities without upgrading legacy hydration into a matching receipt', () => {
+    const saved = { contract_version: 'keeper-report-latest-v1', scope: { id: 'custom', kind: 'enclosure' },
+      status: 'saved', saved_at: '2026-03-10T12:00:01Z', report: valid() };
+    expect(validateSnapshot(saved, 'custom', { latest: true }).report_id).toBeUndefined();
+    expect(validateSnapshot({ ...saved, report_id: 'request-1' }, 'custom').report_id).toBe('request-1');
+    for (const report_id of [null, '', 12, 'bad\nidentity', 'x'.repeat(129)]) {
+      expect(() => validateSnapshot({ ...saved, report_id }, 'custom')).toThrow('REPORT_RESPONSE_INVALID');
+    }
+  });
+
+  it('requires exact v2 progress identity and an allowlisted definite failure code', () => {
+    const progress = { contract_version: 'keeper-report-progress-v2', scope: { id: 'custom', kind: 'enclosure' },
+      report_id: 'request-1', status: 'unknown' };
+    for (const status of ['unknown', 'uncertain', 'generating', 'saved']) expect(validateProgress({ ...progress, status }, 'custom', 'request-1').status).toBe(status);
+    expect(validateProgress({ ...progress, status: 'failed', code: 'REPORT_SAVE_FAILED' }, 'custom', 'request-1').code).toBe('REPORT_SAVE_FAILED');
+    for (const patch of [{ report_id: 'old' }, { report_id: undefined }, { scope: { id: 'other', kind: 'enclosure' } },
+      { contract_version: 'v1' }, { status: 'failed', code: 'private-error' }, { status: 'failed', code: 'REPORT_SAVE_UNCERTAIN' }]) {
+      expect(() => validateProgress({ ...progress, ...patch }, 'custom', 'request-1')).toThrow('REPORT_RESPONSE_INVALID');
+    }
+  });
   it('rounds ordinary temperatures and saved target bounds without inventing integer thresholds', () => {
     expect(formatEvidenceValue(22.22, 'min_c', 'targets.temperature_day', 'f')).toBe('72 °F');
     expect(formatEvidenceValue(24.04, 'mean', 'temp_c')).toBe('24 °C');

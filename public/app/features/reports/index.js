@@ -4,15 +4,15 @@ import { applyFieldValidity, clearFieldValidity } from '../../core/form-validati
 import { REPORT_SECTION_KEYS, loadSectionPreferences, saveSectionPreferences, rangeErrors, reportFilename } from './view-model.js';
 import { clearResult, generateReport, workspaceKey } from './request.js';
 import { loadLatestReport } from './latest.js';
+import { scopeReady, updateReportControls } from './state.js';
+import { cancelReportCheck, checkPendingReport } from './recovery.js';
 
 const REQUIRED_PORTS = ['requestReport', 'requestLatestReport', 'requestReportProgress', 'syncReportsScopeToUrl', 'getActiveTabId'];
 const controlId = key => `chk-report-${key.replace('_', '-')}`;
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 const storage = ctx => { try { return ctx.deps.window?.localStorage || globalThis.localStorage; } catch { return null; } };
 
-const reportScopeReady = ctx => !ctx.state.reportsView?.scopeBlocked
-  && ctx.state.reportsView?.scopeId === ctx.state.activeTerrarium
-  && ctx.state.terrariumsRegistry.some(scope => scope.id === ctx.state.activeTerrarium && scope.role !== 'reference');
+const reportScopeReady = scopeReady;
 
 export function init(ctx) {
   ctx.state.reportsView ||= { generation: 0, scopeId: null, busy: false, result: null, cancel: null };
@@ -32,6 +32,15 @@ function restoreSections(ctx) {
 export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   init(ctx);
   const view = ctx.state.reportsView;
+  if (reason === 'controls' && view.workspace === workspaceKey(ctx)) {
+    updateReportControls(ctx);
+    const status = node(ctx, 'reports-status');
+    status.textContent = view.pending ? 'Selections changed. The current request still uses its original choices.'
+      : `Selections changed. Generate a report for the new choices.${view.result ? ' The snapshot shown has not changed.' : ''}`;
+    status.hidden = Boolean(view.pending && !view.busy);
+    return;
+  }
+  cancelReportCheck(view);
   view.generation++;
   view.cancel?.();
   if (reason !== 'controls') {
@@ -41,7 +50,8 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
   view.cancel = null;
   view.busy = false;
   const preserve = ['controls', 'tab-exit', 'pagehide'].includes(reason) && view.workspace === workspaceKey(ctx);
-  if (!preserve) { view.result = null; view.snapshot = null; view.saveUncertain = false; }
+  if (!preserve) { view.result = null; view.snapshot = null; view.pending = null; view.saveUncertain = false; }
+  if (view.pending) view.saveUncertain = true;
   ctx.state.dataReportGenerating = false;
   if (reason !== 'controls') view.ports?.onReportInvalidated?.({ reason });
   if (!node(ctx, 'reports-form')) return;
@@ -52,9 +62,7 @@ export function invalidateReports(ctx, { reason = 'changed' } = {}) {
     node(ctx, 'reports-error').hidden = true;
     node(ctx, 'reports-error').textContent = '';
   }
-  node(ctx, 'btn-generate-report').textContent = 'Generate report';
-  node(ctx, 'btn-generate-report').disabled = !reportScopeReady(ctx) || view.saveUncertain;
-  node(ctx, 'btn-reload-report').disabled = !reportScopeReady(ctx) || Boolean(view.latestCancel);
+  updateReportControls(ctx);
   if (reason !== 'controls') node(ctx, 'reports-snapshot-status').hidden = true;
   const draftStatus = reason === 'controls' && !view.saveUncertain;
   node(ctx, 'reports-status').textContent = draftStatus ? `Selections changed. Generate a report for the new choices.${view.result ? ' The snapshot shown has not changed.' : ''}` : '';
@@ -72,8 +80,7 @@ function renderScopeContext(ctx) {
   const resolve = node(ctx, 'btn-resolve-report-scope');
   resolve.hidden = !scope || !view.scopeBlocked;
   resolve.textContent = `Use selected enclosure: ${scope?.name || view.scopeId || ''}`;
-  node(ctx, 'btn-generate-report').disabled = !reportScopeReady(ctx) || view.busy || view.saveUncertain;
-  node(ctx, 'btn-reload-report').disabled = !reportScopeReady(ctx) || view.busy;
+  updateReportControls(ctx);
 }
 
 export function enterReports(ctx, { scopeId } = {}) {
@@ -143,6 +150,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   signal?.addEventListener('abort', () => { view.bound = false; invalidateReports(ctx, { reason: 'unbind' }); }, { once: true });
   const changed = event => {
     if (!event.target.matches('input, select')) return;
+    if (event.target.id === 'reports-recovery-ack') { updateReportControls(ctx); return; }
     invalidateReports(ctx, { reason: 'controls' });
     node(ctx, 'reports-custom-range').hidden = node(ctx, 'reports-timeframe').value !== 'custom';
     saveSectionPreferences(storage(ctx), view.scopeId, sections(ctx));
@@ -158,13 +166,24 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   }, options);
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (!reportScopeReady(ctx) || view.saveUncertain || view.ports.getActiveTabId() !== 'tab-reports') return;
+    if (!reportScopeReady(ctx) || view.ports.getActiveTabId() !== 'tab-reports') return;
+    const acknowledged = Boolean(view.pending?.checkedUnknown && node(ctx, 'reports-recovery-ack').checked);
+    if (view.pending && !acknowledged) return;
     if (!dateIssues(ctx, true)) return;
     saveSectionPreferences(storage(ctx), view.scopeId, sections(ctx));
-    generateReport(ctx, { scopeId: view.scopeId, range: range(ctx), sections: sections(ctx) });
+    generateReport(ctx, { scopeId: view.scopeId, range: range(ctx), sections: sections(ctx) }, { acknowledged });
   }, options);
   node(ctx, 'btn-download-report').addEventListener('click', () => downloadReport(ctx), options);
   node(ctx, 'btn-reload-report').addEventListener('click', () => loadLatestReport(ctx), options);
+  const foreground = () => {
+    if (ctx.deps.document.visibilityState === 'hidden' || view.ports.getActiveTabId() !== 'tab-reports') return;
+    if (view.workspace !== workspaceKey(ctx)) { invalidateReports(ctx, { reason: 'workspace' }); return; }
+    if (!view.pending || Date.now() - (view.foregroundCheckedAt || 0) < 500) return;
+    view.foregroundCheckedAt = Date.now();
+    checkPendingReport(ctx);
+  };
+  ctx.deps.document.addEventListener('visibilitychange', foreground, options);
+  for (const event of ['focus', 'pageshow']) ctx.deps.window?.addEventListener(event, foreground, options);
   node(ctx, 'btn-resolve-report-scope').addEventListener('click', () => {
     if (!ctx.state.terrariumsRegistry.some(scope => scope.id === ctx.state.activeTerrarium && scope.role !== 'reference')) return;
     enterReports(ctx);

@@ -112,7 +112,7 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
   if (typeof fetch !== 'function') throw new TypeError('Reports requests require fetch.');
   if (typeof apiPathForTerrarium !== 'function') throw new TypeError('Reports requests require apiPathForTerrarium.');
 
-  /** @returns {Promise<{contract_version: string, scope: {id: string, kind: string}, status: 'saved'|'synthetic', saved_at: string|null, report: object}>} */
+  /** The server receipt's report_id, not the query string, correlates a completed POST. */
   function requestReport({ scopeId, range = {}, sections = {}, reportId, signal } = {}) {
     const params = new URLSearchParams();
     if (reportId != null) params.set('reportId', String(reportId));
@@ -135,6 +135,7 @@ export function createReportRequests({ fetch, apiPathForTerrarium }) {
       'The saved report could not be loaded for this enclosure.');
   }
 
+  // v2 binds active/terminal metadata to scope + report_id; callers validate both.
   function requestReportProgress({ scopeId, reportId, signal } = {}) {
     const params = new URLSearchParams();
     if (reportId != null) params.set('reportId', String(reportId));

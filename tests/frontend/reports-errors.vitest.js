@@ -11,6 +11,16 @@ import { element, deferred, selected, report, snapshot, absent, change, submit,
 let ctx, controller;
 beforeEach(async () => {
   ({ ctx, controller } = setupReportsTestContext());
+  const ports = ctx.state.reportsView.ports;
+  ctx.state.reportsView.ports = { ...ports,
+    requestReport: async args => {
+      const response = await ctx.deps.requestReport(args);
+      return response?.contract_version === 'keeper-report-latest-v1' && !Object.hasOwn(response, 'report_id')
+        ? { ...response, report_id: args.reportId } : response;
+    },
+    requestReportProgress: async args => ({ contract_version: 'keeper-report-progress-v2',
+      scope: { id: args.scopeId, kind: 'enclosure' }, report_id: args.reportId,
+      ...await ctx.deps.requestReportProgress(args) }) };
   for (let i = 0; i < 5; i++) await Promise.resolve();
 });
 afterEach(() => teardownReportsTestContext(controller));
@@ -26,7 +36,7 @@ describe('Reports known failures and unknown request outcomes', () => {
     ['REPORT_GENERATION_FAILED', 'could not be completed'],
     ['REPORT_VALIDATION_FAILED', 'format checks'],
     ['REPORT_SAVE_FAILED', 'could not be saved'],
-    ['REPORT_SAVE_TOO_LARGE', 'too large to save'],
+    ['REPORT_SAVE_TOO_LARGE', 'exceeded a storage limit'],
     ['DATA_REPORT_RANGE_INVALID', 'Review the dates'],
     ['REPORT_SCOPE_REQUIRED', 'Select a registered enclosure'],
     ['REPORT_SCOPE_UNAVAILABLE', 'Select a registered enclosure'],
@@ -40,9 +50,8 @@ describe('Reports known failures and unknown request outcomes', () => {
     await generateReport(ctx, selected('orchard'));
     expect(element('reports-error').textContent).toContain(phrase);
     expect(element('reports-error').textContent).not.toMatch(/secret|room-reference/);
-    // Reducing a range is appropriate only for a confirmed storage-size failure.
-    if (code === 'REPORT_SAVE_TOO_LARGE') expect(element('reports-error').textContent).toContain('shorter date range');
-    else expect(element('reports-error').textContent).not.toContain('shorter date range');
+    // Supported report ranges and complete evidence are not a workaround for storage failures.
+    expect(element('reports-error').textContent).not.toMatch(/shorter date range|fewer sections|shorten|reduce the range/i);
     expect(element('reports-error').querySelector('.evidence-meta').textContent).toBe(`Error code: ${code}.`);
     expect(element('reports-error').getAttribute('role')).toBe('alert');
     expect(element('reports-status').hidden).toBe(true);
@@ -52,6 +61,26 @@ describe('Reports known failures and unknown request outcomes', () => {
     expect(element('reports-metadata').textContent).toBe(metadata);
     expect(await downloadedText()).toBe(prior.markdown);
     expect(ctx.deps.requestReport).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['90', '365'])('keeps the supported %s-day selection and complete download after an exceptional storage-limit failure', async timeframe => {
+    await generateReport(ctx, selected('orchard'));
+    const prior = ctx.state.reportsView.result;
+    const complete = JSON.stringify(prior);
+    change('reports-timeframe', timeframe);
+    ctx.deps.requestReport.mockRejectedValue(Object.assign(new Error('private storage detail'), { code: 'REPORT_SAVE_TOO_LARGE' }));
+    submit();
+    await vi.waitFor(() => expect(element('reports-error').hidden).toBe(false));
+    expect(ctx.deps.requestReport.mock.calls.at(-1)[0].range).toEqual({ timeframe });
+    expect(element('reports-timeframe').value).toBe(timeframe);
+    expect(element('reports-error').textContent).toContain('The complete report exceeded a storage limit');
+    expect(element('reports-error').textContent).toContain('Try again');
+    expect(element('reports-error').textContent).toContain('include the error code when reporting the problem');
+    expect(element('reports-error').textContent).not.toMatch(/shorter|fewer|shorten|reduce|private/i);
+    expect(element('btn-generate-report').textContent).toBe('Retry report');
+    expect(element('btn-generate-report').disabled).toBe(false);
+    expect(JSON.stringify(ctx.state.reportsView.result)).toBe(complete);
+    expect(await downloadedText()).toBe(prior.markdown);
   });
 
   it.each(['network', 'decode', 'contract', 'unknown-code', 'save-uncertain'])
@@ -150,17 +179,19 @@ describe('Reports known failures and unknown request outcomes', () => {
     expect(await downloadedText()).toBe(prior.markdown);
   });
 
-  it.each(['saved', 'absent'])('valid latest %s releases only a new manual generation, not proof earlier work stopped', async state => {
+  it.each(['saved', 'absent'])('valid latest %s and unknown progress require deliberate acknowledgment before a new generation', async state => {
     ctx.deps.requestReport.mockRejectedValue(new Error('lost response'));
     await generateReport(ctx, selected('orchard'));
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'unknown' });
     ctx.deps.requestLatestReport.mockResolvedValue(state === 'saved' ? snapshot() : absent());
     await loadLatestReport(ctx);
-    expect(element('reports-snapshot-status').textContent).toContain('earlier request may still be running');
-    expect(element('reports-snapshot-status').textContent).toContain('started manually');
-    expect(element('btn-generate-report').disabled).toBe(false);
+    expect(element('reports-snapshot-status').textContent).toContain('earlier request is still unconfirmed');
+    expect(element('reports-snapshot-status').textContent).toContain('acknowledge the warning');
+    expect(element('btn-generate-report').disabled).toBe(true);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     ctx.deps.requestReport.mockRejectedValue(Object.assign(new Error('active'), { code: 'REPORT_GENERATION_IN_PROGRESS' }));
-    await generateReport(ctx, selected('orchard'));
+    change('reports-recovery-ack', true);
+    await generateReport(ctx, selected('orchard'), { acknowledged: true });
     expect(element('reports-error').textContent).toContain('already being generated');
     expect(element('btn-generate-report').disabled).toBe(true);
     expect(element('reports-error').textContent).not.toContain('not replace');
@@ -214,43 +245,46 @@ describe('Reports known failures and unknown request outcomes', () => {
       ctx.deps.requestReport.mockReturnValue(result.promise);
       ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage, action, pct: 64,
         completed_units: 8, total_units: 12, unit: 'work_items' });
-      const pending = generateReport(ctx, selected('orchard'));
+      const pending = generateReport(ctx, selected('orchard'), { acknowledged: Boolean(ctx.state.reportsView.pending?.checkedUnknown) });
       await vi.advanceTimersByTimeAsync(1000);
-      expect(element('reports-progress-percent').textContent).toBe('64%');
+      expect(element('reports-progress-percent').textContent).toBe('Estimated 64%');
       expect(element('reports-progress-stage').textContent).toBe(action);
       result.reject(Object.assign(new Error('/private/fault'), { code }));
       await pending;
       messages.push(element('reports-error').textContent);
       expect(element('reports-error').textContent).not.toMatch(/Reference acquisition|Calculating climate|private/);
-      if (!code) await loadLatestReport(ctx);
+      if (!code) {
+        ctx.deps.requestReportProgress.mockResolvedValue({ status: 'unknown' });
+        await loadLatestReport(ctx);
+      }
     }
     expect(messages[1]).toBe(messages[0]);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
 
-describe('Confirmed progress with heterogeneous work', () => {
-  it.each([undefined, null, NaN, Infinity, -1, 100, '85'])('holds rather than guessing at a saving-stage pct %s', pct => {
+describe('Estimated weighted progress with heterogeneous work', () => {
+  it.each([undefined, null, NaN, Infinity, -1, 100, '85'])('caps the weighted saving estimate below completion for invalid server pct %s', pct => {
     renderProgress(document, {}, { reset: true });
     renderProgress(document, { stage: 'calculation', pct: 61 });
     const data = { stage: 'saving', completed_units: 1, total_units: 1, unit: 'report' };
     if (pct !== undefined) data.pct = pct;
     renderProgress(document, data);
-    expect(element('reports-progress-fill').style.width).toBe('61%');
-    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('61');
-    expect(element('reports-progress-bar').getAttribute('aria-valuetext')).toContain('61%');
+    expect(element('reports-progress-fill').style.width).toBe('99%');
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
+    expect(element('reports-progress-bar').getAttribute('aria-valuetext')).toContain('Estimated 99%');
   });
 
-  it('shows discovery row counts at zero and completed work items separately from cumulative server fill', () => {
+  it('labels acquisition estimates and keeps actual row/work counts separate', () => {
     renderProgress(document, {}, { reset: true });
     renderProgress(document, { stage: 'acquisition', completed_units: 129600, total_units: null, unit: 'history_rows' });
-    expect(element('reports-progress-percent').textContent).toBe('0%');
+    expect(element('reports-progress-percent').textContent).toBe('Estimated 2%');
     expect(element('reports-progress-units').textContent).toContain('129600 history rows completed in this stage · total unavailable');
     renderProgress(document, { stage: 'calculation', pct: 54, completed_units: 2, total_units: 9, unit: 'work_items' });
     expect(element('reports-progress-units').textContent).toBe('2 of 9 work items completed in this stage');
-    expect(element('reports-progress-percent').textContent).toBe('54%');
+    expect(element('reports-progress-percent').textContent).toBe('Estimated 54%');
     renderProgress(document, { stage: 'calculation', pct: null, completed_units: 3, total_units: null, unit: 'work_items' });
-    expect(element('reports-progress-percent').textContent).toBe('54%');
+    expect(element('reports-progress-percent').textContent).toBe('Estimated 54%');
     expect(element('reports-progress-units').textContent).toContain('3 work items completed in this stage · total unavailable');
   });
 });

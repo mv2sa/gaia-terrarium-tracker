@@ -169,8 +169,8 @@ test('report_id alias and missing initial progress entry use one report-id save-
   const result = await service.generateLatestReport(paths, query, 'coverage-enclosure');
   expect(result.body.status).toBe('saved');
   expect(progressDuringPublish).toMatchObject({
-    status: 'generating', stage: 'saving', action: 'Saving report', pct: 97,
-    completed_units: 0, total_units: 1, unit: 'report', elapsed_ms: expect.any(Number)
+    status: 'generating', stage: 'saving', action: 'Saving report', pct: 87,
+    completed_units: 1, total_units: 2, unit: 'work_items', elapsed_ms: expect.any(Number)
   });
   expect(reportIdReads).toBeGreaterThanOrEqual(2);
   expect(service.reportProgressExact('coverage-enclosure', 'report-id-alias')).toEqual({ status: 'idle' });

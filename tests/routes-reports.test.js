@@ -715,7 +715,7 @@ test('trusted Demo scope gets a structured synthetic response without invoking r
   expect(directResponse.json.mock.calls[0][0].contract_version).toBe('keeper-report-v1');
   expect(directNext).not.toHaveBeenCalled();
   expect((await request(app).get('/api/reports/progress').query({ terrarium: 'demo-arcadia', reportId: 'demo-r' })).body)
-    .toMatchObject({ status: 'idle', report_id: 'demo-r', synthetic: true });
+    .toMatchObject({ contract_version: 'keeper-report-progress-v2', status: 'unknown', report_id: 'demo-r', synthetic: true });
   expect((await request(app).get('/api/reports/progress').query({ terrarium: 'demo-arcadia' })).body)
     .toMatchObject({ status: 'idle', report_id: null, synthetic: true });
 

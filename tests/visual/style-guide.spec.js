@@ -156,22 +156,25 @@ async function expectReportsGuide(page, name) {
   const progress = reports.locator('.reports-progress');
   await expect(progress).toHaveCount(2);
   await expect(reports.locator('progress')).toHaveCount(0);
-  await expect(progress.first().getByRole('status')).toHaveText('Preparing saved records');
-  await expect(progress.first().locator('.reports-progress-message p')).toHaveText('1 of 4 work items completed in this stage');
+  await expect(progress.first().getByRole('status')).toHaveText('Reading retained evidence');
+  await expect(progress.first().locator('.reports-progress-message p')).toHaveText('25 of 100 history rows completed in this stage');
   await expect(progress.last().locator('.reports-progress-message p')).toHaveText('2 work items completed in this stage · total unavailable');
-  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['10%', '40%']);
+  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['Estimated 10%', 'Estimated 40%']);
   for (const [index, value] of ['10', '40'].entries()) {
     const example = progress.nth(index);
     const bar = example.getByRole('progressbar');
     await expect(bar).toHaveAttribute('aria-valuemin', '0');
     await expect(bar).toHaveAttribute('aria-valuemax', '100');
     await expect(bar).toHaveAttribute('aria-valuenow', value);
-    await expect(bar).toHaveAttribute('aria-live', 'off');
+     await expect(bar).toHaveAttribute('aria-live', 'off');
+    await expect(bar).toHaveAttribute('aria-valuetext', new RegExp(`Estimated ${value}%`));
     await expect(example.getByRole('status')).toHaveCount(1);
     await expect(example.getByRole('status')).toHaveAttribute('aria-live', 'polite');
     await expect(example.getByRole('status')).toHaveAttribute('aria-atomic', 'true');
     const fill = await bar.locator('.reports-progress-fill').boundingBox();
     expect(fill.width / (await bar.boundingBox()).width).toBeCloseTo(Number(value) / 100, 2);
+    const label = await example.locator('.reports-progress-message').boundingBox();
+    expect(label.width / (await bar.boundingBox()).width, 'Estimated label never squeezes the stage into a narrow column').toBeGreaterThan(0.6);
   }
   const comparison = reports.locator('.reports-change-card');
   await expect(comparison.locator('.reports-coverage-notice')).toContainText('Limited time coverage.');

@@ -1,21 +1,13 @@
 import { validateSnapshot } from './view-model.js';
-import { renderReport } from './render.js';
-import { clearResult, workspaceKey } from './request.js';
+import { clearResult, workspaceKey, publishSnapshot, updateReportControls } from './state.js';
+import { checkPendingReport } from './recovery.js';
 import { latestFailureMessage } from './errors.js';
-
-function publishSnapshot(ctx, snapshot) {
-  const view = ctx.state.reportsView;
-  renderReport(ctx, snapshot.report, snapshot);
-  view.result = snapshot.report;
-  view.snapshot = snapshot;
-  view.installationTimezone = snapshot.report.period.timezone;
-  view.ports.onReportSnapshot?.();
-}
 
 // Hydration never generates. A separate identity plus workspace guards prevent
 // a late GET from replacing a newer POST, even through A → B → A navigation.
 export async function loadLatestReport(ctx) {
   const view = ctx.state.reportsView;
+  if (view.pending) return checkPendingReport(ctx);
   if (view.ports?.isReviewBusy?.()) {
     const status = ctx.deps.document.getElementById('reports-snapshot-status');
     status.textContent = 'An AI review is in progress. Wait or end that review before reloading the saved report.';
@@ -32,19 +24,19 @@ export async function loadLatestReport(ctx) {
   const controller = new AbortController();
   let release;
   const interrupted = new Promise(resolve => { release = resolve; });
-  const cancel = () => { controller.abort(); release(null); };
+  const cancel = () => { clearTimeout(deadline); controller.abort(); release(null); };
   view.latestCancel = cancel;
-  const current = () => identity === view.latestIdentity
+  const current = () => ctx.state.reportsView === view && identity === view.latestIdentity
     && workspace === workspaceKey(ctx) && scopeId === view.scopeId && !view.scopeBlocked
     && view.ports.getActiveTabId() === 'tab-reports';
   const doc = ctx.deps.document;
   const status = doc.getElementById('reports-snapshot-status');
   const reload = doc.getElementById('btn-reload-report');
-  const checkingOutcome = view.saveUncertain;
   reload.disabled = true;
   status.textContent = 'Loading the latest saved report…';
   status.hidden = false;
   const deadline = setTimeout(cancel, 30000);
+  updateReportControls(ctx);
   try {
     const snapshot = await Promise.race([view.ports.requestLatestReport({ scopeId, signal: controller.signal }), interrupted]);
     if (!current()) return;
@@ -65,7 +57,6 @@ export async function loadLatestReport(ctx) {
       status.textContent = 'Latest saved snapshot loaded. Its dates and selections may differ from the controls above.';
     }
     if (!current()) return;
-    if (checkingOutcome) status.textContent += ' This shows what is saved now; an earlier request may still be running. Any new generation must be started manually.';
     view.saveUncertain = false;
     reload.textContent = 'Reload saved report';
     doc.getElementById('btn-generate-report').textContent = 'Generate report';
@@ -80,6 +71,6 @@ export async function loadLatestReport(ctx) {
     clearTimeout(deadline);
     controller.abort();
     if (view.latestCancel === cancel) view.latestCancel = null;
-    if (current()) reload.disabled = false;
+    if (current()) updateReportControls(ctx);
   }
 }

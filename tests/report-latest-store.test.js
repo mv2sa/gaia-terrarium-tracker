@@ -146,11 +146,15 @@ test('rejects oversized artifacts and read races without returning sampled or pa
   fs.writeFileSync(oversized.latest, Buffer.alloc(LATEST_LIMIT + 1), { mode: 0o600 });
   expect(() => oversized.store.read(scope)).toThrow(expect.objectContaining({ code: 'REPORT_LATEST_UNAVAILABLE' }));
 
-  const oversizedWrite = makeStore();
+  const oversizedWrite = makeStore({ maxReportBytes: 1024 });
   const report = validReport();
-  report.markdown = 'x'.repeat(LATEST_LIMIT + 1);
+  report.markdown = 'x'.repeat(4096);
   expect(() => oversizedWrite.store.publish(scope, report)).toThrow(expect.objectContaining({ code: 'REPORT_SAVE_TOO_LARGE' }));
   expect(oversizedWrite.store.read(scope)).toMatchObject({ status: 'absent' });
+
+  const oversizedDecoded = makeStore({ maxDecodedBytes: 512 });
+  expect(() => oversizedDecoded.store.publish(scope, report)).toThrow(expect.objectContaining({ code: 'REPORT_SAVE_TOO_LARGE' }));
+  expect(oversizedDecoded.store.read(scope)).toMatchObject({ status: 'absent' });
 
   const readFailure = makeStore();
   readFailure.store.publish(scope, validReport());
@@ -426,4 +430,40 @@ test('rejects invalid scope components before deriving a storage path', () => {
   const { store } = makeStore();
   expect(() => store.read({ id: '../primary', kind: 'enclosure' })).toThrow(expect.objectContaining({ code: 'REPORT_SCOPE_INVALID' }));
   expect(() => store.read({ id: 'fixture-enclosure', kind: 'demo' })).toThrow(expect.objectContaining({ code: 'REPORT_SCOPE_INVALID' }));
+});
+
+test('persists optional reportId as report_id in envelope when provided', () => {
+  const { store } = makeStore();
+  const report = validReport();
+  const saved = store.publish(scope, report, { reportId: 'report-custom-id-99' });
+  expect(saved.report_id).toBe('report-custom-id-99');
+  const readBack = store.read(scope);
+  expect(readBack.report_id).toBe('report-custom-id-99');
+  expect(readBack).toEqual(saved);
+
+  // Also support snake_case options.report_id
+  const savedSnake = store.publish(scope, report, { report_id: 'report-snake-id' });
+  expect(savedSnake.report_id).toBe('report-snake-id');
+  expect(store.read(scope).report_id).toBe('report-snake-id');
+});
+
+test('legacy plain latest.json remains readable and is never rewritten on read', () => {
+  const { store, latest } = makeStore();
+  fs.mkdirSync(path.dirname(latest), { mode: 0o700 });
+  const legacyRecord = {
+    contract_version: 'keeper-report-latest-v1',
+    scope,
+    status: 'saved',
+    saved_at: '2026-10-15T12:00:00.000Z',
+    report: validReport()
+  };
+  const legacyBytes = Buffer.from(JSON.stringify(legacyRecord), 'utf8');
+  writePrivate(latest, legacyBytes);
+
+  const readBack = store.read(scope);
+  expect(readBack).toEqual(legacyRecord);
+
+  // Assert file on disk was NOT rewritten to compressed format
+  const bytesAfterRead = fs.readFileSync(latest);
+  expect(bytesAfterRead.equals(legacyBytes)).toBe(true);
 });

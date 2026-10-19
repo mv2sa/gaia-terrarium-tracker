@@ -5,6 +5,7 @@
   --reports-checkbox-min: 7.5rem;
   --reports-target-min: 300px;
   --reports-stat-min: 14ch;
+  --reports-progress-label-min: 18rem;
 }
 
 .reports-workspace,
@@ -113,8 +114,9 @@
 .reports-section-state { color: var(--text-secondary); font-size: var(--text-sm); margin-block: var(--space-2) var(--space-3); }
 .reports-progress { margin-top: var(--space-4); padding: var(--space-4); background: var(--glass-bg); border: var(--space-hairline) solid var(--card-border); border-radius: var(--radius-md); }
 .reports-progress-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); margin-bottom: var(--space-3); }
-.reports-progress-message { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.reports-progress-message { flex: 1 1 var(--reports-progress-label-min); min-width: 0; overflow-wrap: anywhere; }
 .reports-progress-message > p { margin-top: var(--space-2); }
+.reports-progress-message > .chart-state-spinner { display: inline-block; vertical-align: middle; }
 #reports-progress-elapsed { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .reports-progress-numbers { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); font-variant-numeric: tabular-nums; }
 .reports-progress-numbers strong { color: var(--forest-light); }

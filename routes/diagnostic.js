@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { createDiagnosticService } = require('../lib/services/diagnostic');
+const { createDiagnosticService, parseReportId } = require('../lib/services/diagnostic');
 
 const ROUTE_GROUPS = {
   bundle: ['bundle'],
@@ -102,6 +102,10 @@ function createDiagnosticRouter(deps) {
       privateNoStore(res);
       const terrariumId = explicitLatestScope(req, res);
       if (!terrariumId) return;
+      const parsed = parseReportId(req.query, { allowMissing: true });
+      if (!parsed.valid) {
+        return res.status(400).json({ error: 'An explicit valid report identifier is required.', code: 'REPORT_GENERATION_FAILED' });
+      }
       try {
         if (typeof service.generateLatestReport !== 'function') throw Object.assign(new Error(), { code: 'REPORT_SAVE_FAILED' });
         const result = await service.generateLatestReport(req.tPaths, req.query, terrariumId);
@@ -138,13 +142,44 @@ function createDiagnosticRouter(deps) {
         return res.status(500).json({ error: 'Failed to compile report.', code: 'REPORT_GENERATION_FAILED' });
       }
     });
-    router.get('/api/reports/progress', (req, res) => {
+    router.get('/api/reports/progress', async (req, res) => {
+      privateNoStore(res);
       const terrariumId = explicitReportScope(req, res);
       if (!terrariumId) return;
+
+      if (typeof service.reportProgressV2 === 'function') {
+        const parsed = parseReportId(req.query, { allowMissing: true });
+        if (!parsed.valid) {
+          return res.json({
+            contract_version: 'keeper-report-progress-v2',
+            scope: { id: terrariumId, kind: 'enclosure' },
+            report_id: '',
+            status: 'unknown'
+          });
+        }
+        const reportId = parsed.reportId;
+        if (!reportId) {
+          return res.json({ status: 'idle', report_id: null });
+        }
+        try {
+          const progress = await service.reportProgressV2(req.tPaths, terrariumId, reportId);
+          return res.json(progress);
+        } catch (_) {
+          return res.json({
+            contract_version: 'keeper-report-progress-v2',
+            scope: { id: terrariumId, kind: 'enclosure' },
+            report_id: reportId,
+            status: 'unknown'
+          });
+        }
+      }
+
       const reportId = typeof req.query?.reportId === 'string' ? req.query.reportId : '';
       let progress = { status: 'idle' };
       try {
-        if (typeof service.reportProgressExact === 'function') progress = service.reportProgressExact(terrariumId, reportId);
+        if (typeof service.reportProgressExact === 'function') {
+          progress = service.reportProgressExact(terrariumId, reportId);
+        }
       } catch (_) {
         progress = { status: 'idle' };
       }

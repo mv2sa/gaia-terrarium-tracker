@@ -13,8 +13,8 @@ const markdown = '# Synthetic report\n\nEvery returned record stays in this exac
   + Array.from({ length: 35 }, (_, n) => `Complete keeper record ${n}\n`).join('')
   + '\nSaved fan schedule\nUnfamiliar code: 2\n';
 
-const snapshot = data => ({ contract_version: 'keeper-report-latest-v1', scope: { id: data.scope.id, kind: data.scope.kind },
-  status: 'saved', saved_at: '2026-07-10T12:00:01Z', report: data });
+const snapshot = (data, reportId) => ({ contract_version: 'keeper-report-latest-v1', scope: { id: data.scope.id, kind: data.scope.kind },
+  status: 'saved', saved_at: '2026-07-10T12:00:01Z', report: data, ...(reportId ? { report_id: reportId } : {}) });
 const absent = id => ({ contract_version: 'keeper-report-latest-v1', scope: { id, kind: 'enclosure' }, status: 'absent', saved_at: null, report: null });
 
 async function expectReadableReportsLayout(page) {
@@ -63,10 +63,11 @@ function report(scope) {
 }
 
 async function fixture(page, { failure = false, delayed = false, saved = false, failureCode = 'REPORT_SAVE_FAILED',
-  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10 } = {}) {
+  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10, transportDrop } = {}) {
   const requests = [];
   const latestRequests = [];
   const snapshots = new Map(saved ? [[enclosure.id, snapshot(report(enclosure))]] : []);
+  const attempts = new Map();
   const errors = [];
   let release;
   let latestFailure = false;
@@ -88,17 +89,33 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
       const id = url.searchParams.get('terrarium');
       return json(snapshots.get(id) || absent(id));
     }
-    if (url.pathname === '/api/reports/progress') return json({ status: 'generating', pct: progressPct, stage: 'acquisition',
-      completed_units: 25, total_units: 100, unit: 'history_rows', action: progressAction });
+    if (url.pathname === '/api/reports/progress') {
+      const id = url.searchParams.get('reportId');
+      const attempt = attempts.get(id);
+      const scopeId = url.searchParams.get('terrarium');
+      return json({ contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' }, report_id: id,
+        status: 'unknown', ...(attempt?.scopeId === scopeId ? attempt : {}), pct: progressPct, stage: 'acquisition',
+        completed_units: 25, total_units: 100, unit: 'history_rows', action: progressAction });
+    }
     if (url.pathname === '/api/reports') {
       requests.push(url);
       expect(route.request().method()).toBe('POST');
+      const id = url.searchParams.get('reportId');
+      const attempt = { status: 'generating', scopeId: url.searchParams.get('terrarium') };
+      attempts.set(id, attempt);
       await pending;
-      if (failure && requests.length === 1) return json({ error: 'Private source path must not be shown', code: failureCode }, failureStatus);
+      if (failure && requests.length === 1) {
+        attempt.status = failureCode === 'FUTURE_REPORT_FAILURE' ? 'uncertain' : 'failed';
+        attempt.code = failureCode;
+        return json({ error: 'Private source path must not be shown', code: failureCode }, failureStatus);
+      }
+      if (transportDrop === 'before-save') { attempt.status = 'unknown'; return route.abort('connectionreset'); }
       const scope = [enclosure, secondEnclosure, reference].find(item => item.id === url.searchParams.get('terrarium'));
       if (!scope) return json({ code: 'SCOPE_UNAVAILABLE' }, 404);
-      const generated = snapshot(report(scope));
+      const generated = snapshot(report(scope), id);
       snapshots.set(scope.id, generated);
+      attempt.status = 'saved';
+      if (transportDrop === 'after-save') return route.abort('connectionreset');
       return json(generated);
     }
     return json({});
@@ -247,11 +264,16 @@ test('Reports delayed progress stays inside the card through blur, hidden state 
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await page.locator('#btn-generate-report').click();
   await expect(page.locator('#reports-progress')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   await expect(page.locator('#reports-progress-units')).toContainText('25 of 100 history rows');
-  await expect(page.locator('#reports-progress-percent')).toHaveText('10%');
+  await expect(page.locator('#reports-progress-percent')).toHaveText('Estimated 10%');
   await expect(page.locator('#reports-progress-bar')).toHaveAttribute('aria-valuenow', '10');
   await expect(page.locator('#reports-status')).toBeHidden();
   expect(await page.locator('#reports-progress').evaluate(root => root.closest('#reports-form') !== null)).toBe(true);
+  const labelWidth = (await page.locator('#reports-progress-message').boundingBox()).width;
+  expect(labelWidth / (await page.locator('#reports-progress-bar').boundingBox()).width).toBeGreaterThan(0.6);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.evaluate(() => {
     window.dispatchEvent(new Event('blur'));
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
@@ -305,7 +327,7 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     const metadata = await page.locator('#reports-metadata').textContent();
     await page.locator('#reports-timeframe').selectOption('90');
     await page.locator('#btn-generate-report').click();
-    await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
+    await expect(page.locator('#reports-progress-percent')).toHaveText('Estimated 64%');
     await expect(page.locator('#reports-progress-stage')).toHaveText('Reference acquisition through 2026-07-09');
     state.release();
     await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
@@ -332,7 +354,10 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     state.setLatestFailure(false);
     await check.focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request may still be running');
+    await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+    await expect(page.locator('#btn-generate-report')).toBeDisabled();
+    await page.locator('#reports-recovery-ack').check();
+    await expect(page.locator('#btn-generate-report')).toHaveText('Generate another report…');
     await expect(page.locator('#btn-generate-report')).toBeEnabled();
     expect(state.requests).toHaveLength(1);
     expect(await page.locator('#reports-metadata').textContent()).toBe(metadata);
@@ -355,7 +380,7 @@ test('Reports final validation failure is the same after different progress labe
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     await page.locator('#reports-timeframe').selectOption('90');
     await page.locator('#btn-generate-report').click();
-    await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
+    await expect(page.locator('#reports-progress-percent')).toHaveText('Estimated 64%');
     await expect(page.locator('#reports-progress-stage')).toHaveText(progressAction);
     state.release();
     await expect(page.locator('#reports-error')).toContainText('format checks and was not saved');
@@ -370,6 +395,49 @@ test('Reports final validation failure is the same after different progress labe
   }
   expect(messages[1]).toBe(messages[0]);
 });
+
+for (const transportDrop of ['before-save', 'after-save']) {
+  test(`Reports foreground recovery after ${transportDrop} transport loss never replays POST`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const state = await fixture(page, { saved: true, delayed: true, transportDrop });
+    await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.locator('#btn-generate-report').click();
+    await expect(page.locator('#reports-progress-percent')).toContainText('Estimated');
+    await expect(page.locator('#btn-reload-report')).toBeEnabled();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    state.release();
+    await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    if (transportDrop === 'after-save') {
+      await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+      await expect(page.locator('#reports-progress-bar')).toHaveAttribute('aria-valuenow', '100');
+      await expect(page.locator('#reports-error')).toBeHidden();
+    } else {
+      await expect(page.locator('#reports-recovery')).toBeVisible();
+      await expect(page.locator('#btn-generate-report')).toBeDisabled();
+      await expect(page.locator('#reports-progress-bar')).not.toHaveAttribute('aria-valuenow', '100');
+      await page.locator('#reports-recovery-ack').focus();
+      await page.keyboard.press('Space');
+      await expect(page.locator('#btn-generate-report')).toHaveText('Generate another report…');
+    }
+    await expectReadableReportsLayout(page);
+    const download = page.waitForEvent('download');
+    await page.locator('#btn-download-report').click();
+    expect(fs.readFileSync(await (await download).path(), 'utf8')).toBe(markdown);
+    expect(state.requests).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+  });
+}
 
 test('Integrated Reports POST saves once and real latest restores the exact download across browser refresh', async ({ page }, info) => {
   // Canonical synthetic occupancy in the worker's private sandbox, matching dashboard-smoke.
@@ -418,6 +486,9 @@ test('Integrated Reports POST saves once and real latest restores the exact down
   const response = await generationResponse;
   const generatedUrl = new URL(response.url());
   expect(response.status(), `${response.request().method()} ${generatedUrl.pathname}${generatedUrl.search}`).toBe(200);
+  const receipt = await response.json();
+  expect(receipt.report_id, 'The real POST must return the admitted request identity before the browser can confirm success')
+    .toBe(generatedUrl.searchParams.get('reportId'));
   await expect(page.locator('#reports-result')).toBeVisible();
   const persisted = await page.request.get(`/api/reports/latest?terrarium=${scope.id}`);
   expect(persisted.ok(), await persisted.text()).toBe(true);

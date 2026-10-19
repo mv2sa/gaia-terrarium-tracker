@@ -33,7 +33,7 @@ describe('report-latest-hardening: store UTF-8 fatal decode, write fd close, and
   });
 
   describe('Fatal TextDecoder UTF-8 decode & invalid byte corruption', () => {
-    test('corrupt byte in literal text fails closed as REPORT_LATEST_CORRUPT without silent U+FFFD repair and does not rewrite disk bytes', () => {
+    test('corrupt byte in artifact fails closed as REPORT_LATEST_CORRUPT without silent U+FFFD repair and does not rewrite disk bytes', () => {
       const scope = { id: 'encl-1', kind: 'enclosure' };
       const store = createReportLatestStore({ fs, path, notesDir });
 
@@ -47,16 +47,55 @@ describe('report-latest-hardening: store UTF-8 fatal decode, write fd close, and
       const originalBytes = fs.readFileSync(latestFilePath);
       expect(Buffer.isBuffer(originalBytes)).toBe(true);
 
-      // Find an ASCII character inside the file and replace it with an invalid UTF-8 continuation byte (0xFF)
-      // This leaves JSON syntax intact (it's inside a string value) but invalidates the UTF-8 byte sequence
+      // Corrupt a byte in the artifact payload (corrupt gzip magic byte)
+      const corruptedBytes = Buffer.from(originalBytes);
+      const corruptOffset = 26; // First byte of compressed payload
+      corruptedBytes[corruptOffset] ^= 0xFF;
+      fs.writeFileSync(latestFilePath, corruptedBytes);
+
+      // Read must throw REPORT_LATEST_UNAVAILABLE with cause REPORT_LATEST_CORRUPT
+      let thrownError = null;
+      try {
+        store.read(scope);
+      } catch (err) {
+        thrownError = err;
+      }
+
+      expect(thrownError).toBeDefined();
+      expect(thrownError.code).toBe('REPORT_LATEST_UNAVAILABLE');
+      expect(thrownError.cause?.code).toBe('REPORT_LATEST_CORRUPT');
+
+      // Verify read did NOT rewrite or repair the bytes on disk
+      const bytesAfterRead = fs.readFileSync(latestFilePath);
+      expect(bytesAfterRead.equals(corruptedBytes)).toBe(true);
+      expect(bytesAfterRead[corruptOffset]).toBe(corruptedBytes[corruptOffset]);
+    });
+
+    test('corrupt byte in legacy plain JSON fails closed as REPORT_LATEST_CORRUPT without silent U+FFFD repair and does not rewrite disk bytes', () => {
+      const scope = { id: 'encl-legacy-corrupt', kind: 'enclosure' };
+      const store = createReportLatestStore({ fs, path, notesDir });
+
+      const legacyDir = path.join(notesDir, 'encl-legacy-corrupt', '.keeper-reports');
+      fs.mkdirSync(legacyDir, { recursive: true, mode: 0o700 });
+      const latestFilePath = path.join(legacyDir, 'latest.json');
+
+      const legacyReport = validReport('encl-legacy-corrupt', 'enclosure');
+      const legacyRecord = {
+        contract_version: 'keeper-report-latest-v1',
+        scope,
+        status: 'saved',
+        saved_at: '2026-10-15T12:00:00.000Z',
+        report: legacyReport
+      };
+      const originalBytes = Buffer.from(JSON.stringify(legacyRecord), 'utf8');
+
       const frogIndex = originalBytes.indexOf(Buffer.from('Exact Markdown'));
       expect(frogIndex).toBeGreaterThan(-1);
 
       const corruptedBytes = Buffer.from(originalBytes);
       corruptedBytes[frogIndex] = 0xFF; // Invalid UTF-8 byte
-      fs.writeFileSync(latestFilePath, corruptedBytes);
+      fs.writeFileSync(latestFilePath, corruptedBytes, { mode: 0o600 });
 
-      // Read must throw REPORT_LATEST_UNAVAILABLE with cause REPORT_LATEST_CORRUPT
       let thrownError = null;
       try {
         store.read(scope);
@@ -207,11 +246,21 @@ describe('report-latest-hardening: store UTF-8 fatal decode, write fd close, and
 
     test('content exceeding limit throws REPORT_SAVE_TOO_LARGE directly', () => {
       const scope = { id: 'encl-large', kind: 'enclosure' };
-      const store = createReportLatestStore({ fs, path, notesDir });
+      const store = createReportLatestStore({ fs, path, notesDir, maxReportBytes: 1000 });
 
       const hugeReport = validReport('encl-large', 'enclosure');
-      // Create section with huge markdown to exceed 32MB limit
-      hugeReport.sections[0].markdown = 'x'.repeat(LATEST_LIMIT + 1024);
+      hugeReport.sections[0].markdown = 'x'.repeat(4096);
+
+      expect(() => store.publish(scope, hugeReport))
+        .toThrow(expect.objectContaining({ code: 'REPORT_SAVE_TOO_LARGE' }));
+    });
+
+    test('decoded content exceeding ceiling throws REPORT_SAVE_TOO_LARGE directly', () => {
+      const scope = { id: 'encl-large-decoded', kind: 'enclosure' };
+      const store = createReportLatestStore({ fs, path, notesDir, maxDecodedBytes: 1024 });
+
+      const hugeReport = validReport('encl-large-decoded', 'enclosure');
+      hugeReport.sections[0].markdown = 'x'.repeat(2048);
 
       expect(() => store.publish(scope, hugeReport))
         .toThrow(expect.objectContaining({ code: 'REPORT_SAVE_TOO_LARGE' }));
@@ -420,7 +469,9 @@ describe('Arcadia scope policy middleware: path normalization and scope handling
       expect(next).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
-        status: 'idle',
+        contract_version: 'keeper-report-progress-v2',
+        scope: { id: 'demo-desert', kind: 'enclosure' },
+        status: 'unknown',
         report_id: 'synth-1',
         synthetic: true
       });

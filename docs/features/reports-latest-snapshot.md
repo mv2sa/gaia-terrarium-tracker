@@ -20,6 +20,9 @@ temperature display remain authoritative even when current preferences change.
 New operations return `keeper-report-latest-v1` with `scope: { id, kind }`, `status`, `saved_at` and
 `report`. A saved result has `status: saved`, an ISO save time and the complete unchanged
 `keeper-report-v1` response. An absent slot has `status: absent`, `saved_at: null`, `report: null`.
+New attempts add bounded opaque `report_id` from their accepted `reportId`, atomically with the
+snapshot. Legacy snapshots may omit it, but cannot confirm a pending attempt. Never correlate by
+save time, selected dates, content similarity or scope alone.
 Only positively identified absence is empty: corrupt, unsupported, wrong-scope, unsafe-linked or
 unreadable artifacts are unavailable, not silently repaired or treated as missing.
 
@@ -36,9 +39,21 @@ hidden evidence, truncate records or infer historical metadata from the current 
 UTF-8 rather than silently replacing bytes; reading a damaged artifact never rewrites it.
 
 Descriptor-anchored traversal rejects unsafe directories, symlinks, nonregular files and hardlinks.
+The private artifact may use versioned reversible compression, retaining legacy plain-JSON reads
+without read-time migration. Decode the complete envelope before validation; reject corrupt
+compression and invalid UTF-8, bounding both encoded bytes and decoded resource use.
+The encoded cap remains 32 MiB; the decoded cap is 512 MiB, accommodating the planning-time
+four-probe dense annual synthetic payload (about 267 MiB) with explicit headroom, not unlimited
+expansion. This does not reduce the complete HTTP payload or its browser-memory requirements.
+This is a one-way private-format change for derived snapshots, not primary data. Older binaries
+cannot read compressed slots: app rollback shows them unavailable until re-upgrade or a new manual
+generation that fits the older plain-JSON limit. A successful older generation replaces that slot;
+otherwise the compressed bytes remain intact for re-upgrade. There is no downgrade tool. Primary
+data and backup/restore semantics are unaffected: the derived subtree remains excluded. Never
+rewrite primary data or silently migrate the artifact during rollback/readback.
 Write complete bytes to an exclusive unpredictable same-directory temporary file, fsync it,
 atomically replace the selected slot and fsync its directory. Clean up only an inode created by
-the operation. An explicit shared read/write size limit rejects oversized artifacts without
+the operation. Explicit shared read/write encoded and decoded limits bound resources without
 sampling away evidence. Primary observations, ledgers, baselines, config and sensor history are
 never rewritten. The derived subtree is excluded from v1/v2 backups and restore; diagnostics do
 not include it. No additional persistent volume, provider key or configuration activation is needed.
@@ -53,7 +68,7 @@ not a cross-replica coordination claim.
 
 Fatal compilation (`REPORT_GENERATION_FAILED`), server pre-publication validation
 (`REPORT_VALIDATION_FAILED`) and definite pre-publication storage failure preserve the prior slot.
-`REPORT_SAVE_TOO_LARGE` identifies the existing whole-artifact limit; never truncate evidence.
+`REPORT_SAVE_TOO_LARGE` identifies an artifact resource limit; never truncate evidence.
 `REPORT_SAVE_FAILED` must not claim success. After rename, failure to confirm durability is
 `REPORT_SAVE_UNCERTAIN`: publication may have happened. Never falsely claim that the old report
 is still selected, and never retry POST automatically. Reconcile with a validated latest read;
@@ -62,12 +77,19 @@ does not undo that commit. Restart preserves the last completed snapshot, not un
 
 Unknown POST codes, malformed/unreadable success responses, browser validation, network loss and
 client deadline are unconfirmed outcomes, not proof of failed generation or an unchanged server slot.
-Like uncertain saves, they require **Check saved report** before another manual generation. Failed,
-malformed or timed-out latest checks remain unresolved; draft edits cannot release the gate. A valid
-latest read establishes only the saved slot available now and may enable a new manual request. It
-does not prove that disconnected work stopped; a subsequent manual POST may still receive the active
-generation conflict. Never queue/replay POST. Already loaded same-scope downloads keep their exact
-original Markdown and metadata; their availability does not assert they are the current server slot.
+Use bounded single-flight GET reconciliation, including on foreground return. Exact v2 status
+identifies accepted scope/request and distinguishes `generating`, `saved`, `failed`, `uncertain`
+and `unknown`; retain bounded terminal metadata, not report history. Unknown or expired receipts
+never mean stopped. A matching validated latest `report_id` confirms the completed attempt; old,
+absent or legacy snapshots show only what is saved now, not that attempt's success. Keep **Check
+saved report** usable even while the original POST/decoder is pending. An exact durable saved
+receipt plus a valid different/absent latest read may release the pending state with explicit
+superseded-slot wording; never label that slot as the original result. Failed/malformed/timed-out
+checks remain unresolved; draft edits cannot release the gate. After a successful check whose
+outcome remains unknown, a new manual attempt requires explicit uncertainty acknowledgment,
+not silent gate clearing. Active admission still rejects overlaps. Never queue/replay POST.
+Already loaded same-scope downloads keep their exact original Markdown and metadata; availability
+does not assert they are the current server slot.
 
 ## Browser lifecycle and evidence
 

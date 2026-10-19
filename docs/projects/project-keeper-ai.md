@@ -2,14 +2,211 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports 3.15.2 deployed healthy; all 39 gates passed. Live Gaia 90-day and physical Android verification remain pending Owner acceptance."
-next: "Owner live Gaia 90-day and physical Android background/resume checks; Keeper saved model retest on prompt v3/schema 2 and explicit manual enablement."
-updated: "2026-10-18"
+current: "All application review lanes approved; exact integrated qualification precedes app-only release and deployment."
+next: "Run exact full gate, merge/publish/deploy and verify revision/health; retain rollback and separate physical Owner acceptance."
+updated: "2026-10-19"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Reports range, progress and resume regression follow-up (2026-10-19)
+
+The Owner authorized implementation, verification, independent review, necessary PRs/merges,
+documentation, milestone app-only deployment and safe cleanup for the new Reports feedback.
+The parent session remains integration and final-validation owner. Unrelated primary-checkout
+recovery changes and artwork remain untouched in the primary checkout; this slice is isolated.
+
+**Outcomes:** dense 90-day and one-year reports generate, save and reload; progress becomes visible
+during request/acquisition and advances proportionately through downstream work; app switching or
+response loss has a usable, truthful recovery path without refresh or automatic repeat generation.
+Preserve scope/account/evidence identity, prior snapshots on definite failures, atomic publication,
+full-period calculation correctness, exact completed Markdown and primary-source bytes.
+
+**Evidence so far:** planning-time synthetic four-probe, full-schedule factory runs produced roughly
+74 MiB at 90 days and 267 MiB at 365 days, above the 32 MiB store cap; event-response occurrence
+details dominate. These are synthetic reproduction measurements, not inspection of live Gaia data
+or an accepted compacted-size result. Code inspection confirms acquisition fill is forced to zero
+until task inventory sealing. The physical Android transport failure cause remains unconfirmed;
+network loss, lifecycle events, suspension and background completion require separate tests.
+
+**Work graph and ownership:** read-only contract/risk review and delivery/toolset reconnaissance
+run first in parallel. Backend size/progress implementation and browser recovery/interaction work
+follow the agreed shared contract with disjoint write ownership. Parent owns feature contracts,
+tracker and composition reconciliation. Independent final read-only review and parent-run focused
+checks precede the exact integrated `npm run ci:all`, normal release/merge/deployment and cleanup.
+Contract review `ses_eab405e0dffeA84hJF6my2srBk` is reconciled. Storage implementation
+`ses_eab3a4f6dffewgjOTPySXGJ7q0` owns the store/codec and dedicated storage tests; backend
+`ses_eab39f21dffeX2WzvwYQC2Xtqx` owns progress, request-status identity, service/route/Demo
+wiring and their tests. Browser preparation `ses_eab3ad333ffeIZANiOXICtxaku` is read-only
+until its implementation handoff. Delivery reconnaissance `ses_eab403d70ffeewNJl1II5hZnwp`
+is checking the existing locked rollout procedure. No writer shares another lane's owned paths.
+
+**Reviewed implementation decision:** preserve the complete public v1 report and all derived event
+observations; use versioned reversible private artifact compression with legacy plain-JSON reads,
+encoded and decoded resource bounds, and unchanged atomic/security behavior. The prior proposed
+observation omission is not a faithful complete-evidence representation. Manual attempts use the
+existing opaque `reportId`; saved/synthetic envelopes gain optional `report_id`, and exact v2 status
+distinguishes generating, saved, failed, uncertain and unknown. Retain bounded terminal metadata,
+not report history. Recovery only uses GET and matching identity; neither old snapshots nor absence
+prove that a disconnected attempt succeeded or stopped. Weighted scan-position progress deliberately
+supersedes the old acquisition-zero policy; stage counts and durable-only completion remain truthful.
+
+**Safety and limits:** prefer lossless compaction before sampling; never silently discard source
+records or present sampled evidence as complete. No arbitrary limit increase, weakened gate,
+automatic POST retry, fake completion or claim that an old latest snapshot proves a lost request
+succeeded. Estimate labels and weighting may replace the prior zero-fill policy as approved by the
+Owner; 100% still requires durable save. No provider calls, AI activation, hardware/recovery
+activation, migrations, private-data inspection or unrelated backup/configuration changes.
+
+Completion notifications are available; exposed tools do not establish five-minute host-watchdog
+coverage. No recurring sessions, monitoring agents, polling loops or host patches substitute for it.
+Implementation, exact gate, independent final review, merge, deployment and physical-device
+acceptance are outstanding; historical receipts below do not establish this candidate's acceptance.
+
+**Focused baseline/tool preparation:** the unchanged Reports source at `382fe2a2` passed four
+backend suites (68 tests) and three frontend suites (144 tests), using existing primary dependencies
+for diagnostics only. The isolated worktree's first controlled preparation failed closed on npm
+native artifacts extracted group-writable under inherited umask `0002`; independent read-only
+diagnosis identified mode `0664`, not a source defect or waived check. The parent verified no
+executable/cwd toolset consumers and no preparation/full-gate locks before supported retirement
+and fresh preparation under a subshell-local `0077` umask. Partial tools are retained, not deleted.
+An ignored borrowed-dependency link enables focused lane checks only; it is not full-gate evidence.
+Fresh controlled preparation succeeded and the parent independently resolved the pinned toolset
+(39,572 fingerprinted files). Final exact-candidate validation remains outstanding. The private
+rollout-preparation lane `ses_eab2f92b7ffeLwe4p8106avn74` owns only a new delivery directory,
+not repository source or deployment state; target identity/evidence and apply remain gated on
+review, exact local acceptance, merge and immutable publication.
+
+**First lane reconciliation:** parent reran storage acceptance (four suites / 58 tests and targeted
+ESLint, passing), but inspection found the purported dense fixture used unrecognized schedule keys
+and did not prove the original 32 MiB failure. The storage lane is correcting that evidence and
+legacy decoded-bound handling before acceptance. Parent frontend acceptance passed eight suites /
+240 tests, build/bundle checks, 13 Reports browser journeys and scoped Reports visuals. Independent
+read-only frontend review `ses_eab215e0cffeIwRy4254OtZki6` and broader frontend coverage are underway.
+These results are focused evidence only, not the integrated release gate or physical Android proof.
+Independent frontend review requested changes: an early unknown receipt could abort a healthy
+not-yet-admitted POST, a single failed progress check stopped future observation, and a saved receipt
+whose slot was later replaced had no no-refresh exit. All three are must-fix for this slice. The
+designer is correcting them with explicit in-flight state, bounded continued GET observation and
+truthful superseded-slot recovery. Earlier passing focused checks did not cover these defects and
+are not promoted to final acceptance. No second POST is automatic on any recovery path.
+Parent backend acceptance passed eight suites / 254 tests and lint, then independent backend review
+requested six corrections: authoritative envelope identity only, fenced recovery/replay reads,
+durable success that cannot become a definite failure after notification errors, one strict ID
+parser, malformed scan callbacks holding progress, and admitted status before asynchronous replay
+reads. Parent probes reproduced conflicting nested identity acceptance and malformed callbacks
+advancing acquisition from 17% to 60%. The backend lane is correcting all six before re-review.
+Broader frontend validation initially failed five tests (3,012 passed): two fixture contracts needed
+request-ID echoing and view-scoped spinner assertions. Parent corrected those narrow tests and reran
+both suites successfully; the failed broad run remains failed evidence, not coverage acceptance.
+Private deployment preparation passed parent syntax/preparation checks and 177 networkless tests;
+security review then found a local-wall-clock timestamp mislabeled UTC. The delivery lane must
+recapture actual UTC metadata and regenerate its pinned audit before approval; no rollout ran.
+The capture correction is parent-verified and independently approved for preparation only:
+machine UTC `2026-10-19T16:04:55.791Z`, baseline hash `19710058`, pins hash `1d0cdff3`.
+Twelve timestamp/preparation tests passed after the correction; unchanged helper/harness evidence
+is reused. Actual target-bound review, identity, gate/merge/publication evidence and apply are
+still outstanding. Independent screenshot inspection found no material clipping/readability issues
+in the three updated Reports baselines; collapsed disclosures and physical Android remain outside
+that visual evidence. Parent browser remediation checks passed five suites / 241 tests and
+build/bundle; independent re-review is in progress.
+Frontend re-review approved the prior corrections but found optional AI review could silently stop
+pending-request polling. Parent added two regressions (both failed before correction), removed the
+single pending-recovery review-busy early return, and reran the two new cases with snapshot/Keeper
+composition suites successfully. Ordinary hydration still protects pinned AI reviews; pending GET
+reconciliation now follows the same snapshot-publication hook as a completed POST. Final narrow
+independent re-review is underway; this does not activate AI or perform provider calls.
+Final frontend re-review approved the bounded recovery/pinning correction without material findings.
+Parent verified the new tests against the actual files and accepted two copy-only clarifications
+without changing interaction or visual intent. Backend/storage remediation and their independent
+reviews, the exact integrated full gate and the delivery chain remain outstanding.
+Final frontend coverage passed all 182 files / 3,037 tests and its configured coverage thresholds.
+Storage remediation passed parent four-suite / 59-test acceptance, targeted lint and 100% across
+all codec coverage axes. Parent strengthened the real-producer tests with once-only acquisition,
+baseline-byte preservation and complete serialized round-trip assertions; seven dense-range tests
+passed. Parent-measured logical/encoded sizes were 35,889,379 / 967,169 bytes (90 dates) and
+78,860,674 / 2,037,777 bytes (366 inclusive dates), both exceeding the former plain 32 MiB limit
+while retaining all evidence under the encoded cap. These are synthetic fixtures, not private Gaia
+data or universal size/performance guarantees. Independent storage review is in progress.
+The logical HTTP response remains complete; browser memory/transport cost and an older binary's
+inability to decode new private artifacts are explicit limits, not claims of compression solving
+every resource bound. App rollback preserves primary data; old readers may show latest unavailable.
+Independent storage review approved the production codec/store behavior but required annual-density
+evidence and explicit rollback guidance. Parent raised the 366-date case to the same eight daily
+fan cycles and hourly readings as the 90-date fixture, added the decoded-ceiling assertion, and
+reran all seven range-storage cases successfully (103 seconds). That annual fixture measured
+128,544,822 logical bytes and 3,378,589 encoded bytes with complete identical readback. The earlier
+78.9 MB annual result above is retained as lower-density evidence, not the final dense acceptance.
+The feature contract now documents the derived-only one-way format, old-reader failure, re-upgrade
+or manual-under-old-limit regeneration, and absence of a downgrade tool. Storage re-review is pending.
+Storage re-review approved both corrections; parent confirmed the reviewed codec/store hashes and
+reran codec coverage successfully. Frontend and storage reviews are complete. Backend safety
+remediation is the remaining implementation dependency before integrated qualification.
+
+**Non-blocking follow-ups retained, not silently implemented:** measure peak memory/event-loop
+blocking and browser transport cost for very large complete reports; consider HTTP response
+compression without changing the logical evidence contract. Optional stricter single-member gzip
+decoding and near-V8-limit error categorization remain separate codec hardening. Private delivery
+review also retained old canonical test-fixture leftovers and the existing restore-sandbox Compose
+label overlap for final topology assessment; do not remove or activate those unrelated resources.
+Backend remediation passed parent nine-suite / 276-test acceptance and lint; its independent
+re-review is in progress. Integrated structural checks found a newly oversized Demo policy helper
+and three unused exports. Parent extracted duplicated scope/context construction and removed only
+unused exports, with the parser's existing public-boundary test routed through the service export.
+Complexity, architecture and dead-code checks now pass, as do the three focused backend suites and
+frontend view-model checks. No ratchet, baseline, threshold or product behavior was weakened.
+Backend re-review confirmed the six earlier corrections and found two remaining classifications:
+rejecting a persisted-ID replay overwrote its original saved outcome, and known pre-publication
+`REPORT_SAVE_FAILED` was downgraded to uncertain. Parent added real-store replay and publication
+fault regressions (two failed before the fix), preserved the recovered saved receipt before replay
+rejection, and restored the definite known-failure classification. New and existing focused service
+tests now pass; final backend re-review is pending. The oversized new protocol suite is being split
+mechanically without dropping cases so untracked code also meets the existing size cap.
+Final independent backend review approved the receipt fixes and confirmed all earlier findings
+resolved; parent reran the approved new and existing focused service checks. Application review is
+complete across backend, storage and browser lanes. Only test-layout reconciliation precedes staging
+the exact integrated candidate; the full gate and all release/deployment steps remain owed.
+Test-layout reconciliation passed: all 38 protocol cases remain passing across the two suites
+(662 and 734 lines), with no production changes or relaxed assertions. Parent reran both suites,
+targeted lint and whitespace checks. All writer lanes are now reconciled; the exact staged candidate
+is ready for the full repository gate. Release reservation, PR/merge, publication, deployment and
+safe cleanup remain outstanding and will not inherit earlier candidate receipts.
+The first exact integrated gate failed and remains failed evidence: the Node corpus reported
+912 passed suites, eight skipped suites, one failed suite; 16,242 passed tests, 29 skipped tests
+and one failure. The mounted-server test still expected legacy `idle` for an unknown exact request;
+parent updated it to assert the full v2 unknown identity/scope envelope. The same run exposed
+uncovered defensive branches in changed backend modules. Those test gaps are being closed under
+the unchanged strict 100% contract before a fresh full gate; no release or deployment is accepted.
+Focused closure added null/malformed-progress, invalid Demo scope and generation-boundary tests.
+It also exposed a lost-progress ownership bug: the fallback handler omitted the admitted generation
+identity, leaving completed work visible as generating. Parent passed that identity explicitly and
+made the shared ledger the sole source of saving-stage counts, removing redundant fallback policy.
+The new tests pass; 99 explicitly selected backend suites / 1,488 tests now establish 100% across
+all coverage axes for the four affected modules. A preliminary diagnostic invocation accidentally
+overrode Jest browser exclusions and failed; it is not acceptance evidence. The corrected explicit
+path run is the focused evidence. Independent review of the narrow ownership correction precedes
+the fresh exact integrated gate; prior failed full-gate evidence is retained unchanged.
+Narrow re-review confirmed cleanup but identified a second lost-metadata defect: compilation and
+admission used different ledgers, so fallback saving reported acquisition units and regressed.
+Parent retained the admitted request's execution ledger through compilation and saving, independent
+of observable map entries. Real-pipeline removed/partial metadata traces now prove nondecreasing
+fill, saving 1/2 work items, durable saved 2/2 at 100%, terminal saved and complete cleanup.
+Both regressions failed before correction; the final explicit focused run passed 99 suites /
+1,490 tests with 100% on all coverage axes for five affected modules. Final narrow re-review is
+pending before the second exact full-gate attempt; no prior failure has been waived.
+The owned-ledger re-review is approved without unresolved findings; independent probes confirmed
+normal, removed and partial metadata preserve one execution ledger, truthful stage counts,
+monotonicity, durable-only 100% and cleanup. Parent reran the approved boundary/receipt cases,
+targeted lint and complexity checks. The corrected exact candidate now proceeds to a fresh full gate.
+The second exact run passed the complete Node corpus (915 suites / 16,259 tests, eight suites and
+29 tests skipped) and strict backend/expanded coverage policy, but failed two of 231 smoke journeys.
+Both used old mocked report envelopes without request identity in the Overview idle/race fixture.
+Parent updated the shared fixture to return actual v2 request-correlated status/envelopes and reran
+both unchanged behavioral journeys successfully; no production change or assertion was removed.
+That full run remains failed evidence (229 smoke journeys and the other three browser commands
+passed); visual completion and the fresh exact integrated receipt are still required.
 
 ## Reports reliability execution brief (2026-10-18)
 
