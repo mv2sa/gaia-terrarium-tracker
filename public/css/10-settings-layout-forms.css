@@ -199,9 +199,12 @@
 }
 
 .settings-section-title {
-  font-family: var(--font-logo);
+  font-family: var(--font-family);
   font-size: var(--text-md);
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .settings-section.collapsed .settings-section-toggle {

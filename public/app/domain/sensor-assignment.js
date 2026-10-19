@@ -16,7 +16,7 @@ function sensorFaultBannerHtml(rows = []) {
   const { count, plural } = describeMissingSensors(rows);
   if (!count) return '';
   return `<div class="sensor-fault-banner" role="alert">
-        <strong>⚠ ${count} sensor${plural ? 's' : ''} missing or failed</strong>
+        <strong><span class="icon ph ph-warning" aria-hidden="true"></span> ${count} sensor${plural ? 's' : ''} missing or failed</strong>
         <span>${plural ? 'These probes were' : 'This probe was'} assigned but ${plural ? 'are' : 'is'} no longer responding on the hub — the sensor was unplugged or has failed.
         Re-seat or replace the ${plural ? 'sensors' : 'sensor'} to restore ${plural ? 'them' : 'it'} automatically, or use <em>Remove probe</em> to clear the assignment.</span>
       </div>`;
@@ -36,7 +36,7 @@ function sensorProbeRowHtml(channel, terrariumsRegistry = [], escapeHtml = Strin
   const isMissing = !channel.detected; // assigned but no live probe on this channel
   const options = terrariumOptionsHtml(terrariumsRegistry, assigned, escapeHtml);
   const faultControls = isMissing
-    ? `<span class="sensor-probe-status missing">⚠ Missing / failed</span>
+    ? `<span class="sensor-probe-status missing"><span class="icon ph ph-warning" aria-hidden="true"></span> Missing / failed</span>
          <button type="button" class="btn danger small sensor-probe-remove" onclick="removeSensorProbe(${channel.channel})">Remove probe</button>`
     : '';
   return `

@@ -666,7 +666,7 @@ export async function saveBaseline() {
       await refreshSettingsFormsForTerrarium(saveTerrarium);
     } else if (settingsContextIsCurrent(saveCtx)) {
       btnSave.disabled = false;
-      btnSave.textContent = `💾 ${activeBaselineSaveLabel()}`;
+      btnSave.innerHTML = `<span class="icon ph ph-floppy-disk" aria-hidden="true"></span> ${activeBaselineSaveLabel()}`;
     }
   }
 }

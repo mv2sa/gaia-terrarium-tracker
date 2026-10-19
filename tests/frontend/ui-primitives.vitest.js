@@ -72,9 +72,11 @@ describe('core/ui-primitives', () => {
     const toasts = document.querySelectorAll('.toast');
     expect(toasts).toHaveLength(3);
     expect(toasts[0].className).toBe('toast success');
-    expect(toasts[0].textContent).toContain('✅Saved');
-    expect(toasts[1].textContent).toContain('⚠️Problem');
-    expect(toasts[2].textContent).toContain('ℹ️');
+    expect(toasts[0].querySelector('.ph-check-circle')).not.toBeNull();
+    expect(toasts[0].textContent).toContain('Saved');
+    expect(toasts[1].querySelector('.ph-x-circle')).not.toBeNull();
+    expect(toasts[1].textContent).toContain('Problem');
+    expect(toasts[2].querySelector('.ph-info')).not.toBeNull();
 
     vi.advanceTimersByTime(4000);
     expect(toasts[0].style.animation).toBe('slideIn 0.3s reverse forwards');

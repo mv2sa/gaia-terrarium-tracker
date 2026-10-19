@@ -161,7 +161,7 @@ async function openKeeperSettings(page) {
   await toggle.focus(); await expect(toggle).toBeFocused(); await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(toggle.locator('.settings-section-title > span')).toHaveAttribute('aria-hidden', 'true');
-  await expect(toggle.locator('.settings-section-title > span')).toHaveText('🤖');
+  await expect(toggle.locator('.settings-section-title > span')).toHaveClass(/ph-robot/);
 }
 
 async function expectKeeperOutcomeInViewport(page, selector) {

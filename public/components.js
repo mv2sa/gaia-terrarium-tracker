@@ -69,11 +69,110 @@ function normalizeCta(cta) {
   return `<${tag} ${attrs}>${escapeHtml(cta.label || 'Continue')}</${tag}>`;
 }
 
+const CUSTOM_ICON_SVGS = Object.freeze({
+  residents: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="rotate(42 128 128)"><path d="M128 28Q132 28 136 32L156 52Q168 66 152 76Q142 82 144 94C144 106 160 114 160 132C160 150 146 160 140 174C128 194 140 212 160 210C174 208 184 194 174 180C202 194 190 238 158 234C126 230 108 208 112 182C116 164 94 150 94 132C94 112 112 106 112 94Q114 82 104 76Q88 66 100 52L120 32Q124 28 128 28Z"/><path d="M104 104 70 108 56 72 38 60M56 72 34 88M152 100 184 96 194 68 212 56M194 68 216 84"/><path d="M104 154 68 140 46 174 24 178M46 174 38 198M152 156 188 140 210 174 232 178M210 174 216 196"/></g></svg>',
+  'cleanup-crew': '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M36 164c0-56 40-92 96-92s88 36 88 92Z"/><path d="M92 80l12 84M136 72v92M176 84l-12 80"/><path d="M40 144l-20-20"/><path d="M72 164l-8 24M112 164v24M152 164v24M188 164l8 24"/></svg>',
+  substrate: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect x="36" y="44" width="184" height="168" rx="20"/><path d="M36 96c30-10 60 10 92 0s62-10 92 0"/><path d="M36 148h184"/><circle cx="76" cy="180" r="8" fill="currentColor" stroke="none"/><circle cx="128" cy="180" r="8" fill="currentColor" stroke="none"/><circle cx="180" cy="180" r="8" fill="currentColor" stroke="none"/></svg>',
+  misting: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><path d="M40 48h64"/><path d="M72 48v28l24 16"/><path d="M116 104l68 24M104 120l44 44"/><path d="M88 184h128M64 216h128"/><circle cx="208" cy="144" r="9" fill="currentColor" stroke="none"/></svg>',
+  vivarium: '<svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect x="40" y="36" width="176" height="184" rx="16"/><path d="M40 176h176"/><path d="M128 176v-56"/><path d="M128 136c0-26 22-44 48-44 0 26-22 44-48 44Z"/><path d="M128 148c0-20-18-34-38-34 0 20 18 34 38 34Z"/><path d="M96 64h64"/></svg>'
+});
+
+const PHOSPHOR_ICON_ALIASES = Object.freeze({
+  '⚠️': 'warning',
+  '⚠': 'warning',
+  '✅': 'check-circle',
+  'ℹ️': 'info',
+  'ℹ': 'info',
+  '📷': 'camera',
+  '📸': 'clock-counter-clockwise',
+  '📹': 'video-camera',
+  '📊': 'chart-line',
+  '📋': 'clipboard-text',
+  '⚙️': 'gear-six',
+  '⚙': 'gear-six',
+  '🤖': 'robot',
+  '🏡': 'house',
+  '🏠': 'vivarium',
+  '🪴': 'vivarium',
+  '🦎': 'residents',
+  '🍂': 'cleanup-crew',
+  '💦': 'misting',
+  '💨': 'fan',
+  '💡': 'lightbulb',
+  '🎯': 'target',
+  '🌡️': 'thermometer',
+  '🌡': 'thermometer',
+  '🧭': 'compass',
+  '🛰️': 'circuitry',
+  '🛰': 'circuitry',
+  '🎬': 'film-slate',
+  '📅': 'calendar-blank',
+  '⏹️': 'stop',
+  '⏹': 'stop',
+  '🗑️': 'trash',
+  '🗑': 'trash',
+  '↗️': 'arrow-square-out',
+  '↗': 'arrow-square-out',
+  '⬇️': 'download-simple',
+  '⬇': 'download-simple',
+  '🔄': 'arrow-clockwise',
+  '↻': 'arrow-clockwise',
+  '🔁': 'arrows-clockwise',
+  '➕': 'plus',
+  '🌱': 'plant',
+  '🌿': 'potted-plant',
+  '💾': 'floppy-disk',
+  '🗂️': 'archive',
+  '🗂': 'archive',
+  '🗄️': 'database',
+  '🗄': 'database',
+  '🛟': 'lifebuoy',
+  '👥': 'users',
+  '🔑': 'key',
+  '🧪': 'flask',
+  '📎': 'paperclip',
+  '📥': 'upload-simple',
+  '📝': 'notepad',
+  '📜': 'scroll',
+  '×': 'x',
+  '▾': 'caret-down',
+  '▸': 'caret-right',
+  '?': 'question',
+  error: 'x-circle',
+  success: 'check-circle'
+});
+
+const VALID_PHOSPHOR_NAMES = new Set([
+  'house', 'house-line', 'clock-counter-clockwise', 'camera', 'chart-line', 'clipboard-text',
+  'gear-six', 'robot', 'thermometer', 'drop', 'target', 'lightbulb', 'sun', 'moon', 'cloud-fog',
+  'cloud-rain', 'fan', 'circuitry', 'compass', 'video-camera', 'address-book', 'notepad',
+  'book-open-text', 'plant', 'potted-plant', 'stack', 'bug', 'arrows-clockwise', 'scroll',
+  'scales', 'ruler', 'plus', 'floppy-disk', 'upload-simple', 'paperclip', 'download-simple',
+  'trash', 'arrow-square-out', 'arrow-clockwise', 'film-slate', 'stop', 'calendar-blank',
+  'file-text', 'flask', 'archive', 'database', 'lifebuoy', 'users', 'key', 'warning',
+  'x-circle', 'check-circle', 'info', 'minus-circle', 'spinner-gap', 'x', 'caret-down',
+  'caret-right', 'play', 'pause', 'question'
+]);
+
+function renderIcon(token, { className = '' } = {}) {
+  const raw = String(token == null ? '' : token).trim();
+  if (!raw) return '';
+  const resolved = PHOSPHOR_ICON_ALIASES[raw] || raw.replace(/^ph-/, '');
+  const extraClass = className ? ` ${escapeAttr(className)}` : '';
+  if (Object.prototype.hasOwnProperty.call(CUSTOM_ICON_SVGS, resolved)) {
+    return `<span class="icon icon-custom icon-${escapeAttr(resolved)}${extraClass}" data-icon="${escapeAttr(resolved)}" aria-hidden="true">${CUSTOM_ICON_SVGS[resolved]}</span>`;
+  }
+  if (VALID_PHOSPHOR_NAMES.has(resolved)) {
+    return `<span class="icon ph ph-${escapeAttr(resolved)}${extraClass}" data-icon="${escapeAttr(resolved)}" aria-hidden="true"></span>`;
+  }
+  return escapeHtml(raw);
+}
+
 function renderEmptyState({ icon = '', title = '', message = '', cta = '', centered = false, className = '' } = {}) {
   const classes = ['empty-state', centered ? 'centered' : '', className].filter(Boolean).map(escapeAttr).join(' ');
   return `
     <div class="${classes}">
-      ${icon ? `<span class="empty-state-icon">${escapeHtml(icon)}</span>` : ''}
+      ${icon ? `<span class="empty-state-icon">${renderIcon(icon)}</span>` : ''}
       ${title ? `<h3>${escapeHtml(title)}</h3>` : ''}
       ${message ? `<p>${escapeHtml(message)}</p>` : ''}
       ${normalizeCta(cta)}
@@ -81,10 +180,10 @@ function renderEmptyState({ icon = '', title = '', message = '', cta = '', cente
   `;
 }
 
-function renderErrorState({ icon = '⚠️', title = 'Something went wrong', message = '', retry = '' } = {}) {
+function renderErrorState({ icon = 'x-circle', title = 'Something went wrong', message = '', retry = '' } = {}) {
   return `
     <div class="error-state">
-      ${icon ? `<span class="error-state-icon">${escapeHtml(icon)}</span>` : ''}
+      ${icon ? `<span class="error-state-icon">${renderIcon(icon)}</span>` : ''}
       <h3>${escapeHtml(title)}</h3>
       ${message ? `<p>${escapeHtml(message)}</p>` : ''}
       ${normalizeCta(retry)}
@@ -116,7 +215,7 @@ function ensureSystemDialog() {
   modal.hidden = true;
   modal.innerHTML = `
     <div class="system-dialog-card glass-card" role="dialog" aria-modal="true" aria-labelledby="system-dialog-title" aria-describedby="system-dialog-message" tabindex="-1">
-      <div class="system-dialog-icon" id="system-dialog-icon" aria-hidden="true">⚠️</div>
+      <div class="system-dialog-icon" id="system-dialog-icon" aria-hidden="true">${renderIcon('warning')}</div>
       <div class="system-dialog-copy">
         <h3 id="system-dialog-title"></h3>
         <div class="system-dialog-message" id="system-dialog-message"></div>
@@ -233,7 +332,7 @@ function showSystemDialog({
   renderSystemDialogMessage(messageEl, message, sections);
   configureSystemDialogReview(messageEl, scrollable, reviewLabel);
   renderSystemDialogAcknowledge(messageEl, confirmBtn, acknowledge);
-  iconEl.textContent = icon;
+  iconEl.innerHTML = renderIcon(icon);
   confirmBtn.textContent = confirmLabel;
   cancelBtn.textContent = cancelLabel || 'Cancel';
   cancelBtn.hidden = !cancelLabel;
@@ -319,6 +418,7 @@ const TerrariumUI = {
   openModal,
   closeModal,
   isModalOpen,
+  renderIcon,
   renderEmptyState,
   renderErrorState,
   showConfirmDialog,
@@ -330,6 +430,7 @@ if (typeof window !== 'undefined') {
   window.openModal = openModal;
   window.closeModal = closeModal;
   window.isModalOpen = isModalOpen;
+  window.renderIcon = renderIcon;
   window.renderEmptyState = renderEmptyState;
   window.renderErrorState = renderErrorState;
   window.showConfirmDialog = showConfirmDialog;
@@ -341,6 +442,7 @@ export {
   openModal,
   closeModal,
   isModalOpen,
+  renderIcon,
   renderEmptyState,
   renderErrorState,
   showConfirmDialog,

@@ -1,8 +1,14 @@
 /* ─── Typography & Cards ─────────────────────────────────────────────── */
-h1, h2, h3, h4 {
+h1, h2 {
   font-family: var(--font-logo);
   font-weight: 600;
-  letter-spacing: -0.5px;
+  letter-spacing: var(--tracking-display);
+}
+
+h3, h4 {
+  font-family: var(--font-family);
+  font-weight: 600;
+  letter-spacing: var(--tracking-heading);
 }
 
 .glass-card {

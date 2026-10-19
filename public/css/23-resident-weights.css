@@ -6,7 +6,7 @@
 .resident-weight-action { margin-block: var(--space-3); min-height: var(--touch-target-min); }
 .weight-modal { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--space-4); background: rgba(3, 8, 4, 0.8); backdrop-filter: var(--glass-blur); }
 .weight-dialog-card { width: min(100%, var(--weight-dialog-width)); max-height: calc(100dvh - var(--space-8)); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-.weight-dialog-header, .weight-dialog-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); flex-shrink: 0; }
+.weight-dialog-header, .weight-dialog-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); flex-shrink: 0; }
 .weight-dialog-header { border-bottom: var(--space-hairline) solid var(--glass-border); }
 .measurement-tabs { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-5); border-bottom: var(--space-hairline) solid var(--glass-border); flex-shrink: 0; }
 .measurement-tabs [role="tab"] { flex: 1; min-height: var(--touch-target-min); padding: var(--space-2) var(--space-4); color: var(--text-secondary); background: transparent; border: var(--space-hairline) solid transparent; border-radius: var(--radius-input); font: inherit; cursor: pointer; }

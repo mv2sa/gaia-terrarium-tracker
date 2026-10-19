@@ -34,8 +34,9 @@ export function updateCareSheetLabels(subject = careSheetSubjectFromForm()) {
   const desc = document.getElementById('care-sheet-description');
   if (title) {
     const collapsibleTitle = title.querySelector('.settings-section-title');
-    if (collapsibleTitle) collapsibleTitle.textContent = '📋 Care Profiles';
-    else title.textContent = '📋 Care Profiles';
+    const headingMarkup = '<span class="icon ph ph-book-open-text" aria-hidden="true"></span> Care Profiles';
+    if (collapsibleTitle) collapsibleTitle.innerHTML = headingMarkup;
+    else title.innerHTML = headingMarkup;
   }
   if (desc) {
     desc.textContent = label
@@ -128,8 +129,8 @@ export function renderCareProfiles(data = {}) {
           <div class="form-group full-width">
             <label for="${fieldId('sheet')}">Care sheet</label>
             <div class="care-profile-actions">
-              <button type="button" class="btn secondary small care-profile-download">⬇ Download .md</button>
-              <label class="btn secondary small file-upload-label">📎 Upload .txt/.md<input type="file" class="care-profile-file visually-hidden" accept=".txt,.md,text/plain,text/markdown"></label>
+              <button type="button" class="btn secondary small care-profile-download"><span class="icon ph ph-download-simple" aria-hidden="true"></span> Download .md</button>
+              <label class="btn secondary small file-upload-label"><span class="icon ph ph-paperclip" aria-hidden="true"></span> Upload .txt/.md<input type="file" class="care-profile-file visually-hidden" accept=".txt,.md,text/plain,text/markdown"></label>
             </div>
             <textarea id="${fieldId('sheet')}" data-care-profile-field="care_sheet" data-preserve-whitespace="true" rows="8" placeholder="Species/profile care requirements, target ranges, diet, warning signs, and care guidance.">${escapeHtml(profile.care_sheet)}</textarea>
             <div class="care-profile-provenance" data-care-profile-provenance></div>

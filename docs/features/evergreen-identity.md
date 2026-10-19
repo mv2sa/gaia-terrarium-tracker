@@ -14,11 +14,11 @@ these three canonical sources:
 
 | Source | SHA-256 | Contract |
 | --- | --- | --- |
-| `brand/gaia/full.svg` | `ff8ebb9123b2c60851a6b6bfe16a43a86d4bc3bd17fbf950cb07f537fbf4c666` | 51,964 bytes; 152 paths; exact eight-color palette; 1024 viewBox/path geometry; generic full-mark role at 96px and larger |
-| `brand/gaia/compact.svg` | `95ffebcc23be5f928396fdea69d6da1d3e3ebc5e29f3c8a81e1f80655606031b` | 51,972 bytes; same palette, 152 paths, and geometry; compact at 48px in the app header and 160px on the splash (previously 108px); Auth remains 40px, with the historical 64px discrepancy below |
-| `brand/gaia/micro.svg` | `f0e1c8e66c03e2d6721795752d3faeacddd979665b30a4e66a2380d35e9ddf48` | 51,970 bytes; same palette, 152 paths, and geometry; micro role at 16px |
+| `brand/gaia/full.svg` | `cc2613b59b48029f19fccb6de03d80d8449a690c14bcf9fd35c89a5b02bc7e43` | 51,402 bytes; 151 paths; exact eight-color palette; 1024 viewBox/path geometry; generic full-mark role at 96px and larger |
+| `brand/gaia/compact.svg` | `58519ea286bb9f45afb0db70a81348056e3f79e8094774ffb9ab20f3d6542f66` | 51,410 bytes; same palette, 151 paths, and geometry; compact at 48px in the app header and 160px on the splash (previously 108px); Auth remains 40px, with the historical 64px discrepancy below |
+| `brand/gaia/micro.svg` | `bbefd424b1c2fd07c9b1ab9cb8c007fbb44ae0edf9371206b58ab5d845c02403` | 51,408 bytes; same palette, 151 paths, and geometry; micro role at 16px |
 
-The corrected full, compact, and micro marks share the owner's corrected viewBox/path geometry; each has 152 paths and the approved eight-color palette. They are not curve-for-curve identical to the former human v9 artwork. Rendered pixels were independently matched against the owner's supplied hand-edited `new.svg` artwork input (provenance only) at 16, 32, 48, 128, 512, and 1024px. The prior human v9 production family is preserved byte-exact in [`brand/snapshots/human-v9/`](../../brand/snapshots/human-v9/README.md), and the earlier [calico family](../../brand/snapshots/calico/README.md) and v6 restore at [`brand/snapshots/v6/`](../../brand/snapshots/v6/README.md) remain historical records.
+The corrected full, compact, and micro marks share the owner's `new_v2.svg` viewBox/path geometry; each has 151 paths and the approved eight-color palette. They are not curve-for-curve identical to the former `new.svg` (152-path) or human v9 artwork. The prior `new.svg` family is preserved byte-exact in [`brand/snapshots/new-v1/`](../../brand/snapshots/new-v1/README.md), the human v9 production family is preserved in [`brand/snapshots/human-v9/`](../../brand/snapshots/human-v9/README.md), and the earlier [calico family](../../brand/snapshots/calico/README.md) and v6 restore at [`brand/snapshots/v6/`](../../brand/snapshots/v6/README.md) remain historical records.
 
 All three sources use the exact eight-color palette and the same 1024 viewBox/path geometry. They
 are the owner-approved editable sources; generated public copies, inline markup, and favicons are

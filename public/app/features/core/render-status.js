@@ -179,7 +179,7 @@ function updateRenderingProgressUI(statusData, appState) {
   setTimelapseControlsLocked(true, appState);
   if (btnGenerateTimelapse) {
     btnGenerateTimelapse.disabled = true;
-    btnGenerateTimelapse.innerHTML = '🎬 Rendering Video...';
+    btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Rendering Video...';
   }
   setTimelapsePlayerVisible(false);
 
@@ -246,7 +246,7 @@ function updateIdleOrErrorUI(statusData, appState, renderStatusTerrarium, bindin
   }
   if (btnGenerateTimelapse) {
     btnGenerateTimelapse.disabled = false;
-    btnGenerateTimelapse.innerHTML = '🎬 Generate Timelapse Video';
+    btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
   }
   if (timelapseRenderStatus) {
     if (statusData.status === 'error') {
@@ -310,7 +310,7 @@ export async function checkRenderStatus() {
     setTimelapseControlsLocked(false, appState);
     if (btnGenerateTimelapse) {
       btnGenerateTimelapse.disabled = true;
-      btnGenerateTimelapse.innerHTML = '🎬 Generate Timelapse Video';
+      btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
     }
     setTimelapsePlayerVisible(false);
     if (timelapseRenderStatus) {
@@ -386,7 +386,7 @@ export async function checkRenderStatus() {
     if (btnGenerateTimelapse) {
       const currentT = binding.services.getActiveTerrarium();
       btnGenerateTimelapse.disabled = currentT?.has_camera === false && !currentT?.camera_prefix;
-      btnGenerateTimelapse.innerHTML = '🎬 Generate Timelapse Video';
+      btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
     }
     if (timelapseProgressContainer) timelapseProgressContainer.hidden = true;
     if (timelapseRenderStatus) {

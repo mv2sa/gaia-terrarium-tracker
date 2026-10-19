@@ -2,6 +2,7 @@ import {
   openModal as componentOpenModal,
   closeModal as componentCloseModal,
   isModalOpen as componentIsModalOpen,
+  renderIcon as componentRenderIcon,
   renderEmptyState as componentRenderEmptyState,
   renderErrorState as componentRenderErrorState,
   showConfirmDialog as componentShowConfirmDialog,
@@ -194,6 +195,7 @@ function callWindowUi(name, fallback, args) {
 function openModal(...args) { return callWindowUi('openModal', componentOpenModal, args); }
 function closeModal(...args) { return callWindowUi('closeModal', componentCloseModal, args); }
 function isModalOpen(...args) { return callWindowUi('isModalOpen', componentIsModalOpen, args); }
+function renderIcon(...args) { return callWindowUi('renderIcon', componentRenderIcon, args); }
 function renderEmptyState(...args) { return callWindowUi('renderEmptyState', componentRenderEmptyState, args); }
 function renderErrorState(...args) { return callWindowUi('renderErrorState', componentRenderErrorState, args); }
 function showConfirmDialog(...args) { return callWindowUi('showConfirmDialog', componentShowConfirmDialog, args); }
@@ -427,6 +429,7 @@ Object.assign(appContext.deps, {
     closeOnboarding,
     openOnboarding,
     setOnboardingError,
+    renderIcon,
     renderEmptyState,
     renderErrorState,
     openModal,

@@ -235,7 +235,8 @@ describe('Enclosure Settings save resets the shared button to the active baselin
     expect(fetchMock).toHaveBeenCalledWith('/api/baseline?terrarium=gaia', expect.objectContaining({ method: 'POST' }));
     const btnSave = document.getElementById('btn-save-baseline');
     expect(btnSave.disabled).toBe(false);
-    expect(btnSave.textContent).toBe(`💾 ${expectedLabel}`);
+    expect(btnSave.textContent.trim()).toBe(expectedLabel);
+    expect(btnSave.querySelector('.ph-floppy-disk')).not.toBeNull();
   });
 
   it('shows the generic "Saving..." progress text regardless of the active sub-page', async () => {
@@ -250,6 +251,7 @@ describe('Enclosure Settings save resets the shared button to the active baselin
 
     resolveFetch({ ok: true, json: () => Promise.resolve({}) });
     await savePromise;
-    expect(document.getElementById('btn-save-baseline').textContent).toBe('💾 Save Bioactive Inventory Settings');
+    expect(document.getElementById('btn-save-baseline').textContent.trim()).toBe('Save Bioactive Inventory Settings');
+    expect(document.querySelector('#btn-save-baseline .ph-floppy-disk')).not.toBeNull();
   });
 });

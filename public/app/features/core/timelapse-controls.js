@@ -154,7 +154,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
       if (currentT?.has_camera === false && !currentT?.camera_prefix) {
         services.showToast(`Camera not configured for ${services.getTerrariumName()} yet.`, 'error');
         btnGenerateTimelapse.disabled = true;
-        btnGenerateTimelapse.innerHTML = '🎬 Generate Timelapse Video';
+        btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
         return;
       }
       const selection = selectionOptions();
@@ -173,7 +173,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
       try {
         btnGenerateTimelapse.disabled = true;
         setTimelapseControlsLocked(true, ctx?.state);
-        btnGenerateTimelapse.innerHTML = '🎬 Starting Render...';
+        btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Starting Render...';
 
         const renderStatusEl = document.getElementById('timelapse-render-status');
         if (renderStatusEl) {
@@ -210,7 +210,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
           }
           btnGenerateTimelapse.disabled = false;
           setTimelapseControlsLocked(false, ctx?.state);
-          btnGenerateTimelapse.innerHTML = '🎬 Generate Timelapse Video';
+          btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
         }
       } catch (err) {
         if (!isCurrentScope(currentActiveTerrarium) || request !== renderRequest) return;
@@ -224,7 +224,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
         }
         btnGenerateTimelapse.disabled = false;
         setTimelapseControlsLocked(false, ctx?.state);
-        btnGenerateTimelapse.innerHTML = '🎬 Generate Timelapse Video';
+        btnGenerateTimelapse.innerHTML = '<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video';
       }
     }, listenerOptions);
   }

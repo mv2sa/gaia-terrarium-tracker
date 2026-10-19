@@ -10,7 +10,7 @@
 // being silently cut off the scale.
 
 function trendFontOptions() {
-  return { family: 'Outfit, Inter, sans-serif', size: 12 };
+  return { family: 'Inter, sans-serif', size: 12 };
 }
 
 function trendTooltipOptions(colors, fontOptions, { buckets = [], timezone = '', titleCallback = null } = {}) {
