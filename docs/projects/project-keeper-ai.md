@@ -207,6 +207,11 @@ Parent updated the shared fixture to return actual v2 request-correlated status/
 both unchanged behavioral journeys successfully; no production change or assertion was removed.
 That full run remains failed evidence (229 smoke journeys and the other three browser commands
 passed); visual completion and the fresh exact integrated receipt are still required.
+The reviewed runtime source is frozen at `98d27aba308a2dab5ba83ced49d989fff7162c3d`.
+The normal reservation dry-run confirmed both registry tags absent and then reserved **3.16.1**
+for that exact source. The source checkpoint is not full-gate acceptance; the complete integrated
+candidate, including the reservation and this evidence, must pass before push/merge/publication.
+No application restart, provider call or private-data inspection has occurred.
 
 ## Reports reliability execution brief (2026-10-18)
 
