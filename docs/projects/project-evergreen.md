@@ -2,9 +2,9 @@
 project: "Evergreen"
 description: "Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename."
 status: paused
-current: "new_v2 canonical brand family (151 paths) + new-v1 snapshot integrated; EV-05 owner acceptance/rename remain held."
-next: "Owner read-only header/splash checks, separate EV-05 acceptance/rename decision, and primary staged-overlap reconciliation; unrelated holds stay."
-updated: "2026-10-18"
+current: "new_v2 canonical brand family (151 paths) merged in PR #963; 3.16.0 reserved for 0e8cab93; EV-05 owner acceptance/rename remain held."
+next: "Publish 3.16.0 and deliver app-only rollout; Owner read-only header/splash checks and separate EV-05 decision remain; unrelated holds stay."
+updated: "2026-10-19"
 ---
 
 # Project Evergreen — Execution Tracker
@@ -16,10 +16,11 @@ viewBox) across the canonical source trio (`brand/gaia/{full,compact,micro}.svg`
 generated derivatives (`public/assets/brand/gaia-{full,compact,micro}.svg`,
 `lib/generated/gaia-inline-mark.js`, `public/html/02-body-loading-splash.html`, `public/favicon.svg`,
 `public/favicon-16x16.png`, `public/favicon-32x32.png`, `public/favicon.ico`, plus generated
-`public/index.html`). The prior 152-path `new.svg` canonical family is preserved byte-exact in
-`brand/snapshots/new-v1/` with its restoration pins documented in `brand/snapshots/new-v1/README.md`
-and verified by `tests/build-brand-assets.test.js`. Unrelated EV-05 rename, signing, quarantine, Pi,
-migration, data, and credential holds remain unchanged.
+`public/index.html`) in PR #963 (merge `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78`). Release **3.16.0**
+is reserved in `release-ledger.jsonl` for that exact merged source revision. The prior 152-path `new.svg`
+canonical family is preserved byte-exact in `brand/snapshots/new-v1/` with its restoration pins documented
+in `brand/snapshots/new-v1/README.md` and verified by `tests/build-brand-assets.test.js`. Unrelated EV-05
+rename, signing, quarantine, Pi, migration, data, and credential holds remain unchanged.
 
 ## Corrected artwork qualification (2026-10-12)
 
