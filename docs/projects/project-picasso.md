@@ -2,9 +2,9 @@
 project: "Picasso"
 description: "Design-system consistency, accessibility, and visual regression."
 status: complete
-current: "PB-01/PB-02 and PB-03 Phosphor Regular + 5 custom SVGs + typography role refinement complete; visual suites blocking."
+current: "PB-01/PB-02 and PB-03 Phosphor Regular + 5 custom SVGs + typography role refinement merged in PR #963 (3.16.0 reserved); visual suites blocking."
 next: "Maintain design tokens, iconography, typography, components, and blocking visual regression as living design infrastructure."
-updated: "2026-10-18"
+updated: "2026-10-19"
 ---
 
 # Project Picasso — Tracker
