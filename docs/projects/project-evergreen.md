@@ -2,25 +2,41 @@
 project: "Evergreen"
 description: "Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename."
 status: paused
-current: "new_v2 canonical brand family (151 paths) merged in PR #963; 3.16.0 reserved for 0e8cab93; EV-05 owner acceptance/rename remain held."
-next: "Publish 3.16.0 and deliver app-only rollout; Owner read-only header/splash checks and separate EV-05 decision remain; unrelated holds stay."
+current: "3.16.0/0e8cab93 deployed healthy; new_v2 canonical family (151 paths) and new-v1 snapshot verified; EV-05 owner acceptance/rename remain held."
+next: "Owner read-only header/splash/icon checks, separate EV-05 acceptance/rename decision, and primary staged-overlap reconciliation; unrelated holds stay."
 updated: "2026-10-19"
 ---
 
 # Project Evergreen — Execution Tracker
 
-## `new_v2.svg` canonical brand promotion (2026-10-18)
+## 3.16.0 `new_v2.svg` brand, iconography, and typography delivery complete (2026-10-19)
 
 Promoted the owner's hand-edited `new_v2.svg` artwork (151 paths, eight-color palette, `0 0 1024 1024`
 viewBox) across the canonical source trio (`brand/gaia/{full,compact,micro}.svg`) and all nine
 generated derivatives (`public/assets/brand/gaia-{full,compact,micro}.svg`,
 `lib/generated/gaia-inline-mark.js`, `public/html/02-body-loading-splash.html`, `public/favicon.svg`,
 `public/favicon-16x16.png`, `public/favicon-32x32.png`, `public/favicon.ico`, plus generated
-`public/index.html`) in PR #963 (merge `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78`). Release **3.16.0**
-is reserved in `release-ledger.jsonl` for that exact merged source revision. The prior 152-path `new.svg`
-canonical family is preserved byte-exact in `brand/snapshots/new-v1/` with its restoration pins documented
-in `brand/snapshots/new-v1/README.md` and verified by `tests/build-brand-assets.test.js`. Unrelated EV-05
-rename, signing, quarantine, Pi, migration, data, and credential holds remain unchanged.
+`public/index.html`) in PR #963 (merge `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78`). The prior 152-path
+`new.svg` canonical family is preserved byte-exact in `brand/snapshots/new-v1/` with its restoration
+pins documented in `brand/snapshots/new-v1/README.md` and verified by `tests/build-brand-assets.test.js`.
+
+Release **3.16.0** was reserved dry-run-first in PR #964 (merge `e2393b800fab48b5f29bb0cec3896068a6560d6b`)
+for source revision `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78` after both PR #963 and PR #964 passed
+all 39 local gate commands and independent review. Multi-arch non-publishing OCI rehearsal passed, and
+dual-GHCR publication succeeded at multi-arch index digest
+`sha256:f325cab767dd19abea5f0a02c247e93175f8affef6b1b1e827f503e477fae419` (`linux/amd64`
+`sha256:c128051411e9b42ebffe67ad63e9d859ef68063b65ce13200ab6cdd1aba83af6`, `linux/arm64`
+`sha256:f4b4e02a00434a8da898e8304e5678cc61d3586e123efb2fe19fe1d7b326a355`).
+
+App-only `--no-build --no-deps` rollout completed and verified healthy (`version: 3.16.0`,
+`revision: 0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78`, `appDataFormatVersion: 2`, user `10001:10001`,
+zero restarts, all nine mounts preserved before and after rollout with sorted `{Source,Destination,Mode,RW}`
+JSON SHA-256 `ee55831ae6db03cb92e9e530005aa5555dfc9507e35dfa1338b87da4b5baac96`, and 15/15 container
+brand/font/shell files byte-identical to source). Mode `0600` rollback backup of the prior `.env`
+(`16c650cc5f4526c078d1b946813c545f6806af9dec1e91ebb678eea1aeb679ab`, pointing to 3.15.2
+`sha256:f804c09f77aebe8629102bc3d6ad605e500e9d127a5dbef0f8a36c58bde0ac34`) is retained at
+`/tmp/opencode/env-rollback-3-15-2-before-3-16-0.bak`. Deployment is not final Owner acceptance;
+unrelated EV-05 rename, signing, quarantine, Pi, migration, data, and credential holds remain unchanged.
 
 ## Corrected artwork qualification (2026-10-12)
 
