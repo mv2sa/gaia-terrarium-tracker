@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "All application review lanes approved; exact integrated qualification precedes app-only release and deployment."
-next: "Run exact full gate, merge/publish/deploy and verify revision/health; retain rollback and separate physical Owner acceptance."
+current: "Reports 3.16.1 deployed healthy after 39 local gates and independent review; live Owner report/Android acceptance remains separate."
+next: "Owner checks 90-day/year generation and Android background/resume; Keeper model retest and enablement remain Owner-controlled."
 updated: "2026-10-19"
 ---
 
@@ -212,6 +212,82 @@ The normal reservation dry-run confirmed both registry tags absent and then rese
 for that exact source. The source checkpoint is not full-gate acceptance; the complete integrated
 candidate, including the reservation and this evidence, must pass before push/merge/publication.
 No application restart, provider call or private-data inspection has occurred.
+
+### Integrated acceptance, merge and publication (2026-10-19)
+
+The third exact local run passed **all 39 commands** at candidate
+`da09b4b9f66ea300c82313491e753cc41fa43b4c`, tree `fed4b783168a9f431a2b20f10ecda58d14c41910`.
+The parent verified the receipt status, all command outcomes and exact HEAD tree before push.
+Node passed 915 suites / 16,259 tests and both coverage contracts (eight existing skipped suites /
+29 skipped tests remain explicit). Frontend passed 182 files / 3,037 tests; smoke 231, Arcadia
+browser 2, Evergreen browser 12 and Owner transitions 7 passed. Blocking visuals passed 63 + 2 + 13.
+The two earlier failed full runs remain failed evidence rather than waived or relabeled success.
+
+[PR #966](https://github.com/mv2sa/terrarium-tracker/pull/966) merged normally at
+`ec8fab3903a2be29aef8da44723219409bc10aba`. The parent verified the merged tree equals the gated
+candidate and no required branch checks were reported. Hosted CI run **39311199321** did not start
+any job because GitHub reported an account billing/spending-limit failure; it is unavailable hosted
+evidence, not a product test pass or ignored regression. The Owner's standing local-authoritative
+policy applies; no protected check was bypassed.
+
+Normal dual-image publication and independent verification produced release **3.16.1**, source
+`98d27aba308a2dab5ba83ced49d989fff7162c3d`, format 2, index digest
+`sha256:7ec61e15110992f7d552b567829f80717774bba6cf45603d64ab19e4389ca169` in both GHCR namespaces.
+The primary checkout was fast-forwarded to the merged master without changing its existing recovery
+edits or untracked artwork. The provably merged source branch was deleted locally and remotely;
+this session continues on a delivery-documentation branch for final evidence and cleanup.
+
+Target-bound private rollout finalization is underway. The live baseline remains healthy 3.16.0,
+source `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78`, digest
+`sha256:f325cab767dd19abea5f0a02c247e93175f8affef6b1b1e827f503e477fae419`.
+Read-only Compose planning selected only the canonical application container, not the existing restore sandbox;
+the sandbox and all unrelated operational holds remain untouched. Deployment is not yet claimed.
+
+### Reports 3.16.1 deployed; Owner verification remains separate (2026-10-19)
+
+Final target-bound security review approved the exact rollout identity
+`640c34fb4dde54ff42c7c720972276c9807f3d68143d7dc8ae411d9f4253a322` after independently checking
+the source, 39-command receipt, merge-tree identity, both registries, reviews, preserved baseline
+and seven-leaf pin derivation. Parent reran all **183 networkless deployment tests**, retained the
+bound approval and execution seal privately, then ran the existing outer-locked dry-run and apply.
+Dry-run reported no apply, healthy baseline and released lock. Apply reported successful execution,
+healthy target, retained evidence and released lock. No privileged retry, Compose topology change,
+provider call, primary-data inspection or unrelated operational activation occurred.
+
+Independent parent post-apply checks confirmed:
+
+- Public version endpoint: **3.16.1**, source `98d27aba308a2dab5ba83ced49d989fff7162c3d`, format **2**.
+- Running index digest matches `sha256:7ec61e15110992f7d552b567829f80717774bba6cf45603d64ab19e4389ca169`.
+- Container healthy, **zero restarts**, non-root user `10001:10001`, **nine mounts**, network MTU **1280**.
+- Mount, port-publication and restart-policy fingerprints exactly match the preserved baseline;
+  two-file Compose provenance remains unchanged. The restore sandbox remains running, unchanged.
+- Private byte comparison confirms only `TERRARIUM_IMAGE_REF` changed in the environment file.
+  Unrelated backup/recovery settings remain opaque and preserved; no environment contents were printed.
+- The mode-0600 pre-deploy environment backup, deployment journal, evidence, approval and seal remain
+  retained privately. Known rollback is **3.16.0**, source `0e8cab93291f4b3f8d415bf28dbf3ebb6a458a78`,
+  digest `sha256:f325cab767dd19abea5f0a02c247e93175f8affef6b1b1e827f503e477fae419`.
+
+Rollback preserves primary data but an older binary cannot decode newly compressed derived report
+snapshots; retain them for re-upgrade or explicitly regenerate a report within the older limit.
+There is no downgrade tool. Large logical HTTP payload/browser-memory cost remains a documented
+follow-up rather than a claim that on-disk compression solves every resource bound.
+
+**Concrete Owner checks (not performed by this delivery):**
+
+1. Generate a 90-day report with the desired sections, then the one-year preset (or a custom range
+   up to 366 inclusive dates). Confirm the report saves, downloads complete Markdown and reloads
+   after refresh without regenerating. Draft edits must not relabel the saved snapshot.
+2. Confirm requesting/reading stages show immediate activity and estimated progress that advances
+   during history acquisition. Completion must be confirmed only after a saved result.
+3. On physical Android, switch to another app while generating, then return. Confirm progress
+   resumes or **Check saved report** reconciles the exact request without refresh or an automatic
+   repeat generation. A genuinely unknown outcome must explain its uncertainty and require explicit
+   acknowledgment before another manual attempt.
+
+These are Owner acceptance steps, not prerequisites for the already authorized reviewed deployment.
+No physical Android, live private Gaia generation, actual screen-reader or AI/provider acceptance is
+claimed. Hosted CI remains unavailable due the confirmed billing failure, not passed. All unrelated
+operational holds remain in place. The delivery-documentation PR and clean worktree cleanup follow.
 
 ## Reports reliability execution brief (2026-10-18)
 
