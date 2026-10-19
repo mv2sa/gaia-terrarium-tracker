@@ -292,10 +292,12 @@ describe('stabilization preference and render contract', () => {
       throw new Error('Status unavailable');
     });
     generate.click();
-    expect(generate.textContent).toBe('🎬 Starting Render...');
+    expect(generate.textContent.trim()).toBe('Starting Render...');
+    expect(generate.querySelector('.ph-film-slate')).not.toBeNull();
     await vi.waitFor(() => expect(status().textContent).toBe('Render status unavailable. Reopen Timelapse & Capture to retry.'));
     expect(generate.disabled).toBe(!hasCamera);
-    expect(generate.textContent).toBe('🎬 Generate Timelapse Video');
+    expect(generate.textContent.trim()).toBe('Generate Timelapse Video');
+    expect(generate.querySelector('.ph-film-slate')).not.toBeNull();
     expect(input().disabled).toBe(false);
   });
 

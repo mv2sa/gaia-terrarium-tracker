@@ -117,7 +117,7 @@
 .overview-probe strong { font-size: var(--text-md); overflow-wrap: anywhere; }
 .overview-readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-block: var(--space-3); }
 .overview-readings dt { color: var(--text-secondary); font-size: var(--text-sm); margin-bottom: var(--space-1); }
-.overview-readings dd { font: 500 var(--text-xl) var(--font-logo); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.overview-readings dd { font: 600 var(--text-xl) var(--font-family); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .overview-probe-disclosure summary, .overview-targets summary { min-height: var(--touch-target-min); padding-block: var(--space-3); cursor: pointer; color: var(--text-primary); font-size: var(--text-base); }
 .overview-targets { margin-top: var(--space-2); }
 .overview-targets summary { color: var(--text-secondary); }

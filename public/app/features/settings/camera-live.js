@@ -122,7 +122,26 @@ function fieldValue(id) {
 function setStatus(message, { withReapprove = false } = {}) {
   const el = elements();
   const text = String(message || '');
-  if (el.status) el.status.textContent = text;
+  if (el.status) {
+    el.status.replaceChildren();
+    let cleanText = text;
+    let iconClass = '';
+    if (text.startsWith('✅ ')) {
+      cleanText = text.slice(2).trim();
+      iconClass = 'icon ph ph-check-circle';
+    } else if (text.startsWith('⚠️ ')) {
+      cleanText = text.slice(2).trim();
+      iconClass = 'icon ph ph-warning';
+    }
+    if (iconClass) {
+      const icon = doc().createElement('span');
+      icon.className = iconClass;
+      icon.setAttribute('aria-hidden', 'true');
+      el.status.append(icon, ` ${cleanText}`);
+    } else {
+      el.status.textContent = cleanText;
+    }
+  }
   if (el.statusBlock) el.statusBlock.hidden = !text;
   if (el.statusActions) el.statusActions.hidden = !(text && withReapprove);
 }

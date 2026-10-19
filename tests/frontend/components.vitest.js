@@ -281,7 +281,7 @@ describe('public components helpers', () => {
     const modal = document.getElementById('system-dialog-modal');
     expect(modal.querySelector('#system-dialog-title').textContent).toBe('Confirm action');
     expect(modal.querySelector('#system-dialog-message').textContent).toBe('');
-    expect(modal.querySelector('#system-dialog-icon').textContent).toBe('⚠️');
+    expect(modal.querySelector('#system-dialog-icon [data-icon]').getAttribute('data-icon')).toBe('warning');
     expect(modal.querySelector('#system-dialog-confirm').textContent).toBe('Continue');
     modal.querySelector('#system-dialog-confirm').click();
     await expect(confirmPromise).resolves.toBe(true);
@@ -308,5 +308,14 @@ describe('public components helpers', () => {
     expect(ui.renderEmptyState({ cta: { href: '/x' } })).toContain('>Continue</a>');
     const error = ui.renderErrorState({ icon: '', message: 'Oops' });
     expect(error).not.toContain('error-state-icon');
+  });
+
+  it('renders custom SVG icons, Phosphor glyphs, and escaped plain text fallbacks via renderIcon', () => {
+    const ui = loadComponents();
+    expect(ui.renderIcon('')).toBe('');
+    expect(ui.renderIcon(null)).toBe('');
+    expect(ui.renderIcon('🦎', { className: 'extra' })).toContain('icon-custom icon-residents extra');
+    expect(ui.renderIcon('ph-robot')).toContain('ph ph-robot');
+    expect(ui.renderIcon('unknown-<token>')).toBe('unknown-&lt;token&gt;');
   });
 });

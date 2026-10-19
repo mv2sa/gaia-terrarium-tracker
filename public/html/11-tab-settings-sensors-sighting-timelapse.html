@@ -1,18 +1,18 @@
             <!-- Sensor Assignment -->
             <div class="settings-section glass-card" id="sensor-assignment-section">
-              <h3>🛰️ Sensor Assignment</h3>
+              <h3><span class="icon ph ph-circuitry" aria-hidden="true"></span> Sensor Assignment</h3>
               <p class="section-desc section-desc-spaced">Scan assigned series at a glance, then use Manage for identity, connection, or removal. Assign sensor and Refresh detection stay at card level.</p>
               <div id="sensor-assignment-body">
                 <p class="section-desc">Loading sensor probes…</p>
               </div>
               <div id="sensor-assignment-actions" class="sensor-assignment-actions" hidden>
                 <button type="button" id="btn-save-sensor-map" class="btn secondary">Save Sensor Assignment</button>
-                <button type="button" id="btn-rescan-sensors" class="btn secondary">↻ Rescan Bus</button>
+                <button type="button" id="btn-rescan-sensors" class="btn secondary"><span class="icon ph ph-arrow-clockwise" aria-hidden="true"></span> Rescan Bus</button>
               </div>
             </div>
             <!-- Timelapse Configuration -->
             <div class="settings-section glass-card" id="timelapse-settings-section" data-default-expanded="true">
-              <h3>🎬 Timelapse Configuration</h3>
+              <h3><span class="icon ph ph-film-slate" aria-hidden="true"></span> Timelapse Configuration</h3>
               <div id="timelapse-controls-container" class="timelapse-controls-panel">
                 <div>
                   <p class="timelapse-intro">
@@ -103,7 +103,7 @@
                     </div>
                   </div>
                   <details class="timelapse-range">
-                    <summary>📅 Custom date &amp; time range (optional)</summary>
+                    <summary><span class="icon ph ph-calendar-blank" aria-hidden="true"></span> Custom date &amp; time range (optional)</summary>
                     <div class="timelapse-range-grid">
                       <label>From date<input type="date" id="timelapse-start-date"></label>
                       <label>To date<input type="date" id="timelapse-end-date"></label>
@@ -113,7 +113,7 @@
                     <small>Blank dates include all available dates. Times apply within each day, inclusively, using the camera filename clock (no timezone conversion).</small>
                   </details>
                   <div class="timelapse-actions-stack">
-                    <button type="button" id="btn-generate-timelapse" class="btn primary full-width">🎬 Generate Timelapse Video</button>
+                    <button type="button" id="btn-generate-timelapse" class="btn primary full-width"><span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video</button>
                     <div id="timelapse-progress-container" class="data-report-progress-container" hidden>
                       <div class="data-report-progress-status">
                         <span class="data-report-progress-pct" id="timelapse-progress-pct">0%</span>
@@ -124,7 +124,7 @@
                         <div class="data-report-progress-fill" id="timelapse-progress-fill"></div>
                       </div>
                       <div class="timelapse-cancel-action">
-                        <button type="button" id="btn-cancel-timelapse" class="btn secondary">⏹️ Cancel generation</button>
+                        <button type="button" id="btn-cancel-timelapse" class="btn secondary"><span class="icon ph ph-stop" aria-hidden="true"></span> Cancel generation</button>
                       </div>
                     </div>
                     <div id="timelapse-player-card" class="timelapse-player-card" hidden>
@@ -153,16 +153,16 @@
                           <select id="timelapse-video-select" class="custom-select form-full-width">
                             <option value="">Latest timelapse</option>
                           </select>
-                          <button type="button" id="btn-delete-timelapse" class="btn danger">🗑️ Delete<span class="visually-hidden"> selected video</span></button>
+                          <button type="button" id="btn-delete-timelapse" class="btn danger"><span class="icon ph ph-trash" aria-hidden="true"></span> Delete<span class="visually-hidden"> selected video</span></button>
                         </div>
                       </div>
                       <div class="timelapse-player-actions">
-                        <a id="link-watch-timelapse" href="/timelapse.mp4" target="_blank" rel="noopener" class="btn secondary">↗️ Open</a>
-                        <a id="link-download-timelapse" href="/timelapse.mp4" download class="btn secondary">⬇️ Download</a>
-                        <button id="btn-reload-timelapse" type="button" class="btn secondary">🔄 Reload</button>
+                        <a id="link-watch-timelapse" href="/timelapse.mp4" target="_blank" rel="noopener" class="btn secondary"><span class="icon ph ph-arrow-square-out" aria-hidden="true"></span> Open</a>
+                        <a id="link-download-timelapse" href="/timelapse.mp4" download class="btn secondary"><span class="icon ph ph-download-simple" aria-hidden="true"></span> Download</a>
+                        <button id="btn-reload-timelapse" type="button" class="btn secondary"><span class="icon ph ph-arrow-clockwise" aria-hidden="true"></span> Reload</button>
                       </div>
                     </div>
-                    <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note">📋 Download FFmpeg File List</a>
+                    <a id="link-ffmpeg-list" href="/api/timelapse-candidates/ffmpeg-list" class="btn secondary timelapse-ffmpeg-link" aria-describedby="timelapse-ffmpeg-note"><span class="icon ph ph-file-text" aria-hidden="true"></span> Download FFmpeg File List</a>
                     <small id="timelapse-ffmpeg-note" class="section-desc">The file list uses original photos. Stabilization applies only to generated videos.</small>
                   </div>
                 </div>

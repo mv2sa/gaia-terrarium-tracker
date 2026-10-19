@@ -84,7 +84,7 @@ describe('Settings > Environment Targets: basking field visibility', () => {
   });
 
   it('keeps target-temp-basking-min/max markup in the Environment Targets section, alongside day/night/humidity fields', async () => {
-    expect(sectionHtml).toMatch(/<h3>🎯 Environment Targets<\/h3>/);
+    expect(sectionHtml).toMatch(/<h3><span class="icon ph ph-target" aria-hidden="true"><\/span> Environment Targets<\/h3>/);
 
     // Basking inputs must exist, be type=number (not hidden inputs), and not
     // carry an explicit `hidden` attribute or inline display:none.

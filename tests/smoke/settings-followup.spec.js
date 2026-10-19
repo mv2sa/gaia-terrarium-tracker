@@ -462,7 +462,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
         return { closed: !source.querySelector('.timelapse-range').open, outerExpanded: source.querySelector('#timelapse-settings-section').dataset.defaultExpanded === 'true' };
       }, await response.text());
       expect(nativeInitialState).toEqual({ closed: true, outerExpanded: true });
-      await expect(summary).toHaveText('📅 Custom date & time range (optional)');
+      await expect(summary).toHaveText('Custom date & time range (optional)');
+      await expect(summary.locator('.ph-calendar-blank')).toHaveCount(1);
       const collapsedMetrics = await assertCollapsedRange(range);
       await expect(range).toHaveScreenshot(`timelapse-range-collapsed-${name}.png`, { animations: 'disabled' });
       const stabilize = page.getByRole('switch', { name: 'Stabilize timelapse', exact: true });

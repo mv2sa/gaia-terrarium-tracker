@@ -615,7 +615,7 @@ export function applyTerrariumSettings() {
 
   const settingsTitle = document.getElementById('baseline-settings-title');
   const settingsDesc = document.getElementById('baseline-settings-description');
-  if (settingsTitle) settingsTitle.textContent = `⚙️ ${name} Care & Setup`;
+  if (settingsTitle) settingsTitle.innerHTML = `<span class="icon ph ph-gear-six" aria-hidden="true"></span> ${escapeHtml(name)} Care &amp; Setup`;
   if (settingsDesc) {
     settingsDesc.textContent = `Keep ${name}'s resident, enclosure, environment, camera, plants, and care notes up to date. Save when you're done.`;
   }

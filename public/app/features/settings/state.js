@@ -226,11 +226,16 @@ function baselineLoadingLabel(subPageId = appState.activeSettingsSubPage) {
   return `Loading ${activeBaselineSaveLabel(subPageId).replace(/^Save /, '')}...`;
 }
 
-export function setBaselineFormSaveReady(isReady, label = `💾 ${activeBaselineSaveLabel()}`) {
+export function setBaselineFormSaveReady(isReady, label = activeBaselineSaveLabel()) {
   const btn = document.getElementById('btn-save-baseline');
   if (!btn) return;
   btn.disabled = !isReady;
-  btn.textContent = isReady ? label : baselineLoadingLabel();
+  if (!isReady) {
+    btn.textContent = baselineLoadingLabel();
+    return;
+  }
+  const cleanLabel = String(label || '').replace(/^💾\s*/, '');
+  btn.innerHTML = `<span class="icon ph ph-floppy-disk" aria-hidden="true"></span> ${call('escapeHtml', cleanLabel) || cleanLabel}`;
 }
 
 export function invalidateSettingsForms() {
@@ -652,7 +657,7 @@ export function setupSettingsCollapsibles() {
     section.appendChild(content);
     const sectionId = section.id || `settings-section-${index + 1}`;
     section.id = sectionId;
-    const titleText = heading.textContent;
+    const headingNodes = Array.from(heading.childNodes);
     heading.textContent = '';
     const button = document.createElement('button');
     button.type = 'button';
@@ -661,10 +666,10 @@ export function setupSettingsCollapsibles() {
     button.setAttribute('aria-controls', `${sectionId}-content`);
     const title = document.createElement('span');
     title.className = 'settings-section-title';
-    title.textContent = titleText;
+    headingNodes.forEach(node => title.appendChild(node));
     const icon = document.createElement('span');
-    icon.className = 'settings-section-caret';
-    icon.textContent = '▾';
+    icon.className = 'settings-section-caret icon ph ph-caret-down';
+    icon.setAttribute('aria-hidden', 'true');
     button.append(title, icon);
     heading.appendChild(button);
     content.id = `${sectionId}-content`;

@@ -111,7 +111,7 @@ describe('domain/chart-options', () => {
     expect(paddedAxisBounds([5], { minLimit: 10, maxLimit: 2 })).toEqual({ min: 10, max: 2 });
   });
   it('returns the shared trend font options', () => {
-    expect(trendFontOptions()).toEqual({ family: 'Outfit, Inter, sans-serif', size: 12 });
+    expect(trendFontOptions()).toEqual({ family: 'Inter, sans-serif', size: 12 });
   });
 
   it('builds tooltip options from theme colors', () => {

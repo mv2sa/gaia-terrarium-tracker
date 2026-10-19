@@ -184,7 +184,8 @@ describe('Settings resident roster', () => {
       renderResidentRoster(baseline);
       renderCareProfiles(baseline);
       setupResidentRosterControls();
-      expect(document.getElementById('care-sheet-title').textContent).toBe('📋 Care Profiles');
+      expect(document.getElementById('care-sheet-title').textContent.trim()).toBe('Care Profiles');
+      expect(document.querySelector('#care-sheet-title .ph-book-open-text')).not.toBeNull();
       expect(document.getElementById('care-sheet-description').textContent).toContain('Care profiles are shared');
       expect(document.querySelectorAll('.care-profile-card')).toHaveLength(1);
       expect(document.querySelector('.care-profile-download').textContent).toContain('Download .md');

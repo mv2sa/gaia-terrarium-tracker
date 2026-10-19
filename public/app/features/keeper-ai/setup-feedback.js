@@ -43,12 +43,12 @@ export function setupError(error, action, failure) {
 }
 
 export function preserveKeeperHeading(ctx) {
-  // Shared Settings collapsibles copy textContent. Restore only this card's decorative icon.
+  // Shared Settings collapsibles preserve child nodes. Ensure this card's decorative robot icon exists.
   const title = node(ctx, 'keeper-ai-settings-section').querySelector('.settings-section-title');
   if (!title || title.querySelector('[aria-hidden]')) return;
   const icon = ctx.deps.document.createElement('span');
+  icon.className = 'icon ph ph-robot';
   icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = '🤖';
   title.replaceChildren(icon, ' Keeper AI');
 }
 

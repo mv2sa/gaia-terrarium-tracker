@@ -2,12 +2,24 @@
 project: "Evergreen"
 description: "Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename."
 status: paused
-current: "3.13.2/8c4a6fe deployed healthy; corrected canonical family and public Auth/favicon proof verified; EV-05 owner acceptance/rename remain held."
+current: "new_v2 canonical brand family (151 paths) + new-v1 snapshot integrated; EV-05 owner acceptance/rename remain held."
 next: "Owner read-only header/splash checks, separate EV-05 acceptance/rename decision, and primary staged-overlap reconciliation; unrelated holds stay."
-updated: "2026-10-12"
+updated: "2026-10-18"
 ---
 
 # Project Evergreen — Execution Tracker
+
+## `new_v2.svg` canonical brand promotion (2026-10-18)
+
+Promoted the owner's hand-edited `new_v2.svg` artwork (151 paths, eight-color palette, `0 0 1024 1024`
+viewBox) across the canonical source trio (`brand/gaia/{full,compact,micro}.svg`) and all nine
+generated derivatives (`public/assets/brand/gaia-{full,compact,micro}.svg`,
+`lib/generated/gaia-inline-mark.js`, `public/html/02-body-loading-splash.html`, `public/favicon.svg`,
+`public/favicon-16x16.png`, `public/favicon-32x32.png`, `public/favicon.ico`, plus generated
+`public/index.html`). The prior 152-path `new.svg` canonical family is preserved byte-exact in
+`brand/snapshots/new-v1/` with its restoration pins documented in `brand/snapshots/new-v1/README.md`
+and verified by `tests/build-brand-assets.test.js`. Unrelated EV-05 rename, signing, quarantine, Pi,
+migration, data, and credential holds remain unchanged.
 
 ## Corrected artwork qualification (2026-10-12)
 

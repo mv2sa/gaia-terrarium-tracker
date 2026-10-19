@@ -145,15 +145,34 @@ export async function loadPasskeyCapability({ importDomain = importDomainDefault
 function setResultMessage(message, variant) {
   const { resultEl } = elements();
   if (!resultEl) return;
-  resultEl.hidden = !message;
-  resultEl.textContent = message || '';
+  const text = String(message || '');
+  resultEl.hidden = !text;
+  resultEl.replaceChildren();
+  if (text) {
+    let cleanText = text;
+    let iconClass = '';
+    if (text.startsWith('\u2705 ')) {
+      cleanText = text.slice(2).trim();
+      iconClass = 'icon ph ph-check-circle';
+    } else if (text.startsWith('\u26a0\ufe0f ')) {
+      cleanText = text.slice(2).trim();
+      iconClass = 'icon ph ph-warning';
+    }
+    if (iconClass) {
+      const icon = document.createElement('span');
+      icon.className = iconClass;
+      icon.setAttribute('aria-hidden', 'true');
+      resultEl.append(icon, ` ${cleanText}`);
+    } else {
+      resultEl.textContent = cleanText;
+    }
+  }
   resultEl.classList.remove('ok', 'error');
   if (variant) resultEl.classList.add(variant);
 }
 
 export async function enrollPasskeyFromSettings({ importDomain = importDomainDefault } = {}) {
   const { enrollBtn } = elements();
-  const originalText = enrollBtn ? enrollBtn.textContent : '';
   if (enrollBtn) {
     enrollBtn.disabled = true;
     enrollBtn.textContent = 'Waiting for your device\u2026';
@@ -182,7 +201,7 @@ export async function enrollPasskeyFromSettings({ importDomain = importDomainDef
   } finally {
     if (enrollBtn) {
       enrollBtn.disabled = false;
-      enrollBtn.textContent = originalText || '\ud83d\udd11 Enroll a passkey';
+      enrollBtn.innerHTML = '<span class="icon ph ph-key" aria-hidden="true"></span> Enroll a passkey';
     }
   }
 }

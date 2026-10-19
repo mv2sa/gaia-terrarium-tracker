@@ -225,7 +225,7 @@ describe('features/core/timelapse-controls', () => {
 
     expect(ports.showToast).toHaveBeenCalledWith('Camera not configured for Main Tank yet.', 'error');
     expect(btn.disabled).toBe(true);
-    expect(btn.innerHTML).toBe('🎬 Generate Timelapse Video');
+    expect(btn.innerHTML).toBe('<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video');
   });
 
   it('allows render when camera is configured via camera_prefix even if has_camera is false', async () => {
@@ -321,7 +321,7 @@ describe('features/core/timelapse-controls', () => {
     const statusEl = document.getElementById('timelapse-render-status');
     expect(statusEl.textContent).toBe('Render queue full');
     expect(btn.disabled).toBe(false);
-    expect(btn.innerHTML).toBe('🎬 Generate Timelapse Video');
+    expect(btn.innerHTML).toBe('<span class="icon ph ph-film-slate" aria-hidden="true"></span> Generate Timelapse Video');
 
     // Without status element in DOM
     statusEl.remove();

@@ -109,7 +109,10 @@ function openOnboarding(initial = false) {
 
   document.body.classList.toggle('onboarding-initial', initial);
   const title = document.getElementById('onboarding-title');
-  if (title) title.textContent = initial ? '🌱 Welcome — Set Up Your First Terrarium' : '🌱 New Terrarium Setup';
+  if (title) {
+    const headingText = initial ? 'Welcome — Set Up Your First Terrarium' : 'New Terrarium Setup';
+    title.innerHTML = `<span class="icon ph ph-plant" aria-hidden="true"></span> ${headingText}`;
+  }
   overlay.hidden = false;
   lockBodyScroll('onboarding');
   clearOnboardingError();

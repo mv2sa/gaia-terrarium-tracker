@@ -57,7 +57,7 @@ for (const theme of ['tropical', 'savannah', 'treebark', 'wetlands']) {
       await test.info().attach('bioactive-target-measurements', { body: JSON.stringify(targets, null, 2), contentType: 'application/json' });
       fs.writeFileSync(test.info().outputPath(`bioactive-targets-${theme}-${width}.json`), JSON.stringify(targets, null, 2));
       await expectAlignedScreenshot(bioactive, `bioactive-on-${theme}-${width}.png`);
-      const crew = bioactive.getByRole('button', { name: '🍂 Clean Up Crew', exact: true });
+      const crew = bioactive.getByRole('button', { name: 'Clean Up Crew', exact: true });
       await crew.focus();
       await page.keyboard.press('Enter');
       await expect(bioactive.getByLabel('Springtails (one per line)', { exact: true })).toBeHidden();

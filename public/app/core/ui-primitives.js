@@ -1,4 +1,5 @@
 import { appState } from '../app-state.js';
+import { renderIcon } from '../../components.js';
 import * as lightboxCore from '../features/core/lightbox.js';
 import { bindLightboxRecovery, hideLightboxFailure, prepareLightboxMedia } from './lightbox-recovery.js';
 
@@ -44,11 +45,12 @@ function showToast(message, type = 'info') {
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
 
-  let emoji = 'ℹ️';
-  if (type === 'success') emoji = '✅';
-  if (type === 'error') emoji = '⚠️';
+  let iconName = 'info';
+  if (type === 'success') iconName = 'check-circle';
+  if (type === 'error') iconName = 'x-circle';
+  if (type === 'warning') iconName = 'warning';
   const icon = document.createElement('span');
-  icon.textContent = emoji;
+  icon.innerHTML = renderIcon(iconName);
   const text = document.createElement('span');
   text.textContent = String(message || '');
   toast.append(icon, text);

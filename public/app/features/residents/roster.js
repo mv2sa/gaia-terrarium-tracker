@@ -232,7 +232,7 @@ function renderArchivedResidentRoster(archived, lifecycleReady) {
     // reading or writing that separate protected-profile authority store.
     const legacyProfileButton = appState.demoModeActive
       ? ''
-      : `<button type="button" class="btn secondary small resident-legacy-profile" data-resident-lifecycle-id="${escapeAttr(resident.id)}">📜 Legacy profile</button>`;
+      : `<button type="button" class="btn secondary small resident-legacy-profile" data-resident-lifecycle-id="${escapeAttr(resident.id)}"><span class="icon ph ph-scroll" aria-hidden="true"></span> Legacy profile</button>`;
     return `
       <div class="resident-card resident-card-archived" data-resident-id="${escapeAttr(resident.id)}">
         <div class="resident-card-header">

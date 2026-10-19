@@ -285,7 +285,6 @@ async function enterDemoSandbox() {
 
 export async function startDemoModeFromOnboarding() {
   const btn = doc().getElementById('btn-start-demo-mode');
-  const originalText = btn?.textContent;
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Preparing demo…';
@@ -303,7 +302,7 @@ export async function startDemoModeFromOnboarding() {
   } finally {
     if (btn) {
       btn.disabled = btn.dataset.demoLauncherAvailable === 'false';
-      btn.textContent = originalText || '🧪 Explore Demo';
+      btn.innerHTML = '<span class="icon ph ph-flask" aria-hidden="true"></span> Explore Demo';
     }
   }
 }

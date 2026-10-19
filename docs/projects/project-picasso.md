@@ -2,9 +2,9 @@
 project: "Picasso"
 description: "Design-system consistency, accessibility, and visual regression."
 status: complete
-current: "PB-01 and PB-02 complete (PB-02 in 3.5.0); visual suites blocking since de7d7daf (2026-09-07); living style guide and baselines maintained."
-next: "Maintain design tokens, components, and blocking visual regression as living design infrastructure."
-updated: "2026-10-02"
+current: "PB-01/PB-02 and PB-03 Phosphor Regular + 5 custom SVGs + typography role refinement complete; visual suites blocking."
+next: "Maintain design tokens, iconography, typography, components, and blocking visual regression as living design infrastructure."
+updated: "2026-10-18"
 ---
 
 # Project Picasso — Tracker
@@ -193,6 +193,19 @@ entries. The ledger is append-only and is deliberately not edited.
 - **Delivered scope:** Design tokens, component extraction, living `/style-guide`, `DESIGN.md`, PB-01 checkbox/toggle family (shipped earlier), PB-02 canonical two-tier button system, alias retirement, and schedule-input height/truncation fixes shipped in release 3.5.0 (`df3d3a21`); visual regression promoted to a blocking gate across standard, Arcadia, and Evergreen suites since commit `de7d7daf` (2026-09-07).
 - **Deferred / ongoing scope:** None blocking; living design infrastructure maintained through continuous design-token linting (`check:design`), component style guide, and blocking visual regression.
 - **Next trigger:** Future major UI initiatives or maintenance requests.
+
+## Complete — PB-03 Phosphor Regular + Custom SVG Iconography and Typography Role Refinement (2026-10-18)
+
+- **Iconography:** Replaced hardcoded UI emoji across navigation, Settings headings, action buttons,
+  dialogs, toasts, and empty/error states with self-hosted Phosphor Regular (`/assets/fonts/Phosphor.woff2`)
+  and five owner-approved custom 256×256 16px-stroke SVGs (`residents` 1A4-3 diagonal climbing gecko,
+  `cleanup-crew` 2A2 lateral pillbug, `substrate` 3A soil horizons, `misting` 4A2 dual-jet nozzle + fog
+  plume, `vivarium` 5A planted glass vivarium) unified through `renderIcon()` in `public/components.js`.
+  Keeper AI uses `ph-robot` across Reports, Settings, and `/style-guide`. Keeper-chosen enclosure
+  identity emoji, theme fallback emoji, user-authored text, and native `<option>` text remain untouched.
+- **Typography:** Clarified font roles so `Outfit` (`--font-logo`) owns brand identity and major page/modal
+  headings (`h1`, `h2`) with `--tracking-display: -0.02em`, while `Inter` (`--font-family`) owns operational
+  card headings (`h3`, `h4`), controls, Chart.js (`trendFontOptions()`), and tabular-numeral readings.
 
 ## Related documents
 

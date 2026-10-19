@@ -261,7 +261,8 @@ describe('Settings forms snapshot-based dirty tracking - pages and flows', () =>
     const toggle = section.querySelector('.settings-section-toggle');
     expect(toggle).not.toBeNull();
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.querySelector('.settings-section-title').textContent).toBe('📋 Care Profiles');
+    expect(toggle.querySelector('.settings-section-title').textContent.trim()).toBe('Care Profiles');
+    expect(toggle.querySelector('.settings-section-title .ph-book-open-text')).not.toBeNull();
   });
 
   it('cancels dirty Hydra sub-page switches without changing panel or URL', async () => {

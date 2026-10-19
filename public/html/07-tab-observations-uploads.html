@@ -6,12 +6,12 @@
             <div class="timeline-toolbar-actions">
               <input type="file" id="file-input" name="photo" accept="image/jpeg" multiple hidden>
               <button id="btn-caretaker-toggle" class="btn secondary small" type="button" aria-haspopup="dialog" aria-controls="caretaker-modal">
-                📝 Caretaker Log
+                <span class="icon ph ph-notepad" aria-hidden="true"></span> Caretaker Log
               </button>
             </div>
           </div>
           <div class="upload-dropzone" id="timeline-upload-dropzone" role="button" tabindex="0" aria-label="Tap to choose photos or drag them here">
-            <span class="upload-dropzone-icon" aria-hidden="true">📥</span>
+            <span class="upload-dropzone-icon icon ph ph-upload-simple" aria-hidden="true"></span>
             <span class="upload-dropzone-text"><strong>Tap to choose photos</strong> or drag them here</span>
           </div>
           <span id="timeline-upload-status" class="visually-hidden upload-dropzone-status" role="status" aria-live="polite" aria-atomic="true"></span>
@@ -27,9 +27,9 @@
             <div class="glass-card caretaker-modal-card">
               <div class="caretaker-modal-header">
                 <h3 id="caretaker-modal-title" class="caretaker-modal-title" tabindex="-1">
-                  🦎 Daily Caretaker Log
+                  <span class="icon ph ph-notepad" aria-hidden="true"></span> Daily Caretaker Log
                 </h3>
-                <button id="btn-caretaker-cancel" class="btn-close" type="button" aria-label="Close caretaker log">×</button>
+                <button id="btn-caretaker-cancel" class="btn-close" type="button" aria-label="Close caretaker log"><span class="icon ph ph-x" aria-hidden="true"></span></button>
               </div>
               <div class="form-group"><label for="caretaker-note-target" class="form-label">Note for</label><select id="caretaker-note-target" class="custom-select"><option value="">Enclosure</option></select></div>
               <label for="txt-caretaker-note" class="form-label">Caretaker note for the selected date</label>

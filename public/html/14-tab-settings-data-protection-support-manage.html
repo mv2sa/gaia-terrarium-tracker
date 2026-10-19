@@ -1,5 +1,5 @@
             <section class="settings-section glass-card" id="historical-archive-section">
-              <h3>🗂️ Historical analysis archive</h3>
+              <h3><span class="icon ph ph-archive" aria-hidden="true"></span> Historical analysis archive</h3>
               <p class="section-desc">Owner only. Download original historical files for the selected enclosure. These files may contain private records. This is not a backup package.</p>
               <p id="historical-archive-status" role="status" aria-live="polite" tabindex="-1"></p>
               <div id="historical-archive-content" aria-busy="false"></div>
@@ -11,7 +11,7 @@
             </section>
             <!-- Data Protection -->
             <div class="settings-section glass-card" id="data-protection-section">
-              <h3>🗄️ Backup &amp; Restore</h3>
+              <h3><span class="icon ph ph-database" aria-hidden="true"></span> Backup &amp; Restore</h3>
               <p class="section-desc section-desc-spaced">Take your retained records with you. Choose enclosures and optional history, then download a portable ZIP. Preview any restore before writing.</p>
               <div id="data-protection-demo-unavailable" class="settings-capability-empty" hidden>
                 <strong>Backup and restore are unavailable in Demo Mode.</strong>
@@ -80,7 +80,7 @@
             </div>
             <!-- Support & Diagnostics -->
             <div class="settings-section glass-card" id="support-diagnostics-section">
-              <h3>🛟 Support &amp; Diagnostics</h3>
+              <h3><span class="icon ph ph-lifebuoy" aria-hidden="true"></span> Support &amp; Diagnostics</h3>
               <p class="section-desc section-desc-spaced">Download a local, redacted diagnostics bundle for troubleshooting. Nothing is uploaded automatically.</p>
               <div id="support-diagnostics-demo-unavailable" class="settings-capability-empty" hidden>
                 <strong>Support bundles are unavailable in Demo Mode.</strong>
@@ -101,7 +101,7 @@
             <!-- Account Management (Owner-only): manage Keeper/Demo access, and demote/remove or
                  restore Owner access, for this household -->
             <div class="settings-section glass-card" id="account-management-section">
-              <h3>👥 Account Management</h3>
+              <h3><span class="icon ph ph-users" aria-hidden="true"></span> Account Management</h3>
               <p class="section-desc section-desc-spaced">Manage Keeper and Demo accounts, and hand off or step back from Owner access, for this household. Disabling an account revokes its active sessions immediately; restoring access afterward always needs fresh confirmation. Owner changes need fresh confirmation too, and at least one active Owner must always remain.</p>
               <div id="account-management-fault" class="sensor-fault-banner" hidden>
                 <strong>Couldn't load accounts.</strong>
@@ -128,7 +128,7 @@
                     <h3 id="account-promotion-title">Promote to Owner</h3>
                     <p id="account-promotion-step-indicator" class="account-promotion-step-indicator" aria-hidden="true"></p>
                   </div>
-                  <button type="button" class="btn-close" id="btn-account-promotion-close" aria-label="Close promotion dialog">×</button>
+                  <button type="button" class="btn-close" id="btn-account-promotion-close" aria-label="Close promotion dialog"><span class="icon ph ph-x" aria-hidden="true"></span></button>
                 </div>
                 <p id="account-promotion-announce" class="visually-hidden" role="status" aria-live="polite"></p>
                 <div class="benchmark-modal-body">
@@ -193,7 +193,7 @@
                     <h3 id="account-owner-action-title">Demote to Keeper</h3>
                     <p id="account-owner-action-step-indicator" class="account-promotion-step-indicator" aria-hidden="true"></p>
                   </div>
-                  <button type="button" class="btn-close" id="btn-account-owner-action-close" aria-label="Close dialog">×</button>
+                  <button type="button" class="btn-close" id="btn-account-owner-action-close" aria-label="Close dialog"><span class="icon ph ph-x" aria-hidden="true"></span></button>
                 </div>
                 <p id="account-owner-action-announce" class="visually-hidden" role="status" aria-live="polite"></p>
                 <div class="benchmark-modal-body">
@@ -259,7 +259,7 @@
                     <h3 id="account-reenable-title">Restore access</h3>
                     <p id="account-reenable-step-indicator" class="account-promotion-step-indicator" aria-hidden="true"></p>
                   </div>
-                  <button type="button" class="btn-close" id="btn-account-reenable-close" aria-label="Close dialog">×</button>
+                  <button type="button" class="btn-close" id="btn-account-reenable-close" aria-label="Close dialog"><span class="icon ph ph-x" aria-hidden="true"></span></button>
                 </div>
                 <p id="account-reenable-announce" class="visually-hidden" role="status" aria-live="polite"></p>
                 <div class="benchmark-modal-body">
@@ -295,7 +295,7 @@
 
             <!-- Passkeys (A2-09.3b: enrollment only -- passkey sign-in is a separate, later, owner-gated cutover) -->
             <div class="settings-section glass-card" id="passkeys-section">
-              <h3>🔑 Passkeys</h3>
+              <h3><span class="icon ph ph-key" aria-hidden="true"></span> Passkeys</h3>
               <p class="section-desc section-desc-spaced">Enroll a passkey (fingerprint, face, device PIN, or security key) tied to your Owner account for this device. Passkey sign-in isn't available yet — this only registers a passkey for later, and your password remains how you log in today.</p>
               <div id="passkeys-demo-unavailable" class="settings-capability-empty" hidden>
                 <strong>Passkey enrollment is unavailable in Demo Mode.</strong>
@@ -308,7 +308,7 @@
                 <div id="passkeys-empty-container" hidden></div>
                 <div id="passkeys-enroll-panel" hidden>
                   <div class="settings-actions settings-actions-wrap">
-                    <button type="button" id="btn-passkeys-enroll" class="btn primary small">🔑 Enroll a passkey</button>
+                    <button type="button" id="btn-passkeys-enroll" class="btn primary small"><span class="icon ph ph-key" aria-hidden="true"></span> Enroll a passkey</button>
                   </div>
                   <p id="passkeys-enroll-result" class="section-desc" role="status" aria-live="polite" hidden></p>
                 </div>
@@ -317,19 +317,19 @@
 
             <!-- Section: Manage Terrariums (collapsible, last) -->
             <div class="settings-section glass-card" id="manage-terrariums-section">
-              <h3>🪴 Add / Remove Terrarium</h3>
+              <h3><span class="icon icon-custom icon-vivarium" data-icon="vivarium" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><rect x="40" y="36" width="176" height="184" rx="16"/><path d="M40 176h176"/><path d="M128 176v-56"/><path d="M128 136c0-26 22-44 48-44 0 26-22 44-48 44Z"/><path d="M128 148c0-20-18-34-38-34 0 20 18 34 38 34Z"/><path d="M96 64h64"/></svg></span> Add / Remove Terrarium</h3>
               <div id="manage-terrariums-demo-unavailable" class="settings-capability-empty" hidden>
                 <strong>Terrarium management is unavailable in Demo Mode.</strong>
                 <p>Exit Demo Mode before adding, renaming, or removing real enclosures. Arcadia never enters the real registry.</p>
               </div>
               <div id="manage-terrariums-live-controls">
                 <div class="add-terrarium-panel">
-                  <h4>➕ Add Terrarium</h4>
+                  <h4><span class="icon ph ph-plus" aria-hidden="true"></span> Add Terrarium</h4>
                   <p class="section-desc section-desc-spaced">Launch the guided setup to create a new isolated enclosure. If a terrarium with the same name was removed earlier with its data preserved, its saved data is automatically restored.</p>
-                  <button type="button" id="btn-open-onboarding" class="btn secondary full-width max-control">➕ Add Terrarium</button>
+                  <button type="button" id="btn-open-onboarding" class="btn secondary full-width max-control"><span class="icon ph ph-plus" aria-hidden="true"></span> Add Terrarium</button>
                 </div>
                 <div id="terrarium-remove-panel" class="danger-zone terrarium-remove-panel" hidden>
-                  <h4>🗑️ Remove Terrarium</h4>
+                  <h4><span class="icon ph ph-trash" aria-hidden="true"></span> Remove Terrarium</h4>
                   <p class="section-desc section-desc-spaced">Remove this terrarium from the switcher. Keep data checked to preserve notes, photos, reports, and settings on disk.</p>
                   <label class="form-check section-desc-spaced">
                     <input type="checkbox" id="preserve-terrarium-data" checked>
