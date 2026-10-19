@@ -94,7 +94,8 @@ test('the mounted server exposes Reports to Owner/Keeper while legacy report end
     }]);
     const progress = await request(app).get('/api/reports/progress?terrarium=primary&reportId=server-report').set('Cookie', cookie);
     expect(progress.status).toBe(200);
-    expect(progress.body.status).toBe('idle');
+    expect(progress.body).toMatchObject({ contract_version: 'keeper-report-progress-v2',
+      scope: { id: 'primary', kind: 'enclosure' }, report_id: 'server-report', status: 'unknown' });
   }
   expect(fs.existsSync(path.join(root, 'notes', 'primary', '.keeper-reports', 'latest.json'))).toBe(false);
   const saved = await request(app).post('/api/reports?terrarium=primary&timeframe=3&sensors=false').set('Cookie', ownerCookie);

@@ -602,3 +602,29 @@ test('rejects non-object report and changes containers before any persistence pr
   report.changes = [];
   expect(() => validateReport(report, scope)).toThrow(expect.objectContaining({ code: errorCode }));
 });
+
+test('accepts optional bounded report_id on report and latest envelope and rejects malformed values', () => {
+  const report = validReport();
+  report.report_id = 'bounded-report-id-123_abc';
+  expect(validateReport(report, scope)).toBe(report);
+
+  const envelope = {
+    contract_version: 'keeper-report-latest-v1',
+    scope,
+    status: 'saved',
+    saved_at: '2026-10-15T12:00:00.000Z',
+    report,
+    report_id: 'bounded-report-id-123_abc'
+  };
+  expect(validateLatestRecord(envelope, scope)).toBe(envelope);
+
+  // Absent envelope without report_id is valid
+  const absent = { contract_version: 'keeper-report-latest-v1', scope, status: 'absent', saved_at: null, report: null };
+  expect(validateLatestRecord(absent, scope)).toBe(absent);
+
+  // Invalid report_id on envelope
+  for (const badId of ['', '   ', 'id with spaces', 'id/with/slashes', 'a'.repeat(129), 123, {}, []]) {
+    expect(() => validateLatestRecord({ ...envelope, report_id: badId }, scope)).toThrow(expect.objectContaining({ code: errorCode }));
+    expect(() => validateReport({ ...report, report_id: badId }, scope)).toThrow(expect.objectContaining({ code: errorCode }));
+  }
+});

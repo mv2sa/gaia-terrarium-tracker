@@ -4,7 +4,13 @@ import { element, selected, changes, report, snapshot, setupReportsTestContext, 
 
 let ctx;
 let controller;
-beforeEach(() => { ({ ctx, controller } = setupReportsTestContext()); });
+beforeEach(() => {
+  ({ ctx, controller } = setupReportsTestContext());
+  ctx.state.reportsView.ports = { ...ctx.state.reportsView.ports, requestReport: async args => {
+    const response = await ctx.deps.requestReport(args);
+    return { ...response, report_id: args.reportId };
+  } };
+});
 afterEach(() => { teardownReportsTestContext(controller); });
 
 const limitedRow = () => ({ ...changes().climate.comparisons[0], expected_complete_dates: 29,

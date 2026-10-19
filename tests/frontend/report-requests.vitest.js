@@ -9,6 +9,14 @@ function createPorts(fetch = vi.fn(async () => ({ ok: true, json: async () => ({
 }
 
 describe('core/report-requests', () => {
+  it('never manufactures receipt identity from a requested query id', async () => {
+    const old = { contract_version: 'keeper-report-latest-v1', status: 'saved', report_id: 'old-request' };
+    const ports = createPorts(vi.fn(async () => ({ ok: true, json: async () => old })));
+    expect(await ports.requestReport({ scopeId: 'custom', reportId: 'new-request' })).toBe(old);
+    expect((await ports.requestReportProgress({ scopeId: 'custom', reportId: 'new-request' })).report_id).toBe('old-request');
+    delete old.report_id;
+    expect((await ports.requestReport({ scopeId: 'custom', reportId: 'new-request' })).report_id).toBeUndefined();
+  });
   it('builds a single explicitly scoped Reports URL and passes its AbortSignal', async () => {
     const ports = createPorts();
     const controller = new AbortController();

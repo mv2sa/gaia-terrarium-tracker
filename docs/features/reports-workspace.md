@@ -111,30 +111,35 @@ its original selection and date remain explicit. Tab exit releases progress/dead
 unload guard. Request generation identity protects success, error, progress and cleanup against
 A-to-B-to-A races. No automatic generation or retry. Client deadline is at most 20 minutes,
 including response decoding. One visible/live progress message stays inside the card, with the
-timelapse visual language but no estimated time-based percentage or ETA. Cumulative `pct` describes
-workflow work rather than time remaining; its fill never decreases between stages. Server fields are
+timelapse visual language and clearly labeled estimated workflow progress, not an ETA or measurement
+coverage. Cumulative `pct` never decreases between stages. Server fields are
 `stage`, `completed_units`, `total_units` (integer or null), and `unit` (null, `history_rows`,
-`windows`, `sections`, `report` or heterogeneous `work_items`). Discovery reports real acquisition
-rows at 0% until the downstream task inventory is known. Seal that inventory without extra scans;
-credit each actual task once after it returns. Cumulative fill is the floored completed/planned task
-fraction, capped at 99 before durable publication, not stage weighting or time. Stage counts remain
-separate. Missing, null or invalid `pct` holds the confirmed fill; the browser never guesses a stage
-checkpoint. Publish genuine acquisition/calculation/records/formatting/saving transitions and yield
-at real work boundaries. Scan position is descriptive, not measurement coverage or time remaining.
-Saving reaches completion only after durable publication. Keep identity and
-cleanup guards. The reported Android one-second unfocus error is unconfirmed: add delayed-request,
-hidden/visible, blur/focus and background-completion checks before any lifecycle fix.
+`windows`, `sections`, `report` or heterogeneous `work_items`). Request/admission shows immediate
+activity; acquisition has a reserved share driven by source scan position with its source set fixed
+before scanning. Only explicit exhaustion/resolved unavailability completes a source; missing or
+invalid positions hold confirmed progress. Seal downstream inventory without extra scans and credit
+each actual task once after return across the remaining share, without double-crediting acquisition.
+Stage counts remain separate; missing/null/invalid `pct` holds confirmed fill. Cap below 100 before
+durable publication. Publish genuine acquisition/calculation/records/formatting/saving transitions,
+yield at real boundaries, and preserve cleanup/identity guards. Scan position is not measurement
+coverage or time remaining. The Android transport cause remains unconfirmed: delayed/hung requests,
+hidden/visible, blur/focus, response loss and background completion require regression evidence.
 
 Errors use static reviewed copy and a bounded endpoint/method/status/code allowlist, never raw server
 text or the last polled stage as a cause. Exact `{error, code}` bodies are limited to 4096 bytes.
 Known compilation (`REPORT_GENERATION_FAILED`), server pre-save validation
-(`REPORT_VALIDATION_FAILED`), saved-context and definite storage failures remain distinct; only a
-confirmed storage-size failure suggests reducing range/sections. Support codes are allowlisted and
+(`REPORT_VALIDATION_FAILED`), saved-context and definite storage failures remain distinct; supported
+ranges must not depend on asking keepers to remove sections or shorten dates. Support codes are allowlisted and
 wrap within the existing alert. Unknown POST outcomes, network/decode loss, rejected successful
-responses and the browser deadline require **Check saved report** before a new manual generation;
-they never claim the saved slot was preserved. Draft edits do not clear that gate. Failed or malformed
-latest reads stay gated; valid reads show what is saved now without proving disconnected work stopped.
-No automatic POST or retry. See the [save-outcome contract](reports-latest-snapshot.md#publication-and-failures).
+responses and the browser deadline trigger read-only reconciliation, never claiming the saved slot
+was preserved. Keep pending-attempt identity separate from draft/busy/displayed snapshot. Exact v2
+progress uses `keeper-report-progress-v2`, accepted scope and `report_id`, with generating/saved/
+failed/uncertain/unknown states. Only matching validated latest identity confirms a recovered save;
+old/absent/legacy results do not. Keep **Check saved report** usable independently of the original
+request. Draft edits cannot clear uncertainty. Failed checks remain retryable GETs; a successfully
+checked unknown outcome needs explicit acknowledgment before another manual attempt. No automatic
+POST or retry. Pending observation/checks continue during optional AI review; ordinary saved-slot
+hydration retains its pinned-review guard. See the [save-outcome contract](reports-latest-snapshot.md#publication-and-failures).
 
 ## Presentation and acceptance
 

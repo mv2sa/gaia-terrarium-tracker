@@ -11,7 +11,7 @@ const KNOWN = Object.freeze({
   RESIDENT_CONTEXT_AMBIGUOUS: [CONTEXT, false],
   REPORT_GENERATION_FAILED: [`The report could not be completed. ${PRESERVED} Try again. If it keeps failing, include the error code when reporting the problem.`, false],
   REPORT_VALIDATION_FAILED: ['The report did not pass its format checks and was not saved. If this happens again, include the error code when reporting the problem.', false],
-  REPORT_SAVE_TOO_LARGE: [`The report is too large to save. Choose a shorter date range or fewer sections and generate again. ${PRESERVED}`, false],
+  REPORT_SAVE_TOO_LARGE: [`The complete report exceeded a storage limit and was not saved. ${PRESERVED} Try again. If it keeps failing, include the error code when reporting the problem.`, false],
   REPORT_SAVE_FAILED: [`The report could not be saved. ${PRESERVED} Reload the saved report or try again.`, false],
   REPORT_SAVE_UNCERTAIN: [`The report may have been saved, but saving could not be confirmed. ${CHECK}`, true],
   REPORT_GENERATION_IN_PROGRESS: [ACTIVE, true],

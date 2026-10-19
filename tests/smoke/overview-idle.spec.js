@@ -147,13 +147,20 @@ async function mockReports(page, onGenerate) {
     }
     if (url.pathname === '/api/reports/progress') {
       progress.push(url);
-      return fulfillJson({ status: 'idle' });
+      const scopeId = url.searchParams.get('terrarium');
+      const reportId = url.searchParams.get('reportId');
+      const known = generations.some(attempt => attempt.searchParams.get('terrarium') === scopeId
+        && attempt.searchParams.get('reportId') === reportId);
+      return fulfillJson({ contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' },
+        report_id: reportId, status: snapshots.get(scopeId)?.report_id === reportId ? 'saved' : known ? 'generating' : 'unknown',
+        stage: 'acquisition', pct: 5 });
     }
     if (url.pathname !== '/api/reports' || route.request().method() !== 'POST') return route.continue();
     generations.push(url);
     const saveReport = (marker, status = 200) => {
       const scopeId = url.searchParams.get('terrarium');
       const saved = savedReport(scopeId, marker, url.searchParams.get('timeframe') || '30');
+      saved.report_id = url.searchParams.get('reportId');
       if (status === 200) snapshots.set(scopeId, saved);
       return fulfillJson(saved, status);
     };

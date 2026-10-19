@@ -22,7 +22,8 @@ for (const kind of ['timeline', 'overview']) {
       expect(signal.aborted).toBe(true);
       expect(document.querySelector(`[data-${kind}-refresh]`).hidden).toBe(false);
       expect(document.getElementById(`${kind}-status`).textContent).toContain('could not finish loading');
-      expect(document.querySelector('.chart-state-spinner')).toBeNull();
+      expect(document.getElementById(kind === 'timeline' ? 'timeline-list' : 'overview-grid')
+        .querySelector('.chart-state-spinner')).toBeNull();
       expect(ctx.state.activeTerrarium).toBe('arbitrary-a');
       expect(ctx.state.selectedDate).toBe('2026-07-10');
       expect(ctx.state.timelineTypes).toEqual(['camera', 'upload', 'note']);

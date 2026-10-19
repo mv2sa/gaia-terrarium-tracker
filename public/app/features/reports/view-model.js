@@ -73,7 +73,8 @@ export function validateSnapshot(data, scopeId, { latest = false } = {}) {
   const states = latest ? ['saved', 'absent'] : ['saved', 'synthetic'];
   if (data?.contract_version !== 'keeper-report-latest-v1' || !object(data.scope)
     || data.scope.id !== scopeId || !['enclosure', 'reference'].includes(data.scope.kind)
-    || !states.includes(data.status)) throw new Error('REPORT_RESPONSE_INVALID');
+    || !states.includes(data.status)
+    || (Object.hasOwn(data, 'report_id') && !validReportId(data.report_id))) throw new Error('REPORT_RESPONSE_INVALID');
   if (data.status === 'saved') {
     if (typeof data.saved_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(data.saved_at)
       || civilDateNumber(data.saved_at.slice(0, 10)) === null
@@ -85,6 +86,21 @@ export function validateSnapshot(data, scopeId, { latest = false } = {}) {
     validateReport(data.report, scopeId);
     if (data.report.scope.kind !== data.scope.kind) throw new Error('REPORT_RESPONSE_INVALID');
   }
+  return data;
+}
+
+const validReportId = value => typeof value === 'string' && value.trim().length > 0
+  && value.length <= 128 && !/\p{Cc}/u.test(value);
+
+const FAILURE_CODES = new Set(['REPORT_GENERATION_FAILED', 'REPORT_VALIDATION_FAILED', 'REPORT_SAVE_FAILED',
+  'REPORT_SAVE_TOO_LARGE', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS',
+  'DATA_REPORT_RANGE_INVALID', 'REPORT_SCOPE_REQUIRED', 'REPORT_SCOPE_UNAVAILABLE']);
+
+export function validateProgress(data, scopeId, reportId) {
+  if (data?.contract_version !== 'keeper-report-progress-v2' || data?.scope?.id !== scopeId
+    || data.scope.kind !== 'enclosure' || !validReportId(data.report_id) || data.report_id !== reportId
+    || !['generating', 'saved', 'failed', 'uncertain', 'unknown'].includes(data.status)
+    || (data.status === 'failed' && !FAILURE_CODES.has(data.code))) throw new Error('REPORT_RESPONSE_INVALID');
   return data;
 }
 

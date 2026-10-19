@@ -81,6 +81,7 @@ describe('Keeper / deterministic Reports public composition ports', () => {
   });
 
   it('notifies full snapshot replacement after deterministic generation without changing download behavior', async () => {
+    ctx.deps.requestReport.mockImplementation(async ({ reportId }) => ({ ...snapshot(), report_id: reportId }));
     await generateReport(ctx, selected('orchard'));
     expect(changed).toHaveBeenCalledTimes(1);
     expect(ctx.state.reportsView.snapshot.saved_at).toBe(snapshot().saved_at);

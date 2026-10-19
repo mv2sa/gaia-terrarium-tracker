@@ -40,14 +40,22 @@ function assertExactTrace(trace) {
     expect(update.pct).toBeGreaterThanOrEqual(previous);
     previous = update.pct;
     if (!update.inventory) {
-      expect(update.pct).toBe(0);
+      expect(update.pct).toBeGreaterThanOrEqual(0);
+      expect(update.pct).toBeLessThanOrEqual(60);
       expect(update.total_units).toBeNull();
       continue;
     }
     if (inventory) expect(update.inventory.every(id => inventory.includes(id))).toBe(true);
     inventory = update.inventory;
     expect(update.completed.every(id => inventory.includes(id))).toBe(true);
-    const expectedPct = update.durable ? 100 : Math.min(99, Math.floor(100 * update.completed.length / inventory.length));
+    const downstreamPlanned = inventory.filter(id => !id.startsWith('acquire:'));
+    const downstreamCompleted = update.completed.filter(id => !id.startsWith('acquire:'));
+    const hasAcq = inventory.some(id => id.startsWith('acquire:'));
+    const expectedPct = update.durable ? 100 : (
+      hasAcq
+        ? Math.min(99, Math.max(update.ledger?._acquisitionPct || 0, 60 + Math.floor(40 * downstreamCompleted.length / downstreamPlanned.length)))
+        : Math.min(99, Math.floor(100 * downstreamCompleted.length / downstreamPlanned.length))
+    );
     expect(update.pct).toBe(expectedPct);
     const stageItems = inventory.filter(id => stageFor(id) === update.stage);
     expect(update.total_units).toBe(stageItems.length);
@@ -124,7 +132,7 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
       expect(ledger.totalUnits).toBeGreaterThan(0);
       // The 2 attempted acquisitions were pre-credited upon seal
       expect(ledger.completedUnits).toBe(2);
-      expect(ledger.pct).toBe(Math.floor((2 * 100) / ledger.totalUnits));
+      expect(ledger.pct).toBe(60);
 
       // Attempting to seal again must NOT change planned inventory (no denominator growth)
       const initialTotal = ledger.totalUnits;
@@ -378,11 +386,12 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
       assertExactTrace(recordedProgress);
       expect(recordedProgress.at(-1).completed.slice().sort()).toEqual(recordedProgress.at(-1).inventory.slice().sort());
 
-      // Acquisition phase: pct held at 0, unit history_rows
+      // Acquisition phase: pct visibly advances, unit history_rows
       const acqUpdates = recordedProgress.filter(p => p.stage === 'acquisition');
       expect(acqUpdates.length).toBeGreaterThan(0);
       for (const u of acqUpdates) {
-        expect(u.pct).toBe(0);
+        expect(u.pct).toBeGreaterThanOrEqual(0);
+        expect(u.pct).toBeLessThanOrEqual(60);
         expect(u.unit).toBe('history_rows');
         expect(u.total_units).toBeNull();
       }
