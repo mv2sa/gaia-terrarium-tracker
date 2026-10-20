@@ -1,9 +1,9 @@
 ---
 project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
-status: active
-current: "PR #976 merged after exact 39-command gate; immutable 3.16.4 identity reserved for source 55319e6a, publication pending."
-next: "Gate and merge release reservation, verify dual-GHCR publication, review target-bound rollout and deploy image-only slice."
+status: paused
+current: "3.16.4 deployed and verified healthy; closeout gated merge/cleanup pending, then physical Owner recurrence verification."
+next: "Owner checks untouched Settings/navigation/reload and genuine edits on the affected device; report static diagnostic references only."
 updated: "2026-10-20"
 ---
 
@@ -60,7 +60,8 @@ no polling loop, monitor agent or recurring root session is substituted.
 | GE-01 Investigation and safety contract | Complete | Five mechanisms, seven-suite/107-test baseline and independent strategy reconciled. |
 | GE-02 Integrated implementation and regressions | Complete | Parent verified 295 focused tests, 12 browser cases, real request/body/context protection and privacy. |
 | GE-03 Independent review and exact local gates | Complete | Final independent review approved; exact 39-command local gate passed on the identical merged tree. |
-| GE-04 Merge, owner-verification deployment and cleanup | In progress | Source PR #976 merged; 3.16.4 reserved, metadata gate/publication/target-bound rollout pending. |
+| GE-04 Merge and owner-verification deployment | Complete | Source/reservation merged, immutable dual images verified, exact-identity security review and locked image-only apply passed. |
+| GE-05 Documentation, cleanup and physical Owner acceptance | Closeout and Owner verification pending | Final evidence recorded; closeout PR gate/merge and clean lane removal remain pending, without force; physical-device checks are separate. |
 
 ### Baseline verification
 
@@ -184,6 +185,83 @@ The previous ledger bytes were preserved. This reservation is not publication or
 Merge/gate the reservation before the clean-source dual-image publisher. The rollout must use a
 fresh 3.16.3 baseline and a newly reviewed identity/envelope/seal for the actual published digest;
 no prior approval, live baseline or rollback file may be reused as new acceptance.
+
+## Verified 3.16.4 milestone deployment
+
+[Reservation PR #977](https://github.com/mv2sa/terrarium-tracker/pull/977) merged as
+`c79262900fa49a6a23439507e5ec3a42fe520311`, with exact gated metadata tree
+`bc45975ecc84b800ea2171105bb2db2a2874f891` from candidate
+`581375065d0123830c2716d901a6552b8a70d0c6`. Its independent metadata review and all
+39 local commands passed, including all blocking browser/visual suites. Receipt SHA-256:
+`064589bb89c32ae23e32233e7bee71c60a183c3abfd6dac895b7a7d577c4d6f3`; log SHA-256:
+`4e61ecef40bb7eaae3134db88ce4b816c2cab0b8759b3815211faf824e07d43b`.
+
+The standard non-publishing multi-architecture OCI build passed. The normal manual dual-GHCR
+publisher built only the reserved merged application source, not the dirty primary checkout.
+Parent independently verified both namespaces, platform parity, image labels and format 2:
+
+- **Version/source:** `3.16.4` / `55319e6a6e00d88ee4895dd65510941a4f297d77`.
+- **Immutable index:** `sha256:b61c3623fab5e7113e1649aa489721e1424536ee605f0c836cf21d5a8bb385d6`.
+- **linux/amd64:** `sha256:521a645a758afac00312e19fa3e0c2cba7d942935ee31aae9255043ce6c3895a`.
+- **linux/arm64:** `sha256:87bf9e4191ecc5ac22219140bed27f4fd04b47fe6867b319a9292f524f1900ad`.
+
+A fresh live **3.16.3** baseline was captured without changing the app. The new image-only
+helper/envelope retained all enforcement logic and protected pins; exactly seven permitted pin
+leaves changed. Parent independently passed **251 networkless tests** (67 capture, 13 preparation,
+41 helper, 130 envelope), syntax checks and read-only preparation verification. An earlier parent
+120-second tool timeout was not a test failure; serial validation completed, with the envelope
+suite taking 182 seconds. No tests or enforcement were bypassed.
+
+Independent security review approved the exact new identity, not a reused approval:
+
+- **Identity:** `60c4f8831e5b723bc6c7ce70b9e4add950e53f3b16a1b0fad9abca4635785090`.
+- **Envelope:** `79770d49a960f468fd24d3748f9771da22d2cbc9b843edf2ce2969ca2620a1b1`.
+- **Helper:** `f7040f0b58e1a030a03ab3307f53ddd0ce30281699dbf0e9a1d919928e19494e`.
+- **Pins:** `6570524cd6a442863bc7091ec037836b0947bb222bd0f3770a807e2c821318f1`.
+- **Fresh baseline:** `aae06d4f704a13d8085ff64def26da1485813bfb874b0f1773224f286938f18a`.
+
+The parent recorded a new execution seal from the Owner's explicit milestone authority and the
+actual independent review. Locked dry-run passed; locked apply changed only `TERRARIUM_IMAGE_REF`
+and recreated the app. Approval/seal are retained evidence, not a claim that the envelope consumes
+those files as authorization. No signing, provider activation, schema/data rewriting, hardware
+operations, installer or host/client customization occurred.
+
+### Independent post-apply verification
+
+At **2026-10-20T20:51:54Z**, fresh public version metadata and narrowly scoped Docker inspection
+confirmed `3.16.4`, source `55319e6a`, format **2**, **healthy**, **zero restarts**, user
+`10001:10001`, **nine mounts**, unchanged port/restart fingerprints, one existing network and
+MTU **1280**. Opaque before/after environment comparison confirmed every unrelated byte unchanged;
+no environment values or raw container configuration are published.
+
+Deployment-verification SHA-256:
+`54693e96ecc2ccfdd304391e366ae6263123faa9d13f3922f1725177db6f31df`.
+Environment-integrity SHA-256:
+`6c3a0130159843dda9e098218504266aad267a3b1a325211af535e8ff3c53757`.
+
+**Rollback retained:** prior `3.16.3`, source
+`1bf268adc828e36d84d709820f012329ded9dc07`, index
+`sha256:0cc8154e08d7b881bac5bad3e89f81b29ff0f024abca1f248c5ccbe9cb2d61f8`,
+with private mode-0600 opaque environment backup and journal. It is a same-format image rollback,
+not permission for a v1 binary, data restoration or schema downgrade. The namespace verifier's
+same-image fallback is not the production rollback identity.
+
+### Cleanup and remaining Owner work
+
+The primary checkout remains on updated `master` with all unrelated sensor-recovery edits and
+untracked assets preserved. Only exact merged source/reservation and temporary integration
+branches were deleted, without force. Final closeout worktree/branch removal remains pending after
+this PR's gated merge and clean-state verification; no force is permitted. Private gate, rollback,
+execution and deployment evidence remain retained; synthetic
+test scratch is not production data and can be cleaned independently.
+
+Deployment is **not physical-device acceptance**. Issue #969 remains open for the affected mobile
+workflow; browser/version and the Owner's particular recurrence are not attributed. The Owner
+should reload the deployed app and follow the [five verification checks](../features/dirty-state.md#evidence-and-owner-verification):
+untouched schedule focus/blur, unchanged sensor actions, saved-video selection then Timeline reload,
+genuine edit/revert/save/discard, and slow loading/mobile background-resume. If a false warning
+recurs, report only browser/version, preceding viewing actions and the static diagnostic reference,
+never private field values, addresses, keys, records or screenshots containing them.
 
 ## Fixed acceptance criteria
 
