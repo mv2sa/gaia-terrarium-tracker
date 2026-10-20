@@ -18,7 +18,6 @@
 //     file inputs, readonly/disabled controls, non-text structured inputs,
 //     and significant-whitespace editors (data-preserve-whitespace="true") are strictly excluded.
 
-let generatedFieldIdCounter = 0;
 const INVALID_FIELD_CLASS = 'field-invalid';
 const INLINE_ERROR_CLASS = 'field-error';
 const ASCII_EDGE_WHITESPACE = /^[ \t\r\n]+|[ \t\r\n]+$/g;
@@ -34,6 +33,13 @@ export function trimAsciiWhitespace(value) {
 export function isNormalizableTextControl(field) {
   if (!field || typeof field !== 'object' || field.nodeType !== 1) return false;
   if (field.disabled || field.readOnly || field.hasAttribute?.('disabled') || field.hasAttribute?.('readonly')) return false;
+  return isSemanticTextControl(field);
+}
+
+// Invariant semantic text control check for snapshot comparison. Unlike runtime normalization,
+// eligibility does not vary when controls are disabled by Hydra panels or temporary save locks.
+export function isSemanticTextControl(field) {
+  if (!field || typeof field !== 'object' || field.nodeType !== 1) return false;
   const tag = field.tagName?.toUpperCase();
   if (tag !== 'INPUT' && tag !== 'TEXTAREA') return false;
   if (tag === 'INPUT' && !/^(text|search|url|tel|email)$/i.test(field.type || 'text')) return false;
@@ -41,7 +47,9 @@ export function isNormalizableTextControl(field) {
   if (ds?.preserveWhitespace === 'true' || ds?.dirtyIgnore === 'true') return false;
   if (field.getAttribute?.('data-preserve-whitespace') === 'true' || field.getAttribute?.('data-dirty-ignore') === 'true') return false;
   const autocomplete = (field.autocomplete || field.getAttribute?.('autocomplete') || '').toLowerCase();
-  return !/password|passphrase|one-time-code/.test(autocomplete);
+  if (/password|passphrase|one-time-code/.test(autocomplete)) return false;
+  if (ds?.sensorIdentity === 'true' || field.getAttribute?.('data-sensor-identity') === 'true') return false;
+  return true;
 }
 
 // Normalizes field value in place if eligible; optionally dispatches bubbling input event
@@ -92,16 +100,18 @@ export function bindAppWhitespaceNormalization(root = (typeof document !== 'unde
   }, { capture: true });
 }
 
-function ensureFieldId(field) {
-  if (!field.id) {
-    generatedFieldIdCounter += 1;
-    field.id = `redline-field-${generatedFieldIdCounter}`;
-  }
-  return field.id;
-}
+const anonymousErrorIds = new WeakMap();
+let anonymousErrorIdCounter = 0;
 
-function inlineErrorId(field) {
-  return `${ensureFieldId(field)}-error`;
+function inlineErrorId(field, { allocate = false } = {}) {
+  if (field.id) return `${field.id}-error`;
+  let id = anonymousErrorIds.get(field);
+  if (!id && allocate) {
+    anonymousErrorIdCounter += 1;
+    id = `redline-error-${anonymousErrorIdCounter}`;
+    anonymousErrorIds.set(field, id);
+  }
+  return id || null;
 }
 
 function describedByTokens(field) {
@@ -109,6 +119,7 @@ function describedByTokens(field) {
 }
 
 function setDescribedBy(field, id, add) {
+  if (!id) return;
   const tokens = describedByTokens(field).filter(token => token !== id);
   if (add) tokens.push(id);
   if (tokens.length) field.setAttribute('aria-describedby', tokens.join(' '));
@@ -119,10 +130,12 @@ export function clearFieldValidity(field) {
   if (!field) return;
   field.removeAttribute('aria-invalid');
   field.classList.remove(INVALID_FIELD_CLASS);
-  const id = inlineErrorId(field);
-  setDescribedBy(field, id, false);
-  const existing = field.ownerDocument?.getElementById(id);
-  if (existing?.dataset?.fieldError === 'inline') existing.remove();
+  const id = inlineErrorId(field, { allocate: false });
+  if (id) {
+    setDescribedBy(field, id, false);
+    const existing = field.ownerDocument?.getElementById(id);
+    if (existing?.dataset?.fieldError === 'inline') existing.remove();
+  }
 }
 
 export function applyFieldValidity(field, message, { container, live = false, errorClass } = {}) {
@@ -135,7 +148,7 @@ export function applyFieldValidity(field, message, { container, live = false, er
   const doc = field.ownerDocument || document;
   field.setAttribute('aria-invalid', 'true');
   field.classList.add(INVALID_FIELD_CLASS);
-  const id = inlineErrorId(field);
+  const id = inlineErrorId(field, { allocate: true });
   let error = doc.getElementById(id);
   if (!error) {
     error = Object.assign(doc.createElement('span'), {

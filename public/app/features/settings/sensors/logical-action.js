@@ -20,6 +20,27 @@ export function activeProbeForLogicalAction(state) {
   ) || null;
 }
 
+function captureActionOpeningDefaults(action, body) {
+  if (!action || !body || action.openingDefaults) return;
+  if (action.kind === 'rename') {
+    const nameInput = body.querySelector('[data-assignment-role="logical-name"]');
+    action.openingDefaults = {
+      name: nameInput ? nameInput.value : action.name
+    };
+    return;
+  }
+  const terrariumInput = body.querySelector('[data-assignment-role="logical-terrarium"]');
+  const channelInput = body.querySelector('[data-assignment-role="logical-channel"]');
+  const nameInput = body.querySelector('[data-assignment-role="logical-name"]');
+  const purposeInput = body.querySelector('[data-assignment-role="logical-purpose"]');
+  action.openingDefaults = {
+    terrarium: terrariumInput ? terrariumInput.value : (action.nextTerrarium ?? action.terrarium ?? ''),
+    channel: channelInput ? Number(channelInput.value) : (action.nextChannel ?? action.channel),
+    name: nameInput ? nameInput.value : (action.nextName || ''),
+    purpose: purposeInput ? purposeInput.value : (action.nextPurpose || '')
+  };
+}
+
 export function renderLogicalAction() {
   const body = document.getElementById('sensor-assignment-body');
   if (!body || !sensorsState.assignmentLogicalAction) return;
@@ -38,6 +59,9 @@ export function renderLogicalAction() {
       terrariumsRegistry: appState.terrariumsRegistry,
       escapeHtml
     });
+  }
+  if (sensorsState.assignmentLogicalAction.step === 'edit') {
+    captureActionOpeningDefaults(sensorsState.assignmentLogicalAction, body);
   }
   restoreAssignmentFocus(focused);
 }
@@ -58,7 +82,9 @@ export async function openLogicalAction(row, kind) {
     renderHooks.renderEditorFromDraft();
     markSettingsFormClean('sensorAssignment');
   }
-  sensorsState.assignmentDraftRows = readDraftRowsFromDom();
+  if (!sensorsState.assignmentDraftRows?.length) {
+    sensorsState.assignmentDraftRows = readDraftRowsFromDom();
+  }
   const ds = row.dataset;
   const name = authority?.name || ds.seriesName || ds.originalLabel;
   const purpose = authority?.purpose || ds.seriesPurpose || ds.originalLabel;

@@ -27,7 +27,11 @@ import {
   crossNodeController,
   purposeController,
   assignmentApi,
-  initSensorsState
+  initSensorsState,
+  beginSensorOperation,
+  endSensorOperation,
+  captureSensorContext,
+  sensorContextIsCurrent
 } from './sensors/state.js';
 
 import {
@@ -79,15 +83,36 @@ export function init(ctx) {
   return initSensorsState(ctx);
 }
 
-export async function loadSensorAssignment() {
+export async function loadSensorAssignment({ admit = false } = {}) {
+  const expectedEpoch = sensorsState.assignmentLoadEpoch + 1;
+  const ctx = sensorsState.activeCtx;
+  try {
+    return await loadSensorAssignmentCurrent({ admit });
+  } finally {
+    if (sensorsState.activeCtx === ctx && sensorsState.assignmentLoadEpoch === expectedEpoch) sensorsState.assignmentLoading = false;
+  }
+}
+
+async function loadSensorAssignmentCurrent({ admit }) {
   const section = document.getElementById('sensor-assignment-section');
   const body = document.getElementById('sensor-assignment-body');
   const actions = document.getElementById('sensor-assignment-actions');
   if (!section || !body) return;
+
+  const isAdmitted = admit === true;
+  if (!isAdmitted && isSettingsFormDirty('sensorAssignment')) {
+    return;
+  }
+
   const epoch = ++sensorsState.assignmentLoadEpoch;
+  const context = captureSensorContext();
+  const current = () => sensorContextIsCurrent(context);
+  resetSettingsDirtyTrackers(['sensorAssignment']);
+  sensorsState.assignmentLoading = true;
   invalidateReview();
 
   if (appState.demoModeActive) {
+    sensorsState.assignmentLoading = false;
     sensorsState.assignmentV8Active = false;
     setSettingsCapabilityEmpty('sensor-assignment-section', true, {
       title: 'Sensor hardware unavailable in Demo Mode',
@@ -108,20 +133,22 @@ export async function loadSensorAssignment() {
   let mapPayload;
   try {
     const resp = await assignmentApi().fetchMap();
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (!current()) return;
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
       throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || data.code || 'Failed to load sensors'));
     }
-    sensorsState.assignmentCapabilities = (await v10()).parseSensorMapCapabilities(resp.headers);
+    const capabilities = (await v10()).parseSensorMapCapabilities(resp.headers);
     mapPayload = await resp.json();
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (!current()) return;
+    sensorsState.assignmentCapabilities = capabilities;
     sensorsState.assignmentLogicalSeriesAvailable = sensorsState.assignmentCapabilities.logicalSeriesAvailable
       ? sensorsState.assignmentCapabilities.assignmentControlsEnabled ? 1 : -1
       : 0;
     if (sensorsState.assignmentCapabilities.malformed) sensorsState.assignmentLogicalSeriesAvailable = -1;
   } catch (err) {
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (!current()) return;
+    sensorsState.assignmentLoading = false;
     body.innerHTML = `<p class="section-desc">${err.message === '__offline__'
       ? 'Sensor hub is offline. Probe assignment is unavailable right now.'
       : 'Could not load sensor probes: ' + escapeHtml(err.message)}</p>`;
@@ -131,7 +158,8 @@ export async function loadSensorAssignment() {
 
   if (sensorAssignment.isV8SensorMapResponse(mapPayload)) {
     await sensorUi();
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (!current()) return;
+    sensorsState.assignmentLoading = false;
     loadAssignmentEditor(mapPayload);
     if (sensorsState.assignmentLogicalSeriesAvailable) {
       await Promise.race([
@@ -144,6 +172,7 @@ export async function loadSensorAssignment() {
 
   sensorsState.assignmentV8Active = false;
   if (getActiveTerrarium().has_sensors === false) {
+    sensorsState.assignmentLoading = false;
     setSettingsCapabilityEmpty('sensor-assignment-section', false, {
       title: 'Sensors not configured',
       message: `Sensors are not enabled for ${getTerrariumName()} yet. Enable sensors in Dashboard Configuration before assigning probes.`
@@ -156,16 +185,18 @@ export async function loadSensorAssignment() {
 
   try {
     const resp = await fetch('/api/sensors/scan');
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (!current()) return;
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
       throw new Error(data.code === 'PI_OFFLINE' ? '__offline__' : (data.error || 'Failed to load sensors'));
     }
     const scan = await resp.json();
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
-    await renderSensorAssignment(scan);
+    if (!current()) return;
+    sensorsState.assignmentLoading = false;
+    await renderSensorAssignment(scan, context);
   } catch (err) {
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (!current()) return;
+    sensorsState.assignmentLoading = false;
     body.innerHTML = `<p class="section-desc">${err.message === '__offline__'
       ? 'Sensor hub is offline. Probe assignment is unavailable right now.'
       : 'Could not load sensor probes: ' + escapeHtml(err.message)}</p>`;
@@ -174,10 +205,12 @@ export async function loadSensorAssignment() {
 }
 
 async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
+  const context = captureSensorContext();
   try {
     const format = sensorsState.assignmentCapabilities?.requestedFormat || 'v1';
     if (format === 'v2') sensorsState.assignmentProjectionState = 'loading';
     const logicalResp = await assignmentApi().fetchLogicalSeries(format);
+    if (!sensorContextIsCurrent(context)) return;
     if (!logicalResp.ok) {
       if (format === 'v2') {
         sensorsState.assignmentProjectionState = 'invalid';
@@ -186,7 +219,7 @@ async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
       return;
     }
     const logicalSeriesPayload = await logicalResp.json();
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
     if (isSettingsFormDirty('sensorAssignment')) return;
     if (format === 'v1' && logicalSeriesPayload?.contract_version !== 'sensor-logical-series-browser-v1') return;
     const parsed = sensorsState.sensorV10.parseLogicalSeriesProjection(logicalSeriesPayload, {
@@ -210,7 +243,7 @@ async function enrichAssignmentLogicalSeries(mapPayload, epoch) {
     } : logicalSeriesPayload);
     renderAssignmentFull();
   } catch (_) {
-    if (epoch !== sensorsState.assignmentLoadEpoch) return;
+    if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
     if (sensorsState.assignmentCapabilities?.requestedFormat !== 'v2') return;
     sensorsState.assignmentProjectionState = 'invalid';
     sensorsState.assignmentLogicalSeriesAvailable = -1;
@@ -232,6 +265,7 @@ function loadAssignmentEditor(maps) {
   sensorsState.assignmentStaleCasContext = null;
   sensorsState.summary.reset(sensorsState.assignmentLoadEpoch);
   sensorsState.assignmentMutationLocked = false;
+  sensorsState.assignmentMutationLockOwner = null;
   sensorsState.crossNode?.reset();
   const epoch = sensorsState.assignmentLoadEpoch;
   renderAssignmentFull();
@@ -239,12 +273,13 @@ function loadAssignmentEditor(maps) {
 }
 
 async function fetchAssignmentScanAnnotation(epoch) {
+  const context = captureSensorContext();
   try {
     const resp = await assignmentApi().fetchScan();
-    if (epoch !== sensorsState.assignmentLoadEpoch) return; // superseded by a newer load; discard this result
+    if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
     if (resp.ok) {
       const data = await resp.json();
-      if (epoch !== sensorsState.assignmentLoadEpoch) return;
+      if (epoch !== sensorsState.assignmentLoadEpoch || !sensorContextIsCurrent(context)) return;
       sensorsState.assignmentScanChannels = Array.isArray(data?.channels) ? data.channels : [];
       refreshAssignmentDetectionAnnotations();
     }
@@ -252,30 +287,40 @@ async function fetchAssignmentScanAnnotation(epoch) {
   }
 }
 
-async function refetchAssignmentProjection() {
+async function refetchAssignmentProjection(context = captureSensorContext(), publication = captureSensorContext()) {
   try {
     if (sensorsState.assignmentCapabilities?.logicalSeriesAvailable && !sensorsState.sensorV10) await v10();
+    if (!sensorContextIsCurrent(context)) return false;
     const resp = await assignmentApi().fetchMap();
     if (!resp.ok) return false;
     const data = await resp.json();
+    if (!sensorContextIsCurrent(context)) return false;
     if (!sensorAssignment.isV8SensorMapResponse(data)) return false;
-    sensorsState.assignmentMaps = data;
+    let maps = data;
+    let projection = null;
     if (sensorsState.assignmentLogicalSeriesAvailable) try {
       const format = sensorsState.assignmentCapabilities?.requestedFormat || 'v1';
       const resp = await assignmentApi().fetchLogicalSeries(format);
-      if (resp.ok) {
+      if (!sensorContextIsCurrent(context) || !resp.ok) return false;
+      {
         const payload = await resp.json();
+        if (!sensorContextIsCurrent(context)) return false;
         const parsed = sensorsState.sensorV10.parseLogicalSeriesProjection(payload, { format, mapCapabilities: sensorsState.assignmentCapabilities, responseHeaders: resp.headers });
         if (!parsed.valid) return false;
-        sensorsState.assignmentLogicalProjection = parsed;
-        sensorsState.assignmentProjectionState = 'ready';
-        sensorsState.assignmentMaps = sensorAssignment.attachLogicalSeriesToMaps(data, {
+        projection = parsed;
+        maps = sensorAssignment.attachLogicalSeriesToMaps(data, {
           contract_version: format === 'v2' ? 'sensor-logical-series-browser-v2' : 'sensor-logical-series-browser-v1',
           series: parsed.series
         });
       }
     } catch (_) {
       return false;
+    }
+    if (!sensorContextIsCurrent(publication, { draft: true })) return false;
+    sensorsState.assignmentMaps = maps;
+    if (projection) {
+      sensorsState.assignmentLogicalProjection = projection;
+      sensorsState.assignmentProjectionState = 'ready';
     }
     sensorsState.assignmentProjectionUnavailable = false;
     sensorsState.assignmentDraftRows = [];
@@ -289,8 +334,12 @@ async function refetchAssignmentProjection() {
   }
 }
 
-async function settleAssignmentProjectionAfterMutation() {
-  const confirmed = await refetchAssignmentProjection();
+async function settleAssignmentProjectionAfterMutation(context = captureSensorContext()) {
+  if (!sensorContextIsCurrent(context)) return;
+  const publication = captureSensorContext();
+  const confirmed = await refetchAssignmentProjection(context, publication);
+  if (!sensorContextIsCurrent(context)) return;
+  if (!confirmed && !sensorContextIsCurrent(publication, { draft: true })) return;
   if (!confirmed) {
     sensorsState.assignmentProjectionUnavailable = true;
     renderAssignmentFull();
@@ -300,32 +349,46 @@ async function settleAssignmentProjectionAfterMutation() {
 async function retryAssignmentProjection() {
   const btn = document.querySelector('#sensor-assignment-body [data-canary-action="retry-projection"]');
   if (btn) { btn.disabled = true; btn.textContent = 'Retrying…'; }
-  await settleAssignmentProjectionAfterMutation();
+  const opId = 'retry-projection';
+  beginSensorOperation(opId);
+  try {
+    await settleAssignmentProjectionAfterMutation();
+  } finally {
+    endSensorOperation(opId);
+  }
 }
 
 async function confirmAssignment() {
   const state = sensorsState.assignmentLogicalAction;
   if (!state || state.kind !== 'assign' || state.step !== 'review') return;
+  const context = captureSensorContext();
   const viewModel = currentAssignmentViewModel();
   let operationId;
   try { operationId = sensorAssignment.generateCanaryOperationId(); } catch (err) { showToast(err.message, 'error'); return; }
   const request = sensorAssignment.buildFirstAssignmentRequest({ operationId, nodeId: viewModel.nodeId, baseVersion: viewModel.nodeVersion, destination: { channel: state.nextChannel, terrarium: state.nextTerrarium, name: state.nextName, purpose: state.nextPurpose } });
+  const opId = `assign:${operationId}`;
+  beginSensorOperation(opId);
   try {
     const resp = await assignmentApi().assignSeries(request);
     const data = await resp.json().catch(() => ({}));
+    if (!sensorContextIsCurrent(context, { draft: true })) return;
     if (!resp.ok) throw new Error(data.error || data.code || 'Could not request assignment.');
     showToast('Assignment requested.', 'success');
     sensorsState.assignmentLogicalAction = null;
-    await settleAssignmentProjectionAfterMutation();
+    await settleAssignmentProjectionAfterMutation(context);
   } catch (err) {
+    if (!sensorContextIsCurrent(context, { draft: true })) return;
     sensorsState.assignmentLogicalAction = { ...state, error: err.message };
     renderLogicalAction();
+  } finally {
+    endSensorOperation(opId);
   }
 }
 
 async function confirmRename() {
   const state = sensorsState.assignmentLogicalAction;
   if (!state || state.kind !== 'rename' || state.step !== 'review') return;
+  const context = captureSensorContext();
   const latestProbe = activeProbeForLogicalAction(state);
   if (!latestProbe || latestProbe.series_id !== state.seriesId || latestProbe.name_version !== state.nameVersion) {
     sensorsState.assignmentLogicalAction = { ...state, error: 'This sensor changed while you were reviewing it. Reload the sensor card before renaming.' };
@@ -336,10 +399,13 @@ async function confirmRename() {
   try { operationId = sensorAssignment.generateCanaryOperationId(); } catch (err) { showToast(err.message, 'error'); return; }
   const button = document.querySelector('[data-assignment-action="rename-confirm"]');
   if (button) { button.disabled = true; button.textContent = 'Renaming…'; }
+  const opId = `rename:${operationId}`;
+  beginSensorOperation(opId);
   try {
     const request = sensorAssignment.buildRenameRequest({ operationId, baseNameVersion: state.nameVersion, name: state.nextName });
     const resp = await assignmentApi().renameSeries(state.seriesId, request);
     const data = await resp.json().catch(() => ({}));
+    if (!sensorContextIsCurrent(context, { draft: true })) return;
     if (!resp.ok) {
       if (resp.status === 409) throw new Error('This name changed elsewhere or is already reserved. Reload the sensor card and review the latest name.');
       throw new Error(data.error || data.code || 'Could not rename this sensor.');
@@ -347,16 +413,20 @@ async function confirmRename() {
     showToast(`Renamed to “${data.name || state.nextName}”. History, calibration, purpose, and connection are unchanged.`, 'success');
     sensorsState.focus.setIntent(state.originRowKey ? { kind: 'manage', rowKey: state.originRowKey } : null);
     sensorsState.assignmentLogicalAction = null;
-    await loadSensorAssignment();
+    await loadSensorAssignment({ admit: true });
   } catch (err) {
+    if (!sensorContextIsCurrent(context, { draft: true })) return;
     sensorsState.assignmentLogicalAction = { ...state, error: err.message };
     renderLogicalAction();
+  } finally {
+    endSensorOperation(opId);
   }
 }
 
 async function confirmReassign() {
   const state = sensorsState.assignmentLogicalAction;
   if (!state || state.kind !== 'reassign' || state.step !== 'review') return;
+  const context = captureSensorContext();
   const viewModel = currentAssignmentViewModel();
   const latestProbe = activeProbeForLogicalAction(state);
   if (!latestProbe || latestProbe.series_id !== state.seriesId) {
@@ -376,7 +446,7 @@ async function confirmReassign() {
       confirmLabel: 'Continue reassignment',
       cancelLabel: 'Cancel'
     });
-    if (!confirmed) return;
+    if (!confirmed || !sensorContextIsCurrent(context, { draft: true })) return;
   }
   const button = document.querySelector('[data-assignment-action="reassign-confirm"]');
   if (button) { button.disabled = true; button.textContent = 'Requesting…'; }
@@ -388,9 +458,12 @@ async function confirmReassign() {
     destination: { channel: state.nextChannel, terrarium: state.nextTerrarium, name: state.nextName, purpose: state.nextPurpose },
     confirmRemoveAll
   });
+  const opId = `reassign:${operationId}`;
+  beginSensorOperation(opId);
   try {
     const resp = await assignmentApi().reassignSeries(request);
     const data = await resp.json().catch(() => ({}));
+    if (!sensorContextIsCurrent(context, { draft: true })) return;
     if (!resp.ok) {
       if (resp.status === 409) throw new Error('The sensor map or name reservation changed. Reload the sensor card and review the reassignment again.');
       throw new Error(data.error || data.code || 'Could not request reassignment.');
@@ -398,10 +471,13 @@ async function confirmReassign() {
     showToast('Reassignment requested. The old history is retained; the new series uses default calibration.', 'success');
     sensorsState.focus.setIntent(state.originRowKey ? { kind: 'manage', rowKey: state.originRowKey } : null);
     sensorsState.assignmentLogicalAction = null;
-    await settleAssignmentProjectionAfterMutation();
+    await settleAssignmentProjectionAfterMutation(context);
   } catch (err) {
+    if (!sensorContextIsCurrent(context, { draft: true })) return;
     sensorsState.assignmentLogicalAction = { ...state, error: err.message };
     renderLogicalAction();
+  } finally {
+    endSensorOperation(opId);
   }
 }
 
@@ -410,74 +486,93 @@ async function confirmSave() {
   if (!attempt || attempt.busy || !currentReviewAttempt(attempt, 'review')) return;
   const review = buildCurrentReviewModel();
   if (review.blocked) return;
+  const context = captureSensorContext();
   attempt.busy = true;
-  document.querySelectorAll('#sensor-assignment-body button,input').forEach(el => { el.disabled = true; });
-  const viewModel = currentAssignmentViewModel();
-  const probes = sensorAssignment.computeCompleteMapProbes({ heaterProbes: viewModel.heaterProbes, draftRows: sensorsState.assignmentDraftRows });
-  if (!sensorsState.assignmentLogicalSeriesAvailable) {
-    const snapshot = sensorAssignment.buildSensorScanSnapshot([...viewModel.heaterProbes, ...viewModel.editableProbes]);
-    const decision = await sensorsState.legacy.resolveHistory(probes, snapshot);
-    if (!currentReviewAttempt(attempt, 'review')) return;
-    if (!decision.proceed) { attempt.busy = false; renderAssignmentReview(); return; }
-  }
-  let operationId;
+  const opId = 'confirm-save';
+  beginSensorOperation(opId);
   try {
-    operationId = sensorAssignment.generateCanaryOperationId();
-  } catch (err) {
-    showToast(err.message, 'error');
-    attempt.busy = false;
-    renderAssignmentReview();
-    return;
-  }
-  const requestBody = sensorAssignment.buildAssignmentSaveRequest({
-    operationId, nodeId: viewModel.nodeId, baseVersion: viewModel.nodeVersion,
-    probes, confirmRemoveAll: review.requiresRemoveAllConfirmation && sensorsState.assignmentRemoveAllConfirmed
-  });
-  const btn = document.querySelector('#sensor-assignment-body [data-assignment-action="confirm-save"]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
-  try {
-    const resp = await assignmentApi().saveMap(requestBody);
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      if (data.code === 'SENSOR_ASSIGNMENT_STALE_VERSION') { renderAssignmentStaleCasBanner(); return; }
-      throw new Error(data.error || data.code || 'Failed to save the request.');
+    document.querySelectorAll('#sensor-assignment-body button,input').forEach(el => { el.disabled = true; });
+    const viewModel = currentAssignmentViewModel();
+    const probes = sensorAssignment.computeCompleteMapProbes({ heaterProbes: viewModel.heaterProbes, draftRows: sensorsState.assignmentDraftRows });
+    if (!sensorsState.assignmentLogicalSeriesAvailable) {
+      const snapshot = sensorAssignment.buildSensorScanSnapshot([...viewModel.heaterProbes, ...viewModel.editableProbes]);
+      const decision = await sensorsState.legacy.resolveHistory(probes, snapshot);
+      if (!currentReviewAttempt(attempt, 'review') || !sensorContextIsCurrent(context, { draft: true })) return;
+      if (!decision.proceed) { attempt.busy = false; renderAssignmentReview(); return; }
     }
-    showToast('Request saved for review. History remains unchanged.', 'success');
-  } catch (err) {
-    showToast(err.message, 'error');
-    attempt.busy = false;
-    if (btn) { btn.disabled = false; btn.textContent = 'Confirm & request save'; }
-    return;
+    let operationId;
+    try {
+      operationId = sensorAssignment.generateCanaryOperationId();
+    } catch (err) {
+      showToast(err.message, 'error');
+      attempt.busy = false;
+      renderAssignmentReview();
+      return;
+    }
+    const requestBody = sensorAssignment.buildAssignmentSaveRequest({
+      operationId, nodeId: viewModel.nodeId, baseVersion: viewModel.nodeVersion,
+      probes, confirmRemoveAll: review.requiresRemoveAllConfirmation && sensorsState.assignmentRemoveAllConfirmed
+    });
+    const btn = document.querySelector('#sensor-assignment-body [data-assignment-action="confirm-save"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      const resp = await assignmentApi().saveMap(requestBody);
+      const data = await resp.json().catch(() => ({}));
+      if (!sensorContextIsCurrent(context, { draft: true })) return;
+      if (!resp.ok) {
+        if (data.code === 'SENSOR_ASSIGNMENT_STALE_VERSION') { renderAssignmentStaleCasBanner(); return; }
+        throw new Error(data.error || data.code || 'Failed to save the request.');
+      }
+      showToast('Request saved for review. History remains unchanged.', 'success');
+    } catch (err) {
+      if (!sensorContextIsCurrent(context, { draft: true })) return;
+      showToast(err.message, 'error');
+      attempt.busy = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Confirm & request save'; }
+      return;
+    }
+    await settleAssignmentProjectionAfterMutation(context);
+  } finally {
+    endSensorOperation(opId);
   }
-  await settleAssignmentProjectionAfterMutation();
 }
 
 async function cancelOperation(operationId) {
   if (!operationId) return;
+  const context = captureSensorContext();
   const btn = [...document.querySelectorAll('#sensor-assignment-body [data-assignment-action="cancel"]')]
     .find(button => button.dataset.fleetOperationId === operationId)
     || document.querySelector('#sensor-assignment-body [data-assignment-action="cancel"]:not([data-fleet-operation-id])');
   if (btn) { btn.disabled = true; btn.textContent = 'Cancelling…'; }
-  let accepted = false;
+  const opId = `cancel:${operationId}`;
+  beginSensorOperation(opId);
   try {
-    const resp = await assignmentApi().cancelOperation(operationId);
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || data.code || 'Failed to cancel.');
-    accepted = true;
-    showToast('Cancelled. The active map is unchanged.', 'success');
-  } catch (err) {
-    showToast(err.message, 'error');
+    let accepted = false;
+    try {
+      const resp = await assignmentApi().cancelOperation(operationId);
+      const data = await resp.json().catch(() => ({}));
+      if (!sensorContextIsCurrent(context)) return;
+      if (!resp.ok) throw new Error(data.error || data.code || 'Failed to cancel.');
+      accepted = true;
+      showToast('Cancelled. The active map is unchanged.', 'success');
+    } catch (err) {
+      if (!sensorContextIsCurrent(context)) return;
+      showToast(err.message, 'error');
+    }
+    if (!accepted) {
+      if (btn) { btn.disabled = false; btn.textContent = 'Cancel'; }
+      return;
+    }
+    if (btn) btn.textContent = 'Confirming…';
+    await settleAssignmentProjectionAfterMutation(context);
+  } finally {
+    endSensorOperation(opId);
   }
-  if (!accepted) {
-    if (btn) { btn.disabled = false; btn.textContent = 'Cancel'; }
-    return;
-  }
-  if (btn) btn.textContent = 'Confirming…';
-  await settleAssignmentProjectionAfterMutation();
 }
 
-export async function renderSensorAssignment(scan) {
+export async function renderSensorAssignment(scan, context = captureSensorContext()) {
   await sensorUi();
+  if (!sensorContextIsCurrent(context)) return;
   sensorsState.legacy.render(scan);
 }
 
@@ -522,10 +617,17 @@ export function setupSensorAssignment() {
   body?.addEventListener('change', async event => {
     const nodeSelect = event.target.closest('[data-canary-role="node-select"]');
     if (nodeSelect) {
+      const context = captureSensorContext();
+      const previousNodeId = sensorsState.assignmentSelectedNodeId;
       const nextNodeId = sensorsState.summary.nodeId(nodeSelect.value) || nodeSelect.value;
       if (isSettingsFormDirty('sensorAssignment')) {
         const discard = await confirmDiscardSettingsChanges({ reason: 'switch sensor nodes', dirtyKeys: ['sensorAssignment'] });
-        if (!discard) { renderAssignmentFull(); return; } // revert the <select> back to the current node
+        if (!sensorContextIsCurrent(context)) return;
+        if (!discard) {
+          nodeSelect.value = Array.from(nodeSelect.options).find(option =>
+            (sensorsState.summary.nodeId(option.value) || option.value) === previousNodeId)?.value || '';
+          return;
+        }
       }
       sensorsState.assignmentSelectedNodeId = nextNodeId;
       sensorsState.assignmentDraftRows = [];
@@ -553,10 +655,10 @@ export function setupSensorAssignment() {
     }
   });
   body?.addEventListener('click', async event => {
-    const openKey = sensorsState.summary.openMenuKey();
+    const openKey = sensorsState.summary?.openMenuKey?.();
     const openRow = openKey ? body.querySelector(`[data-sensor-row-key="${openKey}"]`) : null;
     if (openRow && !openRow.contains(event.target)) {
-      sensorsState.summary.closeMenu();
+      sensorsState.summary?.closeMenu?.();
       openRow.querySelector('[role="menu"]')?.setAttribute('hidden', '');
       openRow.querySelector('[data-assignment-action="manage-toggle"]')?.setAttribute('aria-expanded', 'false');
     }
@@ -565,11 +667,11 @@ export function setupSensorAssignment() {
     const action = control.dataset.assignmentAction || control.dataset.canaryAction;
     const authorityRowEl = control.closest('[data-sensor-row-key]');
     const authorityRowKey = authorityRowEl?.dataset.sensorRowKey;
-    const authorityRow = authorityRowKey ? sensorsState.summary.authority(authorityRowKey) : null;
+    const authorityRow = authorityRowKey ? sensorsState.summary?.authority?.(authorityRowKey) : null;
     if (sensorsState.assignmentMutationLocked && !['purpose-retry-refetch'].includes(action)) return;
     if (action === 'manage-toggle') {
-      const previousKey = sensorsState.summary.openMenuKey();
-      const opening = sensorsState.summary.setMenu(authorityRowKey) === authorityRowKey;
+      const previousKey = sensorsState.summary?.openMenuKey?.();
+      const opening = sensorsState.summary?.setMenu?.(authorityRowKey) === authorityRowKey;
       if (previousKey && previousKey !== authorityRowKey) {
         const previous = body.querySelector(`[data-sensor-row-key="${previousKey}"]`);
         previous?.querySelector('[data-assignment-action="manage-toggle"]')?.setAttribute('aria-expanded', 'false');
@@ -654,11 +756,17 @@ export function setupSensorAssignment() {
     if (action === 'logical-back') {
       if (sensorsState.assignmentLogicalAction.step === 'review') { sensorsState.assignmentLogicalAction.step = 'edit'; renderLogicalAction(); return; }
       const originRowKey = sensorsState.assignmentLogicalAction.originRowKey;
+      const hadConnectionEdits = Boolean(sensorsState.assignmentDraftRows && sensorsState.assignmentDraftRows.length > 0);
       sensorsState.assignmentLogicalAction = null;
-      sensorsState.assignmentView = 'editor';
+      sensorsState.assignmentView = hadConnectionEdits ? 'editor-draft' : 'editor';
       if (originRowKey) sensorsState.focus.setIntent({ kind: 'manage', rowKey: originRowKey });
-      if (sensorsState.assignmentCapabilities?.logicalSeriesAvailable && sensorsState.assignmentProjectionState === 'ready' && !originRowKey) renderAssignmentFull();
-      else renderEditorFromDraft();
+      if (hadConnectionEdits) {
+        renderEditorFromDraft();
+      } else if (sensorsState.assignmentCapabilities?.logicalSeriesAvailable && sensorsState.assignmentProjectionState === 'ready' && !originRowKey) {
+        renderAssignmentFull();
+      } else {
+        renderEditorFromDraft();
+      }
       return;
     }
     if (action.endsWith('-review')) { reviewLogicalAction(action.slice(0, -7)); return; }
@@ -679,12 +787,14 @@ export function setupSensorAssignment() {
       return;
     }
     if (action === 'move-cross-node') {
+      const context = captureSensorContext();
       const viewModel = currentAssignmentViewModel();
       const source = authorityRow
         ? { terrarium: authorityRow.terrarium, label: authorityRow.recordedLabel, channel: authorityRow.channel, name: authorityRow.name }
         : { terrarium: control.dataset.scopeTerrarium, label: control.dataset.scopeLabel, channel: Number(control.dataset.scopeChannel) };
       sensorsState.summary.closeMenu();
-      await (await crossNodeController()).startMove(source, viewModel.nodeId);
+      const controller = await crossNodeController();
+      if (controller && sensorContextIsCurrent(context)) await controller.startMove(source, viewModel.nodeId);
       return;
     }
     if (action === 'cancel') { await cancelOperation(control.dataset.fleetOperationId || currentAssignmentViewModel().pending?.operationId); return; }

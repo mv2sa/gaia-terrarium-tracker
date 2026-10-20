@@ -1,0 +1,80 @@
+# Unsaved work and navigation protection
+
+Issue #969 separates genuine unfinished work from programmatic presentation changes. Settings
+navigation confirmations, native browser leave/reload protection and deferred idle reload must
+agree about draft ownership without treating the currently visible tab as the only draft owner.
+
+## Semantic draft contract
+
+- A draft differs from the owner's clean semantic baseline, not its rendered screen, focus,
+  validation state, generated accessibility IDs, capability annotations or request generation.
+- Validation may add inline errors and help associations but must not change an anonymous input's
+  draft identity. Clearing validation allocates no new identity. Authored input IDs remain intact.
+- Ordinary editable text uses the same ASCII-edge-whitespace equivalence as normalization.
+  Internal spaces, newlines and non-ASCII whitespace remain significant. Passwords and explicitly
+  significant-whitespace editors remain byte-exact. Structured values are not text-normalized.
+- Hidden panels, disabled controls and temporary save locks do not change comparison semantics.
+  Disabling a dirty field does not make it clean, and re-enabling a clean field does not dirty it.
+- Adding or removing a meaningful repeater row remains a change even before its fields are filled.
+- A view/filter/player selection is not automatically a persisted draft. The saved-timelapse
+  selector changes only which existing video is displayed. Excluding it must not exclude genuine
+  render choices, unrelated editors or active rendering.
+
+## Sensor Assignment
+
+Sensor authority remains keyed by enclosure and recorded label, never mux-channel identity.
+Recorded labels, original identity fields and authority projections are not rewritten merely to
+normalize a comparison. An unrelated connection save must not silently change a recorded identity.
+
+Dirty comparison includes underlying connection rows and actual changed action inputs. Opening
+Rename, Purpose, Assign or Reassign without changing their opening values does not itself create
+a draft. Edit reads current inputs; Review and error states retain the same draft semantics.
+Versions, response errors, focus intent and presentation steps are not edits. Returning values to
+their opening semantic values clears only the corresponding edit; underlying connection edits
+remain protected through opening another action and returning Back.
+
+Replacement loads are admitted only while clean, after explicit discard or after a confirmed save.
+Loading markup is not a deletion of every assignment. Failed loads and stale responses must not
+discard or rebaseline newer keeper edits. Current authoritative response publication remains
+generation- and context-guarded. Scan annotations do not become assignment authority.
+
+## Independent unfinished operations
+
+Draft protection and operation protection are separate. An unchanged editor can be clean while
+a write, response-body read, reconciliation, cross-node move, report or timelapse render remains
+active. Making a viewing state clean must not remove an operation's guard. Clearing one owner
+cannot release another owner's work. Save/discard never implicitly applies to unrelated forms.
+
+Existing hidden and detached unfinished drafts continue to defer idle refresh. Deferred idle
+reload stays silent, performs no automatic save/discard, and retries only after every blocker clears.
+
+## Privacy-safe attribution
+
+Both custom Settings confirmations and native unload protection need attributable owners, not
+inference from the visible page or an empty dirty banner. Attribution uses one bounded short-lived
+record with finite static surface, owner, reason, field-role and lifecycle identifiers. It contains
+no field values, passwords, labels, enclosure IDs, row keys, URLs, snapshots or arbitrary errors.
+Storage failures must not alter navigation protection, and idle retries produce no diagnostic spam.
+
+## Evidence and Owner verification
+
+Focused frontend regressions exercise normalization exclusions, anonymous validation, live edits,
+semantic reversion, independent guards, loading generations and failed save/discard paths. Real-app
+browser checks use actual focus/blur and keyboard selection, Settings navigation and native reload,
+paired with genuine-edit controls. A scripted value assignment without focus is not equivalent to
+the captured-baseline interaction sequence that reproduced the saved-video warning.
+
+Synthetic desktop/mobile-sized browser success does not establish physical-device acceptance or
+attribute the Owner's intermittent recurrence. After deployment, the Owner should:
+
+1. Browse Settings and leave an unchanged schedule field, then navigate and reload without a warning.
+2. Open an unchanged sensor Rename/Purpose editor and navigate without a phantom draft warning.
+3. Select an existing timelapse, move to Timeline and reload without a native unsaved-work warning.
+4. Make a genuine edit, verify protection, then revert/save/discard it and verify release of only
+   that draft. Cancelled confirmations must retain the draft.
+5. Repeat quick navigation during slow Settings loading and mobile background/resume. If a false
+   warning recurs, report browser/version, preceding viewing actions and only the static diagnostic
+   reference, never private field values, addresses or screenshots containing care records.
+
+Issue investigation, milestone evidence, releases and remaining limitations are retained in the
+[Ghost Edits tracker](../projects/project-ghost-edits.md).

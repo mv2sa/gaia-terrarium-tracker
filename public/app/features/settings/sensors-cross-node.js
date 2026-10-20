@@ -12,6 +12,7 @@ const CROSSNODE_AUTO_POLL_MAX_ATTEMPTS = 5;
 export function createCrossNodeController(host) {
   let assignmentCrossNode = null;
   let crossNodePollTimer = null;
+  let generation = 0;
 
   function render() {
     const body = document.getElementById('sensor-assignment-body');
@@ -32,13 +33,17 @@ export function createCrossNodeController(host) {
   }
 
   async function startMove(scope, sourceNodeId) {
+    const opGen = ++generation;
+    const context = host.captureContext?.();
+    const isCurrent = () => generation === opGen && (!host.contextIsCurrent || host.contextIsCurrent(context));
+    stopAutoPoll();
     const viewModel = host.currentViewModel();
     const sourceProbe = viewModel.editableProbes.find(probe => probe.terrarium === scope.terrarium && probe.label === scope.label);
     let preDiscardDraftRows = null;
     if (host.isDirty()) {
       preDiscardDraftRows = host.readDraftRows();
       const discard = await host.confirmDiscard('move a probe to another node', { resetOnConfirm: false });
-      if (!discard) return;
+      if (!discard || !isCurrent()) return;
     }
     const moveScope = { ...scope, seriesId: sourceProbe?.series_id || null, name: sourceProbe?.name || scope.label };
     const remainingEditableProbes = sensorAssignment.buildEditorRowsFromActive(viewModel.editableProbes)
@@ -55,7 +60,7 @@ export function createCrossNodeController(host) {
         cancelLabel: 'Cancel',
         variant: 'danger'
       });
-      if (!confirmedRemoveAll) return;
+      if (!confirmedRemoveAll || !isCurrent()) return;
     }
 
     const confirmed = await host.showConfirmDialog({
@@ -65,7 +70,7 @@ export function createCrossNodeController(host) {
       confirmLabel: 'Start the move',
       cancelLabel: 'Cancel'
     });
-    if (!confirmed) return;
+    if (!confirmed || !isCurrent()) return;
     host.discardDraft();
 
     assignmentCrossNode = { step: 'removing', sourceNodeId, scope: moveScope };
@@ -75,9 +80,13 @@ export function createCrossNodeController(host) {
     let operationId;
     try { operationId = sensorAssignment.generateCanaryOperationId(); } catch (err) { host.showToast(err.message, 'error'); assignmentCrossNode = null; host.renderFull(); return; }
     const requestBody = sensorAssignment.buildAssignmentSaveRequest({ operationId, nodeId: viewModel.nodeId, baseVersion: viewModel.nodeVersion, probes: remainingProbes, confirmRemoveAll: isRemoveAll });
+    host.beginOperation?.('cross-node-removal');
+    try {
     try {
       const resp = await host.assignmentApi().saveMap(requestBody);
+      if (!isCurrent()) return;
       const data = await resp.json().catch(() => ({}));
+      if (!isCurrent()) return;
       if (!resp.ok) {
         if (data.code === 'SENSOR_ASSIGNMENT_STALE_VERSION') {
           // Oracle ora-20 (final): a stale-version 409 on the source removal itself means the
@@ -102,6 +111,7 @@ export function createCrossNodeController(host) {
         throw new Error(data.error || data.code || 'Failed to request the removal.');
       }
     } catch (err) {
+      if (!isCurrent()) return;
       host.showToast(err.message, 'error');
       assignmentCrossNode = null;
       host.renderFull();
@@ -110,6 +120,9 @@ export function createCrossNodeController(host) {
     assignmentCrossNode = { step: 'waiting', sourceNodeId, scope: moveScope };
     render();
     await pollSourceCleared(1);
+    } finally {
+      host.endOperation?.('cross-node-removal');
+    }
   }
 
   // Performs ONE fetch+evaluate cycle of the cross-node completion gate (Oracle ora-20 1b): checks
@@ -121,15 +134,21 @@ export function createCrossNodeController(host) {
   async function performClearanceCheck() {
     const pending = assignmentCrossNode;
     if (pending?.step !== 'waiting') return 'waiting';
+    const opGen = generation;
+    const context = host.captureContext?.();
+    const isCurrent = () => assignmentCrossNode === pending && generation === opGen &&
+      (!host.contextIsCurrent || host.contextIsCurrent(context));
     const { sourceNodeId, scope } = assignmentCrossNode;
     let data;
     try {
       const resp = await host.assignmentApi().fetchMap();
+      if (!isCurrent()) return;
       if (!resp.ok) return 'network-error';
       data = await resp.json();
-      if (assignmentCrossNode !== pending) return;
+      if (!isCurrent()) return;
       if (!sensorAssignment.isV8SensorMapResponse(data)) return 'network-error';
     } catch (_) {
+      if (!isCurrent()) return;
       return 'network-error';
     }
     host.setMaps(data);
@@ -164,8 +183,10 @@ export function createCrossNodeController(host) {
   async function pollSourceCleared(attempt) {
     stopAutoPoll();
     if (!assignmentCrossNode || assignmentCrossNode.step !== 'waiting') return;
+    const pending = assignmentCrossNode;
     const result = await performClearanceCheck();
     if (result === 'ready' || result === 'conflict') return; // already transitioned + rendered
+    if (result === undefined || assignmentCrossNode !== pending) return;
     if (!assignmentCrossNode || assignmentCrossNode.step !== 'waiting') return; // superseded meanwhile
     if (attempt >= CROSSNODE_AUTO_POLL_MAX_ATTEMPTS) {
       assignmentCrossNode = { ...assignmentCrossNode, pollAttempt: attempt, maxPollAttempts: CROSSNODE_AUTO_POLL_MAX_ATTEMPTS, pollExhausted: true };
@@ -201,6 +222,7 @@ export function createCrossNodeController(host) {
   // GET /api/sensors/map load is about to render its own body anyway (see sensors.js's
   // `loadAssignmentEditor`), so a lingering move from a previous session can never leak into it.
   function reset() {
+    ++generation;
     stopAutoPoll();
     assignmentCrossNode = null;
   }
@@ -214,6 +236,11 @@ export function createCrossNodeController(host) {
     const destLabel = body.querySelector('[data-assignment-role="crossnode-dest-label"]')?.value || '';
     const destChannel = Number(body.querySelector('[data-assignment-role="crossnode-dest-channel"]')?.value);
     assignmentCrossNode = { ...assignmentCrossNode, destNodeId, destTerrarium, destLabel, destChannel };
+    const pending = assignmentCrossNode;
+    const opGen = generation;
+    const context = host.captureContext?.();
+    const isCurrent = () => assignmentCrossNode === pending && generation === opGen &&
+      (!host.contextIsCurrent || host.contextIsCurrent(context));
     if (!host.validateFieldGroup(body.querySelectorAll('[data-assignment-role^="crossnode-dest-"]'), host.fieldError).ok) return;
     if (destTerrarium !== assignmentCrossNode.scope.terrarium) {
       assignmentCrossNode.error = 'Move keeps this logical series in the same terrarium. Use Reassign to move it to another terrarium.';
@@ -225,10 +252,12 @@ export function createCrossNodeController(host) {
     try {
       const resp = await host.assignmentApi().fetchMap();
       const data = await resp.json();
+      if (!isCurrent()) return;
       if (!resp.ok || !sensorAssignment.isV8SensorMapResponse(data)) throw new Error('Could not load the destination node\u2019s current map.');
       destMapPayload = data.find(m => m && m.node_id === destNodeId);
       if (!destMapPayload) throw new Error('The destination node is no longer available.');
     } catch (err) {
+      if (!isCurrent()) return;
       assignmentCrossNode.error = err.message;
       render();
       return;
@@ -277,6 +306,11 @@ export function createCrossNodeController(host) {
 
   async function confirmDestinationAdd() {
     if (!assignmentCrossNode || assignmentCrossNode.step !== 'destination-review') return;
+    const pending = assignmentCrossNode;
+    const opGen = generation;
+    const context = host.captureContext?.();
+    const isCurrent = () => assignmentCrossNode === pending && generation === opGen &&
+      (!host.contextIsCurrent || host.contextIsCurrent(context));
     const { destNodeId, destTerrarium, destChannel, destMapVersion, seriesId } = assignmentCrossNode;
 
     const confirmed = await host.showConfirmDialog({
@@ -286,14 +320,18 @@ export function createCrossNodeController(host) {
       confirmLabel: 'Move',
       cancelLabel: 'Cancel'
     });
-    if (!confirmed) return;
+    if (!confirmed || !isCurrent()) return;
 
     let operationId;
     try { operationId = sensorAssignment.generateCanaryOperationId(); } catch (err) { host.showToast(err.message, 'error'); return; }
     const requestBody = { operation_id: operationId, node_id: destNodeId, base_version: destMapVersion, series_id: seriesId, channel: destChannel, terrarium: destTerrarium };
+    host.beginOperation?.('cross-node-destination');
+    try {
     try {
       const resp = await host.assignmentApi().moveDestination(requestBody);
+      if (!isCurrent()) return;
       const data = await resp.json().catch(() => ({}));
+      if (!isCurrent()) return;
       if (!resp.ok) {
         if (data.code === 'SENSOR_ASSIGNMENT_SCOPE_CONFLICT') {
           // Race 409: preserve exactly what the Owner entered/reviewed and return to the
@@ -306,12 +344,16 @@ export function createCrossNodeController(host) {
       }
       host.showToast('Move saved.', 'success');
     } catch (err) {
+      if (!isCurrent()) return;
       assignmentCrossNode = { ...assignmentCrossNode, step: 'destination', error: err.message };
       render();
       return;
     }
     assignmentCrossNode = null;
     await host.settleAfterMutation();
+    } finally {
+      host.endOperation?.('cross-node-destination');
+    }
   }
 
   return {

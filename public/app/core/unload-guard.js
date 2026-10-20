@@ -4,8 +4,34 @@
 const STORAGE_KEY = 'gaia:last-unload-block';
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 
+const ALLOWED_SURFACES = new Set(['native-unload', 'internal-confirm']);
+const ALLOWED_OWNERS = new Set(['settings', 'sensors', 'generic-field', 'weights', 'backup-restore', 'reports', 'residents', 'observations', 'timelapse']);
+const ALLOWED_REASONS = new Set(['unsaved-changes', 'operation-in-flight', 'draft-present', 'navigation-blocked']);
+const ALLOWED_ROLES = new Set(['text', 'number', 'checkbox', 'select', 'textarea', 'schedule', 'settings-form', 'probe', 'dialog', 'unknown']);
+const ALLOWED_LIFECYCLES = new Set(['edit', 'review', 'loading', 'confirming', 'active', 'idle']);
+
+const KNOWN_GUARD_NAMES = new Set([
+  'settings-unsaved',
+  'unsaved-field-draft',
+  'timelapse-render',
+  'resident-weights',
+  'data-protection',
+  'data-report',
+  'legacy-profile',
+  'caretaker-note',
+  'resident-notes',
+  'sensor-operation',
+  'dashboardConfig',
+  'systemEngine',
+  'liveMonitorMode',
+  'enclosureBaseline',
+  'sensorAssignment',
+  'overviewReading'
+]);
+
 // Registry of named unload blockers. Keys are strings, values are reason functions or null.
 const guards = new Map();
+const guardDetails = new Map();
 
 /**
  * Register an unload blocker. Idempotent by name: subsequent registrations
@@ -14,9 +40,11 @@ const guards = new Map();
  * @param {string} name Unique blocker identifier. Ignored if non-string or empty.
  * @param {(() => boolean)|null} reasonFn Function returning truthy if blocking, or null if unconditionally blocking.
  */
-export function registerUnloadGuard(name, reasonFn) {
+export function registerUnloadGuard(name, reasonFn, detailsFn) {
   if (typeof name !== 'string' || !name.trim()) return;
   guards.set(name, reasonFn ?? null);
+  if (typeof detailsFn === 'function') guardDetails.set(name, detailsFn);
+  else guardDetails.delete(name);
 }
 
 /**
@@ -45,16 +73,40 @@ export function blockingReasons() {
 }
 
 /**
- * Safely persists the list of active blocker names and timestamp to sessionStorage.
+ * Safely persists a bounded diagnostic block record with finite static enums only,
+ * redacting any arbitrary IDs, names, labels, values, URLs, or errors.
  */
-function recordUnloadBlock(names, win = (typeof window !== 'undefined' ? window : null)) {
+export function recordLastBlock({
+  surface = 'native-unload',
+  owner = 'settings',
+  reason = 'unsaved-changes',
+  fieldRole = 'unknown',
+  lifecycle = 'active',
+  names = []
+} = {}, win = (typeof window !== 'undefined' ? window : null)) {
   try {
     const storage = win?.sessionStorage;
     if (!storage || typeof storage.setItem !== 'function') return;
-    storage.setItem(STORAGE_KEY, JSON.stringify({
-      names,
+
+    const safeSurface = ALLOWED_SURFACES.has(surface) ? surface : 'native-unload';
+    const safeOwner = ALLOWED_OWNERS.has(owner) ? owner : 'settings';
+    const safeReason = ALLOWED_REASONS.has(reason) ? reason : 'unsaved-changes';
+    const safeRole = ALLOWED_ROLES.has(fieldRole) ? fieldRole : 'unknown';
+    const safeLifecycle = ALLOWED_LIFECYCLES.has(lifecycle) ? lifecycle : 'active';
+    const safeNames = Array.isArray(names)
+      ? names.filter(n => typeof n === 'string' && KNOWN_GUARD_NAMES.has(n)).slice(0, 10)
+      : [];
+
+    const record = {
+      surface: safeSurface,
+      owner: safeOwner,
+      reason: safeReason,
+      fieldRole: safeRole,
+      lifecycle: safeLifecycle,
+      names: safeNames,
       at: new Date().toISOString()
-    }));
+    };
+    storage.setItem(STORAGE_KEY, JSON.stringify(record));
   } catch {
     // Private mode, quota exceeded, or disabled storage must never throw
   }
@@ -71,9 +123,81 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
     return () => {};
   }
   const listener = event => {
-    const reasons = blockingReasons();
-    if (!reasons.length) return;
-    recordUnloadBlock(reasons, win);
+    const rawReasons = blockingReasons();
+    if (!rawReasons.length) return;
+
+    const reasons = rawReasons.filter(r => KNOWN_GUARD_NAMES.has(r));
+
+    let owner = 'settings';
+    let reason = 'unsaved-changes';
+    let fieldRole = 'unknown';
+    let lifecycle = 'active';
+
+    if (rawReasons.includes('timelapse-render')) {
+      owner = 'timelapse';
+      reason = 'operation-in-flight';
+      lifecycle = 'active';
+    } else if (rawReasons.includes('data-protection')) {
+      owner = 'backup-restore';
+      reason = 'operation-in-flight';
+      lifecycle = 'active';
+    } else if (rawReasons.includes('data-report')) {
+      owner = 'reports';
+      reason = 'operation-in-flight';
+      lifecycle = 'active';
+    } else if (rawReasons.includes('sensor-operation')) {
+      owner = 'sensors';
+      reason = 'operation-in-flight';
+      fieldRole = 'probe';
+      lifecycle = 'active';
+    } else if (rawReasons.includes('unsaved-field-draft')) {
+      owner = 'generic-field';
+      reason = 'draft-present';
+      fieldRole = 'text';
+      lifecycle = 'edit';
+    } else if (rawReasons.includes('resident-weights')) {
+      owner = 'weights';
+      reason = 'unsaved-changes';
+      fieldRole = 'number';
+      lifecycle = 'edit';
+    } else if (rawReasons.includes('caretaker-note')) {
+      owner = 'observations';
+      reason = 'unsaved-changes';
+      fieldRole = 'text';
+      lifecycle = 'edit';
+    } else if (rawReasons.includes('resident-notes') || rawReasons.includes('legacy-profile')) {
+      owner = 'residents';
+      reason = 'unsaved-changes';
+      fieldRole = 'text';
+      lifecycle = 'edit';
+    } else if (rawReasons.includes('settings-unsaved')) {
+      owner = 'settings';
+      reason = 'unsaved-changes';
+      fieldRole = 'text';
+      lifecycle = 'edit';
+    }
+
+    if (rawReasons.includes('settings-unsaved')) {
+      try {
+        const details = guardDetails.get('settings-unsaved')?.();
+        if (details) {
+          reasons.push(...(Array.isArray(details.names) ? details.names : []));
+          if (reason === 'unsaved-changes') {
+            owner = details.owner;
+            fieldRole = details.fieldRole;
+            lifecycle = details.lifecycle;
+          }
+        }
+      } catch { /* Attribution failure must not weaken protection. */ }
+    }
+    recordLastBlock({
+      surface: 'native-unload',
+      owner,
+      reason,
+      fieldRole,
+      lifecycle,
+      names: reasons
+    }, win);
     event.preventDefault();
     event.returnValue = '';
   };
@@ -89,7 +213,7 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
  * Reads and removes the last unload block record from sessionStorage.
  *
  * @param {Storage} [storage] Optional storage override.
- * @returns {{ names: string[], at: string } | null}
+ * @returns {{ names: string[], at: string, surface?: string, owner?: string, reason?: string, fieldRole?: string, lifecycle?: string } | null}
  */
 export function consumeLastUnloadBlock(storage) {
   try {
@@ -104,7 +228,16 @@ export function consumeLastUnloadBlock(storage) {
     }
     const parsed = JSON.parse(raw);
     if (parsed && Array.isArray(parsed.names) && typeof parsed.at === 'string') {
-      return { names: parsed.names, at: parsed.at };
+      const safeNames = parsed.names.filter(n => typeof n === 'string' && KNOWN_GUARD_NAMES.has(n)).slice(0, 10);
+      return {
+        names: safeNames,
+        at: parsed.at,
+        surface: ALLOWED_SURFACES.has(parsed.surface) ? parsed.surface : 'native-unload',
+        owner: ALLOWED_OWNERS.has(parsed.owner) ? parsed.owner : 'settings',
+        reason: ALLOWED_REASONS.has(parsed.reason) ? parsed.reason : 'unsaved-changes',
+        fieldRole: ALLOWED_ROLES.has(parsed.fieldRole) ? parsed.fieldRole : 'unknown',
+        lifecycle: ALLOWED_LIFECYCLES.has(parsed.lifecycle) ? parsed.lifecycle : 'active'
+      };
     }
     return null;
   } catch {

@@ -61,6 +61,9 @@ function createDirtyTracker() {
     hasBaseline() {
       return hasBaseline;
     },
+    cleanBaseline() {
+      return canonicalize(baseline);
+    },
     // Drops the baseline (e.g. a terrarium switch invalidates the form
     // entirely before it has been repopulated for the new terrarium).
     reset() {

@@ -1,10 +1,13 @@
 import { appState } from '../../../app-state.js';
 import * as sensorAssignment from '../../../domain/sensor-assignment.js';
-import { validateFieldGroup } from '../../../core/form-validation.js';
+import { trimAsciiWhitespace, validateFieldGroup } from '../../../core/form-validation.js';
+import { registerUnloadGuard } from '../../../core/unload-guard.js';
 import {
   confirmDiscardSettingsChanges,
+  getCleanSettingsSnapshot,
   isSettingsFormDirty,
   markSettingsFormClean,
+  snapshotFormFields,
   registerDirtySnapshotProvider
 } from '../state.js';
 
@@ -16,6 +19,7 @@ export const sensorsState = {
   assignmentScanChannels: [],
   assignmentSelectedNodeId: '',
   assignmentLoadEpoch: 0,
+  assignmentLoading: false,
   assignmentProjectionUnavailable: false,
   assignmentV8Active: false,
   assignmentLogicalSeriesAvailable: false,
@@ -23,6 +27,7 @@ export const sensorsState = {
   assignmentLogicalProjection: null,
   assignmentProjectionState: 'idle',
   assignmentMutationLocked: false,
+  assignmentMutationLockOwner: null,
   assignmentView: 'editor',
   assignmentDraftRows: [],
   assignmentRemoveAllConfirmed: false,
@@ -69,6 +74,40 @@ export const currentAssignmentViewModel = () => sensorAssignment.buildCanaryView
   scanChannels: sensorsState.assignmentScanChannels,
   selectedNodeId: sensorsState.assignmentSelectedNodeId
 });
+
+const activeSensorOperations = new Map();
+
+export function beginSensorOperation(opId) {
+  if (typeof opId === 'string' && opId) {
+    activeSensorOperations.set(opId, (activeSensorOperations.get(opId) || 0) + 1);
+  }
+}
+
+export function endSensorOperation(opId) {
+  if (typeof opId === 'string' && opId) {
+    const remaining = (activeSensorOperations.get(opId) || 0) - 1;
+    if (remaining > 0) activeSensorOperations.set(opId, remaining);
+    else activeSensorOperations.delete(opId);
+  }
+}
+
+export function isSensorOperationInProgress() {
+  return activeSensorOperations.size > 0 ||
+         Boolean(sensorsState.assignmentMutationLocked) ||
+         sensorsState.assignmentView === 'crossnode';
+}
+
+export function captureSensorContext() {
+  return { ctx: sensorsState.activeCtx, epoch: sensorsState.assignmentLoadEpoch,
+    terrarium: appState.activeTerrarium, generation: appState.settingsFormGeneration,
+    draftSignature: JSON.stringify(sensorAssignmentDirtySnapshot()) };
+}
+
+export function sensorContextIsCurrent(context, { draft = false } = {}) {
+  return context.ctx === sensorsState.activeCtx && context.epoch === sensorsState.assignmentLoadEpoch &&
+    context.terrarium === appState.activeTerrarium && context.generation === appState.settingsFormGeneration &&
+    (!draft || context.draftSignature === JSON.stringify(sensorAssignmentDirtySnapshot()));
+}
 
 export const captureAssignmentFocus = () => sensorsState.focus?.capture();
 export const restoreAssignmentFocus = captured => sensorsState.focus?.restore(captured);
@@ -143,7 +182,23 @@ export async function sensorUi() {
       toast: showToast,
       confirm: showConfirmDialog,
       markClean: () => markSettingsFormClean('sensorAssignment'),
-      reload: () => renderHooks.loadSensorAssignment()
+      reload: () => renderHooks.loadSensorAssignment(),
+      beginOperation: () => beginSensorOperation('legacy-save'),
+      endOperation: () => endSensorOperation('legacy-save'),
+      captureSaveSnapshot: () => ({
+        ctx: sensorsState.activeCtx,
+        epoch: sensorsState.assignmentLoadEpoch,
+        terrarium: appState.activeTerrarium,
+        generation: appState.settingsFormGeneration,
+        fields: snapshotFormFields(document.getElementById('sensor-assignment-body'))
+      }),
+      reloadAfterSave: async saved => {
+        if (saved.ctx !== sensorsState.activeCtx || saved.epoch !== sensorsState.assignmentLoadEpoch ||
+          saved.terrarium !== appState.activeTerrarium || saved.generation !== appState.settingsFormGeneration) return;
+        const current = snapshotFormFields(document.getElementById('sensor-assignment-body'));
+        appState.settingsDirtyTrackers?.sensorAssignment?.markClean(saved.fields);
+        if (JSON.stringify(current) === JSON.stringify(saved.fields)) await renderHooks.loadSensorAssignment({ admit: true });
+      }
     });
   }
   return ui;
@@ -154,7 +209,9 @@ export const v10 = () =>
 
 export async function crossNodeController() {
   if (!sensorsState.crossNode || sensorsState.crossNodeCtx !== sensorsState.activeCtx) {
+    const context = captureSensorContext();
     const { createCrossNodeController } = await (sensorsState.crossNodePromise ||= import('../sensors-cross-node.js'));
+    if (!sensorContextIsCurrent(context)) return null;
     sensorsState.crossNode = createCrossNodeController({
       escapeHtml,
       showConfirmDialog,
@@ -172,6 +229,10 @@ export async function crossNodeController() {
       setDraftRows: rows => { sensorsState.assignmentDraftRows = rows; },
       renderStaleCasBanner: (...args) => renderHooks.renderAssignmentStaleCasBanner(...args),
       currentViewModel: currentAssignmentViewModel,
+      captureContext: captureSensorContext,
+      contextIsCurrent: sensorContextIsCurrent,
+      beginOperation: beginSensorOperation,
+      endOperation: endSensorOperation,
       assignmentApi,
       setMaps: data => { sensorsState.assignmentMaps = data; },
       setView: view => { sensorsState.assignmentView = view; },
@@ -187,21 +248,33 @@ export async function crossNodeController() {
 
 export async function purposeController(expectedEpoch = sensorsState.assignmentLoadEpoch) {
   if (!sensorsState.purpose) {
+    const context = captureSensorContext();
     const expectedCtx = sensorsState.activeCtx;
     const importer = dep('sensorPurposeImporter') || (() => import('../sensors-purpose.js'));
     const { createPurposeController } = await (sensorsState.purposeImportPromise ||= importer());
-    if (expectedEpoch !== sensorsState.assignmentLoadEpoch || expectedCtx !== sensorsState.activeCtx) return null;
+    if (expectedEpoch !== sensorsState.assignmentLoadEpoch || expectedCtx !== sensorsState.activeCtx || !sensorContextIsCurrent(context)) return null;
     if (!sensorsState.purpose) {
       sensorsState.purpose = createPurposeController({
         escapeHtml,
         setView: view => { sensorsState.assignmentView = view; },
         locked: () => sensorsState.assignmentMutationLocked,
-        lock: () => { sensorsState.assignmentMutationLocked = true; },
-        unlock: () => { sensorsState.assignmentMutationLocked = false; },
+        lock: owner => {
+          sensorsState.assignmentMutationLockOwner = owner;
+          sensorsState.assignmentMutationLocked = true;
+        },
+        unlock: owner => {
+          if (sensorsState.assignmentMutationLockOwner !== owner) return;
+          sensorsState.assignmentMutationLockOwner = null;
+          sensorsState.assignmentMutationLocked = false;
+        },
         purposeEnabled: () => sensorsState.assignmentLogicalProjection?.purposeEditEnabled === true,
         v2Permitted: () => sensorsState.assignmentCapabilities?.browserV2Permitted === true,
         capabilities: () => sensorsState.assignmentCapabilities,
         api: assignmentApi,
+        captureContext: captureSensorContext,
+        contextIsCurrent: sensorContextIsCurrent,
+        beginOperation: beginSensorOperation,
+        endOperation: endSensorOperation,
         operationId: sensorAssignment.generateCanaryOperationId,
         toast: showToast,
         validatePurpose: (field, value) => validateFieldGroup(field ? [field] : [], () => sensorsState.sensorV10.purposeTextError(value), { focus: true }).ok,
@@ -230,25 +303,114 @@ export async function purposeController(expectedEpoch = sensorsState.assignmentL
   return sensorsState.purpose;
 }
 
+function extractLogicalActionDraft() {
+  const action = sensorsState.assignmentLogicalAction;
+  if (!action) return null;
+  const body = document.getElementById('sensor-assignment-body');
+
+  if (action.kind === 'rename') {
+    const liveName = action.step === 'edit' && body
+      ? (body.querySelector('[data-assignment-role="logical-name"]')?.value ?? action.nextName ?? action.name)
+      : (action.nextName ?? action.name);
+    const baseName = action.openingDefaults?.name ?? action.name;
+    const normLive = trimAsciiWhitespace(liveName);
+    const normBase = trimAsciiWhitespace(baseName);
+    if (normLive !== normBase) {
+      return { kind: 'rename', name: liveName };
+    }
+    return null;
+  }
+
+  if (action.kind === 'assign' || action.kind === 'reassign') {
+    const defaults = action.openingDefaults || {
+      terrarium: action.kind === 'reassign' ? (action.terrarium || '') : '',
+      channel: action.channel,
+      name: '',
+      purpose: action.kind === 'reassign' ? (action.purpose || '') : ''
+    };
+
+    let liveTerrarium;
+    let liveChannel;
+    let liveName;
+    let livePurpose;
+
+    if (action.step === 'edit' && body) {
+      const terrariumInput = body.querySelector('[data-assignment-role="logical-terrarium"]');
+      const channelInput = body.querySelector('[data-assignment-role="logical-channel"]');
+      const nameInput = body.querySelector('[data-assignment-role="logical-name"]');
+      const purposeInput = body.querySelector('[data-assignment-role="logical-purpose"]');
+
+      liveTerrarium = terrariumInput ? terrariumInput.value : (action.nextTerrarium ?? defaults.terrarium);
+      liveChannel = channelInput ? Number(channelInput.value) : (action.nextChannel ?? defaults.channel);
+      liveName = nameInput ? nameInput.value : (action.nextName ?? defaults.name);
+      livePurpose = purposeInput ? purposeInput.value : (action.nextPurpose ?? defaults.purpose);
+    } else {
+      liveTerrarium = action.nextTerrarium ?? defaults.terrarium;
+      liveChannel = action.nextChannel ?? defaults.channel;
+      liveName = action.nextName ?? defaults.name;
+      livePurpose = action.nextPurpose ?? defaults.purpose;
+    }
+
+    const terrariumChanged = liveTerrarium !== defaults.terrarium;
+    const channelChanged = liveChannel !== defaults.channel;
+    const nameChanged = trimAsciiWhitespace(liveName) !== trimAsciiWhitespace(defaults.name);
+    const purposeChanged = trimAsciiWhitespace(livePurpose) !== trimAsciiWhitespace(defaults.purpose);
+
+    if (terrariumChanged || channelChanged || nameChanged || purposeChanged) {
+      return {
+        kind: action.kind,
+        channel: liveChannel,
+        terrarium: liveTerrarium,
+        name: liveName,
+        purpose: livePurpose
+      };
+    }
+    return null;
+  }
+
+  return null;
+}
+
+function extractPurposeActionDraft() {
+  const purposeState = sensorsState.purpose?.state?.();
+  if (!purposeState) return null;
+  const draft = purposeState.step === 'edit'
+    ? (sensorsState.purpose?.draftValue?.() ?? purposeState.draft ?? '')
+    : (purposeState.draft ?? '');
+  const basePurpose = purposeState.basePurpose ?? '';
+  const normLive = trimAsciiWhitespace(draft);
+  const normBase = trimAsciiWhitespace(basePurpose);
+  if (normLive !== normBase) {
+    return { kind: 'purpose', purpose: draft };
+  }
+  return null;
+}
+
 function sensorAssignmentDirtySnapshot() {
+  if (sensorsState.assignmentLoading) {
+    return getCleanSettingsSnapshot('sensorAssignment') ?? (sensorsState.assignmentV8Active ? [] : undefined);
+  }
   if (!sensorsState.assignmentV8Active) return undefined;
   if (sensorsState.assignmentView === 'crossnode') return { __sensorAssignmentCrossNodeInProgress: true };
-  if (sensorsState.assignmentView === 'purpose-action') {
-    const purposeState = sensorsState.purpose?.state();
-    const draft = purposeState?.step === 'edit' ? sensorsState.purpose?.draftValue() : purposeState?.draft;
-    return draft === purposeState?.basePurpose
-      ? sensorsState.assignmentDraftRows.map(r => ({ channel: r.channel, terrarium: r.terrarium, label: r.label })).sort((a, b) => a.channel - b.channel)
-      : { __sensorAssignmentPurposeAction: true, draft };
-  }
-  if (sensorsState.assignmentView === 'logical-action') {
-    return { __sensorAssignmentLogicalAction: true, ...sensorsState.assignmentLogicalAction };
-  }
+
   const rows = sensorsState.assignmentView === 'editor-draft'
     ? sensorsState.assignmentDraftRows.filter(row => !row.removed)
     : sensorsState.assignmentView === 'editor'
       ? readDraftRowsFromDom()
-      : sensorsState.assignmentDraftRows;
-  return rows.map(r => ({ channel: r.channel, terrarium: r.terrarium, label: r.label })).sort((a, b) => a.channel - b.channel);
+      : (sensorsState.assignmentDraftRows?.length ? sensorsState.assignmentDraftRows : readDraftRowsFromDom());
+  const canonicalRows = rows.map(r => ({ channel: r.channel, terrarium: r.terrarium, label: r.label })).sort((a, b) => a.channel - b.channel);
+
+  let actionDraft = null;
+  if (sensorsState.assignmentView === 'logical-action') {
+    actionDraft = extractLogicalActionDraft();
+  } else if (sensorsState.assignmentView === 'purpose-action') {
+    actionDraft = extractPurposeActionDraft();
+  }
+
+  if (actionDraft) {
+    return { rows: canonicalRows, action: actionDraft };
+  }
+  return canonicalRows;
 }
 
 export function assignmentApi() {
@@ -272,12 +434,14 @@ export function assignmentApi() {
 export function initSensorsState(ctx) {
   sensorsState.activeCtx = ctx;
   ++sensorsState.assignmentLoadEpoch;
+  sensorsState.assignmentLoading = false;
   sensorsState.assignmentMaps = sensorsState.assignmentLogicalAction = sensorsState.assignmentStaleCasContext = sensorsState.assignmentReviewModule = null;
   sensorsState.assignmentCapabilities = sensorsState.assignmentLogicalProjection = null;
   sensorsState.assignmentProjectionState = 'idle';
   sensorsState.summary?.reset(sensorsState.assignmentLoadEpoch);
   sensorsState.focus?.setIntent(null);
   sensorsState.assignmentMutationLocked = false;
+  sensorsState.assignmentMutationLockOwner = null;
   sensorsState.purpose?.reset();
   sensorsState.purpose = sensorsState.purposeImportPromise = null;
   sensorsState.assignmentScanChannels = sensorsState.assignmentDraftRows = [];
@@ -287,5 +451,6 @@ export function initSensorsState(ctx) {
   sensorsState.crossNode?.reset?.();
   invalidateReview();
   registerDirtySnapshotProvider('sensorAssignment', sensorAssignmentDirtySnapshot);
+  registerUnloadGuard('sensor-operation', () => isSensorOperationInProgress());
   return ctx;
 }

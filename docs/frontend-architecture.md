@@ -248,7 +248,7 @@ Trend helpers split day/night target context only when the selected range has en
 
 ### Settings dirty state
 
-`public/app/domain/dirty-tracking.js` owns pure snapshot comparison for Settings. `public/app/features/settings/state.js` builds DOM snapshots for Dashboard Configuration, System Engine Settings, Enclosure Baseline Settings, and Sensor Assignment, marks each clean after programmatic load/save, and exposes the discard-confirm helpers. `public/app.js` still owns shell navigation, `beforeunload`, and the `ctx.actions` wiring that lets Settings refresh/load/save flows coordinate without duplicate state.
+`public/app/domain/dirty-tracking.js` owns pure Settings snapshot comparison; `features/settings/state.js` owns snapshots and discard confirmation. Feature providers describe semantic drafts, not presentation state. The named unload registry coordinates native protection; the shell owns navigation and context wiring. See the [dirty-state contract](features/dirty-state.md) for normalization, hydration, independent-operation protection and privacy-safe attribution.
 
 ### URL Query Parameter State Contract
 

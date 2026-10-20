@@ -57,6 +57,14 @@ function purposeFlowHtml(state, { escapeHtml = String } = {}) {
 
 function createPurposeController(host) {
   let state = null, generation = 0;
+  const lockOwner = Symbol('purpose-controller');
+  function retireInvalidatedLock(opGen, capturedState, context) {
+    if (generation !== opGen || state !== capturedState || !host.contextIsCurrent || host.contextIsCurrent(context)) return;
+    // Publication authority can expire without replacing this editor. Retain the draft and
+    // recoverable Back/Cancel flow, but never keep a settled request's lock or unlock a new owner.
+    state = { ...capturedState, busy: false };
+    host.unlock(lockOwner);
+  }
   const body = () => document.getElementById('sensor-assignment-body');
   function render(focusKind) { if (!state || !body()) return; host.setView('purpose-action'); body().innerHTML = purposeFlowHtml(state, { escapeHtml: host.escapeHtml }); if (focusKind === 'field') body().querySelector('[data-assignment-role="purpose-value"]')?.focus({ preventScroll: true }); if (focusKind === 'confirm') body().querySelector('[data-assignment-action="purpose-confirm"]')?.focus({ preventScroll: true }); }
   function open(row) { if (!row || !host.purposeEnabled() || !Number.isInteger(row.purposeVersion) || host.locked()) return; ++generation; state = { step: 'edit', originRowKey: row.key, seriesId: row.seriesId, name: row.name, basePurpose: row.purpose, basePurposeVersion: row.purposeVersion, draft: row.purpose, error: null, busy: false }; render('field'); }
@@ -72,13 +80,16 @@ function createPurposeController(host) {
     render('confirm');
   }
   function back() { if (state) { state = { ...state, step: 'edit', error: null }; render('field'); } }
-  function cancel() { if (!state) return; const key = state.originRowKey; state = null; ++generation; host.setView('editor'); host.unlock(); host.renderSummary({ kind: 'manage', rowKey: key }); }
+  function cancel() { if (!state) return; const key = state.originRowKey; state = null; ++generation; host.setView('editor'); host.unlock(lockOwner); host.renderSummary({ kind: 'manage', rowKey: key }); }
   async function refetch({ stale = false } = {}) {
     const prior = state;
     if (!prior) return false;
     const opGen = ++generation;
     const capturedState = prior;
-    const isCurrent = () => generation === opGen && state === capturedState;
+    const context = host.captureContext?.();
+    const isCurrent = () => generation === opGen && state === capturedState &&
+      (!host.contextIsCurrent || host.contextIsCurrent(context));
+    host.beginOperation?.('purpose-refetch');
     try {
       if (!host.v2Permitted()) throw new Error('The exact browser-v2 Purpose contract could not be confirmed.');
       const response = await host.api().fetchLogicalSeries('v2');
@@ -94,21 +105,24 @@ function createPurposeController(host) {
       host.applyProjection(parsed);
       if (stale) {
         state = { ...capturedState, step: 'stale', latestPurpose: latest.purpose, basePurpose: latest.purpose, basePurposeVersion: latest.purpose_version, canReview: latest.purpose !== capturedState.draft, busy: false, error: latest.purpose === capturedState.draft ? 'Your draft now matches the latest saved Purpose. Edit it or close.' : null };
-        host.unlock();
+        host.unlock(lockOwner);
         render();
         body()?.querySelector('[data-assignment-action="purpose-review-stale"], [data-assignment-action="purpose-edit-stale"], [data-assignment-action="purpose-cancel"]')?.focus({ preventScroll: true });
         return true;
       }
       state = null;
-      host.unlock();
+      host.unlock(lockOwner);
       host.renderFull({ kind: 'manage', rowKey: capturedState.seriesId });
       return true;
     } catch (error) {
       if (!isCurrent()) return false;
       state = { ...capturedState, step: 'refetch-error', busy: false, error: error.message };
-      host.lock();
+      host.lock(lockOwner);
       render();
       return false;
+    } finally {
+      host.endOperation?.('purpose-refetch');
+      retireInvalidatedLock(opGen, capturedState, context);
     }
   }
   async function confirm() {
@@ -117,17 +131,19 @@ function createPurposeController(host) {
     state = { ...prior, busy: true, error: null };
     const capturedState = state;
     const opGen = ++generation;
-    const isCurrent = () => generation === opGen && state === capturedState;
-    host.lock();
+    const context = host.captureContext?.();
+    const isCurrent = () => generation === opGen && state === capturedState &&
+      (!host.contextIsCurrent || host.contextIsCurrent(context));
+    host.lock(lockOwner);
     render();
     let operationId;
     try {
       operationId = host.operationId();
     } catch (error) {
-      host.unlock();
-      if (isCurrent()) { state = { ...prior, error: error.message }; render(); }
+      if (isCurrent()) { host.unlock(lockOwner); state = { ...prior, error: error.message }; render(); }
       return;
     }
+    host.beginOperation?.('purpose-update');
     try {
       const request = buildPurposeUpdateRequest({ operationId, basePurposeVersion: capturedState.basePurposeVersion, purpose: capturedState.draft }),
         response = await host.api().updatePurpose(capturedState.seriesId, request);
@@ -147,13 +163,16 @@ function createPurposeController(host) {
       await refetch();
     } catch (error) {
       if (!isCurrent()) return;
-      host.unlock();
+      host.unlock(lockOwner);
       state = { ...capturedState, step: 'review', busy: false, error: error.message };
       render();
+    } finally {
+      host.endOperation?.('purpose-update');
+      retireInvalidatedLock(opGen, capturedState, context);
     }
   }
   function reviewStale() { if (state?.canReview) { state = { ...state, step: 'review', error: null }; render('confirm'); } }
-  return { reset() { state = null; ++generation; }, state: () => state, draftValue, open, review, back, cancel, confirm, refetch, reviewStale };
+  return { reset() { state = null; ++generation; host.unlock(lockOwner); }, state: () => state, draftValue, open, review, back, cancel, confirm, refetch, reviewStale };
 }
 
 export { IMPACT_COPY, REASSIGN_COPY, purposeFlowHtml, createPurposeController };
