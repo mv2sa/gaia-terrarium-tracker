@@ -345,10 +345,10 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     // 4. Missing: the real gap, with a calibration/source-change manual check and no invented numbers.
     const missingReview = await prepare('missing');
     const missing = await turn(missingReview, reportResponse({
-      answer: `The saved telemetry records a ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap; source and calibration changes also limit continuity.`,
-      findings: [{ title: 'Gaps and continuity limits', detail: `A ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap are recorded, alongside source and calibration changes.`,
-        evidence_ids: [upperTempId], review_order: 'Review first', confidence: 'High' }],
-      checks: ['Inspect the recorded calibration and source changes before comparing periods.']
+      answer: `The saved telemetry records a ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap; the recorded source or calibration history changed, which limits continuity.`,
+      findings: [{ title: 'Gaps and continuity limits', detail: `A ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap are recorded; the recorded source or calibration history changed.`,
+        evidence_ids: [upperTempId, upperComparisonId], review_order: 'Review first', confidence: 'High' }],
+      checks: ['Inspect the recorded continuity limitation and gaps before comparing periods.']
     }), PRESETS.missing);
     expect(missing.response.answer).toContain(`${internalGapHours}h`);
     expect(missing.remaining_followups).toBe(10);
