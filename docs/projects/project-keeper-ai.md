@@ -4,7 +4,7 @@ description: "Deterministic reports workspace with bounded optional Gemini revie
 status: active
 current: "Keeper correction 3.16.2 deployed and verified healthy; setup/mobile/quantity reviews and exact gate complete; Owner acceptance remains separate."
 next: "Owner reloads, retests the saved model for prompt v4 and explicitly enables AI; checks presets, action-local follow-ups and real mobile behavior."
-updated: "2026-10-19"
+updated: "2026-10-20"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -271,6 +271,33 @@ one-count drift and updated only the measured manifest count and rationale; no r
 classification change, threshold relaxation or historical evidence deletion occurred. Focused rename
 checks and independent inventory review precede a fresh exact documentation gate. Runtime deployment
 and its already verified acceptance remain unaffected.
+
+After inventory correction, the next closeout gate failed one mobile Reports smoke assertion: a
+manual saved-report check expected the pending-request warning, but the observed status remained
+the latest-snapshot message. The other 233 smoke journeys and Node/frontend checks passed; that
+run remains failed evidence and cannot authorize closeout merge. Parent reran both targeted journeys
+successfully, then ten repeated desktop/mobile cases with four workers, all passing. Read-only
+inspection of the retained trace is underway to distinguish scheduling/test focus from a product
+defect; no assertion weakening or unexplained automatic retry is introduced. Deployed runtime source
+is unchanged by this documentation slice.
+
+Retained trace inspection established that a scheduled background check disabled the recovery button
+between focus and Enter; no user-initiated check ran, and the hidden initial snapshot message remained
+untouched. Official Playwright actionability guidance confirms keyboard APIs do not wait for enabled
+state. Parent's initial enabled/focused preconditions passed repeated cases, but independent review
+showed those checks alone cannot eliminate the intervening timer window. The bounded test-only
+correction now waits for a completed successful background read to end observation before each
+keyboard activation and proves the explicit read actually ran. It retains the same keys,
+status/download/request-count assertions and production recovery behavior. No runtime fix, test skip
+or relaxed assertion is indicated by this trace.
+
+Parent verified the completed-read correction with all 14 Reports browser journeys, then 15 repeated
+desktop/mobile/held-background cases at the existing assertion timeout. Independent re-review approved
+the synchronization without material findings; parent reran the three affected journeys successfully.
+The fixture records completed response status only, and exact extra-read counts now establish that
+each keyboard action ran. The new held-read case proves the control remains disabled until the
+background read finishes. No product or deployment change was made. The corrected complete closeout
+candidate now proceeds to a fresh exact gate; prior failed closeout runs remain failed evidence.
 
 ## Reports range, progress and resume regression follow-up (2026-10-19)
 

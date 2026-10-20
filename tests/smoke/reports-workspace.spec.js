@@ -63,14 +63,18 @@ function report(scope) {
 }
 
 async function fixture(page, { failure = false, delayed = false, saved = false, failureCode = 'REPORT_SAVE_FAILED',
-  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10, transportDrop } = {}) {
+  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10, transportDrop, holdAfterUncertain = false } = {}) {
   const requests = [];
   const latestRequests = [];
+  const latestResponses = [];
   const snapshots = new Map(saved ? [[enclosure.id, snapshot(report(enclosure))]] : []);
   const attempts = new Map();
   const errors = [];
   let release;
   let latestFailure = false;
+  let holdArmed = false;
+  let holdStarted = false;
+  let releaseHold = null;
   const pending = delayed ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)).+/, route => route.abort());
@@ -85,9 +89,20 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
     if (url.pathname === '/api/overview') return json({ scope: 'installation', checked_at: '2026-07-10T12:00:00Z', timezone: 'Etc/UTC', items: [enclosure, secondEnclosure].map(terrarium => ({ terrarium, sensors: { status: 'not_configured', probes: [] }, camera: { status: 'not_configured' }, targets: { status: 'empty' } })), next_cursor: null });
     if (url.pathname === '/api/reports/latest') {
       latestRequests.push(url);
-      if (latestFailure) return json({ error: '/private/saved-report', code: 'REPORT_LATEST_UNAVAILABLE' }, 503);
+      if (holdAfterUncertain && holdArmed) {
+        holdArmed = false;
+        holdStarted = true;
+        await new Promise(resolve => { releaseHold = resolve; });
+      }
+      if (latestFailure) {
+        const response = await json({ error: '/private/saved-report', code: 'REPORT_LATEST_UNAVAILABLE' }, 503);
+        latestResponses.push({ status: 503, failed: true });
+        return response;
+      }
       const id = url.searchParams.get('terrarium');
-      return json(snapshots.get(id) || absent(id));
+      const response = await json(snapshots.get(id) || absent(id));
+      latestResponses.push({ status: 200, failed: false });
+      return response;
     }
     if (url.pathname === '/api/reports/progress') {
       const id = url.searchParams.get('reportId');
@@ -107,6 +122,7 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
       if (failure && requests.length === 1) {
         attempt.status = failureCode === 'FUTURE_REPORT_FAILURE' ? 'uncertain' : 'failed';
         attempt.code = failureCode;
+        if (attempt.status === 'uncertain') holdArmed = holdAfterUncertain;
         return json({ error: 'Private source path must not be shown', code: failureCode }, failureStatus);
       }
       if (transportDrop === 'before-save') { attempt.status = 'unknown'; return route.abort('connectionreset'); }
@@ -120,7 +136,18 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
     }
     return json({});
   });
-  return { requests, latestRequests, errors, release, snapshots, setLatestFailure: value => { latestFailure = value; } };
+  const completed = failed => latestResponses.filter(entry => entry.failed === failed).length;
+  return { requests, latestRequests, latestResponses, errors, release, snapshots,
+    setLatestFailure: value => { latestFailure = value; },
+    completedLatestSuccess: () => completed(false),
+    completedLatestFailure: () => completed(true),
+    holdStarted: () => holdStarted,
+    releaseLatestHold: () => { releaseHold?.(); releaseHold = null; } };
+}
+
+async function waitForCompletedLatest(state, kind, previous) {
+  const completed = kind === 'success' ? state.completedLatestSuccess : state.completedLatestFailure;
+  await expect.poll(() => completed()).toBeGreaterThan(previous);
 }
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 320, height: 740 }]]) {
@@ -325,6 +352,9 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     await expect(page.locator('#reports-result')).toBeVisible();
     await page.evaluate(size => { document.documentElement.style.fontSize = size; }, textSize);
     const metadata = await page.locator('#reports-metadata').textContent();
+    // Hydration completed its latest read; record the successful baseline before generation.
+    const latestSuccessBaseline = state.completedLatestSuccess();
+    expect(latestSuccessBaseline).toBeGreaterThan(0);
     await page.locator('#reports-timeframe').selectOption('90');
     await page.locator('#btn-generate-report').click();
     await expect(page.locator('#reports-progress-percent')).toHaveText('Estimated 64%');
@@ -342,19 +372,42 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     await page.locator('#btn-download-report').click();
     expect(fs.readFileSync(await (await downloadEvent).path(), 'utf8')).toBe(markdown);
     expect(state.requests).toHaveLength(1);
-    state.setLatestFailure(true);
     const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+    // The uncertain POST leaves a bounded background GET loop. Wait for a completed successful
+    // latest read (recorded after fulfillment) so reconcile returns false and the loop stops.
+    await waitForCompletedLatest(state, 'success', latestSuccessBaseline);
+    await expect(check).toBeEnabled();
+    await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+    state.setLatestFailure(true);
+    // With the background loop settled, the control stays enabled and focused for a real Enter.
+    await expect(check).toBeEnabled();
     await check.focus();
+    await expect(check).toBeFocused();
+    const latestArrivalsBeforeFailure = state.latestRequests.length;
+    const failedCompletionsBeforeCheck = state.completedLatestFailure();
     await page.keyboard.press('Enter');
     await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+    await waitForCompletedLatest(state, 'failure', failedCompletionsBeforeCheck);
+    expect(state.latestResponses.at(-1)).toEqual({ status: 503, failed: true });
+    expect(state.latestRequests.length).toBe(latestArrivalsBeforeFailure + 1);
     await expect(page.locator('#btn-generate-report')).toBeDisabled();
     await expect(check).toBeEnabled();
     expect(state.requests).toHaveLength(1);
     await expectReadableReportsLayout(page);
+    // Let the observation loop settle on a NEW successful background read before the second check.
+    const successBeforeFlagChange = state.completedLatestSuccess();
     state.setLatestFailure(false);
+    await waitForCompletedLatest(state, 'success', successBeforeFlagChange);
+    await expect(check).toBeEnabled();
+    await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+    const latestArrivalsBeforeManual = state.latestRequests.length;
+    const successCompletionsBeforeManual = state.completedLatestSuccess();
     await check.focus();
+    await expect(check).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+    await waitForCompletedLatest(state, 'success', successCompletionsBeforeManual);
+    expect(state.latestRequests.length).toBe(latestArrivalsBeforeManual + 1);
     await expect(page.locator('#btn-generate-report')).toBeDisabled();
     await page.locator('#reports-recovery-ack').check();
     await expect(page.locator('#btn-generate-report')).toHaveText('Generate another report…');
@@ -367,6 +420,43 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     expect(state.errors).toEqual([]);
   });
 }
+
+test('Reports holds an in-flight background latest read before a keyboard check', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const state = await fixture(page, { saved: true, delayed: true, failure: true, failureCode: 'FUTURE_REPORT_FAILURE',
+    progressPct: 64, progressAction: 'Reference acquisition through 2026-07-09', holdAfterUncertain: true });
+  await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await expect(page.locator('#reports-result')).toBeVisible();
+  const baseline = state.completedLatestSuccess();
+  expect(baseline).toBeGreaterThan(0);
+  await page.locator('#reports-timeframe').selectOption('90');
+  await page.locator('#btn-generate-report').click();
+  await expect(page.locator('#reports-progress-percent')).toHaveText('Estimated 64%');
+  state.release();
+  await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
+
+  const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+  await expect.poll(() => state.holdStarted()).toBe(true);
+  // The held latest read owns the bounded check, so keyboard activation is not yet actionable.
+  await expect(check).toBeDisabled();
+  expect(state.completedLatestSuccess()).toBe(baseline);
+
+  state.releaseLatestHold();
+  await waitForCompletedLatest(state, 'success', baseline);
+  await expect(check).toBeEnabled();
+  await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+  await check.focus();
+  await expect(check).toBeFocused();
+  const arrivalsBeforeCheck = state.latestRequests.length;
+  const successesBeforeCheck = state.completedLatestSuccess();
+  await page.keyboard.press('Enter');
+  await waitForCompletedLatest(state, 'success', successesBeforeCheck);
+  expect(state.latestRequests.length).toBe(arrivalsBeforeCheck + 1);
+  await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
+  expect(state.requests).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
 
 test('Reports final validation failure is the same after different progress labels above 50 percent', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
