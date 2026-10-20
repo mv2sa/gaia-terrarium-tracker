@@ -176,6 +176,27 @@ reviewed source `e721fd098c4242db987359567e4fb809841b0a10`. Reservation is not p
 acceptance. The complete candidate, including the ledger and this evidence, proceeds to the exact
 integrated gate; no application restart or provider call has occurred.
 
+**First exact integrated run failed final identity verification:** all 39 commands passed, including
+234 smoke journeys, the four browser commands and 66 + 2 + 13 visuals, but toolchain identity changed
+before receipt publication. Parent compared retained run `a3ce31cd-afe6-489c-90c2-6d05b2dfb977` with
+a fresh capture: candidate tree `3af949adb48b14004372e734a80edd9cf9e88024`, source, policy,
+dependencies, environment and comparison base were unchanged; only toolchain digest changed from
+`c3c34220696281fbc3f6db2890b1bd637227483dec56b337391cc3b1136c5547` to
+`778f6260605116851b6cef7fbf8f3233d7f73cfc3a03cc40d168831f4c0ecf0b`. No acceptance receipt exists;
+retained command success is diagnostic, not permission to merge. Read-only drift investigation is
+underway before a fresh exact run. The primary checkout and reviewed application source remain
+unchanged, and no provider, publication or deployment operation ran.
+
+Read-only diagnosis traced the drift to 27 generated Pillow/distutils bytecode files (766,730 bytes)
+inside the fingerprinted prepared Python venv. The real composed-thumbnail test selects the raw
+interpreter, whose child environment does not retain the launcher's bytecode suppression. The gate
+correctly detected this first-use toolchain mutation. Parent retained the generated files rather than
+deleting or excluding inputs, then reran all 20 real-worker tests through the prepared interpreter:
+the complete toolchain digest stayed `778f6260…` before and after. A fresh full run will fingerprint
+that now-stable complete toolset; no receipt bypass, hash exemption, gate/host patch or unrelated
+thumbnail production change is introduced. Durable raw-worker bytecode isolation is a separate
+follow-up, not silently absorbed into Keeper delivery.
+
 ## Reports range, progress and resume regression follow-up (2026-10-19)
 
 The Owner authorized implementation, verification, independent review, necessary PRs/merges,
