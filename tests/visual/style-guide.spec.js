@@ -345,6 +345,10 @@ for (const [name, viewport] of [
     await openStableStyleGuide(page, viewport, captureBounds[name]);
     await expectReportsGuide(page, name);
   });
+  test(`keeper style guide ${name} coverage`, async ({ page }) => {
+    await openStableStyleGuide(page, viewport, captureBounds[name]);
+    await expectKeeperGuide(page, name);
+  });
 }
 
 test('style guide interactive shell components', async ({ page }) => {

@@ -1,5 +1,5 @@
 /* Keeper AI: an evidence-led reading surface, not a messaging application. */
-.keeper-review { margin-top: var(--space-6); padding: var(--space-6); min-width: 0; }
+.keeper-review { margin-top: var(--space-6); padding: var(--space-6); min-width: 0; overflow-anchor: none; }
 .keeper-heading, .keeper-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 .keeper-heading { align-items: flex-start; margin-bottom: var(--space-5); }
 .keeper-heading h2 { font-family: var(--font-logo); color: var(--forest-light); margin-bottom: var(--space-2); }
@@ -53,6 +53,13 @@ ol.keeper-evidence-values { padding-left: var(--space-5); }
 .keeper-response-section li + li, .keeper-disclosure li + li { margin-top: var(--space-2); }
 .keeper-provenance { font-size: var(--text-sm); }
 .keeper-followup { margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--card-border); }
+.keeper-review .keeper-actions { margin-bottom: var(--space-4); }
+#keeper-action-feedback { overflow-anchor: none; }
+#keeper-action-feedback .keeper-notice, #keeper-action-feedback .keeper-error { margin: 0; }
+#keeper-pending-question { padding: var(--space-3); border-left: 2px solid var(--card-border); }
+.keeper-review .btn[aria-busy="true"]::before { content: ''; width: var(--space-4); height: var(--space-4); flex-shrink: 0; border: 2px solid currentColor; border-right-color: transparent; border-radius: var(--radius-circle); animation: keeper-request-spin var(--duration-spin) linear infinite; }
+@keyframes keeper-request-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .keeper-review .btn[aria-busy="true"]::before { animation: none; } }
 #keeper-ai-settings-section > .keeper-stack, #keeper-ai-settings-section .settings-section-content > .keeper-stack { margin: var(--space-5) 0; }
 #keeper-ai-settings-section a { color: var(--accent-info); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 #keeper-ai-settings-section > h3 { color: var(--accent-cyan); }

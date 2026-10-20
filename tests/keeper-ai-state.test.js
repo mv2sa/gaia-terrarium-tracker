@@ -38,6 +38,7 @@ describe('Keeper AI state store', () => {
       validated_model: null,
       validated_model_version: null,
       validated_contract: null,
+      validation_block_reason: null,
       enabled: false,
       daily_limit: LIMITS.DEFAULT_DAILY_LIMIT,
       config_epoch: 1,

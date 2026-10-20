@@ -30,6 +30,10 @@ function statusResponse(data) {
     || !Number.isInteger(data.usage?.calls) || data.usage.calls < 0) {
     throw clientContractError('Unreadable configuration');
   }
+  if ((Object.hasOwn(data, 'validation_state') && !['validated', 'not_tested', 'contract_changed', 'key_changed', 'model_changed'].includes(data.validation_state))
+    || (Object.hasOwn(data, 'cooldown_remaining_seconds') && (!Number.isSafeInteger(data.cooldown_remaining_seconds) || data.cooldown_remaining_seconds < 0))) {
+    throw clientContractError('Unreadable setup state');
+  }
   return data;
 }
 
@@ -69,6 +73,7 @@ export function createKeeperApi({ fetch, apiPathForTerrarium }) {
     updateSettings: (body, { signal } = {}) => request('/settings', { method: 'PUT', body, signal }),
     saveKey: (body, { signal } = {}) => request('/key', { method: 'PUT', body, signal }),
     removeKey: ({ signal } = {}) => request('/key', { method: 'DELETE', signal }),
+    cachedModels: ({ signal } = {}) => request('/models', { signal }),
     models: ({ signal } = {}) => request('/models', { method: 'POST', body: {}, signal }),
     test: ({ signal } = {}) => request('/test', { method: 'POST', body: {}, signal }),
     prepare: ({ scopeId, body, signal }) => request('/reviews/prepare', { scopeId, method: 'POST', body, signal }),

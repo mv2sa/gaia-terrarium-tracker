@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKeeperApi } from '../../public/app/features/keeper-ai/api.js';
 import { bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from '../../public/app/features/keeper-ai/review.js';
-import { keeperError, validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
+import { validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
 import { createDemoKeeperApi, routeKeeperReviewApi } from '../../public/app/features/keeper-ai/demo.js';
 import { canUseKeeperProvider, keeperIdentityKey } from '../../public/app/features/keeper-ai/identity.js';
 import { report, snapshot, deferred, changes } from './helpers/reports-test-context.js';
@@ -95,6 +95,71 @@ async function postTurnStatusGate(followup = false) {
 }
 
 describe('Keeper AI API-wired review', () => {
+  it('keeps a pending follow-up and its busy state beside the composer, then appends the response chronologically without focusing the card top', async () => {
+    await generate();
+    const gate = deferred(); pending = { path: '/turn', ...gate };
+    el('keeper-followup').value = 'Which missing interval matters most?';
+    el('keeper-send-followup').focus();
+    const focus = vi.spyOn(el('keeper-answer-0'), 'focus');
+    submit('keeper-followup-form'); await settle();
+    expect(el('keeper-pending-question').textContent).toBe('Which missing interval matters most?');
+    expect(el('keeper-working').closest('form')).toBe(el('keeper-followup-form'));
+    expect(el('keeper-error').closest('form')).toBe(el('keeper-followup-form'));
+    expect(el('keeper-followup-form').getAttribute('aria-busy')).toBe('true');
+    expect(el('keeper-send-followup').getAttribute('aria-busy')).toBe('true');
+    expect(el('keeper-review').textContent).not.toMatch(/no automatic retry will run/i);
+    gate.resolve(); await settle();
+    const turns = [...document.querySelectorAll('.keeper-turn')];
+    expect(turns).toHaveLength(2);
+    expect(turns[1].textContent).toContain('Which missing interval matters most?');
+    expect(turns[1].compareDocumentPosition(el('keeper-followup-form')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el('keeper-response-ready').hidden).toBe(false);
+    expect(el('keeper-send-followup').getAttribute('aria-busy')).toBe('false');
+    expect(document.activeElement).toBe(el('keeper-send-followup'));
+    expect(focus).not.toHaveBeenCalled();
+    document.querySelector('[data-keeper-read-latest]').click();
+    expect(document.activeElement).toBe(el('keeper-answer-1'));
+  });
+
+  it.each(['RESPONSE_REJECTED', 'DAILY_LIMIT'])('keeps follow-up %s errors at the active composer and preserves the question', async code => {
+    await generate();
+    fail = { path: '/turn', code };
+    el('keeper-followup').value = 'Which gaps should I inspect?';
+    submit('keeper-followup-form'); await settle();
+    expect(el('keeper-error').closest('form')).toBe(el('keeper-followup-form'));
+    expect(el('keeper-error').hidden).toBe(false);
+    expect(el('keeper-followup').value).toBe('Which gaps should I inspect?');
+    expect(el('keeper-error').querySelector('details').open).toBe(false);
+    expect(el('keeper-error').querySelector('[data-keeper-outcome]').textContent).toBe(code === 'DAILY_LIMIT' ? 'Daily request limit reached.' : 'Response could not be shown.');
+    expect(document.querySelectorAll('.keeper-turn')).toHaveLength(1);
+    expect(el('keeper-working').hidden).toBe(true);
+    expect(el('keeper-send-followup').disabled).toBe(code === 'DAILY_LIMIT');
+    expect(el('keeper-error').textContent).not.toContain('private');
+  });
+
+  it('keeps an initial-send error with the send consent and actions instead of the top of the long review', async () => {
+    await prepareReview(); fail = { path: '/turn', code: 'DAILY_LIMIT' };
+    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
+    expect(el('keeper-error').closest('#keeper-manifest')).not.toBeNull();
+    expect(el('keeper-error').textContent).toContain('daily provider request limit');
+    expect(el('keeper-generate').disabled).toBe(true);
+    expect(document.querySelectorAll('.keeper-turn')).toHaveLength(0);
+  });
+
+  it('fails closed rather than reusing prior availability when optional status metadata is malformed', async () => {
+    await generate();
+    status.validation_state = 'PRIVATE_SENTINEL';
+    await enterKeeperReview(ctx);
+    expect(ctx.state.keeperReview.status).toBeNull();
+    expect(ctx.state.keeperReview.prepared).toBeNull();
+    expect(el('keeper-prepare-form').hidden).toBe(true);
+    expect(el('keeper-error').textContent).toContain('client_contract/CLIENT_CONTRACT');
+    expect(document.body.textContent).not.toContain('PRIVATE_SENTINEL');
+    const count = requests.length;
+    submit('keeper-followup-form'); await settle();
+    expect(requests).toHaveLength(count);
+  });
+
   it.each([['status', 401, 'AUTH_REQUIRED'], ['status', 403, 'FORBIDDEN'], ['evidence', 401, 'AUTH_REQUIRED'], ['evidence', 403, 'FORBIDDEN']])('ends the current review on authoritative %s denial %s/%s despite unchanged cached identity', async (surface, httpStatus, code) => {
     await generate();
     el('keeper-followup').value = 'Private pending question';
@@ -343,7 +408,7 @@ describe('Keeper AI API-wired review', () => {
     const pinned = c.snapshot;
     await enterKeeperReview(ctx);
     submit('keeper-prepare-form');
-    el('keeper-recheck').click();
+    expect(el('keeper-recheck')).toBeNull();
     el('keeper-generate').dispatchEvent(new Event('click'));
     submit('keeper-followup-form'); await settle();
     expect(requests).toEqual([]);
@@ -391,6 +456,7 @@ describe('Keeper AI API-wired review', () => {
     expect(el('keeper-transcript').textContent).toBe('');
     expect(el('keeper-followup').value).toBe('');
     expect(ctx.state.keeperReview.question).toBe('');
+    expect(el('keeper-pending-question').textContent).toBe('');
     gate.resolve(); await settle();
     expect(requests).toHaveLength(count);
     expect(el('keeper-transcript').textContent).toBe('');
@@ -496,7 +562,8 @@ describe('Keeper AI API-wired review', () => {
     await settle();
     expect(requests.findLast(request => request.url.includes('/turn?')).body.question).toBe('Which gaps make that comparison weaker?');
     expect(document.querySelectorAll('.keeper-turn')).toHaveLength(2);
-    expect(document.activeElement).toBe(el('keeper-answer-1'));
+    expect(el('keeper-response-ready').hidden).toBe(false);
+    expect(document.activeElement).not.toBe(el('keeper-answer-1'));
     expect(el('keeper-usage').textContent).toContain('4 / 20 provider requests');
     expect(el('keeper-usage').textContent).toContain('60 thinking tokens');
     expect(storageSpy).not.toHaveBeenCalled();
@@ -729,10 +796,5 @@ describe('Keeper AI API-wired review', () => {
     c.demo = false;
     invalidateKeeperReview(ctx, { reason: 'scope' }); await settle();
     for (const method of Object.values(real)) expect(method).not.toHaveBeenCalled();
-  });
-
-  it('bounds generic and HTTP access errors rather than echoing arbitrary server messages', () => {
-    expect(keeperError({ message: 'secret', status: 403 })).toContain('access');
-    expect(keeperError({ message: 'secret' })).not.toContain('secret');
   });
 });

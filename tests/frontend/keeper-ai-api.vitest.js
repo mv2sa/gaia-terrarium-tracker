@@ -20,6 +20,19 @@ const REJECTIONS = [
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Keeper API bounded response handling', () => {
+  it('loads saved choices through an unscoped, no-store GET without a provider refresh', async () => {
+    const catalog = { models: [], cached: true };
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => catalog }));
+    await expect(apiWith(fetch).cachedModels()).resolves.toEqual(catalog);
+    expect(fetch).toHaveBeenCalledWith('/api/keeper-ai/models', expect.objectContaining({ method: 'GET', cache: 'no-store' }));
+  });
+  it.each(['validated', 'not_tested', 'contract_changed', 'key_changed', 'model_changed'])('accepts the closed optional validation state %s', async validation_state => {
+    const data = { ...status, validation_state, cooldown_remaining_seconds: 12 };
+    await expect(apiWith(async () => ({ ok: true, json: async () => data })).status()).resolves.toEqual(data);
+  });
+  it.each([{ validation_state: null }, { validation_state: 'PRIVATE_SENTINEL' }, { cooldown_remaining_seconds: -1 }, { cooldown_remaining_seconds: '12' }, { cooldown_remaining_seconds: 1.5 }, { cooldown_remaining_seconds: null }])('fails safely for malformed optional setup metadata %j', async invalid => {
+    await expect(apiWith(async () => ({ ok: true, json: async () => ({ ...status, ...invalid }) })).settings()).rejects.toMatchObject({ code: 'RESPONSE_INVALID' });
+  });
   it.each(REJECTIONS)('propagates only the closed server diagnostic %s/%s and renders static copy', async (stage, reason, copy) => {
     const raw = 'RAW_SENTINEL_PRIVATE_PROMPT_OR_VALUE';
     const payload = { code: 'INVALID_RESPONSE', message: raw, stack: raw, retry_after: { private: raw }, rejection: { stage, reason, path: raw, value: raw, text: raw, id: raw } };
@@ -158,6 +171,10 @@ describe('Keeper API bounded response handling', () => {
 });
 
 describe('Keeper presentation fallbacks remain explicit and safe', () => {
+  it('bounds generic and HTTP access errors rather than echoing arbitrary server messages', () => {
+    expect(keeperError({ message: 'secret', status: 403 })).toContain('access');
+    expect(keeperError({ message: 'secret' })).not.toContain('secret');
+  });
   const prepared = { review_id: 'review', manifest: { snapshot_id: 'snapshot', model: { id: 'gemini-example' } } };
   const turn = execution => ({ review_id: 'review', snapshot_id: 'snapshot', response: { answer: 'Review the recorded facts, not an assumed diagnosis.',
     evidence_backed_findings: [], missing_limited_evidence: [], manual_questions_checks: [], approved_source_views: [] },

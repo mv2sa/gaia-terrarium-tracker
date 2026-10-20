@@ -21,6 +21,7 @@ const OWNER_ROUTES = [
   { method: 'PUT', path: '/api/keeper-ai/settings' },
   { method: 'PUT', path: '/api/keeper-ai/key' },
   { method: 'DELETE', path: '/api/keeper-ai/key' },
+  { method: 'GET', path: '/api/keeper-ai/models' },
   { method: 'POST', path: '/api/keeper-ai/models' },
   { method: 'POST', path: '/api/keeper-ai/test' }
 ];
@@ -33,21 +34,21 @@ const KEEPER_WORKFLOW_ROUTES = [
   { method: 'DELETE', path: '/api/keeper-ai/reviews/rev-123' }
 ];
 
-const ALL_11_ROUTES = [...OWNER_ROUTES, ...KEEPER_WORKFLOW_ROUTES];
+const ALL_12_ROUTES = [...OWNER_ROUTES, ...KEEPER_WORKFLOW_ROUTES];
 
 describe('Keeper AI authorization policy composition', () => {
   describe('table and entries composition', () => {
-    test('contains all baseline routes and exactly 11 keeper-ai routes', () => {
+    test('contains all baseline routes and exactly 12 keeper-ai routes', () => {
       expect(COMPOSED_ROUTE_POLICY_TABLE.length).toBeGreaterThan(ROUTE_POLICY_TABLE.length);
       const keeperRoutes = KEEPER_AI_ROUTE_POLICY_TABLE.flatMap(g => g.routes);
-      expect(keeperRoutes).toHaveLength(11);
-      expect(KEEPER_AI_POLICY_ENTRIES).toHaveLength(11);
+      expect(keeperRoutes).toHaveLength(12);
+      expect(KEEPER_AI_POLICY_ENTRIES).toHaveLength(12);
     });
 
     test('classifies owner vs keeper routes correctly in policy groups', () => {
       const ownerGroup = KEEPER_AI_ROUTE_POLICY_TABLE.find(g => g.classification === CLASSIFICATIONS.OWNER);
       const keeperGroup = KEEPER_AI_ROUTE_POLICY_TABLE.find(g => g.classification === CLASSIFICATIONS.KEEPER);
-      expect(ownerGroup.routes).toHaveLength(6);
+      expect(ownerGroup.routes).toHaveLength(7);
       expect(keeperGroup.routes).toHaveLength(5);
     });
 
@@ -70,8 +71,8 @@ describe('Keeper AI authorization policy composition', () => {
     });
   });
 
-  describe('all 11 routes: Owner role access', () => {
-    test.each(ALL_11_ROUTES)('owner is allowed on $method $path', ({ method, path }) => {
+  describe('all 12 routes: Owner role access', () => {
+    test.each(ALL_12_ROUTES)('owner is allowed on $method $path', ({ method, path }) => {
       const decision = decideWithKeeperAiPolicies({ role: 'owner', method, path });
       expect(decision.allowed).toBe(true);
       expect(decision.role).toBe(ROLES.OWNER);
@@ -96,7 +97,7 @@ describe('Keeper AI authorization policy composition', () => {
     });
   });
 
-  describe('all 11 routes: Keeper role access', () => {
+  describe('all 12 routes: Keeper role access', () => {
     test.each(KEEPER_WORKFLOW_ROUTES)('keeper is allowed on workflow route $method $path', ({ method, path }) => {
       const decision = decideWithKeeperAiPolicies({ role: 'keeper', method, path });
       expect(decision.allowed).toBe(true);
@@ -116,7 +117,7 @@ describe('Keeper AI authorization policy composition', () => {
     });
   });
 
-  describe('all 11 routes: Demo scope and Demo role access', () => {
+  describe('all 12 routes: Demo scope and Demo role access', () => {
     test('GET /api/keeper-ai/status allowed with isDemoScope: true', () => {
       const decision = decideWithKeeperAiPolicies({
         isDemoScope: true,
@@ -154,9 +155,9 @@ describe('Keeper AI authorization policy composition', () => {
       expect(decision.reason).toBe('demo');
     });
 
-    const PROTECTED_10_ROUTES = ALL_11_ROUTES.filter(r => !(r.method === 'GET' && r.path === '/api/keeper-ai/status'));
+    const PROTECTED_11_ROUTES = ALL_12_ROUTES.filter(r => !(r.method === 'GET' && r.path === '/api/keeper-ai/status'));
 
-    test.each(PROTECTED_10_ROUTES)('demo scope denies protected route $method $path', ({ method, path }) => {
+    test.each(PROTECTED_11_ROUTES)('demo scope denies protected route $method $path', ({ method, path }) => {
       const decision = decideWithKeeperAiPolicies({
         isDemoScope: true,
         method,
@@ -169,7 +170,7 @@ describe('Keeper AI authorization policy composition', () => {
       expect(decision.payload).toEqual(FORBIDDEN_PAYLOAD);
     });
 
-    test.each(PROTECTED_10_ROUTES)('demo role denies protected route $method $path in real scope', ({ method, path }) => {
+    test.each(PROTECTED_11_ROUTES)('demo role denies protected route $method $path in real scope', ({ method, path }) => {
       const decision = decideWithKeeperAiPolicies({
         role: 'demo',
         isDemoScope: false,
@@ -184,8 +185,8 @@ describe('Keeper AI authorization policy composition', () => {
     });
   });
 
-  describe('all 11 routes: Disabled states fail closed', () => {
-    test.each(ALL_11_ROUTES)('localAuthEnabled: false denies $method $path even for owner (no dev bypass)', ({ method, path }) => {
+  describe('all 12 routes: Disabled states fail closed', () => {
+    test.each(ALL_12_ROUTES)('localAuthEnabled: false denies $method $path even for owner (no dev bypass)', ({ method, path }) => {
       const decision = decideWithKeeperAiPolicies({
         role: 'owner',
         localAuthEnabled: false,
@@ -198,7 +199,7 @@ describe('Keeper AI authorization policy composition', () => {
       expect(decision.payload).toEqual(FORBIDDEN_PAYLOAD);
     });
 
-    test.each(ALL_11_ROUTES)('disabled: true flag denies $method $path', ({ method, path }) => {
+    test.each(ALL_12_ROUTES)('disabled: true flag denies $method $path', ({ method, path }) => {
       const decision = decideWithKeeperAiPolicies({
         role: 'owner',
         disabled: true,
@@ -255,7 +256,7 @@ describe('Keeper AI authorization policy composition', () => {
     });
   });
 
-  describe('all 11 routes: Unknown / corrupt roles', () => {
+  describe('all 12 routes: Unknown / corrupt roles', () => {
     const CORRUPT_ROLES = ['superuser', 'root', 'guest', 'viewer', 123, {}, 'invalid_role'];
 
     test.each(CORRUPT_ROLES)('corrupt role %p is denied on settings', corruptRole => {

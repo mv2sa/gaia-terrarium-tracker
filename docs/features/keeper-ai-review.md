@@ -12,6 +12,26 @@ JSON examples below are illustrative, not live report data or evidence of model/
 
 ## Owner-feedback correction contract
 
+### Setup recovery and action-local conversation feedback
+
+- Opening Settings restores saved model candidates through an Owner-only, zero-provider cached
+  read. A current key revision is required; missing/stale candidates return an empty catalog.
+  Explicit catalog refresh remains a provider operation and never runs merely from navigation.
+- Public status/settings distinguish a matching test from an untested setup or changed key, model
+  or response contract. Effective enablement still requires a current successful test and explicit
+  Owner enablement. Reopening or restarting alone never invalidates a matching test.
+- The account's server-supplied cooldown is shown beside Test using monotonic elapsed browser time.
+  Expiry only updates control availability, never sends a request. Cached reads and local writes do
+  not start a cooldown; catalog discovery does, including the explicit new-key setup refresh.
+- Review status refreshes on Reports entry and configuration changes without a separate availability
+  button. Initial/follow-up progress and failures belong beside their active send controls. Pending
+  questions and chronological validated answers remain ephemeral and above the follow-up composer.
+- Follow-up publication preserves the current action position and offers a visible newest-response
+  action. A keeper who moved focus or scrolled away is not pulled back. Send is the primary CTA;
+  ending/restarting is a secondary button with separation from usage and safety information.
+- Progress/error copy omits automatic-retry boilerplate; the no-automatic-retry behavior, privacy,
+  daily accounting, pinned evidence and monitoring-only boundaries remain unchanged.
+
 The corrective slice following 3.14.0 preserves all authorization, privacy, citation and token limits.
 Its acceptance requires the following observable behavior, not only synthetic setup success:
 
@@ -82,6 +102,27 @@ An earlier synthetic-validation receipt does not validate the changed contract: 
 usage counters remain intact, but the Owner must retest the saved model and explicitly enable it
 before another real review. Agents do not run that private compatibility test or reactivate AI.
 
+The setup/conversation correction advances the prompt to **`keeper-ai-turn-v4`**, retaining response
+schema v2. It asks for a direct short answer, useful distinct findings and a grounded next inspection
+of saved evidence. Internal unavailable/continuity states are explained plainly; a missing change
+value is not zero, and interpretation must not invent review triggers, causes or comparisons.
+
+Numeric validation recognizes the exact closed identifier phrase `The sensor named "<name>"` only
+for names in cited producer identity fields. That phrase confers no measurement authority; ordinary
+quantities outside it still require recorded values/units, and raw policy checks inspect the full
+text. Numbered measurement headings remain syntactic, while numbered interval/device claims retain
+validation. Closed producer timer-duration fields carry minute units and daily-consistency spreads
+carry Celsius; no metadata-key digits or private free text become evidence. Closing punctuation,
+range delimiters and a Unicode minus must not erase an explicit unit or sign. Unsupported explicit
+units fail closed within the bounded recognized-unit policy. The existing numeric tolerance is not
+widened, and the guard still does not establish general natural-language/statistic entailment.
+
+Legacy state without a validation-block reason remains readable. A changed key/model clears the
+effective receipt while retaining only a closed reason, not old credentials or a transcript. A model
+change followed by changing back still requires a new test; saving the same model does not. Successful
+testing clears the block reason but never enables AI. Matching receipts survive ordinary navigation
+and restart; v3 receipts instead produce `contract_changed` and require Owner retesting/enablement.
+
 An error may add `rejection: { stage, reason }` while preserving its existing `code`:
 
 | Stage | Allowed reasons |
@@ -113,6 +154,7 @@ All endpoints use prefix `/api/keeper-ai` and emit `Cache-Control: no-store`.
 | `PUT` | `/key` | Owner | Sets key `{ key, consent: true }` in auth-protected `0600` storage; sets `configured: true`, `validated: false`. |
 | `DELETE` | `/key` | Owner | Deletes stored key, resets `configured`/`enabled`/`validated` to `false`, and revokes all active sessions. |
 | `POST` | `/models` | Owner | Fetches Google catalog `{ models: [{ id, name, input_token_limit, output_token_limit }] }`. Each outbound page request counts. |
+| `GET` | `/models` | Owner | Returns current-key-revision saved candidates with the same four fields and `cached: true`; empty if unavailable/stale. 0 outbound. |
 | `POST` | `/test` | Owner | Runs synthetic validation with exact stored key revision + model. Token-count and generation requests each count; success sets `validated`. |
 | `POST` | `/reviews/prepare` | Owner, Keeper | Explicit `terrarium` scope. Pins latest snapshot projection, returns server manifest. 0 outbound calls. |
 | `POST` | `/reviews/:id/turn` | Same session user | Submits turn `{ question, consent: true }`. Initial turn question matches prepare; up to 10 follow-ups. |
@@ -126,6 +168,11 @@ All endpoints use prefix `/api/keeper-ai` and emit `Cache-Control: no-store`.
 ### 2.1 Public status and settings DTO (`GET /status`, `GET /settings`, `PUT /settings`)
 
 `GET /status` and `GET /settings` return the exact same public sanitized object:
+
+Both may additionally include `validation_state` (`validated`, `not_tested`, `contract_changed`,
+`key_changed` or `model_changed`) and integer `cooldown_remaining_seconds`, scoped to the requesting
+account. No key, key revision, catalog revision or configuration epoch is exposed. The cooldown is
+runtime account state; its current contract does not claim persistence across application restart.
 
 ```json
 {

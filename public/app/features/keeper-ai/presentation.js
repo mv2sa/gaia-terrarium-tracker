@@ -30,9 +30,9 @@ export function keeperError(error) {
   if (/DAILY|BUDGET|REQUEST_LIMIT/.test(code)) return 'The daily provider request limit has been reached. Try again on the next usage day, or ask the Owner to review the limit.';
   if (/COOLDOWN/.test(code)) {
     const seconds = Number(error?.retryAfter);
-    return `${Number.isFinite(seconds) && seconds > 0 ? `Wait ${seconds} ${seconds === 1 ? 'second' : 'seconds'}` : 'Wait a little'} between AI requests before trying again. This pause applies to this account; no automatic retry will run.`;
+    return `${Number.isFinite(seconds) && seconds > 0 ? `Wait ${seconds} ${seconds === 1 ? 'second' : 'seconds'}` : 'Wait a little'} between AI requests before trying again. This pause applies to this account.`;
   }
-  if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'Google is limiting requests. Wait before trying again. No automatic retry will run.';
+  if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'Google is limiting requests. Wait before trying again.';
   if (/BUSY|IN_PROGRESS|CONCURRENT|CAPACITY/.test(code)) return 'Another AI request is running or the review service is at capacity. Wait before trying again.';
   if (/REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(code)) return 'The AI response could not be validated and has not been shown. Change the question before sending another review; no raw response is displayed.';
   if (/TOKEN|INPUT_TOO|FOLLOWUP|TURN_LIMIT/.test(code)) return 'This conversation has reached its question or token limit. Start a new review with a shorter question if needed.';
@@ -41,12 +41,28 @@ export function keeperError(error) {
   if (/DISABLED|NOT_ENABLED|UNCONFIGURED|NOT_CONFIGURED/.test(code)) return 'Keeper AI is not enabled. The Owner can connect and test a model in Keeper AI Settings.';
   if (/CONSENT/.test(code)) return 'Review the send information and confirm your consent before continuing.';
   if (code === 'INVALID_SETTINGS') return 'These settings were not accepted. Refresh candidates, check the selected model and daily limit, then try again.';
-  if (/TIMEOUT/.test(code) || error?.name === 'AbortError') return 'The request did not finish in time. No automatic retry will run. You can try again.';
-  return 'Keeper AI could not complete this request. Your records are unchanged. Try again when ready; no automatic retry will run.';
+  if (/TIMEOUT/.test(code) || error?.name === 'AbortError') return 'The request did not finish in time. You can try again.';
+  return 'Keeper AI could not complete this request. Your records are unchanged. Try again when ready.';
 }
 
 export function usageText(usage = {}, limit) {
   return `${Number.isInteger(usage.calls) ? `${usage.calls}${limit ? ` / ${limit}` : ''} provider requests` : 'Provider request count unavailable'}${usage.day ? ` · ${usage.day}` : ''} · ${usage.prompt_tokens ?? 0} prompt tokens · ${usage.output_tokens ?? 0} output tokens · ${usage.thinking_tokens ?? 0} thinking tokens`;
+}
+
+export function reviewAvailability(c, s, permitted) {
+  if (c.blocked) return 'Resolve the report scope above before preparing a review.';
+  if (!permitted) return 'Keeper AI requires sign-in as an Owner or Keeper. Reports and downloads remain available.';
+  if (c.snapshot && c.snapshot.scope?.id !== c.scopeId) return 'The selected enclosure has changed. Load its saved report above before preparing a review.';
+  if (!c.snapshot?.report || (!c.demo && c.snapshot.status !== 'saved')) return 'Generate or load a saved report above before preparing a review.';
+  if (c.demo) return 'Synthetic demo · this review runs locally. No key, Google request, or real record is used.';
+  if (!s) return 'AI availability has not loaded. Reopen Reports to check again.';
+  if (!s.configured) return 'Keeper AI is not available, set it up in Keeper AI Settings.';
+  if (!s.validated) return s.validation_state === 'contract_changed'
+    ? 'Keeper AI was updated. The Owner needs to test the saved model again, then enable AI in Keeper AI Settings.'
+    : 'The saved key and model need a successful test in Keeper AI Settings before a review can run.';
+  if (!s.enabled) return 'Keeper AI is off. The Owner can enable it in Keeper AI Settings. Your report and download are still available.';
+  if (s.usage?.calls >= s.daily_limit) return 'The daily provider request limit has been reached. Reviews can resume on the next usage day.';
+  return 'Ready to prepare a review of the saved snapshot shown above.';
 }
 
 function describe(value) {
@@ -61,10 +77,11 @@ export function manifestHtml(manifest, question) {
   return `<p class="keeper-question-copy">${escapeText(question)}</p>${facts([
     ['Enclosure', manifest.scope_name], ['Dates', typeof period === 'string' ? period : `${period.startDate || period.start_date || 'Not provided'} – ${period.endDate || period.end_date || 'Not provided'}${period.timezone ? ` · ${period.timezone}` : ''}`],
     ['Provider / model', `${manifest.model.id === 'local-synthetic' ? 'Local demo — no provider request' : 'Google'} · ${manifest.model.name || manifest.model.id} (${manifest.model.id})`],
+    ['Notes', manifest.notes_included ? 'Included · note text will be sent' : 'Excluded']
+  ])}<details class="keeper-disclosure"><summary>Report evidence and limits</summary>${facts([
     ['Selected sections', describe(manifest.sections)], ['Evidence facts', manifest.evidence_count], ['Records', manifest.record_count],
-    ['Notes', manifest.notes_included ? 'Included · note text will be sent' : 'Excluded'],
     ['Compaction', typeof manifest.compaction === 'boolean' ? (manifest.compaction ? 'Some records summarized or bounded to fit this review' : 'No compaction') : describe(manifest.compaction)], ['Omissions', describe(manifest.omissions)]
-  ])}`;
+  ])}</details>`;
 }
 
 export function validatePrepared(data) {
