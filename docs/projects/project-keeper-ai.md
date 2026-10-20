@@ -2,9 +2,9 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Setup, mobile flow and quantity corrections independently approved; focused acceptance complete; exact integrated qualification next."
-next: "Run exact local gate, reserve/publish reviewed app release and deploy image-only; private model retest remains Owner-controlled."
-updated: "2026-10-19"
+current: "Keeper correction 3.16.2 deployed and verified healthy; setup/mobile/quantity reviews and exact gate complete; Owner acceptance remains separate."
+next: "Owner reloads, retests the saved model for prompt v4 and explicitly enables AI; checks presets, action-local follow-ups and real mobile behavior."
+updated: "2026-10-20"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -196,6 +196,108 @@ the complete toolchain digest stayed `778f6260…` before and after. A fresh ful
 that now-stable complete toolset; no receipt bypass, hash exemption, gate/host patch or unrelated
 thumbnail production change is introduced. Durable raw-worker bytecode isolation is a separate
 follow-up, not silently absorbed into Keeper delivery.
+
+### Correction 3.16.2 integrated acceptance and publication
+
+The second exact local run passed **all 39 commands** at candidate
+`a52107d1928ec6fdaec1d76aa5bb0a2a376bf8e0`, tree
+`039c90a00998f52750126c2e88b7def927481edf`, receipt
+`a87c9973-e6f2-42eb-9c31-e25185fdc58c`. Parent verified receipt freshness, machine/boot,
+all command outcomes and complete candidate identity before push. Node passed 917 suites /
+16,309 tests with strict backend/expanded coverage (eight existing skipped suites / 29 skipped
+tests remain explicit). Frontend passed 182 files / 3,069 tests and its coverage contract. Browser
+counts were smoke 234, Arcadia 2, Evergreen 12 and Owner transitions 7; blocking visuals 66 + 2 + 13.
+The first run remains failed evidence, not promoted or waived.
+
+[PR #972](https://github.com/mv2sa/terrarium-tracker/pull/972) merged normally at
+`c5fbb6961192b406d99329ec48de82f63df3556b`. Parent verified its tree equals the gated candidate;
+the branch is unprotected and no required checks were reported or bypassed. Hosted CI run
+**39378284463** created no executable steps because account payments/spending limits blocked its
+jobs. This is unavailable hosted evidence, not a passed job or ignored product regression.
+
+Normal immutable dual-GHCR publication and independent metadata/platform verification produced
+**3.16.2**, reserved source `e721fd098c4242db987359567e4fb809841b0a10`, format **2**, index
+`sha256:bc2946db14f2402cd1c17a83b5953573b139c8d4b4146cd970dab5ccbfcc6d0c` in both namespaces.
+The deployed baseline remains healthy **3.16.1** until final target-bound approval and locked apply.
+The primary checkout was fast-forwarded without touching its recovery edits/artwork; the provably
+merged source branch was deleted locally/remotely. This same session's external worktree now owns
+delivery-documentation closeout. Private target finalization is in progress, not deployment evidence.
+
+### Correction 3.16.2 deployed; Owner acceptance remains separate
+
+Parent verified the final closed rollout identity
+`21e2638c4b924f150bba57f886cfbbce1ade388c809517e9974f69b70cd86698`, all evidence hashes and
+mandatory missing-identity rejection. All **184 networkless rollout tests** passed. Independent
+security review approved that exact identity, conditional on parent acceptance. Parent retained the
+approval and execution seal under the verified outer lock, then ran the existing envelope's locked
+dry-run and apply. Dry-run made no apply and reported a healthy baseline with released lock; apply
+reported healthy target, retained evidence and released lock. No privileged command, topology change,
+provider request, private AI transcript/key inspection or unrelated activation occurred.
+
+Independent parent post-apply checks confirmed public version **3.16.2**, reserved source
+`e721fd098c4242db987359567e4fb809841b0a10`, data format **2** and published index
+`sha256:bc2946db14f2402cd1c17a83b5953573b139c8d4b4146cd970dab5ccbfcc6d0c`.
+The canonical application is healthy with **zero restarts**, non-root user `10001:10001`, **nine
+mounts** and network MTU **1280**. Mount, port and restart-policy fingerprints match the preserved
+baseline. A private byte comparison confirms only the `TERRARIUM_IMAGE_REF` assignment changed in
+the environment file; no environment values were printed. Rollback evidence, the mode-0600 original
+environment backup, journal, deployment record, approved identity and execution seal remain private.
+Known rollback is **3.16.1**, source `98d27aba308a2dab5ba83ced49d989fff7162c3d`, index
+`sha256:7ec61e15110992f7d552b567829f80717774bba6cf45603d64ab19e4389ca169`.
+
+**Concrete Owner checks (not performed by this delivery):**
+
+1. Reload the app. In Keeper AI Settings, confirm saved model choices appear without a paid refresh,
+   the selected model dropdown responds, and retest help explains the changed response contract.
+2. Wait for any displayed account cooldown, test the exact saved key/model, and explicitly enable
+   only after success. Navigate away/back; a matching successful test should remain recognized.
+3. Review the initial pattern/change/priority presets and then the gaps/comparison presets. Check
+   supporting facts and whether plain-language interpretation identifies useful saved evidence to
+   inspect. Record only a static rejection reference if validation rejects a real response.
+4. On a physical mobile device, send a follow-up. Confirm loading and the question appear beside
+   Send, the reply appends above the composer, and feedback remains reachable without a jump to the
+   card's top. Scrolling away while waiting must not pull the keeper back.
+5. Check a cooldown or daily-limit outcome appears at the active Send controls rather than above
+   the conversation. The question remains available on failure; restart is a visible secondary CTA.
+
+These checks do not authorize sharing private keys, raw rejected responses, care records or
+transcripts with agents. No live Google compatibility/reliability, real Android/iOS interaction or
+screen-reader pass is claimed. Deployment is not Owner acceptance. All unrelated operational holds
+remain intact. Documentation closeout and safe clean-worktree removal follow without another restart.
+
+The first documentation-closeout gate failed on the exact rename inventory: adding the PR 972 link
+increased this tracker's retained repository-URL count from six to seven. Parent reproduced the
+one-count drift and updated only the measured manifest count and rationale; no rename activation,
+classification change, threshold relaxation or historical evidence deletion occurred. Focused rename
+checks and independent inventory review precede a fresh exact documentation gate. Runtime deployment
+and its already verified acceptance remain unaffected.
+
+After inventory correction, the next closeout gate failed one mobile Reports smoke assertion: a
+manual saved-report check expected the pending-request warning, but the observed status remained
+the latest-snapshot message. The other 233 smoke journeys and Node/frontend checks passed; that
+run remains failed evidence and cannot authorize closeout merge. Parent reran both targeted journeys
+successfully, then ten repeated desktop/mobile cases with four workers, all passing. Read-only
+inspection of the retained trace is underway to distinguish scheduling/test focus from a product
+defect; no assertion weakening or unexplained automatic retry is introduced. Deployed runtime source
+is unchanged by this documentation slice.
+
+Retained trace inspection established that a scheduled background check disabled the recovery button
+between focus and Enter; no user-initiated check ran, and the hidden initial snapshot message remained
+untouched. Official Playwright actionability guidance confirms keyboard APIs do not wait for enabled
+state. Parent's initial enabled/focused preconditions passed repeated cases, but independent review
+showed those checks alone cannot eliminate the intervening timer window. The bounded test-only
+correction now waits for a completed successful background read to end observation before each
+keyboard activation and proves the explicit read actually ran. It retains the same keys,
+status/download/request-count assertions and production recovery behavior. No runtime fix, test skip
+or relaxed assertion is indicated by this trace.
+
+Parent verified the completed-read correction with all 14 Reports browser journeys, then 15 repeated
+desktop/mobile/held-background cases at the existing assertion timeout. Independent re-review approved
+the synchronization without material findings; parent reran the three affected journeys successfully.
+The fixture records completed response status only, and exact extra-read counts now establish that
+each keyboard action ran. The new held-read case proves the control remains disabled until the
+background read finishes. No product or deployment change was made. The corrected complete closeout
+candidate now proceeds to a fresh exact gate; prior failed closeout runs remain failed evidence.
 
 ## Reports range, progress and resume regression follow-up (2026-10-19)
 
