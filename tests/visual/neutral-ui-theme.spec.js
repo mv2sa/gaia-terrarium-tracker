@@ -12,10 +12,10 @@ async function openTheme(page, theme) {
   // Serve the real theme applicators and their imports without widening the document-only auth bypass.
   await page.route('**/app/**/*.js', route => route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(__dirname, '../../public', new URL(route.request().url()).pathname)) }));
   await page.goto('/style-guide', { waitUntil: 'networkidle' });
-  await page.evaluate(async theme => {
-    const { applyThemePreview } = await import('/app/features/onboarding/index.js');
+  await page.evaluate(async ({ theme, previewUrl }) => {
+    const { applyThemePreview } = await import(previewUrl);
     applyThemePreview(theme);
-  }, theme);
+  }, { theme, previewUrl: '/app/features/onboarding/index.js' });
   await page.addStyleTag({ content: '*, *::before, *::after { animation: none !important; transition: none !important; caret-color: transparent !important; }' });
 }
 
@@ -218,17 +218,17 @@ test('production enclosure theme application updates existing controls on repeat
   await openTheme(page, 'tropical');
   const navigationCount = await page.evaluate(() => performance.getEntriesByType('navigation').length);
   const select = page.locator('#sg-neutral-timeframe');
-  await page.evaluate(async () => {
-    const { appState } = await import('/app/app-state.js');
+  await page.evaluate(async stateUrl => {
+    const { appState } = await import(stateUrl);
     appState.terrariumsRegistry = ['tropical', 'savannah', 'treebark', 'wetlands'].map(theme => ({ id: `accent-${theme}`, name: `Synthetic ${theme}`, theme, has_camera: true, has_sensors: true }));
-  });
+  }, '/app/app-state.js');
   for (const theme of ['savannah', 'treebark', 'wetlands', 'tropical', 'wetlands', 'treebark', 'savannah', 'tropical']) {
-    await page.evaluate(async theme => {
-      const { appState } = await import('/app/app-state.js');
-      const { applyTerrariumSettings } = await import('/app/features/terrarium-manager/index.js');
+    await page.evaluate(async ({ theme, stateUrl, managerUrl }) => {
+      const { appState } = await import(stateUrl);
+      const { applyTerrariumSettings } = await import(managerUrl);
       appState.activeTerrarium = `accent-${theme}`;
       applyTerrariumSettings();
-    }, theme);
+    }, { theme, stateUrl: '/app/app-state.js', managerUrl: '/app/features/terrarium-manager/index.js' });
     expect(await page.locator('body').evaluate(node => [...node.classList].filter(name => name.startsWith('theme-')))).toEqual([`theme-${theme}`]);
     await expectIndependentThemeTokens(page);
     await select.focus();
