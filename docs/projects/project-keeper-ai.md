@@ -171,6 +171,11 @@ say source **or** calibration history changed, and inspect the recorded limitati
 approved the full bounded backend review without unresolved material findings. All implementation
 and review lanes are reconciled; exact full-gate, release and delivery evidence remain outstanding.
 
+The normal reservation dry-run confirmed both registry tags absent and reserved **3.16.2** for
+reviewed source `e721fd098c4242db987359567e4fb809841b0a10`. Reservation is not publication or
+acceptance. The complete candidate, including the ledger and this evidence, proceeds to the exact
+integrated gate; no application restart or provider call has occurred.
+
 ## Reports range, progress and resume regression follow-up (2026-10-19)
 
 The Owner authorized implementation, verification, independent review, necessary PRs/merges,
