@@ -265,6 +265,13 @@ transcripts with agents. No live Google compatibility/reliability, real Android/
 screen-reader pass is claimed. Deployment is not Owner acceptance. All unrelated operational holds
 remain intact. Documentation closeout and safe clean-worktree removal follow without another restart.
 
+The first documentation-closeout gate failed on the exact rename inventory: adding the PR 972 link
+increased this tracker's retained repository-URL count from six to seven. Parent reproduced the
+one-count drift and updated only the measured manifest count and rationale; no rename activation,
+classification change, threshold relaxation or historical evidence deletion occurred. Focused rename
+checks and independent inventory review precede a fresh exact documentation gate. Runtime deployment
+and its already verified acceptance remain unaffected.
+
 ## Reports range, progress and resume regression follow-up (2026-10-19)
 
 The Owner authorized implementation, verification, independent review, necessary PRs/merges,
