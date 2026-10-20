@@ -203,7 +203,7 @@ input.sensor-probe-label {
 
 /* Logical action and Purpose flows. */
 .sensor-logical-kicker {
-  color: var(--accent-cyan);
+  color: var(--section-heading-color);
   font-size: var(--text-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -378,8 +378,8 @@ input.sensor-probe-label {
 }
 
 .sensor-series-row:has(.sensor-manage-trigger[aria-expanded="true"]) {
-  border-color: color-mix(in srgb, var(--accent-cyan) 34%, var(--glass-border));
-  background: color-mix(in srgb, var(--glass-bg) 82%, rgba(0, 243, 255, 0.025));
+  border-color: color-mix(in srgb, var(--forest-light) 34%, var(--glass-border));
+  background: color-mix(in srgb, var(--glass-bg) 82%, color-mix(in srgb, var(--forest-light) 2.5%, transparent));
 }
 
 .sensor-series-cell {
@@ -464,8 +464,8 @@ input.sensor-probe-label {
 }
 
 .sensor-manage-trigger[aria-expanded="true"] {
-  border-color: color-mix(in srgb, var(--accent-cyan) 32%, var(--glass-border));
-  background: color-mix(in srgb, var(--accent-cyan) 8%, rgba(255, 255, 255, 0.05));
+  border-color: color-mix(in srgb, var(--forest-light) 32%, var(--glass-border));
+  background: color-mix(in srgb, var(--forest-light) 8%, rgba(255, 255, 255, 0.05));
 }
 
 .sensor-manage-trigger[aria-expanded="true"] .sensor-manage-chevron {
@@ -479,7 +479,7 @@ input.sensor-probe-label {
   gap: var(--space-3);
   margin-top: var(--space-1);
   padding: var(--space-3);
-  border: var(--space-hairline) solid color-mix(in srgb, var(--accent-cyan) 22%, var(--glass-border));
+  border: var(--space-hairline) solid color-mix(in srgb, var(--forest-light) 22%, var(--glass-border));
   border-radius: var(--radius-md);
   background: rgba(4, 15, 8, 0.72);
   box-shadow: inset 0 var(--space-hairline) 0 rgba(255, 255, 255, 0.035);

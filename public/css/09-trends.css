@@ -156,6 +156,7 @@
   margin-bottom: var(--space-3);
 }
 
+.sensor-trends-meta:empty,
 .sensor-trends-state:empty,
 .sensor-insights-grid:empty,
 .chart-series-slot:empty,

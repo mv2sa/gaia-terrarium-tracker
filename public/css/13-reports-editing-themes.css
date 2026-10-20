@@ -247,6 +247,8 @@ body.theme-savannah, .overview-card.theme-savannah {
   --card-border: rgba(216, 125, 39, 0.15);
   --text-primary: #f8f1eb;
   --text-secondary: #c9b7a7;
+  --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
+  --control-focus-color: var(--forest-light);
   background: #120902;
 }
 
@@ -264,6 +266,8 @@ body.theme-treebark, .overview-card.theme-treebark {
   --card-border: rgba(169, 116, 63, 0.15);
   --text-primary: #f3ece3;
   --text-secondary: #c4b3a0;
+  --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
+  --control-focus-color: var(--forest-light);
   background: #160e08;
 }
 
@@ -281,5 +285,7 @@ body.theme-wetlands, .overview-card.theme-wetlands {
   --card-border: rgba(63, 191, 154, 0.15);
   --text-primary: #eaf6f1;
   --text-secondary: #a7c4ba;
+  --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
+  --control-focus-color: var(--forest-light);
   background: #03120f;
 }

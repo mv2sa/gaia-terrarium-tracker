@@ -500,7 +500,31 @@ Recorded its new position.</p><button type="button" class="btn secondary">View a
 Recorded its new position.</textarea><div class="caretaker-modal-actions"><button type="button" class="btn primary">Save Note</button><button type="button" class="btn secondary">Close</button></div>
     </section>
   </div></section>
+  <section class="style-guide-shell" aria-labelledby="sg-neutral-chrome-title" data-style-guide-neutral-chrome><div class="style-guide-section glass-card style-guide-neutral-chrome">
+    <h2 id="sg-neutral-chrome-title">Neutral interface accents</h2>
+    <p class="section-desc">Synthetic examples of the approved palette. Settings headings use --section-heading-color; form focus uses --control-focus-color and the existing keyboard ring. Timeline edges use --forest-light. Resident/camera cyan and safety colors remain separate.</p>
+    <div class="reports-form reports-workspace glass-card" data-neutral-reports>
+      <div class="form-group"><label for="sg-neutral-timeframe">Reports timeframe</label><select id="sg-neutral-timeframe" class="custom-select"><option>30 days</option><option>7 days</option></select></div>
+    </div>
+    <article class="glass-card timeline-entry" data-neutral-timeline>
+      <header class="timeline-entry-header"><span class="evidence-source-label">Camera</span><span>19 June 2026 · 12:00 UTC</span></header>
+      <div class="timeline-entry-body"><div class="evidence-thumbnail-error">Synthetic camera example · no photo</div><div class="timeline-photo-copy"><p>Recorded camera evidence</p><p class="evidence-meta">An ordinary source edge is not a detection or welfare status.</p></div></div>
+    </article>
+    <section class="settings-section glass-card" aria-label="Neutral Settings example" data-neutral-settings>
+      <h3>Dashboard Configuration</h3>
+      <h3><button type="button" class="settings-section-toggle" aria-expanded="true" aria-controls="sg-neutral-settings-content"><span class="settings-section-title">Display preferences</span><span class="settings-section-caret icon ph ph-caret-down" aria-hidden="true"></span></button></h3>
+      <div class="settings-section-content" id="sg-neutral-settings-content"><p class="section-desc">Ordinary Settings headings and disclosure titles share neutral emphasis.</p></div>
+    </section>
+    <div class="sensor-trends-header" data-neutral-empty-meta><div><h3>Sensor Telemetry Trends · loading example</h3><p class="section-desc">The empty metadata slot paints nothing and reserves no gap.</p></div><span class="sensor-trends-meta"></span></div>
+    <div class="sensor-trends-header" data-neutral-populated-meta><div><h3>Sensor Telemetry Trends · settled example</h3></div><span class="sensor-trends-meta">24h · hourly averages · 5 usable rows · server authority</span></div>
+  </div></section>
   <script type="module">
+    document.querySelector('[data-neutral-settings] .settings-section-toggle').addEventListener('click', event => {
+      const button = event.currentTarget;
+      const expanded = button.getAttribute('aria-expanded') !== 'true';
+      button.setAttribute('aria-expanded', String(expanded));
+      document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
+    });
     document.getElementById('sg-bioactive').addEventListener('change', event => {
       const fields = document.getElementById('sg-bioactive-fields');
       fields.hidden = !event.target.checked;

@@ -188,7 +188,7 @@
 .timeline-refresh-controls { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .timeline-refresh-controls:has(button:not([hidden])) { margin-bottom: var(--space-4); }
 .timeline-list { display: grid; gap: var(--space-4); }
-.timeline-entry { padding: 0; min-width: 0; border-inline-start: var(--space-0-75) solid var(--accent-cyan); }
+.timeline-entry { padding: 0; min-width: 0; border-inline-start: var(--space-0-75) solid var(--forest-light); }
 .timeline-entry-upload { border-inline-start-color: var(--forest-light); }
 .timeline-entry-note { border-inline-start-color: var(--accent-info); }
 .timeline-entry-header { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; padding: var(--space-3) var(--space-4); border-bottom: var(--space-hairline) solid var(--card-border); font-size: var(--text-sm); color: var(--text-secondary); }

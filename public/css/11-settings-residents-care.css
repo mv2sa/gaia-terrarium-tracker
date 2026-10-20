@@ -200,7 +200,7 @@
 .schedule-table input[type="time"]:focus,
 .schedule-table input[type="number"]:focus,
 .schedule-table select:focus {
-  border-color: var(--accent-cyan);
+  border-color: var(--control-focus-color);
 }
 
 .schedule-preview {

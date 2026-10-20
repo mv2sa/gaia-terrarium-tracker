@@ -17,6 +17,9 @@
   --text-primary: #f1f8f1;
   --text-secondary: #a3b8a3;
   --text-placeholder: #a3b8a3;
+  /* Neutral UI emphasis is separate from resident/camera and chart-series accents. */
+  --section-heading-color: color-mix(in srgb, var(--forest-light) 80%, var(--text-primary));
+  --control-focus-color: var(--forest-light);
   --touch-target-min: 44px;
   /* Button system (Project Picasso PB-02): one explicit line-height for every tier, and the
      fine-pointer height of the small tier. The default tier reuses --touch-target-min. */
@@ -452,4 +455,3 @@ input.switch-input:checked ~ .switch-state::after {
 .ph.ph-play::before { content: "\e3d0"; }
 .ph.ph-pause::before { content: "\e39e"; }
 .ph.ph-question::before { content: "\e3e8"; }
-

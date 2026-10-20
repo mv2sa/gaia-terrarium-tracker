@@ -162,16 +162,16 @@
 .settings-section h3 {
   font-size: var(--text-md);
   font-weight: 600;
-  color: var(--accent-cyan);
+  color: var(--section-heading-color);
   margin: 0;
 }
 
-/* The Settings section-heading cyan above is a card-level heading convention (DESIGN.md accent
+/* The Settings section-heading color above is a card-level heading convention (DESIGN.md accent
    semantics), not a general "any h3 inside Settings" rule. A reusable empty/error-state component
    (e.g. the resident roster's "No active residents" / error-state heading) may render its own h3
    nested arbitrarily deep inside a settings-section without being that card's heading, so it must
    stay the shared neutral --text-primary the component already uses everywhere else instead of
-   inheriting the Settings-only cyan by cascade accident. */
+   inheriting the section-heading emphasis by cascade accident. */
 .settings-section .empty-state h3,
 .settings-section .error-state h3 {
   color: var(--text-primary);
@@ -182,7 +182,7 @@
   border: 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: transparent;
-  color: var(--accent-cyan);
+  color: var(--section-heading-color);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -716,8 +716,8 @@
 .form-group input[type="number"]:focus,
 .form-group textarea:focus,
 .form-group .custom-select:focus {
-  border-color: var(--accent-cyan);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-cyan) 15%, transparent);
+  border-color: var(--control-focus-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--control-focus-color) 15%, transparent);
 }
 
 /* PB-02c follow-up: single-line Settings form controls truncate over-long values with an
