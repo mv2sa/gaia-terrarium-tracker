@@ -156,7 +156,7 @@
 .onboarding-body input:focus,
 .onboarding-body textarea:focus,
 .onboarding-body .custom-select:focus {
-  border-color: var(--accent-cyan);
+  border-color: var(--control-focus-color);
 }
 
 .onboarding-body .req { color: var(--accent-danger); }
@@ -275,4 +275,3 @@ body.modal-open {
     padding-right: 0;
   }
 }
-

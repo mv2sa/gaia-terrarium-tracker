@@ -290,6 +290,24 @@ async function assertWorkspaceLiveRegion(page) {
   await expect(plotStateRegions).toHaveCount(0);
 }
 
+async function assertSensorMetadata(page, text) {
+  const meta = page.locator('#sensor-trends-meta');
+  if (text) {
+    await expect(meta).toBeVisible();
+    await expect(meta).toHaveText(text);
+    return;
+  }
+  await expect(meta).toBeEmpty();
+  await expect(meta).toBeHidden();
+  const geometry = await meta.evaluate(element => ({
+    boxes: element.getClientRects().length,
+    width: element.getBoundingClientRect().width,
+    height: element.getBoundingClientRect().height,
+    headerItems: [...element.parentElement.children].filter(child => getComputedStyle(child).display !== 'none').length
+  }));
+  expect(geometry, 'An empty metadata slot must not paint a pill or reserve a flex item/gap').toEqual({ boxes: 0, width: 0, height: 0, headerItems: 1 });
+}
+
 async function collectLayoutMetrics(page, label) {
   return page.evaluate((metricLabel) => {
     const round = v => Math.round(v * 100) / 100;
@@ -382,6 +400,7 @@ module.exports = {
   createEnvironmentEventsPayload,
   assertAllCardsCovered,
   assertWorkspaceLiveRegion,
+  assertSensorMetadata,
   collectLayoutMetrics,
   createSmokePage,
   routeStandardTrends

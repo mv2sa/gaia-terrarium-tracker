@@ -92,7 +92,7 @@ Plan-scope CSS values must be tokenized: `font-size`, `border-radius`, `margin`,
 | `--accent-info` | Neutral informational state that is not live/camera/resident-specific. |
 | `--forest-light` | Section headings and neutral emphasis. |
 
-Section headings use `--forest-light`. Do not use neon or cyan for heading context unless the heading itself is an active/live/detection status. The established exception is the **Settings tab**: `public/css/10-settings-layout-forms.css` colors every `.settings-section h3` with `--accent-cyan` sitewide (Settings section headings read as the tab's cyan card headers, and `setupSettingsCollapsibles()` additionally turns direct-child section headings into clickable `.settings-section-toggle` disclosure controls). So a new Settings card heading is cyan to match its siblings — do not introduce a one-off forest-light heading beside the cyan Settings headers. The `--forest-light` rule governs section headings outside the Settings tab.
+Section headings use forest-toned neutral emphasis, not neon or resident/camera cyan. Settings card headings and disclosure titles (including specialized overrides) use `--section-heading-color`, a readable blend of `--forest-light` and primary text; nested empty/error headings stay `--text-primary`. Shared form focus uses `--control-focus-color` with the global keyboard ring retained. Timeline card edges use `--forest-light`; note edges keep informational styling. These tokens resolve per enclosure theme without changing chart-series or safety accents. See the [theme accent audit](docs/features/theme-accents.md) for role classifications.
 
 ## Buttons
 

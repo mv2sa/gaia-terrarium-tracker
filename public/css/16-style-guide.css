@@ -3,6 +3,11 @@
   overflow-x: hidden;
 }
 
+.style-guide-neutral-chrome {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .style-guide-shell {
   width: min(1180px, calc(100% - 32px));
   margin: 0 auto;

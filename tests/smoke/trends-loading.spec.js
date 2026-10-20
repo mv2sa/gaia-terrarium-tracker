@@ -1,5 +1,5 @@
 const { expect, test } = require('./smoke-server-fixture');
-const { ALL_CHART_KEYS, seedTrendsWorkspace, createDeterministicWindow, createSensorPayload, createEnvironmentEventsPayload, assertAllCardsCovered, assertWorkspaceLiveRegion, collectLayoutMetrics, createSmokePage, routeStandardTrends } = require('./trends-loading-helpers');
+const { ALL_CHART_KEYS, seedTrendsWorkspace, createDeterministicWindow, createSensorPayload, createEnvironmentEventsPayload, assertAllCardsCovered, assertWorkspaceLiveRegion, assertSensorMetadata, collectLayoutMetrics, createSmokePage, routeStandardTrends } = require('./trends-loading-helpers');
 test.beforeEach(seedTrendsWorkspace);
 const settled = page => expect(page.locator('#sensor-trends-card')).toHaveAttribute('aria-busy', 'false', { timeout: 15000 });
 function gate() { let release; const promise = new Promise(resolve => { release = resolve; }); return { promise, release }; }
@@ -10,9 +10,14 @@ test('sensor first frame stays opaque, dimensioned and announced while data is d
   try {
     await page.goto('/?tab=tab-trends', { waitUntil: 'domcontentloaded' });
     await assertAllCardsCovered(page); await assertWorkspaceLiveRegion(page);
+    const headerCapture = info.outputPath('sensor-metadata-first-frame.png');
+    await page.locator('.sensor-trends-header').screenshot({ path: headerCapture });
+    await info.attach('sensor metadata first frame', { path: headerCapture, contentType: 'image/png' });
+    await assertSensorMetadata(page);
     await expect(page.locator('#trends-workspace-status')).toHaveText('Loading sensor trends…');
     await expect(page.locator('#observation-trends-group')).toHaveCount(0);
     delay.release(); await settled(page);
+    await assertSensorMetadata(page, /hourly averages · 5 usable rows · server authority/);
     for (const key of ALL_CHART_KEYS) await expect(page.locator(`[data-chart-key="${key}"]`)).toHaveAttribute('data-chart-outcome', 'populated');
     expect(consoleErrors).toEqual([]);
   } finally { delay.release(); await cleanup(); }
@@ -83,6 +88,7 @@ test('empty data and missing ambient reference settle into truthful sensor state
     await expect(page.locator('[data-chart-key="sensorTemp"]')).toHaveAttribute('data-chart-outcome', 'empty');
     await expect(page.locator('[data-chart-key="sensorHumidity"]')).toHaveAttribute('data-chart-outcome', 'empty');
     await expect(page.locator('[data-chart-key="sensorDelta"]')).toContainText('Room reference unavailable');
+    await assertSensorMetadata(page, /hourly averages · 0 usable rows · server authority/);
     await assertWorkspaceLiveRegion(page);
   } finally { await cleanup(); }
 });
@@ -93,11 +99,36 @@ test('sensor API failures expose working retry and module failures expose reload
   try {
     await page.goto('/?tab=tab-trends', { waitUntil: 'domcontentloaded' }); await settled(page);
     const card = page.locator('[data-chart-key="sensorTemp"]'); await expect(card).toContainText('Sensor unavailable');
+    await assertSensorMetadata(page, 'Unavailable');
     failed = false; await card.locator('[data-action="retry-trends"]').click(); await settled(page);
     await expect(card).toHaveAttribute('data-chart-outcome', 'populated');
+    await assertSensorMetadata(page, /hourly averages · 5 usable rows · server authority/);
     await page.route('**/app/features/trends/sensor-charts.js*', route => route.abort());
     await page.reload({ waitUntil: 'domcontentloaded' }); await settled(page);
     await expect(card.locator('[data-action="reload-app"]')).toBeVisible();
+  } finally { await cleanup(); }
+});
+test('partial restored cache keeps metadata, coverage and unavailable-source notices', async ({}, info) => {
+  const { page, cleanup } = await createSmokePage(test, info);
+  const sensor = createSensorPayload(createDeterministicWindow(), { ambientAvailable: false });
+  Object.assign(sensor.metadata, { source_policy: 'restored_sensor_cache', live_pi_unavailable: true, cache_partial: true, cache_days: 1, cache_expected_days: 3 });
+  await routeStandardTrends(page, { sensor, env: createEnvironmentEventsPayload(sensor.window, { unavailable: true }) });
+  try {
+    await page.goto('/?tab=tab-trends', { waitUntil: 'domcontentloaded' }); await settled(page);
+    await assertSensorMetadata(page, /hourly averages · 5 usable rows · restored local cache/);
+    const notes = page.locator('#sensor-trends-state');
+    await expect(notes).toContainText('Showing restored sensor history from local cache; live sensor telemetry is unavailable.');
+    await expect(notes).toContainText('Instrumentation gap: restored cache covers 1 of 3 day(s)');
+    await expect(notes).toContainText('Room Reference delta unavailable');
+    await expect(notes).toContainText('Environmental timing unavailable');
+    for (const key of ['sensorTemp', 'sensorHumidity', 'sensorGradient']) {
+      const card = page.locator(`[data-chart-key="${key}"]`);
+      await expect(card).toHaveAttribute('data-chart-outcome', 'partial');
+      await expect(card.locator('[data-chart-slot="notes"]')).toContainText('Partial cache');
+      await expect(card.locator('canvas')).toHaveAttribute('aria-hidden', 'false');
+    }
+    await expect(page.locator('[data-chart-key="sensorDelta"]')).toHaveAttribute('data-chart-outcome', 'unavailable');
+    await assertWorkspaceLiveRegion(page);
   } finally { await cleanup(); }
 });
 test('hidden-tab activation resynchronizes sensor chart geometry', async ({}, info) => {
