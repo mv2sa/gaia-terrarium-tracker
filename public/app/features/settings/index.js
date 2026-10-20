@@ -3,6 +3,7 @@ import { registerUnloadGuard } from '../../core/unload-guard.js';
 import { appState } from '../../app-state.js';
 import {
   anySettingsFormDirty,
+  settingsBlockDetails,
   setupSettingsSubPages,
   setupSettingsCollapsibles,
   activateSettingsSubPage,
@@ -48,7 +49,7 @@ export function bindSettingsControls(ctx, ports, { signal } = {}) {
   const initialSubPage = effectiveCtx?.state?.activeSettingsSubPage ?? appState.activeSettingsSubPage;
   activateSettingsSubPage(initialSubPage);
 
-  registerUnloadGuard('settings-unsaved', () => anySettingsFormDirty());
+  registerUnloadGuard('settings-unsaved', () => anySettingsFormDirty(), settingsBlockDetails);
 
   const options = signal ? { signal } : undefined;
   const doc = ctx?.deps?.document || (typeof document !== 'undefined' ? document : null);

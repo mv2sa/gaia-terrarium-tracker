@@ -3,6 +3,8 @@ import { appState } from '../../app-state.js';
 import * as dirtyTracking from '../../domain/dirty-tracking.js';
 import * as tabUrlState from '../core/tab-url-state.js';
 import { currentRole } from '../auth/role.js';
+import { isSemanticTextControl, trimAsciiWhitespace } from '../../core/form-validation.js';
+import { recordLastBlock } from '../../core/unload-guard.js';
 import {
   BASELINE_SETTINGS_SUBPAGE_IDS,
   SETTINGS_DIRTY_CONTAINER_IDS,
@@ -56,6 +58,17 @@ function settingsDirtyContainer(key) {
   return id ? document.getElementById(id) : null;
 }
 
+function semanticFieldValue(el) {
+  if (el.type === 'checkbox' || el.type === 'radio') {
+    return !!el.checked;
+  }
+  const val = el.value ?? '';
+  if (typeof val === 'string' && isSemanticTextControl(el)) {
+    return trimAsciiWhitespace(val);
+  }
+  return val;
+}
+
 export function snapshotFormFields(container) {
   if (!container) return [];
   return Array.from(container.querySelectorAll('input, select, textarea'))
@@ -64,7 +77,7 @@ export function snapshotFormFields(container) {
       if (el.type === 'checkbox' || el.type === 'radio') {
         return { tag: el.tagName.toLowerCase(), type: el.type, key: el.id || el.name || '', checked: !!el.checked };
       }
-      return { tag: el.tagName.toLowerCase(), type: el.type || '', key: el.id || el.name || '', value: el.value };
+      return { tag: el.tagName.toLowerCase(), type: el.type || '', key: el.id || el.name || '', value: semanticFieldValue(el) };
     });
 }
 
@@ -94,6 +107,10 @@ export function isSettingsFormDirty(key) {
   return tracker.isDirty(currentDirtySnapshot(key));
 }
 
+export function getCleanSettingsSnapshot(key) {
+  return appState.settingsDirtyTrackers?.[key]?.cleanBaseline?.() ?? null;
+}
+
 
 export function anySettingsFormDirty() {
   return Object.keys(SETTINGS_DIRTY_CONTAINER_IDS).some(isSettingsFormDirty);
@@ -120,10 +137,24 @@ export function dirtySettingsLabels(keys = Object.keys(SETTINGS_DIRTY_CONTAINER_
   return keys.filter(key => labels[key] && isSettingsFormDirty(key)).map(key => labels[key]);
 }
 
+export function settingsBlockDetails(keys = Object.keys(SETTINGS_DIRTY_CONTAINER_IDS)) {
+  const names = keys.filter(isSettingsFormDirty);
+  const sensor = names.includes('sensorAssignment');
+  return { owner: sensor ? 'sensors' : 'settings', reason: 'unsaved-changes',
+    fieldRole: sensor ? 'probe' : 'settings-form', lifecycle: 'edit', names };
+}
+
 export async function confirmDiscardSettingsChanges({ reason = 'leave Settings', dirtyKeys = null, resetOnConfirm = true } = {}) {
   const keys = Array.isArray(dirtyKeys) && dirtyKeys.length ? dirtyKeys : Object.keys(SETTINGS_DIRTY_CONTAINER_IDS);
-  if (!keys.some(isSettingsFormDirty)) return true;
+  const activeDirtyKeys = keys.filter(isSettingsFormDirty);
+  if (!activeDirtyKeys.length) return true;
   if (appState.settingsDiscardConfirmInFlight) return false;
+
+  recordLastBlock({
+    ...settingsBlockDetails(keys),
+    surface: 'internal-confirm',
+    lifecycle: 'confirming'
+  });
   const dirtyLabels = dirtySettingsLabels(keys);
   const message = dirtyLabels.length
     ? `You have unsaved changes in ${dirtyLabels.join(', ')}. Discard them and ${reason}?`
@@ -189,6 +220,11 @@ function updateSettingsDirtyIndicator() {
 
 export async function confirmSettingsSubPageSwitch(nextLabel) {
   if (!anySettingsFormDirty()) return true;
+  recordLastBlock({
+    ...settingsBlockDetails(),
+    surface: 'internal-confirm',
+    lifecycle: 'confirming'
+  });
   return call('showConfirmDialog', {
     title: 'Switch Settings page?',
     message: `You have unsaved Settings changes. Switch to ${nextLabel}? Your edits will stay in the form, but they are not saved yet.`,

@@ -40,10 +40,10 @@ function sensorProbeRowHtml(channel, terrariumsRegistry = [], escapeHtml = Strin
          <button type="button" class="btn danger small sensor-probe-remove" onclick="removeSensorProbe(${channel.channel})">Remove probe</button>`
     : '';
   return `
-      <div class="sensor-probe-row${isMissing ? ' missing' : ''}" data-channel="${channel.channel}">
+      <div class="sensor-probe-row${isMissing ? ' missing' : ''}" data-channel="${channel.channel}" data-original-label="${escapeHtml(channel.label || '')}">
         <span class="sensor-probe-channel">Channel ${channel.channel}</span>
         ${field('Terrarium', `<select class="custom-select sensor-probe-terrarium">${options}</select>`)}
-        ${field('Label', `<input type="text" class="sensor-probe-label" maxlength="40" value="${escapeHtml(channel.label || '')}">`)}
+        ${field('Label', `<input type="text" class="sensor-probe-label" maxlength="40" data-preserve-whitespace="true" data-sensor-identity="true" value="${escapeHtml(channel.label || '')}">`)}
         ${faultControls}
       </div>`;
 }
@@ -56,7 +56,11 @@ function sensorAssignmentBodyHtml(channels = [], terrariumsRegistry = [], escape
   return banner + rowsHtml;
 }
 
-const collectAssignedProbes = (rowsData = []) => rowsData.filter(r => r.terrarium).map(r => ({ channel: Number(r.channel), terrarium: r.terrarium, label: String(r.label || '').trim() }));
+const collectAssignedProbes = (rowsData = []) => rowsData.filter(r => r.terrarium).map(r => ({
+  channel: Number(r.channel),
+  terrarium: r.terrarium,
+  label: r.originalLabel !== undefined && r.label === r.originalLabel ? r.label : String(r.label || '').trim()
+}));
 
 function computeHistoryReuseConflicts(normalizedProbes = [], snapshotByChannel = {}) {
   return normalizedProbes.filter(np => {
@@ -332,7 +336,7 @@ ${logical && row.seriesId ? `<span class="sensor-canary-note sensor-assignment-p
 <span class="sensor-canary-note">${terrariumDisplayName(row.originalTerrarium, terrariumsRegistry, escapeHtml)} · channel ${row.originalChannel}</span></div>\
 <div class="sensor-assignment-fields sensor-assignment-fields-existing"${logical ? ' hidden' : ''}>\
 ${field('Channel', `<select class="custom-select sensor-assignment-channel" data-assignment-field="channel" aria-label="Channel for ${rowIdentity}">${channelOptionsHtml(row.channel)}</select>`)}\
-${logical ? `<input type="hidden" data-assignment-field="terrarium" value="${escapeHtml(row.terrarium)}"><input type="hidden" data-assignment-field="label" value="${escapeHtml(row.label)}">` : `${field('Terrarium', `<select class="custom-select" data-assignment-field="terrarium" aria-label="Terrarium for ${rowIdentity}">${editorTerrariumOptionsHtml(terrariumsRegistry, row.terrarium, escapeHtml)}</select>`)}${field('Label', `<input type="text" class="sensor-probe-label" maxlength="40" data-assignment-field="label" value="${escapeHtml(row.label)}" aria-label="Label for ${rowIdentity}">`)}`}\
+${logical ? `<input type="hidden" data-assignment-field="terrarium" value="${escapeHtml(row.terrarium)}"><input type="hidden" data-assignment-field="label" value="${escapeHtml(row.label)}">` : `${field('Terrarium', `<select class="custom-select" data-assignment-field="terrarium" aria-label="Terrarium for ${rowIdentity}">${editorTerrariumOptionsHtml(terrariumsRegistry, row.terrarium, escapeHtml)}</select>`)}${field('Label', `<input type="text" class="sensor-probe-label" maxlength="40" data-assignment-field="label" data-preserve-whitespace="true" data-sensor-identity="true" value="${escapeHtml(row.label)}" aria-label="Label for ${rowIdentity}">`)}`}\
 </div><span class="sensor-assignment-status">${canaryDetectionBadgeHtml(detected)}</span>\
 <span class="sensor-assignment-row-actions">${secondary}<button type="button" class="btn danger small" data-assignment-action="remove-row" aria-label="Remove ${rowIdentity}">Remove</button></span></div>`;
 }

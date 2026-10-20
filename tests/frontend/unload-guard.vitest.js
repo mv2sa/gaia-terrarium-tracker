@@ -77,7 +77,7 @@ describe('unload-guard', () => {
 
     const marker = consumeLastUnloadBlock();
     expect(marker).not.toBeNull();
-    expect(marker.names).toContain('test-a');
+    expect(marker.names).toEqual([]); // Arbitrary registry names still guard, but are never persisted.
     expect(typeof marker.at).toBe('string');
 
     // consume removes the marker

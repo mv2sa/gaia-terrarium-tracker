@@ -299,7 +299,7 @@ describe('logical sensor assignment flows', () => {
     });
 
     mode = 'reassign';
-    await loadSensorAssignment();
+    await loadSensorAssignment({ admit: true });
     await vi.waitFor(() => expect(document.querySelector('[data-assignment-action="reassign"]')).not.toBeNull());
     document.querySelector('[data-assignment-action="reassign"]').click();
     await vi.waitFor(() => expect(document.querySelector('[data-assignment-role="logical-terrarium"]')).not.toBeNull());

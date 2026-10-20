@@ -86,4 +86,13 @@ describe('domain/dirty-tracking', () => {
       enclosureBaseline: { c: 3 }
     })).toBe(true);
   });
+
+  it('cleanBaseline() returns the canonicalized clean baseline or null before/after reset', () => {
+    const tracker = createDirtyTracker();
+    expect(tracker.cleanBaseline()).toBeNull();
+    tracker.markClean({ z: 1, a: 2 });
+    expect(tracker.cleanBaseline()).toEqual({ a: 2, z: 1 });
+    tracker.reset();
+    expect(tracker.cleanBaseline()).toBeNull();
+  });
 });

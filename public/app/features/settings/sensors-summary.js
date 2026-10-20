@@ -252,7 +252,34 @@ function bindSensorSummaryEvents(body, host) {
 function createLegacySensorAssignment(host) {
   function render(scan) { const body = document.getElementById('sensor-assignment-body'), actions = document.getElementById('sensor-assignment-actions'); if (!body) return; const channels = Array.isArray(scan?.channels) ? scan.channels : []; appState.lastSensorScanByChannel = buildSensorScanSnapshot(channels); const html = sensorAssignmentBodyHtml(channels, appState.terrariumsRegistry, host.escapeHtml); if (html === null) { body.innerHTML = '<p class="section-desc">No probes detected on the sensor hub yet. Connect SHT31 probes to the multiplexer and they will appear here.</p>'; if (actions) actions.hidden = true; host.markClean(); return; } body.innerHTML = html; if (actions) actions.hidden = false; host.markClean(); }
   async function resolveHistory(probes, snapshot = appState.lastSensorScanByChannel) { let normalized; try { const response = await fetch('/api/sensors/history/exists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ probes }) }); if (!response.ok) throw new Error('history existence check failed'); const data = await response.json(); normalized = Array.isArray(data?.probes) ? data.probes : []; } catch (_) { host.toast('Could not check for existing sensor history right now. Try saving again in a moment.', 'error'); return { proceed: false }; } const conflicts = computeHistoryReuseConflicts(normalized, snapshot); if (!conflicts.length) return { proceed: true }; const keep = await host.confirm({ title: conflicts.length > 1 ? 'Existing sensor histories found' : 'Existing sensor history found', message: `${conflicts.length > 1 ? 'These labels already have' : 'This label already has'} stored history:\n\n${formatHistoryConflictsList(conflicts)}\n\nKeep this data? New readings will continue the same series.`, icon: '🛰️', confirmLabel: 'Keep & save', cancelLabel: 'Cancel' }); if (!keep) { host.toast('Save cancelled. No sensor assignment changed.', 'info'); return { proceed: false }; } return { proceed: true }; }
-  async function save() { const button = document.getElementById('btn-save-sensor-map'), probes = collectAssignedProbes(Array.from(document.querySelectorAll('#sensor-assignment-body .sensor-probe-row')).map(row => ({ channel: row.dataset.channel, terrarium: row.querySelector('.sensor-probe-terrarium')?.value || '', label: row.querySelector('.sensor-probe-label')?.value || '' }))); if (!(await resolveHistory(probes)).proceed) return; if (button) { button.disabled = true; button.textContent = 'Saving…'; } try { const response = await fetch('/api/sensors/map', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ probes }) }); if (!response.ok) { const data = await response.json().catch(() => ({})); throw new Error(data.code === 'PI_OFFLINE' ? 'Sensor hub is offline.' : data.error || 'Failed to save sensor assignment'); } host.toast('Sensor assignment saved. Changes apply on the next reading cycle (within ~15 min).', 'success'); await host.reload(); } catch (error) { host.toast(error.message, 'error'); } finally { if (button) { button.disabled = false; button.textContent = 'Save Sensor Assignment'; } } }
+  async function save() {
+    const button = document.getElementById('btn-save-sensor-map');
+    const saved = host.captureSaveSnapshot?.();
+    const probes = collectAssignedProbes(Array.from(document.querySelectorAll('#sensor-assignment-body .sensor-probe-row')).map(row => ({
+      channel: row.dataset.channel,
+      terrarium: row.querySelector('.sensor-probe-terrarium')?.value || '',
+      label: row.querySelector('.sensor-probe-label')?.value || '',
+      originalLabel: row.dataset.originalLabel
+    })));
+    host.beginOperation?.();
+    try {
+      if (!(await resolveHistory(probes)).proceed) return;
+      if (button) { button.disabled = true; button.textContent = 'Saving…'; }
+      const response = await fetch('/api/sensors/map', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ probes }) });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.code === 'PI_OFFLINE' ? 'Sensor hub is offline.' : data.error || 'Failed to save sensor assignment');
+      }
+      host.toast('Sensor assignment saved. Changes apply on the next reading cycle (within ~15 min).', 'success');
+      if (host.reloadAfterSave) await host.reloadAfterSave(saved);
+      else await host.reload();
+    } catch (error) {
+      host.toast(error.message, 'error');
+    } finally {
+      host.endOperation?.();
+      if (button) { button.disabled = false; button.textContent = 'Save Sensor Assignment'; }
+    }
+  }
   async function remove(channel) { const row = document.querySelector(`#sensor-assignment-body .sensor-probe-row[data-channel="${channel}"]`), label = (row?.querySelector('.sensor-probe-label')?.value || '').trim(); if (!await host.confirm({ title: `Remove ${label || `channel ${channel}`}?`, message: `Remove ${label ? `“${label}” (channel ${channel})` : `the probe on channel ${channel}`}? This clears its assignment. If the sensor is just unplugged, re-seat it instead — it will reconnect on its own.`, icon: '🛰️', confirmLabel: 'Remove assignment', cancelLabel: 'Cancel', variant: 'danger' })) return; row?.remove(); await save(); }
   return { render, resolveHistory, save, remove };
 }

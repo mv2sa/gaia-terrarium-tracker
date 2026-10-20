@@ -1,5 +1,5 @@
 import { blockingReasons, registerUnloadGuard } from './unload-guard.js';
-import { trimAsciiWhitespace } from './form-validation.js';
+import { isSemanticTextControl, trimAsciiWhitespace } from './form-validation.js';
 
 const IDLE_MS = 4 * 60 * 60 * 1000;
 
@@ -48,7 +48,7 @@ const value = el => ['checkbox', 'radio'].includes(el.type) ? el.checked : el.va
 // the way the app normalizes, so a normalization is never mistaken for unsaved work.
 const comparable = el => {
   const current = value(el) ?? el.textContent;
-  return typeof current === 'string' ? trimAsciiWhitespace(current) : current;
+  return (typeof current === 'string' && isSemanticTextControl(el)) ? trimAsciiWhitespace(current) : current;
 };
 
 function pruneDrafts() {

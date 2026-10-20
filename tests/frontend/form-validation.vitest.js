@@ -162,11 +162,13 @@ describe('core/form-validation', () => {
       expect(document.getElementById('x-error')).toBeNull();
     });
 
-    it('generates a stable id for fields without one', () => {
+    it('allocates a lazy error id for fields without one without mutating field.id', () => {
       const input = field('<input>');
       applyFieldValidity(input, 'bad');
-      expect(input.id).toMatch(/^redline-field-\d+$/);
-      expect(document.getElementById(`${input.id}-error`)).not.toBeNull();
+      expect(input.id).toBe('');
+      const describedBy = input.getAttribute('aria-describedby');
+      expect(describedBy).toMatch(/^redline-error-\d+$/);
+      expect(document.getElementById(describedBy)).not.toBeNull();
     });
   });
 
