@@ -39,6 +39,7 @@ function createKeeperAiRouter({ service, createRouter = express.Router } = {}) {
   router.put('/api/keeper-ai/settings', handler('updateSettings'));
   router.put('/api/keeper-ai/key', handler('setKey'));
   router.delete('/api/keeper-ai/key', handler('deleteKey'));
+  router.get('/api/keeper-ai/models', handler('getCachedModels'));
   router.post('/api/keeper-ai/models', handler('listModels'));
   router.post('/api/keeper-ai/test', handler('runTest'));
   router.post('/api/keeper-ai/reviews/prepare', handler('prepareReview', req => ({ query: req.query })));

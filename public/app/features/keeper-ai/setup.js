@@ -2,7 +2,7 @@ import { requirePorts } from '../../core/ports.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
 import { usageText } from './presentation.js';
 import { confirmKeeperKeyStorage } from './key-consent.js';
-import { clientContractError } from './api.js';
+import { cooldownRemaining, testDisabledReason, updateCooldown, validateCatalog, validationText } from './setup-models.js';
 import { setupStatus as status, clearSetupFeedback, setupError, preserveKeeperHeading, restoreSetupFocus, setupViewport, revealSetupOutcome } from './setup-feedback.js';
 
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
@@ -31,8 +31,7 @@ function canEdit(ctx) {
 function canEnable(ctx) {
   const s = state(ctx), data = s.data;
   return data?.configured === true && Boolean(data.model) && data.validated === true
-    && node(ctx, 'keeper-model').value === data.model
-    && (!['ready', 'empty', 'error'].includes(s.catalogState) || candidate(s, data.model));
+    && node(ctx, 'keeper-model').value === data.model;
 }
 
 function availability(ctx) {
@@ -45,7 +44,8 @@ function availability(ctx) {
   node(ctx, 'keeper-refresh-models').disabled ||= data.configured !== true;
   node(ctx, 'keeper-model').disabled ||= data.configured !== true || !hasCatalog(s);
   node(ctx, 'keeper-save-model').disabled ||= !candidate(s, node(ctx, 'keeper-model').value) || node(ctx, 'keeper-model').value === data.model;
-  node(ctx, 'keeper-test-model').disabled ||= data.configured !== true || !candidate(s, data.model) || node(ctx, 'keeper-model').value !== data.model;
+  node(ctx, 'keeper-test-model').disabled ||= data.configured !== true || !candidate(s, data.model) || node(ctx, 'keeper-model').value !== data.model || cooldownRemaining(ctx) > 0 || data.usage?.calls >= data.daily_limit;
+  node(ctx, 'keeper-test-help').textContent = testDisabledReason(ctx, candidate);
   node(ctx, 'keeper-enabled').disabled ||= data.enabled !== true && !canEnable(ctx);
   node(ctx, 'keeper-settings-retry').disabled = Boolean(s.busy || s.keyConfirmation);
   node(ctx, 'keeper-ai-settings-section').setAttribute('aria-busy', String(Boolean(s.busy)));
@@ -68,7 +68,15 @@ function renderModels(ctx) {
     option.textContent = `${model.name || model.id} · ${model.id}${model.savedOnly ? ' · saved model (read-only)' : ''}${model.input_token_limit ? ` · ${model.input_token_limit} input / ${model.output_token_limit} output tokens` : ''}`;
     select.append(option);
   }
-  select.value = data.model || '';
+  select.value = candidate(s, s.selection) ? s.selection : data.model || '';
+}
+
+function renderModelSelection(ctx) {
+  const s = state(ctx), data = s.data;
+  node(ctx, 'keeper-model-state').textContent = data.model
+    ? `${data.model_name || data.model} · ${validationText(data)}`
+    : hasCatalog(s) ? 'Choose a compatible model and save the selection before testing.' : 'Load model candidates to choose one.';
+  renderModels(ctx);
 }
 
 function render(ctx) {
@@ -79,23 +87,75 @@ function render(ctx) {
   node(ctx, 'keeper-key-entry').hidden = data.configured !== false;
   node(ctx, 'keeper-saved-key-actions').hidden = data.configured !== true;
   node(ctx, 'keeper-key-state').textContent = data.configured ? 'A key is saved. Remove it before connecting a different key.' : 'No key is connected.';
-  node(ctx, 'keeper-model-state').textContent = data.model
-    ? `${data.model_name || data.model} (${data.model}) · ${data.validated ? 'Selected key and model passed the synthetic test.' : 'Not tested with this key and model. AI remains off until tested and explicitly enabled.'}`
-    : hasCatalog(s) ? 'Choose a compatible model and save the selection before testing.' : 'Load model candidates to choose one.';
-  renderModels(ctx);
-  node(ctx, 'keeper-daily-limit').value = data.daily_limit;
+  renderModelSelection(ctx);
+  node(ctx, 'keeper-daily-limit').value = s.limitDraft ?? data.daily_limit;
   node(ctx, 'keeper-enabled').checked = data.enabled === true;
   node(ctx, 'keeper-settings-usage').textContent = usageText(data.usage, data.daily_limit);
   availability(ctx);
 }
 
-async function performSetupAction(ctx, { area = 'settings', action, working, work, success = '', failure = '', recover = true }) {
+function cancelCachedModels(ctx) {
+  const s = state(ctx), request = s.catalogRead;
+  if (!request) return;
+  s.catalogRead = null;
+  request.controller.abort();
+  if (node(ctx, 'keeper-model-status').firstElementChild === request.feedback) status(ctx, '', false, 'model');
+}
+
+function loadCachedModels(ctx) {
+  const s = state(ctx);
+  cancelCachedModels(ctx);
+  const request = { controller: new AbortController(), contextKey: s.ports.getContextKey(), model: s.data.model };
+  s.catalogRead = request;
+  const current = () => s.catalogRead === request && !request.controller.signal.aborted && authorized(s)
+    && request.contextKey === s.ports.getContextKey() && s.data?.configured === true && request.model === s.data.model;
+  const ownsFeedback = () => node(ctx, 'keeper-model-status').firstElementChild === request.feedback;
+  status(ctx, 'Loading saved model choices…', false, 'model');
+  request.feedback = node(ctx, 'keeper-model-status').firstElementChild;
+  request.promise = (async () => {
+    let timer;
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error('Catalog deadline'), { code: 'TIMEOUT' })), 120000); });
+    const cancelled = new Promise(resolve => request.controller.signal.addEventListener('abort', () => resolve(null), { once: true }));
+    try {
+      const catalog = await Promise.race([s.ports.api.cachedModels({ signal: request.controller.signal }), timeout, cancelled]);
+      if (!current()) return;
+      const models = validateCatalog(catalog, true);
+      s.models = models;
+      s.catalogState = models.length ? 'ready' : 'empty';
+      if (ownsFeedback()) status(ctx, models.length ? '' : 'No saved model choices are available. Refresh the list to choose a model.', false, 'model');
+      renderModelSelection(ctx); availability(ctx);
+    } catch (error) {
+      if (!current()) return;
+      if ([401, 403].includes(error?.status)) {
+        invalidateKeeperSettings(ctx, { access: true });
+        status(ctx, setupError(error), true);
+        return;
+      }
+      if (!hasCatalog(s)) s.catalogState = 'error';
+      if (ownsFeedback()) status(ctx, 'Saved model choices could not be loaded. Reload AI settings to try again, or refresh the model list.', true, 'model');
+      renderModelSelection(ctx); availability(ctx);
+      if (error?.code === 'TIMEOUT') request.controller.abort();
+    } finally {
+      clearTimeout(timer);
+      if (s.catalogRead === request) {
+        s.catalogRead = null;
+        if (ownsFeedback()) status(ctx, '', false, 'model');
+        if (!authorized(s) || request.contextKey !== s.ports.getContextKey()) invalidateKeeperSettings(ctx, { access: !authorized(s) });
+      }
+    }
+  })();
+  return request.promise;
+}
+
+async function performSetupAction(ctx, { area = 'settings', action, working, work, success = '', failure = '', recover = true, supersedeCatalog = false }) {
   const s = state(ctx);
   if (!authorized(s)) { invalidateKeeperSettings(ctx, { access: true }); return; }
   if (s.busy || s.keyConfirmation) return;
+  if (supersedeCatalog) cancelCachedModels(ctx);
   const key = s.ports.getContextKey(), generation = ++s.generation;
   s.contextKey = key;
   const current = () => generation === s.generation && key === s.ports.getContextKey() && authorized(s);
+  s.controller?.abort();
   const controller = new AbortController();
   const previousFocus = ctx.deps.document.activeElement;
   const viewport = setupViewport(ctx);
@@ -108,7 +168,10 @@ async function performSetupAction(ctx, { area = 'settings', action, working, wor
     if (!current()) return;
     const data = await s.ports.api.settings({ signal: controller.signal });
     if (!current()) return;
+    if (s.catalogRead && (!data.configured || s.catalogRead.model !== data.model)) cancelCachedModels(ctx);
     s.data = data;
+    if (!data.configured) { s.models = []; s.catalogState = 'idle'; s.selection = null; }
+    updateCooldown(ctx, data, () => availability(ctx));
     render(ctx);
     const result = typeof success === 'function' ? success(data) : success;
     status(ctx, result, result.error === true, area);
@@ -123,7 +186,9 @@ async function performSetupAction(ctx, { area = 'settings', action, working, wor
         catch { /* Canonical state is unknown; lock controls until an explicit reload. */ }
       }
       if (current()) {
+        if (s.catalogRead && (!latest?.configured || s.catalogRead.model !== latest.model)) cancelCachedModels(ctx);
         s.data = latest;
+        if (latest) updateCooldown(ctx, latest, () => availability(ctx));
         render(ctx);
         if (!latest && area !== 'settings') {
           clearSetupFeedback(ctx);
@@ -151,8 +216,9 @@ export async function loadKeeperSettings(ctx) {
   if (!s || !node(ctx, 'keeper-ai-settings-section')) return;
   if (s.contextKey !== undefined && s.contextKey !== s.ports.getContextKey()) invalidateKeeperSettings(ctx);
   if (!authorized(s)) { invalidateKeeperSettings(ctx, { access: true }); return; }
-  if (!s.busy && !s.keyConfirmation) clearSetupFeedback(ctx);
-  await performSetupAction(ctx, { working: 'Loading Keeper AI settings…', work: async () => {}, recover: false });
+  if (!s.busy && !s.keyConfirmation) { cancelCachedModels(ctx); clearSetupFeedback(ctx); }
+  const data = await performSetupAction(ctx, { working: 'Loading Keeper AI settings…', work: async () => {}, recover: false });
+  if (data?.configured && s.data === data && authorized(s) && s.contextKey === s.ports.getContextKey()) await loadCachedModels(ctx);
 }
 
 export function invalidateKeeperSettings(ctx, { access = false } = {}) {
@@ -160,7 +226,9 @@ export function invalidateKeeperSettings(ctx, { access = false } = {}) {
   if (!s) return;
   s.generation++;
   s.controller?.abort();
-  Object.assign(s, { controller: null, keyConfirmation: null, busy: false, data: null, models: [], catalogState: 'idle', contextKey: s.ports.getContextKey() });
+  cancelCachedModels(ctx);
+  clearTimeout(s.cooldownTimer);
+  Object.assign(s, { controller: null, keyConfirmation: null, busy: false, data: null, models: [], selection: null, limitDraft: null, cooldownUntil: 0, catalogState: 'idle', contextKey: s.ports.getContextKey() });
   if (!node(ctx, 'keeper-settings-controls')) return;
   const restoreFocus = node(ctx, 'keeper-settings-controls').contains(ctx.deps.document.activeElement);
   clearKeyEntry(ctx);
@@ -176,7 +244,7 @@ export function invalidateKeeperSettings(ctx, { access = false } = {}) {
 async function refreshCatalog(ctx) {
   const s = state(ctx);
   if (!canEdit(ctx) || s.data.configured !== true) return;
-  s.models = [];
+  cancelCachedModels(ctx);
   s.catalogState = 'loading';
   renderModels(ctx);
   return performSetupAction(ctx, {
@@ -186,10 +254,10 @@ async function refreshCatalog(ctx) {
     work: async (current, signal) => {
       try {
         const catalog = await s.ports.api.models({ signal });
-        if (!Array.isArray(catalog?.models) || !catalog.models.every(model => typeof model.id === 'string' && typeof model.name === 'string')) throw clientContractError('Invalid catalog');
+        validateCatalog(catalog);
         if (current()) { s.models = catalog.models; s.catalogState = catalog.models.length ? 'ready' : 'empty'; }
       } catch (error) {
-        if (current()) s.catalogState = 'error';
+        if (current()) s.catalogState = s.models.length ? 'ready' : 'error';
         throw error;
       }
     },
@@ -228,11 +296,11 @@ async function saveKey(ctx) {
   clearKeyEntry(ctx);
   clearSetupFeedback(ctx);
   const write = performSetupAction(ctx, {
-    area: 'key', failure: 'The key could not be saved.',
+    area: 'key', failure: 'The key could not be saved.', supersedeCatalog: true,
     working: 'Saving the key. AI will remain off…', success: 'Key saved. Loading compatible model candidates next.',
     work: async (current, signal) => {
       await s.ports.api.saveKey({ key, consent: true }, { signal });
-      if (current()) { s.models = []; s.catalogState = 'idle'; node(ctx, 'keeper-data-use').open = false; s.ports.configurationChanged(); }
+      if (current()) { s.models = []; s.selection = null; s.catalogState = 'idle'; node(ctx, 'keeper-data-use').open = false; s.ports.configurationChanged(); }
     }
   });
   const writeGeneration = s.generation;
@@ -249,11 +317,11 @@ async function removeKey(ctx) {
   const confirmed = await s.ports.showConfirmDialog({ title: 'Remove the Keeper AI key?', message: 'This deletes the saved Gemini key, disables Keeper AI, and ends current AI reviews. Saved reports and care records remain unchanged.', confirmLabel: 'Remove key', cancelLabel: 'Keep key', variant: 'danger' });
   if (!confirmed || !canEdit(ctx) || key !== s.ports.getContextKey() || generation !== s.generation) return;
   await performSetupAction(ctx, {
-    area: 'key', failure: 'The saved key could not be removed.',
+    area: 'key', failure: 'The saved key could not be removed.', supersedeCatalog: true,
     working: 'Removing the key…', success: 'Key removed. Keeper AI is off. Reports and care records are unchanged.',
     work: async (current, signal) => {
       await s.ports.api.removeKey({ signal });
-      if (current()) { clearKeyEntry(ctx); clearSetupFeedback(ctx); s.models = []; s.catalogState = 'idle'; s.ports.configurationChanged(); }
+      if (current()) { clearKeyEntry(ctx); clearSetupFeedback(ctx); s.models = []; s.selection = null; s.catalogState = 'idle'; s.ports.configurationChanged(); }
     }
   });
 }
@@ -263,9 +331,9 @@ function saveModel(ctx) {
   if (!canEdit(ctx)) return;
   if (s.data.configured !== true || !candidate(s, model) || model === s.data.model) { status(ctx, 'Choose a compatible model from the loaded candidates first.', true, 'model'); return; }
   return performSetupAction(ctx, {
-    area: 'model', failure: 'The selected model could not be saved.',
+    area: 'model', failure: 'The selected model could not be saved.', supersedeCatalog: true,
     working: 'Saving the selected model and disabling AI…', success: 'Model saved. Test this exact key and model, then explicitly enable AI.',
-    work: async (current, signal) => { await s.ports.api.updateSettings({ model }, { signal }); if (current()) { status(ctx, '', false, 'enable'); s.ports.configurationChanged(); } }
+    work: async (current, signal) => { await s.ports.api.updateSettings({ model }, { signal }); if (current()) { s.selection = model; status(ctx, '', false, 'enable'); s.ports.configurationChanged(); } }
   });
 }
 
@@ -274,6 +342,7 @@ async function testModel(ctx) {
   if (!canEdit(ctx)) return;
   const model = s.data.model;
   if (s.data.configured !== true || !candidate(s, model) || node(ctx, 'keeper-model').value !== model) { status(ctx, 'Load compatible candidates and save the selected model before testing.', true, 'model'); return; }
+  if (cooldownRemaining(ctx) || s.data.usage.calls >= s.data.daily_limit) { availability(ctx); return; }
   status(ctx, '', false, 'enable');
   return performSetupAction(ctx, {
     area: 'model', action: 'test',
@@ -297,7 +366,7 @@ function saveLimit(ctx) {
   const error = Number.isSafeInteger(dailyLimit) && dailyLimit > 0 ? '' : 'Enter a positive whole number of provider requests per day.';
   applyFieldValidity(field, error);
   if (error) { field.focus(); return; }
-  return performSetupAction(ctx, { area: 'limit', failure: 'The daily provider request limit could not be saved.', working: 'Saving the daily provider request limit…', success: 'Daily provider request limit saved.', work: (_current, signal) => state(ctx).ports.api.updateSettings({ daily_limit: dailyLimit }, { signal }) });
+  return performSetupAction(ctx, { area: 'limit', failure: 'The daily provider request limit could not be saved.', working: 'Saving the daily provider request limit…', success: 'Daily provider request limit saved.', work: async (current, signal) => { await state(ctx).ports.api.updateSettings({ daily_limit: dailyLimit }, { signal }); if (current()) state(ctx).limitDraft = null; } });
 }
 
 function toggleEnabled(ctx) {
@@ -318,7 +387,7 @@ export function bindKeeperSettings(ctx, ports, { signal } = {}) {
   ctx.state.keeperSettings ||= { generation: 0, busy: false, data: null, models: [], catalogState: 'idle' };
   const s = state(ctx);
   s.ports = Object.freeze({ ...requirePorts('Keeper settings', ports, ['isAuthenticated', 'isOwner', 'isDemo', 'getContextKey', 'configurationChanged', 'showConfirmDialog', 'showToast']),
-    api: requirePorts('Keeper settings API', ports.api, ['settings', 'saveKey', 'removeKey', 'models', 'updateSettings', 'test']) });
+    api: requirePorts('Keeper settings API', ports.api, ['settings', 'saveKey', 'removeKey', 'models', 'cachedModels', 'updateSettings', 'test']) });
   const root = node(ctx, 'keeper-ai-settings-section');
   if (!root || s.bound || signal?.aborted) return;
   s.bound = true;
@@ -334,9 +403,13 @@ export function bindKeeperSettings(ctx, ports, { signal } = {}) {
   node(ctx, 'keeper-limit-form').addEventListener('submit', event => { event.preventDefault(); void saveLimit(ctx); }, options);
   node(ctx, 'keeper-model').addEventListener('change', () => {
     if (!canEdit(ctx)) return;
+    s.selection = node(ctx, 'keeper-model').value;
     availability(ctx);
     status(ctx, node(ctx, 'keeper-model').value !== s.data.model ? 'Selection not saved. Saving a different model disables AI and requires a new test.' : 'The saved model is selected.', false, 'model');
   }, options);
-  root.addEventListener('input', event => { if (event.target.matches('input')) clearFieldValidity(event.target); }, options);
+  root.addEventListener('input', event => {
+    if (event.target.matches('input')) clearFieldValidity(event.target);
+    if (event.target.id === 'keeper-daily-limit') s.limitDraft = event.target.value;
+  }, options);
   signal?.addEventListener('abort', () => { s.bound = false; invalidateKeeperSettings(ctx); }, { once: true });
 }

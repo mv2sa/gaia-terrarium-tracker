@@ -1,8 +1,10 @@
 import { requirePorts } from '../../core/ports.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
-import { keeperError, manifestHtml, turnHtml, usageText, validatePrepared, validateTurn } from './presentation.js';
+import { keeperError, manifestHtml, reviewAvailability, validatePrepared, validateTurn } from './presentation.js';
 import { evidenceHtml } from './evidence.js';
 import { clientContractError } from './api.js';
+import { actionViewport, finishReviewProgress, placeReviewFeedback, renderReviewError, revealReviewFeedback, stillAtAction } from './review-feedback.js';
+import { publishKeeperTurn } from './review-turn.js';
 
 const PRESETS = Object.freeze({ overview: 'Find meaningful patterns and connections in this saved report, explain the supporting facts and evidence limits, and point out what I might have overlooked. Do not invent statistics or assume causes.',
   changed: 'What changed in this report? Connect recorded trends and changes only where this saved snapshot supports them.',
@@ -65,24 +67,9 @@ export function initKeeperReview(ctx, ports) {
 }
 
 function setMessage(ctx, id, message) {
+  if (id === 'keeper-error') { renderReviewError(ctx, message); return; }
   const el = node(ctx, id);
   if (el) { el.textContent = message; el.hidden = !message; }
-}
-
-function availability(ctx) {
-  const c = context(ctx);
-  const s = view(ctx).status;
-  if (c.blocked) return 'Resolve the report scope above before preparing a review.';
-  if (!allowed(ctx)) return 'Keeper AI requires sign-in as an Owner or Keeper. Reports and downloads remain available.';
-  if (c.snapshot && c.snapshot.scope?.id !== c.scopeId) return 'The selected enclosure has changed. Load its saved report above before preparing a review.';
-  if (!c.snapshot?.report || (!c.demo && c.snapshot.status !== 'saved')) return 'Generate or load a saved report above before preparing a review.';
-  if (c.demo) return 'Synthetic demo · this review runs locally. No key, Google request, or real record is used.';
-  if (!s) return 'AI availability has not loaded. Reopen Reports to check again.';
-  if (!s.configured) return 'Keeper AI is not available, set it up in Keeper AI Settings.';
-  if (!s.validated) return 'The saved key and model need a successful test in Keeper AI Settings before a review can run.';
-  if (!s.enabled) return 'Keeper AI is off. The Owner can enable it in Keeper AI Settings. Your report and download are still available.';
-  if (s.usage?.calls >= s.daily_limit) return 'The daily provider request limit has been reached. Reviews can resume on the next usage day.';
-  return 'Ready to prepare a review of the saved snapshot shown above.';
 }
 
 function ready(ctx) {
@@ -94,7 +81,7 @@ function renderKeeperAvailability(ctx) {
   const v = view(ctx);
   if (!v?.ports || !node(ctx, 'keeper-review')) return;
   const c = context(ctx);
-  setMessage(ctx, 'keeper-availability', [v.snapshotNotice, availability(ctx)].filter(Boolean).join(' '));
+  setMessage(ctx, 'keeper-availability', [v.snapshotNotice, reviewAvailability(c, v.status, allowed(ctx))].filter(Boolean).join(' '));
   node(ctx, 'keeper-prepare-form').hidden = !ready(ctx) || Boolean(v.prepared);
   const report = c.snapshot?.report;
   setMessage(ctx, 'keeper-pinned', report ? `Using ${report.scope.name} · ${report.period.startDate} – ${report.period.endDate} · ${report.period.timezone} · ${c.demo ? 'synthetic snapshot' : `saved ${c.snapshot.saved_at}`}. The controls above do not change this snapshot.` : '');
@@ -107,7 +94,7 @@ function releaseContext(ctx, prepared, scopeId, local, identityKey) {
   }
 }
 
-export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false } = {}) {
+export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false, refresh = true } = {}) {
   const v = view(ctx);
   if (!v?.ports) return;
   const hadReview = Boolean(v.prepared || v.busy);
@@ -134,8 +121,10 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false 
   if (hadReview && reason === 'snapshot') v.snapshotNotice = 'The displayed report changed, so the previous AI review has ended. Prepare a new review of the saved snapshot now shown above.';
   if (!node(ctx, 'keeper-review')) return;
   node(ctx, 'keeper-review').setAttribute('aria-busy', 'false');
-  for (const id of ['keeper-manifest', 'keeper-conversation', 'keeper-working', 'keeper-error', 'keeper-usage']) node(ctx, id).hidden = true;
+  node(ctx, 'keeper-review').append(node(ctx, 'keeper-action-feedback'));
+  for (const id of ['keeper-manifest', 'keeper-conversation', 'keeper-working', 'keeper-error', 'keeper-usage', 'keeper-pending-question', 'keeper-response-ready']) node(ctx, id).hidden = true;
   for (const id of ['keeper-transcript', 'keeper-manifest-content']) node(ctx, id).replaceChildren();
+  node(ctx, 'keeper-pending-question').textContent = '';
   for (const id of ['keeper-question', 'keeper-followup']) { node(ctx, id).value = ''; clearFieldValidity(node(ctx, id)); }
   node(ctx, 'keeper-send-consent').checked = false;
   node(ctx, 'keeper-include-notes').checked = false;
@@ -145,9 +134,10 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false 
   setBusy(ctx, false);
   renderKeeperAvailability(ctx);
   if (v.statusError) setMessage(ctx, 'keeper-error', v.statusError);
-  if (hadReview && reason === 'settings') setMessage(ctx, 'keeper-availability', 'AI settings changed, so the previous review has ended. Check AI availability before preparing a new review.');
+  if (hadReview && reason === 'settings') setMessage(ctx, 'keeper-availability', 'AI settings changed, so the previous review has ended. Availability will refresh when you return to Reports.');
   if (reason === 'expired') setMessage(ctx, 'keeper-error', 'This review has expired and its conversation has ended. Prepare a new review of the displayed saved report.');
-  if (restoreFocus) node(ctx, 'keeper-review-heading').focus();
+  if (restoreFocus) node(ctx, 'keeper-review-heading').focus({ preventScroll: reason !== 'restart' });
+  if (refresh && reason === 'settings' && v.ports.getActiveTabId() === 'tab-reports') void enterKeeperReview(ctx);
 }
 
 export function keeperSnapshotChanged(ctx) {
@@ -156,9 +146,7 @@ export function keeperSnapshotChanged(ctx) {
   if (!v.status && v.statusContext !== statusContext(ctx) && v.ports.getActiveTabId() === 'tab-reports') void enterKeeperReview(ctx);
 }
 
-function statusContext(ctx) {
-  return JSON.stringify([identity(context(ctx)), view(ctx).ports.getIdentityKey()]);
-}
+const statusContext = ctx => JSON.stringify([identity(context(ctx)), view(ctx).ports.getIdentityKey()]);
 
 export async function enterKeeperReview(ctx) {
   const v = view(ctx);
@@ -183,12 +171,13 @@ export async function enterKeeperReview(ctx) {
     try {
       const status = await v.ports.api.status({ signal: request.controller.signal });
       if (!current()) return;
-      if (v.prepared && (status.model !== v.status?.model || !status.enabled || !status.validated)) invalidateKeeperReview(ctx, { reason: 'settings' });
+      if (v.prepared && (status.model !== v.status?.model || !status.enabled || !status.validated)) invalidateKeeperReview(ctx, { reason: 'settings', refresh: false });
       v.status = status;
       renderKeeperAvailability(ctx);
     } catch (error) {
       if (current()) {
         if (invalidateRejectedContext(ctx, error)) return;
+        if (error?.code === 'RESPONSE_INVALID') invalidateKeeperReview(ctx, { reason: 'settings', refresh: false });
         v.statusError = keeperError(error);
         setMessage(ctx, 'keeper-error', v.statusError);
       }
@@ -204,10 +193,12 @@ function setBusy(ctx, busy, message = '') {
   const v = view(ctx);
   v.busy = busy;
   node(ctx, 'keeper-review').setAttribute('aria-busy', String(busy));
-  for (const id of ['keeper-recheck', 'keeper-prepare', 'keeper-preset', 'keeper-question', 'keeper-include-notes', 'keeper-followup', 'keeper-send-consent']) node(ctx, id).disabled = busy;
+  for (const id of ['keeper-prepare', 'keeper-preset', 'keeper-question', 'keeper-include-notes', 'keeper-followup', 'keeper-send-consent']) node(ctx, id).disabled = busy;
   node(ctx, 'keeper-generate').disabled = busy || v.sendBlocked || !node(ctx, 'keeper-send-consent').checked;
   node(ctx, 'keeper-send-followup').disabled = busy || v.sendBlocked || v.remaining === 0;
   setMessage(ctx, 'keeper-working', message);
+  for (const [action, id] of [['prepare', 'keeper-prepare'], ['initial', 'keeper-generate'], ['followup', 'keeper-send-followup']]) node(ctx, id).setAttribute('aria-busy', String(busy && v.activeAction === action));
+  node(ctx, 'keeper-followup-form').setAttribute('aria-busy', String(busy && v.activeAction === 'followup'));
 }
 
 function validQuestion(field) {
@@ -227,11 +218,14 @@ function armExpiry(ctx) {
   v.expiryTimer = setTimeout(() => invalidateKeeperReview(ctx, { reason: 'expired' }), Math.max(0, expires - now));
 }
 
-async function operation(ctx, message, work, publish) {
+async function operation(ctx, message, work, publish, action = 'prepare', question = '') {
   if (!ensureAccess(ctx)) return;
   const v = view(ctx), generation = ++v.generation, c = context(ctx), key = identity(c), snapshot = c.snapshot;
   const session = v.ports.getIdentityKey();
   const controller = new AbortController();
+  const lease = actionViewport(ctx, action);
+  v.activeAction = action;
+  placeReviewFeedback(ctx, action, question);
   v.controller = controller;
   const current = () => generation === v.generation && key === identity(context(ctx)) && snapshot === context(ctx).snapshot
     && allowed(ctx) && session === v.ports.getIdentityKey() && v.ports.getActiveTabId() === 'tab-reports';
@@ -241,9 +235,11 @@ async function operation(ctx, message, work, publish) {
   }, 120000); });
   setMessage(ctx, 'keeper-error', '');
   setBusy(ctx, true, message);
+  lease.y = ctx.deps.document.defaultView.scrollY;
+  revealReviewFeedback(ctx, node(ctx, 'keeper-working'), lease);
   try {
     const result = await Promise.race([work(controller.signal, current), timeout]);
-    if (current()) publish(result);
+    if (current()) { finishReviewProgress(ctx, lease, () => setBusy(ctx, false)); publish(result, lease); }
   } catch (error) {
     if (current()) {
       const authLost = authorizationFailure(error), code = String(error?.code || '');
@@ -253,12 +249,19 @@ async function operation(ctx, message, work, publish) {
       } else if (contextFailure(error)) {
         invalidateKeeperReview(ctx, { reason: 'expired' });
       } else if (/FOLLOWUP|TOKEN|DAILY|BUDGET|REQUEST_LIMIT/.test(code)) v.sendBlocked = true;
-      setMessage(ctx, 'keeper-error', message);
+      finishReviewProgress(ctx, lease, () => {
+        setBusy(ctx, false); setMessage(ctx, 'keeper-error', message);
+        node(ctx, 'keeper-pending-question').hidden = true;
+      });
+      revealReviewFeedback(ctx, node(ctx, 'keeper-error'), lease);
     }
   } finally {
     clearTimeout(timer);
     if (generation === v.generation && (!allowed(ctx) || session !== v.ports.getIdentityKey())) invalidateKeeperReview(ctx, { reason: 'auth' });
-    if (current()) { v.controller = null; setBusy(ctx, false); }
+    if (current()) {
+      v.controller = null; setBusy(ctx, false);
+      if (stillAtAction(ctx, lease) && lease.focus?.isConnected && !lease.focus.closest('[hidden]') && !lease.focus.disabled) lease.focus.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -280,7 +283,7 @@ async function prepare(ctx) {
     catch (error) { releaseContext(ctx, data, c.scopeId, c.demo, session); throw error; }
     if (prepared.manifest.notes_included !== includeNotes) { releaseContext(ctx, prepared, c.scopeId, c.demo, session); throw clientContractError('Notes choice mismatch'); }
     return prepared;
-  }, data => {
+  }, (data, lease) => {
     Object.assign(v, { prepared: data, question, scopeId: c.scopeId, pinned: c.snapshot, started: Date.now(), remaining: 10, local: c.demo });
     node(ctx, 'keeper-manifest-content').innerHTML = manifestHtml(data.manifest, question);
     node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to Google.' : 'Your question and the selected report data will be sent to Google for this review and any follow-ups you choose to send. No photos are included.';
@@ -289,7 +292,13 @@ async function prepare(ctx) {
     node(ctx, 'keeper-manifest').hidden = false;
     node(ctx, 'keeper-send-consent').checked = false;
     node(ctx, 'keeper-prepare-form').hidden = true;
-    node(ctx, 'keeper-manifest-heading').focus();
+    node(ctx, 'keeper-manifest').append(node(ctx, 'keeper-action-feedback'));
+    node(ctx, 'keeper-pending-question').hidden = true;
+    if (stillAtAction(ctx, lease)) {
+      node(ctx, 'keeper-manifest-heading').focus({ preventScroll: true });
+      lease.focus = node(ctx, 'keeper-manifest-heading');
+      revealReviewFeedback(ctx, lease.focus, lease);
+    }
     armExpiry(ctx);
   });
 }
@@ -300,7 +309,7 @@ async function sendTurn(ctx, followup = false) {
   if (v.busy || v.sendBlocked || !v.prepared || (followup && (v.remaining === 0 || !validQuestion(field)))
     || (!followup && !node(ctx, 'keeper-send-consent').checked)) return;
   const question = followup ? field.value : v.question;
-  await operation(ctx, context(ctx).demo ? 'Preparing a local synthetic response. No provider request is running.' : 'Reviewing the selected report. This can take a little while. No automatic retry will run.', async (signal, current) => {
+  await operation(ctx, context(ctx).demo ? 'Preparing a local synthetic response. No provider request is running.' : 'Reviewing the selected report. This can take a little while.', async (signal, current) => {
     const data = await v.ports.api.turn({ scopeId: v.scopeId, reviewId: v.prepared.review_id, question, signal });
     if (!current()) return null;
     validateTurn(data, v.prepared);
@@ -316,26 +325,10 @@ async function sendTurn(ctx, followup = false) {
       }
     }
     return data;
-  }, data => {
-    node(ctx, 'keeper-transcript').insertAdjacentHTML('beforeend', turnHtml(data, question, v.turns));
-    node(ctx, 'keeper-conversation').hidden = false;
-    node(ctx, 'keeper-manifest').hidden = true;
-    node(ctx, `keeper-answer-${v.turns}`).focus();
-    v.turns++;
-    v.remaining = data.remaining_followups;
-    field.value = '';
-    const limits = v.prepared.limits || v.status?.limits || {};
-    node(ctx, 'keeper-followup-context').textContent = `${v.remaining} of ${limits.followups || 10} follow-ups remaining · ${limits.input_tokens || 16000} input-token / ${limits.output_tokens || 2000} output-token limit · ${limits.idle_minutes || 30} minutes idle / ${limits.lifetime_minutes || 120} minutes total. ${v.prepared.manifest.notes_included ? 'Notes included.' : 'Notes excluded.'}`;
-    if (data.currentStatus) v.status = data.currentStatus;
-    const responseTokens = data.usageTotalsUnavailable ? ['prompt', 'output', 'thinking'].map(kind => {
-      const count = data.usage?.[`${kind}_tokens`];
-      return `${Number.isFinite(count) ? count : 'Unreported'} ${kind} tokens`;
-    }).join(' · ') : '';
-    setMessage(ctx, 'keeper-usage', data.usageTotalsUnavailable
-      ? `Daily provider usage totals are unavailable. This response: ${responseTokens}.`
-      : usageText(data.currentStatus?.usage || data.usage, v.status?.daily_limit));
+  }, (data, lease) => {
+    publishKeeperTurn(ctx, data, question, followup, lease);
     armExpiry(ctx);
-  });
+  }, followup ? 'followup' : 'initial', question);
 }
 
 async function inspectEvidence(ctx, button) {
@@ -374,7 +367,6 @@ export function bindKeeperReview(ctx, ports, { signal } = {}) {
   node(ctx, 'keeper-prepare-form').addEventListener('submit', event => { event.preventDefault(); void prepare(ctx); }, options);
   node(ctx, 'keeper-followup-form').addEventListener('submit', event => { event.preventDefault(); void sendTurn(ctx, true); }, options);
   node(ctx, 'keeper-generate').addEventListener('click', () => { void sendTurn(ctx); }, options);
-  node(ctx, 'keeper-recheck').addEventListener('click', () => { void enterKeeperReview(ctx); }, options);
   node(ctx, 'keeper-send-consent').addEventListener('change', () => { node(ctx, 'keeper-generate').disabled = view(ctx).busy || view(ctx).sendBlocked || !node(ctx, 'keeper-send-consent').checked; }, options);
   node(ctx, 'keeper-preset').addEventListener('change', () => {
     node(ctx, 'keeper-custom-field').hidden = node(ctx, 'keeper-preset').value !== 'custom';
@@ -382,6 +374,10 @@ export function bindKeeperReview(ctx, ports, { signal } = {}) {
   }, options);
   root.addEventListener('input', event => { if (event.target.matches('textarea')) clearFieldValidity(event.target); }, options);
   root.addEventListener('click', event => {
+    if (event.target.closest('[data-keeper-read-latest]')) {
+      const target = node(ctx, `keeper-answer-${view(ctx).turns - 1}`);
+      if (target) { target.focus({ preventScroll: true }); revealReviewFeedback(ctx, target, actionViewport(ctx, 'read')); }
+    }
     if (event.target.closest('[data-keeper-restart]')) invalidateKeeperReview(ctx, { reason: 'restart', focus: true });
     const button = event.target.closest('[data-keeper-evidence]');
     if (button) void inspectEvidence(ctx, button);

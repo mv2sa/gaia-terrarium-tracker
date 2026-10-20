@@ -2,14 +2,142 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Reports 3.16.1 deployed healthy after 39 local gates and independent review; live Owner report/Android acceptance remains separate."
-next: "Owner checks 90-day/year generation and Android background/resume; Keeper model retest and enablement remain Owner-controlled."
+current: "Owner-feedback correction: setup and mobile focused checks pass; quantitative evidence remediation and independent review underway."
+next: "Finish independent backend review, exact integrated local gate and app-only delivery; private model retest remains Owner-controlled."
 updated: "2026-10-19"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Keeper AI setup and conversation correction (2026-10-19)
+
+The Owner approved implementation, verification, independent review, necessary PRs/merges,
+documentation, milestone app-only deployment and safe cleanup for this feedback. Parent remains
+integration and final-validation owner. An external worktree preserves unrelated primary-checkout
+recovery changes and artwork. No provider calls, private key/report/transcript inspection, AI
+activation, hardware/recovery activation, migrations or unrelated operational changes are authorized.
+
+**Observable outcome:** a saved setup remains usable after reopening; required retests and cooldowns
+are explained beside their controls; valid recorded quantities are accepted without weakening
+quantity/citation/policy checks; concise answers help identify the next saved evidence to inspect;
+follow-up loading, results and failures remain visible at the action rather than the card's top.
+Remove availability-check/retry boilerplate, retain manual-only sends, improve restart CTA and spacing.
+
+**Shared contract:** Owner-only cached model GET exposes the same four sanitized candidate fields
+as explicit discovery, only for the current key revision, with zero provider dispatch. Status/settings
+add a closed validation reason and account-scoped remaining cooldown. Discovery, synthetic testing
+and review requests still count toward the daily cap; key removal cannot bypass the runtime pause.
+Changed response validation requires a new Owner synthetic test and explicit enablement, not silent
+activation. Existing keys, usage, arbitrary enclosures and immutable pinned evidence remain protected.
+
+**Lanes:** backend setup/quantity implementation `ses_ea8bfc4d2ffe6Xy2eRGMuTxQ0J` owns Keeper
+backend helpers/service/router and tests; designer `ses_ea8bfc4c6ffeltXye8JycPOj1r` owns Keeper
+browser sources, generated assets and frontend/browser/visual tests. Read-only quantity analysis
+`ses_ea8bfc4bbffemk8wPdyudQeXhx` and delivery reconnaissance
+`ses_ea8bfc412ffes88JZfJVIOQJOx` are reconciled. Independent frontend reviewer
+`ses_ea8a70a9fffeLQsdEJ2my7edLW` is active; backend review follows terminal remediation.
+Parent owns feature contracts, tracker, composition reconciliation, final gates and delivery.
+
+**Evidence:** unchanged focused baseline passed four frontend suites / 235 tests and four backend
+suites / 55 tests. Parent inspected implementation artifacts and reran backend acceptance (five
+suites / 177 tests plus lint/architecture) and frontend acceptance (six suites / 277 tests, build,
+bundle, 19 browser journeys and six selected visuals), all passing. Three intentional Keeper
+style-guide baselines changed. Borrowed dependencies establish focused evidence only; controlled
+toolset preparation is running separately. Full integrated acceptance is not yet established.
+
+Parent networkless probes reproduced a numeric source-name false rejection and two false accepts:
+an incorrect unit inside parentheses and a Unicode minus before a positive recorded reading.
+Read-only producer-backed analysis also found missing timer-duration and daily-consistency mappings
+and ambiguous numbered minimum headings. These are must-fix now, not permission to mine arbitrary
+metadata or relax citation/numeric checks. The private Owner response's exact cause is unestablished.
+The validator remains a bounded lexical/quantity guard, not proof of natural-language entailment;
+synthetic compatible answers do not establish provider reliability or physical-device acceptance.
+
+**Monitoring:** completion hooks are available, but exposed tools do not establish the requested
+five-minute host-watchdog coverage. No recurring sessions, monitoring agents, polling loops or
+OpenCode/OpenChamber modifications substitute for unsupported coverage.
+
+**Owed next:** quantity correction and its negative controls, independent review/remediation,
+exact integrated `npm run ci:all`, normal immutable reservation/PR/merge/publication, reviewed
+topology-preserving image-only deployment, version/health/rollback evidence and safe cleanup.
+Real Android/screen-reader/provider acceptance remains explicitly separate and Owner-controlled.
+
+**Review and preparation checkpoint:** independent frontend review rejected the first candidate:
+an independent Settings action aborted a slow saved-catalog read, leaving a false loading message
+and disabled model controls. Parent inspected the actual lifecycle and reran 277 passing tests;
+those tests lacked action-during-cache-read coverage. The designer is correcting the read ownership
+and adding the regression before re-review. A matching model receipt must also not become reusable
+merely by switching away and back; the backend correction includes explicit invalidation coverage.
+Controlled preparation stopped on missing system ShellCheck. Preserved caller-owned tool binaries
+are available for supported explicit preparation; no privileged command or gate waiver is used.
+Private delivery-preparation lane `ses_ea8a255d8ffeN4ufBnutZM6dlA` owns only a new draft evidence
+directory, never repository source or production state. Parent independently verified the live
+3.16.1 version/revision/format and healthy canonical application. Target reservation, final identity,
+review, full-gate, merge, publication and apply are still outstanding.
+
+Supported retirement preserved the incomplete toolset after checking no preparation/full-gate locks
+or live consumers. Fresh preparation under local umask `0077` succeeded with preserved explicit
+ShellCheck/Hadolint inputs. Parent independently resolved 39,572 fingerprinted files / 2,167,069,318
+bytes, toolchain digest `c3c34220696281fbc3f6db2890b1bd637227483dec56b337391cc3b1136c5547`
+and dependency digest `1e6d88b5a3492bd44e4c6cc95de1f420cd57ed32e8583c3bb1ff156c768b10de`.
+This is verified preparation, not product acceptance; the exact integrated gate remains owed.
+
+Parent inspected and independently verified the designer's cache-read ownership correction: six
+frontend suites / 286 tests, build/bundle and 19 browser journeys pass. The 320px/200%-text journey
+now performs a daily-limit save during the held cached GET, releases it, verifies usable model
+controls and retained save feedback, and proves no provider catalog POST occurred. Independent
+re-review and synthetic screenshot inspection are active; real device/screen-reader acceptance is
+not claimed. The full frontend coverage run is separate from this focused evidence.
+
+Independent screenshot inspection found the daily-cap error and restart action visible at the
+composer without overlap. A whole-page downscaled image initially looked too small; parent verified
+its dimensions and supplied an unscaled 290px-wide crop. Re-inspection found readable wrapping and
+no material clipping/overflow in the visible region. This static evidence does not establish unseen
+content, live focus/scroll, real mobile touch, screen-reader announcements or provider behavior.
+
+Independent frontend re-review approved the corrected candidate without material findings. Parent
+verified the reviewed setup hash `8d7da53b62189ebe3a801142dcf2833565578247b404b1bdae0df824fbc974b1`
+and reran its 25 focused feedback/race tests successfully; prior unchanged browser/build evidence
+remains valid. A non-blocking inherited authorization-detail wording mismatch is retained, not a
+reason to expand this slice. Backend remediation/review, integrated qualification and delivery remain.
+
+Parent's broader frontend command passed 182 files / 3,069 tests and all configured coverage
+thresholds (95.17% statements, 88.48% branches, 96.79% functions, 98.17% lines). The reviewed setup
+hash is unchanged. This diagnostic command is not the exact integrated full-gate receipt.
+
+Private rollout preparation produced a draft 3.16.2 helper/envelope against live 3.16.1, an exact
+18-key sanitized baseline, documented derivation and seven-leaf toolchain-pin changes. No executable
+identity, approval or seal exists. Parent inspected files/modes and passed both syntax checks; the
+first parent networkless test command timed out at 120 seconds before suite acceptance. A bounded
+600-second rerun and independent security preparation review `ses_ea88c9db5ffeY2KWgP4VGI3huH`
+are underway. The timeout is not relabeled as success or a product failure; deployment remains held
+on reviewed target identity, exact local acceptance, merge and immutable publication.
+
+Independent security review approved private preparation only, with no material findings. Parent
+reran three syntax checks, verified helper/envelope/baseline/pins hashes and confirmed no final
+identity/seal/approval exists. Finalization must restore mandatory identity verification in the
+preparation verifier, audit that verifier and its tests, replace draft target constants and wrong-target
+sentinels, regenerate pins/evidence, rerun networkless acceptance and obtain target-bound review.
+The draft verifier's optional-identity mode is not final deployment acceptance. The parent test rerun
+is still outstanding; existing primary recovery edits remain opaque and untouched.
+
+**Backend and delivery preparation reconciliation:** parent inspected the quantitative/state artifacts
+and passed five focused suites / 97 tests, lint, complexity, file-size and architecture checks. The
+broader parent command passed 36 suites / 719 tests and established 100% on every coverage axis for
+the seven changed backend helper/service/router/policy modules. The production fixture uses actual
+telemetry, climate comparisons and configuration-change producers without hand-filtering sections;
+all six exact presets plus a follow-up pass through mocked provider service requests. These are
+hand-authored deterministic responses, not actual Google reliability or Owner-data acceptance.
+Prompt v4/schema v2 requires a new Owner test and explicit enablement; same-model saves preserve
+valid receipts, while model A-to-B-to-A does not revive an invalidated receipt. Independent backend
+review `ses_ea8bfc4bbffemk8wPdyudQeXhx` is underway.
+
+The parent private networkless rerun passed all 183 deployment/preparation tests in 180 seconds and
+the preparation verifier passed; the initial 120-second timeout remains incomplete evidence. No
+real envelope or apply ran. Final target binding, required identity verification/audit, target-bound
+independent review and the gate/merge/publication chain remain prerequisites for deployment.
 
 ## Reports range, progress and resume regression follow-up (2026-10-19)
 

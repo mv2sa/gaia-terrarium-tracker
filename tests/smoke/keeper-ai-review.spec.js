@@ -1,19 +1,20 @@
 const fs = require('fs');
 const { expect, test } = require('./smoke-server-fixture');
 
-const expected422Console = (message, url) => message.type() === 'error' && message.location().url === url
-  && /^Failed to load resource: the server responded with a status of 422\b/i.test(message.text());
+const expected422Console = (message, url, status = 422) => message.type() === 'error' && message.location().url === url
+  && new RegExp(`^Failed to load resource: the server responded with a status of ${status}\\b`, 'i').test(message.text());
 
 function consoleGuard(errors) {
-  let expected;
+  let expected, expectedStatus;
   return {
-    arm(url) {
+    arm(url, status = 422) {
       if (expected) throw new Error('Only one expected turn rejection may be armed per journey.');
       expected = { url, consoleCount: 0, responseStatuses: [] };
+      expectedStatus = status;
     },
     capture(message) {
       if (message.type() !== 'error') return;
-      if (expected && expected.consoleCount === 0 && expected422Console(message, expected.url)) expected.consoleCount++;
+      if (expected && expected.consoleCount === 0 && expected422Console(message, expected.url, expectedStatus)) expected.consoleCount++;
       else errors.push(message.text());
     },
     response(response) {
@@ -31,19 +32,23 @@ const saved = { contract_version: 'keeper-report-latest-v1', scope: { id: scope.
   report: { contract_version: 'keeper-report-v1', scope: { id: scope.id, name: scope.name, kind: 'enclosure' }, period, temperature_unit: 'c', markdown: '# Synthetic saved report\n\nUpper air coverage: 50% then 75%, two comparable dates.\n',
     sections: keys.map(key => ({ key, label: key.replace(/_/g, ' '), state: key === 'sensors' ? 'included' : 'empty', records: key === 'sensors' ? [{ probe: 'Upper air', comparable_complete_dates: 2, from_coverage_pct: 50, to_coverage_pct: 75, mean_change_c: 0.04 }] : [], reason: null, markdown: '' })) } };
 
-async function fixture(page, { configured = true, localBoundary = false, holdTurn = false, holdPrepare = false, holdCatalog = false, catalogState = 'ready', testState = 'ready', holdTest = false, malformedTurn = false, authStatus = { enabled: true, authenticated: true, user: { id: 'owner-example', role: 'owner', username: 'owner-example', display_name: 'Synthetic Owner' } } } = {}) {
+async function fixture(page, { configured = true, localBoundary = false, holdTurn = false, holdPrepare = false, holdCatalog = false, holdCachedCatalog = false, catalogState = 'ready', testState = 'ready', holdTest = false, malformedTurn = false, authStatus = { enabled: true, authenticated: true, user: { id: 'owner-example', role: 'owner', username: 'owner-example', display_name: 'Synthetic Owner' } } } = {}) {
   const requests = [], errors = [];
   const config = { configured, enabled: configured, validated: configured, model: configured ? 'gemini-example' : null, model_name: configured ? 'Gemini example' : null,
     daily_limit: 20, usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } };
   const prepared = { review_id: 'browser-review', manifest: { scope_name: scope.name, period, model: { id: 'gemini-example', name: 'Gemini example' }, sections: ['Sensors', 'Targets'], evidence_count: 3, record_count: 24, compaction: true, omissions: ['Photos excluded', 'Keeper notes excluded'], notes_included: false, snapshot_id: 'browser-snapshot' }, expires_at: new Date(Date.now() + 1800000).toISOString(), limits: config.limits };
-  let turns = 0, failTurn = false;
+  const modelChoices = [{ id: 'gemini-example', name: 'Gemini example', input_token_limit: 32000, output_token_limit: 8000 }, { id: 'gemini-other', name: 'Gemini other', input_token_limit: 32000, output_token_limit: 8000 }];
+  let savedChoices = configured ? modelChoices : [];
+  let turns = 0, failTurn = false, failureCode;
   let rejection;
   let releaseTurn;
-  const turnGate = holdTurn ? new Promise(resolve => { releaseTurn = resolve; }) : null;
+  let turnGate = holdTurn ? new Promise(resolve => { releaseTurn = resolve; }) : null;
   let releasePrepare;
   const prepareGate = holdPrepare ? new Promise(resolve => { releasePrepare = resolve; }) : null;
   let releaseCatalog, catalogMode = catalogState;
   const catalogGate = holdCatalog ? new Promise(resolve => { releaseCatalog = resolve; }) : null;
+  let releaseCachedCatalog;
+  const cachedCatalogGate = holdCachedCatalog ? new Promise(resolve => { releaseCachedCatalog = resolve; }) : null;
   let releaseTest, testMode = testState;
   const testGate = holdTest ? new Promise(resolve => { releaseTest = resolve; }) : null;
   const guard = consoleGuard(errors);
@@ -63,13 +68,15 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
         Object.assign(config, body);
         if (body.model) config.model_name = body.model === 'gemini-other' ? 'Gemini other' : 'Gemini example';
       }
-      if (url.pathname.endsWith('/key')) { config.configured = request.method() === 'PUT'; config.enabled = false; config.validated = false; config.model = null; config.model_name = null; }
+      if (url.pathname.endsWith('/key')) { config.configured = request.method() === 'PUT'; config.enabled = false; config.validated = false; config.model = null; config.model_name = null; savedChoices = []; }
       if (url.pathname.endsWith('/models')) {
+        if (request.method() === 'GET') { if (cachedCatalogGate) await cachedCatalogGate; return json({ models: savedChoices, cached: true }); }
         if (catalogGate) await catalogGate;
         if (catalogMode === 'cooldown') return json({ code: 'COOLDOWN_ACTIVE', retry_after: 30 }, 429);
         config.usage.calls++;
         if (catalogMode === 'error') return json({ code: 'PROVIDER_ERROR' }, 503);
-        return json({ models: catalogMode === 'empty' ? [] : [{ id: 'gemini-example', name: 'Gemini example', input_token_limit: 32000, output_token_limit: 8000 }, { id: 'gemini-other', name: 'Gemini other', input_token_limit: 32000, output_token_limit: 8000 }] });
+        savedChoices = catalogMode === 'empty' ? [] : modelChoices;
+        return json({ models: savedChoices });
       }
       if (url.pathname.endsWith('/test')) {
         config.enabled = false;
@@ -78,6 +85,7 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
         config.usage.calls += 2;
         if (testMode === 'rejected') return json({ code: 'INVALID_RESPONSE', rejection: { stage: 'quantity', reason: 'UNSUPPORTED_QUANTITY' }, message: 'RAW_SENTINEL_PRIVATE_RESPONSE' }, 422);
         config.validated = testMode === 'ready';
+        if (Object.hasOwn(config, 'validation_state')) config.validation_state = config.validated ? 'validated' : 'not_tested';
         return json({ validated: config.validated });
       }
       if (url.pathname.endsWith('/prepare')) { if (prepareGate) await prepareGate; prepared.manifest.notes_included = body.include_notes; return json(prepared); }
@@ -85,7 +93,7 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
       if (url.pathname.endsWith('/turn')) {
         if (request.method() !== 'POST' || url.pathname !== '/api/keeper-ai/reviews/browser-review/turn' || url.searchParams.get('terrarium') !== scope.id) return json({ code: 'CONTEXT_NOT_FOUND' }, 404);
         if (turnGate) await turnGate;
-        if (failTurn) { failTurn = false; return json({ code: rejection ? 'INVALID_RESPONSE' : 'RESPONSE_REJECTED', message: 'private raw text MUST NOT SHOW', rejection }, 422); }
+        if (failTurn) { failTurn = false; return json({ code: failureCode || (rejection ? 'INVALID_RESPONSE' : 'RESPONSE_REJECTED'), message: 'private raw text MUST NOT SHOW', rejection }, failureCode === 'DAILY_LIMIT' ? 429 : 422); }
         turns++;
         if (localBoundary) return json({ review_id: prepared.review_id, snapshot_id: prepared.manifest.snapshot_id, response: {
           answer: 'This report cannot establish a diagnosis. A qualified veterinarian can assess medical concerns.', evidence_backed_findings: [],
@@ -113,11 +121,12 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
     if (url.pathname === '/api/overview') return json({ items: [], next_cursor: null });
     return json({});
   });
-  return { requests, errors, config, releaseTurn: () => releaseTurn?.(), releasePrepare: () => releasePrepare?.(), releaseCatalog: () => releaseCatalog?.(), releaseTest: () => releaseTest?.(), setTest: value => { testMode = value; }, setCatalog: value => { catalogMode = value; }, rejectionAudit: guard.audit, rejectNext: diagnostic => {
+  return { requests, errors, config, holdNextTurn: () => { turnGate = new Promise(resolve => { releaseTurn = resolve; }); }, releaseTurn: () => releaseTurn?.(), releasePrepare: () => releasePrepare?.(), releaseCatalog: () => releaseCatalog?.(), releaseCachedCatalog: () => releaseCachedCatalog?.(), releaseTest: () => releaseTest?.(), setTest: value => { testMode = value; }, setCatalog: value => { catalogMode = value; }, rejectionAudit: guard.audit, rejectNext: (diagnostic, code) => {
     const url = new URL('/api/keeper-ai/reviews/browser-review/turn', page.url());
     url.searchParams.set('terrarium', scope.id);
-    guard.arm(url.href);
+    guard.arm(url.href, code === 'DAILY_LIMIT' ? 429 : 422);
     rejection = diagnostic;
+    failureCode = code;
     failTurn = true;
     return url.href;
   } };
@@ -182,6 +191,17 @@ async function expectKeeperOutcomeInViewport(page, selector) {
   })).toEqual({ belowShell: true, withinViewport: true, aboveToasts: true, unobscured: true });
 }
 
+async function expectReviewFeedbackInViewport(page, selector) {
+  await expect.poll(() => page.locator(selector).evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const shell = [...document.querySelectorAll('.app-header, .control-panel, #demo-mode-ribbon')]
+      .filter(item => ['fixed', 'sticky'].includes(getComputedStyle(item).position))
+      .map(item => item.getBoundingClientRect()).filter(rect => rect.bottom > 0 && rect.top < innerHeight && rect.left < box.right && rect.right > box.left);
+    return box.height > 0 && box.top >= Math.max(0, ...shell.map(rect => rect.bottom))
+      && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+  })).toBe(true);
+}
+
 async function confirmKeyWithKeyboard(page, f, width, testInfo) {
   await page.locator('#keeper-api-key').fill('synthetic-browser-test-key-not-live');
   await page.locator('#keeper-save-key').click();
@@ -240,7 +260,7 @@ for (const [name, authStatus] of [['auth-disabled display Owner', { enabled: fal
     await expect(page.locator('#btn-download-report')).toBeEnabled();
     await expect(page.locator('#keeper-availability')).toContainText('requires sign-in');
     await expect(page.locator('#keeper-prepare-form')).toBeHidden();
-    await page.locator('#keeper-recheck').click();
+    await expect(page.locator('#keeper-recheck')).toHaveCount(0);
     await page.locator('[data-tab="tab-settings"]').click();
     await page.locator('#settings-subpage-chip-data-support').click();
     await expect(page.locator('#restore-mode')).toBeVisible();
@@ -303,9 +323,18 @@ for (const [name, width, enlarged] of [['desktop keyboard', 1280, false], ['320p
     await expect(page.locator('.keeper-finding [data-keeper-fact]')).toContainText('Measurement coverage (%)');
     await expect(page.locator('.keeper-finding [data-keeper-fact]')).toContainText('Not measured');
     await expect(page.locator('.keeper-finding')).toContainText('uncalibrated');
+    f.holdNextTurn();
     await page.locator('#keeper-followup').fill('Which missing intervals should I check first?');
     await page.locator('#keeper-send-followup').click();
-    await expect(page.locator('#keeper-answer-1')).toBeFocused();
+    await expectReviewFeedbackInViewport(page, '#keeper-working');
+    await expect(page.locator('#keeper-pending-question')).toContainText('Which missing intervals');
+    expect(await page.locator('#keeper-working').evaluate(el => el.closest('form').id)).toBe('keeper-followup-form');
+    await expect(page.locator('#keeper-send-followup')).toHaveAttribute('aria-busy', 'true');
+    f.releaseTurn();
+    await expectReviewFeedbackInViewport(page, '#keeper-response-ready');
+    await expect(page.locator('#keeper-answer-1')).not.toBeFocused();
+    await expect(page.locator('#keeper-send-followup')).toHaveClass(/primary/);
+    await expect(page.getByRole('button', { name: 'End review & start over' })).toHaveClass(/secondary/);
     await expect(page.locator('.keeper-turn')).toHaveCount(2);
     await expect(page.locator('#keeper-usage')).toContainText('4 / 20 provider requests');
     await expect(page.locator('#keeper-usage')).toContainText('70 thinking tokens');
@@ -324,6 +353,7 @@ for (const [name, width, enlarged] of [['desktop keyboard', 1280, false], ['320p
     await rejectedConsole;
     expect(f.rejectionAudit()).toEqual({ url: rejectedUrl, consoleCount: 1, responseStatuses: [422] });
     await expect(page.locator('#keeper-error')).toContainText('could not be validated');
+    await expectReviewFeedbackInViewport(page, '#keeper-error');
     await expect(page.locator('#keeper-transcript')).not.toContainText('MUST NOT SHOW');
     await page.getByRole('button', { name: 'End review & start over' }).click();
     await expect(page.locator('#keeper-review-heading')).toBeFocused();
@@ -411,6 +441,98 @@ test('Keeper malformed successful JSON is labelled as a local client contract fa
   expect(f.errors).toEqual([]);
 });
 
+test('Keeper saved choices survive a mid-load limit save at 320px/200% and restore on reload before a manual retest', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.clock.install();
+  const f = await fixture(page, { holdCachedCatalog: true });
+  Object.assign(f.config, { enabled: false, validated: false, validation_state: 'contract_changed', cooldown_remaining_seconds: 5 });
+  await page.goto(`/?tab=tab-settings&settings=data-support&terrarium=${scope.id}`);
+  await openKeeperSettings(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await expect(page.locator('#keeper-model-status')).toContainText('Loading saved model choices');
+  await expect(page.locator('#keeper-model')).toBeDisabled();
+  await page.locator('#keeper-daily-limit').fill('35'); await page.locator('#keeper-save-limit').click();
+  await expect(page.locator('#keeper-limit-status')).toContainText('limit saved');
+  f.releaseCachedCatalog();
+  await expect(page.locator('#keeper-model')).toBeEnabled();
+  await expect(page.locator('#keeper-model-status')).not.toContainText('Loading saved');
+  await expect(page.locator('#keeper-limit-status')).toContainText('limit saved');
+  await expect(page.locator('#keeper-daily-limit')).toHaveValue('35');
+  await expect(page.locator('#keeper-model')).toHaveValue('gemini-example');
+  await expect(page.locator('#keeper-model-state')).toContainText('response checks changed');
+  await expect(page.locator('#keeper-test-model')).toBeDisabled();
+  await expect(page.locator('#keeper-test-help')).toContainText(/Test available in [1-5]s/);
+  expect(f.requests.filter(request => request.path.endsWith('/models')).map(request => request.method)).toEqual(['GET']);
+  const count = f.requests.length;
+  await page.clock.fastForward(6000);
+  f.config.cooldown_remaining_seconds = 0;
+  await expect(page.locator('#keeper-test-model')).toBeEnabled();
+  expect(f.requests).toHaveLength(count);
+  await page.locator('#keeper-test-model').click();
+  await expect(page.locator('#keeper-model-status')).toContainText('Test passed');
+  await expect(page.locator('#keeper-enabled')).not.toBeChecked();
+  await expect(page.locator('#keeper-enabled')).toBeEnabled();
+  await page.locator('#keeper-enabled').click();
+  await expect(page.locator('#keeper-enable-status')).toContainText('Keeper AI enabled');
+  await page.reload();
+  await openKeeperSettings(page);
+  await expect(page.locator('#keeper-enabled')).toBeChecked();
+  await expect(page.locator('#keeper-model')).toBeEnabled();
+  await expect(page.locator('#keeper-test-model')).toBeEnabled();
+  expect(f.requests.some(request => request.path.endsWith('/models') && request.method === 'POST')).toBe(false);
+  expect(f.requests.filter(request => request.path.endsWith('/test'))).toHaveLength(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(f.errors).toEqual([]);
+});
+
+test('Keeper daily-limit feedback stays visible beside the follow-up composer at 320px and 200% text', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const f = await fixture(page);
+  await page.goto(`/?tab=tab-reports&terrarium=${scope.id}`);
+  await expect(page.locator('#keeper-prepare-form')).toBeVisible();
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await page.locator('#keeper-prepare').click();
+  await page.locator('#keeper-send-consent').check();
+  await page.locator('#keeper-generate').click();
+  await expect(page.locator('.keeper-turn')).toHaveCount(1);
+  await page.locator('#keeper-followup').fill('Which missing intervals should I inspect?');
+  const url = f.rejectNext(undefined, 'DAILY_LIMIT');
+  const response = page.waitForResponse(result => result.url() === url && result.status() === 429);
+  const rejectionConsole = page.waitForEvent('console', message => expected422Console(message, url, 429));
+  await page.locator('#keeper-send-followup').click();
+  await response; await rejectionConsole;
+  await expect(page.locator('#keeper-error')).toContainText('daily provider request limit');
+  await expectReviewFeedbackInViewport(page, '#keeper-error');
+  expect(await page.locator('#keeper-error').evaluate(el => el.closest('form').id)).toBe('keeper-followup-form');
+  expect(await page.locator('#keeper-review-heading').evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThan(0);
+  await expect(page.locator('#keeper-send-followup')).toBeDisabled();
+  await expect(page.locator('#keeper-followup')).toHaveValue('Which missing intervals should I inspect?');
+  await expect(page.getByRole('button', { name: 'End review & start over' })).toHaveClass(/secondary/);
+  await page.screenshot({ path: testInfo.outputPath('keeper-followup-daily-limit-320.png'), animations: 'disabled' });
+  expect(f.rejectionAudit()).toEqual({ url, consoleCount: 1, responseStatuses: [429] });
+  expect(f.errors).toEqual([]);
+});
+
+test('Keeper does not jump back to a follow-up result when the keeper scrolls away while waiting', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const f = await fixture(page);
+  await page.goto(`/?tab=tab-reports&terrarium=${scope.id}`);
+  await expect(page.locator('#keeper-prepare-form')).toBeVisible();
+  await page.locator('#keeper-prepare').click();
+  await page.locator('#keeper-send-consent').check(); await page.locator('#keeper-generate').click();
+  await expect(page.locator('.keeper-turn')).toHaveCount(1);
+  f.holdNextTurn();
+  await page.locator('#keeper-followup').fill('Which gap should I inspect?');
+  await page.locator('#keeper-send-followup').click();
+  await expectReviewFeedbackInViewport(page, '#keeper-working');
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  f.releaseTurn();
+  await expect(page.locator('.keeper-turn')).toHaveCount(2);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expect(page.locator('#keeper-answer-1')).not.toBeFocused();
+  expect(f.errors).toEqual([]);
+});
+
 test('Keeper catalog loading, failure, cooldown and empty states keep the saved key locked and recover only on explicit refresh', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   const f = await fixture(page, { configured: false, holdCatalog: true, catalogState: 'error' });
@@ -434,7 +556,7 @@ test('Keeper catalog loading, failure, cooldown and empty states keep the saved 
   await expect(page.locator('#keeper-settings-status')).toBeHidden();
   await expect(page.locator('#keeper-refresh-models')).toBeEnabled();
   await expect(page.locator('#keeper-model option').first()).toHaveText('Model candidates could not be loaded');
-  expect(f.requests.filter(request => request.path.endsWith('/models'))).toHaveLength(1);
+  expect(f.requests.filter(request => request.path.endsWith('/models') && request.method === 'POST')).toHaveLength(1);
   expect(f.requests.filter(request => request.path.endsWith('/key'))).toHaveLength(1);
   f.setCatalog('cooldown');
   const cooldown = page.waitForResponse(response => response.url() === catalogUrl && response.request().method() === 'POST' && response.status() === 429);
@@ -535,7 +657,7 @@ test(`Keeper Owner setup: modal consent, exact model test, explicit enable, mode
   await expect(page.locator('#keeper-model')).toBeDisabled();
   await expect(page.locator('#keeper-enabled')).toBeDisabled();
   expect(f.config).toMatchObject({ configured: false, model: null, validated: false, enabled: false });
-  expect(f.requests.filter(request => request.path.endsWith('/models'))).toHaveLength(1);
+  expect(f.requests.filter(request => request.path.endsWith('/models') && request.method === 'POST')).toHaveLength(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(f.requests.every(r => r.path.includes('/reviews/') || r.scope === null)).toBe(true);
   expect(f.errors).toEqual([]);

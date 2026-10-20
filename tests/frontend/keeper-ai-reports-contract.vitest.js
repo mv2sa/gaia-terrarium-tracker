@@ -26,6 +26,30 @@ describe('Keeper / deterministic Reports public composition ports', () => {
     usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 },
     limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } });
 
+  it('does not grab focus or scroll a keeper who moved to another control during a pending follow-up', async () => {
+    const api = wireKeeper(async () => available());
+    const prepared = { review_id: 'focus-review', manifest: { snapshot_id: 'focus-snapshot', scope_name: 'Example orchard', model: { id: 'gemini-example' }, sections: [], evidence_count: 0, record_count: 0, notes_included: false }, expires_at: new Date(Date.now() + 1800000).toISOString() };
+    const turn = { review_id: prepared.review_id, snapshot_id: prepared.manifest.snapshot_id,
+      response: { answer: 'Inspect the retained report evidence.', evidence_backed_findings: [], missing_limited_evidence: [], manual_questions_checks: [], approved_source_views: [] },
+      provenance: { provider: 'Google', model: 'gemini-example', snapshot_id: prepared.manifest.snapshot_id, generated_at: '2026-10-15T12:00:00Z' }, usage: { calls: 2 }, remaining_followups: 9 };
+    api.prepare.mockResolvedValue(prepared); api.turn.mockResolvedValue(turn);
+    ctx.deps.requestLatestReport.mockResolvedValue(snapshot());
+    await loadLatestReport(ctx); await enterKeeperReview(ctx);
+    element('keeper-prepare-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(ctx.state.keeperReview.prepared).not.toBeNull());
+    element('keeper-send-consent').click(); element('keeper-generate').click();
+    await vi.waitFor(() => expect(document.querySelectorAll('.keeper-turn')).toHaveLength(1));
+    const gate = deferred(); api.turn.mockReturnValueOnce(gate.promise);
+    element('keeper-followup').value = 'Which gap?'; element('keeper-send-followup').focus();
+    element('keeper-followup-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    const outside = document.createElement('button'); document.body.append(outside); outside.focus();
+    const scroll = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    gate.resolve(turn);
+    await vi.waitFor(() => expect(document.querySelectorAll('.keeper-turn')).toHaveLength(2));
+    expect(document.activeElement).toBe(outside);
+    expect(scroll).not.toHaveBeenCalled();
+  });
+
   it.each(['snapshot-first', 'status-first'])('publishes initial saved Reports and Keeper availability with exactly one status read: %s', async order => {
     const reportGate = deferred(), statusGate = deferred();
     ctx.deps.requestLatestReport.mockReturnValue(reportGate.promise);
@@ -49,7 +73,7 @@ describe('Keeper / deterministic Reports public composition ports', () => {
     expect(element('keeper-error').hidden).toBe(true);
   });
 
-  it('does not automatically retry a failed status read on snapshot publication; an explicit recheck recovers', async () => {
+  it('does not retry a failed status read on snapshot publication; returning to Reports recovers at zero provider cost', async () => {
     const reportGate = deferred(), statusGate = deferred();
     ctx.deps.requestLatestReport.mockReturnValue(reportGate.promise);
     const api = wireKeeper(() => statusGate.promise);
@@ -61,7 +85,8 @@ describe('Keeper / deterministic Reports public composition ports', () => {
     expect(element('keeper-error').hidden).toBe(false);
     expect(element('keeper-error').textContent).toBe(failure);
     api.status.mockResolvedValueOnce(available());
-    element('keeper-recheck').click();
+    expect(element('keeper-recheck')).toBeNull();
+    await enterKeeperReview(ctx);
     await vi.waitFor(() => expect(element('keeper-prepare-form').hidden).toBe(false));
     expect(api.status).toHaveBeenCalledTimes(2);
     expect(element('keeper-error').hidden).toBe(true);

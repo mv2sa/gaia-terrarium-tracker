@@ -2,6 +2,233 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { revealSetupOutcome, setupStatus, setupError, clearSetupFeedback } from '../../public/app/features/keeper-ai/setup-feedback.js';
 import { installScopedFetch } from '../../public/app/core/browser-compatibility.js';
+import { createKeeperApi } from '../../public/app/features/keeper-ai/api.js';
+import { bindKeeperSettings, loadKeeperSettings } from '../../public/app/features/keeper-ai/setup.js';
+import { deferred } from './helpers/reports-test-context.js';
+
+const el = id => document.getElementById(id);
+const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+
+describe('Keeper saved choices and retest feedback', () => {
+  let ctx, controller, data, requests, ports, catalog, cacheFailure, key, cacheGate;
+  beforeEach(() => {
+    document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
+    controller = new AbortController(); cacheFailure = false; key = 1; requests = []; cacheGate = null;
+    data = { configured: true, enabled: false, validated: false, model: 'models/gemini-a', model_name: 'Gemini A', daily_limit: 20, usage: { calls: 0 } };
+    catalog = ['a', 'b'].map(id => ({ id: `models/gemini-${id}`, name: `Gemini ${id.toUpperCase()}`, input_token_limit: 32000, output_token_limit: 8000 }));
+    const api = createKeeperApi({ apiPathForTerrarium: path => path, fetch: vi.fn(async (url, init) => {
+      requests.push({ url, ...init });
+      if (url.endsWith('/models') && cacheFailure) throw new Error('Synthetic cache read unavailable');
+      if (url.endsWith('/models') && init.method === 'GET' && cacheGate) {
+        const saved = structuredClone(catalog);
+        await cacheGate.promise;
+        return { ok: true, json: async () => ({ models: saved, cached: true }) };
+      }
+      if (url.endsWith('/settings') && init.method === 'PUT') {
+        const body = JSON.parse(init.body);
+        if (body.model && body.model !== data.model) Object.assign(data, { enabled: false, validated: false });
+        Object.assign(data, body);
+      }
+      if (url.endsWith('/key') && init.method === 'DELETE') Object.assign(data, { configured: false, enabled: false, validated: false, model: null });
+      if (url.endsWith('/test')) { data.validated = true; data.usage.calls += 2; }
+      return { ok: true, json: async () => structuredClone(url.endsWith('/models') ? { models: catalog, cached: true } : data) };
+    }) });
+    ports = { api, isAuthenticated: () => true, isOwner: () => true, isDemo: () => false, getContextKey: () => key,
+      configurationChanged: vi.fn(), showConfirmDialog: vi.fn(), showToast: vi.fn() };
+    ctx = { state: {}, deps: { document }, actions: {} };
+    bindKeeperSettings(ctx, ports, { signal: controller.signal });
+  });
+  afterEach(() => { controller.abort(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it('restores saved choices and selected-model testing after reload without paid catalog discovery', async () => {
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-model').value).toBe('models/gemini-a');
+    expect(el('keeper-model').disabled).toBe(false);
+    expect(el('keeper-test-model').disabled).toBe(false);
+    expect(requests.filter(request => request.url.endsWith('/models')).map(request => request.method)).toEqual(['GET']);
+    el('keeper-test-model').click(); await settle();
+    expect(data.validated).toBe(true);
+    expect(data.enabled).toBe(false);
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-enabled').disabled).toBe(false);
+    expect(requests.some(request => request.url.endsWith('/models') && request.method === 'POST')).toBe(false);
+  });
+
+  it('distinguishes an upgrade retest from an untested model and exposes a monotonic countdown before dispatch', async () => {
+    vi.useFakeTimers();
+    Object.assign(data, { validation_state: 'contract_changed', cooldown_remaining_seconds: 3 });
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-model-state').textContent).toContain('response checks changed');
+    expect(el('keeper-test-help').textContent).toContain('Test available in 3s');
+    vi.setSystemTime(Date.now() + 3600000);
+    expect(el('keeper-test-help').textContent).toContain('Test available in 3s');
+    expect(el('keeper-test-model').disabled).toBe(true);
+    el('keeper-test-model').dispatchEvent(new Event('click')); await settle();
+    expect(requests.some(request => request.url.endsWith('/test'))).toBe(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(el('keeper-test-model').disabled).toBe(false);
+    expect(el('keeper-test-help').textContent).toContain('two provider requests');
+    expect(data.enabled).toBe(false);
+    expect(requests.every(request => request.method === 'GET')).toBe(true);
+  });
+
+  it('preserves unsaved model and daily-limit drafts on reopening and does not spend requests', async () => {
+    data.validated = true;
+    await loadKeeperSettings(ctx);
+    el('keeper-model').value = 'models/gemini-b'; el('keeper-model').dispatchEvent(new Event('change'));
+    el('keeper-daily-limit').value = '42'; el('keeper-daily-limit').dispatchEvent(new Event('input', { bubbles: true }));
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-model').value).toBe('models/gemini-b');
+    expect(el('keeper-save-model').disabled).toBe(false);
+    expect(el('keeper-daily-limit').value).toBe('42');
+    expect(el('keeper-enabled').disabled).toBe(true);
+    expect(requests.every(request => request.method === 'GET')).toBe(true);
+  });
+
+  it('keeps validated enablement usable if cached choices cannot load and offers explicit recovery without a paid refresh', async () => {
+    data.validated = true; cacheFailure = true;
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-model-error').textContent).toContain('Reload AI settings');
+    expect(el('keeper-enabled').disabled).toBe(false);
+    expect(el('keeper-refresh-models').disabled).toBe(false);
+    expect(el('keeper-test-help').textContent).toContain('Reload saved choices');
+    cacheFailure = false;
+    await loadKeeperSettings(ctx);
+    expect(el('keeper-model-error').hidden).toBe(true);
+    expect(el('keeper-test-model').disabled).toBe(false);
+    expect(requests.every(request => request.method === 'GET')).toBe(true);
+  });
+
+  it('does not lock independent settings while a saved-choice read is slow or unavailable', async () => {
+    data.validated = true;
+    const gate = deferred();
+    bindKeeperSettings(ctx, { ...ports, api: { ...ports.api, cachedModels: vi.fn(() => gate.promise) } }, { signal: controller.signal });
+    const loading = loadKeeperSettings(ctx); await settle();
+    expect(el('keeper-settings-controls').hidden).toBe(false);
+    expect(el('keeper-daily-limit').disabled).toBe(false);
+    expect(el('keeper-enabled').disabled).toBe(false);
+    expect(el('keeper-refresh-models').disabled).toBe(false);
+    expect(el('keeper-test-model').disabled).toBe(true);
+    gate.reject(new Error('Synthetic cache unavailable')); await loading;
+    expect(el('keeper-enabled').disabled).toBe(false);
+    expect(el('keeper-model-error').textContent).toContain('Reload AI settings');
+    expect(requests.every(request => request.method === 'GET')).toBe(true);
+  });
+
+  it.each(['limit', 'enable'])('finishes a slow real API cached GET after an independent %s write, preserving its outcome and drafts', async action => {
+    data.validated = true; cacheGate = deferred();
+    const loading = loadKeeperSettings(ctx); await settle();
+    const read = requests.find(request => request.url.endsWith('/models'));
+    if (action === 'limit') {
+      el('keeper-daily-limit').value = '35';
+      el('keeper-save-limit').focus();
+      el('keeper-limit-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    } else { el('keeper-enabled').focus(); el('keeper-enabled').click(); }
+    await settle();
+    expect(el(`keeper-${action}-status`).textContent).toContain(action === 'limit' ? 'limit saved' : 'Keeper AI enabled');
+    const focus = document.activeElement;
+    el('keeper-daily-limit').value = '42'; el('keeper-daily-limit').dispatchEvent(new Event('input', { bubbles: true }));
+    cacheGate.resolve(); await loading; await settle();
+    expect(read.signal.aborted).toBe(false);
+    expect(el('keeper-model').disabled).toBe(false);
+    expect(el('keeper-test-model').disabled).toBe(false);
+    expect(el('keeper-model-status').textContent).not.toContain('Loading saved');
+    expect(el(`keeper-${action}-status`).textContent).toContain(action === 'limit' ? 'limit saved' : 'Keeper AI enabled');
+    expect(el('keeper-daily-limit').value).toBe('42');
+    expect(document.activeElement).toBe(focus);
+    expect(data.daily_limit).toBe(action === 'limit' ? 35 : 20);
+    expect(data.enabled).toBe(action === 'enable');
+    expect(requests.filter(request => request.url.endsWith('/models')).map(request => request.method)).toEqual(['GET']);
+  });
+
+  it('does not restart the current cooldown or overwrite an unsaved model outcome when the independent cached read completes', async () => {
+    vi.useFakeTimers(); await loadKeeperSettings(ctx);
+    cacheGate = deferred(); const loading = loadKeeperSettings(ctx); await settle();
+    el('keeper-model').value = 'models/gemini-b'; el('keeper-model').dispatchEvent(new Event('change'));
+    data.cooldown_remaining_seconds = 5;
+    el('keeper-daily-limit').value = '35'; el('keeper-limit-form').dispatchEvent(new Event('submit', { cancelable: true })); await settle();
+    await vi.advanceTimersByTimeAsync(2000);
+    cacheGate.resolve(); await loading;
+    expect(el('keeper-model').value).toBe('models/gemini-b');
+    expect(el('keeper-model-status').textContent).toContain('Selection not saved');
+    el('keeper-model').value = 'models/gemini-a'; el('keeper-model').dispatchEvent(new Event('change'));
+    expect(el('keeper-test-help').textContent).toContain('Test available in 3s');
+    expect(el('keeper-limit-status').textContent).toContain('limit saved');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(el('keeper-test-model').disabled).toBe(false);
+    expect(requests.filter(request => request.url.endsWith('/models')).every(request => request.method === 'GET')).toBe(true);
+  });
+
+  it.each(['refresh', 'remove-key', 'account', 'unbind'])('supersedes a delayed cached response after %s without stale loading or repaint', async action => {
+    cacheGate = deferred(); const gate = cacheGate;
+    const loading = loadKeeperSettings(ctx); await settle();
+    const read = requests.find(request => request.url.endsWith('/models'));
+    catalog = [{ ...catalog[0], name: 'Current choices' }];
+    if (action === 'refresh') { el('keeper-refresh-models').click(); await settle(); }
+    if (action === 'remove-key') { ports.showConfirmDialog.mockResolvedValue(true); el('keeper-remove-key').click(); await settle(); }
+    if (action === 'account') { key = 2; cacheGate = null; await loadKeeperSettings(ctx); }
+    if (action === 'unbind') controller.abort();
+    gate.resolve(); await loading; await settle();
+    expect(read.signal.aborted).toBe(true);
+    expect(el('keeper-model-status').textContent).not.toContain('Loading saved');
+    expect(el('keeper-model').textContent).not.toContain('Gemini B');
+    if (['refresh', 'account'].includes(action)) {
+      expect(el('keeper-model').textContent).toContain('Current choices');
+      expect(el('keeper-model').disabled).toBe(false);
+      if (action === 'refresh') expect(el('keeper-model-status').textContent).toContain('Model candidates loaded');
+    } else {
+      expect(ctx.state.keeperSettings.models).toEqual([]);
+      expect(el('keeper-model').disabled).toBe(true);
+      if (action === 'unbind') expect(el('keeper-settings-controls').hidden).toBe(true);
+      else expect(el('keeper-key-status').textContent).toContain('Key removed');
+    }
+    expect(requests.filter(request => request.url.endsWith('/models') && request.method === 'POST')).toHaveLength(action === 'refresh' ? 1 : 0);
+  });
+
+  it('rejects a delayed old-model catalog without overwriting a newer saved-model outcome', async () => {
+    await loadKeeperSettings(ctx);
+    catalog = [{ ...catalog[0], id: 'models/old-only', name: 'Stale choices' }];
+    cacheGate = deferred(); const loading = loadKeeperSettings(ctx); await settle();
+    const read = requests.findLast(request => request.url.endsWith('/models'));
+    el('keeper-model').value = 'models/gemini-b'; el('keeper-model').dispatchEvent(new Event('change')); el('keeper-save-model').click(); await settle();
+    cacheGate.resolve(); await loading; await settle();
+    expect(read.signal.aborted).toBe(true);
+    expect(data.model).toBe('models/gemini-b');
+    expect(el('keeper-model').value).toBe('models/gemini-b');
+    expect(el('keeper-model-status').textContent).toContain('Model saved');
+    expect(el('keeper-model').textContent).not.toContain('Stale choices');
+    expect(requests.filter(request => request.url.endsWith('/models')).every(request => request.method === 'GET')).toBe(true);
+  });
+
+  it('ends a hung cached read with zero-provider recovery even when an injected port ignores abort', async () => {
+    vi.useFakeTimers();
+    const cachedModels = vi.fn(() => new Promise(() => {}));
+    bindKeeperSettings(ctx, { ...ports, api: { ...ports.api, cachedModels } }, { signal: controller.signal });
+    const loading = loadKeeperSettings(ctx); await settle();
+    await vi.advanceTimersByTimeAsync(120001); await loading;
+    expect(ctx.state.keeperSettings.catalogRead).toBeNull();
+    expect(el('keeper-model-error').textContent).toContain('Reload AI settings');
+    expect(el('keeper-model-status').textContent).not.toContain('Loading saved');
+    expect(el('keeper-daily-limit').disabled).toBe(false);
+    expect(cachedModels).toHaveBeenCalledTimes(1);
+    expect(cachedModels.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(requests.every(request => request.method === 'GET')).toBe(true);
+  });
+
+  it('does not let an old account’s delayed saved choices replace a new account’s selection', async () => {
+    const gate = deferred();
+    const cachedModels = vi.fn().mockReturnValueOnce(gate.promise).mockImplementation(ports.api.cachedModels);
+    bindKeeperSettings(ctx, { ...ports, api: { ...ports.api, cachedModels } }, { signal: controller.signal });
+    const loading = loadKeeperSettings(ctx); await settle();
+    key = 2; data.model = 'models/gemini-b';
+    await loadKeeperSettings(ctx);
+    gate.resolve({ models: [{ id: 'models/old-account', name: 'Old account', input_token_limit: 32000, output_token_limit: 8000 }], cached: true });
+    await loading;
+    expect(el('keeper-model').value).toBe('models/gemini-b');
+    expect(el('keeper-model').textContent).not.toContain('Old account');
+    expect(ctx.state.keeperSettings.models).toEqual(catalog);
+  });
+});
 
 describe('Keeper AI Setup Feedback and Outcome Reveal', () => {
   let ctx;

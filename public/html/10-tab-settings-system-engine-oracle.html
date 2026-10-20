@@ -27,11 +27,13 @@
                 </section>
                 <section class="keeper-setup-step keeper-stack" aria-labelledby="keeper-model-heading">
                   <h4 id="keeper-model-heading">2. Choose and test a model</h4>
-                  <p class="section-desc">Saving a key refreshes compatible model candidates once. Choose a model, save the selection, then test that exact key and model with synthetic data. A catalog may span several provider requests. Token counting and the test response also count; check the usage total below. Wait for any requested cooldown before testing.</p>
+                  <p class="section-desc">Saved model choices load without contacting Google. Saving a new key refreshes the list once. Choose a model, save it, then test.</p>
+                  <details class="keeper-disclosure"><summary>Requests and waiting time</summary><p>Refreshing the list contacts Google and may use several requests. Testing uses two requests. After an AI request, a short pause applies to this account. The timer below shows when testing is available.</p></details>
                   <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-refresh-models">Refresh model candidates</button></div>
                   <div class="form-group"><label for="keeper-model">Gemini model</label><select id="keeper-model" class="custom-select" data-dirty-ignore="true" disabled><option value="">Connect a key, then load model candidates</option></select></div>
                   <p id="keeper-model-state" class="section-desc"></p>
-                  <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model" disabled>Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model" disabled>Test saved key &amp; model</button></div>
+                  <div class="keeper-actions"><button type="button" class="btn secondary" id="keeper-save-model" disabled>Save selected model</button><button type="button" class="btn secondary" id="keeper-test-model" aria-describedby="keeper-test-help" disabled>Test saved key &amp; model</button></div>
+                  <p id="keeper-test-help" class="section-desc" role="timer" aria-live="off">Connect a key before testing.</p>
                   <p id="keeper-model-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
                   <div id="keeper-model-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
                 </section>

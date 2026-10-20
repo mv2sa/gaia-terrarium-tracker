@@ -11,7 +11,7 @@ import { setupSettingsCollapsibles } from '../../public/app/features/settings/st
 const el = id => document.getElementById(id);
 const submit = id => el(id).dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
-let ctx, controller, ports, data, requests, fail, owner, demo, key, pending, auth, catalog, testValidates, catalogCalls;
+let ctx, controller, ports, data, requests, fail, owner, demo, key, pending, auth, catalog, testValidates, catalogCalls, cachedCatalog;
 beforeEach(() => {
   document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
   controller = new AbortController();
@@ -20,6 +20,7 @@ beforeEach(() => {
   catalog = [{ id: 'models/gemini-a', name: 'Gemini A', input_token_limit: 32000, output_token_limit: 8000 }, { id: 'models/gemini-b', name: 'Gemini B', input_token_limit: 32000, output_token_limit: 8000 }];
   testValidates = true;
   catalogCalls = 1;
+  cachedCatalog = null;
   auth = { enabled: true, authenticated: true, userId: 'synthetic-owner', role: 'owner' };
   const api = createKeeperApi({ apiPathForTerrarium: (path, scope) => `${path}?terrarium=${scope}`, fetch: vi.fn(async (url, init) => {
     const path = new URL(url, 'http://localhost').pathname;
@@ -40,7 +41,10 @@ beforeEach(() => {
       if (body.model && body.model !== data.model) { data.enabled = false; data.validated = false; }
       Object.assign(data, body);
     }
-    if (path.endsWith('/models')) { data.usage.calls += catalogCalls; result = { models: catalog }; }
+    if (path.endsWith('/models') && init.method === 'GET') {
+      result = { models: cachedCatalog || (data.model ? catalog : []), cached: true };
+    }
+    if (path.endsWith('/models') && init.method === 'POST') { data.usage.calls += catalogCalls; cachedCatalog = catalog; result = { models: catalog }; }
     if (path.endsWith('/test')) { data.validated = testValidates; data.usage.calls += 2; result = { validated: testValidates }; }
     return { ok: true, json: async () => structuredClone(result || data) };
   }) });
@@ -93,7 +97,7 @@ describe('Keeper AI Owner Settings', () => {
     expect(el('keeper-model').disabled).toBe(true);
     expect(el('keeper-enabled').disabled).toBe(true);
     expect(data).toMatchObject({ configured: false, model: null, validated: false, enabled: false });
-    expect(requests.some(request => request.url.endsWith('/models'))).toBe(false);
+    expect(requests.some(request => request.url.endsWith('/models') && request.method === 'POST')).toBe(false);
   });
 
   it('keeps a successfully saved key locked after catalog failure and recovers only through manual refresh', async () => {
@@ -149,16 +153,6 @@ describe('Keeper AI Owner Settings', () => {
     expect(el('keeper-model').disabled).toBe(true);
     expect(data.configured).toBe(true);
     expect(data.enabled).toBe(false);
-  });
-
-  it('displays an existing selected model read-only before catalog refresh without fetching paid candidates', async () => {
-    Object.assign(data, { configured: true, model: 'models/gemini-a', model_name: 'Gemini A' });
-    await loadKeeperSettings(ctx);
-    expect(el('keeper-model').value).toBe('models/gemini-a');
-    expect(el('keeper-model').textContent).toContain('saved model (read-only)');
-    expect(el('keeper-model').disabled).toBe(true);
-    expect(el('keeper-test-model').disabled).toBe(true);
-    expect(requests.some(request => request.url.endsWith('/models'))).toBe(false);
   });
 
   it('displays the server request total for a paginated catalog rather than equating one app refresh with one provider call', async () => {
