@@ -139,6 +139,30 @@ the preparation verifier passed; the initial 120-second timeout remains incomple
 real envelope or apply ran. Final target binding, required identity verification/audit, target-bound
 independent review and the gate/merge/publication chain remain prerequisites for deployment.
 
+**Independent backend review requested changes at source checkpoint `afff4a51`:** explicit units
+still disappeared across Markdown markers, Unicode range dashes and hyphenated unsupported units;
+the new quantity-word rule also rejected syntactic numbered mean/maximum headings. Parent
+networkless probes reproduced all parser cases even though the two existing suites passed 27 tests.
+The producer fixture's sanitized evidence lacked raw lineage, so its claimed `series_changed`
+comparison was actually `series_continuity_unavailable`, and the cited comparison belonged to the
+stable probe. Its report period and spread-statistic prose also needed correction. Passing coverage
+did not establish those assertions. The backend writer is correcting the three enumerated findings
+with full-prose-location negatives and raw producer continuity assertions before re-review.
+No release was reserved or published, and the checkpoint is not final acceptance.
+
+Parent inspected the review correction and reran five suites / 104 tests, then 33 Keeper suites /
+679 tests with 100% coverage for the changed quantity guard. Lint/complexity/architecture passed.
+The fixture now asserts genuine upper-probe `series_changed`, stable lower-probe continuity and the
+selected report period before creating responses. Parent removed one remaining fixture-only decimal
+rounding step so the response uses the exact recorded delta. The grown false-rejection suite crossed
+the 800-line soft cap; a test-only split will preserve every case before final backend re-review.
+
+The mechanical test split is parent-verified: 24 false-rejection cases plus nine delimiter/heading
+cases and the producer journey remain 34 passing tests across three suites; both split files are
+below 800 lines and the size gate has no new warning. Final independent backend re-review is active
+on quantity-guard hash `d23cce9999b49f57859567a26ccc3b5b6699a27c6397a9606a924503b6309470`
+and producer-journey hash `b94e0131c4315519fa9d1147f56af6f416e4504659bdf1d24a0b27598ce9d200`.
+
 ## Reports range, progress and resume regression follow-up (2026-10-19)
 
 The Owner authorized implementation, verification, independent review, necessary PRs/merges,

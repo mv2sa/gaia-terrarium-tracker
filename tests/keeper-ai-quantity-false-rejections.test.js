@@ -555,25 +555,6 @@ describe('Keeper AI Quantity & False-Rejection Regressions Suite', () => {
     });
   });
 
-  describe('5. Quantity heading list prefixes', () => {
-    const evidenceMap = new Map([['ev_probe', {
-      id: 'ev_probe', value: { type: 'metric_summary', name: 'Probe 37', metric: 'temp_c', unit: 'C', sample_stats: { mean: 24.5 } }
-    }]]);
-
-    test('accepts narrow heading prefixes on measurement list items', () => {
-      for (const detail of ['1. Min air temperature was 24.5C.', '1. Min. temperature was 24.5C.',
-        '2. Mean air temperature was 24.5C.', '3. Maximum temperature was 24.5C.']) {
-        expect(() => verifyNumericFacts({ title: 'Heading', detail, evidence_ids: ['ev_probe'] }, evidenceMap)).not.toThrow();
-      }
-    });
-
-    test('retains a numeric claim whose list prefix is not a measurement heading', () => {
-      expect(() => verifyNumericFacts(
-        { title: 'Interval', detail: '99. min interval was 24.5C.', evidence_ids: ['ev_probe'] }, evidenceMap
-      )).toThrow('asserts invented numeric stat (99)');
-    });
-  });
-
   describe('6. Actual point stats: boundaries, signs, punctuation, and unsupported units', () => {
     const stats = computePointStats([25.13, 29.21]);
     const evidenceMap = new Map([['ev_point', {
@@ -678,8 +659,9 @@ describe('Keeper AI Quantity & False-Rejection Regressions Suite', () => {
     const fact = detail => ({ title: 'Cross-probe spread', detail, evidence_ids: ['ev_spread'] });
 
     test('maps median/min/max spread to Celsius and expected_dates to a unitless count', () => {
+      expect(summary).toMatchObject({ median_max_spread_c: 1.3, min_max_spread_c: 1.1, max_max_spread_c: 1.5 });
       expect(() => verifyNumericFacts(fact(
-        'The probes differed by a median maximum spread of 1.5C with a minimum spread of 1.1C across 3 recorded dates.'
+        `The probes differed by a median maximum spread of ${summary.median_max_spread_c}C with a minimum spread of ${summary.min_max_spread_c}C and a maximum spread of ${summary.max_max_spread_c}C across 3 recorded dates.`
       ), evidenceMap)).not.toThrow();
     });
 
@@ -690,4 +672,5 @@ describe('Keeper AI Quantity & False-Rejection Regressions Suite', () => {
         .toThrow('asserts invented numeric stat (8)');
     });
   });
+
 });
