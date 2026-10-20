@@ -105,7 +105,9 @@ async function captureViewport(page, target, snapshotName, { pinBelowHeader = fa
   // one-time EX03 approval on 2026-09-07 and fresh review-polish approval on
   // 2026-09-07: ONLY arcadia-observation desktop/mobile (image actions and concise
   // timestamps). Issue #829 additionally approves residents desktop/mobile for moving Archive
-  // below Weight history. This is not permission to regenerate other snapshots locally.
+  // below Weight history. Owner-approved #971 theme accents on 2026-10-20 additionally
+  // permit observation/residents desktop/mobile refreshes; Reports/Trends remain unchanged.
+  // This is not permission to regenerate other snapshots locally.
   // captured on prepared Linux x64, Node 22.22.1, Playwright 1.61.1 / Chromium 1228,
   // en-US, America/Los_Angeles. Trends retain their canonical CI images.
   await expect.soft(page).toHaveScreenshot(snapshotName, {
