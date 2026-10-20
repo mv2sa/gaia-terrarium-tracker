@@ -2,8 +2,8 @@
 project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
-current: "Independent code review approved; 305 focused tests pass; exact integrated candidate gate and release identity preparation next."
-next: "Pass exact full gate, merge reviewed source, publish immutable owner-verification release and verify image-only rollout."
+current: "PR #976 merged after exact 39-command gate; immutable 3.16.4 identity reserved for source 55319e6a, publication pending."
+next: "Gate and merge release reservation, verify dual-GHCR publication, review target-bound rollout and deploy image-only slice."
 updated: "2026-10-20"
 ---
 
@@ -59,8 +59,8 @@ no polling loop, monitor agent or recurring root session is substituted.
 | --- | --- | --- |
 | GE-01 Investigation and safety contract | Complete | Five mechanisms, seven-suite/107-test baseline and independent strategy reconciled. |
 | GE-02 Integrated implementation and regressions | Complete | Parent verified 295 focused tests, 12 browser cases, real request/body/context protection and privacy. |
-| GE-03 Independent review and exact local gates | In progress | Independent integrated review; then exact `npm run ci:all`. |
-| GE-04 Merge, owner-verification deployment and cleanup | Pending | Preserve rollback, check revision/health, provide concrete Owner tests and remove only clean merged work. |
+| GE-03 Independent review and exact local gates | Complete | Final independent review approved; exact 39-command local gate passed on the identical merged tree. |
+| GE-04 Merge, owner-verification deployment and cleanup | In progress | Source PR #976 merged; 3.16.4 reserved, metadata gate/publication/target-bound rollout pending. |
 
 ### Baseline verification
 
@@ -153,6 +153,37 @@ P1/P2 findings. Parent rechecked actual ownership/lifecycle artifacts, all 20 li
 whitespace. Exact integrated full-gate validation remains the blocking merge condition; review
 does not substitute for that receipt or physical Owner acceptance. The preceding release's closeout
 has reached upstream, removing ledger/gate serialization dependencies.
+
+## Gated source delivery and release identity
+
+[PR #976](https://github.com/mv2sa/terrarium-tracker/pull/976) merged as
+`55319e6a6e00d88ee4895dd65510941a4f297d77`; its tree
+`5883e1ac493e9ac31693621d1b215bc468e7cbe0` exactly equals gated candidate
+`572854c1345482dc2c93cd715943fc164c3222bc`. All new local commits used the prescribed
+command-scoped author/committer identity. The primary checkout was fast-forwarded without changing
+unrelated dirty files. Only the provably merged source and temporary integration branches were
+deleted; the isolated worktree continues on the release-reservation branch.
+
+The exact local gate passed all **39 commands**, including backend and expanded coverage
+(917 suites, 16,309 tests; existing skips retained), frontend coverage (184 suites), Python checks,
+248 smoke cases, Arcadia/Evergreen/Owner journeys and all three blocking visual suites. No thresholds,
+dependencies, budgets or baselines were weakened. The first gate stopped at the missing documented
+`DESIGN_REVIEWED=1` declaration; the unchanged non-visual candidate was rerun with that scoped
+assertion after design-guide review. That failed run is not acceptance.
+
+Passing receipt SHA-256: `1745c0a65c350a4e5c8e1ad0db6816971c08cc87fed33395b953fe004cfd0a75`.
+Passing log SHA-256: `75cccb8fcdace338f1326864f1ce8dff5e58d01948f5b9487e764660ede262db`.
+Artifacts are retained privately; no raw records, environment output or private transcripts are
+published. Hosted CI run `39481527055` did not execute any job steps because of account billing
+limits, confirmed by its annotation. It is not a hosted pass or a code regression; the explicitly
+authoritative local gate passed, and there were no protected checks to bypass.
+
+The official dry-run/apply reservation workflow confirmed **3.16.4** unused in both registries and
+appended its identity for the real merged source `55319e6a6e00d88ee4895dd65510941a4f297d77`.
+The previous ledger bytes were preserved. This reservation is not publication or deployment.
+Merge/gate the reservation before the clean-source dual-image publisher. The rollout must use a
+fresh 3.16.3 baseline and a newly reviewed identity/envelope/seal for the actual published digest;
+no prior approval, live baseline or rollback file may be reused as new acceptance.
 
 ## Fixed acceptance criteria
 
