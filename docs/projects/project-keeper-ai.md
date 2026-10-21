@@ -2,14 +2,59 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Keeper correction 3.16.2 deployed and verified healthy; setup/mobile/quantity reviews and exact gate complete; Owner acceptance remains separate."
-next: "Owner reloads, retests the saved model for prompt v4 and explicitly enables AI; checks presets, action-local follow-ups and real mobile behavior."
+current: "#968 approved sprout icon implemented; focused and visual checks pass; independent review and exact integrated gate pending."
+next: "Finish icon review/gates, merge and app-only deploy; retain prior Keeper model retest/enablement and real-device acceptance as Owner-controlled."
 updated: "2026-10-20"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## #968 — approved sprout icon refresh (2026-10-20)
+
+The Owner selected **1 · Polished sprout** after comparing five concepts and refining the
+sprout, mushroom and roly-poly. This approves the balanced leaf pair, seed-shaped face and
+small smile, not a wider Gaia identity change. Implementation, verification, independent review,
+PR/merge, documentation, app-only milestone deployment and safe cleanup are authorized.
+
+**Observable outcome:** Reports and Settings display the same friendly decorative sprout at
+existing heading sizes; Settings heading reconstruction never restores the robot. Preserve
+accessible heading names, collapse behavior, layout, enclosure themes and all Keeper functionality.
+No provider calls, key/model changes, AI enablement, data rewriting, hardware operations or
+unrelated held deployment operations are included.
+
+**Ownership:** parent owns integration, documentation, exact gate, release and cleanup.
+Designer `ses_ea41c9f31ffeVsDIAH8MiNTJIA` owns the bounded icon implementation and frontend/visual
+tests. Read-only delivery explorer `ses_ea4008515ffeHdR2RPerLa6PMt` and visual observer
+`ses_ea4008506ffekpCzv0jkMesooX` own advice only. Independent code review follows the final
+alignment correction. The external branch preserves all unrelated primary-checkout changes.
+
+**Evidence:** unchanged focused baseline passed 59 tests in three suites. Parent independently
+verified the corrected implementation: 130 tests in four suites, frontend build/bundle, 71 visual
+cases and whitespace checks. Three full Keeper baselines changed intentionally; six tight heading
+baselines make compact glyph changes observable. Shared CSS preserves the initial appearance
+pixel-for-pixel; ordinary HTML builds reject stale icon copies without rewriting source/output.
+Controlled toolset preparation succeeded after preserving the parent's timed-out, terminated
+preparation artifacts; the exact integrated `npm run ci:all` remains required. Independent code
+review `ses_ea3f76503ffe0x3xrnxJic4Fp4` is read-only. Private rollout draft preparation
+`ses_ea3fd6c71ffeacV5PVz8v83ruD` has no publication, approval or production authority.
+Independent screenshot inspection found no material visual defect; small facial detail and
+physical-device/screen-reader acceptance remain limits.
+
+**Monitoring limit:** completion hooks are available; exposed tools cannot confirm the requested
+five-minute host watchdog. No polling loop, recurring session or host customization substitutes.
+
+| Milestone | State | Evidence / next action |
+| --- | --- | --- |
+| KI-01 Owner visual selection | Complete | Polished sprout selected in this parent conversation. |
+| KI-02 Implementation and focused evidence | Complete | Corrected canonical glyph, source-parity checks and visual evidence verified. |
+| KI-03 Independent review and exact gate | Pending | Review final candidate, resolve findings, run all local gates. |
+| KI-04 Merge and app-only deployment | Pending | Normal immutable release, reviewed rollout, version/health/rollback checks. |
+| KI-05 Documentation and safe cleanup | Pending | Record delivery, preserve unrelated work, remove only merged clean lanes. |
+
+Prior model retest/explicit enablement and real-device Keeper acceptance remain separate; the icon
+refresh must not silently resolve or remove those obligations.
 
 ## Keeper AI setup and conversation correction (2026-10-19)
 

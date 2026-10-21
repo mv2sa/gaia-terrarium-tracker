@@ -1,3 +1,4 @@
+import { renderIcon } from '../../../components.js';
 import { keeperError } from './presentation.js';
 
 const areas = ['settings', 'key', 'model', 'limit', 'enable'];
@@ -43,13 +44,10 @@ export function setupError(error, action, failure) {
 }
 
 export function preserveKeeperHeading(ctx) {
-  // Shared Settings collapsibles preserve child nodes. Ensure this card's decorative robot icon exists.
+  // Shared Settings collapsibles preserve child nodes. Recover the same decorative glyph as static headings.
   const title = node(ctx, 'keeper-ai-settings-section').querySelector('.settings-section-title');
   if (!title || title.querySelector('[aria-hidden]')) return;
-  const icon = ctx.deps.document.createElement('span');
-  icon.className = 'icon ph ph-robot';
-  icon.setAttribute('aria-hidden', 'true');
-  title.replaceChildren(icon, ' Keeper AI');
+  title.innerHTML = `${renderIcon('keeper-ai')} Keeper AI`;
 }
 
 export function restoreSetupFocus(ctx, previousFocus) {

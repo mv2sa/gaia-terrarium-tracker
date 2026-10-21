@@ -394,6 +394,12 @@ input.switch-input:checked ~ .switch-state::after {
   flex-shrink: 0;
 }
 
+/* Keep the sprout's 1.15em SVG centered on the previous font glyph's line box. */
+.icon-keeper-ai {
+  height: 1em;
+  vertical-align: -0.1875em;
+}
+
 .ph.ph-house::before { content: "\e2c2"; }
 .ph.ph-house-line::before { content: "\e2c4"; }
 .ph.ph-clock-counter-clockwise::before { content: "\e1a0"; }

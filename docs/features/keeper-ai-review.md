@@ -65,7 +65,7 @@ uses none. A dispatched review can consume requests even when its answer is reje
 
 ### Post-3.14.1 acceptance corrections
 
-- Settings uses a decorative robot emoji beside its accessible Keeper AI heading. Once configured,
+- Reports/Settings use the approved decorative sprout via `renderIcon('keeper-ai')`; heading names, 1.15em sizing, theme color and collapse behavior stay. Regenerate static copies with `node scripts/build-keeper-icon.mjs`. Once configured,
   Step 1 shows saved-key status and removal rather than an unusable connection form. Successful
   removal restores connection instructions, key entry, explicit consent and Save; failed removal
   leaves the saved-key state intact. Google data-use information remains independently accessible.
