@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Implementation and scoped independent reviews complete; 733 Keeper tests and visual checks pass; exact integrated qualification is next."
-next: "Pass the exact local gate, merge source and release reservation, publish and apply the reviewed app image; Owner/provider acceptance stays separate."
+current: "#984 source merged with all 39 exact gates passed; 3.16.6 reserved at a4767dd9; reservation qualification and app-only delivery follow."
+next: "Review and gate the reservation, merge/publish the immutable image, finalize guarded rollout and deploy; Owner/provider acceptance stays separate."
 updated: "2026-10-21"
 ---
 
@@ -244,17 +244,41 @@ Borrowed dependencies support focused diagnostics only, never exact integrated a
 
 | Milestone | State | Required evidence / next step |
 | --- | --- | --- |
-| KR-01 Reproduce and baseline | In progress | Synthetic timing established; grounding counterexamples and provider limits retained. |
+| KR-01 Reproduce and baseline | Networkless complete | Synthetic timing and producer counterexamples established; actual-model qualification stays held. |
 | KR-02 UI and report responsiveness | Focused / reviewed | Parent checks and independent UI/timezone approvals; exact integrated qualification still owed. |
 | KR-03 Typed grounding and setup continuity | Focused / reviewed | 733 passing focused cases, producer/receipt parity and independent final/delta approvals. |
-| KR-04 Integrated qualification | Pending | Exact `npm run ci:all`, independent approval and unchanged final candidate. |
-| KR-05 Merge and app-only deployment | Pending | Normal reservation/publication, target-bound rollout review, revision/health/rollback proof. |
+| KR-04 Integrated qualification | Source complete | All 39 exact local commands pass; independent approvals and merged-tree equality verified. |
+| KR-05 Merge and app-only deployment | Reservation | Source merged; 3.16.6 reserved; reservation gate/review, publication and guarded apply remain. |
 | KR-06 Documentation and safe cleanup | Pending | Preserve history, gated closeout, remove only merged clean lanes. |
 | KR-07 Owner/provider acceptance | Separate / held | Owner-authorized synthetic model qualification and physical-device checks. |
 
 **Monitoring limit:** completion hooks work; exposed tools cannot establish a five-minute host
 watchdog. No recurring root sessions, monitor agents, polling/sleep loops or host/client changes
 substitute for that unavailable coverage.
+
+### KR-04 source merge and 3.16.6 reservation
+
+[Source PR #984](https://github.com/mv2sa/terrarium-tracker/pull/984) merged as
+`a4767dd9a80432a6c0261361b6b6f4838f8ff0ff`, exactly the qualified source tree
+`7f8a59cc4a267260ffafb78b92be20a8575e8c5f` from commit `72ec7eb96f0a52488b9edb4134f6e81fc649c14e`.
+The parent exact run passed all **39 commands**, including 255 smoke journeys, all browser suites
+and all three blocking visual suites. The official coordinator independently verified receipt reuse.
+Receipt SHA-256: `7570242b25287bee9a0c6736749a3b90338420a7c8ef6e46695099c93e346afd`;
+log SHA-256: `6e86baa47a62ee838168b82260ae7e3ba4ef6e03354d583256f7b1c46143bddc`.
+The earlier failed run remains failed evidence. Hosted billing refusal is not a hosted pass or
+local waiver, and any applicable protected checks remain mandatory.
+
+Every local source author/committer uses the prescribed command-scoped identity. Parent verified
+the merge tree, fast-forwarded primary `master` without disturbing unrelated recovery edits/artwork,
+and removed the proven-merged source branch locally/remotely. The external worktree continues on
+the reservation branch; no dirty worktree or unmerged user branch was removed.
+
+Official reservation dry-run verified both namespaces had no 3.16.6 tag. Apply appended exactly
+one ledger entry for the actual merged source above, preserving every prior ledger byte. This
+reservation candidate still requires independent review, its exact full gate and merge before
+normal dual-image publication. Live baseline remains 3.16.5; source merge is not deployment or
+Owner/provider acceptance. Final non-zero target binding, strict verification, security approval,
+image-only apply, revision/health/rollback evidence and gated closeout/cleanup remain owed.
 
 ## #968 — approved sprout icon refresh (2026-10-20)
 
