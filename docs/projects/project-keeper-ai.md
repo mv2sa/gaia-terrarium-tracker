@@ -2,9 +2,9 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "#968 approved sprout source merged with independent review and exact full gate; immutable 3.16.5 release reserved, delivery pending."
-next: "Gate/merge the reservation, publish and app-only deploy 3.16.5; retain prior model retest/enablement and real-device acceptance as Owner-controlled."
-updated: "2026-10-20"
+current: "#968 approved sprout deployed in 3.16.5; exact source/release gates, independent reviews and live health/assets verified; closeout cleanup follows merge."
+next: "Owner checks sprout in Reports/Settings on desktop/mobile; prior Keeper model retest/explicit enablement and real-device acceptance remain separate."
+updated: "2026-10-21"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -50,8 +50,8 @@ five-minute host watchdog. No polling loop, recurring session or host customizat
 | KI-01 Owner visual selection | Complete | Polished sprout selected in this parent conversation. |
 | KI-02 Implementation and focused evidence | Complete | Corrected canonical glyph, source-parity checks and visual evidence verified. |
 | KI-03 Independent review and exact gate | Complete | Independent source/delta approval; all 39 exact local commands pass. |
-| KI-04 Merge and app-only deployment | In progress | Source PR #979 merged; 3.16.5 reserved, publication/rollout still pending. |
-| KI-05 Documentation and safe cleanup | Pending | Record delivery, preserve unrelated work, remove only merged clean lanes. |
+| KI-04 Merge and app-only deployment | Complete | Source/reservation merged; 3.16.5 reviewed image-only apply and independent live checks pass. |
+| KI-05 Documentation and safe cleanup | Closeout | Evidence recorded; source/reservation branches removed; clean worktree removal follows gated closeout merge. |
 
 Prior model retest/explicit enablement and real-device Keeper acceptance remain separate; the icon
 refresh must not silently resolve or remove those obligations.
@@ -84,6 +84,65 @@ review/full-gate/merge must complete before normal dual-image publication. The p
 passed 251 parent-run networkless tests and exact seven-leaf protected-pin comparison; it has
 placeholder target identity only. Final target, fresh live baseline and new independent security
 approval must precede locked image-only apply. Existing operational holds remain unchanged.
+
+### KI-04 verified 3.16.5 milestone deployment
+
+[Reservation PR #980](https://github.com/mv2sa/terrarium-tracker/pull/980) merged as
+`7c6371ea876f81de7af2ae0e0e80837db18a179d`, matching gated reservation tree
+`197a18ccd87aefb594391f84d5010b3f44d2beda` from commit
+`67c1ed95a355bec22dc8fe62ca459ff5413151d4`. Independent reservation and exact inventory
+reviews approved the candidate; all **39 local commands** passed. Receipt SHA-256:
+`84dfb69aaabf0f0591991055a5350711f7dbd842309da79f26146cfdd1d7f40b`; log SHA-256:
+`85e9d4a6de2f4787c8c54ba39edcd58696e6c4c61a35f538158cb85c34bd9446`.
+
+Normal dual-GHCR publication built only the reserved, merged application source, never the dirty
+primary checkout. Parent independently verified both namespaces, image labels and platform parity:
+
+- **Version/source:** `3.16.5` / `ef1c6bc0087da7ae1d70acc1daa7e643049dc4fa`, format **2**.
+- **Immutable index:** `sha256:766a498a65106a7371d961e35468f5eb307a4a1faded1b4c74d0b3aefd140517`.
+- **linux/amd64:** `sha256:f255638faf8de7e86b76b1e59fb1171f4c7b69518d22fb542d2c885ce6a67bf6`.
+- **linux/arm64:** `sha256:c8b82952f631688792ee3cc5960dd94176e10b1a6d7b8838ff2131b0cc92127c`.
+
+Fresh official baseline capture verified live 3.16.4 without changing production. Parent inspected
+the finalized helpers and reran **251 networkless tests**, syntax and preparation checks, all passing
+with zero skips. Exactly seven permitted toolchain-pin leaves changed; enforcement, outer lock,
+compose/checker/binary/YAML pins stayed unchanged. Independent security reviewer
+`ses_ea36f81ffffeMMChKTDCKD0iNa` approved only the actual new identity and artifact hashes:
+
+- **Identity:** `b25f3ede614b01c3e2575e099c6d0a43d68eb53e15a37f84e078455caa956ed2`.
+- **Helper:** `4e7c87cef9b0ecfa59ebec2ca343732c25e42d84279e3f3cab6a4ee595309044`.
+- **Envelope:** `bf05531e32051bac85c40f1eaaf9beb942c8f699e8553a17556833a3af5e7b96`.
+- **Pins:** `dac8311dafa08c6fa19d0e8892d2ec21d32627c0a1e561401d19521df4aa26a3`.
+- **Fresh baseline:** `8f91129a343bb2aee8f7bf628d50955c74e9b415d8b150ece7bb00fac2fec4ff`.
+
+Parent recorded a new seal from actual Owner milestone authority and independent review. Locked
+dry-run and apply passed, changing only the immutable image reference and recreating the app.
+Review/seal remain retained process evidence, not authorization inputs consumed by the envelope.
+
+**Independent post-apply evidence:** public metadata reports 3.16.5 / `ef1c6bc0`, format 2.
+Canonical app is **healthy**, **zero restarts**, user `10001:10001`, **nine mounts**, one existing
+network and MTU **1280**. Mount, port and restart-policy fingerprints match the fresh baseline.
+All four shipped icon-bearing assets match the source byte-for-byte. Opaque environment comparison
+verified exactly one image reference replacement and every unrelated byte unchanged; no raw
+environment or care data is published. Verification SHA-256:
+`50736181275fa38bfd3075a5c73d72de2f13a434fb8dab9bc1836d8fabdd473e`.
+
+**Rollback retained:** prior 3.16.4, source `55319e6a6e00d88ee4895dd65510941a4f297d77`, index
+`sha256:b61c3623fab5e7113e1649aa489721e1424536ee605f0c836cf21d5a8bb385d6`, with private
+mode-0600 opaque environment backup and transaction journal. This is same-format image rollback,
+not data restoration or schema downgrade. All unrelated operational holds remain unchanged.
+
+Primary `master` is updated with all unrelated sensor-recovery edits and artwork preserved.
+Only proven-merged source/reservation and temporary integration branches were removed. This
+closeout's clean worktree/branch will be removed after its independently reviewed, gated merge;
+no force is permitted. Private gate, rollback, publication and rollout evidence remain retained.
+
+**Owner checks (no provider request needed):** reload; confirm the same smiling sprout beside
+Keeper AI in Reports and expanded/collapsed Settings; check desktop and narrow mobile sizing;
+switch an enclosure theme and confirm inherited heading color and readable outlines. Labels,
+focus/collapse behavior and all AI controls should remain unchanged. Visual selection preceded
+implementation; deployment is not physical-device or screen-reader acceptance. Prior model
+retest/explicit enablement obligations remain separately Owner-controlled.
 
 ## Keeper AI setup and conversation correction (2026-10-19)
 
