@@ -62,7 +62,7 @@ describe('Keeper AI Owner Settings', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(section.querySelector('.settings-section-content').hidden).toBe(true);
     await loadKeeperSettings(ctx);
-    expect(toggle.querySelector('.settings-section-title [aria-hidden="true"]').classList.contains('ph-robot')).toBe(true);
+    expect(toggle.querySelector('.settings-section-title [aria-hidden="true"]').dataset.icon).toBe('keeper-ai');
     expect(el('keeper-settings-status').hidden).toBe(true);
     toggle.click(); await settle();
     expect(toggle.getAttribute('aria-expanded')).toBe('true');

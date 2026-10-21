@@ -316,6 +316,30 @@ describe('public components helpers', () => {
     expect(ui.renderIcon(null)).toBe('');
     expect(ui.renderIcon('🦎', { className: 'extra' })).toContain('icon-custom icon-residents extra');
     expect(ui.renderIcon('ph-robot')).toContain('ph ph-robot');
+    expect(ui.renderIcon('🤖')).toContain('ph ph-robot');
     expect(ui.renderIcon('unknown-<token>')).toBe('unknown-&lt;token&gt;');
+  });
+
+  it('renders the approved Keeper sprout at exact 8x proportions using the shared custom-icon system', () => {
+    document.body.innerHTML = loadComponents().renderIcon('keeper-ai');
+    const icon = document.querySelector('[data-icon="keeper-ai"]'), svg = icon.querySelector('svg');
+    expect(icon.className).toBe('icon icon-custom icon-keeper-ai');
+    expect(icon.hasAttribute('style')).toBe(false);
+    expect(icon.getAttribute('aria-hidden')).toBe('true');
+    expect(svg.getAttribute('viewBox')).toBe('0 0 256 256');
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+    expect(svg.getAttribute('focusable')).toBe('false');
+    expect(svg.querySelector('g').getAttribute('transform')).toBe('scale(8)');
+    expect(svg.querySelector('g').getAttribute('stroke-width')).toBe('2');
+    expect([...svg.querySelectorAll('path')].map(path => path.getAttribute('d'))).toEqual([
+      'M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z',
+      'M16 12v3',
+      'M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z',
+      'M13.5 24c1.2 1.4 3.8 1.4 5 0'
+    ]);
+    expect([...svg.querySelectorAll('circle')].map(eye => ['cx', 'cy', 'r', 'fill', 'stroke'].map(attr => eye.getAttribute(attr)))).toEqual([
+      ['12', '21.5', '1', 'currentColor', 'none'], ['20', '21.5', '1', 'currentColor', 'none']
+    ]);
+    expect(svg.querySelectorAll('title, text, [tabindex], [href]')).toHaveLength(0);
   });
 });

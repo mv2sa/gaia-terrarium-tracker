@@ -50,6 +50,7 @@ async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.addStyleTag({ content: `*, *::before, *::after { animation: none !important; transition: none !important; animation-play-state: paused !important; caret-color: transparent !important; } html, body { width: ${viewportSize.width}px !important; min-width: ${viewportSize.width}px !important; max-width: ${viewportSize.width}px !important; overflow-x: hidden !important; } html { scroll-behavior: auto !important; overflow-y: scroll !important; } html::-webkit-scrollbar, body::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }` });
   await page.evaluate(async () => {
     const faces = [
+      '16px Phosphor',
       ...[300, 400, 500, 600, 700].map(weight => `${weight} 16px Inter`),
       ...[400, 500, 600, 700, 800].map(weight => `${weight} 16px Outfit`)
     ];
@@ -222,6 +223,33 @@ async function expectReportsGuide(page, name) {
 
 async function expectKeeperGuide(page, name) {
   const keeper = page.getByRole('region', { name: 'Keeper AI', exact: true });
+  for (const heading of [keeper.locator('#sg-keeper-title'), keeper.locator('#keeper-ai-settings-section > h3')]) {
+    const icon = heading.locator('[data-icon="keeper-ai"]'), svg = icon.locator('svg');
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+    await expect(svg).toHaveAttribute('aria-hidden', 'true');
+    await expect(svg).toHaveAttribute('focusable', 'false');
+    const dimensions = await svg.evaluate(element => {
+      const style = getComputedStyle(element), heading = getComputedStyle(element.closest('h2, h3'));
+      return { width: parseFloat(style.width), height: parseFloat(style.height), font: parseFloat(heading.fontSize),
+        color: style.stroke, headingColor: heading.color, fill: style.fill, cap: style.strokeLinecap, join: style.strokeLinejoin };
+    });
+    expect(dimensions.width).toBeCloseTo(dimensions.font * 1.15, 1);
+    expect(dimensions.height).toBeCloseTo(dimensions.font * 1.15, 1);
+    expect(dimensions.color).toBe(dimensions.headingColor);
+    expect(dimensions.fill).toBe('none');
+    expect(dimensions.cap).toBe('round');
+    expect(dimensions.join).toBe('round');
+    const lineHeights = await heading.evaluate(element => {
+      const icon = element.querySelector('[data-icon="keeper-ai"]'), replacement = document.createElement('span');
+      replacement.className = 'icon ph ph-robot';
+      const current = element.getBoundingClientRect().height;
+      icon.replaceWith(replacement);
+      const previous = element.getBoundingClientRect().height;
+      replacement.replaceWith(icon);
+      return { current, previous };
+    });
+    expect(lineHeights.current, 'The sprout must not increase the existing heading line box').toBe(lineHeights.previous);
+  }
   await expect(keeper).toContainText('AI can make mistakes. Check important findings against the evidence.');
   await expect(keeper).toContainText('Monitoring support, not veterinary advice.');
   const evidence = keeper.locator('.keeper-finding details > summary');
@@ -242,7 +270,13 @@ async function expectKeeperGuide(page, name) {
   const capture = await stabilizeStyleGuideCaptureOrigin(keeper, phase);
   try {
     await test.info().attach(`keeper-origin-${name}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+    // Tight heading captures make the normal and compact glyph changes visible to the pixel gate.
+    await expect(keeper.locator('.keeper-heading')).toHaveScreenshot(`style-guide-keeper-heading-${name}.png`, { animations: 'disabled' });
+    await expect(keeper.locator('#keeper-ai-settings-section > h3')).toHaveScreenshot(`style-guide-keeper-settings-heading-${name}.png`, { animations: 'disabled' });
     await expect(keeper).toHaveScreenshot(`style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+    const finalCapture = test.info().outputPath(`keeper-final-${name}.png`);
+    await keeper.screenshot({ path: finalCapture, animations: 'disabled' });
+    await test.info().attach(`keeper-final-${name}`, { path: finalCapture, contentType: 'image/png' });
   } finally { await capture.restore(); }
 }
 

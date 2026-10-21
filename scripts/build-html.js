@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('node:child_process');
 
 const HTML_DIR = 'public/html';
 const DEFAULT_OUTPUT = 'public/index.html';
@@ -119,6 +120,7 @@ function parseArgs(argv) {
 function main({ argv = process.argv.slice(2), rootDir = process.cwd(), logger = console, exit = process.exit } = {}) {
   try {
     const { outFile } = parseArgs(argv);
+    execFileSync(process.execPath, [path.resolve(rootDir, 'scripts/build-keeper-icon.mjs'), '--check'], { cwd: rootDir, stdio: 'inherit' });
     const result = bundleHtml({ rootDir, outFile });
     logger.log(`Built ${path.relative(rootDir, result.outputPath)} from ${result.partials.length} HTML partials (${result.bytes} bytes).`);
     exit(0);
