@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "#968 approved sprout icon implemented; focused and visual checks pass; independent review and exact integrated gate pending."
-next: "Finish icon review/gates, merge and app-only deploy; retain prior Keeper model retest/enablement and real-device acceptance as Owner-controlled."
+current: "#968 approved sprout source merged with independent review and exact full gate; immutable 3.16.5 release reserved, delivery pending."
+next: "Gate/merge the reservation, publish and app-only deploy 3.16.5; retain prior model retest/enablement and real-device acceptance as Owner-controlled."
 updated: "2026-10-20"
 ---
 
@@ -49,12 +49,41 @@ five-minute host watchdog. No polling loop, recurring session or host customizat
 | --- | --- | --- |
 | KI-01 Owner visual selection | Complete | Polished sprout selected in this parent conversation. |
 | KI-02 Implementation and focused evidence | Complete | Corrected canonical glyph, source-parity checks and visual evidence verified. |
-| KI-03 Independent review and exact gate | Pending | Review final candidate, resolve findings, run all local gates. |
-| KI-04 Merge and app-only deployment | Pending | Normal immutable release, reviewed rollout, version/health/rollback checks. |
+| KI-03 Independent review and exact gate | Complete | Independent source/delta approval; all 39 exact local commands pass. |
+| KI-04 Merge and app-only deployment | In progress | Source PR #979 merged; 3.16.5 reserved, publication/rollout still pending. |
 | KI-05 Documentation and safe cleanup | Pending | Record delivery, preserve unrelated work, remove only merged clean lanes. |
 
 Prior model retest/explicit enablement and real-device Keeper acceptance remain separate; the icon
 refresh must not silently resolve or remove those obligations.
+
+### KI-03 source merge and release reservation
+
+[PR #979](https://github.com/mv2sa/terrarium-tracker/pull/979) merged as
+`ef1c6bc0087da7ae1d70acc1daa7e643049dc4fa`, exactly the gated tree
+`5b49b6b8d26f113962bdb2690cfd35e9bb2be373` from source commit
+`f7fdc801233eb4bd5b370ce3e84aea5efe348ae5`. All local author/committer identities follow
+the prescribed command-scoped identity. Primary `master` was fast-forwarded with unrelated
+dirty sensor-recovery files and artwork untouched. Both merged source/integration branches
+were deleted; the clean external worktree continues on the reservation branch.
+
+The first gate was interrupted at 30 minutes and exposed an obsolete smoke-test robot assertion.
+The one-line replacement asserts `data-icon="keeper-ai"`; decorative semantics and all behavioral
+checks remain. Independent delta review approved it; 19 focused Keeper browser cases passed.
+The fresh exact gate passed all **39 commands**, including 248 smoke cases, every browser journey
+and all three blocking visual suites. No exclusions, budgets or thresholds changed.
+
+Receipt SHA-256: `aa1407a0177403c62184fde428cabbdf9e8991588427ccd3f1ab2094a9e271ab`.
+Full-gate log SHA-256: `e1b6a6764928fe440c9787d4f3d2b7d1f90c49ac3ba929127eb1743cae4d9a8c`.
+Private artifacts are retained; no live records, environments or transcripts are published.
+Hosted CI is tracked separately; its baseline billing failure executed no job steps and is not
+local acceptance or a hosted pass. No protected checks are bypassed.
+
+Official reservation dry-run/apply verified both registries had no 3.16.5 tag and appended one
+ledger entry for the actual merged source above, preserving prior ledger bytes. Reservation
+review/full-gate/merge must complete before normal dual-image publication. The private draft
+passed 251 parent-run networkless tests and exact seven-leaf protected-pin comparison; it has
+placeholder target identity only. Final target, fresh live baseline and new independent security
+approval must precede locked image-only apply. Existing operational holds remain unchanged.
 
 ## Keeper AI setup and conversation correction (2026-10-19)
 
