@@ -13,7 +13,7 @@ function elapsed(ms) {
 
 export async function generateReport(ctx, selection, { acknowledged = false } = {}) {
   const view = ctx.state.reportsView;
-  if (view.busy || view.pending?.postInFlight || !scopeReady(ctx) || selection.scopeId !== view.scopeId
+  if (view.busy || view.checkCancel || view.pending?.postInFlight || !scopeReady(ctx) || selection.scopeId !== view.scopeId
     || view.ports.getActiveTabId() !== 'tab-reports'
     || (view.pending && !(acknowledged && view.pending.checkedUnknown))) return;
   view.pending?.stopObservation?.();
@@ -37,7 +37,11 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
     else attempt.stopPost();
   }, DEADLINE_MS);
   const clock = setInterval(() => {
-    if (currentAttempt(ctx, attempt)) doc.getElementById('reports-progress-elapsed').textContent = elapsed(Date.now() - startedAt);
+    if (currentAttempt(ctx, attempt)) {
+      const duration = Date.now() - startedAt;
+      doc.getElementById('reports-progress-elapsed').textContent = elapsed(duration);
+      renderProgress(doc, {}, { activityMs: duration });
+    }
   }, 1000);
   const cleanup = () => { clearTimeout(deadline); clearInterval(clock); controller.abort(); };
   attempt.stopPost = () => { attempt.postInFlight = false; cleanup(); rejectWait(Object.assign(new Error('Report interrupted'), { code: 'REPORT_CANCELLED' })); };

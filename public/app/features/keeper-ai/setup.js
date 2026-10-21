@@ -2,7 +2,7 @@ import { requirePorts } from '../../core/ports.js';
 import { applyFieldValidity, clearFieldValidity } from '../../core/form-validation.js';
 import { usageText } from './presentation.js';
 import { confirmKeeperKeyStorage } from './key-consent.js';
-import { cooldownRemaining, testDisabledReason, updateCooldown, validateCatalog, validationText } from './setup-models.js';
+import { cooldownRemaining, enableDisabledReason, testDisabledReason, updateCooldown, validateCatalog, validationText } from './setup-models.js';
 import { setupStatus as status, clearSetupFeedback, setupError, preserveKeeperHeading, restoreSetupFocus, setupViewport, revealSetupOutcome } from './setup-feedback.js';
 
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
@@ -47,6 +47,9 @@ function availability(ctx) {
   node(ctx, 'keeper-test-model').disabled ||= data.configured !== true || !candidate(s, data.model) || node(ctx, 'keeper-model').value !== data.model || cooldownRemaining(ctx) > 0 || data.usage?.calls >= data.daily_limit;
   node(ctx, 'keeper-test-help').textContent = testDisabledReason(ctx, candidate);
   node(ctx, 'keeper-enabled').disabled ||= data.enabled !== true && !canEnable(ctx);
+  const enableHelp = node(ctx, 'keeper-enable-help');
+  enableHelp.textContent = enableDisabledReason(s.data, node(ctx, 'keeper-model').value);
+  enableHelp.hidden = !enableHelp.textContent;
   node(ctx, 'keeper-settings-retry').disabled = Boolean(s.busy || s.keyConfirmation);
   node(ctx, 'keeper-ai-settings-section').setAttribute('aria-busy', String(Boolean(s.busy)));
 }
@@ -371,14 +374,20 @@ function saveLimit(ctx) {
 
 function toggleEnabled(ctx) {
   const s = state(ctx), field = node(ctx, 'keeper-enabled'), enabled = field.checked;
+  field.checked = s.data?.enabled === true;
   if (!canEdit(ctx)) return;
-  field.checked = s.data.enabled === true;
-  if (enabled && !canEnable(ctx)) { status(ctx, 'The saved key and selected model must pass the exact synthetic test before enabling.', true, 'enable'); return; }
+  if (enabled && !canEnable(ctx)) {
+    const next = !s.data.configured ? 'Connect a key first.' : !s.data.model ? 'Choose and save a model first.'
+      : node(ctx, 'keeper-model').value !== s.data.model ? 'Save the selected model first.' : 'Test the saved model first.';
+    status(ctx, `Keeper AI could not be enabled. ${next}`, true, 'enable');
+    return;
+  }
   if (!enabled && !s.data.enabled) return;
   return performSetupAction(ctx, {
     area: 'enable', failure: enabled ? 'Keeper AI could not be enabled.' : 'Keeper AI could not be disabled.',
     working: enabled ? 'Enabling Keeper AI…' : 'Disabling Keeper AI…',
-    success: enabled ? 'Keeper AI enabled. Reviews run only when a keeper explicitly sends a question.' : 'Keeper AI disabled. Saved reports remain available.',
+    success: latest => latest.enabled !== enabled ? { message: 'The setting could not be confirmed. Reload AI settings before continuing.', error: true }
+      : enabled ? 'Keeper AI enabled.' : 'Keeper AI disabled. Saved reports remain available.',
     work: async (current, signal) => { await s.ports.api.updateSettings({ enabled }, { signal }); if (current()) s.ports.configurationChanged(); }
   });
 }

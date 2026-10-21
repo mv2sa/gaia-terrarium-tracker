@@ -35,6 +35,7 @@ export function clearSetupFeedback(ctx) {
 }
 
 export function setupError(error, action, failure) {
+  if (error?.code === 'MODEL_NOT_VALIDATED') return { message: 'Keeper AI could not be enabled. Test the saved model first.' };
   const message = keeperError(error);
   if (action === 'test' && (/TEST_FAILED|REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(String(error?.code || '')) || message.includes('Reference: '))) {
     return { message: 'Response validation failed.',

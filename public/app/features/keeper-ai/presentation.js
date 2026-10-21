@@ -20,6 +20,7 @@ const REJECTION_COPY = Object.freeze({
 
 export function keeperError(error) {
   const code = String(error?.code || '');
+  if (code === 'MODEL_NOT_VALIDATED') return 'Keeper AI could not be enabled. Test the saved model first.';
   if (/^(AUTH_REQUIRED|AUTHORIZATION_REQUIRED)$/.test(code) || /SCOPE|TERRARIUM|FORBIDDEN|UNAUTHORIZED/.test(code) || [401, 403].includes(error?.status)) return 'This account or enclosure cannot use this review. Check the selected enclosure and your access, then start again.';
   if (code === 'EVIDENCE_NOT_FOUND') return 'This pinned fact could not be retrieved. Check the saved report or start a new review.';
   if (/EXPIRED|NOT_FOUND|CONTEXT|SNAPSHOT|STALE/.test(code) || error?.status === 410) return 'This review has ended or its report has changed. Start a new review from the displayed saved report.';

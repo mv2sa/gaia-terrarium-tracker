@@ -36,8 +36,8 @@ export function updateReportControls(ctx) {
     || Boolean(view.pending && !(checked && acknowledgement.checked));
   const reload = doc.getElementById('btn-reload-report');
   reload.textContent = view.pending ? 'Check saved report' : 'Reload saved report';
-  reload.disabled = !ready || Boolean(view.latestCancel) || Boolean(view.checkCancel);
-  doc.getElementById('reports-form').setAttribute('aria-busy', String(Boolean(view.busy || view.checkCancel)));
+  reload.disabled = !ready || Boolean(view.latestCancel) || Boolean(view.check?.manual);
+  doc.getElementById('reports-form').setAttribute('aria-busy', String(Boolean(view.busy || view.check?.manual)));
 }
 
 export function publishSnapshot(ctx, snapshot) {

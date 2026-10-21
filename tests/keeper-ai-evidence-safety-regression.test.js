@@ -182,8 +182,10 @@ describe('Keeper AI Evidence & Safety Regression Suite', () => {
       expect(targetEv.value.humidity_night).toEqual({ min_pct: 75, max_pct: 90 });
       expect(targetEv.value.source).toBe('manual');
 
-      expect(result.projectionText).toContain('"min_c":24');
-      expect(result.projectionText).toContain('"max_c":28');
+      // Provider projection annotates trusted scalars in place: canonical value + unit + ref.
+      expect(result.projectionText).toContain('"min_c":"24C@');
+      expect(result.projectionText).toContain('"max_c":"28C@');
+      expect(result.projectionText).toContain('"max_pct":"75%@');
     });
 
     test('strips freeform note-like fields from weights, lengths, profiles when includeNotes=false', () => {
@@ -207,8 +209,8 @@ describe('Keeper AI Evidence & Safety Regression Suite', () => {
       expect(lengthEv.value.length_mm).toBe(185);
       expect(lengthEv.value.notes).toBeUndefined();
 
-      expect(result.projectionText).toContain('"weight_g":44.5');
-      expect(result.projectionText).toContain('"length_mm":185');
+      expect(result.projectionText).toContain('"weight_g":"44.5g@');
+      expect(result.projectionText).toContain('"length_mm":"185mm@');
       expect(result.projectionText).not.toContain('Leaked weight note');
       expect(result.projectionText).not.toContain('Leaked length note');
     });
@@ -298,15 +300,15 @@ describe('Keeper AI Evidence & Safety Regression Suite', () => {
       expect(teleEv1.value.sample_stats.mean).toBe(25.5);
       expect(teleEv1.value.sample_stats.count).toBe(1400);
       expect(teleEv1.value.cadence.cadence_ms).toBe(60000);
-      expect(result.projectionText).toContain('"mean":25.5');
-      expect(result.projectionText).toContain('"count":1400');
-      expect(result.projectionText).toContain('"cadence_ms":60000');
+      expect(result.projectionText).toContain('"mean":"25.5C@');
+      expect(result.projectionText).toContain('"count":"1400@');
+      expect(result.projectionText).toContain('"cadence_ms":"60000ms@');
 
       expect(result.evidenceMap.has('ev_telemetry_2')).toBe(true);
       const teleEv2 = result.evidenceMap.get('ev_telemetry_2');
       expect(teleEv2.label).toContain('Floor Humidity Probe humidity');
       expect(teleEv2.value.sample_stats.mean).toBe(72);
-      expect(result.projectionText).toContain('"mean":72');
+      expect(result.projectionText).toContain('"mean":"72%@');
 
       // Latest reading
       expect(result.evidenceMap.has('ev_telemetry_3')).toBe(true);
@@ -315,8 +317,8 @@ describe('Keeper AI Evidence & Safety Regression Suite', () => {
       expect(teleLatest.value.temp_c).toBe(24.8);
       expect(teleLatest.value.humidity_pct).toBe(68);
       expect(teleLatest.value.heater_active).toBe(false);
-      expect(result.projectionText).toContain('"temp_c":24.8');
-      expect(result.projectionText).toContain('"humidity_pct":68');
+      expect(result.projectionText).toContain('"temp_c":"24.8C@');
+      expect(result.projectionText).toContain('"humidity_pct":"68% RH@');
 
       // Event response
       expect(result.evidenceMap.has('ev_telemetry_4')).toBe(true);
@@ -346,7 +348,7 @@ describe('Keeper AI Evidence & Safety Regression Suite', () => {
       expect(climateEv.value.to.coverage_pct).toBe(75);
       expect(climateEv.value.continuity).toBe('continuous');
       expect(climateEv.value.limitations).toContain('limited_temporal_coverage');
-      expect(result.projectionText).toContain('"delta":-0.5');
+      expect(result.projectionText).toContain('"delta":"-0.5C@');
       expect(result.projectionText).toContain('"continuity":"continuous"');
 
       // Configuration change

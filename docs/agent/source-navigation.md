@@ -21,6 +21,7 @@ it is not an exhaustive code map.
 | Uploads and media | [`features/uploads.md`](../features/uploads.md) | `routes/uploads.js`, `routes/images.js`; `lib/media-*.js` | `npx jest tests/routes-uploads-images.test.js --coverage=false --runInBand` |
 | Residents, care, weights | [`features/resident-weights.md`](../features/resident-weights.md), [`features/bioactive.md`](../features/bioactive.md) | `routes/residents.js`, `routes/resident-weights.js`; `lib/services/care.js`, `lib/services/resident-weights.js` | `npx jest tests/routes-resident-weights.test.js --coverage=false --runInBand` |
 | Reports and Data Report | [`features/reports-workspace.md`](../features/reports-workspace.md), [`features/reports-latest-snapshot.md`](../features/reports-latest-snapshot.md) | `public/app/features/reports/`; `routes/diagnostic.js`, `lib/services/diagnostic.js`, `lib/report-*.js` | `npx jest tests/routes-reports.test.js tests/report-latest-store.test.js --coverage=false --runInBand` |
+| Keeper AI on-demand review | [`features/keeper-ai-review.md`](../features/keeper-ai-review.md) | `public/app/features/keeper-ai/`; `routes/keeper-ai.js`, `lib/services/keeper-ai.js`, `lib/keeper-ai/` | `npx jest tests/keeper-ai-grounding-*.test.js tests/keeper-ai-setup-recovery.test.js --coverage=false --runInBand` |
 | Repository gates and wiring | [`backend-architecture.md`](../backend-architecture.md#gates-all-blocking-run-before-handoff), [`gate-ladder.md`](gate-ladder.md) | `scripts/local-ci/command-manifest.js`, `scripts/check-*.js`, `lib/route-wiring/*`, `lib/server-wiring/*` | `npm run check:server-wiring`, then `npm run ci:all` |
 
 ## Generated output vs editable source
@@ -36,14 +37,14 @@ generated artifacts below come from committed, editable sources.
 | `public/assets/brand/*.svg`, `public/favicon*.png`, `public/favicon.svg`, `lib/generated/gaia-inline-mark.js` | `brand/gaia/*.svg` canonical sources | `scripts/build-brand-assets.js` |
 | `dist/frontend/*` (not committed) | `public/app.js`, `public/app/**`, `public/components.js` | Vite (`npm run build:frontend`) |
 
-## Retired and proposed, not current
+## Retired runtimes and current Keeper review
 
-- **Retired (no AI-generated care or report analysis, no learned resident detection):** the LLM
+- **Retired (automated AI care/report runtime and learned resident detection):** the LLM
   provider-routing runtime (Oracle), the learned computer-vision runtime (Mind Eye, release 2.2.0 /
   EX-01), the AI execution gate, and provider/report schedulers. Local image-quality checks and
   timelapse stabilization remain as image-processing tools; they infer nothing about health. `app.__oracleRuntime` and
   `app.__automation` must be absent, not empty compatibility stubs. See the
   [backend architecture module-load contract](../backend-architecture.md).
-- **Current:** deterministic Reports without AI. **Proposed, not shipped:** optional bounded Gemini
-  review (Keeper AI, [`projects/project-keeper-ai.md`](../projects/project-keeper-ai.md)); its
-  frame-evidence CV branch is retired. Do not treat proposed AI capabilities as shipped code.
+- **Current:** deterministic Reports plus optional, explicitly requested bounded Gemini review
+  ([Keeper AI](../features/keeper-ai-review.md), [tracker](../projects/project-keeper-ai.md)). The
+  frame-evidence CV branch remains retired; manual review does not restore automated care or CV.

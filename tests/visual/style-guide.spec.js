@@ -4,9 +4,10 @@ const { expect, test } = require('@playwright/test');
 const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
 // Keeper's intent and native-consent examples extend the complete guide.
-// Measured 1280/390/700px heights: 28,667 / 42,651 / 32,050px. Retain ~10%
-// measured headroom and a finite growth guard; never crop the required examples.
-const captureBounds = { desktop: 31_600, mobile: 47_000, tablet: 35_300 };
+// Measured 1280/390/700px heights after the reviewed enablement example:
+// 31,601 / 46,127 / 35,142px. Desktop retains ~10% measured headroom;
+// other existing finite bounds stay unchanged. Never crop required examples.
+const captureBounds = { desktop: 34_800, mobile: 47_000, tablet: 35_300 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);
@@ -252,6 +253,17 @@ async function expectKeeperGuide(page, name) {
   }
   await expect(keeper).toContainText('AI can make mistakes. Check important findings against the evidence.');
   await expect(keeper).toContainText('Monitoring support, not veterinary advice.');
+  const enabled = keeper.locator('#sg-keeper-enabled');
+  await expect(enabled).toBeDisabled();
+  await expect(enabled).not.toBeChecked();
+  await expect(enabled).toHaveAttribute('aria-describedby', 'sg-keeper-enable-help');
+  await expect(keeper.locator('#sg-keeper-enable-help')).toHaveText('Test the saved model before enabling Keeper AI.');
+  const enableError = keeper.locator('#sg-keeper-enable-error');
+  await expect(enableError).toHaveAttribute('role', 'alert');
+  await expect(enableError).toHaveAttribute('aria-atomic', 'true');
+  await expect(enableError).toHaveText('Keeper AI could not be enabled. Test the saved model first.');
+  await expect(enableError.locator('details')).toHaveCount(0);
+  await expect(keeper.getByRole('region', { name: 'Model test failure example' })).toContainText('Response validation failed.');
   const evidence = keeper.locator('.keeper-finding details > summary');
   await evidence.focus();
   await page.keyboard.press('Enter');

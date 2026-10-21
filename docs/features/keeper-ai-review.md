@@ -75,6 +75,12 @@ uses none. A dispatched review can consume requests even when its answer is reje
   Compact outcomes retain expandable static failure details and are revealed only when needed without
   pulling focus or a keeper who moved away back to the action. Retesting disables AI; prior enablement
   success must clear so the visible outcome never contradicts the reloaded switch state.
+- Enablement success says **Keeper AI enabled.** A blocked switch has its required next step beside
+  it and linked with `aria-describedby`; pending testing says **Test the saved model before enabling
+  Keeper AI.** A server `MODEL_NOT_VALIDATED` rejection says **Keeper AI could not be enabled. Test
+  the saved model first.** directly in the alert, distinguishing the failed action from the persistent
+  prerequisite without burying the explanation in details. Local guards name the accurate key,
+  saved-model, selection or test prerequisite. The switch retains server-confirmed state.
 - Finding titles/details must use their own cited evidence. Answer, limitation and manual-check prose
   may use the union of explicitly cited findings and `approved_source_views`, never every pinned fact
   implicitly. An exact recorded value is not rejected merely because its citation appears only among
@@ -88,8 +94,8 @@ uses none. A dispatched review can consume requests even when its answer is reje
   in the closed standalone measurement clause `The recorded <statistic> at HH:MM is <value><unit>.`,
   matching that same trusted bin's recorded statistic, exact value and metric unit. Empty bins,
   cross-bin/statistic borrowing and additional schedule claims confer no clock authority. Ordinary
-  recorded schedule times retain their separate validation. The model is instructed to use the literal
-  clause or omit unnecessary hourly chronology; the guard does not claim general language entailment.
+  recorded schedule times retain their separate validation. The literal clause remains valid locally;
+  current turns use the reference form below or omit unnecessary hourly chronology.
 - Synthetic model testing and report turns both constrain citation IDs to their own projection in the
   identical schema passed to token counting and generation. No automatic retries, extra requests,
   provider-key access by agents, or private rejected-output retention are introduced.
@@ -97,12 +103,12 @@ uses none. A dispatched review can consume requests even when its answer is reje
 ### Corrective response contract and upgrade behavior
 
 The prior correction used prompt/schema `keeper-ai-turn-v2` / `keeper-ai-response-v2`; the hourly
-measurement correction advances the prompt to `keeper-ai-turn-v3` while retaining response schema v2.
+measurement correction advanced the prompt to `keeper-ai-turn-v3` while retaining response schema v2.
 An earlier synthetic-validation receipt does not validate the changed contract: the saved key and
 usage counters remain intact, but the Owner must retest the saved model and explicitly enable it
 before another real review. Agents do not run that private compatibility test or reactivate AI.
 
-The setup/conversation correction advances the prompt to **`keeper-ai-turn-v4`**, retaining response
+The previous setup/conversation correction advanced the prompt to **`keeper-ai-turn-v4`**, retaining response
 schema v2. It asks for a direct short answer, useful distinct findings and a grounded next inspection
 of saved evidence. Internal unavailable/continuity states are explained plainly; a missing change
 value is not zero, and interpretation must not invent review triggers, causes or comparisons.
@@ -121,7 +127,53 @@ Legacy state without a validation-block reason remains readable. A changed key/m
 effective receipt while retaining only a closed reason, not old credentials or a transcript. A model
 change followed by changing back still requires a new test; saving the same model does not. Successful
 testing clears the block reason but never enables AI. Matching receipts survive ordinary navigation
-and restart; v3 receipts instead produce `contract_changed` and require Owner retesting/enablement.
+and restart. Earlier prompt-bound receipts require the current compatibility test described below.
+
+### Current typed-reference contract and compatibility
+
+The current prompt is **`keeper-ai-turn-v5`**, with public response schema v2,
+**`keeper-inventory-v1`** projection provenance and **`keeper-ai-validation-v3`** compatibility.
+Versions are defined once. Prompt version records provenance; editorial-only changes do not
+invalidate a matching receipt. Changes to grounding/validator meaning must advance compatibility.
+An inventory-version change requires an explicit compatibility decision and changes the snapshot
+hash. Legacy prompt-bound v3/v4 receipts report `contract_changed` once; key, model and usage remain
+saved, but the Owner must test and explicitly enable the materially changed contract. Matching
+current receipts survive navigation, restart and unchanged-model saves; key/model changes still
+invalidate, including model A-to-B-to-A.
+
+Provider-only JSON preserves each fact's original hierarchy and annotates closed trusted scalars
+as `<canonical literal>@N`, for example `"mean":"24.13C@2"` on evidence `E`. This means
+`{{q:E:2}}`, not an extra measurement or a new statistic. The model uses that reference in prose;
+the server resolves it deterministically before returning the unchanged five-part public DTO.
+Original fact values remain untouched, and the inventory is transient rather than duplicated in
+retained facts. Names, notes and arbitrary metadata never gain quantitative authority. Window
+dates/counts/durations and non-statistic hourly-bin fields use the same closed producer mappings;
+the seven hourly statistics are mapped once. Primitive numeric arrays do not expand that authority.
+
+Each finding's references must belong to its own citations. Answer, limitations and manual-check
+references use only the union of explicitly cited findings and approved source views. Unknown,
+omitted and malformed references fail closed; no unresolved marker is published. A reference
+already includes its unit: adding a unit, sign, digit or concatenated reference is rejected. A direct
+ASCII hyphen is permitted only between two valid references with matching kind/unit; `to` and an
+en dash remain supported. Other curly braces or reference fragments in prose fail with
+`schema/INVALID_SCHEMA`. Raw policy checks run before and after expansion, and expanded character
+caps and exact recorded-value/sign/unit checks remain enforced without wider numeric tolerance.
+
+Hourly references must occupy their own line:
+`The recorded <statistic> at HH:MM is {{q:E:N}}.` The reference must be hourly evidence with that
+same recorded clock and statistic; counts, another bin/statistic, extra units and extra prose do not
+qualify. Literal hourly lines remain valid alongside reference-bearing lines in the same field.
+Rendered units include C, F, mg, kg, g, mm, h, ms, min, %, % RH and percentage points; unsupported
+units cannot silently become unitless. Recorded ISO dates and schedule clocks stay literal values.
+
+The provider projection stays within 32,000 bytes, with 72 bytes reserved for its fixed omission
+notice; whole-item omissions remain explicit. Complete deterministic Reports are unchanged.
+Exact provider token counting still gates the complete request, including instructions, schema
+and history, at 16,000 tokens before generation. Byte bounds and mocked counting are not proof of
+real-model token headroom or reliability. Provider qualification remains separately Owner-controlled.
+The guard establishes recorded-value existence and citation scope, not general sentence truth,
+causation or natural-language entailment. First/latest misattribution and lookalike `@N` in untrusted
+strings remain interpretation limits; keepers must inspect important supporting facts.
 
 An error may add `rejection: { stage, reason }` while preserving its existing `code`:
 

@@ -49,3 +49,12 @@ export function testDisabledReason(ctx, candidate) {
   if (data.usage.calls >= data.daily_limit) return 'Daily request limit reached. Review the limit below or wait until the next usage day.';
   return s.busy ? 'Finish the current action before testing.' : 'Test uses synthetic data and two provider requests. It leaves AI off.';
 }
+
+export function enableDisabledReason(data, selection) {
+  if (!data || data.enabled === true) return '';
+  const prerequisite = !data.configured ? 'Connect a key and save a model first. '
+    : !data.model ? 'Choose and save a model first. '
+      : selection !== data.model ? 'Save the selected model first. ' : '';
+  if (!prerequisite && data.validated === true) return '';
+  return `${prerequisite}Test the saved model before enabling Keeper AI.`;
+}
