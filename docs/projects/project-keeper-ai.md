@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "No per-review question cap; matching validation/model capacity preserved; 785 Keeper tests and scoped reviews pass; corrected exact gate is next."
-next: "Pass the exact gate, merge/reserve/publish the corrected app image, verify target-bound image-only delivery and retain separate Owner acceptance."
+current: "Source #987 merged with all 39 exact commands passed; 3.16.7 reserved at 6fd2aee1; reservation qualification and app-only delivery follow."
+next: "Review and gate the reservation, merge/publish the immutable image, finalize guarded rollout and verify delivery; matching validation stays valid."
 updated: "2026-10-21"
 ---
 
@@ -123,9 +123,32 @@ have not yet happened for this correction. Existing matching validation must sur
 | --- | --- | --- |
 | KP-01 Recurrence and decisions | Complete | Synthetic receipt/history probes; Owner chose range-based activity and model-supported input capacity with request caps unchanged. |
 | KP-02 Implementation and focused checks | Complete | 785 Keeper cases/100% focused coverage; frontend/browser/visual evidence, null-cap protocol and below-budget splits. |
-| KP-03 Independent review and exact qualification | Focused / reviewed | All amended scopes approved; first exact run failed capture-origin checks, corrected exact run pending. |
-| KP-04 Guarded app-only delivery and cleanup | Pending | Normal reservation/publication, target-bound security approval, locked apply and independent postchecks required. |
+| KP-03 Independent review and exact qualification | Source complete | All amended scopes approved; corrected exact run passes all 39 commands and merge tree matches the gated tree. |
+| KP-04 Guarded app-only delivery and cleanup | Reservation | Source merged and 3.16.7 reserved; reservation gate/review, publication, target-bound apply and postchecks remain. |
 | KP-05 Owner/provider acceptance | Separate / held | No private key/provider qualification or physical-device acceptance claimed; no automatic AI enablement. |
+
+### KP-03 qualified source merge and 3.16.7 reservation
+
+[Source PR #987](https://github.com/mv2sa/terrarium-tracker/pull/987) merged as
+`6fd2aee181ab6516d22f96a317b5000e7430960a`, exactly the qualified tree
+`b959320cd86ab66d7b80ef1550b07d02763ac8bb` from head
+`3f515299fe34ed8f9d34d93958d7e21e1c497818`. All **39 exact local commands** passed, including
+**264 smoke cases** and all blocking visual suites. The official coordinator verified receipt reuse.
+Receipt SHA-256: `dda8904acafdc955410e4dee21b804cfb568f9668a8dc2c26e22aeff0f8d3c48`;
+full-gate log SHA-256: `e59323a482912bf71068f5710102f98648fc347e036eada3537fb5e20c9ffeac`.
+Earlier visual and preflight failures remain failed evidence, not retroactive passes.
+
+Parent verified the actual merge tree and fast-forwarded primary `master` while preserving unrelated
+recovery edits/artwork. The proven-merged source branch is deleted locally/remotely; the external
+worktree continues on the reservation branch, with no forced removal or loss of user work.
+Official reservation dry-run and apply confirmed both 3.16.7 registry tags were absent and appended
+exactly one ledger row for the actual merged source above, preserving every prior ledger byte.
+
+The reservation requires its own independent review and exact gate before merge/publication.
+Live remains 3.16.6 until guarded apply. Application format stays 2; no provider/key inspection,
+private model test, automatic enablement, schema/data rewrite or unrelated hardware/recovery/backup
+operation occurred. This update retains compatibility v3, so a matching saved-model receipt does
+not require another test. Owner/provider and physical-device acceptance remain separate.
 
 ## Recurring Keeper and Reports reliability correction (2026-10-21)
 
