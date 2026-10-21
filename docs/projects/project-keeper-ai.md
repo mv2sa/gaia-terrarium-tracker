@@ -1,9 +1,9 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: active
-current: "#984 source merged with all 39 exact gates passed; 3.16.6 reserved at a4767dd9; reservation qualification and app-only delivery follow."
-next: "Review and gate the reservation, merge/publish the immutable image, finalize guarded rollout and deploy; Owner/provider acceptance stays separate."
+status: paused
+current: "3.16.6/a4767dd9 deployed healthy with gated source/reservation, independent reviews and preserved topology; gated closeout/cleanup follow."
+next: "Merge gated closeout and remove its clean merged lane; Owner tests saved model/presets and physical progress/recovery; unrelated holds stay."
 updated: "2026-10-21"
 ---
 
@@ -248,8 +248,8 @@ Borrowed dependencies support focused diagnostics only, never exact integrated a
 | KR-02 UI and report responsiveness | Focused / reviewed | Parent checks and independent UI/timezone approvals; exact integrated qualification still owed. |
 | KR-03 Typed grounding and setup continuity | Focused / reviewed | 733 passing focused cases, producer/receipt parity and independent final/delta approvals. |
 | KR-04 Integrated qualification | Source complete | All 39 exact local commands pass; independent approvals and merged-tree equality verified. |
-| KR-05 Merge and app-only deployment | Reservation | Source merged; 3.16.6 reserved; reservation gate/review, publication and guarded apply remain. |
-| KR-06 Documentation and safe cleanup | Pending | Preserve history, gated closeout, remove only merged clean lanes. |
+| KR-05 Merge and app-only deployment | Complete | Source/reservation merged; immutable dual image and reviewed image-only apply independently verified. |
+| KR-06 Documentation and safe cleanup | Closeout | Evidence retained; source/reservation branches removed; clean closeout lane removal follows its gated merge. |
 | KR-07 Owner/provider acceptance | Separate / held | Owner-authorized synthetic model qualification and physical-device checks. |
 
 **Monitoring limit:** completion hooks work; exposed tools cannot establish a five-minute host
@@ -279,6 +279,83 @@ reservation candidate still requires independent review, its exact full gate and
 normal dual-image publication. Live baseline remains 3.16.5; source merge is not deployment or
 Owner/provider acceptance. Final non-zero target binding, strict verification, security approval,
 image-only apply, revision/health/rollback evidence and gated closeout/cleanup remain owed.
+
+### KR-05 verified 3.16.6 deployment and closeout
+
+[Reservation PR #985](https://github.com/mv2sa/terrarium-tracker/pull/985) merged as
+`1daefd70957dc0ecedde9ee1543901aa04149ca0`, exactly gated tree
+`e5fe11aedff30d1085b86da23254b44c84b90682` from commit `03c159ef59b70d944246fa73121844da34822538`.
+Independent reservation review and all **39 exact local commands** pass. Receipt SHA-256:
+`50b5c41d0f0ec289c4fe5325237d76afaf5482a07d22a723fa023e1f777f4800`; log SHA-256:
+`eec7362425ab174065153727cc857cd678cd64903256ddff906c799e05b41d48`.
+
+Normal publication built only the reserved merged application source `a4767dd9`, not the dirty
+primary checkout. Parent independently verified both `ghcr.io/mv2sa/terrarium-tracker` and
+`ghcr.io/mv2sa/gaia-terrarium-tracker`, platform parity and source/version/data-format labels:
+
+- Version **3.16.6**, application source `a4767dd9a80432a6c0261361b6b6f4838f8ff0ff`, format **2**.
+- Index `sha256:239ad795419e9461fc016200aaad52e14deb9da4ff0e0eec835ab5c5a427340f`.
+- amd64 `sha256:15756102febc27c8826a4ec42e92e9aa1001a046f7fb63074176d397b1d998b9`.
+- arm64 `sha256:29206975e51fe7c89cfebdc72a7fdc1063ff6ceeded0fb02633932b504d9010f`.
+
+Parent independently verified strict finalization and all **257 networkless rollout tests**. Final
+security review approved only the actual target and hashes; zero placeholders now reject before
+network/mutation and helper/envelope/identity targets must agree. Exactly seven allowed pin leaves
+changed; lock, compose, checker, binary and YAML pins stayed fixed. Hash-bound unsigned identity
+`45262d5008b14bd55aff5aca8d43dfefc472ff993b1107dfda9bea9d98c956ce`, helper
+`7d1497678c0406686c55fe55dc86f0853c5ee4250853c52863a3f9ac18d64364`, envelope
+`06261d340c8ed7320f63fd569c04af276fcf6d0b8af75792bc52472355c11487`, and pins
+`6cb53a2098446ff31cae12f8addfc1ca5fa4d17d69edf08295338decab3094be` remain retained privately.
+The parent recorded the execution seal from the actual Owner app-only authority after the terminal
+security approval. Strict live preflight and the exact identity hash passed immediately before
+locked dry-run/apply; the helper changed only the immutable image reference and recreated the app.
+
+**Independent post-apply verification:** public version/source/format match; canonical container is
+healthy with zero restarts, user `10001:10001`, nine mounts and one network at MTU **1280**.
+Mount, port and restart-policy fingerprints equal the fresh pre-apply baseline. All **19 selected
+shipped source files** match the actual reserved Git source. Opaque environment comparison verified
+one image-reference line replacement and every unrelated byte preserved; no raw environment or
+credential was displayed. Private deployment and transaction journals, pre/post evidence and
+mode-0600 environment backup remain retained.
+
+**Rollback:** 3.16.5 / `ef1c6bc0087da7ae1d70acc1daa7e643049dc4fa` /
+`sha256:766a498a65106a7371d961e35468f5eb307a4a1faded1b4c74d0b3aefd140517` is the verified prior
+same-format image. No data restore, schema downgrade, hardware/recovery activation or AI enablement
+occurred. Primary `master` is current with unrelated recovery edits/artwork preserved. Proven-merged
+source and reservation branches were removed locally/remotely; this clean closeout lane is removed
+only after its independently reviewed exact-gated merge, without force.
+
+**Owner/provider acceptance remains separate and the project is paused for it:**
+
+1. Reload Settings and confirm saved choices work without a paid catalog refresh; the prerequisite
+   and failed enable action are explained beside the switch, and enabled success is concise.
+2. Wait for any cooldown, then Owner-test the saved key/model once for the materially changed
+   compatibility v3 contract and explicitly enable only after success. Do not remove/re-enter a key
+   merely for an ordinary reopen. Agents have not inspected or used the private key.
+3. Check the four reported presets plus comparison/vet handoff and a same-snapshot follow-up; inspect
+   supporting facts. Real-model reliability and exact token headroom are not established by mocks.
+4. On the affected physical device, generate a 30-day report, check meaningful activity/work progress,
+   keyboard **Check saved report** across polls, background/foreground recovery and exact download.
+5. Report only success or static diagnostic codes/references and usage counts, never keys, rejected
+   raw responses, private report values or transcripts. Deployment is not Owner acceptance.
+
+The first exact-gate inventory failure remains failed evidence; subsequent source and reservation
+gates passed without thresholds, ignores or skips added. Hosted billing refusal is not a hosted pass.
+Source/progress timings remain synthetic measurements, not a claimed live one-minute root cause.
+Unproved sentence entailment, lookalike annotations, legacy literal-number/sign gaps and the
+separately tracked acknowledgement-reset-on-focus issue remain explicit limitations/follow-ups.
+Unavailable five-minute host-watchdog coverage remains disclosed; no polling loop, recurring root,
+host/client fork, model reorder or unrelated configuration change substituted for it.
+
+Closeout qualification retained two failed runs: the first needed one Markdown blank line; the
+second lost a test-side baseline GET socket in the 1280px persistence journey (254 smoke cases
+passed). Both viewport journeys subsequently passed together, but this does not establish the
+transport root cause or turn either failed gate into acceptance. Test-only failure diagnostics now
+record supervisor exit/liveness and a fresh unpooled version probe under a two-second absolute
+deadline and 2,000-byte response cap, preserving original assertions and retry policy. Six synthetic
+diagnostic cases and five existing lifecycle/collision cases pass in the parent run. The diagnostic
+delta is independently reviewed; full four-worker smoke and fresh exact closeout qualification
+remain required before merge. Production code and the healthy deployed image remain unchanged.
 
 ## #968 — approved sprout icon refresh (2026-10-20)
 
