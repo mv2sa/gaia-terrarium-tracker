@@ -1,9 +1,9 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: active
-current: "Source #987 merged with all 39 exact commands passed; 3.16.7 reserved at 6fd2aee1; reservation qualification and app-only delivery follow."
-next: "Review and gate the reservation, merge/publish the immutable image, finalize guarded rollout and verify delivery; matching validation stays valid."
+status: paused
+current: "3.16.7/6fd2aee1 deployed healthy with preserved topology and matching validation contract; gated closeout and clean-lane removal follow."
+next: "Merge gated closeout and remove the clean merged lane; Owner reloads saved setup, questions and progress on the affected device; holds stay."
 updated: "2026-10-21"
 ---
 
@@ -124,7 +124,7 @@ have not yet happened for this correction. Existing matching validation must sur
 | KP-01 Recurrence and decisions | Complete | Synthetic receipt/history probes; Owner chose range-based activity and model-supported input capacity with request caps unchanged. |
 | KP-02 Implementation and focused checks | Complete | 785 Keeper cases/100% focused coverage; frontend/browser/visual evidence, null-cap protocol and below-budget splits. |
 | KP-03 Independent review and exact qualification | Source complete | All amended scopes approved; corrected exact run passes all 39 commands and merge tree matches the gated tree. |
-| KP-04 Guarded app-only delivery and cleanup | Reservation | Source merged and 3.16.7 reserved; reservation gate/review, publication, target-bound apply and postchecks remain. |
+| KP-04 Guarded app-only delivery and cleanup | Delivered / closeout | Reviewed image-only apply and independent postchecks complete; gated closeout and clean-lane removal remain. |
 | KP-05 Owner/provider acceptance | Separate / held | No private key/provider qualification or physical-device acceptance claimed; no automatic AI enablement. |
 
 ### KP-03 qualified source merge and 3.16.7 reservation
@@ -149,6 +149,81 @@ Live remains 3.16.6 until guarded apply. Application format stays 2; no provider
 private model test, automatic enablement, schema/data rewrite or unrelated hardware/recovery/backup
 operation occurred. This update retains compatibility v3, so a matching saved-model receipt does
 not require another test. Owner/provider and physical-device acceptance remain separate.
+
+### KP-04 verified publication and guarded preparation
+
+[Reservation PR #988](https://github.com/mv2sa/terrarium-tracker/pull/988) merged as
+`fa43e76c24ca9e2592325b819f365b2e37e0da8e`, exactly the reviewed and gated tree
+`fab48767155bfe1f4dd0d49382ce23b3352f2041` from head
+`69e9aeadb1152769a46aa1ac21244d20b8378ab8`. All **39 exact commands** passed and the official
+coordinator verified receipt reuse. Receipt SHA-256:
+`340fa28b54b3d6bffd52b006059ee897b5439248b75b9f8bd652acfc1f70f8d3`; log SHA-256:
+`4d9f5360c5ae302d9df70bdb47853edf44545fac3183dc5bfbdba1686c728566`.
+
+Normal publication built only the reserved source `6fd2aee1`, not the dirty primary checkout.
+Parent independently verified both `ghcr.io/mv2sa/terrarium-tracker` and
+`ghcr.io/mv2sa/gaia-terrarium-tracker`, platform parity and source/version/format labels:
+
+- Version **3.16.7**, source `6fd2aee181ab6516d22f96a317b5000e7430960a`, application format **2**.
+- Index `sha256:d32107f2eadb090d5bfd2ecc7e397f6100ff7a15cc240ed6da84d6fa93b67590`.
+- amd64 `sha256:f7a0636ec5035e8f88f9218ace7df85ce5062651d1c68416437e2fdfbccb2d8b`.
+- arm64 `sha256:93ba1106525e2ef937a7a532b1f39ff7e8fc84433056bddaf4e5fcc4955a223b`.
+
+The reviewed image-only preparation is derived in a new private directory, with prior delivery
+evidence/lineage preserved. Parent verified all **257 networkless rollout tests**, private permissions,
+strict fresh 18-field baseline agreement, exactly seven allowed pin-leaf changes and non-zero target
+agreement. Hash-bound unsigned identity is
+`e1950190a7b88e18b5d572fbee9f9f673788e32485af67dce670587371fb5a66`; helper
+`cd307df11ed795452dce32e6e74c71c85ac09b66c6dfdbca1dd3c2bc149f81ad`; envelope
+`0712442347279c1baf2dfcd658692a38496a57022231b45b3f93e1630d3a2a81`; pins
+`54835ac8ba85b9976162c1696e9a8d614d73faf2183c482bf246d5f93fe4352e`.
+Independent target-bound security review approved the exact hashes and actual 3.16.7 target only.
+Parent recorded the process seal under the existing Owner app-only authorization after terminal
+approval; strict baseline/pin/evidence checks and the exact identity hash passed immediately before
+locked dry-run and apply. The transaction changed only the immutable image reference and recreated
+the app. No private model qualification, AI enablement or unrelated operation was authorized by the
+review itself. Deployment is verified below, not Owner/provider acceptance.
+
+### KP-04 independent delivery verification and closeout
+
+Parent post-apply verification, independent of the apply helper, confirms **3.16.7**, source
+`6fd2aee181ab6516d22f96a317b5000e7430960a`, index
+`sha256:d32107f2eadb090d5bfd2ecc7e397f6100ff7a15cc240ed6da84d6fa93b67590`, format **2**.
+The canonical app is healthy with **zero restarts**, user **10001:10001**, **nine mounts** and
+**one network at MTU 1280**. Mount, port and restart-policy fingerprints match the fresh baseline.
+All **22 selected shipped production/guard/style files** match the actual reserved Git source.
+An opaque environment comparison proved that exactly one image-reference line changed and every
+unrelated byte was preserved. No raw environment or credential was displayed. Private transaction
+and deployment journals, postchecks, security approval, process seal and mode-0600 pre-deploy
+environment backup remain retained outside the worktree.
+
+**Rollback:** 3.16.6 / `a4767dd9a80432a6c0261361b6b6f4838f8ff0ff` /
+`sha256:239ad795419e9461fc016200aaad52e14deb9da4ff0e0eec835ab5c5a427340f`, same application
+format 2. No schema downgrade, data restoration, hardware/recovery activation or private provider
+call occurred. Primary `master` is current with unrelated recovery edits/artwork preserved. Proven
+merged source/reservation branches were removed locally/remotely; the remaining clean closeout
+lane is removed without force only after its independent review, exact gate and merge.
+
+**Owner acceptance remains separate; no redundant model test is requested by this release:**
+
+1. Reload the app. Confirm saved key/model choices and a previously matching compatibility-v3
+   validation remain available. Ordinary reopen, identical-key save and this update must not force
+   a new test. A different key/model or an actual compatibility rejection still requires one.
+2. Check the reported presets and longer same-snapshot follow-ups within the actual remaining
+   provider-request quota/model capacity. There is no independent ten-question ceiling; each
+   remote count and generation still consumes a provider request. Inspect important supporting facts.
+3. On the affected physical device, check short status copy, range-based waiting motion, no backward
+   handoff to server work, keyboard **Check saved report**, background/resume and exact download.
+4. Report only static diagnostic/validation-state references and usage counts, never keys, rejected
+   raw model responses, private report values or transcripts. Agents have not qualified a real
+   provider or enabled AI; healthy deployment, mocks and screenshots do not establish those checks.
+
+The first exact visual failure and later preflight formatting/generated-artifact failure remain
+failed evidence. Source and reservation later passed all 39 exact commands without skipped gates,
+new ignores, weakened contrast/pixel thresholds or budget changes. Neutral-theme source/baselines
+are unchanged; only verified capture-origin normalization corrected their rendering phase.
+Unavailable five-minute host-watchdog coverage remains disclosed; no polling loop, recurring root,
+host/client fork, model reorder or unrelated configuration change was substituted.
 
 ## Recurring Keeper and Reports reliability correction (2026-10-21)
 
