@@ -9,6 +9,7 @@
 
 const { validateModelResponse } = require('../lib/keeper-ai/safety-validator');
 const { buildReportProjection } = require('../lib/keeper-ai/report-projection');
+const { extractScalarInventory } = require('../lib/keeper-ai/scalar-inventory');
 const { createDiagnosticTelemetryReport } = require('../lib/diagnostic-telemetry');
 const { buildClimateComparisonsContainer } = require('../lib/report-changes-climate');
 const { projectConfigurationChanges } = require('../lib/report-changes');
@@ -274,7 +275,14 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
       });
     }
 
-    // Values used by the hand-authored deterministic responses come from the actual producer facts.
+    // Values used by the reference-bearing deterministic responses come from actual producer facts.
+    // Retained facts no longer carry a duplicate inventory; rederive it deterministically here.
+    const tokenFor = (fact, path) => {
+      const found = extractScalarInventory(fact.id, fact.value).inventory.find(i => i.path === path);
+      expect(found).toBeDefined();
+      return found.token;
+    };
+
     const upperStats = upperTemp.value.sample_stats;
     const lowerStats = lowerTemp.value.sample_stats;
     const upperCadence = upperTemp.value.cadence.cadence_minutes;
@@ -289,92 +297,122 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     const lengthMm = Number(length.value.millimetres);
     const lengthDate = length.value.date;
 
-    // 1. Overview: exact fractional producer stats plus the closed sensor-name clause.
+    const upperMeanTok = tokenFor(upperTemp, 'sample_stats.mean');
+    const upperIqrTok = tokenFor(upperTemp, 'sample_stats.iqr');
+    const upperMaxTok = tokenFor(upperTemp, 'sample_stats.max');
+    const upperCadenceTok = tokenFor(upperTemp, 'cadence.cadence_minutes');
+    const internalGapTok = tokenFor(upperTemp, 'duration.internal_gaps.total_hours');
+    const trailingGapTok = tokenFor(upperTemp, 'duration.trailing_gap_hours');
+
+    const lowerMaxTok = tokenFor(lowerTemp, 'sample_stats.max');
+    const lowerDeltaTok = tokenFor(lowerComparison, 'delta');
+    const lowerDatesTok = tokenFor(lowerComparison, 'comparable_complete_dates');
+    const lowerFromTok = tokenFor(lowerComparison, 'from.value');
+    const lowerToTok = tokenFor(lowerComparison, 'to.value');
+
+    const upperFromTok = tokenFor(upperComparison, 'from.value');
+    const upperToTok = tokenFor(upperComparison, 'to.value');
+
+    const configOldTok = tokenFor(config, 'old.value');
+    const configNewTok = tokenFor(config, 'new.value');
+
+    const lengthMmTok = tokenFor(length, 'millimetres');
+    const lengthDateTok = tokenFor(length, 'date');
+
+    // 1. Overview: exact fractional producer stats via reference tokens plus closed sensor-name clause.
     const overviewReview = await prepare('overview');
     const overview = await turn(overviewReview, reportResponse({
-      answer: `The sensor named "Probe 37" recorded a mean temperature of ${upperStats.mean}C with an interquartile range of ${upperStats.iqr}C at a ${upperCadence}-minute cadence.`,
-      findings: [{ title: 'Upper probe thermal profile', detail: `The sensor named "Probe 37" recorded a mean of ${upperStats.mean}C and an interquartile range of ${upperStats.iqr}C at a ${upperCadence}-minute cadence.`,
+      answer: `The sensor named "Probe 37" recorded a mean temperature of ${upperMeanTok} with an interquartile range of ${upperIqrTok} at a ${upperCadenceTok} cadence.`,
+      findings: [{ title: 'Upper probe thermal profile', detail: `The sensor named "Probe 37" recorded a mean of ${upperMeanTok} and an interquartile range of ${upperIqrTok} at a ${upperCadenceTok} cadence.`,
         evidence_ids: [upperTempId], review_order: 'Review first', confidence: 'High' }]
     }), PRESETS.overview);
     expect(overview.response.answer).toContain(`${upperStats.mean}C`);
-    expect(overview.response.answer).toContain(`${upperCadence}-minute`);
+    expect(overview.response.answer).toContain(`${upperCadence} min`);
     expect(overview.response.answer).toContain('Probe 37');
+    expect(overview.response.answer).not.toContain('{{q:');
+    expect(overview.response.evidence_backed_findings[0].detail).not.toContain('{{q:');
     expect(overview.remaining_followups).toBe(10);
 
     // One follow-up on the same pinned projection.
     const followupQuestion = 'How large were the recorded gaps in this series?';
     const followup = await turn(overviewReview, reportResponse({
-      answer: `The saved telemetry records a ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap.`,
-      findings: [{ title: 'Recorded gaps', detail: `Recording contains a ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap.`,
+      answer: `The saved telemetry records a ${internalGapTok} internal gap and a ${trailingGapTok} trailing gap.`,
+      findings: [{ title: 'Recorded gaps', detail: `Recording contains a ${internalGapTok} internal gap and a ${trailingGapTok} trailing gap.`,
         evidence_ids: [upperTempId], review_order: 'Review next', confidence: 'Medium' }]
     }), followupQuestion);
     expect(followup.response.answer).toContain(`${internalGapHours}h`);
     expect(followup.response.answer).toContain(`${trailingGapHours}h`);
+    expect(followup.response.answer).not.toContain('{{q:');
     expect(followup.remaining_followups).toBe(9);
 
     // 2. Changed: an available stable-lineage change, a genuine series_changed comparison, and
     // the actual timer duration change.
     const changedReview = await prepare('changed');
     const changed = await turn(changedReview, reportResponse({
-      answer: `The Lower Canopy comparison records a ${lowerChange}C temperature change across ${lowerComparable} complete dates (from ${lowerFrom}C to ${lowerTo}C). The upper probe comparison is unavailable because the source series changed, so the missing change is not zero; its retained endpoints are ${upperFrom}C and ${upperTo}C. The misting timer duration changed from 2.5 minutes to 3.5 minutes.`,
+      answer: `The Lower Canopy comparison records a ${lowerDeltaTok} temperature change across ${lowerDatesTok} complete dates (from ${lowerFromTok} to ${lowerToTok}). The upper probe comparison is unavailable because the source series changed, so the missing change is not zero; its retained endpoints are ${upperFromTok} and ${upperToTok}. The misting timer duration changed from ${configOldTok} to ${configNewTok}.`,
       findings: [
-        { title: 'Stable comparison', detail: `The Lower Canopy comparison records a ${lowerChange}C change across ${lowerComparable} complete dates from ${lowerFrom}C to ${lowerTo}C.`,
+        { title: 'Stable comparison', detail: `The Lower Canopy comparison records a ${lowerDeltaTok} change across ${lowerDatesTok} complete dates from ${lowerFromTok} to ${lowerToTok}.`,
           evidence_ids: [lowerComparisonId], review_order: 'Review first', confidence: 'High' },
-        { title: 'Unavailable comparison', detail: `The upper probe comparison is unavailable because the source series changed, so the missing change is not zero; retained endpoints are ${upperFrom}C and ${upperTo}C.`,
+        { title: 'Unavailable comparison', detail: `The upper probe comparison is unavailable because the source series changed, so the missing change is not zero; retained endpoints are ${upperFromTok} and ${upperToTok}.`,
           evidence_ids: [upperComparisonId], review_order: 'Review next', confidence: 'High' },
-        { title: 'Timer duration change', detail: 'The misting timer duration changed from 2.5 minutes to 3.5 minutes.',
+        { title: 'Timer duration change', detail: `The misting timer duration changed from ${configOldTok} to ${configNewTok}.`,
           evidence_ids: [configId], review_order: 'Context', confidence: 'High' }
       ]
     }), PRESETS.changed);
     expect(changed.response.answer).toContain(`${lowerChange}C`);
     expect(changed.response.answer).toContain(`${upperFrom}C`);
-    expect(changed.response.answer).toContain('2.5 minutes');
+    expect(changed.response.answer).toContain('2.5 min');
+    expect(changed.response.answer).not.toContain('{{q:');
     expect(changed.remaining_followups).toBe(10);
 
     // 3. Review: two actual probes with fractional maxima.
     const reviewReview = await prepare('review');
     const review = await turn(reviewReview, reportResponse({
-      answer: `The sensor named "Probe 37" reached ${upperStats.max}C while the Lower Canopy probe reached ${lowerStats.max}C, a probe difference worth inspecting.`,
-      findings: [{ title: 'Probe difference', detail: `The sensor named "Probe 37" reached ${upperStats.max}C and the Lower Canopy probe reached ${lowerStats.max}C.`,
+      answer: `The sensor named "Probe 37" reached ${upperMaxTok} while the Lower Canopy probe reached ${lowerMaxTok}, a probe difference worth inspecting.`,
+      findings: [{ title: 'Probe difference', detail: `The sensor named "Probe 37" reached ${upperMaxTok} and the Lower Canopy probe reached ${lowerMaxTok}.`,
         evidence_ids: [upperTempId, lowerTempId], review_order: 'Review first', confidence: 'Medium' }]
     }), PRESETS.review);
     expect(review.response.answer).toContain(`${upperStats.max}C`);
     expect(review.response.answer).toContain(`${lowerStats.max}C`);
+    expect(review.response.answer).not.toContain('{{q:');
     expect(review.remaining_followups).toBe(10);
 
     // 4. Missing: the real gap, with a calibration/source-change manual check and no invented numbers.
     const missingReview = await prepare('missing');
     const missing = await turn(missingReview, reportResponse({
-      answer: `The saved telemetry records a ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap; the recorded source or calibration history changed, which limits continuity.`,
-      findings: [{ title: 'Gaps and continuity limits', detail: `A ${internalGapHours}h internal gap and a ${trailingGapHours}h trailing gap are recorded; the recorded source or calibration history changed.`,
+      answer: `The saved telemetry records a ${internalGapTok} internal gap and a ${trailingGapTok} trailing gap; the recorded source or calibration history changed, which limits continuity.`,
+      findings: [{ title: 'Gaps and continuity limits', detail: `A ${internalGapTok} internal gap and a ${trailingGapTok} trailing gap are recorded; the recorded source or calibration history changed.`,
         evidence_ids: [upperTempId, upperComparisonId], review_order: 'Review first', confidence: 'High' }],
       checks: ['Inspect the recorded continuity limitation and gaps before comparing periods.']
     }), PRESETS.missing);
     expect(missing.response.answer).toContain(`${internalGapHours}h`);
+    expect(missing.response.answer).not.toContain('{{q:');
     expect(missing.remaining_followups).toBe(10);
 
     // 5. Comparison: an available equal-period change; series_changed is missing change, never zero.
     const comparisonReview = await prepare('comparison');
     const comparison = await turn(comparisonReview, reportResponse({
-      answer: `An equal-period temperature comparison records a ${lowerChange}C change across ${lowerComparable} complete dates; the upper probe comparison is unavailable because the source series changed, and the missing change is not zero.`,
-      findings: [{ title: 'Comparison availability', detail: `An available comparison records a ${lowerChange}C change across ${lowerComparable} complete dates; the changed upper probe series has no delta rather than a zero delta.`,
+      answer: `An equal-period temperature comparison records a ${lowerDeltaTok} change across ${lowerDatesTok} complete dates; the upper probe comparison is unavailable because the source series changed, and the missing change is not zero.`,
+      findings: [{ title: 'Comparison availability', detail: `An available comparison records a ${lowerDeltaTok} change across ${lowerDatesTok} complete dates; the changed upper probe series has no delta rather than a zero delta.`,
         evidence_ids: [lowerComparisonId, upperComparisonId], review_order: 'Context', confidence: 'High' }]
     }), PRESETS.comparison);
     expect(comparison.response.answer).toContain(`${lowerChange}C`);
     expect(comparison.response.answer).toContain('not zero');
+    expect(comparison.response.answer).not.toContain('{{q:');
     expect(comparison.remaining_followups).toBe(10);
 
     // 6. Veterinarian handoff: date, canonical length and fractional mean.
     const vetReview = await prepare('veterinarian');
     const vet = await turn(vetReview, reportResponse({
-      answer: `On ${lengthDate} the resident length was recorded as ${lengthMm}mm, and the sensor named "Probe 37" recorded a mean of ${upperStats.mean}C.`,
-      findings: [{ title: 'Recorded handoff facts', detail: `On ${lengthDate} the recorded length was ${lengthMm}mm and the sensor named "Probe 37" recorded a mean of ${upperStats.mean}C.`,
+      answer: `On ${lengthDateTok} the resident length was recorded as ${lengthMmTok}, and the sensor named "Probe 37" recorded a mean of ${upperMeanTok}.`,
+      findings: [{ title: 'Recorded handoff facts', detail: `On ${lengthDateTok} the recorded length was ${lengthMmTok} and the sensor named "Probe 37" recorded a mean of ${upperMeanTok}.`,
         evidence_ids: [lengthId, upperTempId], review_order: 'Review first', confidence: 'High' }],
       missing: ['Environmental records cannot establish a medical conclusion.'],
       checks: ['Share the recorded facts with a veterinarian.']
     }), PRESETS.veterinarian);
     expect(vet.response.answer).toContain(`${lengthMm}mm`);
     expect(vet.response.answer).toContain(lengthDate);
+    expect(vet.response.answer).not.toContain('{{q:');
     expect(vet.remaining_followups).toBe(10);
 
     const ids = new Set(em.keys());
@@ -417,5 +455,111 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     expect(sanitized.answer).not.toContain('ops@example.com');
     expect(sanitized.answer).not.toContain('/home/keeper/secret.txt');
     expect(sanitized.answer).toContain('[redacted-email]');
+  }, 30000);
+
+  test('written-out literal presets and a computed hourly reference clause still validate through the service', async () => {
+    // Real computed producer telemetry for a single probe: small enough that the priority-5
+    // hourly profile facts are retained rather than compaction-omitted.
+    const probe = { series_id: 'upper', name: 'Probe 37', purpose: 'Air monitoring', recorded_label: 'Upper', metadata_status: 'resolved' };
+    const hourlyStart = 1787184000000;
+    const hourlyEnd = 1787788800000;
+    const rows = [];
+    for (let at = hourlyStart; at < hourlyEnd; at += 3600000) {
+      const hour = new Date(at).getUTCHours();
+      const daylight = hour >= 8 && hour < 20;
+      rows.push({ timestamp: new Date(at).toISOString(), heater_active: false,
+        readings: { upper: { temp_c: 24.13 + (daylight ? 4.07 : 0), humidity_pct: 61.37 - (daylight ? 11.11 : 0) } } });
+    }
+    const history = { contract_version: 'sensor-telemetry-v2', probe_series: [probe], rows };
+    const sensorsService = {
+      trendWindowResolver: { getTimezone: () => 'Etc/UTC' },
+      fetchLatest: async () => ({ timestamp: savedAt, readings: { upper: { temp_c: 24.13, humidity_pct: 61.37 } } }),
+      loadSensorHistoryWindow: async () => ({ source: 'server_sensor_authority', metadata: { cache_partial: false }, diagnostics: [],
+        terrariumHistory: history, ambientHistory: { contract_version: 'sensor-telemetry-v2', probe_series: [], rows: [] } })
+    };
+    const reportHelper = createDiagnosticTelemetryReport({
+      sensorsService, piClient: { getJson: async () => null }, logicalSeriesResolver: null,
+      isReferenceZone: () => false, getRegistryTerrariums: () => [], referenceZoneId: 'ambient',
+      getSensorTerrariumParam: t => t.id, dateFactory: () => new Date(savedAt)
+    });
+    const telemetry = await reportHelper.buildSensorTelemetryReport({ id: terrariumId, has_sensors: true }, {
+      timeframe: '7', structured: true, asOf: savedAt,
+      baseline: { schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] } }
+    });
+    const selected = telemetry.evidence.windows.find(window => window.window.mode === 'selected_period');
+    const fullReport = {
+      contract_version: 'keeper-report-v1',
+      scope: { id: terrariumId, name: 'Main Vivarium', kind: 'enclosure' },
+      period: { startDate: selected.window.start_date, endDate: selected.window.end_date, timezone: 'UTC' },
+      temperature_unit: 'c',
+      sections: [{ key: 'targets', label: 'Environmental targets', state: 'included',
+        records: [{ label: 'Daytime temperature target', temperature_day: { min_c: 22.3, max_c: 28.7 } }] }],
+      telemetry
+    };
+    const projection = buildReportProjection({ report: fullReport, savedAt, model: { id: 'gemini-4-argon', name: 'Gemini 4 Argon' } });
+    const em = projection.evidenceMap;
+
+    const hourlyFact = [...em.values()].find(f => f.value?.type === 'local_hourly_profile' &&
+      f.value.metric === 'temp_c' && f.value.profile?.bins?.length > 0);
+    expect(hourlyFact).toBeDefined();
+    const hourlyInv = extractScalarInventory(hourlyFact.id, hourlyFact.value).inventory;
+    const firstBin = hourlyInv.find(i => i.kind === 'hourly' && i.stat === 'mean');
+    expect(firstBin).toBeDefined();
+    const upperTemp = [...em.values()].find(f => f.value?.type === 'metric_summary' && f.value.series_id === 'upper' && f.value.metric === 'temp_c' && f.value.window?.mode === 'selected_period');
+    expect(upperTemp).toBeDefined();
+    const stats = upperTemp.value.sample_stats;
+    const cadence = upperTemp.value.cadence.cadence_minutes;
+
+    const own = ownerReq, keep = keeperReq;
+    diagnosticService.getLatestReport = async () => ({ status: 'saved', saved_at: savedAt, report: fullReport });
+
+    await keeperAiService.setKey({ req: own, body: { key: 'AIzaSyD-dummy-literal-key', consent: true } });
+    fixture.advanceClock(35000);
+    await keeperAiService.listModels({ req: own });
+    await keeperAiService.updateSettings({ req: own, body: { model: 'gemini-4-argon', daily_limit: 100 } });
+    fixture.advanceClock(35000);
+    await keeperAiService.runTest({ req: own });
+    await keeperAiService.updateSettings({ req: own, body: { enabled: true } });
+
+    let activePayload = null;
+    mockFetch.mockImplementation(async (url, options) => {
+      const parsedUrl = new URL(url);
+      recordedRequests.push({ url, body: options?.body ? JSON.parse(options.body) : null });
+      if (parsedUrl.pathname.includes(':countTokens')) return makeMockResponse({ totalTokens: 250 });
+      if (parsedUrl.pathname.includes(':generateContent')) return makeMockResponse(mockGoogleTurnResponse(activePayload));
+      return makeMockResponse({ error: 'Not Found' }, 404);
+    });
+
+    const prepare = async (preset) => {
+      fixture.advanceClock(35000);
+      return keeperAiService.prepareReview({ req: keep, body: { saved_at: savedAt, question: PRESETS[preset], include_notes: false } });
+    };
+    const turn = async (prepared, payload, question) => {
+      activePayload = payload;
+      fixture.advanceClock(35000);
+      return keeperAiService.turnReview({ req: keep, reviewId: prepared.review_id, body: { question, consent: true } });
+    };
+
+    // Written-out literal quantities (the pre-reference journey) must keep validating.
+    const overviewReview = await prepare('overview');
+    const overview = await turn(overviewReview, reportResponse({
+      answer: `The sensor named "Probe 37" recorded a mean temperature of ${stats.mean}C with an interquartile range of ${stats.iqr}C at a ${cadence}-minute cadence.`,
+      findings: [{ title: 'Upper probe thermal profile', detail: `The sensor named "Probe 37" recorded a mean of ${stats.mean}C with an interquartile range of ${stats.iqr}C.`,
+        evidence_ids: [upperTemp.id], review_order: 'Review first', confidence: 'High' }]
+    }), PRESETS.overview);
+    expect(overview.response.answer).toContain(`${stats.mean}C`);
+    expect(overview.response.answer).not.toContain('{{q:');
+
+    // Exact computed hourly reference clause on the same pinned projection.
+    const hourlyReview = await prepare('review');
+    const clause = `The recorded mean at ${firstBin.clock} is ${firstBin.token}.`;
+    const hourly = await turn(hourlyReview, reportResponse({
+      answer: `${clause}\nThe remaining profile bins stay recorded in the saved telemetry.`,
+      findings: [{ title: 'Recorded hourly bin', detail: clause,
+        evidence_ids: [hourlyFact.id], review_order: 'Review first', confidence: 'Medium' }]
+    }), PRESETS.review);
+    expect(hourly.response.answer).toContain(`The recorded mean at ${firstBin.clock} is ${firstBin.literal}.`);
+    expect(hourly.response.answer).not.toContain('{{q:');
+    expect(hourly.response.evidence_backed_findings[0].detail).not.toContain('{{q:');
   }, 30000);
 });

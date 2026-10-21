@@ -119,7 +119,12 @@ activity; acquisition has a reserved share driven by source scan position with i
 before scanning. Only explicit exhaustion/resolved unavailability completes a source; missing or
 invalid positions hold confirmed progress. Seal downstream inventory without extra scans and credit
 each actual task once after return across the remaining share, without double-crediting acquisition.
-Stage counts remain separate; missing/null/invalid `pct` holds confirmed fill. Cap below 100 before
+Stage counts remain separate; missing/null/invalid `pct` holds confirmed fill. The browser uses the
+server's cumulative `pct`, not a second stage-weight calculator. While confirmed progress is absent
+or behind the visible waiting reserve, the clock may advance a separately labelled **Estimated
+activity** reserve from 1% to at most 8%, in five-second steps. This is visible activity, not completed
+work, coverage or an ETA; server progress resumes the ordinary estimated label only when it catches
+the displayed fill. Reset, tab exit and attempt invalidation release the activity clock. Cap below 100 before
 durable publication. Publish genuine acquisition/calculation/records/formatting/saving transitions,
 yield at real boundaries, and preserve cleanup/identity guards. Scan position is not measurement
 coverage or time remaining. The Android transport cause remains unconfirmed: delayed/hung requests,
@@ -138,7 +143,12 @@ failed/uncertain/unknown states. Only matching validated latest identity confirm
 old/absent/legacy results do not. Keep **Check saved report** usable independently of the original
 request. Draft edits cannot clear uncertainty. Failed checks remain retryable GETs; a successfully
 checked unknown outcome needs explicit acknowledgment before another manual attempt. No automatic
-POST or retry. Pending observation/checks continue during optional AI review; ordinary saved-slot
+POST or retry. Passive observation and foreground/entry checks never disable **Check saved report**.
+A manual activation joins/upgrades an existing bounded single-flight check to include the latest
+read instead of starting a parallel worker or another POST; only that explicit check owns the
+disabled checking state. Returning to Reports after a failed/malformed passive check retains a
+visible, static unconfirmed-outcome explanation outside any hidden progress panel and a usable check
+action. Pending observation/checks continue during optional AI review; ordinary saved-slot
 hydration retains its pinned-review guard. See the [save-outcome contract](reports-latest-snapshot.md#publication-and-failures).
 
 ## Presentation and acceptance

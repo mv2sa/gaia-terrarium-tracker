@@ -650,9 +650,9 @@
             <div id="reports-recovery" class="reports-scope-blocked" hidden><p id="reports-recovery-warning">The earlier request may still be running or may have saved a report. Starting another report does not cancel it and may replace the saved report.</p><label class="form-check"><input type="checkbox" id="reports-recovery-ack" data-dirty-ignore="true" aria-describedby="reports-recovery-warning"> I understand and want to generate another report.</label></div>
             <div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" aria-describedby="reports-generation-help" disabled>Generate report</button><button type="button" id="btn-reload-report" class="btn secondary" disabled>Reload saved report</button><p id="reports-generation-help" class="evidence-meta">Large ranges can take several minutes. You can check the saved report without starting another request.</p></div>
             <div id="reports-progress" class="reports-progress data-report-progress-container" hidden>
-              <div class="reports-progress-heading"><div id="reports-progress-message" class="reports-progress-message"><span class="chart-state-spinner" aria-hidden="true"></span> <span id="reports-progress-stage" role="status" aria-live="polite" aria-atomic="true">Requesting report…</span><p id="reports-progress-units" class="evidence-meta" hidden></p></div><div class="reports-progress-numbers"><strong id="reports-progress-percent">Estimated 1%</strong><span id="reports-progress-elapsed">0s elapsed</span></div></div>
+              <div class="reports-progress-heading"><div id="reports-progress-message" class="reports-progress-message"><span class="chart-state-spinner" aria-hidden="true"></span> <span id="reports-progress-stage" role="status" aria-live="polite" aria-atomic="true">Requesting report…</span><p id="reports-progress-units" class="evidence-meta" hidden></p></div><div class="reports-progress-numbers"><strong id="reports-progress-percent">Estimated activity 1%</strong><span id="reports-progress-elapsed">0s elapsed</span></div></div>
               <div id="reports-progress-bar" class="reports-progress-track" role="progressbar" aria-label="Estimated report progress" aria-describedby="reports-progress-help" aria-valuemin="0" aria-valuemax="100" aria-valuenow="1" aria-live="off"><div id="reports-progress-fill" class="reports-progress-fill"></div></div>
-              <p id="reports-progress-help" class="evidence-meta">Progress is estimated from the current stage and work completed. Completion is confirmed when the report is saved.</p>
+              <p id="reports-progress-help" class="evidence-meta">Estimated workflow activity, not time remaining or measurement coverage. The initial 8% is a bounded waiting indicator, not completed work. Completion is confirmed only when the report is saved.</p>
               <p id="reports-progress-notice" class="evidence-meta" hidden>Progress updates are unavailable. Check the saved report to see whether this request completed.</p>
             </div>
             <p id="reports-error" class="reports-error" role="alert" hidden></p>
@@ -1051,7 +1051,8 @@
                     <div id="keeper-limit-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
                   </form>
                   <div class="keeper-stack">
-                    <label class="form-check"><input type="checkbox" id="keeper-enabled" class="switch-input" role="switch" data-dirty-ignore="true" disabled><span class="keeper-check-label">Enable Keeper AI</span><span class="switch-state" aria-hidden="true"></span></label>
+                    <label class="form-check"><input type="checkbox" id="keeper-enabled" class="switch-input" role="switch" data-dirty-ignore="true" aria-describedby="keeper-enable-help" disabled><span class="keeper-check-label">Enable Keeper AI</span><span class="switch-state" aria-hidden="true"></span></label>
+                    <p id="keeper-enable-help" class="section-desc" hidden></p>
                     <p id="keeper-enable-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
                     <div id="keeper-enable-error" class="keeper-error" role="alert" aria-atomic="true" hidden></div>
                   </div>

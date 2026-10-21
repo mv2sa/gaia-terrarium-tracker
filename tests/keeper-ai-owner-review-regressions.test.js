@@ -338,7 +338,8 @@ describe('Keeper AI Owner Review Regressions: F1, F2, F3, F4', () => {
       const service = createKeeperAiService({ notesDir: '/tmp/notes-check' });
       const prompt = service.SYSTEM_INSTRUCTION;
 
-      expect(prompt).toContain('Use literal recorded ISO dates/timestamps, or omit unnecessary chronology; preserve gaps, omissions, partial dates and unknown continuity.');
+      expect(prompt).toContain('Use reference tokens for recorded ISO dates/timestamps, or omit unnecessary chronology; preserve gaps, omissions, partial dates and unknown continuity.');
+      expect(prompt).not.toContain('Use literal recorded ISO dates/timestamps');
       expect(prompt).toContain('Skip numeric restatement unless the literal exact recorded number and unit are known from cited evidence; do not calculate new statistics, conversions, or invent quantities.');
       expect(prompt).toContain('Review and compare temperature intervals rather than actuating devices.');
     });

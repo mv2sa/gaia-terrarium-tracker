@@ -291,6 +291,8 @@ describe('Keeper AI Setup Feedback and Outcome Reveal', () => {
   });
 
   it('formats setupError without unconditional AI off claims', () => {
+    expect(setupError({ code: 'MODEL_NOT_VALIDATED', message: 'RAW_PRIVATE_DATA' }, 'enable', 'Could not enable')).toEqual({ message: 'Keeper AI could not be enabled. Test the saved model first.' });
+    expect(setupError({ code: 'MODEL_NOT_VALIDATED_UNKNOWN' }, 'enable', 'Could not enable').message).toBe('Could not enable');
     const validationErr = setupError({ code: 'TEST_FAILED' }, 'test', 'Test failed');
     expect(validationErr.message).toBe('Response validation failed.');
     expect(validationErr.detail).toContain('synthetic response failed validation');

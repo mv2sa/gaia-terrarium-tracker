@@ -266,13 +266,17 @@ describe('trend-window-cache', () => {
       expect(() => partsAt('invalid-date', tz)).toThrow(RangeError);
     });
 
-    test('>1024 entries FIFO eviction removes first key correctly', () => {
+    test('>32768 entries FIFO eviction removes first key correctly', () => {
+      let isolatedTw;
+      jest.isolateModules(() => {
+        isolatedTw = require('../lib/trend-window');
+      });
       const tz = 'Etc/UTC';
       const baseMs = 1600000000000;
 
-      // Seed 1024 distinct entries: keys 0 to 1023
-      for (let i = 0; i < 1024; i++) {
-        partsAt(baseMs + i * 1000, tz);
+      // Seed 32768 distinct hour entries: keys 0 to 32767
+      for (let i = 0; i < 32768; i++) {
+        isolatedTw.partsAt(baseMs + i * 3600000, tz);
       }
 
       // FormatToParts spy to measure underlying Intl calls
@@ -285,25 +289,26 @@ describe('trend-window-cache', () => {
 
       try {
         // Querying key 0 and key 500 initially should be hits (0 Intl calls)
-        partsAt(baseMs, tz);
-        partsAt(baseMs + 500 * 1000, tz);
+        isolatedTw.partsAt(baseMs, tz);
+        isolatedTw.partsAt(baseMs + 500 * 3600000, tz);
         expect(intlCalls).toBe(0);
 
-        // Now add entry 1024 (1025th entry total) -> evicts key 0 (FIFO)
-        partsAt(baseMs + 1024 * 1000, tz);
-        expect(intlCalls).toBe(1);
+        // Now add entry 32768 (32769th entry total) -> evicts key 0 (FIFO)
+        // Cache miss reads bucket start and end (2 formatToParts calls)
+        isolatedTw.partsAt(baseMs + 32768 * 3600000, tz);
+        expect(intlCalls).toBe(2);
 
         // Key 500 is still cached, so querying key 500 does not call formatToParts
-        partsAt(baseMs + 500 * 1000, tz);
-        expect(intlCalls).toBe(1);
-
-        // Key 0 was evicted, so querying it now must call formatToParts
-        partsAt(baseMs, tz);
+        isolatedTw.partsAt(baseMs + 500 * 3600000, tz);
         expect(intlCalls).toBe(2);
+
+        // Key 0 was evicted, so querying it now must call formatToParts (2 calls: start and end)
+        isolatedTw.partsAt(baseMs, tz);
+        expect(intlCalls).toBe(4);
 
         // Key 500 is still cached
-        partsAt(baseMs + 500 * 1000, tz);
-        expect(intlCalls).toBe(2);
+        isolatedTw.partsAt(baseMs + 500 * 3600000, tz);
+        expect(intlCalls).toBe(4);
       } finally {
         jest.restoreAllMocks();
       }

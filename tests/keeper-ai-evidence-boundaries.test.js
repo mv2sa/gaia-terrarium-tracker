@@ -613,8 +613,8 @@ describe('Keeper AI Evidence Boundaries & Exhaustive Branch Coverage', () => {
       expect(resSparse.projectionText).toContain('Configured ambient room reference');
       expect(resSparse.projectionText).toContain('"value":false');
       expect(resSparse.projectionText).toContain('"value":true');
-      expect(resSparse.projectionText).toContain('"value":0');
-      expect(resSparse.projectionText).toContain('"value":100');
+      expect(resSparse.projectionText).toContain('"value":"0@');
+      expect(resSparse.projectionText).toContain('"value":"100@');
       expect(resSparse.projectionText).toContain('"state":"withheld"');
       expect(resSparse.projectionText).toContain('"state":"unavailable"');
       expect(resSparse.projectionText).toContain('"display":"unset"');

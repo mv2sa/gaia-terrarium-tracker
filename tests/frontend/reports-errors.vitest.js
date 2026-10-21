@@ -263,22 +263,31 @@ describe('Reports known failures and unknown request outcomes', () => {
   });
 });
 
-describe('Estimated weighted progress with heterogeneous work', () => {
-  it.each([undefined, null, NaN, Infinity, -1, 100, '85'])('caps the weighted saving estimate below completion for invalid server pct %s', pct => {
+describe('Server-accounted cumulative progress with separate stage counts', () => {
+  it.each([undefined, null, NaN, Infinity, -1, 100, '85'])('holds the last cumulative percentage despite completed saving counts and invalid server pct %s', pct => {
     renderProgress(document, {}, { reset: true });
     renderProgress(document, { stage: 'calculation', pct: 61 });
     const data = { stage: 'saving', completed_units: 1, total_units: 1, unit: 'report' };
     if (pct !== undefined) data.pct = pct;
     renderProgress(document, data);
-    expect(element('reports-progress-fill').style.width).toBe('99%');
+    expect(element('reports-progress-fill').style.width).toBe('61%');
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('61');
+    expect(element('reports-progress-bar').getAttribute('aria-valuetext')).toContain('Estimated 61%');
+    expect(element('reports-progress-stage').textContent).toBe('Saving report');
+    expect(element('reports-progress-units').textContent).toBe('1 of 1 reports completed in this stage');
+    renderProgress(document, { stage: 'saving', pct: 99 });
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
-    expect(element('reports-progress-bar').getAttribute('aria-valuetext')).toContain('Estimated 99%');
+    renderProgress(document, { stage: 'saving', pct: 100 });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
+    renderProgress(document, {}, { complete: true });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('100');
   });
 
   it('labels acquisition estimates and keeps actual row/work counts separate', () => {
     renderProgress(document, {}, { reset: true });
     renderProgress(document, { stage: 'acquisition', completed_units: 129600, total_units: null, unit: 'history_rows' });
-    expect(element('reports-progress-percent').textContent).toBe('Estimated 2%');
+    expect(element('reports-progress-percent').textContent).toBe('Estimated activity 1%');
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('1');
     expect(element('reports-progress-units').textContent).toContain('129600 history rows completed in this stage · total unavailable');
     renderProgress(document, { stage: 'calculation', pct: 54, completed_units: 2, total_units: 9, unit: 'work_items' });
     expect(element('reports-progress-units').textContent).toBe('2 of 9 work items completed in this stage');

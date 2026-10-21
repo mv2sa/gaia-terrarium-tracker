@@ -2,14 +2,259 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "#968 approved sprout deployed in 3.16.5; exact source/release gates, independent reviews and live health/assets verified; closeout cleanup follows merge."
-next: "Owner checks sprout in Reports/Settings on desktop/mobile; prior Keeper model retest/explicit enablement and real-device acceptance remain separate."
+current: "Implementation and scoped independent reviews complete; 733 Keeper tests and visual checks pass; exact integrated qualification is next."
+next: "Pass the exact local gate, merge source and release reservation, publish and apply the reviewed app image; Owner/provider acceptance stays separate."
 updated: "2026-10-21"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Recurring Keeper and Reports reliability correction (2026-10-21)
+
+Tracking issue: [#983](https://github.com/mv2sa/terrarium-tracker/issues/983).
+
+The Owner approved implementation, verification, independent review, necessary PRs and merges,
+documentation, app-only milestone deployment and safe cleanup for the latest release feedback.
+The parent remains the integration and final-validation owner. An external worktree based on
+`a5449139` preserves unrelated recovery edits and artwork in the primary checkout.
+
+**Observable outcomes:** matching setup survives reopening/restart and unrelated changes; genuine
+compatibility changes explain the required test beside enablement; success says only **Keeper AI
+enabled.** Background report observation never steals keyboard activation of **Check saved report**.
+Initial report waits show honest bounded activity, and actual work supplies cumulative progress.
+Useful preset answers and follow-ups resolve typed, explicitly cited saved facts without requiring
+the model to reproduce floating-point literals or weakening unsupported-claim checks.
+
+**Scope and holds:** no provider calls, private key/state/report/transcript inspection, automatic
+AI activation, hardware or recovery activation, schema migration, history rewriting, new retention
+or unrelated operational changes. Actual-model synthetic qualification needs separate Owner
+authorization; production/provider and physical-device acceptance are not established by mocks,
+coverage, screenshots or deployment health. Any genuinely changed grounding contract requires one
+explicitly explained compatibility test; editorial/UI changes alone must not invalidate a receipt.
+
+**Ownership:** designer `ses_ea2fd19bfffez7jwuhsl3vbIkS` owns Keeper setup and Reports browser
+interactions/tests; fixer `ses_ea2b4a905ffefZ5Z56KLbPSC7c` owns the bounded timezone-cache
+optimization/tests; fixer `ses_ea2ab079bffeJ32EHCkrRR5SQj` owns Keeper typed grounding,
+validation compatibility and backend tests. Independent frontend reviewer
+`ses_ea2b4a847ffeLyP3HfnKzlO1v1` owns read-only review, not implementation. The Owner stopped
+the initial oracle task; it remains stopped. Parent owns shared contracts, documentation,
+integration, exact gates, delivery and cleanup; no parallel writer shares an owned source path.
+Private rollout draft fixer `ses_ea2a92c9bffeC7h5kb88pmwSqK` owns only new private preparation
+artifacts based on the previously reviewed image-only path. Final target identity, independent
+security review, exact gates, source merge and immutable publication must precede any apply.
+
+**Evidence and returning-offender analysis:** parent independently passed 264 tests in five UI
+suites, frontend build/bundle and all 36 focused browser journeys. Independent review subsequently
+found a re-entry failure notice hidden inside a hidden progress container; correction and regression
+evidence are required before approval. The prior tracker explicitly documented the polling keyboard
+race but only synchronized its test; this correction exercises activation across the real timer
+boundary instead. The adjacent pre-existing acknowledgement-reset-on-focus race is a scoped
+follow-up, not silently included in this slice.
+
+Parent independently passed 96 unchanged report/timezone baseline tests. Synthetic 30-day,
+one-minute, four-probe profiling reproduced timezone formatter cache thrash: 20.530 seconds total
+and 6.622 seconds maximum event-loop lag; an in-memory prototype gave 5.669 seconds and 1.534
+seconds with identical complete report content except the save timestamp. Production optimization
+initially passed focused tests and 100% module coverage, but parent edge probes exposed a valid
+maximum-date regression; remediation remains required. These measurements do not establish the
+exact live one-minute/1% failure. An acquisition-index improvement requires schema migration and
+stays held; no database changes are included.
+
+**Remediation checkpoint:** parent inspected the re-entry correction and independently passed 175
+tests in three UI suites, build/bundle and 20 Reports browser journeys. Passive failed/malformed
+progress/latest reads now retain visible static uncertainty feedback and keyboard recovery.
+Independent UI re-review is running. Parent independently verified the timezone correction with
+57 tests and 100% coverage on all module axes, including restored numeric coercion and valid
+TimeClip bounds. The final synthetic report took 6.033 seconds with 1.676 seconds maximum lag;
+complete report parity holds against the retained prototype except the save timestamp. Independent
+timezone review `ses_ea2a3f90affeZJxk7gnDFGrfe7` is read-only. These remain focused evidence,
+not full-gate, production performance or Owner acceptance.
+
+Independent UI re-review confirmed the re-entry visibility fix but rejected repeated-outage
+behavior: identical passive failures rewrote the live region every retry, and a successful progress
+read followed by a failed latest read hid/showed the notice again. The designer is correcting
+idempotent publication and full-check-success clearance with multiple-cycle regressions; passing
+single-failure tests does not establish stable outage behavior or real screen-reader acceptance.
+
+Parent independently verified the outage correction with 178 tests, build/bundle and all 20 Reports
+browser journeys; repeated failures now write/show the passive notice once and clear it only after
+a complete valid check or manual takeover. Final independent UI re-review is pending. Independent
+timezone review approved the exact corrected module after 57 focused tests and extensive synthetic
+Intl comparisons across supported timezones. Its limits include future timezone-data assumptions,
+sparse-throughput trade-offs and one tested engine; it does not establish live performance.
+
+Final independent UI review approved the corrected source; parent verified the reviewed recovery,
+progress and shell hashes and reran all 121 focused recovery/error cases. A test-only split is
+preserving every case while bringing the 910-line latest-snapshot suite below the soft cap; it does
+not alter the approved production UI. Production JavaScript lint passed; repository policy ignores
+these test files in ESLint, so ignored-file warnings are not claimed as test lint coverage.
+
+The test-only split is parent-verified: 54 existing latest-snapshot and 14 new interaction cases
+remain 68 tests, with all four Reports suites still passing 178 tests. Files are 589 and 370 lines;
+the production UI hashes remain approved. Private rollout draft preparation is parent-verified:
+15 files have mode 0600 beneath private mode-0700 directories; syntax, draft checks and all 251
+networkless tests pass. Required final identity is absent, so strict verification fails closed as
+expected rather than conferring deployment readiness. Exactly seven permitted pin leaves changed.
+Independent preparation security review `ses_ea2935e2fffeAaxU40iJm7Rqzp` is read-only; final
+target-bound review remains required after actual source merge and immutable publication.
+
+Independent security review approved preparation only. Finalization must explicitly reject all-zero
+target revisions/digests in helper, envelope and strict verifier and verify their mutual target
+agreement; no placeholder identity or dry-run result establishes readiness. The inherited helper
+processes full container configuration transiently for opaque invariants, including environment
+values; no raw environment is displayed or retained. Private evidence wording is being corrected
+to reflect that distinction and the actual metadata-only baseline capture. Strict final verification,
+actual evidence binding and new target-bound security approval remain mandatory before apply.
+
+Parent inspected the corrected private evidence, verified unchanged helper/envelope/pin hashes,
+and reran draft verification plus all 13 preparation tests successfully. The verifier's only code
+change is accurate unsigned-identity output copy; strict verification still refuses missing identity.
+The required non-zero target guards and cross-target agreement tests are explicitly queued for
+atomic final binding once the merged source and published digest exist. Nothing was deployed.
+
+**Grounding checkpoint:** parent inspected the shared scalar inventory, rendering, projection and
+compatibility artifacts and independently passed all 703 Keeper tests in 35 suites, with 100% on
+all focused backend coverage axes, architecture and complexity. The production-shaped preset
+fixtures remain hand-authored provider responses, not actual-model reliability proof. Parent
+counterexamples then established two must-fix defects despite those passing checks: a valid hourly
+reference sentence was rejected before expansion, and a malformed nested reference was accepted
+with an unexpanded marker. Independent grounding reviewer `ses_ea289ecd0ffeqa5e7yx0cqREfw` is
+read-only; correction waits for its terminal findings so no reviewer observes an overlapping writer.
+Two newly oversized Keeper UI test files are being split without altering approved production UI.
+
+Independent grounding review requested changes on six material boundaries; parent reproduced the
+findings: duplicated hourly inventory dropped six previously retained profiles, valid hourly
+references failed, attached units/digits bypassed raw-equivalent checks, malformed nested/extra
+markers escaped, abbreviated labels were ambiguous, and prompt/version provenance drifted.
+Correction now owns inline scalar annotations in the original JSON hierarchy, bounded transient
+inventory derivation, strict reference boundaries, matching hourly tuples, singular version
+definitions and prompt v5 provenance. Parent preserves the approved separate compatibility identity
+rather than reinstating retests for every editorial prompt change; semantic contract changes must
+advance compatibility explicitly. Seeded tests, supported-unit rendering and both literal/reference
+producer journeys are required. General natural-language entailment remains unproved. The older
+raw letter-prefixed-number guard gap is a separate follow-up, not silently included here.
+
+The grounding correction stopped on a provider quota error after partial edits. Parent preserved
+the work, confirmed the native retained session was idle, inspected artifacts and ran the focused
+acceptance: 19 failed / 6 passed, including an incomplete scalar-export/validator interface and
+tests still assuming retained inventory metadata. Supported retained-session recovery started a
+new generation with unchanged scope and acceptance commands; no model order, configuration,
+cooldown, host/client code or private-data authority changed. UI copy clarification proceeds
+independently after static visual inspection found an unnecessarily duplicated prerequisite/error.
+
+Parent inspected the copy-only clarification and passed 95 Settings tests, build/bundle and five
+browser journeys. The error now names the failed enable action and required model test while
+persistent help and exact enabled-success copy remain unchanged. Scoped independent delta review
+and static screenshot re-inspection are pending; no physical-device/screen-reader pass is claimed.
+
+Independent UI delta review approved the clarified copy/guard/test hashes. Parent verified the
+three changed production source hashes and reran 95 Settings tests; static re-inspection found the
+206-by-342 error crop readable without clipping/overlap. This crop does not prove whole-page
+placement, physical touch or screen-reader behavior; broader browser evidence remains separate.
+One-off merge preflight confirms remote `master` is still `a5449139` and reports unprotected.
+The rulesets endpoint is unavailable under the repository subscription, not a newly granted waiver.
+Baseline hosted CI run `39544404016` failed with all four jobs at zero steps; its annotation explicitly
+identifies billing/spending-limit refusal. It is not a code-test failure or hosted pass. The exact
+local full gate remains mandatory, and any newly applicable protected checks must still be honored.
+
+The recovered grounding candidate passed parent-run 717 tests and focused 100% coverage. Parent
+restored the oversized-record fixture's exact two-fact assertion, verified old/new 19-fact ID parity
+with all six hourly profiles at 30,501 prompt bytes, and reproduced valid hourly acceptance plus
+boundary/marker rejections. Independent re-review confirmed the original six corrections but found
+three new false rejections: lost hourly window/count/duration fields, mixed literal/reference lines,
+and ASCII-hyphen ranges. Those require producer-pool parity and mixed-prose regressions before
+approval. Actual provider token counting remains Owner-controlled, not simulated proof.
+
+Parent independently reproduced the style-guide desktop failure at 31,601px versus its old
+31,600px finite bound. The reviewed enablement example is retained without cropping or lowered
+assertions; desktop headroom is now 34,800px (~10.1%), with mobile/tablet bounds unchanged.
+Designer final baseline validation is running. This is measured artifact headroom under repository
+policy, not a quality/coverage waiver. Controlled thumbnail-worker prewarming passed 20 real
+synthetic-image tests; legitimate interpreter bytecode changed the captured toolchain digest to
+`bc1cb11453cb2f243c89b89d196d08b37a3db923a652459dc619ac7d5914fa3d`, preserving all bytes
+and dependency identity without exclusions. Full integrated qualification remains owed.
+
+The host flagged an ambiguous completion origin on the active grounding lane. A single native
+status check confirmed it busy; source ownership remains reserved, with no replacement writer,
+progress-prompt replay or provider-order change. Unavailable periodic watchdog coverage is not
+claimed to be repaired by this check.
+
+Parent verified the final producer-compatibility correction with 730 Keeper tests and focused
+100% backend coverage. All four formerly rejected producer-window/count/duration sentences,
+mixed literal/reference hourly lines and hyphen ranges now pass; prior boundary and tuple negatives
+remain enforced. The 19-fact/six-profile parity fixture still has zero omissions. Actual provider
+token qualification is held; assembled-request and 16,001-token pre-generation rejection tests are
+networkless evidence only. The untracked 1,463-line grounding test corpus was not included by the
+tracked-file size checker and is being split without changing production code or dropping cases.
+Final grounding review follows that split rather than accepting a mid-write test artifact.
+
+All 10 style-guide visual tests pass in the parent run. Independent code/capture-budget review and
+static visual inspection approved the exact style-guide and three full Keeper baseline hashes;
+preceding pixels and tight heading/unrelated baselines remain unchanged. Source routing now points
+to the shipped optional on-demand Keeper review rather than describing it as merely proposed.
+Feature contracts record prompt v5, reference syntax/boundaries, compatibility classification,
+whole-fact omission limits and the unproved natural-language interpretation boundaries.
+
+The grounding corpus split is parent-verified: 50 cases remain across 390/557/453-line suites and
+a 98-line shared helper; all 730 existing Keeper tests and focused coverage were preserved. Final
+independent grounding review approved the backend/tests/feature contract and reproduced trusted
+number/unit/date/clock/name/tuple parity across eight producer-shaped facts. Parent then closed
+its bounded unsupported-unit follow-up: references with unknown recorded units now reject before
+display instead of silently rendering bare numbers. Three new negative cases plus clarified ISO
+prompt wording pass all 733 Keeper tests with 100% focused coverage and source lint; the small
+delta has independent review pending. No real provider/key/report qualification was performed.
+
+The final unit-guard/prompt delta is independently approved. Parent matched the reviewed source
+hashes and reran all 70 delta cases; the complete focused Keeper corpus remains 733 passing tests
+with 100% coverage and source lint. Unknown-unit references now fail closed, while recorded
+known units, counts, date/clock ranges and hourly tuples remain valid. No implementation writer
+remains active. Exact staged-candidate qualification is the next gate, not already established.
+
+The working dependency link now selects this worktree's independently verified controlled
+toolset rather than borrowed dependencies. Earlier focused evidence remains diagnostic; exact
+integrated `npm run ci:all` acceptance must bind the staged final candidate and controlled inputs.
+
+Exact-candidate preflight audited and staged 52 in-scope files. The staged design, project/docs,
+size and complexity checks pass, including all newly tracked test/helper files. Knip then identified
+six unused extraction exports with an empty baseline; a bounded mechanical cleanup is removing
+only unused exports/imports/helpers, preserving test cases and runtime guards. No baseline or gate
+exception is authorized. The full release gate has not yet run and no source was pushed or deployed.
+
+Parent reconciled the mechanical export cleanup: helper/guard bodies are unchanged, private unit
+tests now use the public extractor API, all 733 Keeper cases retain 100% focused coverage, all 20
+Keeper browser journeys pass, and Knip reports zero findings with its zero-entry baseline intact.
+The final scoped candidate is being re-staged for its first exact integrated full-gate run; earlier
+focused checks remain diagnostic and cannot substitute for that receipt.
+
+The first exact full gate failed on candidate tree `67664b12364db239a209ae7599f60f4268906ed6`:
+the new issue link made the frozen retained-internal repository URL count 10 rather than 9.
+The Node corpus completed with 16,377 passing cases and that one inventory failure; later browser/
+visual stages did not establish acceptance. Parent changed only that manifest row's exact count
+and rationale, preserving its `retained_internal` classification and every rename/operational hold.
+The EV-04 checker and all 48 focused rename tests pass with 151 files / 179 manifest entries /
+399 unique occurrences. This is not full-gate success; the corrected integrated candidate requires
+a fresh exact run before source commit/push/merge or deployment.
+
+**Validation preparation:** this worktree's controlled toolset prepared successfully and parent
+independently resolved 39,574 fingerprinted files / 2,167,085,421 bytes. Dependency digest:
+`1e6d88b5a3492bd44e4c6cc95de1f420cd57ed32e8583c3bb1ff156c768b10de`.
+Borrowed dependencies support focused diagnostics only, never exact integrated acceptance.
+
+| Milestone | State | Required evidence / next step |
+| --- | --- | --- |
+| KR-01 Reproduce and baseline | In progress | Synthetic timing established; grounding counterexamples and provider limits retained. |
+| KR-02 UI and report responsiveness | Focused / reviewed | Parent checks and independent UI/timezone approvals; exact integrated qualification still owed. |
+| KR-03 Typed grounding and setup continuity | Focused / reviewed | 733 passing focused cases, producer/receipt parity and independent final/delta approvals. |
+| KR-04 Integrated qualification | Pending | Exact `npm run ci:all`, independent approval and unchanged final candidate. |
+| KR-05 Merge and app-only deployment | Pending | Normal reservation/publication, target-bound rollout review, revision/health/rollback proof. |
+| KR-06 Documentation and safe cleanup | Pending | Preserve history, gated closeout, remove only merged clean lanes. |
+| KR-07 Owner/provider acceptance | Separate / held | Owner-authorized synthetic model qualification and physical-device checks. |
+
+**Monitoring limit:** completion hooks work; exposed tools cannot establish a five-minute host
+watchdog. No recurring root sessions, monitor agents, polling/sleep loops or host/client changes
+substitute for that unavailable coverage.
 
 ## #968 — approved sprout icon refresh (2026-10-20)
 

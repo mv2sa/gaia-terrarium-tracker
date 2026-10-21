@@ -63,9 +63,10 @@ function report(scope) {
 }
 
 async function fixture(page, { failure = false, delayed = false, saved = false, failureCode = 'REPORT_SAVE_FAILED',
-  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10, transportDrop, holdAfterUncertain = false } = {}) {
+  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10, transportDrop, holdAfterUncertain = false, holdProgress = false } = {}) {
   const requests = [];
   const latestRequests = [];
+  const progressRequests = [];
   const latestResponses = [];
   const snapshots = new Map(saved ? [[enclosure.id, snapshot(report(enclosure))]] : []);
   const attempts = new Map();
@@ -75,6 +76,8 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
   let holdArmed = false;
   let holdStarted = false;
   let releaseHold = null;
+  let releaseProgress;
+  const progressGate = holdProgress ? new Promise(resolve => { releaseProgress = resolve; }) : null;
   const pending = delayed ? new Promise(resolve => { release = resolve; }) : Promise.resolve();
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)).+/, route => route.abort());
@@ -105,6 +108,8 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
       return response;
     }
     if (url.pathname === '/api/reports/progress') {
+      progressRequests.push(url);
+      if (progressGate) await progressGate;
       const id = url.searchParams.get('reportId');
       const attempt = attempts.get(id);
       const scopeId = url.searchParams.get('terrarium');
@@ -137,7 +142,7 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
     return json({});
   });
   const completed = failed => latestResponses.filter(entry => entry.failed === failed).length;
-  return { requests, latestRequests, latestResponses, errors, release, snapshots,
+  return { requests, latestRequests, progressRequests, latestResponses, errors, release, releaseProgress, snapshots,
     setLatestFailure: value => { latestFailure = value; },
     completedLatestSuccess: () => completed(false),
     completedLatestFailure: () => completed(true),
@@ -421,7 +426,7 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
   });
 }
 
-test('Reports holds an in-flight background latest read before a keyboard check', async ({ page }) => {
+test('Reports keeps keyboard activation when a timer starts a held background read between focus and Enter', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const state = await fixture(page, { saved: true, delayed: true, failure: true, failureCode: 'FUTURE_REPORT_FAILURE',
     progressPct: 64, progressAction: 'Reference acquisition through 2026-07-09', holdAfterUncertain: true });
@@ -433,30 +438,151 @@ test('Reports holds an in-flight background latest read before a keyboard check'
   await page.locator('#reports-timeframe').selectOption('90');
   await page.locator('#btn-generate-report').click();
   await expect(page.locator('#reports-progress-percent')).toHaveText('Estimated 64%');
+  const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+  await check.focus();
+  await expect(check).toBeFocused();
   state.release();
   await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
 
-  const check = page.getByRole('button', { name: 'Check saved report', exact: true });
   await expect.poll(() => state.holdStarted()).toBe(true);
-  // The held latest read owns the bounded check, so keyboard activation is not yet actionable.
-  await expect(check).toBeDisabled();
-  expect(state.completedLatestSuccess()).toBe(baseline);
-
-  state.releaseLatestHold();
-  await waitForCompletedLatest(state, 'success', baseline);
+  // Background observation must not disable or blur an action the keeper has focused.
   await expect(check).toBeEnabled();
-  await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
-  await check.focus();
   await expect(check).toBeFocused();
+  expect(state.completedLatestSuccess()).toBe(baseline);
   const arrivalsBeforeCheck = state.latestRequests.length;
+  const progressBeforeCheck = state.progressRequests.length;
   const successesBeforeCheck = state.completedLatestSuccess();
   await page.keyboard.press('Enter');
+  await expect(page.locator('#reports-snapshot-status')).toHaveText('Checking this report request and the saved report…');
+  await expect(check).toBeDisabled();
+  expect(state.latestRequests.length).toBe(arrivalsBeforeCheck);
+  expect(state.progressRequests.length).toBe(progressBeforeCheck);
+  state.releaseLatestHold();
   await waitForCompletedLatest(state, 'success', successesBeforeCheck);
-  expect(state.latestRequests.length).toBe(arrivalsBeforeCheck + 1);
+  await expect(check).toBeEnabled();
+  expect(state.latestRequests.length).toBe(arrivalsBeforeCheck);
+  expect(state.progressRequests.length).toBe(progressBeforeCheck);
   await expect(page.locator('#reports-snapshot-status')).toContainText('earlier request is still unconfirmed');
   expect(state.requests).toHaveLength(1);
   expect(state.errors).toEqual([]);
 });
+
+for (const trigger of ['entry', 'foreground']) {
+  test(`Reports ${trigger} background binding leaves a held read available for a real keyboard check`, async ({ page }) => {
+    const state = await fixture(page, { saved: true, delayed: true, holdProgress: true });
+    await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#reports-result')).toBeVisible();
+    const hydrationReads = state.latestRequests.length;
+    await page.locator('#btn-generate-report').click();
+    const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+    if (trigger === 'entry') {
+      await page.locator('[data-tab="tab-overview"]').click();
+      await page.getByRole('dialog', { name: 'Report generation in progress' }).getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(page.locator('[data-tab="tab-overview"]')).toHaveAttribute('aria-current', 'page');
+      await page.locator('[data-tab="tab-reports"]').click();
+    } else await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await check.focus();
+    await expect.poll(() => state.progressRequests.length).toBeGreaterThan(0);
+    const observationReads = state.progressRequests.length;
+    await expect(check).toBeEnabled();
+    await expect(check).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#reports-snapshot-status')).toHaveText('Checking this report request and the saved report…');
+    await expect(check).toBeDisabled();
+    expect(state.progressRequests).toHaveLength(observationReads);
+    expect(state.latestRequests).toHaveLength(hydrationReads);
+    state.releaseProgress();
+    await expect(page.locator('#reports-snapshot-status')).toContainText('still in progress');
+    await expect(check).toBeEnabled();
+    expect(state.progressRequests).toHaveLength(observationReads);
+    expect(state.latestRequests).toHaveLength(hydrationReads + 1);
+    expect(state.requests).toHaveLength(1);
+    state.release();
+    await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+    expect(state.requests).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+  });
+}
+
+for (const fault of ['failed-progress', 'malformed-progress', 'failed-latest', 'malformed-latest']) {
+  test(`Reports re-entry exposes honest passive ${fault} feedback and keeps keyboard recovery available`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const state = await fixture(page, { saved: true, delayed: true });
+    await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#reports-result')).toBeVisible();
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    let armed = false, failedReads = 0;
+    const latestFault = fault.endsWith('latest');
+    await page.route('**/api/reports/progress?**', async route => {
+      if (!armed) return route.fallback();
+      if (!latestFault) {
+        if (fault.startsWith('failed')) await route.abort('failed');
+        else await route.fulfill({ contentType: 'application/json', body: '{"private":"RAW_PRIVATE_SENTINEL"}' });
+        failedReads++;
+        return;
+      }
+      const url = new URL(route.request().url());
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ contract_version: 'keeper-report-progress-v2',
+        scope: { id: enclosure.id, kind: 'enclosure' }, report_id: url.searchParams.get('reportId'), status: 'saved' }) });
+    });
+    if (latestFault) await page.route('**/api/reports/latest?**', async route => {
+      if (!armed) return route.fallback();
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (fault.startsWith('failed')) await route.abort('failed');
+      else await route.fulfill({ contentType: 'application/json', body: '{"private":"RAW_PRIVATE_SENTINEL"}' });
+      failedReads++;
+    });
+    await page.locator('#btn-generate-report').click();
+    await page.locator('[data-tab="tab-overview"]').click();
+    await page.getByRole('dialog', { name: 'Report generation in progress' }).getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.locator('[data-tab="tab-overview"]')).toHaveAttribute('aria-current', 'page');
+    await page.evaluate(() => {
+      const status = document.getElementById('reports-snapshot-status');
+      const text = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+      const hidden = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidden');
+      const writes = { text: [], hidden: [] };
+      window.reportOutageWrites = writes;
+      Object.defineProperty(status, 'textContent', { configurable: true, get() { return text.get.call(this); },
+        set(value) { writes.text.push(value); text.set.call(this, value); } });
+      Object.defineProperty(status, 'hidden', { configurable: true, get() { return hidden.get.call(this); },
+        set(value) { writes.hidden.push(value); hidden.set.call(this, value); } });
+    });
+    armed = true;
+    await page.locator('[data-tab="tab-reports"]').click();
+    const status = page.locator('#reports-snapshot-status');
+    const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+    await expect(status).toBeVisible();
+    await expect(status).toContainText('Report updates are unavailable. The earlier request is still unconfirmed.');
+    await expect(status).toContainText('Use Check saved report to try again without starting another report.');
+    await expect(status).not.toContainText(/Checking this|could not be checked|generation failed|RAW_PRIVATE_SENTINEL/);
+    await expect(page.locator('#reports-progress')).toBeHidden();
+    await expect(page.locator('#btn-generate-report')).toBeDisabled();
+    await expect(page.locator('#reports-recovery')).toBeHidden();
+    await expect(check).toBeEnabled();
+    await expect(page.locator('#btn-download-report')).toBeEnabled();
+    await expect.poll(() => failedReads).toBeGreaterThanOrEqual(3);
+    await expect(status).toBeVisible();
+    const writes = await page.evaluate(() => window.reportOutageWrites);
+    expect(writes.text).toHaveLength(1);
+    expect(writes.text[0]).toContain('Report updates are unavailable.');
+    expect(writes.hidden).toEqual([false]);
+    expect(state.requests).toHaveLength(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    armed = false;
+    // Model a saved result whose original transport is still pending. Keyboard
+    // recovery must confirm its exact identity, never replay the POST.
+    state.snapshots.set(enclosure.id, snapshot(report(enclosure), state.requests[0].searchParams.get('reportId')));
+    await check.focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+    await expect(status).toBeHidden();
+    await expect(page.locator('#btn-generate-report')).toBeEnabled();
+    state.release();
+    expect(state.requests).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+  });
+}
 
 test('Reports final validation failure is the same after different progress labels above 50 percent', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });

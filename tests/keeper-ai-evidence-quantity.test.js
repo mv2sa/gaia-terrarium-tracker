@@ -659,7 +659,10 @@ describe('Keeper AI Evidence Quantity, Care Policy, and Value Sanitizer Suite', 
       const resLargeBytes = buildReportProjection({ report: rLargeBytes, savedAt: '2026-10-15T00:00:00Z' });
       expect(resLargeBytes.manifest.compaction).toBe(true);
       expect(resLargeBytes.manifest.omissions).toHaveLength(1);
-      expect(resLargeBytes.evidenceMap.size).toBe(1);
+      // The essential period fact plus one optional oversized record survives; the other is
+      // recorded as a whole-item omission rather than silently trimmed.
+      expect(resLargeBytes.evidenceMap.size).toBe(2);
+      expect([...resLargeBytes.evidenceMap.values()].some(f => String(f.value?.big || '').startsWith('A'.repeat(100)))).toBe(true);
     });
 
     test('covers projection-helpers formatTargetRange object property and compactSectionRecords asymmetry', () => {

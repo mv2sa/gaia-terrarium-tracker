@@ -6,6 +6,20 @@ import { currentAttempt, finishAttempt, finishSavedElsewhere, publishSnapshot, u
 const CHECK_MS = 10000;
 const OBSERVE_MS = 20 * 60 * 1000;
 
+function showCheckStatus(status, message, { passive = false } = {}) {
+  if (status.textContent !== message) status.textContent = message;
+  if (status.hidden) status.hidden = false;
+  if (passive) {
+    if (!status.dataset.passiveFailure) status.dataset.passiveFailure = 'true';
+  } else delete status.dataset.passiveFailure;
+}
+
+function clearPassiveStatus(status) {
+  if (!status.dataset.passiveFailure) return;
+  delete status.dataset.passiveFailure;
+  if (!status.hidden) status.hidden = true;
+}
+
 export function failAttempt(ctx, attempt, error) {
   if (!currentAttempt(ctx, attempt)) return;
   const view = ctx.state.reportsView;
@@ -26,7 +40,7 @@ export function failAttempt(ctx, attempt, error) {
 function scheduleCheck(ctx, attempt) {
   attempt.stopObservation?.();
   if (!currentAttempt(ctx, attempt) || Date.now() >= attempt.observeUntil) return;
-  const timer = setTimeout(() => { checkPendingReport(ctx, { includeLatest: false }); }, Math.min(1000, attempt.observeUntil - Date.now()));
+  const timer = setTimeout(() => { checkPendingReport(ctx, { includeLatest: false, manual: false }); }, Math.min(1000, attempt.observeUntil - Date.now()));
   attempt.stopObservation = () => clearTimeout(timer);
 }
 
@@ -35,51 +49,50 @@ export function observeAttempt(ctx, attempt) {
   scheduleCheck(ctx, attempt);
 }
 
-async function reconcile(ctx, attempt, signal, read, includeLatest) {
+async function reconcile(ctx, attempt, signal, read, check) {
   const view = ctx.state.reportsView;
   const args = { scopeId: attempt.scopeId, reportId: attempt.reportId, signal };
   const progress = validateProgress(await read(view.ports.requestReportProgress(args)), attempt.scopeId, attempt.reportId);
   if (!currentAttempt(ctx, attempt)) return;
+  const status = ctx.deps.document.getElementById('reports-snapshot-status');
   if (progress.status === 'saved') attempt.savedReceipt = true;
   if (progress.status === 'failed') {
+    clearPassiveStatus(status);
     failAttempt(ctx, attempt, { code: progress.code });
     return;
   }
-  if (progress.status === 'generating' && !attempt.savedReceipt) {
-    renderProgress(ctx.deps.document, progress);
-    ctx.deps.document.getElementById('reports-progress').hidden = false;
-    ctx.deps.document.getElementById('reports-progress-notice').hidden = true;
-  }
   let snapshot;
-  if (includeLatest || attempt.savedReceipt || (!attempt.postInFlight && progress.status !== 'generating')) {
+  if (check.includeLatest || attempt.savedReceipt || (!attempt.postInFlight && progress.status !== 'generating')) {
     snapshot = validateSnapshot(await read(view.ports.requestLatestReport(args)), attempt.scopeId, { latest: true });
     if (!currentAttempt(ctx, attempt)) return;
     if (snapshot.status === 'saved' && snapshot.report_id === attempt.reportId) {
+      delete status.dataset.passiveFailure;
       finishAttempt(ctx, attempt, snapshot);
       return;
     }
   }
   const doc = ctx.deps.document;
-  const status = doc.getElementById('reports-snapshot-status');
   if (attempt.savedReceipt) {
+    delete status.dataset.passiveFailure;
     finishSavedElsewhere(ctx, attempt, snapshot);
     return false;
   }
   if (progress.status === 'generating') {
-    if (includeLatest) {
-      status.hidden = false;
-      status.textContent = 'Report generation is still in progress. You can check again without starting another report.';
-    }
+    renderProgress(doc, progress);
+    doc.getElementById('reports-progress').hidden = false;
+    doc.getElementById('reports-progress-notice').hidden = true;
+    if (check.manual) {
+      showCheckStatus(status, 'Report generation is still in progress. You can check again without starting another report.');
+    } else clearPassiveStatus(status);
     return true;
   }
   // An unknown receipt can race POST admission. It is not a negative result
   // while the original transport/decoder is still awaiting its own response.
   if (attempt.postInFlight) {
     doc.getElementById('reports-progress').hidden = false;
-    if (includeLatest) {
-      status.hidden = false;
-      status.textContent = 'The report request is still waiting for a result. Its server status is not yet confirmed. You can check again without starting another report.';
-    }
+    if (check.manual) {
+      showCheckStatus(status, 'The report request is still waiting for a result. Its server status is not yet confirmed. You can check again without starting another report.');
+    } else clearPassiveStatus(status);
     return true;
   }
   attempt.stopPost?.();
@@ -91,23 +104,39 @@ async function reconcile(ctx, attempt, signal, read, includeLatest) {
   if (snapshot.status === 'saved' && !pinned) publishSnapshot(ctx, snapshot);
   const slot = snapshot.status === 'saved' ? 'The latest saved snapshot does not confirm this request.' : 'No saved report was found for this enclosure.';
   attempt.checkedUnknown = true;
-  status.hidden = false;
-  status.textContent = `${slot} The earlier request is still unconfirmed. Check again, or acknowledge the warning before generating another report.`;
-  if (pinned) status.textContent += ' The AI review’s pinned snapshot has not changed. Check the saved report again after the review finishes.';
+  const pinnedNotice = pinned ? ' The AI review’s pinned snapshot has not changed. Check the saved report again after the review finishes.' : '';
+  showCheckStatus(status, `${slot} The earlier request is still unconfirmed. Check again, or acknowledge the warning before generating another report.${pinnedNotice}`);
   return false;
 }
 
 // One bounded, GET-only check per view. Cancellation races the entire read/decoder,
 // not only fetch headers, so a suspended or non-cooperative decoder cannot lock UI.
-export function checkPendingReport(ctx, { includeLatest = true } = {}) {
+export function checkPendingReport(ctx, { includeLatest = true, manual = true } = {}) {
   const view = ctx.state.reportsView;
   const attempt = view.pending;
   if (!currentAttempt(ctx, attempt)) return Promise.resolve();
   if (!includeLatest && Date.now() >= attempt.observeUntil) return Promise.resolve();
-  if (view.checkPromise) return view.checkPromise;
-  attempt.stopObservation?.();
-  attempt.checkedUnknown = false;
   const doc = ctx.deps.document;
+  const status = doc.getElementById('reports-snapshot-status');
+  const claimManual = check => {
+    check.includeLatest ||= includeLatest;
+    if (!manual || check.manual) return;
+    check.manual = true;
+    attempt.checkedUnknown = false;
+    doc.getElementById('reports-recovery-ack').checked = false;
+    showCheckStatus(status, 'Checking this report request and the saved report…');
+    updateReportControls(ctx);
+  };
+  if (view.checkPromise) {
+    // A user action upgrades the same worker, including a held progress/latest decoder.
+    // It must not disappear into a background-only check or start a parallel GET.
+    claimManual(view.check);
+    return view.checkPromise;
+  }
+  attempt.stopObservation?.();
+  const check = { includeLatest, manual: false };
+  view.check = check;
+  attempt.checkedUnknown = false;
   doc.getElementById('reports-recovery-ack').checked = false;
   const controller = new AbortController();
   let rejectRead;
@@ -116,27 +145,27 @@ export function checkPendingReport(ctx, { includeLatest = true } = {}) {
   const cancel = () => { clearTimeout(deadline); controller.abort(); rejectRead(new Error('REPORT_CHECK_INTERRUPTED')); };
   view.checkCancel = cancel;
   const deadline = setTimeout(cancel, includeLatest ? CHECK_MS : Math.min(CHECK_MS, attempt.observeUntil - Date.now()));
-  const status = doc.getElementById('reports-snapshot-status');
-  if (includeLatest) { status.textContent = 'Checking this report request and the saved report…'; status.hidden = false; }
+  claimManual(check);
   updateReportControls(ctx);
   const work = (async () => {
     let observe = true;
     try {
-      observe = await reconcile(ctx, attempt, controller.signal, read, includeLatest);
+      observe = await reconcile(ctx, attempt, controller.signal, read, check);
     } catch (error) {
       if (!currentAttempt(ctx, attempt)) return;
-      if (includeLatest) {
+      const download = view.result ? ' The snapshot already shown is still available to download.' : '';
+      if (check.manual) {
         const detail = error?.code ? latestFailureMessage(error) : 'Try checking again. This check did not request a new report.';
-        status.textContent = `The report result could not be checked. ${detail} The earlier request is still unconfirmed.`;
-        if (view.result) status.textContent += ' The snapshot already shown is still available to download.';
-        status.hidden = false;
+        showCheckStatus(status, `The report result could not be checked. ${detail} The earlier request is still unconfirmed.${download}`);
+      } else if (doc.getElementById('reports-progress').hidden) {
+        showCheckStatus(status, `Report updates are unavailable. The earlier request is still unconfirmed. Use Check saved report to try again without starting another report.${download}`, { passive: true });
       }
       doc.getElementById('reports-progress-notice').hidden = false;
     } finally {
       clearTimeout(deadline);
       controller.abort();
       const ownsCheck = view.checkCancel === cancel;
-      if (ownsCheck) { view.checkCancel = null; view.checkPromise = null; }
+      if (ownsCheck) { view.checkCancel = null; view.checkPromise = null; view.check = null; }
       if (ownsCheck && observe && currentAttempt(ctx, attempt)) scheduleCheck(ctx, attempt);
       if (ctx.state.reportsView === view && (currentAttempt(ctx, attempt)
         || (!view.pending && view.workspace === attempt.workspace && view.ports.getActiveTabId() === 'tab-reports'))) updateReportControls(ctx);
@@ -150,5 +179,6 @@ export function cancelReportCheck(view) {
   view.checkCancel?.();
   view.checkCancel = null;
   view.checkPromise = null;
+  view.check = null;
   view.pending?.stopObservation?.();
 }
