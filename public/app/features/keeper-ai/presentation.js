@@ -1,4 +1,4 @@
-import { clientContractError, sanitizeServerRejection } from './api.js';
+import { clientContractError, sanitizeServerRejection, validLimits, validRemainingFollowups } from './api.js';
 
 export const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const text = value => typeof value === 'string' && value.length <= 16000;
@@ -36,7 +36,8 @@ export function keeperError(error) {
   if (/RATE_LIMIT|QUOTA/.test(code) || error?.status === 429) return 'Google is limiting requests. Wait before trying again.';
   if (/BUSY|IN_PROGRESS|CONCURRENT|CAPACITY/.test(code)) return 'Another AI request is running or the review service is at capacity. Wait before trying again.';
   if (/REJECT|SCHEMA|RESPONSE_INVALID|INVALID_RESPONSE|INVALID_EVIDENCE|SAFETY_POLICY|UNSUPPORTED_OUTPUT/.test(code)) return 'The AI response could not be validated and has not been shown. Change the question before sending another review; no raw response is displayed.';
-  if (/TOKEN|INPUT_TOO|FOLLOWUP|TURN_LIMIT/.test(code)) return 'This conversation has reached its question or token limit. Start a new review with a shorter question if needed.';
+  if (/INPUT_TOKEN|INPUT_TOO|TOKEN_LIMIT/.test(code)) return 'This review is too large for this model. Choose a model with a larger input limit.';
+  if (/FOLLOWUP|TURN_LIMIT/.test(code)) return 'This review has reached its question limit. Start a new review.';
   if (/MODEL|INCOMPATIBLE/.test(code)) return 'The selected model is unavailable, incompatible, or needs a new test. Ask the Owner to refresh candidates and test the selected model. No other model was used.';
   if (/KEY|TEST|VALIDAT/.test(code)) return 'The saved key and selected model have not passed the required test. The Owner must check setup and test again.';
   if (/DISABLED|NOT_ENABLED|UNCONFIGURED|NOT_CONFIGURED/.test(code)) return 'Keeper AI is not enabled. The Owner can connect and test a model in Keeper AI Settings.';
@@ -48,6 +49,14 @@ export function keeperError(error) {
 
 export function usageText(usage = {}, limit) {
   return `${Number.isInteger(usage.calls) ? `${usage.calls}${limit ? ` / ${limit}` : ''} provider requests` : 'Provider request count unavailable'}${usage.day ? ` · ${usage.day}` : ''} · ${usage.prompt_tokens ?? 0} prompt tokens · ${usage.output_tokens ?? 0} output tokens · ${usage.thinking_tokens ?? 0} thinking tokens`;
+}
+
+// The input budget is the selected model's advertised capacity, supplied by the server.
+// Never present a fixed fallback as that model's limit when the value is missing or invalid.
+export function limitsText(limits = {}) {
+  const positive = value => Number.isSafeInteger(value) && value > 0;
+  const input = positive(limits.input_tokens) ? `${limits.input_tokens} input-token` : 'Input limit unavailable';
+  return `${input} / ${limits.output_tokens || 2000} output-token limit · ${limits.idle_minutes || 30} minutes idle / ${limits.lifetime_minutes || 120} minutes total.`;
 }
 
 export function reviewAvailability(c, s, permitted) {
@@ -90,7 +99,8 @@ export function validatePrepared(data) {
   if (!text(data?.review_id) || !data.review_id || !text(m?.snapshot_id) || !m.snapshot_id || !text(m.scope_name)
     || !text(m.model?.id) || !m.model.id || !Array.isArray(m.sections)
     || !Number.isInteger(m.evidence_count) || !Number.isInteger(m.record_count)
-    || typeof m.notes_included !== 'boolean' || !Number.isFinite(Date.parse(data.expires_at))) {
+    || typeof m.notes_included !== 'boolean' || !Number.isFinite(Date.parse(data.expires_at))
+    || !validLimits(data.limits)) {
     throw clientContractError('Invalid prepared review');
   }
   return data;
@@ -107,7 +117,7 @@ export function validateTurn(data, prepared) {
     || data.provenance?.provider !== 'Google' || data.provenance?.model !== prepared.manifest.model.id
     || ![undefined, 'provider', 'local_boundary'].includes(data.provenance.execution)
     || data.provenance.snapshot_id !== data.snapshot_id || !Number.isFinite(Date.parse(data.provenance.generated_at))
-    || !Number.isInteger(data.remaining_followups) || data.remaining_followups < 0 || data.remaining_followups > 10) {
+    || !Object.hasOwn(data, 'remaining_followups') || !validRemainingFollowups(data.remaining_followups)) {
     throw clientContractError('Invalid review response');
   }
   return data;

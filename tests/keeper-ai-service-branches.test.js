@@ -264,7 +264,7 @@ describe('Keeper AI Service Branch Coverage', () => {
     });
   });
 
-  test('turnReview checks invalid question, in_flight turn, max followups, and input token overflow', async () => {
+  test('turnReview checks invalid question, in_flight turn, and input token overflow', async () => {
     const ownerReq = fixture.createMockReq({ userId: 'usr_owner_1', role: 'owner' });
     const keeperReq = fixture.createMockReq({ userId: 'usr_keeper_1', role: 'keeper' });
     const svc = createTestService();
@@ -297,9 +297,9 @@ describe('Keeper AI Service Branch Coverage', () => {
       status: 400
     });
 
-    // Token overflow (> 16000)
+    // Token overflow (one over the selected model's advertised 1,000,000 ceiling)
     fixture.advanceClock(35000);
-    mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 20000 }));
+    mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 1000001 }));
 
     await expect(svc.turnReview({
       req: keeperReq,
@@ -423,44 +423,40 @@ describe('Keeper AI Service Branch Coverage', () => {
     try { await turn1Promise; } catch (_) {}
   });
 
-  test('turnReview enforces max followups limit', async () => {
+  test('turnReview accepts follow-ups beyond the former ten-question cap', async () => {
     const ownerReq = fixture.createMockReq({ userId: 'usr_owner_1', role: 'owner' });
     const keeperReq = fixture.createMockReq({ userId: 'usr_keeper_1', role: 'keeper' });
     const svc = createTestService();
     await activateService(svc, ownerReq);
-    await svc.updateSettings({ req: ownerReq, body: { daily_limit: 100 } });
+    await svc.updateSettings({ req: ownerReq, body: { daily_limit: 200 } });
 
     const prep = await svc.prepareReview({
       req: keeperReq,
       query: { terrarium: 'primary' },
       body: { saved_at: '2026-10-15T12:00:00.000Z', question: 'Initial question' }
     });
+    expect(prep.limits.followups).toBeNull();
     const reviewId = prep.review_id;
 
-    // Run initial turn
     fixture.advanceClock(35000);
     mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 100 }));
     mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCandidateResponse()));
-    await svc.turnReview({ req: keeperReq, reviewId, body: { consent: true, question: 'Initial question' } });
+    const initial = await svc.turnReview({ req: keeperReq, reviewId, body: { consent: true, question: 'Initial question' } });
+    expect(initial.remaining_followups).toBeNull();
 
-    // Run 10 followups
-    for (let i = 0; i < LIMITS.FOLLOWUPS; i++) {
+    for (let i = 1; i <= 12; i++) {
       fixture.advanceClock(35000);
       mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 100 }));
       mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCandidateResponse()));
-      await svc.turnReview({ req: keeperReq, reviewId, body: { consent: true, question: `Followup ${i + 1}` } });
+      const result = await svc.turnReview({ req: keeperReq, reviewId, body: { consent: true, question: `Followup ${i}` } });
+      expect(result.remaining_followups).toBeNull();
     }
 
-    // Now turn 11 exceeds limit
+    // Still usable after the former cap; only the real bounds can stop it.
     fixture.advanceClock(35000);
-    await expect(svc.turnReview({
-      req: keeperReq,
-      reviewId,
-      body: { consent: true, question: 'One too many followups' }
-    })).rejects.toMatchObject({
-      code: 'MAX_FOLLOWUPS_EXCEEDED',
-      status: 400
-    });
+    mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 100 }));
+    mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCandidateResponse()));
+    await expect(svc.turnReview({ req: keeperReq, reviewId, body: { consent: true, question: 'Followup 13' } })).resolves.toBeTruthy();
   });
 
   test('getEvidence checks invalidated context on restore epoch mismatch', async () => {

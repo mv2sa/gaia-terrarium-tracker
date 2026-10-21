@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clientContractError, createKeeperApi, sanitizeServerRejection } from '../../public/app/features/keeper-ai/api.js';
-import { keeperError, manifestHtml, turnHtml, usageText, validatePrepared, validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
+import { keeperError, limitsText, manifestHtml, turnHtml, usageText, validatePrepared, validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
 import { evidenceHtml } from '../../public/app/features/keeper-ai/evidence.js';
+import { createDemoKeeperApi } from '../../public/app/features/keeper-ai/demo.js';
+import { report, snapshot } from './helpers/reports-test-context.js';
 
 const apiWith = fetch => createKeeperApi({ fetch, apiPathForTerrarium: (path, scope) => `${path}?terrarium=${encodeURIComponent(scope)}` });
 const status = { configured: true, enabled: false, validated: false, model: null, model_name: null, daily_limit: 20,
@@ -218,6 +220,41 @@ describe('Keeper presentation fallbacks remain explicit and safe', () => {
     expect(copy).not.toContain('<private>');
     expect(copy.length).toBeGreaterThan(30);
   });
+  it('shows shorter-question advice nowhere: input size, question count and daily requests are three distinct outcomes', () => {
+    const input = 'This review is too large for this model. Choose a model with a larger input limit.';
+    const followups = 'This review has reached its question limit. Start a new review.';
+    for (const code of ['INPUT_TOKEN_LIMIT_EXCEEDED', 'INPUT_TOO_LARGE']) expect(keeperError({ code, message: 'RAW_SENTINEL' })).toBe(input);
+    for (const code of ['MAX_FOLLOWUPS_EXCEEDED', 'TURN_LIMIT_EXCEEDED']) expect(keeperError({ code, message: 'RAW_SENTINEL' })).toBe(followups);
+    const daily = keeperError({ code: 'DAILY_LIMIT_EXCEEDED', message: 'RAW_SENTINEL' });
+    expect(daily).toContain('daily provider request limit');
+    expect(new Set([input, followups, daily]).size).toBe(3);
+    for (const copy of [input, followups]) expect(copy).not.toMatch(/shorter|retest|test (the|this)|saved model|daily|token limit/i);
+    expect(input).not.toMatch(/question/i);
+    expect(followups).not.toMatch(/model|input/i);
+    expect(daily).not.toMatch(/token|model|question/i);
+    expect(`${input}${followups}${daily}`).not.toContain('RAW_SENTINEL');
+  });
+  it('keeps access, scope, static rejection, genuine validation and setup failures ahead of the size and question limits', () => {
+    expect(keeperError({ code: 'INPUT_TOKEN_LIMIT_EXCEEDED', status: 403 })).toContain('your access');
+    expect(keeperError({ code: 'MAX_FOLLOWUPS_EXCEEDED', status: 401 })).toContain('your access');
+    expect(keeperError({ code: 'CONTEXT_EXPIRED' })).toContain('has ended');
+    const rejected = keeperError({ code: 'INPUT_TOKEN_LIMIT_EXCEEDED', rejection: { stage: 'quantity', reason: 'UNSUPPORTED_QUANTITY' } });
+    expect(rejected).toContain('Reference: quantity/UNSUPPORTED_QUANTITY');
+    expect(keeperError({ code: 'RESPONSE_INVALID' })).toContain('could not be validated');
+    expect(keeperError({ code: 'MODEL_NOT_VALIDATED' })).toBe('Keeper AI could not be enabled. Test the saved model first.');
+    expect(keeperError({ code: 'MODEL_INCOMPATIBLE' })).toContain('needs a new test');
+    expect(keeperError({ code: 'KEY_REQUIRED' })).toContain('have not passed the required test');
+  });
+  it.each([[16000, '16000'], [32000, '32000'], [1048576, '1048576'], [2_000_000, '2000000']])('displays the selected model input capacity %s as received, never a fixed fallback', (capacity, shown) => {
+    const text = limitsText({ input_tokens: capacity, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 });
+    expect(text).toBe(`${shown} input-token / 2000 output-token limit · 30 minutes idle / 120 minutes total.`);
+  });
+  it.each([undefined, null, 0, -1, 1.5, NaN, Infinity, '32000', Number.MAX_SAFE_INTEGER + 2])('shows an unavailable input limit instead of inventing 16,000 for %s', value => {
+    const text = limitsText({ input_tokens: value, output_tokens: 2000, idle_minutes: 30, lifetime_minutes: 120 });
+    expect(text).toBe('Input limit unavailable / 2000 output-token limit · 30 minutes idle / 120 minutes total.');
+    expect(text).not.toMatch(/16000|16,000/);
+    expect(limitsText()).toContain('Input limit unavailable');
+  });
   it('shows plain manifest values without manufacturing dates or provider counts', () => {
     const base = { scope_name: 'Synthetic', model: { id: 'model' }, sections: [], notes_included: false, evidence_count: 0, record_count: 0, compaction: false, omissions: null };
     expect(manifestHtml(base, 'Question')).toContain('No compaction');
@@ -230,6 +267,64 @@ describe('Keeper presentation fallbacks remain explicit and safe', () => {
       let error;
       try { validate(); } catch (caught) { error = caught; }
       expect(error).toMatchObject({ code: 'RESPONSE_INVALID', rejection: { stage: 'client_contract', reason: 'CLIENT_CONTRACT' } });
+    }
+  });
+});
+
+describe('Keeper per-review question cap protocol (null means no cap)', () => {
+  const preparedBase = { review_id: 'r', manifest: { scope_name: 'S', model: { id: 'm' }, sections: [], evidence_count: 1, record_count: 1, notes_included: false, snapshot_id: 'snap' },
+    expires_at: '2026-10-15T10:30:00.000Z' };
+  const turnBase = (extra = {}) => ({ review_id: 'r', snapshot_id: 'snap', response: { answer: 'A', evidence_backed_findings: [], missing_limited_evidence: [], manual_questions_checks: [], approved_source_views: [] },
+    provenance: { provider: 'Google', model: 'm', generated_at: '2026-10-15T10:14:32.000Z', snapshot_id: 'snap' }, ...extra });
+  const prepared = preparedBase;
+  const invalidCaps = [0, -1, 1.5, NaN, Infinity, '10', undefined, true, {}, []];
+
+  it.each([null, 1, 10, 25, Number.MAX_SAFE_INTEGER])('status accepts followups %s', async followups => {
+    const data = { ...status, limits: { ...status.limits, followups } };
+    await expect(apiWith(async () => ({ ok: true, json: async () => data })).status()).resolves.toMatchObject({ limits: { followups } });
+  });
+  it('status accepts limits that omit followups or are absent entirely', async () => {
+    const { followups, ...rest } = status.limits;
+    for (const data of [{ ...status, limits: rest }, (({ limits, ...others }) => others)(status)]) {
+      await expect(apiWith(async () => ({ ok: true, json: async () => data })).status()).resolves.toBeTruthy();
+    }
+  });
+  it.each(invalidCaps)('status rejects an invalid followups cap %s as a client contract failure', async followups => {
+    const data = { ...status, limits: { ...status.limits, followups } };
+    await expect(apiWith(async () => ({ ok: true, json: async () => data })).status()).rejects.toMatchObject({ code: 'RESPONSE_INVALID', rejection: { reason: 'CLIENT_CONTRACT' } });
+  });
+
+  it.each([null, 10])('a prepared review accepts limits.followups %s', followups => {
+    expect(() => validatePrepared({ ...prepared, limits: { input_tokens: 32000, output_tokens: 2000, followups } })).not.toThrow();
+  });
+  it.each(invalidCaps)('a prepared review rejects limits.followups %s', followups => {
+    expect(() => validatePrepared({ ...prepared, limits: { followups } })).toThrow();
+  });
+  it('a prepared review without any limits stays valid', () => {
+    expect(() => validatePrepared(prepared)).not.toThrow();
+  });
+
+  it.each([null, 0, 1, 9, 10, 11])('a turn accepts remaining_followups %s', remaining => {
+    expect(() => validateTurn(turnBase({ remaining_followups: remaining }), prepared)).not.toThrow();
+  });
+  it.each([-1, 1.5, NaN, Infinity, '9', true, {}, [], undefined])('a turn rejects remaining_followups %s', remaining => {
+    expect(() => validateTurn(turnBase({ remaining_followups: remaining }), prepared)).toThrow();
+  });
+  it('a turn without remaining_followups is invalid rather than silently uncapped', () => {
+    expect(() => validateTurn(turnBase(), prepared)).toThrow();
+  });
+
+  it('the local Demo adapter states no question cap and validates through the same contracts', async () => {
+    const c = { snapshot: snapshot(report('orchard')), scopeId: 'orchard', demo: true };
+    const demo = createDemoKeeperApi(() => c);
+    const data = await demo.prepare({ body: { include_notes: false } });
+    expect(data.limits.followups).toBeNull();
+    expect(data.limits).not.toHaveProperty('input_tokens');
+    expect(() => validatePrepared(data)).not.toThrow();
+    for (let i = 0; i < 12; i++) {
+      const turn = await demo.turn({ reviewId: data.review_id });
+      expect(turn.remaining_followups).toBeNull();
+      expect(() => validateTurn(turn, data)).not.toThrow();
     }
   });
 });

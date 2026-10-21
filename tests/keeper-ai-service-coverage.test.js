@@ -133,7 +133,7 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
       body: { saved_at: '2026-10-15T12:00:00.000Z', question: 'Q', include_notes: 'yes' }
     })).rejects.toMatchObject({ code: 'INVALID_BODY' });
 
-    // 5. generate: promptTokenCount exceeds LIMITS.INPUT_TOKENS on candidate result (line 150)
+    // 5. generate: promptTokenCount exceeds the selected model's advertised ceiling
     const prep = await svc.prepareReview({
       req: keeperReq,
       query: { terrarium: 'primary' },
@@ -144,7 +144,7 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
     mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 100 }));
     mockFetch.mockResolvedValueOnce(makeMockResponse({
       candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ answer: 'ok', evidence_backed_findings: [], missing_limited_evidence: [], manual_questions_checks: [], approved_source_views: [] }) }] } }],
-      usageMetadata: { promptTokenCount: LIMITS.INPUT_TOKENS + 500, candidatesTokenCount: 10, totalTokenCount: LIMITS.INPUT_TOKENS + 510 }
+      usageMetadata: { promptTokenCount: 1000500, candidatesTokenCount: 10, totalTokenCount: 1000510 }
     }));
 
     await expect(svc.turnReview({

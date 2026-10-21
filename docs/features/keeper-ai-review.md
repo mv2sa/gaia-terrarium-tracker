@@ -138,8 +138,16 @@ invalidate a matching receipt. Changes to grounding/validator meaning must advan
 An inventory-version change requires an explicit compatibility decision and changes the snapshot
 hash. Legacy prompt-bound v3/v4 receipts report `contract_changed` once; key, model and usage remain
 saved, but the Owner must test and explicitly enable the materially changed contract. Matching
-current receipts survive navigation, restart and unchanged-model saves; key/model changes still
+current receipts survive navigation, restart, unchanged-model saves and identical-key saves; key/model changes still
 invalidate, including model A-to-B-to-A.
+
+An admitted retest disables AI and revokes active reviews, but retains an existing matching receipt
+until an actual synthetic-output, citation, quantity, policy or definite credential/model rejection.
+Transport, timeout, cancellation, quota/cooldown/busy and input-sizing failures must not erase a
+previous successful validation. Count-phase malformed responses are not generation rejections.
+Retained validation does not auto-enable AI; the Owner must explicitly enable it. Fresh key/model,
+configuration, restore and actor checks fence both success and invalidation so a stale test cannot
+overwrite a newer configuration. Status reads remain non-mutating.
 
 Provider-only JSON preserves each fact's original hierarchy and annotates closed trusted scalars
 as `<canonical literal>@N`, for example `"mean":"24.13C@2"` on evidence `E`. This means
@@ -168,9 +176,29 @@ units cannot silently become unitless. Recorded ISO dates and schedule clocks st
 
 The provider projection stays within 32,000 bytes, with 72 bytes reserved for its fixed omission
 notice; whole-item omissions remain explicit. Complete deterministic Reports are unchanged.
-Exact provider token counting still gates the complete request, including instructions, schema
-and history, at 16,000 tokens before generation. Byte bounds and mocked counting are not proof of
-real-model token headroom or reliability. Provider qualification remains separately Owner-controlled.
+Exact provider token counting gates the complete request, including instructions, schema and
+history, against the selected model's cached, validated supported input limit. The Owner explicitly
+replaced the former fixed 16,000-token application ceiling; the daily limit still counts provider
+requests, and output remains capped at 2,000 tokens. Larger inputs can cost more per request.
+One count and at most one generation use the identical assembled request; no automatic recount or
+generation retry is introduced. Stale or invalid model capability data fails closed.
+
+The full bounded committed, redacted conversation is sent alongside the original question,
+current follow-up and unchanged pinned evidence; no fixed two-exchange cutoff discards older model
+context. Prepared/current questions occur once in their respective request positions. Prior turns
+remain untrusted conversation, not quantitative or citation authority. A committed initial-turn flag
+prevents a failed send from resetting initial-question matching or advancing the committed-turn count;
+failed sends never append orphan questions. Context-byte, expiration and response bounds remain,
+but bytes alone do not prove token fit. An oversized exact count fails without automatic trimming,
+recount, retry or evidence substitution. Evidence membership and snapshot identity remain unchanged.
+There is no separate per-review question-count ceiling. Daily provider request quota, actual model
+input capacity, context-byte capacity and expiration remain enforced. `limits.followups` and
+`remaining_followups` are explicit JSON `null` to signal no independent follow-up cap, never
+`Infinity` or an invented remaining allowance. Legacy nonnegative remaining counts remain readable;
+only an older server's explicit zero stops follow-ups. Current UI captions show the notes choice,
+not a fixed remaining count or "unlimited" claim.
+Byte bounds and mocked counting are not proof of real-model headroom or reliability. Provider
+qualification remains separately Owner-controlled.
 The guard establishes recorded-value existence and citation scope, not general sentence truth,
 causation or natural-language entailment. First/latest misattribution and lookalike `@N` in untrusted
 strings remain interpretation limits; keepers must inspect important supporting facts.
@@ -203,13 +231,13 @@ All endpoints use prefix `/api/keeper-ai` and emit `Cache-Control: no-store`.
 | `GET` | `/status` | Owner, Keeper | Returns complete public sanitized status/usage DTO (identical shape to `/settings`). 0 outbound. |
 | `GET` | `/settings` | Owner | Returns complete public sanitized settings and usage DTO. Key is write-only and never returned. |
 | `PUT` | `/settings` | Owner | Partial update `{ daily_limit?, model?, enabled? }`. Positive integer `daily_limit` (default 20). |
-| `PUT` | `/key` | Owner | Sets key `{ key, consent: true }` in auth-protected `0600` storage; sets `configured: true`, `validated: false`. |
+| `PUT` | `/key` | Owner | Sets key `{ key, consent: true }` in auth-protected `0600` storage; replacement invalidates, while the identical key with a usable revision is a no-op. |
 | `DELETE` | `/key` | Owner | Deletes stored key, resets `configured`/`enabled`/`validated` to `false`, and revokes all active sessions. |
 | `POST` | `/models` | Owner | Fetches Google catalog `{ models: [{ id, name, input_token_limit, output_token_limit }] }`. Each outbound page request counts. |
 | `GET` | `/models` | Owner | Returns current-key-revision saved candidates with the same four fields and `cached: true`; empty if unavailable/stale. 0 outbound. |
 | `POST` | `/test` | Owner | Runs synthetic validation with exact stored key revision + model. Token-count and generation requests each count; success sets `validated`. |
 | `POST` | `/reviews/prepare` | Owner, Keeper | Explicit `terrarium` scope. Pins latest snapshot projection, returns server manifest. 0 outbound calls. |
-| `POST` | `/reviews/:id/turn` | Same session user | Submits turn `{ question, consent: true }`. Initial turn question matches prepare; up to 10 follow-ups. |
+| `POST` | `/reviews/:id/turn` | Same session user | Submits turn `{ question, consent: true }`. Initial question matches prepare; subsequent questions have no separate count cap within enforced request/input/session bounds. |
 | `GET` | `/reviews/:id/evidence/:evidenceId` | Same session user | Resolves allowlisted evidence item `{ id, label, value, section }` from pinned projection. 0 outbound. |
 | `DELETE` | `/reviews/:id` | Same session user | Best-effort page cleanup. Immediately removes ephemeral server session from memory. |
 
@@ -242,14 +270,17 @@ runtime account state; its current contract does not claim persistence across ap
     "thinking_tokens": 310
   },
   "limits": {
-    "input_tokens": 16000,
+    "input_tokens": 32000,
     "output_tokens": 2000,
-    "followups": 10,
+    "followups": null,
     "idle_minutes": 30,
     "lifetime_minutes": 120
   }
 }
 ```
+
+These DTO values are illustrative. `input_tokens` comes from the selected model's advertised cached
+capacity, not a fixed application ceiling; it is unavailable when capability data is invalid or stale.
 
 ### 2.2 Review preparation (`POST /reviews/prepare`)
 
@@ -274,7 +305,7 @@ runtime account state; its current contract does not claim persistence across ap
     "snapshot_id": "snap_9a8b7c6d5e"
   },
   "expires_at": "2026-10-15T10:30:00.000Z",
-  "limits": { "max_followups": 10, "max_question_length": 1500 }
+  "limits": { "input_tokens": 32000, "output_tokens": 2000, "followups": null, "idle_minutes": 30, "lifetime_minutes": 120 }
 }
 ```
 
@@ -282,7 +313,7 @@ runtime account state; its current contract does not claim persistence across ap
 
 - **Request:** `{ "question": "Why did daytime humidity drop below target?", "consent": true }`
   - For the initial turn, `question` must match the prepared question in the manifest.
-  - Follow-up turns provide subsequent questions (up to 10 follow-ups; 11 total turns max).
+  - Follow-up turns provide subsequent questions until enforced request, input or session bounds stop them; there is no separate ten-question ceiling.
 - **Response:**
 
 ```json
@@ -313,8 +344,8 @@ runtime account state; its current contract does not claim persistence across ap
     "model": "gemini-4-argon",
     "model_version": "gemini-4-argon",
     "generated_at": "2026-10-15T10:14:32.000Z",
-    "prompt_version": "v1.0",
-    "schema_version": "5part-v1",
+    "prompt_version": "keeper-ai-turn-v5",
+    "schema_version": "keeper-ai-response-v2",
     "snapshot_id": "snap_9a8b7c6d5e"
   },
   "usage": {
@@ -322,7 +353,7 @@ runtime account state; its current contract does not claim persistence across ap
     "output_tokens": 340,
     "thinking_tokens": 120
   },
-  "remaining_followups": 10
+  "remaining_followups": null
 }
 ```
 
@@ -351,8 +382,8 @@ Returns the allowlisted, typed evidence record from the pinned projection:
 3. **Consent and initial turn:** The user confirms consent and sends the initial turn via
    `POST /reviews/:id/turn` (with question matching prepare).
 4. **Follow-ups:** The user reviews validated findings, inspects evidence citations via
-   `GET /reviews/:id/evidence/:evidenceId`, and may submit up to 10 follow-up turns (`remaining_followups`
-   decrements from 10 to 0).
+    `GET /reviews/:id/evidence/:evidenceId`, and may continue questions within request, model-input
+    and session bounds. `remaining_followups: null` is not treated as zero or replaced with a fixed ten.
 5. **Session isolation and authorization:**
    - Review operations (`prepare`, `turn`, `evidence`, `delete`) are strictly bound to the **exact same
      authenticated user account**, active workspace, and enclosure. There is no Owner bypass.
@@ -371,7 +402,7 @@ Returns the allowlisted, typed evidence record from the pinned projection:
    never quantitative evidence. Typed configured targets and recorded measurements remain distinct.
    Report context, availability, comparisons and configuration provenance precede redundant window
    summaries and hourly detail under the deterministic projection policy. The provider text is bounded
-   to 32,000 bytes (with room reserved for omissions); exact token counting still enforces the 16,000-token
+   to 32,000 bytes (with room reserved for omissions); exact token counting enforces the selected model's supported input-token
    request ceiling including system instructions and history. Whole-item omissions are aggregated with
    exact path counts and recorded date bounds; an indivisible oversized essential fact fails closed.
 

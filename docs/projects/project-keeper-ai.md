@@ -1,15 +1,131 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: paused
-current: "3.16.6/a4767dd9 deployed healthy with gated source/reservation, independent reviews and preserved topology; gated closeout/cleanup follow."
-next: "Merge gated closeout and remove its clean merged lane; Owner tests saved model/presets and physical progress/recovery; unrelated holds stay."
+status: active
+current: "No per-review question cap; matching validation/model capacity preserved; 785 Keeper tests and scoped reviews pass; corrected exact gate is next."
+next: "Pass the exact gate, merge/reserve/publish the corrected app image, verify target-bound image-only delivery and retain separate Owner acceptance."
 updated: "2026-10-21"
 ---
 
 # Project Keeper AI — Execution Tracker
 
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Post-3.16.6 validation, token and progress recurrence
+
+The Owner reports another required saved-model test despite no intentional settings change,
+question turns hitting the input-token limit, and excessive progress explanations. The corrective
+scope is matching-receipt persistence, bounded request overhead with unchanged grounding safeguards,
+short ordinary status copy, and stronger range-based waiting activity: 3 days 60%, 7 days 50%,
+14 days 45%, 30 days 40%, decreasing for longer ranges. The Owner subsequently chose the selected
+model's advertised input capacity instead of the application's fixed 16,000-token ceiling, with
+the daily request cap unchanged and larger per-request inputs explicitly acknowledged. These are waiting-display targets, not
+fabricated measured coverage or elapsed-time predictions; completion still requires a saved report.
+
+The Owner chose an isolated worktree, preserving unrelated primary-checkout recovery edits/artwork.
+Designer owns Reports UI/tests and related style-guide examples; backend discovery is read-only
+until the validation/token cause and acceptance path are established. Parent owns integration,
+contracts, final validation and delivery. Controlled toolset preparation owns only private worktree
+metadata/dependencies. No private key/report/transcript inspection, provider compatibility call,
+automatic AI enablement or unrelated operational/configuration change is authorized.
+
+Evidence must distinguish identical saved-model validation surviving reopen/restart/editorial changes
+from legitimate key/model/grounding incompatibility, and initial/follow-up request budgets must be
+tested against assembled synthetic producer requests. Progress tests cover each requested range,
+actual server-work handoff, cancellation/re-entry, keyboard recovery and saved-only completion.
+Real-model/token qualification remains separately Owner-controlled; mocks do not prove it.
+
+Parent reproduced the existing pre-clear receipt behavior and request-history growth with synthetic
+fixtures; neither proves which live failure the Owner encountered. The 3.16.6 compatibility-v3
+migration intentionally required one test, but editorial/input-budget/UI changes must not require
+another. The corrected receipt/history candidate passed 759 Keeper tests with 100% focused backend
+coverage before the model-capacity extension. It retains validation through sizing/transport failure,
+keeps admitted retests disabled, preserves identical-key saves, and sends a separate bounded recent
+conversation window without deleting the visible transcript or changing pinned evidence.
+
+Reports runtime passed 204 focused frontend tests, 22 browser journeys, build/bundle checks and
+the initial ten-case style-guide run. Independent review found two unsynchronized style-guide strings;
+their correction and exact three-image refresh are being validated. The expanded Reports smoke
+file is being split mechanically, retaining every case rather than accepting a new size warning.
+The controlled toolset and twenty real synthetic-thumbnail tests are parent-verified. No failed,
+blocked baseline or mocked provider measurement is represented as full-gate or Owner acceptance.
+
+The completed model-capacity and final receipt-classifier candidate passes all **777 Keeper tests**
+and 100% focused backend coverage in the parent run. A closed Google HTTP credential/model rejection
+(401/403/404) invalidates a matching receipt in either phase; generic application authorization and
+count parsing/transport/quota errors do not. Fresh actor/key/model/configuration/restore fences win
+over stale completion. The selected cached model limit is used for sizing, generation usage checks,
+Settings and prepared-review limits; the former 16,000 value is only the catalog eligibility floor.
+Daily request accounting, one count plus one generation, output limits and compatibility v3 remain
+unchanged. Initial and follow-up over-cap tests use synthetic provider counts, not actual qualification.
+
+Independent backend review found two must-fix edge cases: an identical-key save with no usable
+revision must take the normal revision-creation path, and preparation must re-resolve model capacity
+after its asynchronous report read so a catalog refresh cannot publish a stale limit. Both are being
+corrected without receipt invalidation merely for a capability change. The earlier fixed recent-turn
+window was proposed under the former 16,000 cap; after the Owner chose model-supported capacity,
+parent and advisor superseded it in favor of preserving all bounded committed redacted conversation
+history. No older-model memory is silently removed and no extra provider count is introduced.
+
+Parent verified the final backend correction with **779 passing Keeper tests** and 100% focused
+coverage, lint, architecture, complexity and dead-code checks. Missing key revisions are repaired
+only by explicit key-save operations; post-await catalog reductions/removal are reflected before
+preparation can publish a context. Full committed conversation reaches the provider through all ten
+follow-ups; failed sends append nothing, and oversized inputs still stop at the true model ceiling
+without another sizing call. The temporary two-exchange helper is removed, including its staged
+artifact. Final independent correction review remains required before full-gate acceptance.
+
+Both mechanical UI/smoke splits are independently reviewed with all original assertions/cases
+retained: Keeper review 681/227 lines (107 cases), Reports workspace/progress 267/412 lines (22
+cases). Parent complete focused UI runs retain 297 Keeper and 204 Reports cases. A final static
+Keeper guide example is being synchronized to the model-capacity display; no capture bounds or
+pixel thresholds are changed.
+
+Final independent backend correction review approved the actual source and reproduced both edge-case
+fixes, stale-completion fences and full-history continuity: eleven exact count/generation pairs,
+twenty-two synthetic dispatches/ledger charges, no hidden history trimming, no extra count and no
+automatic enablement. Parent matched the reviewed hashes and reran all 69 correction cases. Final
+guide/assertion review approved the model-capacity example; all three Keeper cases pass with their
+original, byte-identical baselines because the changed disclosure text is hidden until opened and
+guarded by exact assertions. Reports baselines remain the reviewed refreshed versions. All scoped
+reviews are reconciled; the audited staged candidate still requires exact full-gate acceptance.
+
+The Owner subsequently explicitly removed the separate ten-follow-up ceiling: questions may
+continue within daily provider request quota, actual model input capacity and the existing
+context-byte/expiration bounds. Status, preparation and turn metadata use explicit JSON `null`
+for the absent independent follow-up cap; UI captions show the notes choice, not a remaining count
+or an "unlimited" claim. Legacy server zero remains recognizable. Full committed history, one count
+plus one generation, actual quotas, output cap, authorization and restore fences remain enforced.
+Parent verified **785 backend cases with 100% focused coverage**, **362 Keeper frontend cases**,
+**20 Keeper browser cases** and the paired null protocol. Scoped amendment review independently
+exercised 25 follow-ups through the production client with injected HTTP responses and exact
+dispatch/ledger accounting; no actual private provider qualification occurred.
+
+The first exact run on tree `c5aaeaf2d34f378900fc3d2b5062305b467d42db` failed four neutral-theme
+screenshots; it is not acceptance. The same four failures reproduced in focused execution while
+all contrast, token, focus and relative-layout assertions passed. Immutable original and changed
+guide measurements proved a 1/16px capture-origin phase shift after the intentional Reports copy
+change, not a neutral-component redesign. The spec reuses the unchanged capture-origin helper
+at the original measured phase, preserving subject markup, all computed styles, dimensions,
+visible relative geometry and focus, and restoring preceding spacing afterward. No neutral
+baseline, tolerance, mask or capture bound changed. Independent review approved the correction;
+parent's combined neutral/style-guide check passes **15/15** without updates. A fresh exact run
+of the amended candidate remains required; the prior failed run remains retained evidence.
+
+The final Reports runtime, feature contract, exact guide copy and all three fresh Reports PNGs have
+independent code/static-visual approval. Keeper capacity/question/request-limit feedback and the
+mechanical smoke split are independently approved; parent checks retain 297 Keeper frontend cases,
+204 Reports frontend cases and 22 Reports browser journeys. All newly split smoke files are below
+800 lines. Final backend review is in progress; exact integrated qualification, merge and deployment
+have not yet happened for this correction. Existing matching validation must survive the update.
+
+| Milestone | State | Evidence |
+| --- | --- | --- |
+| KP-01 Recurrence and decisions | Complete | Synthetic receipt/history probes; Owner chose range-based activity and model-supported input capacity with request caps unchanged. |
+| KP-02 Implementation and focused checks | Complete | 785 Keeper cases/100% focused coverage; frontend/browser/visual evidence, null-cap protocol and below-budget splits. |
+| KP-03 Independent review and exact qualification | Focused / reviewed | All amended scopes approved; first exact run failed capture-origin checks, corrected exact run pending. |
+| KP-04 Guarded app-only delivery and cleanup | Pending | Normal reservation/publication, target-bound security approval, locked apply and independent postchecks required. |
+| KP-05 Owner/provider acceptance | Separate / held | No private key/provider qualification or physical-device acceptance claimed; no automatic AI enablement. |
 
 ## Recurring Keeper and Reports reliability correction (2026-10-21)
 

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateReport } from '../../public/app/features/reports/request.js';
 import { loadLatestReport } from '../../public/app/features/reports/latest.js';
-import { enterReports } from '../../public/app/features/reports/index.js';
-import { renderProgress } from '../../public/app/features/reports/progress.js';
+import { enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
+import { renderProgress, waitingCeiling } from '../../public/app/features/reports/progress.js';
 import { createReportRequests } from '../../public/app/core/report-requests.js';
 import { reportFailure } from '../../public/app/features/reports/errors.js';
 import { element, deferred, selected, report, snapshot, absent, change, submit,
@@ -154,7 +154,7 @@ describe('Reports known failures and unknown request outcomes', () => {
     expect(element('btn-generate-report').disabled).toBe(true);
     expect(element('btn-reload-report').textContent).toBe('Check saved report');
     expect(element('btn-reload-report').disabled).toBe(false);
-    expect(element('reports-snapshot-status').textContent).toContain('earlier request is still unconfirmed');
+    expect(element('reports-snapshot-status').textContent).toBe('Could not check the saved report. Try again.');
     expect(element('reports-snapshot-status').textContent).not.toMatch(/no report was generated|private/);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
   });
@@ -163,8 +163,8 @@ describe('Reports known failures and unknown request outcomes', () => {
     ['REPORT_SCOPE_REQUIRED', 'Select a registered enclosure'],
     ['REPORT_SCOPE_UNAVAILABLE', 'Select a registered enclosure'],
     ['REPORT_RESTORE_BLOCKED', 'storage is temporarily unavailable'],
-    ['REPORT_LATEST_UNAVAILABLE', 'This check did not request a new report'],
-    ['FUTURE_READ_ERROR', 'This check did not request a new report']
+    ['REPORT_LATEST_UNAVAILABLE', 'Could not check the saved report. Try again.'],
+    ['FUTURE_READ_ERROR', 'Could not check the saved report. Try again.']
   ])('uses read-only wording for latest %s and never loses the retained snapshot or gate', async (code, phrase) => {
     await generateReport(ctx, selected('orchard'));
     const prior = ctx.state.reportsView.result;
@@ -185,8 +185,8 @@ describe('Reports known failures and unknown request outcomes', () => {
     ctx.deps.requestReportProgress.mockResolvedValue({ status: 'unknown' });
     ctx.deps.requestLatestReport.mockResolvedValue(state === 'saved' ? snapshot() : absent());
     await loadLatestReport(ctx);
-    expect(element('reports-snapshot-status').textContent).toContain('earlier request is still unconfirmed');
-    expect(element('reports-snapshot-status').textContent).toContain('acknowledge the warning');
+    expect(element('reports-snapshot-status').textContent).toContain('still unconfirmed');
+    expect(element('reports-snapshot-status').textContent).toContain('confirm below');
     expect(element('btn-generate-report').disabled).toBe(true);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     ctx.deps.requestReport.mockRejectedValue(Object.assign(new Error('active'), { code: 'REPORT_GENERATION_IN_PROGRESS' }));
@@ -247,7 +247,7 @@ describe('Reports known failures and unknown request outcomes', () => {
         completed_units: 8, total_units: 12, unit: 'work_items' });
       const pending = generateReport(ctx, selected('orchard'), { acknowledged: Boolean(ctx.state.reportsView.pending?.checkedUnknown) });
       await vi.advanceTimersByTimeAsync(1000);
-      expect(element('reports-progress-percent').textContent).toBe('Estimated 64%');
+      expect(element('reports-progress-percent').textContent).toBe('64%');
       expect(element('reports-progress-stage').textContent).toBe(action);
       result.reject(Object.assign(new Error('/private/fault'), { code }));
       await pending;
@@ -264,7 +264,112 @@ describe('Reports known failures and unknown request outcomes', () => {
 });
 
 describe('Server-accounted cumulative progress with separate stage counts', () => {
-  it.each([undefined, null, NaN, Infinity, -1, 100, '85'])('holds the last cumulative percentage despite completed saving counts and invalid server pct %s', pct => {
+  it.each([[3, 60], [7, 50], [14, 45], [30, 40], [90, 30], [180, 20], [1, 60], [5, 55], [10, 48], [45, 38], [135, 25], [365, 20]])
+  ('uses a range-based waiting ceiling for %s days without restricting valid ranges to presets', (days, ceiling) => {
+    expect(waitingCeiling({ timeframe: String(days) })).toBe(ceiling);
+  });
+
+  it('uses inclusive civil dates for custom ranges and stays bounded and monotone across arbitrary lengths', () => {
+    expect(waitingCeiling({ timeframe: 'custom', startDate: '2026-03-07', endDate: '2026-03-13' })).toBe(50);
+    expect(waitingCeiling({ timeframe: 'custom', startDate: '2026-01-01', endDate: '2026-02-14' })).toBe(38);
+    for (const range of [{}, { timeframe: 'unreadable' }, { timeframe: 'custom', startDate: '2026-02-30', endDate: '2026-03-01' }]) {
+      expect(waitingCeiling(range)).toBe(40);
+    }
+    const ceilings = Array.from({ length: 366 }, (_, index) => waitingCeiling({ timeframe: String(index + 1) }));
+    expect(ceilings.every((value, index) => value >= 20 && value <= 60 && (!index || value <= ceilings[index - 1]))).toBe(true);
+  });
+
+  it.each([[3, 60, 62], [7, 50, 52], [14, 45, 47], [30, 40, 43], [90, 30, 33], [180, 20, 24], [45, 38, 41]])
+  ('eases %s-day waiting to %s, anchors the first server receipt there, and reaches100 only after saving', async (days, ceiling, secondWork) => {
+    vi.useFakeTimers();
+    const body = deferred(), progressRead = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    ctx.deps.requestReportProgress.mockReturnValue(progressRead.promise);
+    const selection = { ...selected('orchard'), range: { timeframe: String(days) } };
+    const pending = generateReport(ctx, selection);
+    const bar = element('reports-progress-bar');
+    const stageWrites = vi.spyOn(element('reports-progress-stage'), 'textContent', 'set');
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
+    expect(element('reports-progress-help')).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    const first = Number(bar.getAttribute('aria-valuenow'));
+    expect(first).toBeGreaterThan(1);
+    expect(first).toBeLessThan(ceiling);
+    expect(element('reports-progress-units').hidden).toBe(true);
+    // Editing controls cannot change this request's captured waiting ceiling.
+    change('reports-timeframe', '365');
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(bar.getAttribute('aria-valuenow')).toBe(String(ceiling));
+    expect(stageWrites).not.toHaveBeenCalled();
+    expect(bar.getAttribute('aria-live')).toBe('off');
+    renderProgress(document, { stage: 'acquisition', pct: 5, completed_units: 5, total_units: 100, unit: 'history_rows' });
+    expect(bar.getAttribute('aria-valuenow')).toBe(String(ceiling));
+    expect(element('reports-progress-stage').textContent).toBe('Reading retained evidence');
+    expect(stageWrites).toHaveBeenCalledTimes(1);
+    expect(element('reports-progress-units').textContent).toBe('5 of 100 history rows completed in this stage');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(bar.getAttribute('aria-valuenow')).toBe(String(ceiling));
+    expect(stageWrites).toHaveBeenCalledTimes(1);
+    renderProgress(document, { stage: 'calculation', pct: 10, completed_units: 1, total_units: 3, unit: 'windows' });
+    expect(bar.getAttribute('aria-valuenow')).toBe(String(secondWork));
+    expect(stageWrites).toHaveBeenCalledTimes(2);
+    renderProgress(document, { stage: 'saving', pct: 99 });
+    expect(bar.getAttribute('aria-valuenow')).toBe('99');
+    renderProgress(document, { stage: 'saving', pct: 100 });
+    expect(bar.getAttribute('aria-valuenow')).toBe('99');
+    body.resolve(snapshot()); await pending;
+    expect(bar.getAttribute('aria-valuenow')).toBe('100');
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shows99 for a first completed-work receipt of100 while saving remains unconfirmed', () => {
+    renderProgress(document, {}, { reset: true, range: { timeframe: '3' } });
+    renderProgress(document, {}, { activityMs: 65000 });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('60');
+    renderProgress(document, { stage: 'saving', pct: 100, completed_units: 1, total_units: 1, unit: 'report' });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
+    expect(element('reports-progress-percent').textContent).toBe('99%');
+    expect(element('reports-progress-stage').textContent).toBe('Saving report');
+    renderProgress(document, {}, { activityMs: 120000 });
+    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
+  });
+
+  it('stops waiting motion on exit, preserves its floor for GET re-entry and resets it only for a new manual report', async () => {
+    vi.useFakeTimers();
+    ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
+    ctx.deps.requestReportProgress.mockReturnValue(new Promise(() => {}));
+    const pending = generateReport(ctx, { ...selected('orchard'), range: { timeframe: '3' } });
+    await vi.advanceTimersByTimeAsync(65000);
+    const attempt = ctx.state.reportsView.pending;
+    const bar = element('reports-progress-bar');
+    expect(bar.getAttribute('aria-valuenow')).toBe('60');
+    invalidateReports(ctx, { reason: 'tab-exit' }); await pending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'calculation', pct: 5 });
+    ctx.deps.requestLatestReport.mockResolvedValue(absent());
+    enterReports(ctx); await ctx.state.reportsView.checkPromise;
+    expect(ctx.state.reportsView.pending).toBe(attempt);
+    expect(bar.getAttribute('aria-valuenow')).toBe('60');
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'saved' });
+    ctx.deps.requestLatestReport.mockResolvedValue(snapshot(report(), { report_id: attempt.reportId }));
+    await loadLatestReport(ctx);
+    expect(bar.getAttribute('aria-valuenow')).toBe('100');
+    const body = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const next = generateReport(ctx, { ...selected('orchard'), range: { timeframe: '180' } });
+    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.dataset.waitingCeiling).toBe('20');
+    invalidateReports(ctx, { reason: 'tab-exit' }); await next;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([undefined, null, NaN, Infinity, -1, 101, '85'])('holds the last cumulative percentage despite completed saving counts and invalid server pct %s', pct => {
     renderProgress(document, {}, { reset: true });
     renderProgress(document, { stage: 'calculation', pct: 61 });
     const data = { stage: 'saving', completed_units: 1, total_units: 1, unit: 'report' };
@@ -272,7 +377,7 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     renderProgress(document, data);
     expect(element('reports-progress-fill').style.width).toBe('61%');
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('61');
-    expect(element('reports-progress-bar').getAttribute('aria-valuetext')).toContain('Estimated 61%');
+    expect(element('reports-progress-bar').getAttribute('aria-valuetext')).toContain('61%');
     expect(element('reports-progress-stage').textContent).toBe('Saving report');
     expect(element('reports-progress-units').textContent).toBe('1 of 1 reports completed in this stage');
     renderProgress(document, { stage: 'saving', pct: 99 });
@@ -286,14 +391,14 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
   it('labels acquisition estimates and keeps actual row/work counts separate', () => {
     renderProgress(document, {}, { reset: true });
     renderProgress(document, { stage: 'acquisition', completed_units: 129600, total_units: null, unit: 'history_rows' });
-    expect(element('reports-progress-percent').textContent).toBe('Estimated activity 1%');
+    expect(element('reports-progress-percent').textContent).toBe('1%');
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('1');
     expect(element('reports-progress-units').textContent).toContain('129600 history rows completed in this stage · total unavailable');
     renderProgress(document, { stage: 'calculation', pct: 54, completed_units: 2, total_units: 9, unit: 'work_items' });
     expect(element('reports-progress-units').textContent).toBe('2 of 9 work items completed in this stage');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated 54%');
+    expect(element('reports-progress-percent').textContent).toBe('54%');
     renderProgress(document, { stage: 'calculation', pct: null, completed_units: 3, total_units: null, unit: 'work_items' });
-    expect(element('reports-progress-percent').textContent).toBe('Estimated 54%');
+    expect(element('reports-progress-percent').textContent).toBe('54%');
     expect(element('reports-progress-units').textContent).toContain('3 work items completed in this stage · total unavailable');
   });
 });

@@ -1,4 +1,4 @@
-import { turnHtml, usageText } from './presentation.js';
+import { limitsText, turnHtml, usageText } from './presentation.js';
 import { revealReviewFeedback, stillAtAction } from './review-feedback.js';
 
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
@@ -17,8 +17,8 @@ export function publishKeeperTurn(ctx, data, question, followup, lease) {
   v.remaining = data.remaining_followups;
   field.value = '';
   const limits = v.prepared.limits || v.status?.limits || {};
-  node(ctx, 'keeper-followup-context').textContent = `${v.remaining} of ${limits.followups || 10} follow-ups remaining · ${v.prepared.manifest.notes_included ? 'Notes included.' : 'Notes excluded.'}`;
-  node(ctx, 'keeper-conversation-limits').textContent = `${limits.input_tokens || 16000} input-token / ${limits.output_tokens || 2000} output-token limit · ${limits.idle_minutes || 30} minutes idle / ${limits.lifetime_minutes || 120} minutes total.`;
+  node(ctx, 'keeper-followup-context').textContent = v.prepared.manifest.notes_included ? 'Notes included.' : 'Notes excluded.';
+  node(ctx, 'keeper-conversation-limits').textContent = limitsText(limits);
   if (anchored) {
     if (followup) {
       const delta = node(ctx, 'keeper-followup-form').getBoundingClientRect().top - composerTop;

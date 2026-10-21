@@ -394,7 +394,8 @@ describe('Keeper AI Grounding - Validation Compatibility, Producer Journeys & Pr
 
     test('an assembled request over the input-token cap fails closed before generation', async () => {
       const prepared = await prepare();
-      mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 16001 }));
+      // The dense-fixture model advertises 1,000,000 input tokens; one over it fails closed.
+      mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 1000001 }));
       await expect(keeperAiService.turnReview({
         req: keeperReq, reviewId: prepared.review_id, body: { question: 'Find patterns.', consent: true }
       })).rejects.toMatchObject({ code: ERROR_CODES.INPUT_TOKEN_LIMIT_EXCEEDED });

@@ -331,7 +331,7 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     expect(overview.response.answer).toContain('Probe 37');
     expect(overview.response.answer).not.toContain('{{q:');
     expect(overview.response.evidence_backed_findings[0].detail).not.toContain('{{q:');
-    expect(overview.remaining_followups).toBe(10);
+    expect(overview.remaining_followups).toBeNull();
 
     // One follow-up on the same pinned projection.
     const followupQuestion = 'How large were the recorded gaps in this series?';
@@ -343,7 +343,7 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     expect(followup.response.answer).toContain(`${internalGapHours}h`);
     expect(followup.response.answer).toContain(`${trailingGapHours}h`);
     expect(followup.response.answer).not.toContain('{{q:');
-    expect(followup.remaining_followups).toBe(9);
+    expect(followup.remaining_followups).toBeNull();
 
     // 2. Changed: an available stable-lineage change, a genuine series_changed comparison, and
     // the actual timer duration change.
@@ -363,7 +363,7 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     expect(changed.response.answer).toContain(`${upperFrom}C`);
     expect(changed.response.answer).toContain('2.5 min');
     expect(changed.response.answer).not.toContain('{{q:');
-    expect(changed.remaining_followups).toBe(10);
+    expect(changed.remaining_followups).toBeNull();
 
     // 3. Review: two actual probes with fractional maxima.
     const reviewReview = await prepare('review');
@@ -375,7 +375,7 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     expect(review.response.answer).toContain(`${upperStats.max}C`);
     expect(review.response.answer).toContain(`${lowerStats.max}C`);
     expect(review.response.answer).not.toContain('{{q:');
-    expect(review.remaining_followups).toBe(10);
+    expect(review.remaining_followups).toBeNull();
 
     // 4. Missing: the real gap, with a calibration/source-change manual check and no invented numbers.
     const missingReview = await prepare('missing');
@@ -387,7 +387,7 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     }), PRESETS.missing);
     expect(missing.response.answer).toContain(`${internalGapHours}h`);
     expect(missing.response.answer).not.toContain('{{q:');
-    expect(missing.remaining_followups).toBe(10);
+    expect(missing.remaining_followups).toBeNull();
 
     // 5. Comparison: an available equal-period change; series_changed is missing change, never zero.
     const comparisonReview = await prepare('comparison');
@@ -399,7 +399,7 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     expect(comparison.response.answer).toContain(`${lowerChange}C`);
     expect(comparison.response.answer).toContain('not zero');
     expect(comparison.response.answer).not.toContain('{{q:');
-    expect(comparison.remaining_followups).toBe(10);
+    expect(comparison.remaining_followups).toBeNull();
 
     // 6. Veterinarian handoff: date, canonical length and fractional mean.
     const vetReview = await prepare('veterinarian');
@@ -413,7 +413,7 @@ describe('Keeper AI quantity production journeys (v4 producer fixture)', () => {
     expect(vet.response.answer).toContain(`${lengthMm}mm`);
     expect(vet.response.answer).toContain(lengthDate);
     expect(vet.response.answer).not.toContain('{{q:');
-    expect(vet.remaining_followups).toBe(10);
+    expect(vet.remaining_followups).toBeNull();
 
     const ids = new Set(em.keys());
     const expectRejected = (overrides, message) => expect(() => validateModelResponse(
