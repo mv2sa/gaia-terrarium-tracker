@@ -33,7 +33,7 @@ export async function loadLatestReport(ctx) {
   const status = doc.getElementById('reports-snapshot-status');
   const reload = doc.getElementById('btn-reload-report');
   reload.disabled = true;
-  status.textContent = 'Loading the latest saved report…';
+  status.textContent = 'Checking saved report…';
   status.hidden = false;
   const deadline = setTimeout(cancel, 30000);
   updateReportControls(ctx);

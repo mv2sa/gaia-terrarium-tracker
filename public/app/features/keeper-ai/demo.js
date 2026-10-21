@@ -37,13 +37,12 @@ export function createDemoKeeperApi(getReportContext) {
       const prepared = { review_id: reviewId, manifest: { scope_name: report.scope.name, period: report.period, model: { id: 'local-synthetic', name: 'Local synthetic demonstration' },
         sections: report.sections.filter(s => s.state !== 'not_included' && (body.include_notes || s.key !== 'notes')).map(s => s.label),
         evidence_count: facts.length, record_count: report.sections.filter(s => body.include_notes || s.key !== 'notes').reduce((sum, s) => sum + s.records.length, 0), compaction: 'No compaction', omissions: ['Photos excluded', ...(body.include_notes ? [] : ['Keeper notes excluded'])], notes_included: body.include_notes, snapshot_id: reviewId },
-        expires_at: new Date(Date.now() + 30 * 60000).toISOString(), limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } };
-      reviews.set(reviewId, { prepared, report, facts, missing, turns: 0 });
+        expires_at: new Date(Date.now() + 30 * 60000).toISOString(), limits: { output_tokens: 2000, followups: null, idle_minutes: 30, lifetime_minutes: 120 } };
+      reviews.set(reviewId, { prepared, report, facts, missing });
       return prepared;
     },
     async turn({ reviewId }) {
       const r = contextFor(reviewId);
-      r.turns++;
       return { review_id: reviewId, snapshot_id: reviewId, response: {
         answer: r.missing.length ? `Start with the limits of this report: ${r.missing.map(s => s.label).join(', ')} ${r.missing.length === 1 ? 'has' : 'have'} incomplete or missing records. An apparent lack of change in those sections would not establish stable enclosure conditions. Compare the available evidence within ${r.report.period.startDate} – ${r.report.period.endDate} before deciding what to measure next.`
           : 'Read the evidence within the report’s exact dates before comparing it with another period. Included records do not by themselves establish complete coverage or explain why a condition changed.',
@@ -54,7 +53,7 @@ export function createDemoKeeperApi(getReportContext) {
         manual_questions_checks: ['Which missing source would most change your interpretation? Inspect its retained readings or records before changing any enclosure setting.', 'Do the report dates match the event or change you want to investigate?'],
         approved_source_views: ['dates', 'coverage'] },
         provenance: { provider: 'Google', model: 'local-synthetic', model_version: 'Local demonstration — no provider request', generated_at: new Date().toISOString(), prompt_version: 'synthetic-demo', schema_version: 'keeper-review-v1', snapshot_id: reviewId },
-        usage: { calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, remaining_followups: Math.max(0, 11 - r.turns) };
+        usage: { calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, remaining_followups: null };
     },
     async evidence({ reviewId, evidenceId }) { return contextFor(reviewId).facts.find(f => f.id === evidenceId); },
     async end({ reviewId }) { reviews.delete(reviewId); return { deleted: true }; }

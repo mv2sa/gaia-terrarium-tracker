@@ -438,13 +438,13 @@ describe('Reports evidence rendering', () => {
 describe('Reports request identity and cleanup', () => {
   it('prefers the precise server activity during acquisition without converting counts to overall percent', () => {
     renderProgress(document, {}, { reset: true });
-    expect(element('reports-progress-stage').textContent).toBe('Requesting report…');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     renderProgress(document, { stage: 'acquisition', action: 'Fetching latest readings', step: 1, total_steps: 4, pct: 2 });
     expect(element('reports-progress-stage').textContent).toBe('Stage 1 of 4: Fetching latest readings');
     renderProgress(document, { stage: 'acquisition', action: 'Reading enclosure history through 2026-07-09',
       step: 1, total_steps: 4, pct: 15, completed_units: 250, total_units: 1000, unit: 'history_rows' });
     expect(element('reports-progress-stage').textContent).toBe('Stage 1 of 4: Reading enclosure history through 2026-07-09');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated 15%');
+    expect(element('reports-progress-percent').textContent).toBe('15%');
     expect(element('reports-progress-units').textContent).toContain('250 of 1000 history rows');
     expect(document.querySelectorAll('#reports-progress [role="status"]')).toHaveLength(1);
   });
@@ -536,7 +536,7 @@ describe('Reports request identity and cleanup', () => {
     ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'formatting', pct: null, completed_units: 2, total_units: 1, unit: 'sections' });
     await vi.advanceTimersByTimeAsync(1000);
     expect(bar.getAttribute('aria-valuenow')).toBe('40');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated 40%');
+    expect(element('reports-progress-percent').textContent).toBe('40%');
     expect(element('reports-progress').textContent).not.toMatch(/ETA/);
     gate.resolve(snapshot());
     await pending;
@@ -574,7 +574,7 @@ describe('Reports request identity and cleanup', () => {
     const pending = generateReport(ctx, selected('orchard'));
     expect(element('reports-progress').hidden).toBe(false);
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('1');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated activity 1%');
+    expect(element('reports-progress-percent').textContent).toBe('1%');
     expect(blockingReasons()).toContain('data-report');
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress-stage').textContent).toContain('Stage 2 of 5');
@@ -582,37 +582,37 @@ describe('Reports request identity and cleanup', () => {
     ctx.deps.requestReportProgress.mockRejectedValue(new Error('/private/key-secret'));
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress-notice').hidden).toBe(false);
-    expect(element('reports-progress-notice').textContent).toContain('Check the saved report');
+    expect(element('reports-progress-notice').textContent).toBe('Report status unavailable.');
     gate.resolve(snapshot());
     await pending;
     expect(blockingReasons()).not.toContain('data-report');
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('reserves only labelled, capped waiting activity when initial server callbacks are starved, without fabricating completed work', async () => {
+  it('shows bounded waiting activity when callbacks are starved and hands off to server work without inventing completed counts', async () => {
     vi.useFakeTimers();
     ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
     ctx.deps.requestReportProgress.mockReturnValue(new Promise(() => {}));
     const pending = generateReport(ctx, selected('orchard'));
     const bar = element('reports-progress-bar');
     await vi.advanceTimersByTimeAsync(5000);
-    expect(bar.getAttribute('aria-valuenow')).toBe('2');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated activity 2%');
-    expect(element('reports-progress-stage').textContent).toBe('Requesting report…');
+    expect(bar.getAttribute('aria-valuenow')).toBe('8');
+    expect(element('reports-progress-percent').textContent).toBe('8%');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     expect(element('reports-progress-units').hidden).toBe(true);
-    expect(element('reports-progress-help').textContent).toContain('not completed work');
-    await vi.advanceTimersByTimeAsync(55000);
-    expect(bar.getAttribute('aria-valuenow')).toBe('8');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated activity 8%');
-    expect(element('reports-progress-elapsed').textContent).toBe('1m 0s elapsed');
-    expect(element('reports-progress').textContent).not.toMatch(/ETA|work completed|100%/);
+    expect(element('reports-progress-help')).toBeNull();
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(bar.getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-percent').textContent).toBe('40%');
+    expect(element('reports-progress-elapsed').textContent).toBe('1m 5s elapsed');
+    expect(element('reports-progress').textContent).not.toMatch(/ETA|work completed|100%|Estimated workflow|waiting indicator/);
     renderProgress(document, { stage: 'acquisition', pct: 3 });
-    expect(bar.getAttribute('aria-valuenow')).toBe('8');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated activity 8%');
+    expect(bar.getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-percent').textContent).toBe('40%');
     renderProgress(document, { stage: 'calculation', pct: 40, completed_units: 2, total_units: null, unit: 'windows' });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(bar.getAttribute('aria-valuenow')).toBe('40');
-    expect(element('reports-progress-percent').textContent).toBe('Estimated 40%');
+    expect(bar.getAttribute('aria-valuenow')).toBe('62');
+    expect(element('reports-progress-percent').textContent).toBe('62%');
     expect(element('reports-progress-stage').textContent).toBe('Calculating climate evidence');
     expect(element('reports-progress-units').textContent).toContain('2 windows completed');
     invalidateReports(ctx, { reason: 'tab-exit' }); await pending;

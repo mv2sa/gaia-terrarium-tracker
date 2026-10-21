@@ -101,7 +101,7 @@ describe('Correlated GET-only recovery', () => {
     ctx.deps.requestReportProgress.mockResolvedValue(generating);
     await vi.advanceTimersByTimeAsync(fault === 'timeout' ? 12000 : 2000);
     expect(element('reports-progress-notice').hidden).toBe(false);
-    expect(element('reports-snapshot-status').textContent).not.toContain('could not be checked');
+    expect(element('reports-snapshot-status').textContent).not.toContain('Could not check');
     expect(element('reports-snapshot-status').textContent).not.toContain('could not be loaded');
     await vi.advanceTimersByTimeAsync(3000);
     expect(ctx.deps.requestReportProgress.mock.calls.length).toBeGreaterThan(3);
@@ -164,8 +164,8 @@ describe('Correlated GET-only recovery', () => {
     await pending;
     expect(ctx.state.reportsView.pending).toBeNull();
     expect(element('btn-generate-report').disabled).toBe(false);
-    expect(element('reports-snapshot-status').textContent).toContain('The earlier request was saved');
-    expect(element('reports-snapshot-status').textContent).toContain(kind === 'different' ? 'different report'
+    expect(element('reports-snapshot-status').textContent).toContain('This request was saved');
+    expect(element('reports-snapshot-status').textContent).toContain(kind === 'different' ? 'from another request'
       : kind === 'legacy' ? 'cannot be matched' : 'no saved report is available');
     expect(element('reports-status').textContent).not.toContain('Report ready and saved');
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).not.toBe('100');
@@ -411,7 +411,7 @@ describe('Correlated GET-only recovery', () => {
     await vi.advanceTimersByTimeAsync(10000);
     await checking;
     expect(element('btn-reload-report').disabled).toBe(false);
-    expect(element('reports-snapshot-status').textContent).toContain('could not be checked');
+    expect(element('reports-snapshot-status').textContent).toBe('Could not check the saved report. Try again.');
     expect(element('btn-generate-report').disabled).toBe(true);
     expect(blockingReasons()).not.toContain('data-report');
     expect(vi.getTimerCount()).toBe(1); // One bounded GET retry, not a stuck check deadline.
@@ -478,7 +478,7 @@ describe('Saved report restoration', () => {
     await vi.waitFor(() => expect(element('btn-reload-report').disabled).toBe(false));
     expect(element('btn-generate-report').disabled).toBe(true);
     expect(ctx.state.reportsView.result).toBe(prior);
-    expect(element('reports-snapshot-status').textContent).toContain('earlier request is still unconfirmed');
+    expect(element('reports-snapshot-status').textContent).toBe('Could not check the saved report. Try again.');
     const fresh = report('orchard', { markdown: '# Newly committed report' });
     ctx.deps.requestLatestReport.mockResolvedValue(snapshot(fresh, { report_id: ctx.state.reportsView.pending.reportId }));
     element('btn-reload-report').click();

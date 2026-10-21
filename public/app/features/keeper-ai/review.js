@@ -112,7 +112,7 @@ export function invalidateKeeperReview(ctx, { reason = 'changed', focus = false,
   v.controller?.abort();
   clearTimeout(v.expiryTimer);
   releaseContext(ctx, v.prepared, v.scopeId, v.local, v.identityKey);
-  Object.assign(v, { prepared: null, pinned: null, question: '', turns: 0, busy: false, controller: null, scopeId: null, sendBlocked: false, remaining: 10, local: false });
+  Object.assign(v, { prepared: null, pinned: null, question: '', turns: 0, busy: false, controller: null, scopeId: null, sendBlocked: false, remaining: null, local: false });
   if (['auth', 'scope', 'evidence-reset', 'registry-change', 'unbind', 'settings'].includes(reason)) {
     v.status = null;
     v.statusContext = null;
@@ -195,6 +195,7 @@ function setBusy(ctx, busy, message = '') {
   node(ctx, 'keeper-review').setAttribute('aria-busy', String(busy));
   for (const id of ['keeper-prepare', 'keeper-preset', 'keeper-question', 'keeper-include-notes', 'keeper-followup', 'keeper-send-consent']) node(ctx, id).disabled = busy;
   node(ctx, 'keeper-generate').disabled = busy || v.sendBlocked || !node(ctx, 'keeper-send-consent').checked;
+  // `remaining` is null when the server sets no question cap; only a legacy server's explicit 0 stops follow-ups.
   node(ctx, 'keeper-send-followup').disabled = busy || v.sendBlocked || v.remaining === 0;
   setMessage(ctx, 'keeper-working', message);
   for (const [action, id] of [['prepare', 'keeper-prepare'], ['initial', 'keeper-generate'], ['followup', 'keeper-send-followup']]) node(ctx, id).setAttribute('aria-busy', String(busy && v.activeAction === action));
@@ -284,7 +285,7 @@ async function prepare(ctx) {
     if (prepared.manifest.notes_included !== includeNotes) { releaseContext(ctx, prepared, c.scopeId, c.demo, session); throw clientContractError('Notes choice mismatch'); }
     return prepared;
   }, (data, lease) => {
-    Object.assign(v, { prepared: data, question, scopeId: c.scopeId, pinned: c.snapshot, started: Date.now(), remaining: 10, local: c.demo });
+    Object.assign(v, { prepared: data, question, scopeId: c.scopeId, pinned: c.snapshot, started: Date.now(), remaining: null, local: c.demo });
     node(ctx, 'keeper-manifest-content').innerHTML = manifestHtml(data.manifest, question);
     node(ctx, 'keeper-send-description').textContent = c.demo ? 'This synthetic demonstration runs only on this page. Nothing is sent to Google.' : 'Your question and the selected report data will be sent to Google for this review and any follow-ups you choose to send. No photos are included.';
     node(ctx, 'keeper-consent-label').textContent = c.demo ? 'Run this local synthetic demonstration.' : 'I agree to send this question and report data to Google.';

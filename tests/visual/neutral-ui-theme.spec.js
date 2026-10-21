@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
 async function openTheme(page, theme) {
   await page.setViewportSize({ width: 900, height: 1100 });
@@ -192,11 +193,20 @@ for (const theme of ['tropical', 'savannah', 'treebark', 'wetlands']) {
     measurements.disclosureFocus = await measureContrast(toggle, 'outlineColor', false);
     expect(measurements.disclosureFocus.minimum).toBeGreaterThanOrEqual(3);
     await select.focus();
-    await preview.scrollIntoViewIfNeeded();
-    await expect(preview).toHaveScreenshot(`neutral-ui-${theme}.png`, { animations: 'disabled' });
+    // HEAD's approved preview starts at 17/64 px. Unrelated guide copy changes can shift
+    // this phase and rerasterize Settings text despite identical content and geometry.
+    // The shared helper changes only the preceding sibling's spacing and verifies that
+    // the entire subject's markup, computed styles, dimensions and relative layout stay intact.
+    const captureOrigin = await stabilizeStyleGuideCaptureOrigin(preview, 17 / 64);
     const capturePath = info.outputPath(`approved-${theme}.png`);
-    await preview.screenshot({ path: capturePath, animations: 'disabled' });
+    try {
+      await preview.scrollIntoViewIfNeeded();
+      await expect(select).toBeFocused();
+      await expect(preview).toHaveScreenshot(`neutral-ui-${theme}.png`, { animations: 'disabled' });
+      await preview.screenshot({ path: capturePath, animations: 'disabled' });
+    } finally { await captureOrigin.restore(); }
     await info.attach('approved palette preview', { path: capturePath, contentType: 'image/png' });
+    await info.attach('capture origin evidence', { body: JSON.stringify(captureOrigin.evidence, null, 2), contentType: 'application/json' });
     await info.attach('theme contrast measurements', { body: JSON.stringify(measurements, null, 2), contentType: 'application/json' });
     if (process.env.UI_REVIEW_OUTPUT_DIR) {
       fs.mkdirSync(process.env.UI_REVIEW_OUTPUT_DIR, { recursive: true });

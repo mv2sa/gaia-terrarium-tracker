@@ -140,6 +140,12 @@ async function expectReportsGuide(page, name) {
   await expect(reports).not.toContainText('Full report details');
   await expect(reports).not.toContainText('Complete Markdown');
   await expect(reports).toContainText('Monitoring support, not veterinary advice.');
+  await expect(reports.locator('.reports-generate-row .evidence-meta')).toHaveText('You can check the saved report while this runs.');
+  await expect(reports.locator('#sg-report-recovery-warning')).toHaveText('The earlier report may still finish or already be saved. A new report will not stop it and may replace the saved report.');
+  await expect(reports).not.toContainText('Large ranges can take several minutes');
+  await expect(reports).not.toContainText('without starting another request');
+  await expect(reports).not.toContainText('The earlier request may still be running');
+  await expect(reports).not.toContainText('Starting another report does not cancel it');
   await expect(reports).toContainText('Ambient evidence, not an animal-enclosure assessment.');
   await expect(reports.getByRole('region', { name: 'Example upper ledge Air temperature', exact: true })).toContainText('20.4 h');
   await expect(reports.getByRole('region', { name: 'Example room reference Relative humidity', exact: true })).toContainText('Not measured');
@@ -161,7 +167,7 @@ async function expectReportsGuide(page, name) {
   await expect(progress.first().getByRole('status')).toHaveText('Reading retained evidence');
   await expect(progress.first().locator('.reports-progress-message p')).toHaveText('25 of 100 history rows completed in this stage');
   await expect(progress.last().locator('.reports-progress-message p')).toHaveText('2 work items completed in this stage · total unavailable');
-  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['Estimated 10%', 'Estimated 40%']);
+  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['10%', '40%']);
   for (const [index, value] of ['10', '40'].entries()) {
     const example = progress.nth(index);
     const bar = example.getByRole('progressbar');
@@ -169,7 +175,7 @@ async function expectReportsGuide(page, name) {
     await expect(bar).toHaveAttribute('aria-valuemax', '100');
     await expect(bar).toHaveAttribute('aria-valuenow', value);
      await expect(bar).toHaveAttribute('aria-live', 'off');
-    await expect(bar).toHaveAttribute('aria-valuetext', new RegExp(`Estimated ${value}%`));
+    await expect(bar).toHaveAttribute('aria-valuetext', new RegExp(`^${value}% · `));
     await expect(example.getByRole('status')).toHaveCount(1);
     await expect(example.getByRole('status')).toHaveAttribute('aria-live', 'polite');
     await expect(example.getByRole('status')).toHaveAttribute('aria-atomic', 'true');
@@ -253,6 +259,13 @@ async function expectKeeperGuide(page, name) {
   }
   await expect(keeper).toContainText('AI can make mistakes. Check important findings against the evidence.');
   await expect(keeper).toContainText('Monitoring support, not veterinary advice.');
+  const conversationLimits = keeper.locator('.keeper-followup > details > p');
+  await expect(keeper.locator('.keeper-followup > p.evidence-meta')).toHaveText('Notes excluded.');
+  await expect(keeper).not.toContainText('follow-ups remaining');
+  await expect(keeper).not.toContainText('of 10');
+  await expect(conversationLimits).toHaveText('1048576 input-token / 2000 output-token limit · 30 minutes idle / 120 minutes total.');
+  await expect(keeper).not.toContainText('16,000 input-token');
+  await expect(keeper).not.toContainText('2,000 output-token');
   const enabled = keeper.locator('#sg-keeper-enabled');
   await expect(enabled).toBeDisabled();
   await expect(enabled).not.toBeChecked();

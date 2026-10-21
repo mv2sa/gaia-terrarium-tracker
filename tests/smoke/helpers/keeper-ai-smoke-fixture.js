@@ -35,11 +35,11 @@ const saved = { contract_version: 'keeper-report-latest-v1', scope: { id: scope.
 async function fixture(page, { configured = true, localBoundary = false, holdTurn = false, holdPrepare = false, holdCatalog = false, holdCachedCatalog = false, catalogState = 'ready', testState = 'ready', holdTest = false, malformedTurn = false, authStatus = { enabled: true, authenticated: true, user: { id: 'owner-example', role: 'owner', username: 'owner-example', display_name: 'Synthetic Owner' } } } = {}) {
   const requests = [], errors = [];
   const config = { configured, enabled: configured, validated: configured, model: configured ? 'gemini-example' : null, model_name: configured ? 'Gemini example' : null,
-    daily_limit: 20, usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } };
+    daily_limit: 20, usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 }, limits: { input_tokens: 16000, output_tokens: 2000, followups: null, idle_minutes: 30, lifetime_minutes: 120 } };
   const prepared = { review_id: 'browser-review', manifest: { scope_name: scope.name, period, model: { id: 'gemini-example', name: 'Gemini example' }, sections: ['Sensors', 'Targets'], evidence_count: 3, record_count: 24, compaction: true, omissions: ['Photos excluded', 'Keeper notes excluded'], notes_included: false, snapshot_id: 'browser-snapshot' }, expires_at: new Date(Date.now() + 1800000).toISOString(), limits: config.limits };
   const modelChoices = [{ id: 'gemini-example', name: 'Gemini example', input_token_limit: 32000, output_token_limit: 8000 }, { id: 'gemini-other', name: 'Gemini other', input_token_limit: 32000, output_token_limit: 8000 }];
   let savedChoices = configured ? modelChoices : [];
-  let turns = 0, failTurn = false, failureCode;
+  let failTurn = false, failureCode;
   let rejection;
   let releaseTurn;
   let turnGate = holdTurn ? new Promise(resolve => { releaseTurn = resolve; }) : null;
@@ -94,12 +94,11 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
         if (request.method() !== 'POST' || url.pathname !== '/api/keeper-ai/reviews/browser-review/turn' || url.searchParams.get('terrarium') !== scope.id) return json({ code: 'CONTEXT_NOT_FOUND' }, 404);
         if (turnGate) await turnGate;
         if (failTurn) { failTurn = false; return json({ code: failureCode || (rejection ? 'INVALID_RESPONSE' : 'RESPONSE_REJECTED'), message: 'private raw text MUST NOT SHOW', rejection }, failureCode === 'DAILY_LIMIT' ? 429 : 422); }
-        turns++;
         if (localBoundary) return json({ review_id: prepared.review_id, snapshot_id: prepared.manifest.snapshot_id, response: {
           answer: 'This report cannot establish a diagnosis. A qualified veterinarian can assess medical concerns.', evidence_backed_findings: [],
           missing_limited_evidence: ['No veterinary examination is recorded in the saved report.'], manual_questions_checks: ['Bring the recorded dates, measurements and observations to a qualified veterinarian.'], approved_source_views: [] },
           provenance: { provider: 'Google', model: 'gemini-example', execution: 'local_boundary', model_version: null, generated_at: savedAt, prompt_version: 'v1', schema_version: 'v1', snapshot_id: prepared.manifest.snapshot_id },
-          usage: { prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0, total_tokens: 0 }, remaining_followups: 11 - turns });
+          usage: { prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0, total_tokens: 0 }, remaining_followups: null });
         config.usage.calls += 2;
         config.usage.prompt_tokens += 1200; config.usage.output_tokens += 200; config.usage.thinking_tokens += 35;
         if (malformedTurn) return route.fulfill({ status: 200, contentType: 'application/json', body: '{"answer":"RAW_SENTINEL_PRIVATE_OUTPUT"' });
@@ -108,7 +107,7 @@ async function fixture(page, { configured = true, localBoundary = false, holdTur
           evidence_backed_findings: [{ title: 'Compare coverage before comparing means', detail: 'Upper air coverage increased from 50% to 75%. That changes which parts of each day contribute to the mean; it does not explain why conditions changed.', evidence_ids: ['coverage'], review_order: 'Review first', confidence: 'Medium' }],
           missing_limited_evidence: ['Conditions during missing evening measurements are unknown.'], manual_questions_checks: ['Inspect the evening probe gaps and check connectivity before changing the saved schedule.'], approved_source_views: ['coverage'] },
           provenance: { provider: 'Google', model: 'gemini-example', model_version: 'example-001', execution: 'provider', generated_at: savedAt, prompt_version: 'v1', schema_version: 'v1', snapshot_id: prepared.manifest.snapshot_id },
-          usage: { prompt_tokens: 1200, output_tokens: 200, thinking_tokens: 35, total_tokens: 1435 }, remaining_followups: 11 - turns });
+          usage: { prompt_tokens: 1200, output_tokens: 200, thinking_tokens: 35, total_tokens: 1435 }, remaining_followups: null });
       }
       return json(config);
     }

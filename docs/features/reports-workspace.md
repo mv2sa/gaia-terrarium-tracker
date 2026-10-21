@@ -110,27 +110,34 @@ results and abort active browser work. Draft control changes do not relabel an e
 its original selection and date remain explicit. Tab exit releases progress/deadline timers and the
 unload guard. Request generation identity protects success, error, progress and cleanup against
 A-to-B-to-A races. No automatic generation or retry. Client deadline is at most 20 minutes,
-including response decoding. One visible/live progress message stays inside the card, with the
-timelapse visual language and clearly labeled estimated workflow progress, not an ETA or measurement
-coverage. Cumulative `pct` never decreases between stages. Server fields are
+including response decoding. One short visible/live progress message stays inside the card, with the
+timelapse visual language and a plain percentage. This is workflow activity, not an ETA or measurement
+coverage; do not show explanatory product-policy paragraphs. Cumulative `pct` never decreases between stages. Server fields are
 `stage`, `completed_units`, `total_units` (integer or null), and `unit` (null, `history_rows`,
 `windows`, `sections`, `report` or heterogeneous `work_items`). Request/admission shows immediate
 activity; acquisition has a reserved share driven by source scan position with its source set fixed
 before scanning. Only explicit exhaustion/resolved unavailability completes a source; missing or
 invalid positions hold confirmed progress. Seal downstream inventory without extra scans and credit
 each actual task once after return across the remaining share, without double-crediting acquisition.
-Stage counts remain separate; missing/null/invalid `pct` holds confirmed fill. The browser uses the
-server's cumulative `pct`, not a second stage-weight calculator. While confirmed progress is absent
-or behind the visible waiting reserve, the clock may advance a separately labelled **Estimated
-activity** reserve from 1% to at most 8%, in five-second steps. This is visible activity, not completed
-work, coverage or an ETA; server progress resumes the ordinary estimated label only when it catches
-the displayed fill. Reset, tab exit and attempt invalidation release the activity clock. Cap below 100 before
+Stage counts remain separate; missing/null/invalid `pct` holds confirmed fill. Before server work
+arrives, a display-only clock eases from 1% toward a range-dependent waiting ceiling: 3 days 60%,
+7 days 50%, 14 days 45%, 30 days 40%, 90 days 30%, 180 days 20%. Interpolate between anchors,
+clamp 20–60%, count custom dates inclusively as civil days, and use 30 days for unreadable selections.
+The request captures its own range; later draft changes cannot move its ceiling. On the first valid
+positive server percentage, freeze the visible waiting floor and anchor that server baseline there;
+map later cumulative server progress across the remaining display range without a backward jump.
+This does not recalculate server stage weights or invent completed units. The waiting clock cannot
+advance after that handoff. Its 250ms ticks do not announce every percentage to screen readers;
+stage changes remain the live status and reduced-motion styling remains honored.
+Reset, tab exit and attempt invalidation release the activity clock. Cap below 100 before
 durable publication. Publish genuine acquisition/calculation/records/formatting/saving transitions,
 yield at real boundaries, and preserve cleanup/identity guards. Scan position is not measurement
 coverage or time remaining. The Android transport cause remains unconfirmed: delayed/hung requests,
 hidden/visible, blur/focus, response loss and background completion require regression evidence.
 
-Errors use static reviewed copy and a bounded endpoint/method/status/code allowlist, never raw server
+Use short action/status copy such as **Preparing report…**, **Checking saved report…** and
+**Report status unavailable.** Preserve concise actionable uncertainty/acknowledgement warnings,
+not explanations of implementation choices. Errors use static reviewed copy and a bounded endpoint/method/status/code allowlist, never raw server
 text or the last polled stage as a cause. Exact `{error, code}` bodies are limited to 4096 bytes.
 Known compilation (`REPORT_GENERATION_FAILED`), server pre-save validation
 (`REPORT_VALIDATION_FAILED`), saved-context and definite storage failures remain distinct; supported

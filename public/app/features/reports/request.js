@@ -29,6 +29,7 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   view.busy = true;
   ctx.state.dataReportGenerating = true;
   const doc = ctx.deps.document;
+  const clockStartedAt = doc.defaultView.performance.now();
   const controller = new AbortController();
   let rejectWait;
   const interrupted = new Promise((_, reject) => { rejectWait = reject; });
@@ -38,18 +39,20 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   }, DEADLINE_MS);
   const clock = setInterval(() => {
     if (currentAttempt(ctx, attempt)) {
-      const duration = Date.now() - startedAt;
-      doc.getElementById('reports-progress-elapsed').textContent = elapsed(duration);
+      const duration = doc.defaultView.performance.now() - clockStartedAt;
+      const timer = doc.getElementById('reports-progress-elapsed');
+      const text = elapsed(duration);
+      if (timer.textContent !== text) timer.textContent = text;
       renderProgress(doc, {}, { activityMs: duration });
     }
-  }, 1000);
+  }, 250);
   const cleanup = () => { clearTimeout(deadline); clearInterval(clock); controller.abort(); };
   attempt.stopPost = () => { attempt.postInFlight = false; cleanup(); rejectWait(Object.assign(new Error('Report interrupted'), { code: 'REPORT_CANCELLED' })); };
   view.cancel = () => { attempt.stopObservation?.(); attempt.stopPost(); };
   doc.getElementById('reports-error').hidden = true;
   doc.getElementById('reports-error').textContent = '';
   doc.getElementById('reports-progress').hidden = false;
-  renderProgress(doc, {}, { reset: true });
+  renderProgress(doc, {}, { reset: true, range: selection.range });
   doc.getElementById('reports-progress-elapsed').textContent = '0s elapsed';
   doc.getElementById('reports-progress-notice').hidden = true;
   doc.getElementById('reports-status').textContent = '';

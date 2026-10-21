@@ -188,7 +188,7 @@ describe('Keeper AI Service and Routes end-to-end suite', () => {
       expect(res.status).toBe(200);
       expect(res.body.configured).toBe(false);
       expect(res.body.enabled).toBe(false);
-      expect(res.body.limits.input_tokens).toBe(16000);
+      expect(res.body.limits.input_tokens).toBeNull(); // no model selected yet
 
       currentReqUser = keeperUser;
       res = await request(app).get('/api/keeper-ai/status');
@@ -408,7 +408,8 @@ describe('Keeper AI Service and Routes end-to-end suite', () => {
     test('POST /test fails on input token limit exceeded', async () => {
       mockClockTime += 35000;
 
-      mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 25000 }));
+      // The selected model advertises 1,000,000 input tokens; one over it must fail closed.
+      mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 1000001 }));
 
       const testRes = await request(app).post('/api/keeper-ai/test');
       expect(testRes.status).toBe(400);
@@ -551,7 +552,7 @@ describe('Keeper AI Service and Routes end-to-end suite', () => {
       expect(turnRes.status).toBe(200);
       expect(turnRes.body.review_id).toBe(reviewId);
       expect(turnRes.body.response.answer).toContain('Daytime temperature targets');
-      expect(turnRes.body.remaining_followups).toBe(LIMITS.FOLLOWUPS);
+      expect(turnRes.body.remaining_followups).toBeNull();
 
       // 2. Followup turn
       mockClockTime += 35000;
@@ -563,7 +564,7 @@ describe('Keeper AI Service and Routes end-to-end suite', () => {
         consent: true
       });
       expect(followupRes.status).toBe(200);
-      expect(followupRes.body.remaining_followups).toBe(LIMITS.FOLLOWUPS - 1);
+      expect(followupRes.body.remaining_followups).toBeNull();
 
       // 3. Evidence retrieval
       const evRes = await request(app).get(`/api/keeper-ai/reviews/${reviewId}/evidence/ev_targets_1?terrarium=primary`);

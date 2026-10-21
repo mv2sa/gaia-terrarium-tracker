@@ -42,7 +42,7 @@ it('Check saved report is not a silent no-op during an AI review', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
   expect(element('reports-snapshot-status').hidden).toBe(false);
-  expect(element('reports-snapshot-status').textContent).toContain('still in progress');
+  expect(element('reports-snapshot-status').textContent).toBe('Preparing report…');
   expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
   invalidateReports(ctx, { reason: 'tab-exit' });
   await operation;
@@ -65,7 +65,7 @@ it.each(['unknown', 'saved'])('keeps the AI snapshot pinned when a %s receipt re
   await operation;
   await vi.advanceTimersByTimeAsync(1500);
   expect(published).not.toHaveBeenCalled();
-  expect(element('reports-snapshot-status').textContent).toContain('pinned snapshot has not changed');
+  expect(element('reports-snapshot-status').textContent).toContain('still using its original report');
   if (status === 'unknown') expect(element('reports-recovery').hidden).toBe(false);
   else expect(ctx.state.reportsView.pending).toBeNull();
   expect(ctx.deps.requestReport).toHaveBeenCalledOnce();

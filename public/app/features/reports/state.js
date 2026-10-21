@@ -90,12 +90,12 @@ export function finishSavedElsewhere(ctx, attempt, snapshot) {
   doc.getElementById('reports-status').textContent = '';
   doc.getElementById('reports-status').hidden = true;
   const status = doc.getElementById('reports-snapshot-status');
-  const slot = snapshot.status === 'absent' ? 'no saved report is available in the latest slot now.'
-    : snapshot.report_id ? 'the latest slot now contains a different report.'
-      : 'the latest saved snapshot cannot be matched to that request.';
-  status.textContent = `The earlier request was saved, but ${slot} Any new report must be generated manually.`;
-  if (pinned) status.textContent += ' The AI review’s pinned snapshot has not changed. Reload the saved report after the review finishes.';
-  if (snapshot.status === 'absent' && ctx.state.reportsView.result) status.textContent += ' The snapshot already shown remains available to download; it is not the current saved slot.';
+  const slot = snapshot.status === 'absent' ? 'no saved report is available now.'
+    : snapshot.report_id ? 'the latest saved report is from another request.'
+      : 'the latest saved report cannot be matched to it.';
+  status.textContent = `This request was saved, but ${slot} Generate again if needed.`;
+  if (pinned) status.textContent += ' The AI review is still using its original report.';
+  if (snapshot.status === 'absent' && ctx.state.reportsView.result) status.textContent += ' The report shown can still be downloaded.';
   status.hidden = false;
   updateReportControls(ctx);
 }

@@ -23,11 +23,19 @@ function retryAfterValue(value) {
   return undefined;
 }
 
+// A question cap is absent (null) when the server imposes none. Numeric values are legacy
+// servers' caps and stay recognized; undefined, NaN, fractions, negatives and other types are invalid.
+const validFollowupCap = value => value === null || (Number.isSafeInteger(value) && value > 0);
+export const validRemainingFollowups = value => value === null || (Number.isSafeInteger(value) && value >= 0);
+export const validLimits = limits => !limits || typeof limits !== 'object' || Array.isArray(limits)
+  || !Object.hasOwn(limits, 'followups') || validFollowupCap(limits.followups);
+
 function statusResponse(data) {
   if (!data || !['configured', 'enabled', 'validated'].every(key => typeof data[key] === 'boolean')
     || !(data.model === null || typeof data.model === 'string')
     || !Number.isInteger(data.daily_limit) || data.daily_limit < 1
-    || !Number.isInteger(data.usage?.calls) || data.usage.calls < 0) {
+    || !Number.isInteger(data.usage?.calls) || data.usage.calls < 0
+    || !validLimits(data.limits)) {
     throw clientContractError('Unreadable configuration');
   }
   if ((Object.hasOwn(data, 'validation_state') && !['validated', 'not_tested', 'contract_changed', 'key_changed', 'model_changed'].includes(data.validation_state))

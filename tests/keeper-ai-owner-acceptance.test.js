@@ -259,7 +259,7 @@ describe('Keeper AI Owner Acceptance: Real report fixture, static rejections & a
     const followupRes = await postTurn(reviewId, 'What do the partial windows suggest about the shift?');
     expect(followupRes.status).toBe(200);
     expect(followupRes.body.response.evidence_backed_findings[0].detail).toContain('2.5 percentage points');
-    expect(followupRes.body.remaining_followups).toBe(9);
+    expect(followupRes.body.remaining_followups).toBeNull();
     expect(mockFetch).toHaveBeenCalledTimes(callsBeforePrep + 4);
   });
 

@@ -89,6 +89,8 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     const storePrep = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
     storePrep.mutateState(fresh => {
       fresh.key = 'valid-key'; fresh.key_revision = 'r1'; fresh.model = 'gemini-1.5-pro';
+      fresh.catalog_key_revision = 'r1';
+      fresh.catalog_models = [{ id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro', input_token_limit: 1000000, output_token_limit: 8192 }];
       fresh.validated_key_revision = 'r1'; fresh.validated_model = 'gemini-1.5-pro';
       fresh.validated_contract = storePrep.validationContract; fresh.enabled = true;
     });

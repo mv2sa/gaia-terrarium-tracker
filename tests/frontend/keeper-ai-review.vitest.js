@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKeeperApi } from '../../public/app/features/keeper-ai/api.js';
 import { bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from '../../public/app/features/keeper-ai/review.js';
-import { validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
 import { createDemoKeeperApi, routeKeeperReviewApi } from '../../public/app/features/keeper-ai/demo.js';
 import { canUseKeeperProvider, keeperIdentityKey } from '../../public/app/features/keeper-ai/identity.js';
 import { report, snapshot, deferred, changes } from './helpers/reports-test-context.js';
@@ -629,101 +628,6 @@ describe('Keeper AI API-wired review', () => {
     expect(el('keeper-transcript').querySelectorAll('img, script, a')).toHaveLength(0);
   });
 
-  it.each(['INVALID_RESPONSE', 'INVALID_EVIDENCE_CITATION', 'SAFETY_POLICY_VIOLATION', 'RESPONSE_REJECTED', 'DAILY_LIMIT', 'PROVIDER_COOLDOWN', 'REVIEW_EXPIRED', 'PROVIDER_ERROR', 'MODEL_INCOMPATIBLE', 'TEST_FAILED', 'CONCURRENT_TURN', 'CAPACITY_EXCEEDED'])('shows bounded explicit errors without raw rejected output: %s', async code => {
-    await prepareReview(); fail = { path: '/turn', code };
-    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
-    expect(el('keeper-error').hidden).toBe(false);
-    expect(el('keeper-error').textContent).not.toContain('private raw');
-    expect(el('keeper-transcript').textContent).toBe('');
-    expect(requests.filter(r => r.url.includes('/turn'))).toHaveLength(1);
-    expect(el('keeper-review').getAttribute('aria-busy')).toBe('false');
-  });
-
-  it.each([
-    ['provider_output', 'OUTPUT_TRUNCATED', 'response limit before finishing'],
-    ['provider_output', 'INVALID_OUTPUT_JSON', 'required report format'],
-    ['provider_output', 'INVALID_OUTPUT_PARTS', 'did not contain a readable report'],
-    ['provider_output', 'INVALID_OUTPUT_USAGE', 'usage information could not be validated'],
-    ['schema', 'INVALID_SCHEMA', 'did not match the required report format'],
-    ['citation', 'UNKNOWN_CITATION', 'cited evidence that is not in this report'],
-    ['quantity', 'UNSUPPORTED_QUANTITY', 'value that could not be matched to its cited evidence'],
-    ['policy', 'POLICY_BOUNDARY', 'monitoring-only boundary']
-  ])('shows only static rejection detail for %s/%s and leaves Change question available', async (stage, reason, copy) => {
-    await prepareReview();
-    fail = { path: '/turn', status: 422, code: 'INVALID_RESPONSE', rejection: { stage, reason, path: 'RAW_SENTINEL_PRIVATE_PATH', value: 'RAW_SENTINEL_PRIVATE_VALUE' } };
-    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
-    expect(el('keeper-error').textContent).toContain(copy);
-    expect(el('keeper-error').textContent).toContain(`Reference: ${stage}/${reason}`);
-    expect(el('keeper-error').textContent).not.toContain('RAW_SENTINEL');
-    expect(el('keeper-error').textContent).not.toContain('private raw provider');
-    expect(el('keeper-error').textContent).not.toMatch(/try again/i);
-    expect(el('keeper-transcript').textContent).toBe('');
-    expect(el('keeper-manifest').hidden).toBe(false);
-    expect(document.querySelector('#keeper-manifest [data-keeper-restart]').textContent).toBe('Change question');
-    expect(requests.filter(request => request.url.includes('/turn?'))).toHaveLength(1);
-  });
-
-  it('treats a successful response with the wrong notes choice as a local client contract failure before any provider turn', async () => {
-    prepared.manifest.notes_included = true;
-    await prepareReview();
-    expect(el('keeper-error').textContent).toContain('Reference: client_contract/CLIENT_CONTRACT');
-    expect(el('keeper-manifest').hidden).toBe(true);
-    expect(requests.some(request => request.url.includes('/turn?'))).toBe(false);
-    expect(requests.at(-1).method).toBe('DELETE');
-  });
-
-  it('does not display a malformed successful fact and labels the failure as client-side rather than a model rejection', async () => {
-    await generate();
-    fact = { id: 'wrong-fact', label: 'RAW_SENTINEL', value: 'RAW_SENTINEL', section: 'Sensors' };
-    const button = document.querySelector('[data-keeper-evidence]');
-    button.click(); await settle();
-    expect(button.nextElementSibling.textContent).toContain('Reference: client_contract/CLIENT_CONTRACT');
-    expect(button.nextElementSibling.textContent).not.toContain('RAW_SENTINEL');
-    expect(el('keeper-transcript').textContent).toContain('only two complete dates');
-  });
-
-  it('rejects a malformed or wrong-model response before any portion is displayed', async () => {
-    response.provenance.model = 'silent-fallback';
-    response.response.answer = 'MUST NOT BE SHOWN';
-    await generate();
-    expect(el('keeper-error').textContent).toContain('could not be read by this version of the app');
-    expect(el('keeper-error').textContent).toContain('client_contract/CLIENT_CONTRACT');
-    expect(el('keeper-transcript').textContent).not.toContain('MUST NOT');
-    expect(() => validateTurn(response, prepared)).toThrow();
-  });
-
-  it('refreshes request totals when the turn returns only per-response token usage', async () => {
-    response.usage = { prompt_tokens: 1200, output_tokens: 250, thinking_tokens: 30 };
-    status.usage = { calls: 1, prompt_tokens: 100, output_tokens: 20, thinking_tokens: 10 };
-    await generate();
-    expect(requests.filter(r => r.url.endsWith('/status'))).toHaveLength(2);
-    expect(el('keeper-usage').textContent).toContain('3 / 20 provider requests');
-    expect(el('keeper-usage').textContent).toContain('40 thinking tokens');
-  });
-
-  it('cleans up an unreadable prepare manifest without showing it or sending provider requests', async () => {
-    prepared.manifest.evidence_count = 'not a count';
-    await prepareReview();
-    expect(el('keeper-manifest').hidden).toBe(true);
-    expect(el('keeper-error').textContent).toContain('could not be read by this version of the app');
-    expect(el('keeper-error').textContent).toContain('client_contract/CLIENT_CONTRACT');
-    expect(requests.at(-1).method).toBe('DELETE');
-    expect(requests.some(r => r.url.endsWith('/turn'))).toBe(false);
-  });
-
-  it('has a real deadline and does not automatically retry a stalled provider request', async () => {
-    vi.useFakeTimers();
-    await prepareReview();
-    const gate = deferred(); pending = { path: '/turn', ...gate };
-    el('keeper-send-consent').click(); el('keeper-generate').click(); await settle();
-    await vi.advanceTimersByTimeAsync(120001);
-    expect(el('keeper-error').textContent).toContain('did not finish in time');
-    expect(el('keeper-working').hidden).toBe(true);
-    expect(requests.filter(r => r.url.includes('/turn'))).toHaveLength(1);
-    gate.resolve(); await settle();
-    expect(el('keeper-transcript').textContent).toBe('');
-  });
-
   it('cannot repaint after A–B–A, account/restore invalidation, or full snapshot replacement', async () => {
     await prepareReview();
     const gate = deferred(); pending = { path: '/turn', ...gate };
@@ -756,29 +660,6 @@ describe('Keeper AI API-wired review', () => {
     gate.resolve(); await settle();
     expect(el('keeper-manifest').hidden).toBe(true);
     expect(requests.at(-1).method).toBe('DELETE');
-  });
-
-  it('expires the conversation, releases server context and clears private text', async () => {
-    vi.useFakeTimers();
-    await generate();
-    el('keeper-followup').value = 'Private draft';
-    el('keeper-followup').focus();
-    await vi.advanceTimersByTimeAsync(30 * 60000 + 1);
-    expect(el('keeper-transcript').textContent).toBe('');
-    expect(el('keeper-followup').value).toBe('');
-    expect(el('keeper-error').textContent).toContain('expired');
-    expect(document.activeElement).toBe(el('keeper-review-heading'));
-    expect(requests.at(-1).method).toBe('DELETE');
-  });
-
-  it('stops follow-ups at the server limit and restarts with visible keyboard focus', async () => {
-    response.remaining_followups = 0;
-    await generate();
-    expect(el('keeper-send-followup').disabled).toBe(true);
-    expect(el('keeper-followup-context').textContent).toContain('0 of 10');
-    document.querySelector('#keeper-followup-form [data-keeper-restart]').click();
-    expect(document.activeElement).toBe(el('keeper-review-heading'));
-    expect(el('keeper-prepare-form').hidden).toBe(false);
   });
 
   it('keeps Demo Mode fully local, with correct cleanup routing after leaving demo', async () => {

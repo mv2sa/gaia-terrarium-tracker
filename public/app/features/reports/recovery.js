@@ -82,7 +82,7 @@ async function reconcile(ctx, attempt, signal, read, check) {
     doc.getElementById('reports-progress').hidden = false;
     doc.getElementById('reports-progress-notice').hidden = true;
     if (check.manual) {
-      showCheckStatus(status, 'Report generation is still in progress. You can check again without starting another report.');
+      showCheckStatus(status, 'Preparing report…');
     } else clearPassiveStatus(status);
     return true;
   }
@@ -91,7 +91,7 @@ async function reconcile(ctx, attempt, signal, read, check) {
   if (attempt.postInFlight) {
     doc.getElementById('reports-progress').hidden = false;
     if (check.manual) {
-      showCheckStatus(status, 'The report request is still waiting for a result. Its server status is not yet confirmed. You can check again without starting another report.');
+      showCheckStatus(status, 'Waiting for report…');
     } else clearPassiveStatus(status);
     return true;
   }
@@ -102,10 +102,11 @@ async function reconcile(ctx, attempt, signal, read, check) {
   doc.getElementById('reports-progress').hidden = true;
   const pinned = Boolean(view.ports.isReviewBusy?.());
   if (snapshot.status === 'saved' && !pinned) publishSnapshot(ctx, snapshot);
-  const slot = snapshot.status === 'saved' ? 'The latest saved snapshot does not confirm this request.' : 'No saved report was found for this enclosure.';
+  const slot = snapshot.status !== 'saved' ? 'No saved report found.' : snapshot.report_id
+    ? 'The saved report is from another request.' : 'The saved report cannot confirm this request.';
   attempt.checkedUnknown = true;
-  const pinnedNotice = pinned ? ' The AI review’s pinned snapshot has not changed. Check the saved report again after the review finishes.' : '';
-  showCheckStatus(status, `${slot} The earlier request is still unconfirmed. Check again, or acknowledge the warning before generating another report.${pinnedNotice}`);
+  const pinnedNotice = pinned ? ' The AI review is still using its original report.' : '';
+  showCheckStatus(status, `${slot} This request is still unconfirmed. Check again or confirm below to generate another report.${pinnedNotice}`);
   return false;
 }
 
@@ -124,7 +125,7 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
     check.manual = true;
     attempt.checkedUnknown = false;
     doc.getElementById('reports-recovery-ack').checked = false;
-    showCheckStatus(status, 'Checking this report request and the saved report…');
+    showCheckStatus(status, 'Checking saved report…');
     updateReportControls(ctx);
   };
   if (view.checkPromise) {
@@ -153,12 +154,11 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
       observe = await reconcile(ctx, attempt, controller.signal, read, check);
     } catch (error) {
       if (!currentAttempt(ctx, attempt)) return;
-      const download = view.result ? ' The snapshot already shown is still available to download.' : '';
       if (check.manual) {
-        const detail = error?.code ? latestFailureMessage(error) : 'Try checking again. This check did not request a new report.';
-        showCheckStatus(status, `The report result could not be checked. ${detail} The earlier request is still unconfirmed.${download}`);
+        const specific = ['REPORT_SCOPE_REQUIRED', 'REPORT_SCOPE_UNAVAILABLE', 'REPORT_RESTORE_BLOCKED'].includes(error?.code);
+        showCheckStatus(status, specific ? latestFailureMessage(error) : 'Could not check the saved report. Try again.');
       } else if (doc.getElementById('reports-progress').hidden) {
-        showCheckStatus(status, `Report updates are unavailable. The earlier request is still unconfirmed. Use Check saved report to try again without starting another report.${download}`, { passive: true });
+        showCheckStatus(status, 'Report status unavailable.', { passive: true });
       }
       doc.getElementById('reports-progress-notice').hidden = false;
     } finally {
