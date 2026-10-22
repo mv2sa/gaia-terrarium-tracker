@@ -12,13 +12,14 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   if (view.busy || view.checkCancel || view.pending?.postInFlight || !scopeReady(ctx) || selection.scopeId !== view.scopeId
     || view.ports.getActiveTabId() !== 'tab-reports'
     || (view.pending && !(acknowledged && view.pending.checkedUnknown))) return;
+  view.completionCancel?.();
   view.pending?.stopObservation?.();
   view.pending?.stopPost?.();
   view.latestIdentity = (view.latestIdentity || 0) + 1;
   view.latestCancel?.();
   const generation = ++view.generation;
   const startedAt = Date.now();
-  const attempt = { scopeId: selection.scopeId, workspace: workspaceKey(ctx), startedAt, lastProgressAt: startedAt, postInFlight: true,
+  const attempt = { scopeId: selection.scopeId, workspace: workspaceKey(ctx), startedAt, postInFlight: true,
     reportId: globalThis.crypto?.randomUUID?.() || `${startedAt.toString(36)}-${generation}-${Math.random().toString(36).slice(2)}` };
   view.pending = attempt;
   view.saveUncertain = true;
@@ -43,10 +44,7 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
       attempt.stopPost();
       return;
     }
-    const outage = Date.now() - attempt.lastProgressAt >= 15000;
-    const notice = doc.getElementById('reports-progress-notice');
-    if (notice.hidden === outage) notice.hidden = !outage;
-    renderProgress(doc, {}, { activityMs: attempt.elapsed(), outage });
+    renderProgress(doc, {}, { activityMs: attempt.elapsed() });
   }, 250);
   const cleanup = () => { clearTimeout(deadline); clearInterval(clock); };
   attempt.stopPost = () => { attempt.postInFlight = false; cleanup(); rejectWait(Object.assign(new Error('Report interrupted'), { code: 'REPORT_CANCELLED' })); };
@@ -59,7 +57,6 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   const estimate = doc.getElementById('reports-generation-help');
   estimate.textContent = estimateLabel(initialEstimate(selection.range));
   estimate.hidden = true;
-  doc.getElementById('reports-progress-notice').hidden = true;
   doc.getElementById('reports-status').textContent = '';
   doc.getElementById('reports-status').hidden = true;
   doc.getElementById('reports-snapshot-status').hidden = true;

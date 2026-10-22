@@ -40,7 +40,7 @@ export function updateReportControls(ctx) {
   reload.disabled = !ready || Boolean(view.latestCancel) || Boolean(view.check?.manual);
   doc.getElementById('reports-form').setAttribute('aria-busy', String(Boolean(view.busy || view.check?.manual)));
   const estimate = doc.getElementById('reports-generation-help');
-  if (view.busy || (view.pending && !doc.getElementById('reports-progress').hidden)) estimate.hidden = true;
+  if (view.busy || !doc.getElementById('reports-progress').hidden) estimate.hidden = true;
   else {
     estimate.textContent = estimateLabel(initialEstimate({ timeframe: doc.getElementById('reports-timeframe').value,
       startDate: doc.getElementById('reports-start-date').value, endDate: doc.getElementById('reports-end-date').value }));
@@ -57,7 +57,7 @@ export function publishSnapshot(ctx, snapshot) {
   view.ports.onReportSnapshot?.();
 }
 
-function releaseAttempt(ctx, attempt) {
+function releaseAttempt(ctx, attempt, { keepProgress = false } = {}) {
   if (!currentAttempt(ctx, attempt)) return false;
   const view = ctx.state.reportsView;
   view.checkCancel?.();
@@ -70,7 +70,7 @@ function releaseAttempt(ctx, attempt) {
   view.retry = false;
   ctx.state.dataReportGenerating = false;
   const doc = ctx.deps.document;
-  doc.getElementById('reports-progress').hidden = true;
+  doc.getElementById('reports-progress').hidden = !keepProgress;
   doc.getElementById('reports-error').hidden = true;
   return true;
 }
@@ -78,9 +78,30 @@ function releaseAttempt(ctx, attempt) {
 export function finishAttempt(ctx, attempt, snapshot) {
   if (!currentAttempt(ctx, attempt)) return;
   publishSnapshot(ctx, snapshot);
-  if (!releaseAttempt(ctx, attempt)) return;
+  if (!releaseAttempt(ctx, attempt, { keepProgress: snapshot.status === 'saved' })) return;
   const doc = ctx.deps.document;
-  renderProgress(doc, {}, { complete: snapshot.status === 'saved' });
+  if (snapshot.status === 'saved') {
+    const view = ctx.state.reportsView;
+    const generation = view.generation;
+    const panel = doc.getElementById('reports-progress');
+    panel.hidden = false;
+    // Commit the starting fill before the completed fill, even on a fast POST.
+    doc.getElementById('reports-progress-fill').getBoundingClientRect();
+    renderProgress(doc, {}, { complete: true, elapsedMs: attempt.elapsed?.() });
+    const cancel = () => {
+      clearTimeout(timer);
+      if (view.completionCancel === cancel) view.completionCancel = null;
+    };
+    const timer = setTimeout(() => {
+      const ownsCompletion = view.completionCancel === cancel;
+      cancel();
+      if (!ownsCompletion || ctx.state.reportsView !== view || view.generation !== generation
+        || view.workspace !== workspaceKey(ctx) || view.ports.getActiveTabId() !== 'tab-reports') return;
+      panel.hidden = true;
+      updateReportControls(ctx);
+    }, 400);
+    view.completionCancel = cancel;
+  }
   doc.getElementById('reports-snapshot-status').hidden = true;
   const status = doc.getElementById('reports-status');
   status.textContent = snapshot.status === 'saved' ? 'Report ready and saved. Download Markdown for the complete report.'

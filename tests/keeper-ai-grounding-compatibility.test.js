@@ -77,7 +77,7 @@ describe('Keeper AI Grounding - Validation Compatibility, Producer Journeys & Pr
       app.use(createKeeperAiRouter({ service: keeperAiService }));
     });
 
-    test('legacy v2 and v4 receipts report contract_changed and require retest', async () => {
+    test('legacy prompt and validation receipts report contract_changed and require retest', async () => {
       const stateStore = fixture.createMockStateStore
         ? fixture.createMockStateStore()
         : require('../lib/keeper-ai/state-store').createStateStore({ notesDir, clock: () => new Date(now) });
@@ -100,9 +100,9 @@ describe('Keeper AI Grounding - Validation Compatibility, Producer Journeys & Pr
       expect(res.body.validated).toBe(false);
       expect(res.body.enabled).toBe(false);
 
-      // Seed old v4 receipt (pre-grounding contract)
+      // Seed the previous validator contract; the new citation boundary requires an Owner retest.
       stateStore.mutateState(s => {
-        s.validated_contract = 'keeper-ai-turn-v4:keeper-ai-response-v2';
+        s.validated_contract = 'keeper-ai-validation-v3';
         s.enabled = true;
       });
 
@@ -404,9 +404,9 @@ describe('Keeper AI Grounding - Validation Compatibility, Producer Journeys & Pr
   });
 
   describe('5c. Version identity is singular and independent of editorial prompt edits', () => {
-    test('prompt v5 is editorial; compatibility and inventory versions come from constants', () => {
-      expect(PROMPT_VERSION).toBe('keeper-ai-turn-v5');
-      expect(VALIDATION_CONTRACT_VERSION).toBe('keeper-ai-validation-v3');
+    test('prompt and validator compatibility versions come from constants', () => {
+      expect(PROMPT_VERSION).toBe('keeper-ai-turn-v6');
+      expect(VALIDATION_CONTRACT_VERSION).toBe('keeper-ai-validation-v4');
       expect(INVENTORY_VERSION).toBe('keeper-inventory-v1');
 
       // The modules re-export the same single definition rather than declaring their own.

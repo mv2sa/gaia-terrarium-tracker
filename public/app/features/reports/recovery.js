@@ -55,11 +55,6 @@ async function reconcile(ctx, attempt, signal, read, check) {
   const progress = validateProgress(await read(view.ports.requestReportProgress(args)), attempt.scopeId, attempt.reportId);
   if (!currentAttempt(ctx, attempt)) return;
   const status = ctx.deps.document.getElementById('reports-snapshot-status');
-  if ((progress.status === 'generating' && hasProgress(progress)) || ['saved', 'failed'].includes(progress.status)) {
-    attempt.lastProgressAt = Date.now();
-    const notice = ctx.deps.document.getElementById('reports-progress-notice');
-    if (!notice.hidden) notice.hidden = true;
-  }
   if (progress.status === 'saved') attempt.savedReceipt = true;
   if (progress.status === 'failed') {
     clearPassiveStatus(status);
@@ -177,9 +172,8 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
         const specific = ['REPORT_SCOPE_REQUIRED', 'REPORT_SCOPE_UNAVAILABLE', 'REPORT_RESTORE_BLOCKED'].includes(error?.code);
         showCheckStatus(status, specific ? latestFailureMessage(error) : 'Could not check the saved report. Try again.');
       } else if (doc.getElementById('reports-progress').hidden) {
-        showCheckStatus(status, 'Report status unavailable.', { passive: true });
+        showCheckStatus(status, 'This request is still unconfirmed. Check saved report before generating another report.', { passive: true });
       }
-      if (!attempt.postInFlight) doc.getElementById('reports-progress-notice').hidden = false;
     } finally {
       clearTimeout(deadline);
       controller.abort();
@@ -196,6 +190,7 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
 }
 
 export function cancelReportCheck(view) {
+  view.completionCancel?.();
   view.checkCancel?.();
   view.checkCancel = null;
   view.checkPromise = null;

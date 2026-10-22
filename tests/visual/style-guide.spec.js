@@ -3,11 +3,12 @@ const path = require('path');
 const { expect, test } = require('@playwright/test');
 const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
 
-// Keeper's intent and native-consent examples extend the complete guide.
-// Measured 1280/390/700px heights after the reviewed enablement example:
-// 31,601 / 46,127 / 35,142px. Desktop retains ~10% measured headroom;
-// other existing finite bounds stay unchanged. Never crop required examples.
-const captureBounds = { desktop: 34_800, mobile: 47_000, tablet: 35_300 };
+// Reports' waiting and saved examples extend the complete guide.
+// Measured 1280/390/700px heights: 31,863 / 46,345 / 35,363px.
+// Desktop/mobile retain their existing finite bounds. Tablet exceeded 35,300px
+// by 63px; ceil(35,363 * 1.10 / 100) * 100 = 38,900px gives ~10% headroom.
+// No capture cropping or screenshot-diff threshold changes.
+const captureBounds = { desktop: 34_800, mobile: 47_000, tablet: 38_900 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);
@@ -141,6 +142,8 @@ async function expectReportsGuide(page, name) {
   await expect(reports).not.toContainText('Complete Markdown');
   await expect(reports).toContainText('Monitoring support, not veterinary advice.');
   await expect(reports.locator('#sg-report-estimate')).toHaveText('About 1–1.5 min');
+  await expect(reports.locator('#sg-report-estimate')).toHaveAttribute('aria-live', 'off');
+  await expect(reports.getByRole('button', { name: 'Generate report', exact: true })).toHaveAttribute('aria-describedby', 'sg-report-estimate');
   await expect(reports.locator('#sg-report-recovery-warning')).toHaveText('The earlier report may still finish or already be saved. A new report will not stop it and may replace the saved report.');
   await expect(reports).not.toContainText('Large ranges can take several minutes');
   await expect(reports).not.toContainText('without starting another request');
@@ -162,30 +165,53 @@ async function expectReportsGuide(page, name) {
     }));
   expect(configuredWordsWhole, 'Target availability words remain readable without breaking inside configured').toBe(true);
   const progress = reports.locator('.reports-progress');
-  await expect(progress).toHaveCount(3);
+  await expect(progress).toHaveCount(5);
   await expect(reports.locator('progress')).toHaveCount(0);
-  await expect(progress.first().getByRole('status')).toHaveText('Reading enclosure history');
-  await expect(progress.first().locator('.reports-progress-message')).toContainText('Jul 9, 2026');
-  await expect(progress.nth(1).getByRole('status')).toHaveText('Calculating report…');
-  await expect(progress.last().getByRole('status')).toHaveText('Preparing and saving report…');
+  const waiting = progress.filter({ has: page.getByRole('progressbar', { name: 'Example waiting report progress', exact: true }) });
+  await expect(waiting).toHaveAttribute('data-state', 'waiting');
+  await expect(waiting.getByRole('status')).toHaveText('Querying 30 days of sensor history…');
+  await expect(waiting.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
+  await expect(waiting.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Querying 30 days of sensor history…');
+  await expect(waiting.locator('.reports-progress-fill')).toHaveCSS('opacity', '0.5');
+  const confirmed = progress.filter({ has: page.locator('[aria-valuenow="10"], [aria-valuenow="84"], [aria-valuenow="94"]') });
+  await expect(confirmed).toHaveCount(3);
+  await expect(confirmed.first().getByRole('status')).toHaveText('Reading enclosure history');
+  await expect(confirmed.first().locator('.reports-progress-message')).toContainText('Jul 9, 2026');
+  await expect(confirmed.nth(1).getByRole('status')).toHaveText('Calculating report…');
+  await expect(confirmed.last().getByRole('status')).toHaveText('Preparing and saving report…');
+  const complete = progress.filter({ has: page.getByRole('progressbar', { name: 'Example saved report progress', exact: true }) });
+  await expect(complete).toHaveAttribute('data-state', 'complete');
+  await expect(complete.getByRole('status')).toHaveText('Report ready');
+  await expect(complete.locator('.reports-progress-check')).toHaveText('✓');
+  await expect(complete.locator('.reports-progress-check')).toHaveAttribute('aria-hidden', 'true');
+  await expect(complete.locator('.reports-progress-check')).toBeVisible();
+  await expect(complete.locator('.chart-state-spinner')).toBeHidden();
+  await expect(progress.locator('[aria-valuenow="100"]')).toHaveCount(1);
   expect((await progress.locator('.reports-progress-message').allTextContents()).join(' ')).not.toMatch(/rows|work items|Stage \d/);
-  await expect(reports.locator('#sg-report-estimate')).toHaveText('About 1–1.5 min');
-  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['10%', '84%', '94%']);
-  for (const [index, value] of ['10', '84', '94'].entries()) {
+  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['—', '10%', '84%', '94%', '100%']);
+  await expect(progress.locator('.reports-progress-numbers > span')).toHaveText(['0s elapsed', '12s elapsed', '1m 2s elapsed', '1m 8s elapsed', '1m 10s elapsed']);
+  for (const [index, value] of [null, '10', '84', '94', '100'].entries()) {
     const example = progress.nth(index);
     const bar = example.getByRole('progressbar');
+    await expect(example).toHaveAttribute('data-state', value === null ? 'waiting' : value === '100' ? 'complete' : 'confirmed');
     await expect(bar).toHaveAttribute('aria-valuemin', '0');
     await expect(bar).toHaveAttribute('aria-valuemax', '100');
-    await expect(bar).toHaveAttribute('aria-valuenow', value);
-     await expect(bar).toHaveAttribute('aria-live', 'off');
-    await expect(bar).toHaveAttribute('aria-valuetext', new RegExp(`^${value}% · `));
+    if (value !== null) {
+      await expect(bar).toHaveAttribute('aria-valuenow', value);
+      await expect(bar).toHaveAttribute('aria-valuetext', new RegExp(`^${value}% · `));
+    }
+    await expect(bar).toHaveAttribute('aria-live', 'off');
+    await expect(example.locator('.reports-progress-numbers')).toHaveAttribute('aria-live', 'off');
     await expect(example.getByRole('status')).toHaveCount(1);
     await expect(example.getByRole('status')).toHaveAttribute('aria-live', 'polite');
     await expect(example.getByRole('status')).toHaveAttribute('aria-atomic', 'true');
+    await expect(example.locator('.chart-state-spinner')).toHaveAttribute('aria-hidden', 'true');
+    if (value !== '100') await expect(example.locator('.chart-state-spinner')).toBeVisible();
+    await expect(example).not.toContainText(/About|(?:sec|min) left|remaining|ETA|Still working|Report status unavailable/i);
     const fill = await bar.locator('.reports-progress-fill').boundingBox();
-    expect(fill.width / (await bar.boundingBox()).width).toBeCloseTo(Number(value) / 100, 2);
+    expect(fill.width / (await bar.boundingBox()).width).toBeCloseTo(value === null ? 0.01 : Number(value) / 100, 2);
     const label = await example.locator('.reports-progress-message').boundingBox();
-    expect(label.width / (await bar.boundingBox()).width, 'Estimated label never squeezes the stage into a narrow column').toBeGreaterThan(0.6);
+    expect(label.width / (await bar.boundingBox()).width, 'Elapsed time never squeezes the stage into a narrow column').toBeGreaterThan(0.6);
   }
   const comparison = reports.locator('.reports-change-card');
   await expect(comparison.locator('.reports-coverage-notice')).toContainText('Limited time coverage.');
@@ -220,7 +246,7 @@ async function expectReportsGuide(page, name) {
   await reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true }).focus();
   await expect(reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true })).toBeFocused();
   expect(await reports.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  // Complete named widget: saved snapshot, cumulative/held progress, safety, targets and limited comparisons.
+  // Complete named widget: saved snapshot, waiting/confirmed/saved progress, safety, targets and limited comparisons.
   // No viewport crop, mask, relaxed pixel threshold or unrelated golden update is used.
   await expect(reports).toHaveScreenshot(`style-guide-reports-${name}.png`, {
     animations: 'disabled',

@@ -500,7 +500,7 @@ describe('Reports request identity and cleanup', () => {
       expect(element('reports-progress-units').textContent).toBe('');
       expect(element('reports-progress-units').closest('[aria-live="polite"]')).toBeNull();
       const bar = element('reports-progress-bar');
-      expect(bar.getAttribute('aria-valuenow')).toBe('1');
+      expect(bar.hasAttribute('aria-valuenow')).toBe(false);
       expect(bar.getAttribute('aria-live')).toBe('off');
       const calculation = { ...data, stage: 'calculation', completed_units: 2, total_units: null, unit: 'windows' };
       renderProgress(document, calculation);
@@ -545,6 +545,9 @@ describe('Reports request identity and cleanup', () => {
     gate.resolve(snapshot());
     await pending;
     expect(bar.getAttribute('aria-valuenow')).toBe('100');
+    expect(element('reports-progress').hidden).toBe(false);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(element('reports-progress').hidden).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -568,63 +571,115 @@ describe('Reports request identity and cleanup', () => {
     expect(element('reports-result').hidden).toBe(false);
     expect(element('reports-error').hidden).toBe(true);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('starts visibly at an honest estimate, reports server activity, and survives progress failures', async () => {
+  it('starts with a still indeterminate meter, reports server activity, and silently survives progress failures', async () => {
     vi.useFakeTimers();
     const gate = deferred();
     ctx.deps.requestReport.mockReturnValue(gate.promise);
     const pending = generateReport(ctx, selected('orchard'));
     expect(element('reports-progress').hidden).toBe(false);
-    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('1');
-    expect(element('reports-progress-percent').textContent).toBe('1%');
+    expect(element('reports-progress-bar').hasAttribute('aria-valuenow')).toBe(false);
+    expect(element('reports-progress-percent').textContent).toBe('—');
+    expect(element('reports-progress').dataset.state).toBe('waiting');
     expect(blockingReasons()).toContain('data-report');
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
     expect(element('reports-progress-stage').textContent).not.toContain('%');
     ctx.deps.requestReportProgress.mockRejectedValue(new Error('/private/key-secret'));
     await vi.advanceTimersByTimeAsync(1000);
-    expect(element('reports-progress-notice').hidden).toBe(true);
+    expect(element('reports-progress-notice')).toBeNull();
     await vi.advanceTimersByTimeAsync(14000);
-    expect(element('reports-progress-notice').hidden).toBe(false);
-    expect(element('reports-progress-notice').textContent).toBe('Report status unavailable.');
+    expect(element('reports-progress-notice')).toBeNull();
+    expect(element('reports-progress').textContent).not.toMatch(/unavailable|About|left|ETA|Still working/);
     gate.resolve(snapshot());
     await pending;
     expect(blockingReasons()).not.toContain('data-report');
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('shows bounded waiting activity when callbacks are starved and hands off to server work without inventing completed counts', async () => {
+  it('holds waiting still when callbacks are starved and shows server work directly without rescaling', async () => {
     vi.useFakeTimers();
     ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
     ctx.deps.requestReportProgress.mockReturnValue(new Promise(() => {}));
     const pending = generateReport(ctx, selected('orchard'));
     const bar = element('reports-progress-bar');
     await vi.advanceTimersByTimeAsync(5000);
-    expect(bar.getAttribute('aria-valuenow')).toBe('3');
-    expect(element('reports-progress-percent').textContent).toBe('3%');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(element('reports-progress-percent').textContent).toBe('—');
     expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
     expect(element('reports-progress-units').hidden).toBe(true);
     expect(element('reports-progress-help')).toBeNull();
     await vi.advanceTimersByTimeAsync(60000);
-    expect(bar.getAttribute('aria-valuenow')).toBe('40');
-    expect(element('reports-progress-percent').textContent).toBe('40%');
-    expect(element('reports-progress-elapsed').textContent).toBe('Still working…');
-    expect(element('reports-progress').textContent).not.toContain('elapsed');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(element('reports-progress-fill').style.width).toBe('1%');
+    expect(element('reports-progress-percent').textContent).toBe('—');
+    expect(element('reports-progress-elapsed').textContent).toBe('1m 5s elapsed');
     expect(element('reports-progress').textContent).not.toMatch(/ETA|work completed|100%|Estimated workflow|waiting indicator/);
     renderProgress(document, { stage: 'acquisition', pct: 3 });
-    expect(bar.getAttribute('aria-valuenow')).toBe('40');
-    expect(element('reports-progress-percent').textContent).toBe('40%');
+    expect(bar.getAttribute('aria-valuenow')).toBe('3');
+    expect(element('reports-progress-percent').textContent).toBe('3%');
     renderProgress(document, { stage: 'calculation', pct: 40, completed_units: 2, total_units: null, unit: 'windows' });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(bar.getAttribute('aria-valuenow')).toBe('62');
-    expect(element('reports-progress-percent').textContent).toBe('62%');
+    expect(bar.getAttribute('aria-valuenow')).toBe('40');
+    expect(element('reports-progress-percent').textContent).toBe('40%');
     expect(element('reports-progress-stage').textContent).toBe('Calculating report…');
     expect(element('reports-progress-units').textContent).toBe('');
     invalidateReports(ctx, { reason: 'tab-exit' }); await pending;
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps durable completion visible for the full fill transition before hiding and restoring the idle helper', async () => {
+    vi.useFakeTimers();
+    const body = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    renderProgress(document, { stage: 'assembly', pct: 95 });
+    const visibility = vi.spyOn(element('reports-progress'), 'hidden', 'set');
+    body.resolve(snapshot()); await pending;
+    expect(element('reports-progress').dataset.state).toBe('complete');
+    expect(element('reports-progress-fill').style.width).toBe('100%');
+    expect(element('reports-progress-percent').textContent).toBe('100%');
+    expect(element('reports-progress-stage').textContent).toBe('Report ready');
+    expect(visibility.mock.calls.every(([hidden]) => !hidden)).toBe(true);
+    expect(element('reports-progress').hidden).toBe(false);
+    expect(element('reports-generation-help').hidden).toBe(true);
+    expect(blockingReasons()).not.toContain('data-report');
+    await vi.advanceTimersByTimeAsync(399);
+    expect(element('reports-progress').hidden).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(element('reports-progress').hidden).toBe(true);
+    expect(element('reports-generation-help').hidden).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['new-attempt', 'scope', 'tab', 'unmount', 'auth'])('cleans the completion timer on %s without hiding a newer attempt', async reason => {
+    vi.useFakeTimers();
+    await generateReport(ctx, selected('orchard'));
+    expect(element('reports-progress').hidden).toBe(false);
+    if (reason === 'new-attempt') {
+      ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
+      const next = generateReport(ctx, selected('orchard'));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(element('reports-progress').hidden).toBe(false);
+      expect(element('reports-progress').dataset.state).toBe('waiting');
+      expect(element('reports-progress-percent').textContent).toBe('—');
+      invalidateReports(ctx, { reason: 'tab-exit' }); await next;
+    } else if (reason === 'scope') {
+      ctx.state.activeTerrarium = 'other'; enterReports(ctx);
+    } else if (reason === 'unmount') controller.abort();
+    else if (reason === 'auth') {
+      ctx.state.auth = { userId: 'another-keeper', role: 'keeper', authenticated: true };
+      invalidateReports(ctx, { reason: 'auth' });
+    } else invalidateReports(ctx, { reason: 'tab-exit' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(element('reports-progress').hidden).toBe(true);
   });
 
   it.each(['scope', 'tab', 'unmount'])('detaches %s without cancelling POST and prevents late success/error/progress from repainting', async reason => {
@@ -724,7 +779,7 @@ describe('Reports request identity and cleanup', () => {
     ctx.deps.requestReportProgress.mockReturnValue(progress.promise);
     const pending = generateReport(ctx, selected('orchard'));
     await vi.advanceTimersByTimeAsync(15000);
-    expect(element('reports-progress-notice').hidden).toBe(false);
+    expect(element('reports-progress-notice')).toBeNull();
     expect(ctx.deps.requestReportProgress).toHaveBeenCalledTimes(5);
     expect(ctx.deps.requestReportProgress.mock.calls.every(([args]) => args.signal.aborted)).toBe(true);
     expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
@@ -734,6 +789,7 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(element('reports-status').textContent).toContain('Report ready');
     expect(element('reports-status').textContent).not.toContain('Late progress');
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 

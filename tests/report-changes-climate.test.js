@@ -6,9 +6,11 @@ const {
   buildComparisonRow,
   resolveSeriesData,
   buildClimateComparisonsContainer,
-  buildReferenceComparisonsContainer
+  buildClimateComparisonsContainerAsync,
+  buildReferenceComparisonsContainer,
+  buildReferenceComparisonsContainerAsync
 } = require('../lib/report-changes-climate');
-const { buildReportChanges } = require('../lib/report-changes');
+const { buildReportChanges, buildReportChangesAsync } = require('../lib/report-changes');
 
 describe('report-changes-climate module', () => {
   const period = {
@@ -391,11 +393,13 @@ describe('report-changes-climate module', () => {
   });
 
   describe('buildClimateComparisonsContainer', () => {
-    test('climate deselected or has_sensors false or descriptors empty', () => {
+    test('climate deselected or has_sensors false or descriptors empty', async () => {
       expect(buildClimateComparisonsContainer({ inclusions: { includeSensors: false } })).toMatchObject({
         status: 'not_included',
         reason: 'deselected'
       });
+      await expect(buildClimateComparisonsContainerAsync({ inclusions: { includeSensors: false } }))
+        .resolves.toMatchObject({ status: 'not_included', reason: 'deselected' });
       expect(buildClimateComparisonsContainer({ terrarium: { has_sensors: false } })).toMatchObject({
         status: 'not_measured',
         reason: 'not_configured'
@@ -406,7 +410,7 @@ describe('report-changes-climate module', () => {
       });
     });
 
-    test('computes all available, partial, and all unavailable comparisons', () => {
+    test('computes all available, partial, and all unavailable comparisons with row-wise async parity', async () => {
       const startMs = period.startMs;
       const day2Start = startMs + 86400000;
       const makeAvailData = () => ({
@@ -433,15 +437,20 @@ describe('report-changes-climate module', () => {
           series: [{ series_id: 's1', metrics: { temp_c: { _seriesData: makeAvailData() }, humidity_pct: { _seriesData: makeAvailData() } } }]
         }]
       };
-      const resAll = buildClimateComparisonsContainer({
+      const allAvailArgs = {
         evidence: allAvailEvidence,
         period,
         timezone: 'Etc/UTC',
         inclusions: { includeSensors: true },
         terrarium: { id: 't1', has_sensors: true }
-      });
+      };
+      const resAll = buildClimateComparisonsContainer(allAvailArgs);
       expect(resAll.status).toBe('available');
       expect(resAll.reason).toBeNull();
+      const rowYields = jest.fn(async () => {});
+      await expect(buildClimateComparisonsContainerAsync(allAvailArgs, rowYields)).resolves.toEqual(resAll);
+      expect(rowYields).toHaveBeenCalledTimes(1);
+      await expect(buildClimateComparisonsContainerAsync(allAvailArgs)).resolves.toEqual(resAll);
 
       // Partial
       const partialEvidence = {
@@ -512,11 +521,13 @@ describe('report-changes-climate module', () => {
   });
 
   describe('buildReferenceComparisonsContainer', () => {
-    test('reference deselected, reference scope, or referenceZone missing', () => {
+    test('reference deselected, reference scope, or referenceZone missing', async () => {
       expect(buildReferenceComparisonsContainer({ inclusions: { includeSensors: false } })).toMatchObject({
         status: 'not_included',
         reason: 'deselected'
       });
+      await expect(buildReferenceComparisonsContainerAsync({ inclusions: { includeSensors: false } }))
+        .resolves.toMatchObject({ status: 'not_included', reason: 'deselected' });
       expect(buildReferenceComparisonsContainer({ isReference: true })).toMatchObject({
         status: 'not_included',
         reason: 'reference_scope'
@@ -555,7 +566,7 @@ describe('report-changes-climate module', () => {
       });
     });
 
-    test('computes reference all available, partial, and all unavailable comparisons', () => {
+    test('computes reference all available, partial, and all unavailable comparisons with row-wise async parity', async () => {
       const startMs = period.startMs;
       const day2Start = startMs + 86400000;
       const makeAvailData = () => ({
@@ -582,16 +593,20 @@ describe('report-changes-climate module', () => {
           series: [{ series_id: 'amb-1', metrics: { temp_c: { _seriesData: makeAvailData() }, humidity_pct: { _seriesData: makeAvailData() } } }]
         }]
       };
-      const resAll = buildReferenceComparisonsContainer({
+      const allAvailArgs = {
         referenceZone: { id: 'ambient', name: 'Room Ambient' },
         ambientEvidence: allAvail,
         period,
         timezone: 'Etc/UTC',
         inclusions: { includeSensors: true }
-      });
+      };
+      const resAll = buildReferenceComparisonsContainer(allAvailArgs);
       expect(resAll.status).toBe('available');
       expect(resAll.source_id).toBe('ambient');
       expect(resAll.source_name).toBe('Room Ambient');
+      const referenceYields = jest.fn(async () => {});
+      await expect(buildReferenceComparisonsContainerAsync(allAvailArgs, referenceYields)).resolves.toEqual(resAll);
+      expect(referenceYields).toHaveBeenCalledTimes(1);
 
       // Partial
       const partialEvidence = {
@@ -651,8 +666,8 @@ describe('report-changes-climate module', () => {
   });
 
   describe('buildReportChanges complete integration', () => {
-    test('builds climate, reference, and configuration containers together with defaults', () => {
-      const res = buildReportChanges({
+    test('builds climate, reference, and configuration containers together with sync and async parity', async () => {
+      const args = {
         period,
         baseline: {
           enclosure_change_log: [
@@ -662,11 +677,14 @@ describe('report-changes-climate module', () => {
         inclusions: { includeSensors: true, includePlants: true },
         terrarium: { id: 't1', has_sensors: true },
         referenceZone: { id: 'ambient', name: 'Ambient Reference' }
-      });
+      };
+      const res = buildReportChanges(args);
+      const asyncRes = await buildReportChangesAsync(args, async () => {});
       expect(res.climate).toBeDefined();
       expect(res.reference).toBeDefined();
       expect(res.configuration).toBeDefined();
       expect(res.configuration.status).toBe('available');
+      expect(asyncRes).toEqual(res);
     });
   });
 });

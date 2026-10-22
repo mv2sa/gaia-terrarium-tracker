@@ -169,10 +169,10 @@ describe('Keeper AI selected-model input ceiling', () => {
       expect(LIMITS.INPUT_TOKENS).toBeUndefined();
       expect(LIMITS.OUTPUT_TOKENS).toBe(2000);
       expect(LIMITS.FOLLOWUPS).toBeUndefined();
-      // Budget policy change only: grounding/editorial/compatibility identities are unchanged.
-      expect(PROMPT_VERSION).toBe('keeper-ai-turn-v5');
+      // Token-budget assertions do not define prompt or validation compatibility.
+      expect(PROMPT_VERSION).toBe('keeper-ai-turn-v6');
       expect(SCHEMA_VERSION).toBe('keeper-ai-response-v2');
-      expect(VALIDATION_CONTRACT_VERSION).toBe('keeper-ai-validation-v3');
+      expect(VALIDATION_CONTRACT_VERSION).toBe('keeper-ai-validation-v4');
       expect(INVENTORY_VERSION).toBe('keeper-inventory-v1');
     });
   });

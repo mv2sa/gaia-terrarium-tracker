@@ -81,10 +81,13 @@ uses none. A dispatched review can consume requests even when its answer is reje
   the saved model first.** directly in the alert, distinguishing the failed action from the persistent
   prerequisite without burying the explanation in details. Local guards name the accurate key,
   saved-model, selection or test prerequisite. The switch retains server-confirmed state.
-- Finding titles/details must use their own cited evidence. Answer, limitation and manual-check prose
-  may use the union of explicitly cited findings and `approved_source_views`, never every pinned fact
-  implicitly. An exact recorded value is not rejected merely because its citation appears only among
-  approved source views; unknown citations still fail before quantity validation.
+- Finding titles/details keep their own citation scope. Each finding must carry at least one explicit
+  pinned ID; an exact scalar token in that same finding may add its validated ID to that finding's
+  returned `evidence_ids`. The ID must resolve in the immutable pinned projection and pass its existing
+  scalar inventory, sequence and unit checks; no other finding lends citations, and unknown declared
+  IDs still fail. Answer, limitation and manual-check prose may use only the union of normalized finding
+  citations and `approved_source_views`, never every pinned fact implicitly. An exact recorded value
+  is not rejected merely because its citation appears only among approved source views.
 - Quantity extraction follows closed mappings for actual report-producer fields and typed containers,
   including canonical decimal-string resident lengths and recorded telemetry statistics, durations and
   chronology. Notes, names, arbitrary metadata and question text never become numeric evidence.
@@ -131,12 +134,12 @@ and restart. Earlier prompt-bound receipts require the current compatibility tes
 
 ### Current typed-reference contract and compatibility
 
-The current prompt is **`keeper-ai-turn-v5`**, with public response schema v2,
-**`keeper-inventory-v1`** projection provenance and **`keeper-ai-validation-v3`** compatibility.
+The current prompt is **`keeper-ai-turn-v6`**, with public response schema v2,
+**`keeper-inventory-v1`** projection provenance and **`keeper-ai-validation-v4`** compatibility.
 Versions are defined once. Prompt version records provenance; editorial-only changes do not
 invalidate a matching receipt. Changes to grounding/validator meaning must advance compatibility.
 An inventory-version change requires an explicit compatibility decision and changes the snapshot
-hash. Legacy prompt-bound v3/v4 receipts report `contract_changed` once; key, model and usage remain
+hash. Earlier validation-v3 and prompt-bound v3/v4/v5 receipts report `contract_changed` once; key, model and usage remain
 saved, but the Owner must test and explicitly enable the materially changed contract. Matching
 current receipts survive navigation, restart, unchanged-model saves and identical-key saves; key/model changes still
 invalidate, including model A-to-B-to-A.
@@ -158,9 +161,14 @@ retained facts. Names, notes and arbitrary metadata never gain quantitative auth
 dates/counts/durations and non-statistic hourly-bin fields use the same closed producer mappings;
 the seven hourly statistics are mapped once. Primitive numeric arrays do not expand that authority.
 
-Each finding's references must belong to its own citations. Answer, limitations and manual-check
-references use only the union of explicitly cited findings and approved source views. Unknown,
-omitted and malformed references fail closed; no unresolved marker is published. A reference
+Each finding's references must belong to its own citations. A valid exact scalar token in that
+finding's own title or detail may supply the matching pinned ID as citation metadata for that
+finding; the validator adds it only after resolving the token against the pinned fact inventory and
+checking its exact index, unit and surrounding quantity rules. It never uses another finding's
+citation to validate a token. Answer, limitations and manual-check references use only the union of
+normalized finding citations and approved source views; top-level prose cannot derive an otherwise
+uncited ID. Unknown declared IDs, unknown/malformed tokens, and out-of-scope top-level references
+fail closed; no unresolved marker is published. A reference
 already includes its unit: adding a unit, sign, digit or concatenated reference is rejected. A direct
 ASCII hyphen is permitted only between two valid references with matching kind/unit; `to` and an
 en dash remain supported. Other curly braces or reference fragments in prose fail with
@@ -344,7 +352,7 @@ capacity, not a fixed application ceiling; it is unavailable when capability dat
     "model": "gemini-4-argon",
     "model_version": "gemini-4-argon",
     "generated_at": "2026-10-15T10:14:32.000Z",
-    "prompt_version": "keeper-ai-turn-v5",
+    "prompt_version": "keeper-ai-turn-v6",
     "schema_version": "keeper-ai-response-v2",
     "snapshot_id": "snap_9a8b7c6d5e"
   },
