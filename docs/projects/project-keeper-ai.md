@@ -1,9 +1,9 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: active
-current: "Reports feedback source #990 merged with exact gate; 3.16.8 reserved, publication and guarded deployment pending."
-next: "Review/gate/merge the reservation, publish the immutable image, then fresh target-bound security review and app-only delivery."
+status: paused
+current: "3.16.8/4b161aab deployed healthy with reviewed progress and Keeper fixes; Owner acceptance remains separate."
+next: "Owner checks 14-/90-day progress, approximate waits, mobile resume/download and Keeper behavior; preserve all unrelated holds."
 updated: "2026-10-22"
 ---
 
@@ -180,8 +180,8 @@ qualification before merge/publication. Live remains **3.16.7**, application for
 | --- | --- | --- |
 | PF-01 Truthful progress and Keeper corrections | Merged | Three public phases, whole-range real date cursor, approximate ETA, bounded polling/manual recovery, accordion and trusted-window quantity regressions. |
 | PF-02 Independent review and source qualification | Complete | Scoped reviews approved; all 39 commands passed; source merge tree equals the qualified tree. |
-| PF-03 Reservation and immutable publication | Reserved / not published | One ledger row for the exact source; independent reservation review and full gate remain. |
-| PF-04 Guarded image-only delivery and cleanup | Pending | Fresh baseline, actual target-bound identity/security approval/process seal, locked dry-run/apply and independent health/rollback checks required. |
+| PF-03 Reservation and immutable publication | Complete | Reviewed/gated reservation #991 merged; both published namespaces and platform identities independently verified. |
+| PF-04 Guarded image-only delivery and cleanup | Delivered / closeout | Fresh baseline, target-bound security approval/seal, locked dry-run/apply and independent postchecks pass; gated closeout and clean-lane removal remain. |
 | PF-05 Owner verification | Separate / pending | Keep issue #983 open; physical-device progress/ETA and actual-provider reliability are not established by synthetic tests or deployment. |
 
 Private preparation derives a new image-only draft from the prior reviewed lineage without modifying
@@ -189,6 +189,67 @@ old evidence, live configuration or data. No final identity/approval/seal is reu
 fresh target-bound security approval and the existing Owner app-only authority must precede apply;
 deployment does not constitute Owner acceptance. No private provider/report/key inspection, remote
 model request, AI enablement, schema/data rewrite or unrelated hardware/recovery activation occurred.
+
+## 3.16.8 publication, guarded delivery and Owner handoff (2026-10-22)
+
+[Reservation PR #991](https://github.com/mv2sa/terrarium-tracker/pull/991) merged as
+`62078070bfd24f6116abee6b2cbbe7c6a68411c6`, matching qualified tree
+`5293dc07e842477481c05b57562401b28131fb5a` from head
+`6b9bba7cc9cfe7e5daabcef59fd0146c2b2b4d9f`. Its **39 exact commands**, **266 smoke cases** and
+all **95 blocking visuals** passed, and the official coordinator verified receipt reuse. Receipt
+SHA-256 `bdcb93f3270294acdb3aef948c3067220f99f096e5bb2158b0befeacd609fd8b`; log SHA-256
+`80891d0c43b86b0281e394192cd2ae5a6a54397a28e50b6156d4d1fcca4dcd56`. Its source-bound
+[hosted run](https://github.com/mv2sa/terrarium-tracker/actions/runs/39742854917) was also refused by
+the explicit account-billing limit before execution, not a hosted pass.
+
+The normal publisher built the reserved application source `4b161aab`, not the dirty primary
+checkout. Parent independently verified `ghcr.io/mv2sa/terrarium-tracker` and the Gaia namespace:
+
+- Version **3.16.8**, revision `4b161aabb1e1fd8d59202b3c1e18a196036a8c32`, application format **2**.
+- Index `sha256:004d4390aae1d08b434a3be0fb680dc2ce956346e9b68a2eb9488dfc8575b039`.
+- amd64 `sha256:098f2549cab4ea396e454607d27398807f35c6878397b4484c73350ff9b5f45b`.
+- arm64 `sha256:932a5c3b59eac9a3a872775929d7d82d7abe4dc91ae5d6422035ecd01053c9ee`.
+
+The new private rollout retained the old evidence/rollback lineage. Parent reran all **257** tests
+with **zero skips**, strict fresh 18-field baseline agreement, and the exact seven allowed pin-leaf
+changes. Final independent target-bound security review approved the actual helper, envelope, pins,
+baseline and identity hashes. Identity SHA-256:
+`1623f9ad04527750b36dce79091106c9b039a4847c5a24c3e65cf45c0795a0d0`. Only after terminal review
+approval did the parent record a new process seal under the existing Owner app-only objective;
+review output itself granted no authority. Unchanged reviewed hashes, strict preflight and the seal
+chain passed immediately before locked dry-run and again before apply. The transaction changed only
+the immutable image-reference line and recreated the app; its evidence and locks settled cleanly.
+
+Independent parent postchecks confirm the actual target digest is running **healthy**, with **zero
+restarts**, user **10001:10001**, **nine mounts**, and **one network at MTU 1280**. Mount, port and
+restart-policy fingerprints match the fresh baseline; all **17 changed shipped source files** match
+the reserved Git source. An opaque byte comparison confirms only the image-reference line changed
+and all unrelated environment bytes are preserved. Raw environment values were never displayed or
+retained in the verification record. Postcheck SHA-256:
+`5dc40e37db893c48d54d6e75395c639ecb9a8823bcf703aa85b6dc5b5e6bc2e6`.
+
+Rollback **3.16.7 / `6fd2aee181ab6516d22f96a317b5000e7430960a` / index
+`sha256:d32107f2eadb090d5bfd2ecc7e397f6100ff7a15cc240ed6da84d6fa93b67590`**, format 2, remains
+available with the private mode-0600 pre-deploy environment backup and journals. No rollback rehearsal,
+schema downgrade, data restoration, provider call, private key/report inspection, automatic AI
+enablement, hardware/recovery/backup activation or other held operation occurred. Primary `master`
+is current with unrelated recovery edits/artwork preserved. Both proven-merged branches are deleted
+locally/remotely; the clean closeout lane is removed without force only after review, exact gate and
+merge. The reviewed scripts do not consume the process seal; parent workflow enforces that record.
+
+**Owner checks remain separate; issue #983 stays open:** reload, generate the reported 14-/90-day
+ranges, check the actual date cursor/three phases and approximate remaining time, then on the affected
+device check keyboard recovery, background/resume, saved snapshot and complete exact download. Check
+the normalized Keeper Settings disclosure and the reported presets/supporting facts using existing
+matching validation; this release does not request a redundant test. Other unsupported quantities
+still reject. Report static diagnostic/validation-state codes and usage only, not keys, private
+report values, raw rejected responses or transcripts. Deployment and synthetic tests do not establish
+physical-device, real-Pi performance or actual-provider acceptance.
+
+Two separately scoped follow-ups remain non-blocking: first-run reports lack installation-timezone
+bounds until a saved snapshot is known, so their calibrated countdown is not date-refined; the
+test-only shared rollout fixture should be hash-pinned or privately copied in a future rollout.
+Neither authorizes unrelated implementation or changes to the current production/operational holds.
 
 ## Post-3.16.6 validation, token and progress recurrence
 
