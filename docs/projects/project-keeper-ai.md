@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "3.16.7 feedback candidate: implementation and independent delta review approved; exact full gate pending."
-next: "Run the exact gate, then PR/merge, reserve/publish, guarded app-only deployment and safe cleanup."
+current: "Reports feedback source #990 merged with exact gate; 3.16.8 reserved, publication and guarded deployment pending."
+next: "Review/gate/merge the reservation, publish the immutable image, then fresh target-bound security review and app-only delivery."
 updated: "2026-10-22"
 ---
 
@@ -150,6 +150,45 @@ All three blocking visual commands passed the parent preflight without baseline 
 **11/11** again after removing the misleading GET assertions. This closes the known focused
 verification gaps, not the exact-candidate gate: the final staged source/test/documentation tree is
 being qualified again with the reviewed-design assertion before any commit or release.
+
+## 3.16.8 qualified source and release reservation (2026-10-22)
+
+[Source PR #990](https://github.com/mv2sa/terrarium-tracker/pull/990) merged as
+`4b161aabb1e1fd8d59202b3c1e18a196036a8c32`; its tree exactly matches qualified tree
+`acc8f18ff15479c698783ae46704892457cad1ea` from head
+`57c9de875e64facc7f1f1e09513c022451b8ed91`. All **39 exact local commands** passed, including
+strict backend/expanded coverage, **266 smoke cases** and **95 blocking visual cases**. The official
+coordinator verified receipt reuse after commit. Receipt SHA-256:
+`521d9be2289ddb1f53b5339b06172ce4e10306e881dcbae5eb3ef7c4a4e74d65`; full-gate log SHA-256:
+`4ab45ac909dc831c6ef5de5bd850437ee748e4547dad0000cdff1a74abf06ee2`. Earlier failed runs remain
+failed evidence. Independent integrated, corrective, quantity and accordion reviews are approved.
+
+The source-bound [hosted CI run](https://github.com/mv2sa/terrarium-tracker/actions/runs/39737758041)
+was refused before execution: all four jobs contain zero steps, and the annotation explicitly cites
+account payment/spending limits. It is not a hosted pass or a code-test failure. Remote `master`
+remains unprotected with no PR checks; no applicable protected check was bypassed. Local exact
+acceptance remains mandatory under repository policy, and hosted billing remains an external limit.
+
+The primary checkout was fast-forwarded to the verified source merge while preserving its unrelated
+recovery changes and artwork. The proven-merged source branch was deleted locally/remotely; the
+isolated worktree continues on the reservation branch. Official dry-run and apply verified both
+version tags absent and appended exactly one **3.16.8** reservation for the actual merged source,
+preserving all previous ledger bytes. This reservation still needs independent review and exact
+qualification before merge/publication. Live remains **3.16.7**, application format **2**.
+
+| Milestone | State | Evidence / next boundary |
+| --- | --- | --- |
+| PF-01 Truthful progress and Keeper corrections | Merged | Three public phases, whole-range real date cursor, approximate ETA, bounded polling/manual recovery, accordion and trusted-window quantity regressions. |
+| PF-02 Independent review and source qualification | Complete | Scoped reviews approved; all 39 commands passed; source merge tree equals the qualified tree. |
+| PF-03 Reservation and immutable publication | Reserved / not published | One ledger row for the exact source; independent reservation review and full gate remain. |
+| PF-04 Guarded image-only delivery and cleanup | Pending | Fresh baseline, actual target-bound identity/security approval/process seal, locked dry-run/apply and independent health/rollback checks required. |
+| PF-05 Owner verification | Separate / pending | Keep issue #983 open; physical-device progress/ETA and actual-provider reliability are not established by synthetic tests or deployment. |
+
+Private preparation derives a new image-only draft from the prior reviewed lineage without modifying
+old evidence, live configuration or data. No final identity/approval/seal is reused. Publication,
+fresh target-bound security approval and the existing Owner app-only authority must precede apply;
+deployment does not constitute Owner acceptance. No private provider/report/key inspection, remote
+model request, AI enablement, schema/data rewrite or unrelated hardware/recovery activation occurred.
 
 ## Post-3.16.6 validation, token and progress recurrence
 
