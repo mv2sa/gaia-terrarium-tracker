@@ -338,14 +338,16 @@ describe('Manual and background recovery interactions', () => {
     ctx.deps.requestReportProgress.mockReturnValueOnce(reading.promise).mockImplementation(async () => progress('saved'));
     const check = element('btn-reload-report');
     check.focus();
-    await vi.advanceTimersByTimeAsync(10950); // Background read started at 1s; its 10s deadline is almost due.
+    await vi.advanceTimersByTimeAsync(2950); // Background read started at 1s; its 2s poll deadline is almost due.
     expect(check.disabled).toBe(false);
     expect(document.activeElement).toBe(check);
     check.click();
     const joined = ctx.state.reportsView.checkPromise;
-    await vi.advanceTimersByTimeAsync(49);
+    await vi.advanceTimersByTimeAsync(50); // 3000ms: the original 2s background budget passes without aborting the upgraded check.
     expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
-    await vi.advanceTimersByTimeAsync(1); await joined;
+    await vi.advanceTimersByTimeAsync(9949); // 9999ms into the 10s CHECK_MS extension.
+    expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
+    await vi.advanceTimersByTimeAsync(1); await joined; // 10000ms: the upgraded CHECK_MS budget times out.
     expect(check.disabled).toBe(false);
     expect(element('reports-snapshot-status').textContent).toBe('Could not check the saved report. Try again.');
     expect(element('reports-snapshot-status').getAttribute('aria-live')).toBe('polite');
@@ -365,6 +367,103 @@ describe('Manual and background recovery interactions', () => {
     expect(element('reports-status').textContent).toContain('Report ready and saved');
     expect(element('reports-error').hidden).toBe(true);
     expect(ctx.state.reportsView.pending).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('extends a background progress check upgraded during pending GET to CHECK_MS so requestLatestReport survives past the 2s budget', async () => {
+    vi.useFakeTimers();
+    const hydrationReads = ctx.deps.requestLatestReport.mock.calls.length;
+    const body = deferred(), progressReading = deferred(), latestReading = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const attempt = ctx.state.reportsView.pending;
+    const id = attempt.reportId;
+
+    ctx.deps.requestReportProgress.mockReturnValue(progressReading.promise);
+    ctx.deps.requestLatestReport.mockReturnValue(latestReading.promise);
+
+    // Background progress-only check starts at 1000ms with a 2s budget.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    expect(ctx.state.reportsView.check.manual).toBe(false);
+    expect(ctx.state.reportsView.check.includeLatest).toBe(false);
+
+    // Upgrades same check manually while progress GET is still pending.
+    await vi.advanceTimersByTimeAsync(500); // 1500ms
+    const check = element('btn-reload-report');
+    check.focus(); check.click();
+    const worker = ctx.state.reportsView.checkPromise;
+    expect(ctx.state.reportsView.check.manual).toBe(true);
+    expect(ctx.state.reportsView.check.includeLatest).toBe(true);
+    expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
+    expect(check.disabled).toBe(true);
+
+    // Progress GET resolves, initiating requestLatestReport on the upgraded single-flight worker.
+    progressReading.resolve(progress('generating', { stage: 'calculation', pct: 45 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(hydrationReads + 1);
+
+    // Let requestLatestReport remain pending past the original 2s deadline (which was at t=3000ms).
+    // From t=1500ms, advance 2000ms to t=3500ms (500ms past the original 2s deadline).
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
+    expect(element('reports-snapshot-status').textContent).not.toContain('Could not check');
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(hydrationReads + 1);
+    expect(check.disabled).toBe(true);
+    expect(ctx.state.reportsView.checkPromise).toBe(worker);
+
+    // Resolves and verifies normal status and cleanup.
+    latestReading.resolve(snapshot(report(), { report_id: id }));
+    await worker;
+    expect(check.disabled).toBe(false);
+    expect(element('reports-snapshot-status').hidden).toBe(true);
+    expect(element('reports-status').textContent).toContain('Report ready and saved');
+    expect(ctx.state.reportsView.pending).toBeNull();
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    body.resolve(snapshot(report(), { report_id: id }));
+    await pending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('allocates the full CHECK_MS budget to direct manual includeLatest checks during pending POST so requests past 2s succeed', async () => {
+    vi.useFakeTimers();
+    const hydrationReads = ctx.deps.requestLatestReport.mock.calls.length;
+    const body = deferred(), reading = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const attempt = ctx.state.reportsView.pending;
+    const id = attempt.reportId;
+
+    ctx.deps.requestReportProgress.mockResolvedValue(progress('generating', { stage: 'acquisition', pct: 10 }));
+    ctx.deps.requestLatestReport.mockReturnValue(reading.promise);
+
+    const check = element('btn-reload-report');
+    check.focus(); check.click();
+    const worker = ctx.state.reportsView.checkPromise;
+    expect(ctx.state.reportsView.check.manual).toBe(true);
+    expect(ctx.state.reportsView.check.includeLatest).toBe(true);
+    expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
+
+    // Advance 3000ms (> 2s) while requestLatestReport is pending.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
+    expect(element('reports-snapshot-status').textContent).not.toContain('Could not check');
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(hydrationReads + 1);
+
+    reading.resolve(snapshot(report(), { report_id: id }));
+    await worker;
+    expect(check.disabled).toBe(false);
+    expect(element('reports-snapshot-status').hidden).toBe(true);
+    expect(element('reports-status').textContent).toContain('Report ready and saved');
+    expect(ctx.state.reportsView.pending).toBeNull();
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    body.resolve(snapshot(report(), { report_id: id }));
+    await pending;
+    await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

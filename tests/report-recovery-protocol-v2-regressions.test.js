@@ -339,7 +339,7 @@ describe('Report Recovery & Progress Protocol v2 Regressions Test Suite', () => 
       }
       // Reached 100 on durable commit
       expect(recordedSteps.at(-1).pct).toBe(100);
-      expect(recordedSteps.at(-1).stage).toBe('saving');
+      expect(recordedSteps.at(-1).stage).toBe('assembly');
     });
   });
 
@@ -541,7 +541,7 @@ describe('Report Recovery & Progress Protocol v2 Regressions Test Suite', () => 
         referenceZoneId: 'room-ref'
       });
 
-      // Stream partial chunk reaching 17%
+      // Stream partial chunk reaching 22%
       tracker({
         target: 'reference',
         terrariumId: 'room-ref',
@@ -551,11 +551,11 @@ describe('Report Recovery & Progress Protocol v2 Regressions Test Suite', () => 
         endISO: '2026-10-05T00:00:00Z',
         hasMore: true
       });
-      expect(calls.at(-1)[2]).toBe(17);
+      expect(calls.at(-1)[2]).toBe(22);
 
-      // Receiving empty payload {} MUST NOT jump to 60%! MUST stay at 17%!
+      // Receiving empty payload {} MUST NOT jump to completion! MUST stay at 22%!
       tracker({});
-      expect(calls.at(-1)[2]).toBe(17);
+      expect(calls.at(-1)[2]).toBe(22);
 
       // Composed legitimate empty: explicit hasMore === false with 0 rows
       const emptyCalls = [];
@@ -567,7 +567,7 @@ describe('Report Recovery & Progress Protocol v2 Regressions Test Suite', () => 
         rowCount: 0,
         hasMore: false
       });
-      expect(emptyCalls.at(-1)[2]).toBe(60); // explicit completion reaches 60
+      expect(emptyCalls.at(-1)[2]).toBe(80); // explicit completion reaches 80
     });
 
     test('6) withGeneration admission initializes active metadata before first await; deferred store read sees generating', async () => {

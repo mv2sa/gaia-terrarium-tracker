@@ -1,0 +1,51 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setupSettingsCollapsibles } from '../../public/app/features/settings/state.js';
+
+afterEach(() => { document.body.replaceChildren(); });
+
+describe('Keeper Settings accordion sizing preserves the shared disclosure contract', () => {
+  it('keeps its name, decorative sprout, caret and controlled content when collapsed', () => {
+    document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
+    const section = document.getElementById('keeper-ai-settings-section');
+    const icon = section.querySelector('[data-icon="keeper-ai"]');
+    const children = [...section.children].slice(1);
+    setupSettingsCollapsibles();
+    const toggle = section.querySelector('.settings-section-toggle');
+    const content = section.querySelector('.settings-section-content');
+    expect(toggle.textContent.trim()).toBe('Keeper AI');
+    expect(toggle.type).toBe('button');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.getAttribute('aria-controls')).toBe(content.id);
+    expect(content.hidden).toBe(true);
+    expect([...content.children]).toEqual(children);
+    expect(toggle.querySelector('[data-icon="keeper-ai"]')).toBe(icon);
+    expect(icon.getAttribute('aria-hidden')).toBe('true');
+    expect(toggle.lastElementChild.classList.contains('settings-section-caret')).toBe(true);
+    expect(toggle.lastElementChild.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('preserves every expanded content node, form value and action through a collapse round trip', () => {
+    document.body.innerHTML = readFileSync('public/html/10-tab-settings-system-engine-oracle.html', 'utf8');
+    setupSettingsCollapsibles();
+    const section = document.getElementById('keeper-ai-settings-section');
+    const toggle = section.querySelector('.settings-section-toggle');
+    const content = section.querySelector('.settings-section-content');
+    const nodes = [...content.querySelectorAll('*')];
+    const limit = document.getElementById('keeper-daily-limit');
+    limit.value = '37';
+    for (let cycle = 0; cycle < 2; cycle++) {
+      toggle.click();
+      expect(content.hidden).toBe(false);
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect([...content.querySelectorAll('*')]).toEqual(nodes);
+      expect(limit.value).toBe('37');
+      toggle.click();
+      expect(content.hidden).toBe(true);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    }
+    setupSettingsCollapsibles();
+    expect(section.querySelectorAll('.settings-section-toggle')).toHaveLength(1);
+    expect(section.querySelectorAll('.settings-section-content')).toHaveLength(1);
+  });
+});

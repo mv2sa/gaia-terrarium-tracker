@@ -188,8 +188,53 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
         completed_units: 3,
         total_units: 10,
         unit: 'work_items',
+        cursor_date: null,
         elapsed_ms: 1500
       });
+    });
+
+    test('exposes an actual timestamp-derived cursor_date during acquisition and omits it otherwise', async () => {
+      const activeMap = new Map();
+      activeMap.set('test-encl:rep-cursor', {
+        step: 1,
+        total_steps: 3,
+        action: 'Reading enclosure history through 2026-10-03',
+        stage: 'acquisition',
+        pct: 45,
+        completed_units: 900,
+        total_units: null,
+        unit: 'history_rows',
+        cursor_date: '2026-10-03',
+        started_at: 1000
+      });
+
+      const generating = await getReportProgressV2({
+        activeReportProgress: activeMap,
+        terminalReceipts: new Map(),
+        reportLatestStore: null,
+        dateFactory: () => new Date(2500),
+        scope: { id: 'test-encl', kind: 'enclosure' },
+        reportId: 'rep-cursor'
+      });
+      expect(generating.cursor_date).toBe('2026-10-03');
+      expect(generating.stage).toBe('acquisition');
+      expect(generating.step).toBe(1);
+      expect(generating.total_steps).toBe(3);
+
+      // A record without a cursor never fabricates one.
+      activeMap.set('test-encl:rep-nocursor', {
+        step: 2, total_steps: 3, action: 'Calculating', stage: 'calculation',
+        pct: 84, completed_units: 1, total_units: 2, unit: 'windows', started_at: 1000
+      });
+      const noCursor = await getReportProgressV2({
+        activeReportProgress: activeMap,
+        terminalReceipts: new Map(),
+        reportLatestStore: null,
+        dateFactory: () => new Date(2500),
+        scope: { id: 'test-encl', kind: 'enclosure' },
+        reportId: 'rep-nocursor'
+      });
+      expect(noCursor.cursor_date).toBeNull();
     });
 
     test('returns terminal receipts for saved, failed, and uncertain outcomes', async () => {
@@ -447,8 +492,8 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
         endISO: '2026-10-05T00:00:00Z',
         hasMore: true
       });
-      // ref ratio = 0.5, enc ratio = 0; combined = 0.25; pct = Math.round(2 + 0.25 * 58) = 17
-      expect(calls.at(-1)[2]).toBe(17);
+      // ref ratio = 0.5, enc ratio = 0; combined = 0.25; pct = Math.round(2 + 0.25 * 78) = 22
+      expect(calls.at(-1)[2]).toBe(22);
       expect(calls.at(-1)[4].completed_units).toBe(200);
 
       // 2. Reference completes (100% of reference window)
@@ -461,8 +506,8 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
         endISO: '2026-10-05T00:00:00Z',
         hasMore: false
       });
-      // ref ratio = 1.0, enc ratio = 0; combined = 0.5; pct = Math.round(2 + 0.5 * 58) = 31
-      expect(calls.at(-1)[2]).toBe(31);
+      // ref ratio = 1.0, enc ratio = 0; combined = 0.5; pct = Math.round(2 + 0.5 * 78) = 41
+      expect(calls.at(-1)[2]).toBe(41);
       expect(calls.at(-1)[4].completed_units).toBe(500);
 
       // 3. Enclosure now starts (25% of enclosure window)
@@ -474,8 +519,8 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
         endISO: '2026-10-05T00:00:00Z',
         hasMore: true
       });
-      // ref ratio = 1.0, enc ratio = 0.25; combined = (1 + 0.25)/2 = 0.625; pct = Math.round(2 + 0.625 * 58) = 38
-      expect(calls.at(-1)[2]).toBe(38);
+      // ref ratio = 1.0, enc ratio = 0.25; combined = (1 + 0.25)/2 = 0.625; pct = Math.round(2 + 0.625 * 78) = 51
+      expect(calls.at(-1)[2]).toBe(51);
       expect(calls.at(-1)[4].completed_units).toBe(600); // 500 ref + 100 enc
 
       // 4. Enclosure completes (100% of enclosure window)
@@ -487,8 +532,8 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
         endISO: '2026-10-05T00:00:00Z',
         hasMore: false
       });
-      // combined = (1 + 1)/2 = 1.0; pct = 60
-      expect(calls.at(-1)[2]).toBe(60);
+      // combined = (1 + 1)/2 = 1.0; pct = 80
+      expect(calls.at(-1)[2]).toBe(80);
       expect(calls.at(-1)[4].completed_units).toBe(1100);
 
       // Verify strict monotonicity across all updates
@@ -512,8 +557,8 @@ describe('Report Recovery & Progress Protocol v2 Test Suite', () => {
         rowCount: 0,
         failed: true
       });
-      // Failed ratio treated as 1, combined = (0 + 1)/2 = 0.5; pct = 31
-      expect(calls.at(-1)[2]).toBe(31);
+      // Failed ratio treated as 1, combined = (0 + 1)/2 = 0.5; pct = 41
+      expect(calls.at(-1)[2]).toBe(41);
       expect(calls.at(-1)[1]).toBe('Reference acquisition unavailable');
     });
   });

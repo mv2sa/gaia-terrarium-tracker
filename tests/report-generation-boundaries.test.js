@@ -159,8 +159,8 @@ test.each(['removed', 'partial'])('real compilation retains its completed ledger
   await service.generateLatestReport(paths, { sensors: 'false', reportId: 'retained-ledger' }, paths.terrarium.id);
   const saving = trace.find(record => record.action === 'Saving report');
   const saved = trace.find(record => record.action === 'Report saved');
-  expect(saving).toMatchObject({ completed: 1, total: 2, unit: 'work_items', durable: false });
-  expect(saved).toMatchObject({ pct: 100, completed: 2, total: 2, unit: 'work_items', durable: true });
+  expect(saving).toMatchObject({ completed: 7, total: 8, unit: 'work_items', durable: false });
+  expect(saved).toMatchObject({ pct: 100, completed: 8, total: 8, unit: 'work_items', durable: true });
   for (let i = 1; i < trace.length; i++) expect(trace[i].pct).toBeGreaterThanOrEqual(trace[i - 1].pct);
   expect(trace.filter(record => !record.durable).every(record => record.pct < 100)).toBe(true);
   expect(executionLedger.sealed).toBe(true);

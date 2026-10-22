@@ -2,14 +2,10 @@ import { validateSnapshot } from './view-model.js';
 import { renderProgress } from './progress.js';
 import { currentAttempt, finishAttempt, scopeReady, updateReportControls, workspaceKey } from './state.js';
 import { failAttempt, observeAttempt } from './recovery.js';
+import { estimateLabel, initialEstimate, installationDate } from './estimates.js';
 
 export { clearResult, workspaceKey } from './state.js';
 const DEADLINE_MS = 20 * 60 * 1000;
-
-function elapsed(ms) {
-  const seconds = Math.floor(ms / 1000);
-  return seconds < 60 ? `${seconds}s elapsed` : `${Math.floor(seconds / 60)}m ${seconds % 60}s elapsed`;
-}
 
 export async function generateReport(ctx, selection, { acknowledged = false } = {}) {
   const view = ctx.state.reportsView;
@@ -22,7 +18,7 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   view.latestCancel?.();
   const generation = ++view.generation;
   const startedAt = Date.now();
-  const attempt = { scopeId: selection.scopeId, workspace: workspaceKey(ctx), startedAt, postInFlight: true,
+  const attempt = { scopeId: selection.scopeId, workspace: workspaceKey(ctx), startedAt, lastProgressAt: startedAt, postInFlight: true,
     reportId: globalThis.crypto?.randomUUID?.() || `${startedAt.toString(36)}-${generation}-${Math.random().toString(36).slice(2)}` };
   view.pending = attempt;
   view.saveUncertain = true;
@@ -30,6 +26,9 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   ctx.state.dataReportGenerating = true;
   const doc = ctx.deps.document;
   const clockStartedAt = doc.defaultView.performance.now();
+  attempt.elapsed = () => Math.max(0, doc.defaultView.performance.now() - clockStartedAt);
+  // Local cancellation detaches the waiter, not the already-dispatched generation POST.
+  // Every bounded progress/check GET owns a separate, abortable controller.
   const controller = new AbortController();
   let rejectWait;
   const interrupted = new Promise((_, reject) => { rejectWait = reject; });
@@ -38,22 +37,28 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
     else attempt.stopPost();
   }, DEADLINE_MS);
   const clock = setInterval(() => {
-    if (currentAttempt(ctx, attempt)) {
-      const duration = doc.defaultView.performance.now() - clockStartedAt;
-      const timer = doc.getElementById('reports-progress-elapsed');
-      const text = elapsed(duration);
-      if (timer.textContent !== text) timer.textContent = text;
-      renderProgress(doc, {}, { activityMs: duration });
+    if (!currentAttempt(ctx, attempt)) {
+      attempt.stopObservation?.();
+      attempt.stopProgress?.();
+      attempt.stopPost();
+      return;
     }
+    const outage = Date.now() - attempt.lastProgressAt >= 15000;
+    const notice = doc.getElementById('reports-progress-notice');
+    if (notice.hidden === outage) notice.hidden = !outage;
+    renderProgress(doc, {}, { activityMs: attempt.elapsed(), outage });
   }, 250);
-  const cleanup = () => { clearTimeout(deadline); clearInterval(clock); controller.abort(); };
+  const cleanup = () => { clearTimeout(deadline); clearInterval(clock); };
   attempt.stopPost = () => { attempt.postInFlight = false; cleanup(); rejectWait(Object.assign(new Error('Report interrupted'), { code: 'REPORT_CANCELLED' })); };
   view.cancel = () => { attempt.stopObservation?.(); attempt.stopPost(); };
   doc.getElementById('reports-error').hidden = true;
   doc.getElementById('reports-error').textContent = '';
   doc.getElementById('reports-progress').hidden = false;
-  renderProgress(doc, {}, { reset: true, range: selection.range });
-  doc.getElementById('reports-progress-elapsed').textContent = '0s elapsed';
+  renderProgress(doc, {}, { reset: true, range: selection.range, sensors: selection.sections.sensors !== false,
+    today: installationDate(startedAt, view.installationTimezone) });
+  const estimate = doc.getElementById('reports-generation-help');
+  estimate.textContent = estimateLabel(initialEstimate(selection.range));
+  estimate.hidden = true;
   doc.getElementById('reports-progress-notice').hidden = true;
   doc.getElementById('reports-status').textContent = '';
   doc.getElementById('reports-status').hidden = true;

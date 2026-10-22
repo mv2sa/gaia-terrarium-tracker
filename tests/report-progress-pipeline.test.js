@@ -21,6 +21,9 @@ const {
 const {
   createTelemetryProgressTracker
 } = require('../lib/diagnostic-telemetry-presentation');
+const {
+  calculateScanRatio
+} = require('../lib/report-work-pipeline');
 
 describe('Reports Progress Pipeline Integration', () => {
   const AS_OF = '2026-10-15T12:00:00.000Z';
@@ -271,8 +274,8 @@ describe('Reports Progress Pipeline Integration', () => {
       // Check final state before cleanup
       const currentProgress = getReportProgressExact(activeProgressMap, () => new Date(AS_OF), terrarium.id, reportId);
       expect(currentProgress.status).toBe('generating');
-      expect(currentProgress.pct).toBe(93);
-      expect(currentProgress.stage).toBe('formatting');
+      expect(currentProgress.pct).toBe(95);
+      expect(currentProgress.stage).toBe('assembly');
     });
 
     test('when terrarium has no sensors enabled or reference only without allowReference', async () => {
@@ -493,10 +496,241 @@ describe('Reports Progress Pipeline Integration', () => {
       expect(refFail).toBeDefined();
       expect(refFail.hasMore).toBe(false);
 
-      // Tracker emitted honest terminal failure label and completed acquisition at 60% without stranding at 50%
+      // Tracker emitted honest terminal failure label and completed acquisition at 80% without stranding at 50%
       const terminalCall = trackerCalls.find(c => c[1] === 'Reference acquisition unavailable');
       expect(terminalCall).toBeDefined();
-      expect(trackerCalls.at(-1)[2]).toBe(60);
+      expect(trackerCalls.at(-1)[2]).toBe(80);
     });
+  });
+});
+
+describe('createTelemetryProgressTracker structured combinations', () => {
+  test('enclosure + reference combining streams monotonically without ratio reset', () => {
+    const calls = [];
+    const setProgress = (...args) => calls.push(args);
+    const tracker = createTelemetryProgressTracker(setProgress, true, { hasReference: true, referenceZoneId: 'room-z' });
+
+    // Enclosure first page (25% scan of enclosure)
+    tracker({
+      target: 'enclosure',
+      rowCount: 100,
+      currentTimestamp: '2026-10-02T00:00:00Z',
+      startISO: '2026-10-01T00:00:00Z',
+      endISO: '2026-10-05T00:00:00Z',
+      hasMore: true
+    });
+    // combined = 0.25 / 2 = 0.125; pct = Math.round(2 + 0.125 * 78) = 12
+    const c1 = calls[calls.length - 1];
+    expect(c1[1]).toBe('Reading enclosure history through 2026-10-02');
+    expect(c1[2]).toBe(12);
+    expect(c1[3]).toBe(3);
+    expect(c1[4].completed_units).toBe(100);
+    expect(c1[4].cursor_date).toBe('2026-10-02');
+
+    // Enclosure completes (100% scan of enclosure)
+    tracker({
+      target: 'enclosure',
+      rowCount: 400,
+      currentTimestamp: '2026-10-05T00:00:00Z',
+      startISO: '2026-10-01T00:00:00Z',
+      endISO: '2026-10-05T00:00:00Z',
+      hasMore: false
+    });
+    // combined = (1 + 0) / 2 = 0.5; pct = Math.round(2 + 0.5 * 78) = 41
+    const c2 = calls[calls.length - 1];
+    expect(c2[1]).toBe('Enclosure history scan complete');
+    expect(c2[2]).toBe(41);
+    expect(c2[4].completed_units).toBe(400);
+    expect(c2[4].cursor_date).toBe('2026-10-05');
+
+    // Reference begins: even at start, pct NEVER drops below 41!
+    tracker({
+      target: 'reference',
+      terrariumId: 'room-z',
+      rowCount: 50,
+      currentTimestamp: '2026-10-02T00:00:00Z',
+      startISO: '2026-10-01T00:00:00Z',
+      endISO: '2026-10-05T00:00:00Z',
+      hasMore: true
+    });
+    // combined = (1 + 0.25) / 2 = 0.625; pct = Math.round(2 + 0.625 * 78) = 51
+    const c3 = calls[calls.length - 1];
+    expect(c3[1]).toBe('Reference acquisition through 2026-10-02');
+    expect(c3[2]).toBe(51);
+    expect(c3[4].completed_units).toBe(450); // 400 + 50
+    expect(c3[4].cursor_date).toBe('2026-10-02');
+
+    // Reference completes
+    tracker({
+      target: 'reference',
+      terrariumId: 'room-z',
+      rowCount: 200,
+      currentTimestamp: '2026-10-05T00:00:00Z',
+      startISO: '2026-10-01T00:00:00Z',
+      endISO: '2026-10-05T00:00:00Z',
+      hasMore: false
+    });
+    // combined = (1 + 1) / 2 = 1.0; pct = Math.round(2 + 1 * 78) = 80
+    const c4 = calls[calls.length - 1];
+    expect(c4[1]).toBe('Reference acquisition complete');
+    expect(c4[2]).toBe(80);
+    expect(c4[4].completed_units).toBe(600); // 400 + 200
+    expect(c4[4].cursor_date).toBe('2026-10-05');
+  });
+
+  test('tracker ignores non-object payloads or null handler', () => {
+    expect(createTelemetryProgressTracker(null, true)).toBeNull();
+    const tracker = createTelemetryProgressTracker(jest.fn(), true);
+    expect(() => tracker(null)).not.toThrow();
+    expect(() => tracker('string')).not.toThrow();
+  });
+
+  test('tracker prefers an explicit chunk cursor_date and falls back to the row timestamp', () => {
+    const calls = [];
+    const tracker = createTelemetryProgressTracker((...args) => calls.push(args), true, { hasReference: false });
+    tracker({ target: 'enclosure', rowCount: 10, cursor_date: '2026-10-04', currentTimestamp: '2026-10-04T23:59:59Z', hasMore: false });
+    expect(calls.at(-1)[4].cursor_date).toBe('2026-10-04');
+    // A non-string cursor_date falls back to the timestamp-derived civil date.
+    tracker({ target: 'enclosure', rowCount: 12, cursor_date: null, currentTimestamp: '2026-10-05T00:00:00Z', hasMore: false });
+    expect(calls.at(-1)[4].cursor_date).toBe('2026-10-05');
+  });
+
+  test('mixed stream regression: legacy tracker ignores target reference and retains enclosure progress', () => {
+    const calls = [];
+    const setProgress = (...args) => calls.push(args);
+    const tracker = createTelemetryProgressTracker(setProgress, false, {
+      hasReference: true,
+      referenceZoneId: 'ambient-ref'
+    });
+
+    // 1. Enclosure history reaches 6/7 span with 5000 rows
+    tracker({
+      target: 'enclosure',
+      terrariumId: 'encl-1',
+      rowCount: 5000,
+      currentTimestamp: '2026-10-07T00:00:00Z',
+      startISO: '2026-10-01T00:00:00Z',
+      endISO: '2026-10-08T00:00:00Z',
+      hasMore: true
+    });
+
+    expect(calls.length).toBe(1);
+    const encCall = calls[0];
+    expect(encCall[0]).toBe(4); // step 4
+    expect(encCall[2]).toBe(77); // pct 77
+    expect(encCall[1]).toContain('5,000 readings loaded');
+
+    // 2. Reference history at 1/7 span with 300 rows comes in next
+    tracker({
+      target: 'reference',
+      terrariumId: 'ambient-ref',
+      rowCount: 300,
+      currentTimestamp: '2026-10-02T00:00:00Z',
+      startISO: '2026-10-01T00:00:00Z',
+      endISO: '2026-10-08T00:00:00Z',
+      hasMore: true
+    });
+
+    // Crucial: tracker MUST ignore reference stream in legacy mode and NOT regress to step 1/2 or pct 17!
+    expect(calls.length).toBe(1);
+    expect(calls[calls.length - 1][0]).toBe(4);
+    expect(calls[calls.length - 1][2]).toBe(77);
+  });
+});
+
+describe('calculateScanRatio civil date cursor progression', () => {
+  test('computes deterministic civil day ratio across disparate timezone offsets', () => {
+    // 14-day window: [2026-03-01 inclusive, 2026-03-15 exclusive boundary)
+    const startISO = '2026-03-01T00:00:00-08:00';
+    const endISO = '2026-03-15T00:00:01+12:00';
+
+    // Day 7 of 14: (7 - 1 + 1) / 14 = 0.5 irrespective of server host timezone
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-07', hasMore: true })).toBe(0.5);
+    expect(calculateScanRatio({ startISO, endISO, cursor: '2026-03-07', hasMore: true })).toBe(0.5);
+
+    // Day 1 of 14: (1 - 1 + 1) / 14 = 1/14
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-01', hasMore: true })).toBeCloseTo(1 / 14, 5);
+
+    // Final window civil day (March 14): (14 - 1 + 1) / 14 = 1.0 clamped to 0.99 while hasMore is true
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-14', hasMore: true })).toBe(0.99);
+
+    // Over-boundary cursor dates clamp to 0.99 while hasMore is true
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-15', hasMore: true })).toBe(0.99);
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-20', hasMore: true })).toBe(0.99);
+
+    // Before-start cursor dates clamp to 0
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-02-20', hasMore: true })).toBe(0);
+
+    // When hasMore is false, completion is 1.0 regardless of cursor position
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-07', hasMore: false })).toBe(1);
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-14', hasMore: false })).toBe(1);
+
+    // Failed semantics return 1
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-03-07', failed: true })).toBe(1);
+  });
+
+  test('falls back to timestamp ratio when cursor is missing or malformed', () => {
+    const startISO = '2026-03-01T00:00:00.000Z';
+    const endISO = '2026-03-15T00:00:00.000Z';
+
+    // Malformed cursor retains timestamp fallback using currentTimestamp
+    expect(calculateScanRatio({
+      startISO,
+      endISO,
+      cursor_date: 'not-a-civil-date',
+      currentTimestamp: '2026-03-08T00:00:00.000Z',
+      hasMore: true
+    })).toBe(0.5);
+
+    // Missing cursor retains timestamp fallback
+    expect(calculateScanRatio({
+      startISO,
+      endISO,
+      cursor_date: null,
+      currentTimestamp: '2026-03-08T00:00:00.000Z',
+      hasMore: true
+    })).toBe(0.5);
+
+    // Malformed cursor and missing timestamp returns 0 when hasMore: true
+    expect(calculateScanRatio({
+      startISO,
+      endISO,
+      cursor_date: 'invalid',
+      currentTimestamp: null,
+      hasMore: true
+    })).toBe(0);
+  });
+
+  test('falls back to timestamp path when start/end prefixes are invalid or inverted', () => {
+    // Inverted civil date window falls through to timestamp path
+    expect(calculateScanRatio({
+      startISO: '2026-03-15T00:00:00Z',
+      endISO: '2026-03-01T00:00:00Z',
+      cursor_date: '2026-03-07',
+      hasMore: true
+    })).toBe(0);
+
+    // Invalid startISO prefix falls through to timestamp path
+    expect(calculateScanRatio({
+      startISO: 'bad-prefix',
+      endISO: '2026-03-15T00:00:00Z',
+      cursor_date: '2026-03-07',
+      hasMore: true
+    })).toBe(0);
+  });
+
+  test('retains timestamp fallback for calendar-invalid cursors and non-string date bounds', () => {
+    const startISO = '2026-03-01T00:00:00.000Z';
+    const endISO = '2026-03-15T00:00:00.000Z';
+    const currentTimestamp = '2026-03-08T00:00:00.000Z';
+
+    expect(calculateScanRatio({ startISO, endISO, cursor_date: '2026-02-30', currentTimestamp, hasMore: true })).toBe(0.5);
+    expect(calculateScanRatio({
+      startISO: new Date(startISO),
+      endISO: new Date(endISO),
+      cursor_date: '2026-03-07',
+      currentTimestamp,
+      hasMore: true
+    })).toBe(0.5);
   });
 });

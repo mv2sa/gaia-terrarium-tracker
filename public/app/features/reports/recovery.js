@@ -1,5 +1,5 @@
 import { validateProgress, validateSnapshot } from './view-model.js';
-import { renderProgress } from './progress.js';
+import { hasProgress, renderProgress } from './progress.js';
 import { latestFailureMessage, reportFailure, showReportFailure } from './errors.js';
 import { currentAttempt, finishAttempt, finishSavedElsewhere, publishSnapshot, updateReportControls } from './state.js';
 
@@ -55,6 +55,11 @@ async function reconcile(ctx, attempt, signal, read, check) {
   const progress = validateProgress(await read(view.ports.requestReportProgress(args)), attempt.scopeId, attempt.reportId);
   if (!currentAttempt(ctx, attempt)) return;
   const status = ctx.deps.document.getElementById('reports-snapshot-status');
+  if ((progress.status === 'generating' && hasProgress(progress)) || ['saved', 'failed'].includes(progress.status)) {
+    attempt.lastProgressAt = Date.now();
+    const notice = ctx.deps.document.getElementById('reports-progress-notice');
+    if (!notice.hidden) notice.hidden = true;
+  }
   if (progress.status === 'saved') attempt.savedReceipt = true;
   if (progress.status === 'failed') {
     clearPassiveStatus(status);
@@ -78,9 +83,8 @@ async function reconcile(ctx, attempt, signal, read, check) {
     return false;
   }
   if (progress.status === 'generating') {
-    renderProgress(doc, progress);
+    if (hasProgress(progress)) renderProgress(doc, progress, { elapsedMs: attempt.elapsed?.() });
     doc.getElementById('reports-progress').hidden = false;
-    doc.getElementById('reports-progress-notice').hidden = true;
     if (check.manual) {
       showCheckStatus(status, 'Preparing report…');
     } else clearPassiveStatus(status);
@@ -120,6 +124,10 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
   const doc = ctx.deps.document;
   const status = doc.getElementById('reports-snapshot-status');
   const claimManual = check => {
+    if (check.progressOnly && (manual || includeLatest)) {
+      check.progressOnly = false;
+      check.extendDeadline?.();
+    }
     check.includeLatest ||= includeLatest;
     if (!manual || check.manual) return;
     check.manual = true;
@@ -135,7 +143,8 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
     return view.checkPromise;
   }
   attempt.stopObservation?.();
-  const check = { includeLatest, manual: false };
+  const progressOnly = !manual && !includeLatest;
+  const check = { includeLatest, manual: false, progressOnly };
   view.check = check;
   attempt.checkedUnknown = false;
   doc.getElementById('reports-recovery-ack').checked = false;
@@ -143,9 +152,19 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
   let rejectRead;
   const interrupted = new Promise((_, reject) => { rejectRead = reject; });
   const read = work => Promise.race([work, interrupted]);
+  let deadline;
   const cancel = () => { clearTimeout(deadline); controller.abort(); rejectRead(new Error('REPORT_CHECK_INTERRUPTED')); };
+  const resetDeadline = (ms = CHECK_MS) => {
+    clearTimeout(deadline);
+    deadline = setTimeout(cancel, ms);
+  };
+  check.extendDeadline = () => resetDeadline(CHECK_MS);
+  attempt.stopProgress = cancel;
   view.checkCancel = cancel;
-  const deadline = setTimeout(cancel, includeLatest ? CHECK_MS : Math.min(CHECK_MS, attempt.observeUntil - Date.now()));
+  const budget = progressOnly
+    ? (attempt.postInFlight ? 2000 : Math.min(CHECK_MS, attempt.observeUntil - Date.now()))
+    : CHECK_MS;
+  resetDeadline(budget);
   claimManual(check);
   updateReportControls(ctx);
   const work = (async () => {
@@ -160,10 +179,11 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
       } else if (doc.getElementById('reports-progress').hidden) {
         showCheckStatus(status, 'Report status unavailable.', { passive: true });
       }
-      doc.getElementById('reports-progress-notice').hidden = false;
+      if (!attempt.postInFlight) doc.getElementById('reports-progress-notice').hidden = false;
     } finally {
       clearTimeout(deadline);
       controller.abort();
+      if (attempt.stopProgress === cancel) attempt.stopProgress = null;
       const ownsCheck = view.checkCancel === cancel;
       if (ownsCheck) { view.checkCancel = null; view.checkPromise = null; view.check = null; }
       if (ownsCheck && observe && currentAttempt(ctx, attempt)) scheduleCheck(ctx, attempt);

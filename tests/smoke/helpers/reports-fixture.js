@@ -60,7 +60,8 @@ function report(scope) {
 }
 
 async function fixture(page, { failure = false, delayed = false, saved = false, failureCode = 'REPORT_SAVE_FAILED',
-  failureStatus = 503, progressAction = 'Reading retained telemetry…', progressPct = 10, transportDrop, holdAfterUncertain = false, holdProgress = false } = {}) {
+  failureStatus = 503, progressAction = 'Querying sensor history…', progressPct = 10, progressStage = 'acquisition', progressCursor,
+  transportDrop, holdAfterUncertain = false, holdProgress = false } = {}) {
   const requests = [];
   const latestRequests = [];
   const progressRequests = [];
@@ -68,6 +69,9 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
   const snapshots = new Map(saved ? [[enclosure.id, snapshot(report(enclosure))]] : []);
   const attempts = new Map();
   const errors = [];
+  const progressData = { pct: progressPct, stage: progressStage, action: progressAction,
+    ...(progressCursor ? { cursor_date: progressCursor } : {}) };
+  let progressFailure = false;
   let release;
   let latestFailure = false;
   let holdArmed = false;
@@ -107,12 +111,13 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
     if (url.pathname === '/api/reports/progress') {
       progressRequests.push(url);
       if (progressGate) await progressGate;
+      if (progressFailure) return json({ code: 'REPORT_PROGRESS_UNAVAILABLE', error: 'PRIVATE_PROGRESS_SENTINEL' }, 503);
       const id = url.searchParams.get('reportId');
       const attempt = attempts.get(id);
       const scopeId = url.searchParams.get('terrarium');
       return json({ contract_version: 'keeper-report-progress-v2', scope: { id: scopeId, kind: 'enclosure' }, report_id: id,
-        status: 'unknown', ...(attempt?.scopeId === scopeId ? attempt : {}), pct: progressPct, stage: 'acquisition',
-        completed_units: 25, total_units: 100, unit: 'history_rows', action: progressAction });
+        status: 'unknown', ...(attempt?.scopeId === scopeId ? attempt : {}), ...progressData,
+        step: progressData.stage === 'acquisition' ? 1 : progressData.stage === 'calculation' ? 2 : 3, total_steps: 3 });
     }
     if (url.pathname === '/api/reports') {
       requests.push(url);
@@ -140,6 +145,7 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
   });
   const completed = failed => latestResponses.filter(entry => entry.failed === failed).length;
   return { requests, latestRequests, progressRequests, latestResponses, errors, release, releaseProgress, snapshots,
+    setProgress: value => Object.assign(progressData, value), setProgressFailure: value => { progressFailure = value; },
     setLatestFailure: value => { latestFailure = value; },
     completedLatestSuccess: () => completed(false),
     completedLatestFailure: () => completed(true),

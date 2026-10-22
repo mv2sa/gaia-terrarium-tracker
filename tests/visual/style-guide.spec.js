@@ -140,7 +140,7 @@ async function expectReportsGuide(page, name) {
   await expect(reports).not.toContainText('Full report details');
   await expect(reports).not.toContainText('Complete Markdown');
   await expect(reports).toContainText('Monitoring support, not veterinary advice.');
-  await expect(reports.locator('.reports-generate-row .evidence-meta')).toHaveText('You can check the saved report while this runs.');
+  await expect(reports.locator('#sg-report-estimate')).toHaveText('About 1–1.5 min');
   await expect(reports.locator('#sg-report-recovery-warning')).toHaveText('The earlier report may still finish or already be saved. A new report will not stop it and may replace the saved report.');
   await expect(reports).not.toContainText('Large ranges can take several minutes');
   await expect(reports).not.toContainText('without starting another request');
@@ -162,13 +162,16 @@ async function expectReportsGuide(page, name) {
     }));
   expect(configuredWordsWhole, 'Target availability words remain readable without breaking inside configured').toBe(true);
   const progress = reports.locator('.reports-progress');
-  await expect(progress).toHaveCount(2);
+  await expect(progress).toHaveCount(3);
   await expect(reports.locator('progress')).toHaveCount(0);
-  await expect(progress.first().getByRole('status')).toHaveText('Reading retained evidence');
-  await expect(progress.first().locator('.reports-progress-message p')).toHaveText('25 of 100 history rows completed in this stage');
-  await expect(progress.last().locator('.reports-progress-message p')).toHaveText('2 work items completed in this stage · total unavailable');
-  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['10%', '40%']);
-  for (const [index, value] of ['10', '40'].entries()) {
+  await expect(progress.first().getByRole('status')).toHaveText('Reading enclosure history');
+  await expect(progress.first().locator('.reports-progress-message')).toContainText('Jul 9, 2026');
+  await expect(progress.nth(1).getByRole('status')).toHaveText('Calculating report…');
+  await expect(progress.last().getByRole('status')).toHaveText('Preparing and saving report…');
+  expect((await progress.locator('.reports-progress-message').allTextContents()).join(' ')).not.toMatch(/rows|work items|Stage \d/);
+  await expect(reports.locator('#sg-report-estimate')).toHaveText('About 1–1.5 min');
+  await expect(progress.locator('.reports-progress-numbers strong')).toHaveText(['10%', '84%', '94%']);
+  for (const [index, value] of ['10', '84', '94'].entries()) {
     const example = progress.nth(index);
     const bar = example.getByRole('progressbar');
     await expect(bar).toHaveAttribute('aria-valuemin', '0');
@@ -303,6 +306,13 @@ async function expectKeeperGuide(page, name) {
     await keeper.screenshot({ path: finalCapture, animations: 'disabled' });
     await test.info().attach(`keeper-final-${name}`, { path: finalCapture, contentType: 'image/png' });
   } finally { await capture.restore(); }
+}
+
+for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844], ['tablet', 700, 900]]) {
+  test(`Reports-only style guide ${name}`, async ({ page }) => {
+    await openStableStyleGuide(page, { width, height }, captureBounds[name]);
+    await expectReportsGuide(page, name);
+  });
 }
 
 test('style guide desktop baseline', async ({ page }) => {

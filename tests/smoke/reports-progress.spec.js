@@ -10,6 +10,103 @@ const {
   waitForCompletedLatest
 } = require('./helpers/reports-fixture');
 
+test('Reports gives calibrated waits, a real civil-date cursor and three plain-language phases without early completion', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const state = await fixture(page, { delayed: true, progressPct: 0 });
+  await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.clock.install({ time: new Date('2026-10-21T12:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-10-21T12:00:01Z'));
+  await page.locator('#reports-timeframe').selectOption('14');
+  await expect(page.locator('#reports-generation-help')).toHaveText('About 30–45 sec');
+  await page.locator('#reports-timeframe').selectOption('90');
+  await expect(page.locator('#reports-generation-help')).toHaveText('About 3–4 min');
+  await page.locator('#reports-timeframe').selectOption('custom');
+  await page.locator('#reports-start-date').fill('2026-03-01');
+  await page.locator('#reports-end-date').fill('2026-03-14');
+  await expect(page.locator('#reports-generation-help')).toHaveText('About 30–45 sec');
+  await page.locator('#btn-generate-report').focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Querying 14 days of sensor history…');
+  await expect(page.locator('#reports-progress-elapsed')).toHaveText('About 30–45 sec left');
+  await expect(page.locator('#reports-generation-help')).toBeHidden();
+  await page.clock.runFor(1000);
+  await expect(page.locator('#reports-progress-percent')).toHaveText('1%');
+  await page.clock.runFor(4000);
+  await expect(page.locator('#reports-progress-elapsed')).toHaveText('About 25–40 sec left');
+  await page.clock.runFor(10000);
+  await expect(page.locator('#reports-progress-elapsed')).toHaveText('About 15–30 sec left');
+  expect(Number(await page.locator('#reports-progress-bar').getAttribute('aria-valuenow'))).toBeLessThanOrEqual(15);
+  await expect(page.locator('#reports-progress-date')).toBeEmpty();
+  const floor = Number(await page.locator('#reports-progress-bar').getAttribute('aria-valuenow'));
+  state.setProgress({ pct: 40, cursor_date: '2026-03-07' });
+  await page.clock.runFor(1000);
+  await expect(page.locator('#reports-progress-message')).toContainText('Reading enclosure history: Mar 7, 2026');
+  await expect(page.locator('#reports-progress-elapsed')).toHaveText('About 25 sec left');
+  expect(Number(await page.locator('#reports-progress-bar').getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(floor);
+  const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+  await check.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#reports-snapshot-status')).toHaveText('Preparing report…');
+  await expect(check).toBeEnabled();
+  state.setProgress({ stage: 'calculation', pct: 84 });
+  await page.clock.runFor(1000);
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Calculating report…');
+  state.setProgress({ stage: 'assembly', pct: 100 });
+  await page.clock.runFor(1000);
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Preparing and saving report…');
+  await expect(page.locator('#reports-progress-percent')).toHaveText('99%');
+  await page.clock.runFor(30000);
+  await expect(page.locator('#reports-progress-elapsed')).toHaveText('Still working…');
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Preparing and saving report…');
+  await expect(page.locator('#reports-progress-notice')).toBeHidden();
+  await expect(page.locator('#reports-generation-help')).toBeHidden();
+  await expect(page.locator('#reports-progress')).not.toContainText('elapsed');
+  await expect(page.locator('#reports-progress')).not.toContainText(/Stage \d|rows|work items|coverage/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  state.release();
+  await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+  await expect(page.locator('#reports-progress-bar')).toHaveAttribute('aria-valuenow', '100');
+  await expect(page.locator('#reports-generation-help')).toBeVisible();
+  await expect(page.locator('#reports-generation-help')).toHaveText('About 30–45 sec');
+  expect(state.requests).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
+test('Reports preserves a good phase through transient progress outages and warns only after 15 continuous seconds', async ({ page }) => {
+  const state = await fixture(page, { delayed: true, progressStage: 'calculation', progressPct: 84 });
+  await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  await page.clock.install({ time: new Date('2026-10-21T12:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-10-21T12:00:01Z'));
+  await page.locator('#btn-generate-report').click();
+  await page.clock.runFor(1000);
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Calculating report…');
+  state.setProgressFailure(true);
+  await page.clock.runFor(14999);
+  await expect(page.locator('#reports-progress-notice')).toBeHidden();
+  await page.clock.runFor(1);
+  await expect(page.locator('#reports-progress-notice')).toBeVisible();
+  await expect(page.locator('#reports-progress-elapsed')).toHaveText('Still working…');
+  await expect(page.locator('#reports-progress-percent')).toHaveText('84%');
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Calculating report…');
+  const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+  await expect(check).toBeEnabled();
+  await check.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#reports-snapshot-status')).toHaveText('Could not check the saved report. Try again.');
+  state.setProgressFailure(false);
+  state.setProgress({ status: 'unknown' });
+  await page.clock.runFor(1000);
+  await expect(page.locator('#reports-progress-notice')).toBeVisible();
+  state.setProgress({ status: 'generating' });
+  await page.clock.runFor(1000);
+  await expect(page.locator('#reports-progress-notice')).toBeHidden();
+  await expect(page.locator('#reports-progress-bar')).toHaveAttribute('aria-live', 'off');
+  await expect(page.locator('#reports-progress')).not.toContainText('PRIVATE_PROGRESS_SENTINEL');
+  state.release();
+  await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+  expect(state.requests).toHaveLength(1);
+  expect(state.errors).toEqual([]);
+});
+
 test('Reports delayed progress stays inside the card through blur, hidden state and background completion', async ({ page }) => {
   const { requests, errors, release } = await fixture(page, { delayed: true });
   await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
@@ -18,7 +115,9 @@ test('Reports delayed progress stays inside the card through blur, hidden state 
   await expect(page.locator('#reports-progress')).toBeVisible();
   await page.setViewportSize({ width: 320, height: 900 });
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-  await expect(page.locator('#reports-progress-units')).toContainText('25 of 100 history rows');
+  await expect(page.locator('#reports-progress-units')).toBeHidden();
+  await expect(page.locator('#reports-progress-date')).toBeEmpty();
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Querying 30 days of sensor history…');
   await expect(page.locator('#reports-progress-percent')).toHaveText('10%');
   await expect(page.locator('#reports-progress-bar')).toHaveAttribute('aria-valuenow', '10');
   await expect(page.locator('#reports-status')).toBeHidden();
@@ -45,7 +144,7 @@ test('Reports delayed progress stays inside the card through blur, hidden state 
   expect(errors).toEqual([]);
 });
 
-for (const [days, ceiling, nextWork] of [[3, 60, 62], [180, 20, 24]]) {
+for (const [days, ceiling, nextWork] of [[3, 60, 93], [180, 20, 86]]) {
   test(`Reports ${days}-day waiting motion hands off without a backward jump and keeps keyboard checks single-flight`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: days === 3 ? 1280 : 320, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -64,7 +163,7 @@ for (const [days, ceiling, nextWork] of [[3, 60, 62], [180, 20, 24]]) {
       await page.locator('#reports-end-date').fill('2026-06-29');
     }
     await page.locator('#btn-generate-report').focus(); await page.keyboard.press('Enter');
-    await expect(page.locator('#reports-progress-stage')).toHaveText('Preparing report…');
+    await expect(page.locator('#reports-progress-stage')).toHaveText(`Querying ${days} days of sensor history…`);
     await expect(page.locator('#reports-progress-percent')).toHaveText('1%');
     await page.clock.runFor(65000);
     const bar = page.locator('#reports-progress-bar');
@@ -83,17 +182,18 @@ for (const [days, ceiling, nextWork] of [[3, 60, 62], [180, 20, 24]]) {
     expect(state.progressRequests.length).toBe(progressReads);
     state.releaseProgress();
     await expect(bar).toHaveAttribute('aria-valuenow', String(ceiling));
-    await expect(page.locator('#reports-progress-units')).toContainText('25 of 100 history rows');
+    await expect(page.locator('#reports-progress-units')).toBeHidden();
     await expect(check).toBeEnabled();
     await page.route('**/api/reports/progress?**', route => {
       const url = new URL(route.request().url());
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ contract_version: 'keeper-report-progress-v2',
         scope: { id: enclosure.id, kind: 'enclosure' }, report_id: url.searchParams.get('reportId'), status: 'generating',
-        stage: 'calculation', pct: 10, completed_units: 2, total_units: 4, unit: 'windows' }) });
+        stage: 'calculation', pct: 84, step: 2, total_steps: 3 }) });
     });
     await check.focus(); await page.keyboard.press('Enter');
     await expect(bar).toHaveAttribute('aria-valuenow', String(nextWork));
-    await expect(page.locator('#reports-progress-units')).toContainText('2 of 4 windows');
+    await expect(page.locator('#reports-progress-units')).toBeHidden();
+    await expect(page.locator('#reports-progress-stage')).toHaveText('Calculating report…');
     expect(state.requests).toHaveLength(1);
     state.release();
     await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
@@ -119,7 +219,7 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     await page.locator('#reports-timeframe').selectOption('90');
     await page.locator('#btn-generate-report').click();
     await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
-    await expect(page.locator('#reports-progress-stage')).toHaveText('Reference acquisition through 2026-07-09');
+    await expect(page.locator('#reports-progress-stage')).toHaveText('Querying 90 days of sensor history…');
     state.release();
     await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
     await expect(page.locator('#reports-error')).toContainText('may have been saved');
@@ -344,8 +444,9 @@ test('Reports final validation failure is the same after different progress labe
   await page.setViewportSize({ width: 320, height: 900 });
   const messages = [];
   for (const progressAction of ['Reference acquisition through 2026-07-09', 'Calculating climate evidence']) {
+    const progressStage = progressAction.startsWith('Calculating') ? 'calculation' : 'acquisition';
     const state = await fixture(page, { saved: true, delayed: true, failure: true,
-      failureCode: 'REPORT_VALIDATION_FAILED', failureStatus: 500, progressPct: 64, progressAction });
+      failureCode: 'REPORT_VALIDATION_FAILED', failureStatus: 500, progressPct: 64, progressAction, progressStage });
     await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     await expect(page.locator('#reports-result')).toBeVisible();
@@ -353,7 +454,7 @@ test('Reports final validation failure is the same after different progress labe
     await page.locator('#reports-timeframe').selectOption('90');
     await page.locator('#btn-generate-report').click();
     await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
-    await expect(page.locator('#reports-progress-stage')).toHaveText(progressAction);
+    await expect(page.locator('#reports-progress-stage')).toHaveText(progressStage === 'calculation' ? 'Calculating report…' : 'Querying 90 days of sensor history…');
     state.release();
     await expect(page.locator('#reports-error')).toContainText('format checks and was not saved');
     await expect(page.locator('#reports-error')).toContainText('Error code: REPORT_VALIDATION_FAILED');

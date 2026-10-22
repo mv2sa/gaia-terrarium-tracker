@@ -177,7 +177,7 @@ async function observeReportSignals(page) {
     window.__reportFetchSignals = [];
     window.fetch = (input, init = {}) => {
       const url = new URL(typeof input === 'string' ? input : input.url, window.location.href);
-      if (url.pathname === '/api/reports') {
+      if (url.pathname === '/api/reports' && (init.method || 'GET').toUpperCase() === 'POST') {
         const record = { url: url.href, aborted: Boolean(init.signal?.aborted) };
         init.signal?.addEventListener('abort', () => { record.aborted = true; }, { once: true });
         window.__reportFetchSignals.push(record);
@@ -411,7 +411,7 @@ test('explicit Reports generation guards busy work, releases on completion, and 
   expect(errors).toEqual([]);
 });
 
-test('confirmed Reports exit aborts the active request and leaves idle guards clean', async ({ page }) => {
+test('confirmed Reports exit detaches active generation without aborting POST and leaves idle guards clean', async ({ page }) => {
   const { errors } = await fixture(page);
   await observeReportSignals(page);
   const gate = deferred();
@@ -420,7 +420,7 @@ test('confirmed Reports exit aborts the active request and leaves idle guards cl
     await gate.promise;
     try {
       await saveReport('Late after exit');
-      routeOutcome = 'fulfilled-after-abort';
+      routeOutcome = 'fulfilled-after-detach';
     } catch (error) {
       if (!expectedRouteAbort(error)) throw error;
       routeOutcome = 'expected-network-abort';
@@ -443,11 +443,13 @@ test('confirmed Reports exit aborts the active request and leaves idle guards cl
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
   await page.locator('#system-dialog-confirm').click();
   await expect(page.locator('#tab-overview')).toHaveClass(/active/);
-  await expect.poll(async () => page.evaluate(() => window.__reportFetchSignals?.[0]?.aborted)).toBe(true);
-  expect((await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
+  await expect.poll(async () => page.evaluate(() => window.__reportFetchSignals?.[0]?.aborted)).toBe(false);
+  expect(reportApi.progress).toHaveLength(0);
+  expect((await auditRuntimeGuards(page)).guards.blockingReasons).not.toContain('data-report');
 
   gate.release();
-  await expect.poll(() => routeOutcome).toMatch(/fulfilled-after-abort|expected-network-abort/);
+  await expect.poll(() => routeOutcome).toMatch(/fulfilled-after-detach|expected-network-abort/);
+  await expect.poll(async () => (await auditRuntimeGuards(page)).guards).toEqual(CLEAN_GUARDS);
   expect(downloads).toBe(0);
   expect(reportApi.generations).toHaveLength(1);
   await expect(page.locator('#reports-result')).toBeHidden();
@@ -506,7 +508,7 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   expect(reportApi.generations.map(url => [url.searchParams.get('terrarium'), url.searchParams.get('timeframe')])).toEqual([
     ['example-treebark', '30'], ['example-savannah', '7'], ['example-treebark', '14']
   ]);
-  await expect.poll(async () => page.evaluate(() => window.__reportFetchSignals.map(signal => signal.aborted))).toEqual([true, true, false]);
+  await expect.poll(async () => page.evaluate(() => window.__reportFetchSignals.map(signal => signal.aborted))).toEqual([false, false, false]);
   expect((await auditRuntimeGuards(page)).guards.blockingReasons).toContain('data-report');
 
   gates[0].release();

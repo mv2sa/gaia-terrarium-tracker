@@ -450,4 +450,165 @@ describe('Keeper AI Grounding - Scalar Inventory, Reference Clauses & Window/Bin
       expect(new Set(inventory.map(i => i.token)).size).toBe(inventory.length);
     });
   });
+
+  describe('5e. Clamped window effective_days grounding and public-API regression', () => {
+    const clampedWindow = {
+      id: 'selected_7d',
+      label: '7-local-date window',
+      mode: 'selected_period',
+      is_rolling: false,
+      range_days: 7,
+      start_at: '2026-08-18T00:00:00.000Z',
+      end_at: '2026-08-24T18:00:00.000Z',
+      start_date: '2026-08-18',
+      end_date: '2026-08-24',
+      final_date_partial: true,
+      is_clamped: true,
+      effective_start_date: '2026-08-20',
+      effective_days: 5
+    };
+
+    const syntheticReport = {
+      contract_version: 'keeper-report-v1',
+      scope: { id: 'primary', name: 'Main Vivarium', kind: 'enclosure' },
+      period: { startDate: '2026-08-18', endDate: '2026-08-24', timezone: 'UTC' },
+      temperature_unit: 'c',
+      telemetry: {
+        summary: {
+          windows: [{
+            window: clampedWindow,
+            probes: [{
+              series_id: 'upper',
+              name: 'Probe 37',
+              purpose: 'Air monitoring',
+              metrics: {
+                temp_c: {
+                  sample_count: 114,
+                  sample_stats: { min: 24.13, max: 28.2, mean: 26.2, median: 28.2, iqr: 4.07 }
+                }
+              }
+            }]
+          }]
+        },
+        details: {
+          evidence: {
+            windows: [{
+              window: clampedWindow,
+              series: [{
+                series_id: 'upper',
+                name: 'Probe 37',
+                metrics: {
+                  temp_c: {
+                    day_night: {
+                      day: { mean: 28.2, median: 28.2, min: 28.2, max: 28.2, iqr: 0 },
+                      night: { mean: 24.13, median: 24.13, min: 24.13, max: 24.13, iqr: 0 },
+                      diurnal_delta: { day_mean_minus_night_mean: 4.07 }
+                    }
+                  }
+                }
+              }]
+            }]
+          }
+        }
+      }
+    };
+
+    test('annotates window.effective_days as unitless count at producer paths only', () => {
+      // 1. Nested window object (metric_summary, day_night, local_hourly_profile)
+      const resWindow = extractScalarInventory('ev_w', { window: { range_days: 7, effective_days: 5 } });
+      expect(resWindow.annotatedValue.window.effective_days).toBe('5@2');
+      expect(resWindow.inventory.find(i => i.path === 'window.effective_days')).toMatchObject({
+        kind: 'number',
+        unit: '',
+        value: 5,
+        literal: '5'
+      });
+
+      // 2. Event response window evidence
+      const resEventWin = extractScalarInventory('ev_ew', { type: 'event_response_window', range_days: 7, effective_days: 5 });
+      expect(resEventWin.annotatedValue.effective_days).toBe('5@2');
+      expect(resEventWin.inventory.find(i => i.path === 'effective_days')).toMatchObject({
+        kind: 'number',
+        unit: '',
+        value: 5,
+        literal: '5'
+      });
+
+      // 3. Untrusted, private metadata, and non-window paths are never annotated
+      const resOther = extractScalarInventory('ev_o', { other: { effective_days: 5 } });
+      expect(resOther.annotatedValue.other.effective_days).toBe(5);
+      expect(resOther.inventory).toHaveLength(0);
+
+      const resUntrusted = extractScalarInventory('ev_u', { untrusted: true, window: { effective_days: 5 } });
+      expect(resUntrusted.annotatedValue.window.effective_days).toBe(5);
+      expect(resUntrusted.inventory).toHaveLength(0);
+
+      const resMeta = extractScalarInventory('ev_m', { metadata: { effective_days: 5 } });
+      expect(resMeta.annotatedValue.metadata.effective_days).toBe(5);
+      expect(resMeta.inventory).toHaveLength(0);
+    });
+
+    test('public-API synthetic regression: buildReportProjection and validateModelResponse for metric_summary and day_night', () => {
+      const projection = buildReportProjection({ report: syntheticReport, savedAt: '2026-08-24T18:00:00.000Z' });
+      const ids = new Set(projection.evidenceMap.keys());
+      const em = projection.evidenceMap;
+
+      // Prompt projection exposes annotated references, not bare numeric stat
+      expect(projection.projectionText).not.toContain('"effective_days":5,');
+      expect(projection.projectionText).toContain('"effective_days":"5@');
+
+      const metricFact = [...em.values()].find(f => f.value?.type === 'metric_summary');
+      const dayNightFact = [...em.values()].find(f => f.value?.type === 'day_night');
+      expect(metricFact).toBeDefined();
+      expect(dayNightFact).toBeDefined();
+
+      const metricInv = extractScalarInventory(metricFact.id, metricFact.value).inventory;
+      const metricEffTok = metricInv.find(i => i.path === 'window.effective_days')?.token;
+      expect(metricEffTok).toMatch(/^\{\{q:ev_telemetry_\d+:\d+\}\}$/);
+
+      const dayNightInv = extractScalarInventory(dayNightFact.id, dayNightFact.value).inventory;
+      const dayNightEffTok = dayNightInv.find(i => i.path === 'window.effective_days')?.token;
+      expect(dayNightEffTok).toMatch(/^\{\{q:ev_telemetry_\d+:\d+\}\}$/);
+
+      const run = (detail, factId) => validateModelResponse({
+        answer: 'Coverage summary.',
+        evidence_backed_findings: [{ title: 'Coverage', detail, evidence_ids: [factId], review_order: 'Context', confidence: 'Low' }],
+        missing_limited_evidence: [],
+        manual_questions_checks: [],
+        approved_source_views: [factId]
+      }, ids, { question: 'q', evidenceMap: em });
+
+      // Metric summary: valid 5-day claim accepts (literal and reference token)
+      expect(run('The effective recorded span was 5 days.', metricFact.id).answer).toBe('Coverage summary.');
+      const renderedMetric = run(`The effective recorded span was ${metricEffTok} days.`, metricFact.id);
+      expect(renderedMetric.evidence_backed_findings[0].detail).toBe('The effective recorded span was 5 days.');
+
+      // Metric summary: existing range_days (7 days) accepted remains
+      expect(run('The recorded window spanned 7 days.', metricFact.id).answer).toBe('Coverage summary.');
+
+      // Metric summary: wrong 6 days and unsupported quantity remain rejected
+      expect(() => run('The effective recorded span was 6 days.', metricFact.id))
+        .toThrow('asserts invented numeric stat (6)');
+      expect(() => run('The effective recorded span was 5C.', metricFact.id))
+        .toThrow('asserts invented numeric stat (5)');
+      expect(() => run('The effective recorded span was 5%.', metricFact.id))
+        .toThrow('asserts invented numeric stat (5)');
+
+      // Day/night: valid 5-day claim accepts (literal and reference token)
+      expect(run('The effective recorded span was 5 days.', dayNightFact.id).answer).toBe('Coverage summary.');
+      const renderedDn = run(`The effective recorded span was ${dayNightEffTok} days.`, dayNightFact.id);
+      expect(renderedDn.evidence_backed_findings[0].detail).toBe('The effective recorded span was 5 days.');
+
+      // Day/night: existing range_days (7 days) accepted remains
+      expect(run('The recorded window spanned 7 days.', dayNightFact.id).answer).toBe('Coverage summary.');
+
+      // Day/night: wrong 6 days and unsupported quantity remain rejected
+      expect(() => run('The effective recorded span was 6 days.', dayNightFact.id))
+        .toThrow('asserts invented numeric stat (6)');
+      expect(() => run('The effective recorded span was 5C.', dayNightFact.id))
+        .toThrow('asserts invented numeric stat (5)');
+      expect(() => run('The effective recorded span was 5%.', dayNightFact.id))
+        .toThrow('asserts invented numeric stat (5)');
+    });
+  });
 });
