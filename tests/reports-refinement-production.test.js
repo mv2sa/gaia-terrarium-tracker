@@ -525,11 +525,11 @@ describe('reports-refinement-production integration', () => {
 
       expect(progressAtFirstNoteRead).toBeDefined();
       expect(progressAtFirstNoteRead.status).toBe('generating');
-      expect(progressAtFirstNoteRead.stage).toBe('records');
-      expect(progressAtFirstNoteRead.pct).toBe(50);
-      // Crucial: completed_units at first note read reflects records tasks completed before notes (changes, weights, lengths = 3/5)
+      expect(progressAtFirstNoteRead.stage).toBe('assembly');
+      expect(progressAtFirstNoteRead.pct).toBe(49);
+      // Crucial: completed_units at first note read reflects assembly tasks completed before notes (changes, weights, lengths = 3/6)
       expect(progressAtFirstNoteRead.completed_units).toBe(3);
-      expect(progressAtFirstNoteRead.total_units).toBe(5);
+      expect(progressAtFirstNoteRead.total_units).toBe(6);
 
       // Cleaned up to idle at finish
       expect(service.reportProgressExact('enclosure-main', 'prog-test-id')).toEqual({ status: 'idle' });

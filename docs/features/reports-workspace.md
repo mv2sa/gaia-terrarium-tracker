@@ -110,30 +110,39 @@ results and abort active browser work. Draft control changes do not relabel an e
 its original selection and date remain explicit. Tab exit releases progress/deadline timers and the
 unload guard. Request generation identity protects success, error, progress and cleanup against
 A-to-B-to-A races. No automatic generation or retry. Client deadline is at most 20 minutes,
-including response decoding. One short visible/live progress message stays inside the card, with the
-timelapse visual language and a plain percentage. This is workflow activity, not an ETA or measurement
-coverage; do not show explanatory product-policy paragraphs. Cumulative `pct` never decreases between stages. Server fields are
-`stage`, `completed_units`, `total_units` (integer or null), and `unit` (null, `history_rows`,
-`windows`, `sections`, `report` or heterogeneous `work_items`). Request/admission shows immediate
-activity; acquisition has a reserved share driven by source scan position with its source set fixed
-before scanning. Only explicit exhaustion/resolved unavailability completes a source; missing or
-invalid positions hold confirmed progress. Seal downstream inventory without extra scans and credit
-each actual task once after return across the remaining share, without double-crediting acquisition.
-Stage counts remain separate; missing/null/invalid `pct` holds confirmed fill. Before server work
-arrives, a display-only clock eases from 1% toward a range-dependent waiting ceiling: 3 days 60%,
-7 days 50%, 14 days 45%, 30 days 40%, 90 days 30%, 180 days 20%. Interpolate between anchors,
-clamp 20–60%, count custom dates inclusively as civil days, and use 30 days for unreadable selections.
-The request captures its own range; later draft changes cannot move its ceiling. On the first valid
-positive server percentage, freeze the visible waiting floor and anchor that server baseline there;
-map later cumulative server progress across the remaining display range without a backward jump.
-This does not recalculate server stage weights or invent completed units. The waiting clock cannot
-advance after that handoff. Its 250ms ticks do not announce every percentage to screen readers;
-stage changes remain the live status and reduced-motion styling remains honored.
-Reset, tab exit and attempt invalidation release the activity clock. Cap below 100 before
-durable publication. Publish genuine acquisition/calculation/records/formatting/saving transitions,
-yield at real boundaries, and preserve cleanup/identity guards. Scan position is not measurement
-coverage or time remaining. The Android transport cause remains unconfirmed: delayed/hung requests,
-hidden/visible, blur/focus, response loss and background completion require regression evidence.
+including response decoding. One concise visible/live progress message stays inside the card, with
+the timelapse visual language and a plain percentage. The v2 DTO exposes three visible phases:
+`acquisition` (0–80%), `calculation` (80–92%) and `assembly` (92–99%); internal records, formatting
+and saving work map into assembly. Only durable saved publication reaches 100%. Cumulative `pct`
+never decreases between stages. `step`/`total_steps` are 1/3, 2/3 and 3/3. The optional
+`cursor_date` is a real civil date from the active scan, never a row-count or synthetic cursor.
+Acquisition percentage uses the whole selected civil-date range, not an individual chunk.
+
+The Pi V5 endpoint returns one unpaginated array, so report-progress reads use bounded, sequential,
+local-midnight half-open `[start,end)` chunks (at most 30), preserving the widened overall first and
+final boundaries byte-for-byte. Non-progress history callers retain the original single request.
+Enclosure and reference scans advance together; a reference failure discards partial reference rows
+without stopping enclosure acquisition. Each actual chunk yields before the next one. Keep row/work
+counts and implementation details out of keeper-facing progress. A valid server percentage anchors
+the visible meter at its existing fill and maps later cumulative work without a backward jump; the
+display-only waiting motion cannot be mistaken for completed work and stops advancing after server
+progress arrives. Before server work arrives, it moves from 1% toward a range-dependent ceiling
+(3d 60%, 7d 50%, 14d 45%, 30d 40%, 90d 30%, 180d 20%; interpolate, clamp 20–60%, unreadable
+selection defaults to 30 days). Capture the request's range so draft edits cannot move that ceiling.
+Its 250ms ticks do not announce every percentage to screen readers.
+
+The separate remaining-time estimate is approximate, not a promise or measurement coverage. Use the
+Owner's calibration: 14 days about 30–45 seconds and 90 days about 3–4 minutes; scale shorter ranges
+and interpolate/extrapolate other supported inclusive civil-date ranges. Show the static calibrated
+range beside Generate while idle, hide it during an attempt, and show a decreasing remaining range
+while active. Real, in-range cursor dates refine that estimate from observed elapsed time and scan
+position while reserving time for calculation/save. When the estimate expires, cursor/date bounds are
+unavailable, or progress is stale, say **Still working…** rather than showing elapsed time or a false
+near-zero ETA. Never fabricate a cursor or measurement-coverage claim. Preserve the last-known phase
+through transient read failures; show the unavailable warning only after 15 continuous seconds
+without valid progress. Progress/latest GETs are read-only and single-flight; they never duplicate,
+abort or retry the generation POST. Unknown outcomes use the existing explicit read-only saved-report
+reconciliation. Request identity, scope, authorization, cleanup and 20-minute client deadline remain.
 
 Use short action/status copy such as **Preparing report…**, **Checking saved report…** and
 **Report status unavailable.** Preserve concise actionable uncertainty/acknowledgement warnings,

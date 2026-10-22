@@ -11,6 +11,11 @@
 .keeper-review textarea, #keeper-ai-settings-section input:not([type="checkbox"]), #keeper-ai-settings-section select { width: 100%; min-width: 0; }
 .keeper-review textarea { resize: vertical; }
 .keeper-review button, #keeper-ai-settings-section button { min-height: var(--touch-target-min); white-space: normal; overflow-wrap: anywhere; }
+/* Match the shared collapsed heading's line box, not the form buttons' 44px box.
+   The transparent hit area stays 44px tall inside the card's existing padding;
+   expanded headers and all setup actions retain their current dimensions. */
+#keeper-ai-settings-section.collapsed > h3 > .settings-section-toggle { position: relative; min-height: 0; }
+#keeper-ai-settings-section.collapsed > h3 > .settings-section-toggle::after { content: ''; position: absolute; inset-inline: 0; top: 50%; height: max(100%, var(--touch-target-min)); transform: translateY(-50%); }
 .keeper-review .form-check, #keeper-ai-settings-section .form-check { display: flex; min-height: var(--touch-target-min); align-items: center; gap: var(--space-3); line-height: 1.6; }
 .keeper-review .form-check input[type="checkbox"], #keeper-ai-settings-section .form-check input[type="checkbox"] { inline-size: var(--space-4-5); block-size: var(--space-4-5); flex: 0 0 var(--space-4-5); }
 .keeper-review .form-check input.switch-input, #keeper-ai-settings-section .form-check input.switch-input { inline-size: calc(var(--space-10) - var(--space-0-5)); block-size: calc(var(--space-5) + var(--space-hairline)); flex-basis: calc(var(--space-10) - var(--space-0-5)); }

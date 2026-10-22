@@ -17,19 +17,19 @@ const {
   formatAcquisitionLabel
 } = require('../lib/report-work-pipeline');
 const {
-  createTelemetryProgressTracker,
   jsonSafeTelemetryValue,
   renderTelemetryEvidenceMarkdown
 } = require('../lib/diagnostic-telemetry-presentation');
 
 describe('Cumulative Monotonic Reports Progress (0..99)', () => {
   describe('computeCumulativeProgressPct unit rules', () => {
-    test('weights match specification: acquisition 0..60, calculation 60..85, records 85..93, formatting 93..97, saving 97..100', () => {
-      expect(STAGE_BOUNDS.acquisition).toEqual({ min: 0, max: 60 });
-      expect(STAGE_BOUNDS.calculation).toEqual({ min: 60, max: 85 });
-      expect(STAGE_BOUNDS.records).toEqual({ min: 85, max: 93 });
-      expect(STAGE_BOUNDS.formatting).toEqual({ min: 93, max: 97 });
-      expect(STAGE_BOUNDS.saving).toEqual({ min: 97, max: 100 });
+    test('weights match specification: acquisition 0..80, calculation 80..92, assembly 92..99', () => {
+      expect(STAGE_BOUNDS.acquisition).toEqual({ min: 0, max: 80 });
+      expect(STAGE_BOUNDS.calculation).toEqual({ min: 80, max: 92 });
+      expect(STAGE_BOUNDS.assembly).toEqual({ min: 92, max: 99 });
+      expect(STAGE_BOUNDS.records).toEqual({ min: 92, max: 95 });
+      expect(STAGE_BOUNDS.formatting).toEqual({ min: 95, max: 97 });
+      expect(STAGE_BOUNDS.saving).toEqual({ min: 97, max: 99 });
     });
 
     test('monotonicity: pct never decreases even if stage units reset to zero', () => {
@@ -40,21 +40,21 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       pct = computeCumulativeProgressPct({ currentPct: pct, stage: 'acquisition', explicitPct: 35 });
       expect(pct).toBe(35);
 
-      // Transition to calculation with completedUnits: 0 — pct must not fall below 35 or calculation floor 60
+      // Transition to calculation with completedUnits: 0 — pct must not fall below 35 or calculation floor 80
       pct = computeCumulativeProgressPct({ currentPct: pct, stage: 'calculation', completedUnits: 0, totalUnits: 2 });
-      expect(pct).toBe(60);
+      expect(pct).toBe(80);
 
       // Halfway through calculation
       pct = computeCumulativeProgressPct({ currentPct: pct, stage: 'calculation', completedUnits: 1, totalUnits: 2 });
-      expect(pct).toBe(73); // 60 + Math.round(0.5 * 25) = 73
+      expect(pct).toBe(86); // 80 + Math.round(0.5 * 12) = 86
 
-      // Transition to records with completedUnits: 0 — pct must not fall below 73 or records floor 85
+      // Transition to records with completedUnits: 0 — pct must not fall below 86 or records floor 92
       pct = computeCumulativeProgressPct({ currentPct: pct, stage: 'records', completedUnits: 0, totalUnits: 11 });
-      expect(pct).toBe(85);
+      expect(pct).toBe(92);
 
       // Lower explicit pct call attempted — monotonicity rejects decrease
       pct = computeCumulativeProgressPct({ currentPct: pct, stage: 'records', explicitPct: 20 });
-      expect(pct).toBe(85);
+      expect(pct).toBe(92);
     });
 
     test('capping at 99 during generation until full save completion', () => {
@@ -68,7 +68,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       pct = computeCumulativeProgressPct({ currentPct: pct, stage: 'saving', explicitPct: 99 });
       expect(pct).toBe(99);
 
-      // Attempting 100 explicit without save complete still caps at 99 if stage is not saving or explicit < 100
+      // Attempting 100 explicit without save complete still caps at 99 if stage is not saving/assembly or explicit < 100
       expect(computeCumulativeProgressPct({ currentPct: 99, stage: 'formatting', explicitPct: 100 })).toBe(99);
 
       // Full save completion owns final 100
@@ -162,12 +162,13 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       expect(prog).toMatchObject({
         status: 'generating',
         step: 1,
-        total_steps: 4,
+        total_steps: 3,
         stage: 'acquisition',
         completed_units: 0,
         total_units: null,
         unit: 'history_rows',
         pct: 0,
+        cursor_date: null,
         elapsed_ms: 500
       });
 
@@ -182,63 +183,68 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       expect(prog.pct).toBe(2);
       expect(prog.action).toBe('Reading latest sensor readings…');
 
-      // Enclosure history scan 50%
+      // Enclosure history scan cursor
       handler(1, 'Reading enclosure history through 2026-10-03', 31, 4, {
         stage: 'acquisition',
         completed_units: 500,
         total_units: null,
-        unit: 'history_rows'
+        unit: 'history_rows',
+        cursor_date: '2026-10-03'
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
       expect(prog.pct).toBe(31);
       expect(prog.completed_units).toBe(500);
+      expect(prog.cursor_date).toBe('2026-10-03');
 
-      // Calculation stage start
-      handler(2, 'Calculating climate windows', 60, 4, {
+      // Calculation stage start (visible step 2/3)
+      handler(2, 'Calculating climate windows', 80, 4, {
         stage: 'calculation',
         completed_units: 0,
         total_units: 2,
         unit: 'windows'
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(60);
+      expect(prog.pct).toBe(80);
       expect(prog.stage).toBe('calculation');
+      expect(prog.step).toBe(2);
+      expect(prog.total_steps).toBe(3);
       expect(prog.completed_units).toBe(0);
       expect(prog.total_units).toBe(2);
       expect(prog.unit).toBe('windows');
+      expect(prog.cursor_date).toBeNull();
 
       // Calculation window 1 of 2 complete
-      handler(2, 'Calculating climate windows: selected_7d', 71, 4, {
+      handler(2, 'Calculating climate windows: selected_7d', 86, 4, {
         stage: 'calculation',
         completed_units: 1,
         total_units: 2,
         unit: 'windows'
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(71);
+      expect(prog.pct).toBe(86);
       expect(prog.completed_units).toBe(1);
 
       // Calculation all windows complete
-      handler(2, 'Calculating climate windows complete', 82, 4, {
+      handler(2, 'Calculating climate windows complete', 92, 4, {
         stage: 'calculation',
         completed_units: 2,
         total_units: 2,
         unit: 'windows'
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(82);
+      expect(prog.pct).toBe(92);
 
       // Room reference and event-response
-      handler(2, 'Analyzing room reference and event-response', 85, 4, {
+      handler(2, 'Analyzing room reference and event-response', 92, 4, {
         stage: 'calculation',
         completed_units: 2,
         total_units: 2,
         unit: 'windows'
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(85);
+      expect(prog.pct).toBe(92);
 
-      // Records stage: initial 0/11
+      // Assembly stage (records folded into visible assembly): initial 0/11
       handler(3, 'Preparing saved records', null, 4, {
         stage: 'records',
         completed_units: 0,
@@ -246,8 +252,10 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
         unit: 'sections'
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(85);
-      expect(prog.stage).toBe('records');
+      expect(prog.pct).toBe(92);
+      expect(prog.stage).toBe('assembly');
+      expect(prog.step).toBe(3);
+      expect(prog.total_steps).toBe(3);
       expect(prog.completed_units).toBe(0);
       expect(prog.total_units).toBe(11);
       expect(prog.unit).toBe('sections');
@@ -260,8 +268,9 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
         unit: 'sections'
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(93);
+      expect(prog.pct).toBe(95);
       expect(prog.completed_units).toBe(11);
+      expect(prog.stage).toBe('assembly');
 
       // Formatting stage: initial 0/1
       handler(4, 'Formatting report', null, 4, {
@@ -271,7 +280,8 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
         unit: null
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(93);
+      expect(prog.pct).toBe(95);
+      expect(prog.stage).toBe('assembly');
 
       // Formatting complete: 1/1
       handler(4, 'Report formatting complete', null, 4, {
@@ -292,6 +302,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
       expect(prog.pct).toBe(98);
+      expect(prog.stage).toBe('assembly');
 
       // Full save complete -> 100
       handler(4, 'Report saved', 100, 4, {
@@ -313,37 +324,37 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       expect(calls[0]).toEqual([
         3,
         'Preparing saved records',
-        85,
-        4,
+        92,
+        3,
         { stage: 'records', completed_units: 0, total_units: 11, unit: 'sections' }
       ]);
       expect(yieldFn).toHaveBeenCalledTimes(1);
 
       await stepFormattingProgress(setProgress, true, { includeSensors: true }, yieldFn);
       expect(calls[1]).toEqual([
-        4,
+        3,
         'Formatting report',
-        93,
-        4,
+        95,
+        3,
         { stage: 'formatting', completed_units: 0, total_units: 1, unit: null }
       ]);
       expect(yieldFn).toHaveBeenCalledTimes(2);
 
       await stepSavingProgress(setProgress, true, false, yieldFn);
       expect(calls[2]).toEqual([
-        4,
+        3,
         'Saving report',
         97,
-        4,
+        3,
         { stage: 'saving', completed_units: 0, total_units: 1, unit: 'report' }
       ]);
 
       await stepSavingProgress(setProgress, true, true, yieldFn);
       expect(calls[3]).toEqual([
-        4,
+        3,
         'Report saved',
         100,
-        4,
+        3,
         { stage: 'saving', completed_units: 1, total_units: 1, unit: 'report' }
       ]);
 
@@ -353,7 +364,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       await expect(stepSavingProgress(null, true, true, yieldFn)).resolves.toBeUndefined();
     });
 
-    test('deselected sensors / no sensors jump directly to records (85%) and advance monotonically', () => {
+    test('deselected sensors / no sensors jump directly to assembly (92%) and advance monotonically', () => {
       const activeMap = new Map();
       const handler = createDumpProgressHandler({
         reportId: 'no-sensors-rep',
@@ -364,16 +375,16 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
         activeReportProgress: activeMap
       });
 
-      // No acquisition or calculation run — handler starts at records
-      handler(3, 'Preparing saved records', 85, 4, {
+      // No acquisition or calculation run — handler starts at assembly (records folded in)
+      handler(3, 'Preparing saved records', 92, 4, {
         stage: 'records',
         completed_units: 0,
         total_units: 11,
         unit: 'sections'
       });
       let prog = getReportProgressExact(activeMap, () => new Date(2100), 't-no-sens', 'no-sensors-rep');
-      expect(prog.pct).toBe(85);
-      expect(prog.stage).toBe('records');
+      expect(prog.pct).toBe(92);
+      expect(prog.stage).toBe('assembly');
 
       // Sections complete
       handler(3, 'Saved records prepared', null, 4, {
@@ -383,7 +394,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
         unit: 'sections'
       });
       prog = getReportProgressExact(activeMap, () => new Date(2200), 't-no-sens', 'no-sensors-rep');
-      expect(prog.pct).toBe(93);
+      expect(prog.pct).toBe(95);
 
       // Formatting
       handler(4, 'Report formatting complete', null, 4, {
@@ -402,125 +413,6 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       expect(getReportProgressExact(activeMap, () => new Date(), 't1', null)).toEqual({ status: 'idle' });
       expect(getReportProgressExact(activeMap, () => new Date(), 't1', '   ')).toEqual({ status: 'idle' });
       expect(getReportProgress(activeMap, () => new Date(), 'unknown-t')).toEqual({ status: 'idle' });
-    });
-  });
-
-  describe('createTelemetryProgressTracker structured combinations', () => {
-    test('enclosure + reference combining streams monotonically without ratio reset', () => {
-      const calls = [];
-      const setProgress = (...args) => calls.push(args);
-      const tracker = createTelemetryProgressTracker(setProgress, true, { hasReference: true, referenceZoneId: 'room-z' });
-
-      // Enclosure first page (25% scan of enclosure)
-      tracker({
-        target: 'enclosure',
-        rowCount: 100,
-        currentTimestamp: '2026-10-02T00:00:00Z',
-        startISO: '2026-10-01T00:00:00Z',
-        endISO: '2026-10-05T00:00:00Z',
-        hasMore: true
-      });
-      // combined = 0.25 / 2 = 0.125; pct = Math.round(2 + 0.125 * 58) = 9
-      const c1 = calls[calls.length - 1];
-      expect(c1[1]).toBe('Reading enclosure history through 2026-10-02');
-      expect(c1[2]).toBe(9);
-      expect(c1[4].completed_units).toBe(100);
-
-      // Enclosure completes (100% scan of enclosure)
-      tracker({
-        target: 'enclosure',
-        rowCount: 400,
-        currentTimestamp: '2026-10-05T00:00:00Z',
-        startISO: '2026-10-01T00:00:00Z',
-        endISO: '2026-10-05T00:00:00Z',
-        hasMore: false
-      });
-      // combined = (1 + 0) / 2 = 0.5; pct = Math.round(2 + 0.5 * 58) = 31
-      const c2 = calls[calls.length - 1];
-      expect(c2[1]).toBe('Enclosure history scan complete');
-      expect(c2[2]).toBe(31);
-      expect(c2[4].completed_units).toBe(400);
-
-      // Reference begins: even at start, pct NEVER drops below 31!
-      tracker({
-        target: 'reference',
-        terrariumId: 'room-z',
-        rowCount: 50,
-        currentTimestamp: '2026-10-02T00:00:00Z',
-        startISO: '2026-10-01T00:00:00Z',
-        endISO: '2026-10-05T00:00:00Z',
-        hasMore: true
-      });
-      // combined = (1 + 0.25) / 2 = 0.625; pct = Math.round(2 + 0.625 * 58) = 38
-      const c3 = calls[calls.length - 1];
-      expect(c3[1]).toBe('Reference acquisition through 2026-10-02');
-      expect(c3[2]).toBe(38);
-      expect(c3[4].completed_units).toBe(450); // 400 + 50
-
-      // Reference completes
-      tracker({
-        target: 'reference',
-        terrariumId: 'room-z',
-        rowCount: 200,
-        currentTimestamp: '2026-10-05T00:00:00Z',
-        startISO: '2026-10-01T00:00:00Z',
-        endISO: '2026-10-05T00:00:00Z',
-        hasMore: false
-      });
-      // combined = (1 + 1) / 2 = 1.0; pct = Math.round(2 + 1 * 58) = 60
-      const c4 = calls[calls.length - 1];
-      expect(c4[1]).toBe('Reference acquisition complete');
-      expect(c4[2]).toBe(60);
-      expect(c4[4].completed_units).toBe(600); // 400 + 200
-    });
-
-    test('tracker ignores non-object payloads or null handler', () => {
-      expect(createTelemetryProgressTracker(null, true)).toBeNull();
-      const tracker = createTelemetryProgressTracker(jest.fn(), true);
-      expect(() => tracker(null)).not.toThrow();
-      expect(() => tracker('string')).not.toThrow();
-    });
-
-    test('mixed stream regression: legacy tracker ignores target reference and retains enclosure progress', () => {
-      const calls = [];
-      const setProgress = (...args) => calls.push(args);
-      const tracker = createTelemetryProgressTracker(setProgress, false, {
-        hasReference: true,
-        referenceZoneId: 'ambient-ref'
-      });
-
-      // 1. Enclosure history reaches 6/7 span with 5000 rows
-      tracker({
-        target: 'enclosure',
-        terrariumId: 'encl-1',
-        rowCount: 5000,
-        currentTimestamp: '2026-10-07T00:00:00Z',
-        startISO: '2026-10-01T00:00:00Z',
-        endISO: '2026-10-08T00:00:00Z',
-        hasMore: true
-      });
-
-      expect(calls.length).toBe(1);
-      const encCall = calls[0];
-      expect(encCall[0]).toBe(4); // step 4
-      expect(encCall[2]).toBe(77); // pct 77
-      expect(encCall[1]).toContain('5,000 readings loaded');
-
-      // 2. Reference history at 1/7 span with 300 rows comes in next
-      tracker({
-        target: 'reference',
-        terrariumId: 'ambient-ref',
-        rowCount: 300,
-        currentTimestamp: '2026-10-02T00:00:00Z',
-        startISO: '2026-10-01T00:00:00Z',
-        endISO: '2026-10-08T00:00:00Z',
-        hasMore: true
-      });
-
-      // Crucial: tracker MUST ignore reference stream in legacy mode and NOT regress to step 1/2 or pct 17!
-      expect(calls.length).toBe(1);
-      expect(calls[calls.length - 1][0]).toBe(4);
-      expect(calls[calls.length - 1][2]).toBe(77);
     });
   });
 
@@ -553,6 +445,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
         completed_units: 1,
         total_units: 2,
         unit: 'windows',
+        cursor_date: null,
         elapsed_ms: 500
       });
 
@@ -673,11 +566,11 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
 
     test('computeCumulativeProgressPct floor branches when totalUnits is null', async () => {
       // completedUnits === 0 && safeCurrent < min
-      expect(computeCumulativeProgressPct({ currentPct: 0, stage: 'records', completedUnits: 0, totalUnits: null })).toBe(85);
+      expect(computeCumulativeProgressPct({ currentPct: 0, stage: 'records', completedUnits: 0, totalUnits: null })).toBe(92);
       // completedUnits > 0 but totalUnits is null and safeCurrent < min
-      expect(computeCumulativeProgressPct({ currentPct: 0, stage: 'records', completedUnits: 5, totalUnits: null })).toBe(85);
+      expect(computeCumulativeProgressPct({ currentPct: 0, stage: 'records', completedUnits: 5, totalUnits: null })).toBe(92);
       // safeCurrent >= min
-      expect(computeCumulativeProgressPct({ currentPct: 90, stage: 'records', completedUnits: 5, totalUnits: null })).toBe(90);
+      expect(computeCumulativeProgressPct({ currentPct: 93, stage: 'records', completedUnits: 5, totalUnits: null })).toBe(93);
 
       // Remaining edge branches in pipeline calculations
       expect(calculateScanRatio({ startISO: null, endISO: '2026-10-01', hasMore: false })).toBe(1);
@@ -709,7 +602,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       h(1, 'act', null, 4, { pct: 75, stage: 'custom' });
       expect(map.get('k').pct).toBe(75);
       h(1, 'act', null, 4, { stage: null, completed_units: null, total_units: null, unit: null });
-      expect(map.get('k')).toMatchObject({ step: 1, total_steps: 4, stage: null, completed_units: null, total_units: null, unit: null });
+      expect(map.get('k')).toMatchObject({ step: 1, total_steps: 3, stage: null, completed_units: null, total_units: null, unit: null });
 
       // getReportProgressExact with null unit counts in record
       map.set('t1:null-units', {

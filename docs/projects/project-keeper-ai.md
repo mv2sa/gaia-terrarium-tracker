@@ -1,15 +1,155 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: paused
-current: "3.16.7/6fd2aee1 deployed healthy with preserved topology and matching validation contract; gated closeout and clean-lane removal follow."
-next: "Merge gated closeout and remove the clean merged lane; Owner reloads saved setup, questions and progress on the affected device; holds stay."
-updated: "2026-10-21"
+status: active
+current: "3.16.7 feedback candidate: implementation and independent delta review approved; exact full gate pending."
+next: "Run the exact gate, then PR/merge, reserve/publish, guarded app-only deployment and safe cleanup."
+updated: "2026-10-22"
 ---
 
 # Project Keeper AI — Execution Tracker
 
+## Post-3.16.7 progress and quantity feedback (2026-10-21)
+
+The Owner reported substantial 14-/90-day progress stalls, unhelpful unavailable-status warnings,
+internal row-count copy, and a Keeper quantity rejection. The Owner approved three user-facing
+phases (history 0–80%, calculation 80–92%, assembly/save 92–99%, durable save 100%), a real date
+cursor, bounded initial-query activity, a sustained-failure warning threshold and approximate
+remaining-time estimates based on observed ranges (14d about 30–45s; 90d about 3–4m). These are
+estimates rather than promises or measurement coverage. No duplicate report POST or pre-save 100%
+claim is allowed. The Keeper AI collapsed Settings card was 26px taller than sibling disclosures;
+the dedicated fix normalizes the collapsed height to 68px while retaining a tested 44px hit area.
+
+Read-only recon confirms the default Pi V5 history endpoint is an unpaginated JSON array ordered by
+lexicographic local-ISO timestamps with exact half-open `[start,end)` bounds; it exposes no cursor,
+and the Node client lacked a timeout. The canonical server source already supplies an actual page
+cursor. The client polled progress only for failure recovery, not during a healthy POST. Backend
+work is therefore constrained to truthful progress from the existing canonical cursor or bounded
+adjacent local-midnight Pi range chunks with preserved boundary semantics; no fabricated cursor or
+incomplete history may be presented as done. Status polling must be read-only and single-flight;
+brief misses retain last status and only sustained failure produces a warning.
+
+The screenshot's `quantity/UNSUPPORTED_QUANTITY` code alone cannot identify the rejected claim and
+the response remains private. Parent synthetic producer tests reproduced one false rejection: a
+clamped window's trusted `effective_days` was visible in evidence but absent from the closed scalar
+map. It is now annotated only on trusted producer window paths, with mismatched values still
+rejected. Other unknown numeric claims remain fail-closed; no provider/key/private report inspection
+or provider calls occurred.
+
+Three non-overlapping lanes own Reports backend progress, Reports UI polling/copy/estimates and
+Keeper Settings visual state; quantity grounding is a separate synthetic fix. Parent owns the
+shared progress API contract, integration, tests/reviews/gates, docs and delivery. Existing request,
+save, authorization, retry/uncertainty, animal-data, hardware/schema/recovery and AI activation
+holds remain unchanged. No real report/database/Pi data or provider state was inspected. The prior
+Keeper/Reliability worktree was removed after merge; the primary recovery edits/artwork remain safe.
+
+Parent verified a follow-up percentage defect in the first chunk implementation: each chunk event
+was supplying chunk-local bounds to the date-ratio calculation. A synthetic 90-day range therefore
+reported 79% after its first three-day chunk. The current lone backend writer is correcting progress
+against the whole requested civil-date range, including aligned enclosure/reference chunks; no
+unverified ETA or fake cursor is being accepted. A duplicate backend attempt was explicitly cancelled
+and is terminal; its partial work was retained for the single owner to reconcile. Frontend ETA
+copy also awaits the final backend cursor contract. No exact gate for this work has passed.
+
+Parent verification of the two completed sublanes: the collapsed-card test reports 68px matching
+peer disclosures at 320/390/1280 with a 44px hit target, and expanded content is unchanged; focused
+Vitest (2) and responsive visual (6) checks pass. The Keeper quantity regression now annotates the
+real `effective_days` value only on trusted producer window paths. The exact synthetic five-day claim
+is accepted while six days remain rejected; all **787 Keeper tests** and focused 100% backend
+coverage pass. The source still never observes an actual private rejected response, so any other
+`UNSUPPORTED_QUANTITY` may remain a legitimate model-output rejection. Reports backend and UI lanes
+remain active on disjoint paths pending exact focused and integrated acceptance.
+
 GitHub tracking issue: [#877](https://github.com/mv2sa/terrarium-tracker/issues/877)
+
+## Reports progress integration review (2026-10-21)
+
+The final whole-range correction now calculates chunk progress against the full selected civil-date
+range, not each local chunk. A synthetic 90-day scan advances from 5% after the first three-day
+chunk to 80% only at full-range completion. Enclosure/reference reads proceed together per chunk;
+reference failure discards its partial rows but retains all enclosure data and keeps progress
+monotone. Focused progress/chunk tests pass **62/62**; the broader core Reports suite passes
+**199/11 suites**, adjacent progress/recovery/latest suites **309/22**, and the final Reports browser
+smoke **24/24**. Architecture, complexity, size, documentation-budget and project-index checks pass;
+the only size warnings are existing over-cap files, including `lib/services/sensors.js` (965 lines).
+
+The first independent integrated review approved the core chunk, saved-only completion, polling
+identity, and Keeper grounding/accordion behavior, but requested two corrections before approval:
+align the feature contract with the approved three-phase/date-cursor/approximate-ETA behavior, and
+preserve the normal 10-second budget when a manual or latest-inclusive recovery check runs during a
+pending generation POST (only background progress-only checks may use 2 seconds). The feature
+contract is corrected in this candidate; the manual-check deadline fix and regression are still in
+progress. A low-priority limitation remains: before a saved snapshot provides the installation
+timezone, a first-run report cannot date-bound cursor refinement, so it retains the calibrated
+countdown and eventually says “Still working…” rather than inferring a range. No exact integrated
+gate, merge or delivery has passed for this follow-up; no live/private data or provider was accessed.
+
+The review corrections are now parent-verified. The Reports contract states the three public phases,
+real whole-range civil-date cursor, saved-only 100%, approximate remaining-time behavior, waiting
+meter, 15-second outage threshold and read-only/single-flight recovery rules. A manual or
+latest-inclusive recovery check now retains the 10-second deadline during an in-flight POST; only
+background progress-only checks use 2 seconds, and an upgraded worker extends its existing deadline
+without opening another request. The exact five-file Reports Vitest suite passes **224/224**; the
+integrated Reports smoke passes **24/24** after this correction; frontend build and bundle checks
+pass. The Pi chunk regressions were split into a separate **557-line** suite, restoring the preexisting
+fallback suite to **417 lines**; both files remain below the soft cap and the split acceptance passes
+**62/62**. Independent delta re-review and the exact full gate are still required before PR/merge.
+
+The independent delta re-review is now approved: both required corrections are verified, the feature
+contract and index match the candidate, and the test split preserves all cases. The first-run
+timezone/date-bound refinement remains a low-impact follow-up; real Pi load, physical Android
+behavior and actual provider qualification remain unclaimed. Only the exact integrated full gate is
+pending before the source PR; release reservation/publication and guarded image-only deployment are
+subsequent authorized milestones, not yet complete.
+
+The first exact `npm run ci:all -- --force` attempt did not pass: all **925/925** Node suites and
+**16,453** tests passed, but the strict backend branch aggregate was **99.98%** because the new
+progress-enabled internal Pi-client timeout path lacked direct coverage. A synthetic injected-client
+regression now exercises both local timeout calls. The next exact run reached **99.99%** and isolated
+one newly added default-parameter branch in `loadPiWindow`; the function's only internal call always
+supplies its options object, so the unnecessary default was removed rather than weakening coverage.
+The final focused Pi/progress tests pass **63/63**, and a targeted `sensors.js` coverage probe no
+longer reports line 610. These two failed full-gate attempts remain failed evidence, not acceptance;
+the exact integrated full gate is being rerun on the corrected candidate.
+
+The third exact full-gate attempt confirmed `sensors.js` at 100% but still stopped on the backend
+aggregate at **99.99%**: the strict civil-date parser had uncovered invalid-calendar and
+non-string-bound fallback branches in `report-work-pipeline.js`. Deterministic regression cases now
+prove both cases preserve the existing timestamp fallback. The expanded focused Reports/backend set
+passes **311/311** across 23 suites, and its targeted coverage map exercises all **270/270** branches
+in `report-work-pipeline.js`. The one-line internal-default removal is independently approved.
+These are focused checks, not full acceptance; the corrected staged candidate still needs the exact
+integrated gate before merge.
+
+The fourth exact attempt passed all **925 Node suites / 16,455 tests** and both backend/expanded
+coverage policies. It still failed full acceptance because the parent omitted the required
+`DESIGN_REVIEWED=1` assertion, so structure failed and later gates were not admitted. This is an
+orchestration error, not a waived gate or a product failure. The parent confirmed the unchanged
+cross-cutting design guide, feature contract, guide examples and reviewed visual assets, then passed
+the full diagnostic structure and lint stages with that assertion. A fresh exact integrated run is
+required with the explicit reviewed-design assertion; no code or threshold was changed for it.
+
+The reviewed-design exact run passed Node coverage and the early gates, then failed **two of 266
+smoke cases** in the older Overview idle-navigation suite. Those assertions required navigation to
+abort generation POSTs, contradicting the approved detach-without-abort contract already covered by
+the Reports suite. All other **264 smoke cases** and the Arcadia/Evergreen browser commands passed;
+the failed run is not full acceptance. A test-only correction is preserving stale success/error,
+guard-release, single-attempt POST and exact-download assertions while checking the intended
+transport boundary. No production behavior is being changed to satisfy an obsolete expectation.
+
+The corrected Overview idle suite passes **11/11** in the parent run and has independent approval:
+the Reports-owned guard clears on exit, while the separate fetch/reload guard remains until the
+un-aborted POST settles; all guards then clear. Stale success/error and exact active-download
+assertions are preserved. Two newly added GET-signal checks were removed on review because they
+were tautological; the existing held-progress-GET Vitest regression remains the cancellation proof.
+The smoke changes are test-only; all three blocking visual commands are being preflighted before a
+fresh exact integrated run.
+
+All three blocking visual commands passed the parent preflight without baseline updates:
+**80 standard**, **2 Arcadia** and **13 Evergreen** tests. The Overview idle smoke suite passed
+**11/11** again after removing the misleading GET assertions. This closes the known focused
+verification gaps, not the exact-candidate gate: the final staged source/test/documentation tree is
+being qualified again with the reviewed-design assertion before any commit or release.
 
 ## Post-3.16.6 validation, token and progress recurrence
 

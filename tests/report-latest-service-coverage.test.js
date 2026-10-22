@@ -169,8 +169,8 @@ test('report_id alias and missing initial progress entry use one report-id save-
   const result = await service.generateLatestReport(paths, query, 'coverage-enclosure');
   expect(result.body.status).toBe('saved');
   expect(progressDuringPublish).toMatchObject({
-    status: 'generating', stage: 'saving', action: 'Saving report', pct: 87,
-    completed_units: 1, total_units: 2, unit: 'work_items', elapsed_ms: expect.any(Number)
+    status: 'generating', stage: 'assembly', action: 'Saving report', pct: 86,
+    completed_units: 7, total_units: 8, unit: 'work_items', elapsed_ms: expect.any(Number)
   });
   expect(reportIdReads).toBeGreaterThanOrEqual(2);
   expect(service.reportProgressExact('coverage-enclosure', 'report-id-alias')).toEqual({ status: 'idle' });
@@ -180,8 +180,8 @@ test('report_id alias and missing initial progress entry use one report-id save-
     { sensors: 'false', report_id: 'legacy-report-id' }, 'coverage-enclosure');
   expect(legacyAliasResult.body.status).toBe('saved');
   expect(progressDuringPublish).toMatchObject({
-    status: 'generating', stage: 'saving', action: 'Saving report', pct: 87,
-    completed_units: 1, total_units: 2, unit: 'work_items'
+    status: 'generating', stage: 'assembly', action: 'Saving report', pct: 86,
+    completed_units: 7, total_units: 8, unit: 'work_items'
   });
   expect(service.reportProgressExact('coverage-enclosure', 'legacy-report-id')).toEqual({ status: 'idle' });
 });

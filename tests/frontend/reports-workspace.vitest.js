@@ -32,7 +32,7 @@ beforeEach(() => {
     },
     requestReportProgress: async args => ({ contract_version: 'keeper-report-progress-v2',
       scope: { id: args.scopeId, kind: 'enclosure' }, report_id: args.reportId,
-      ...await ctx.deps.requestReportProgress(args) }) };
+      stage: 'acquisition', pct: 5, ...await ctx.deps.requestReportProgress(args) }) };
 });
 afterEach(() => {
   teardownReportsTestContext(controller);
@@ -56,6 +56,7 @@ describe('Reports controls and scope', () => {
     expect(element('reports-sections').querySelectorAll('input:checked')).toHaveLength(11);
     expect(element('reports-custom-range').hidden).toBe(true);
     expect(element('reports-form').textContent).toContain('Reports use retained records.');
+    expect(element('reports-generation-help').textContent).toBe('About 1–1.5 min');
     expect(ctx.deps.requestReport).not.toHaveBeenCalled();
   });
 
@@ -436,23 +437,26 @@ describe('Reports evidence rendering', () => {
 });
 
 describe('Reports request identity and cleanup', () => {
-  it('prefers the precise server activity during acquisition without converting counts to overall percent', () => {
-    renderProgress(document, {}, { reset: true });
-    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
+  it('shows the selected query, then only a real date cursor, without technical stage numbers or counts', () => {
+    renderProgress(document, {}, { reset: true, range: { timeframe: '30' } });
+    expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
     renderProgress(document, { stage: 'acquisition', action: 'Fetching latest readings', step: 1, total_steps: 4, pct: 2 });
-    expect(element('reports-progress-stage').textContent).toBe('Stage 1 of 4: Fetching latest readings');
+    expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
+    expect(element('reports-progress-date').textContent).toBe('');
     renderProgress(document, { stage: 'acquisition', action: 'Reading enclosure history through 2026-07-09',
-      step: 1, total_steps: 4, pct: 15, completed_units: 250, total_units: 1000, unit: 'history_rows' });
-    expect(element('reports-progress-stage').textContent).toBe('Stage 1 of 4: Reading enclosure history through 2026-07-09');
+      cursor_date: '2026-07-09', step: 1, total_steps: 3, pct: 15, completed_units: 250, total_units: 1000, unit: 'history_rows' });
+    expect(element('reports-progress-stage').textContent).toBe('Reading enclosure history');
+    expect(element('reports-progress-date').textContent).toBe(': Jul 9, 2026');
     expect(element('reports-progress-percent').textContent).toBe('15%');
-    expect(element('reports-progress-units').textContent).toContain('250 of 1000 history rows');
+    expect(element('reports-progress-units').textContent).toBe('');
+    expect(element('reports-progress').textContent).not.toMatch(/Stage|history rows/);
     expect(document.querySelectorAll('#reports-progress [role="status"]')).toHaveLength(1);
   });
 
   it.each([null, '', 'x'.repeat(241), '/private/key-secret', 'Error: private provider details', 'password=private', 'Reading\nprivate error'])
   ('uses the stage fallback for unavailable or unsafe activity text %s', action => {
     renderProgress(document, { stage: 'acquisition', action, pct: 2 });
-    expect(element('reports-progress-stage').textContent).toBe('Reading retained evidence');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
   });
 
   it('never resets cumulative percent at stage boundaries and reserves 100 for durable success', async () => {
@@ -477,9 +481,9 @@ describe('Reports request identity and cleanup', () => {
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('37');
     renderProgress(document, { action: 'Waiting for evidence', completed_units: 5, total_units: null, unit: 'history_rows' });
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('37');
-    expect(element('reports-progress-units').textContent).toContain('5 history rows completed');
+    expect(element('reports-progress-units').hidden).toBe(true);
   });
-  it('keeps unit-only updates outside the live stage and updates each actual stage transition once', async () => {
+  it('ignores unit-only updates and announces each actual stage transition once', async () => {
     const data = { status: 'generating', stage: 'acquisition', completed_units: 250, total_units: 1000, unit: 'history_rows' };
     renderProgress(document, data);
     const stage = element('reports-progress-stage');
@@ -491,9 +495,9 @@ describe('Reports request identity and cleanup', () => {
       renderProgress(document, { ...data, completed_units: 251 });
       await Promise.resolve();
       expect(stage.firstChild).toBe(firstLabel);
-      expect(stage.textContent).toBe('Reading retained evidence');
+      expect(stage.textContent).toBe('Preparing report…');
       expect(updates).toEqual([]);
-      expect(element('reports-progress-units').textContent).toContain('251 of 1000 history rows');
+      expect(element('reports-progress-units').textContent).toBe('');
       expect(element('reports-progress-units').closest('[aria-live="polite"]')).toBeNull();
       const bar = element('reports-progress-bar');
       expect(bar.getAttribute('aria-valuenow')).toBe('1');
@@ -501,15 +505,15 @@ describe('Reports request identity and cleanup', () => {
       const calculation = { ...data, stage: 'calculation', completed_units: 2, total_units: null, unit: 'windows' };
       renderProgress(document, calculation);
       await Promise.resolve();
-      expect(updates).toEqual(['Calculating climate evidence']);
+      expect(updates).toEqual(['Calculating report…']);
       renderProgress(document, { ...calculation, completed_units: 3 });
       await Promise.resolve();
-      expect(updates).toEqual(['Calculating climate evidence']);
-      expect(element('reports-progress-units').textContent).toContain('3 windows completed');
+      expect(updates).toEqual(['Calculating report…']);
+      expect(element('reports-progress-units').textContent).toBe('');
     } finally { observer.disconnect(); }
   });
 
-  it('uses cumulative server percent while keeping stage counts separate and holds unknown progress', async () => {
+  it('uses cumulative server percent without stage counts and holds unknown progress', async () => {
     vi.useFakeTimers();
     const gate = deferred();
     ctx.deps.requestReport.mockReturnValue(gate.promise);
@@ -521,7 +525,7 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(bar.getAttribute('aria-valuenow')).toBe('12');
     expect(element('reports-progress-fill').style.width).toBe('12%');
-    expect(element('reports-progress-units').textContent).toContain('250 of 1000 history rows');
+    expect(element('reports-progress-units').textContent).toBe('');
     const liveStage = element('reports-progress-stage');
     expect(liveStage.getAttribute('role')).toBe('status');
     expect(liveStage.getAttribute('aria-live')).toBe('polite');
@@ -532,7 +536,7 @@ describe('Reports request identity and cleanup', () => {
     ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'calculation', pct: 40, completed_units: 2, total_units: null, unit: 'windows' });
     await vi.advanceTimersByTimeAsync(1000);
     expect(bar.getAttribute('aria-valuenow')).toBe('40');
-    expect(element('reports-progress-units').textContent).toContain('2 windows completed');
+    expect(element('reports-progress-units').textContent).toBe('');
     ctx.deps.requestReportProgress.mockResolvedValue({ status: 'generating', stage: 'formatting', pct: null, completed_units: 2, total_units: 1, unit: 'sections' });
     await vi.advanceTimersByTimeAsync(1000);
     expect(bar.getAttribute('aria-valuenow')).toBe('40');
@@ -577,10 +581,12 @@ describe('Reports request identity and cleanup', () => {
     expect(element('reports-progress-percent').textContent).toBe('1%');
     expect(blockingReasons()).toContain('data-report');
     await vi.advanceTimersByTimeAsync(1000);
-    expect(element('reports-progress-stage').textContent).toContain('Stage 2 of 5');
+    expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
     expect(element('reports-progress-stage').textContent).not.toContain('%');
     ctx.deps.requestReportProgress.mockRejectedValue(new Error('/private/key-secret'));
     await vi.advanceTimersByTimeAsync(1000);
+    expect(element('reports-progress-notice').hidden).toBe(true);
+    await vi.advanceTimersByTimeAsync(14000);
     expect(element('reports-progress-notice').hidden).toBe(false);
     expect(element('reports-progress-notice').textContent).toBe('Report status unavailable.');
     gate.resolve(snapshot());
@@ -596,15 +602,16 @@ describe('Reports request identity and cleanup', () => {
     const pending = generateReport(ctx, selected('orchard'));
     const bar = element('reports-progress-bar');
     await vi.advanceTimersByTimeAsync(5000);
-    expect(bar.getAttribute('aria-valuenow')).toBe('8');
-    expect(element('reports-progress-percent').textContent).toBe('8%');
-    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
+    expect(bar.getAttribute('aria-valuenow')).toBe('3');
+    expect(element('reports-progress-percent').textContent).toBe('3%');
+    expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
     expect(element('reports-progress-units').hidden).toBe(true);
     expect(element('reports-progress-help')).toBeNull();
     await vi.advanceTimersByTimeAsync(60000);
     expect(bar.getAttribute('aria-valuenow')).toBe('40');
     expect(element('reports-progress-percent').textContent).toBe('40%');
-    expect(element('reports-progress-elapsed').textContent).toBe('1m 5s elapsed');
+    expect(element('reports-progress-elapsed').textContent).toBe('Still working…');
+    expect(element('reports-progress').textContent).not.toContain('elapsed');
     expect(element('reports-progress').textContent).not.toMatch(/ETA|work completed|100%|Estimated workflow|waiting indicator/);
     renderProgress(document, { stage: 'acquisition', pct: 3 });
     expect(bar.getAttribute('aria-valuenow')).toBe('40');
@@ -613,14 +620,14 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(bar.getAttribute('aria-valuenow')).toBe('62');
     expect(element('reports-progress-percent').textContent).toBe('62%');
-    expect(element('reports-progress-stage').textContent).toBe('Calculating climate evidence');
-    expect(element('reports-progress-units').textContent).toContain('2 windows completed');
+    expect(element('reports-progress-stage').textContent).toBe('Calculating report…');
+    expect(element('reports-progress-units').textContent).toBe('');
     invalidateReports(ctx, { reason: 'tab-exit' }); await pending;
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(['scope', 'tab'])('aborts %s and prevents late success/error/progress from repainting', async reason => {
+  it.each(['scope', 'tab', 'unmount'])('detaches %s without cancelling POST and prevents late success/error/progress from repainting', async reason => {
     vi.useFakeTimers();
     const gate = deferred();
     const progress = deferred();
@@ -630,9 +637,11 @@ describe('Reports request identity and cleanup', () => {
     const signal = ctx.deps.requestReport.mock.calls[0][0].signal;
     await vi.advanceTimersByTimeAsync(1000);
     if (reason === 'scope') { ctx.state.activeTerrarium = 'other'; enterReports(ctx); }
+    else if (reason === 'unmount') controller.abort();
     else invalidateReports(ctx, { reason: 'tab-exit' });
     await pending;
-    expect(signal.aborted).toBe(true);
+    expect(signal.aborted).toBe(false);
+    expect(ctx.deps.requestReportProgress.mock.calls[0][0].signal.aborted).toBe(true);
     progress.resolve({ status: 'generating', action: 'Stale action' });
     gate.resolve(snapshot());
     await vi.advanceTimersByTimeAsync(0);
@@ -699,7 +708,7 @@ describe('Reports request identity and cleanup', () => {
     expect(body.json).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
     await pending;
-    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
     expect(element('reports-error').textContent).toContain('No report result was received within 20 minutes');
     expect(element('btn-generate-report').disabled).toBe(true);
     expect(ctx.state.dataReportGenerating).toBe(false);
@@ -714,9 +723,11 @@ describe('Reports request identity and cleanup', () => {
     ctx.deps.requestReport.mockReturnValue(result.promise);
     ctx.deps.requestReportProgress.mockReturnValue(progress.promise);
     const pending = generateReport(ctx, selected('orchard'));
-    await vi.advanceTimersByTimeAsync(11000);
+    await vi.advanceTimersByTimeAsync(15000);
     expect(element('reports-progress-notice').hidden).toBe(false);
-    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledTimes(5);
+    expect(ctx.deps.requestReportProgress.mock.calls.every(([args]) => args.signal.aborted)).toBe(true);
+    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
     result.resolve(snapshot());
     await pending;
     progress.resolve({ status: 'generating', action: 'Late progress' });
@@ -741,15 +752,23 @@ describe('Reports request identity and cleanup', () => {
   });
 
   it.each(['epoch', 'demo', 'header', 'hidden-tab'])('does not publish after a %s context change even before a parent invalidation hook', async changeType => {
+    vi.useFakeTimers();
     const gate = deferred();
     ctx.deps.requestReport.mockReturnValue(gate.promise);
+    ctx.deps.requestReportProgress.mockReturnValue(new Promise(() => {}));
     const pending = generateReport(ctx, selected('orchard'));
+    await vi.advanceTimersByTimeAsync(1000);
     if (changeType === 'epoch') ctx.state.evidenceEpoch++;
     if (changeType === 'demo') ctx.state.demoModeActive = true;
     if (changeType === 'header') ctx.state.activeTerrarium = 'room';
     if (changeType === 'hidden-tab') ctx.deps.getActiveTabId.mockReturnValue('tab-overview');
-    gate.resolve(snapshot());
+    await vi.advanceTimersByTimeAsync(250);
     await pending;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(ctx.deps.requestReportProgress.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
+    gate.resolve(snapshot());
+    await vi.advanceTimersByTimeAsync(0);
     expect(element('reports-result').hidden).toBe(true);
     expect(ctx.state.reportsView.busy).toBe(false);
     expect(blockingReasons()).not.toContain('data-report');

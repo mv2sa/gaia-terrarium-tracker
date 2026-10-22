@@ -1,5 +1,6 @@
 import { renderReport } from './render.js';
 import { renderProgress } from './progress.js';
+import { estimateLabel, initialEstimate } from './estimates.js';
 
 export const workspaceKey = ctx => [ctx.state.evidenceEpoch || 0, ctx.state.demoModeActive,
   ctx.state.demoTerrariumId, ctx.state.activeTerrarium, ctx.state.auth?.userId, ctx.state.auth?.role,
@@ -38,6 +39,13 @@ export function updateReportControls(ctx) {
   reload.textContent = view.pending ? 'Check saved report' : 'Reload saved report';
   reload.disabled = !ready || Boolean(view.latestCancel) || Boolean(view.check?.manual);
   doc.getElementById('reports-form').setAttribute('aria-busy', String(Boolean(view.busy || view.check?.manual)));
+  const estimate = doc.getElementById('reports-generation-help');
+  if (view.busy || (view.pending && !doc.getElementById('reports-progress').hidden)) estimate.hidden = true;
+  else {
+    estimate.textContent = estimateLabel(initialEstimate({ timeframe: doc.getElementById('reports-timeframe').value,
+      startDate: doc.getElementById('reports-start-date').value, endDate: doc.getElementById('reports-end-date').value }));
+    estimate.hidden = !estimate.textContent;
+  }
 }
 
 export function publishSnapshot(ctx, snapshot) {

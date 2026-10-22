@@ -19,7 +19,7 @@ test('malformed combined acquisition evidence holds safe progress rather than pu
       const setProgress = jest.fn();
       const track = createTelemetryProgressTracker(setProgress, true);
       track({ hasMore: false, rowCount: 0 });
-      expect(setProgress).toHaveBeenCalledWith(1, expect.any(String), 2, 4,
+      expect(setProgress).toHaveBeenCalledWith(1, expect.any(String), 2, 3,
         expect.objectContaining({ stage: 'acquisition', completed_units: 0 }));
     } finally {
       jest.dontMock('../lib/report-work-pipeline');

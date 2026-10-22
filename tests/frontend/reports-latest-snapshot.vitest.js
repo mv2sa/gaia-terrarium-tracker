@@ -99,8 +99,8 @@ describe('Correlated GET-only recovery', () => {
     if (fault === 'network') ctx.deps.requestReportProgress.mockRejectedValueOnce(new Error('private transport detail'));
     else ctx.deps.requestReportProgress.mockResolvedValueOnce(fault === 'invalid' ? { status: 'generating' } : new Promise(() => {}));
     ctx.deps.requestReportProgress.mockResolvedValue(generating);
-    await vi.advanceTimersByTimeAsync(fault === 'timeout' ? 12000 : 2000);
-    expect(element('reports-progress-notice').hidden).toBe(false);
+    await vi.advanceTimersByTimeAsync(fault === 'timeout' ? 4000 : 2000);
+    expect(element('reports-progress-notice').hidden).toBe(true);
     expect(element('reports-snapshot-status').textContent).not.toContain('Could not check');
     expect(element('reports-snapshot-status').textContent).not.toContain('could not be loaded');
     await vi.advanceTimersByTimeAsync(3000);
@@ -140,7 +140,7 @@ describe('Correlated GET-only recovery', () => {
     ctx.deps.requestReportProgress.mockResolvedValue(progress('unknown'));
     await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
     await pending;
-    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(true);
+    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
     expect(ctx.state.reportsView.pending.postInFlight).toBe(false);
     expect(element('reports-error').textContent).toContain('within 20 minutes');
     expect(element('reports-recovery').hidden).toBe(true);

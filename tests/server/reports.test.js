@@ -96,6 +96,8 @@ test('the mounted server exposes Reports to Owner/Keeper while legacy report end
     expect(progress.status).toBe(200);
     expect(progress.body).toMatchObject({ contract_version: 'keeper-report-progress-v2',
       scope: { id: 'primary', kind: 'enclosure' }, report_id: 'server-report', status: 'unknown' });
+    // Unknown phase must never fabricate a source cursor.
+    expect(progress.body.cursor_date).toBeUndefined();
   }
   expect(fs.existsSync(path.join(root, 'notes', 'primary', '.keeper-reports', 'latest.json'))).toBe(false);
   const saved = await request(app).post('/api/reports?terrarium=primary&timeframe=3&sensors=false').set('Cookie', ownerCookie);
@@ -113,6 +115,17 @@ test('the mounted server exposes Reports to Owner/Keeper while legacy report end
     expect(latest.headers['cache-control']).toBe('private, no-store');
     expect(latest.body).toEqual(saved.body);
   }
+  // Durable save settles the exact report id to 'saved' with no fabricated cursor.
+  const savedWithId = await request(app).post('/api/reports?terrarium=primary&timeframe=3&sensors=false&reportId=server-report-saved').set('Cookie', ownerCookie);
+  expect(savedWithId.status).toBe(200);
+  expect(savedWithId.body.report_id).toBe('server-report-saved');
+  const savedProgress = await request(app).get('/api/reports/progress?terrarium=primary&reportId=server-report-saved').set('Cookie', ownerCookie);
+  expect(savedProgress.status).toBe(200);
+  expect(savedProgress.body).toMatchObject({
+    contract_version: 'keeper-report-progress-v2', scope: { id: 'primary', kind: 'enclosure' },
+    report_id: 'server-report-saved', status: 'saved'
+  });
+  expect(savedProgress.body.cursor_date).toBeUndefined();
   const aliasRead = await request(app).get('/api/reports/latest?terrarium=primary-room').set('Cookie', ownerCookie);
   expect(aliasRead.status).toBe(400);
   expect(aliasRead.body.code).toBe('REPORT_SCOPE_REQUIRED');

@@ -34,14 +34,13 @@ function assertExactTrace(trace) {
   let previous = 0;
   let inventory;
   const stageFor = id => id.startsWith('acquire:') ? 'acquisition' : id.startsWith('telemetry:') ? 'calculation'
-    : id === 'pipeline:format_markdown' ? 'formatting'
-      : ['pipeline:validate', 'pipeline:publish'].includes(id) ? 'saving' : 'records';
+    : 'assembly';
   for (const update of trace) {
     expect(update.pct).toBeGreaterThanOrEqual(previous);
     previous = update.pct;
     if (!update.inventory) {
       expect(update.pct).toBeGreaterThanOrEqual(0);
-      expect(update.pct).toBeLessThanOrEqual(60);
+      expect(update.pct).toBeLessThanOrEqual(80);
       expect(update.total_units).toBeNull();
       continue;
     }
@@ -51,11 +50,27 @@ function assertExactTrace(trace) {
     const downstreamPlanned = inventory.filter(id => !id.startsWith('acquire:'));
     const downstreamCompleted = update.completed.filter(id => !id.startsWith('acquire:'));
     const hasAcq = inventory.some(id => id.startsWith('acquire:'));
-    const expectedPct = update.durable ? 100 : (
-      hasAcq
-        ? Math.min(99, Math.max(update.ledger?._acquisitionPct || 0, 60 + Math.floor(40 * downstreamCompleted.length / downstreamPlanned.length)))
-        : Math.min(99, Math.floor(100 * downstreamCompleted.length / downstreamPlanned.length))
-    );
+    const acqPct = update.ledger?._acquisitionPct || 0;
+    let expectedPct;
+    if (update.durable) {
+      expectedPct = 100;
+    } else if (hasAcq) {
+      const calcPlanned = downstreamPlanned.filter(id => id.startsWith('telemetry:')).length;
+      const calcCompleted = downstreamCompleted.filter(id => id.startsWith('telemetry:')).length;
+      const assemblyPlanned = downstreamPlanned.length - calcPlanned;
+      const assemblyCompleted = downstreamCompleted.length - calcCompleted;
+      let rawPct;
+      if (calcPlanned > 0 && calcCompleted < calcPlanned) {
+        rawPct = 80 + Math.floor(12 * calcCompleted / calcPlanned);
+      } else if (assemblyPlanned > 0) {
+        rawPct = 92 + Math.floor(7 * assemblyCompleted / assemblyPlanned);
+      } else {
+        rawPct = 80 + Math.floor(19 * downstreamCompleted.length / downstreamPlanned.length);
+      }
+      expectedPct = Math.min(99, Math.max(acqPct, rawPct));
+    } else {
+      expectedPct = Math.min(99, Math.floor(99 * downstreamCompleted.length / downstreamPlanned.length));
+    }
     expect(update.pct).toBe(expectedPct);
     const stageItems = inventory.filter(id => stageFor(id) === update.stage);
     expect(update.total_units).toBe(stageItems.length);
@@ -132,7 +147,7 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
       expect(ledger.totalUnits).toBeGreaterThan(0);
       // The 2 attempted acquisitions were pre-credited upon seal
       expect(ledger.completedUnits).toBe(2);
-      expect(ledger.pct).toBe(60);
+      expect(ledger.pct).toBe(80);
 
       // Attempting to seal again must NOT change planned inventory (no denominator growth)
       const initialTotal = ledger.totalUnits;
@@ -323,7 +338,7 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
           // Query progress DURING publish execution: must NOT be 100 yet!
           const inFlight = serviceInstance.reportProgressExact(scope.id, 'monotonic-test-rep');
           expect(inFlight.status).toBe('generating');
-          expect(inFlight.stage).toBe('saving');
+          expect(inFlight.stage).toBe('assembly');
           expect(inFlight.pct).toBeLessThanOrEqual(99);
           expect(inFlight.unit).toBe('work_items');
           return { contract_version: 'keeper-report-latest-v1', scope, status: 'saved', saved_at: AS_OF, report };
@@ -391,7 +406,7 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
       expect(acqUpdates.length).toBeGreaterThan(0);
       for (const u of acqUpdates) {
         expect(u.pct).toBeGreaterThanOrEqual(0);
-        expect(u.pct).toBeLessThanOrEqual(60);
+        expect(u.pct).toBeLessThanOrEqual(80);
         expect(u.unit).toBe('history_rows');
         expect(u.total_units).toBeNull();
       }
@@ -404,21 +419,19 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
         expect(u.completed_units).toBeLessThanOrEqual(u.total_units);
       }
 
-      // Records phase: stage-local completed and total units
-      const recordsUpdates = recordedProgress.filter(p => p.stage === 'records');
-      expect(recordsUpdates.length).toBeGreaterThan(0);
-      for (const u of recordsUpdates) {
+      // Assembly phase folds records/formatting/saving into one visible stage
+      const assemblyUpdates = recordedProgress.filter(p => p.stage === 'assembly');
+      expect(assemblyUpdates.length).toBeGreaterThan(0);
+      for (const u of assemblyUpdates) {
         expect(u.unit).toBe('work_items');
         expect(u.completed_units).toBeLessThanOrEqual(u.total_units);
       }
 
-      // Saving phase: prior to publish completion, pct never exceeds 99
-      const savingUpdates = recordedProgress.filter(p => p.stage === 'saving');
-      expect(savingUpdates.length).toBeGreaterThanOrEqual(2);
-      expect(savingUpdates[0].pct).toBeLessThanOrEqual(99);
-      expect(savingUpdates[0].completed_units).toBeGreaterThan(0); // no saving reset!
-      expect(savingUpdates.at(-1).pct).toBe(100);
-      expect(savingUpdates.at(-1).action).toBe('Report saved');
+      // Saving completion: prior to durable commit, pct never exceeds 99
+      expect(assemblyUpdates[0].pct).toBeLessThanOrEqual(99);
+      expect(assemblyUpdates.some(u => u.completed_units > 0)).toBe(true); // no saving reset!
+      expect(assemblyUpdates.at(-1).pct).toBe(100);
+      expect(assemblyUpdates.at(-1).action).toBe('Report saved');
 
       // Global strict monotonicity throughout
       for (let i = 1; i < recordedProgress.length; i++) {
@@ -463,9 +476,8 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
       expect(result.body.status).toBe('saved');
       // Zero calculation stage tasks
       expect(recordedProgress.some(p => p.stage === 'calculation')).toBe(false);
-      // Records, formatting, saving executed
-      expect(recordedProgress.some(p => p.stage === 'records')).toBe(true);
-      expect(recordedProgress.some(p => p.stage === 'formatting')).toBe(true);
+      // Assembly (records/formatting/saving) executed
+      expect(recordedProgress.some(p => p.stage === 'assembly')).toBe(true);
       expect(recordedProgress.at(-1).pct).toBe(100);
       assertExactTrace(recordedProgress);
     });
@@ -764,7 +776,8 @@ describe('Reports Reliability Progress & Checkpoint Ledger Suite', () => {
         stage: 'records'
       });
       entry = activeMap.get(progressKey);
-      expect(entry.total_units).toBe(dynamicLedger.stageTotalUnits('records'));
+      expect(entry.total_units).toBe(dynamicLedger.stageTotalUnits('assembly'));
+      expect(entry.stage).toBe('assembly');
 
       // Branch coverage for completed_units: null during acquisition with ledger
       const unsealedLedger = new ReportProgressLedger({ forLatestSave: false });
