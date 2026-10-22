@@ -32,28 +32,32 @@ describe('Keeper AI Grounding - Reference Boundaries, Token Validation & Safety 
 
     const validEvidenceIds = new Set(['ev_1', 'ev_2', 'ev_long']);
 
-    test('wrong citation: finding cites ev_1 but finding detail uses token from ev_2', () => {
+    test('a finding token supplies its own citation and the normalized union is available to answer prose', () => {
       const tokenEv2 = inv2[0].token;
       const resp = baseReportResponse({
-        answer: 'Temperature is recorded.',
+        answer: `Humidity reading was ${tokenEv2}.`,
         findings: [
           {
-            title: 'Thermal status',
+            title: `Humidity ${tokenEv2}`,
             detail: `Observed reading was ${tokenEv2}.`,
             evidence_ids: ['ev_1'],
             review_order: 'Review first',
             confidence: 'High'
           }
         ],
-        views: ['ev_2']
+        views: ['ev_1']
       });
 
-      expect(() => validateModelResponse(resp, validEvidenceIds, { evidenceMap })).toThrow(
-        'not cited in its own evidence_ids'
-      );
+      const validated = validateModelResponse(resp, validEvidenceIds, { evidenceMap });
+      expect(validated.answer).toBe(`Humidity reading was ${inv2[0].literal}.`);
+      expect(validated.evidence_backed_findings[0].evidence_ids).toEqual(['ev_1', 'ev_2']);
+      expect(validated.evidence_backed_findings[0].title).toBe(`Humidity ${inv2[0].literal}`);
+      expect(validated.evidence_backed_findings[0].detail).toBe(`Observed reading was ${inv2[0].literal}.`);
+      // Enrichment returns a new response and never mutates the model's original citation array.
+      expect(resp.evidence_backed_findings[0].evidence_ids).toEqual(['ev_1']);
     });
 
-    test('wrong citation: finding title uses token from uncited evidence ID', () => {
+    test('a title-only exact token supplies only that finding with its pinned citation', () => {
       const tokenEv2 = inv2[0].token;
       const resp = baseReportResponse({
         answer: 'Temperature is recorded.',
@@ -69,9 +73,24 @@ describe('Keeper AI Grounding - Reference Boundaries, Token Validation & Safety 
         views: ['ev_1']
       });
 
-      expect(() => validateModelResponse(resp, validEvidenceIds, { evidenceMap })).toThrow(
-        'not cited in its own evidence_ids'
-      );
+      const validated = validateModelResponse(resp, validEvidenceIds, { evidenceMap });
+      expect(validated.evidence_backed_findings[0].evidence_ids).toEqual(['ev_1', 'ev_2']);
+      expect(validated.evidence_backed_findings[0].title).toBe(`Humidity ${inv2[0].literal}`);
+    });
+
+    test('a finding-derived citation remains local and is not added to sibling findings', () => {
+      const resp = baseReportResponse({
+        answer: `Humidity reading was ${inv2[0].token}.`,
+        findings: [
+          { title: 'Humidity', detail: `Observed reading was ${inv2[0].token}.`, evidence_ids: ['ev_1'], review_order: 'Review first', confidence: 'High' },
+          { title: 'Thermal context', detail: 'A separate pinned finding.', evidence_ids: ['ev_1'], review_order: 'Context', confidence: 'Low' }
+        ],
+        views: ['ev_1']
+      });
+
+      const validated = validateModelResponse(resp, validEvidenceIds, { evidenceMap });
+      expect(validated.evidence_backed_findings[0].evidence_ids).toEqual(['ev_1', 'ev_2']);
+      expect(validated.evidence_backed_findings[1].evidence_ids).toEqual(['ev_1']);
     });
 
     test('wrong citation: answer uses token from evidence ID not in findings and not in views', () => {
@@ -133,6 +152,76 @@ describe('Keeper AI Grounding - Reference Boundaries, Token Validation & Safety 
       expect(() => validateModelResponse(resp, validEvidenceIds, { evidenceMap })).toThrow(
         'is not in pinned evidence set'
       );
+    });
+
+    test('unknown finding token remains rejected and cannot be derived into citation metadata', () => {
+      const resp = baseReportResponse({
+        answer: 'Temperature is recorded.',
+        findings: [{ title: 'Thermal status', detail: 'Reading {{q:ev_unknown_99:1}}.', evidence_ids: ['ev_1'], review_order: 'Context', confidence: 'High' }],
+        views: ['ev_1']
+      });
+
+      expect(() => validateModelResponse(resp, validEvidenceIds, { evidenceMap })).toThrow('is not in pinned evidence set');
+      expect(resp.evidence_backed_findings[0].evidence_ids).toEqual(['ev_1']);
+    });
+
+    test('a valid finding token never repairs an unknown explicitly declared ID', () => {
+      const resp = baseReportResponse({
+        answer: 'Temperature is recorded.',
+        findings: [{ title: 'Humidity', detail: `Reading ${inv2[0].token}.`, evidence_ids: ['ev_unknown_99'], review_order: 'Context', confidence: 'High' }],
+        views: ['ev_1']
+      });
+
+      expect(() => validateModelResponse(resp, validEvidenceIds, { evidenceMap })).toThrow('is not in pinned evidence set');
+      expect(resp.evidence_backed_findings[0].evidence_ids).toEqual(['ev_unknown_99']);
+    });
+
+    test('the low-level finding renderer remains strict without the validator derivation context', () => {
+      expect(() => renderTokensInText(`Reading ${inv2[0].token}.`, new Set(['ev_1']), evidenceMap, validEvidenceIds,
+        { isFinding: true, findingIndex: 0 })).toThrow('not cited in its own evidence_ids');
+    });
+
+    test('a finding still requires a nonempty explicit citation array even when its text has a valid token', () => {
+      const resp = baseReportResponse({
+        answer: 'Temperature is recorded.',
+        findings: [{ title: 'Humidity', detail: `Reading ${inv2[0].token}.`, evidence_ids: [], review_order: 'Context', confidence: 'High' }],
+        views: ['ev_1']
+      });
+
+      expect(() => validateModelResponse(resp, validEvidenceIds, { evidenceMap })).toThrow('must cite at least one non-empty evidence ID');
+    });
+
+    test('a token with an invalid scalar index cannot become a finding citation', () => {
+      const resp = baseReportResponse({
+        answer: 'Temperature is recorded.',
+        findings: [{ title: 'Humidity', detail: 'Reading {{q:ev_2:999}}.', evidence_ids: ['ev_1'], review_order: 'Context', confidence: 'High' }],
+        views: ['ev_1']
+      });
+
+      expect(() => validateModelResponse(resp, validEvidenceIds, { evidenceMap })).toThrow('asserts unknown or omitted evidence reference');
+      expect(resp.evidence_backed_findings[0].evidence_ids).toEqual(['ev_1']);
+    });
+
+    test('derived finding citations obey the existing per-finding citation limit', () => {
+      const overflowMap = new Map();
+      const overflowIds = new Set();
+      const overflowTokens = [];
+      for (let index = 0; index < 11; index++) {
+        const evidenceId = `ev_overflow_${index}`;
+        const value = { metric: 'temp_c', sample_stats: { mean: 20 + index } };
+        const inventory = extractScalarInventory(evidenceId, value).inventory;
+        overflowMap.set(evidenceId, { id: evidenceId, value });
+        overflowIds.add(evidenceId);
+        if (index > 0) overflowTokens.push(inventory.find(item => item.path === 'sample_stats.mean').token);
+      }
+      const resp = baseReportResponse({
+        answer: 'Readings are recorded.',
+        findings: [{ title: 'Multiple readings', detail: overflowTokens.join(', '), evidence_ids: ['ev_overflow_0'], review_order: 'Context', confidence: 'High' }],
+        views: []
+      });
+
+      expect(() => validateModelResponse(resp, overflowIds, { evidenceMap: overflowMap })).toThrow('exceeds citation limit');
+      expect(resp.evidence_backed_findings[0].evidence_ids).toEqual(['ev_overflow_0']);
     });
 
     test('invalid path/sequence: token index out of bounds rejects with UNSUPPORTED_QUANTITY', () => {

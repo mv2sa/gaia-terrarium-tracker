@@ -146,7 +146,7 @@ describe('Manual and background recovery interactions', () => {
     expect(element('reports-snapshot-status').textContent).toBe('Preparing report…');
     expect(check.disabled).toBe(false);
     body.resolve(snapshot(report(), { report_id: id })); await pending;
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(400);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -180,7 +180,7 @@ describe('Manual and background recovery interactions', () => {
     await checking;
     const status = element('reports-snapshot-status');
     expect(status.closest('[hidden]')).toBeNull();
-    expect(status.textContent).toBe('Report status unavailable.');
+    expect(status.textContent).toBe('This request is still unconfirmed. Check saved report before generating another report.');
     expect(status.getAttribute('aria-live')).toBe('polite');
     expect(status.textContent).not.toMatch(/Checking saved report|Could not check|generation failed|RAW_PRIVATE_SENTINEL/);
     expect(element('reports-progress').hidden).toBe(true);
@@ -202,7 +202,7 @@ describe('Manual and background recovery interactions', () => {
     expect(status.dataset.passiveFailure).toBeUndefined();
     expect(element('reports-status').textContent).toContain('Report ready and saved');
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -217,7 +217,7 @@ describe('Manual and background recovery interactions', () => {
     expect(element('reports-snapshot-status').hidden).toBe(false);
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress').hidden).toBe(false);
-    expect(element('reports-progress-notice').hidden).toBe(true);
+    expect(element('reports-progress-notice')).toBeNull();
     expect(element('reports-snapshot-status').hidden).toBe(true);
     expect(element('reports-snapshot-status').dataset.passiveFailure).toBeUndefined();
     expect(element('btn-reload-report').disabled).toBe(false);
@@ -228,7 +228,7 @@ describe('Manual and background recovery interactions', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(['progress-down', 'latest-down'])('announces one stable passive outage across three real re-entry observation cycles: %s', async fault => {
+  it.each(['progress-down', 'latest-down'])('keeps one actionable unconfirmed explanation across three re-entry observation cycles: %s', async fault => {
     vi.useFakeTimers();
     const hydrationReads = ctx.deps.requestLatestReport.mock.calls.length;
     ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
@@ -250,7 +250,7 @@ describe('Manual and background recovery interactions', () => {
     enterReports(ctx);
     await vi.advanceTimersByTimeAsync(300);
     const outage = status.textContent;
-    expect(outage).toBe('Report status unavailable.');
+    expect(outage).toBe('This request is still unconfirmed. Check saved report before generating another report.');
     for (let cycle = 2; cycle <= 3; cycle++) {
       await vi.advanceTimersByTimeAsync(1000);
       // A valid progress receipt must not hide the notice during the held latest read.
@@ -310,7 +310,7 @@ describe('Manual and background recovery interactions', () => {
     expect(status.dataset.passiveFailure).toBeUndefined();
     expect(ctx.state.reportsView.checkPromise).toBe(worker);
     expect(ctx.state.reportsView.check.manual).toBe(true);
-    expect(textWrites.mock.calls.map(([text]) => text)).toEqual(['Report status unavailable.', manual]);
+    expect(textWrites.mock.calls.map(([text]) => text)).toEqual(['This request is still unconfirmed. Check saved report before generating another report.', manual]);
     expect(hiddenWrites.mock.calls).toEqual([[false]]);
     await vi.advanceTimersByTimeAsync(299);
     expect(status.textContent).toBe(manual);
@@ -360,7 +360,7 @@ describe('Manual and background recovery interactions', () => {
     check.click(); await ctx.state.reportsView.checkPromise; await pending;
     reading.resolve({ contract_version: 'keeper-report-progress-v2', scope: { id: 'orchard', kind: 'enclosure' },
       report_id: id, status: 'failed', code: 'REPORT_SAVE_FAILED' });
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(400);
     expect(ctx.deps.requestReportProgress).toHaveBeenCalledTimes(2);
     expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(hydrationReads + 1);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
@@ -424,7 +424,7 @@ describe('Manual and background recovery interactions', () => {
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     body.resolve(snapshot(report(), { report_id: id }));
     await pending;
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -463,7 +463,7 @@ describe('Manual and background recovery interactions', () => {
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     body.resolve(snapshot(report(), { report_id: id }));
     await pending;
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

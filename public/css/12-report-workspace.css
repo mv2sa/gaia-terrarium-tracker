@@ -117,6 +117,11 @@
 .reports-progress-message { flex: 1 1 var(--reports-progress-label-min); min-width: 0; overflow-wrap: anywhere; }
 .reports-progress-message > p { margin-top: var(--space-2); }
 .reports-progress-message > .chart-state-spinner { display: inline-block; vertical-align: middle; }
+.reports-progress-check { display: none; color: var(--forest-light); font-weight: 600; }
+.reports-progress[data-state="complete"] { border-color: var(--forest-light); }
+.reports-progress[data-state="complete"] .chart-state-spinner { display: none; }
+.reports-progress[data-state="complete"] .reports-progress-check { display: inline-block; }
+.reports-progress[data-state="waiting"] .reports-progress-fill { opacity: 0.5; transition: none; }
 #reports-progress-elapsed { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .reports-progress-numbers { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3); font-variant-numeric: tabular-nums; }
 .reports-progress-numbers strong { color: var(--forest-light); }

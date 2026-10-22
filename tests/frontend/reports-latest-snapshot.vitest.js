@@ -87,6 +87,7 @@ describe('Correlated GET-only recovery', () => {
     expect(ctx.state.reportsView.result).toBe(exact);
     expect(ctx.state.reportsView.pending).toBeNull();
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400); // Wait for the saved-only completion transition to hide.
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -100,13 +101,13 @@ describe('Correlated GET-only recovery', () => {
     else ctx.deps.requestReportProgress.mockResolvedValueOnce(fault === 'invalid' ? { status: 'generating' } : new Promise(() => {}));
     ctx.deps.requestReportProgress.mockResolvedValue(generating);
     await vi.advanceTimersByTimeAsync(fault === 'timeout' ? 4000 : 2000);
-    expect(element('reports-progress-notice').hidden).toBe(true);
+    expect(element('reports-progress-notice')).toBeNull();
     expect(element('reports-snapshot-status').textContent).not.toContain('Could not check');
     expect(element('reports-snapshot-status').textContent).not.toContain('could not be loaded');
     await vi.advanceTimersByTimeAsync(3000);
     expect(ctx.deps.requestReportProgress.mock.calls.length).toBeGreaterThan(3);
     expect(ctx.deps.requestReportProgress.mock.calls.length).toBeLessThanOrEqual(5);
-    expect(element('reports-progress-notice').hidden).toBe(true);
+    expect(element('reports-progress-notice')).toBeNull();
     expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     invalidateReports(ctx, { reason: 'tab-exit' });
@@ -130,6 +131,7 @@ describe('Correlated GET-only recovery', () => {
     expect(ctx.state.reportsView.result).toBe(exact);
     expect(ctx.state.reportsView.pending).toBeNull();
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -196,6 +198,7 @@ describe('Correlated GET-only recovery', () => {
     expect(element('btn-generate-report').disabled).toBe(false);
     expect(element('reports-error').hidden).toBe(true);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -227,6 +230,7 @@ describe('Correlated GET-only recovery', () => {
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('100');
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -247,6 +251,7 @@ describe('Correlated GET-only recovery', () => {
     expect(element('btn-generate-report').disabled).toBe(false);
     expect(blockingReasons()).not.toContain('data-report');
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -267,6 +272,7 @@ describe('Correlated GET-only recovery', () => {
     expect(element('reports-status').textContent).toContain('Report ready and saved');
     expect(element('reports-error').hidden).toBe(true);
     expect(element('btn-generate-report').disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -287,6 +293,7 @@ describe('Correlated GET-only recovery', () => {
     expect(ctx.state.reportsView.pending).toBeNull();
     expect(element('reports-error').hidden).toBe(true);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 

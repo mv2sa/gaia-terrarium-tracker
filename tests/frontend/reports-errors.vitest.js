@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateReport } from '../../public/app/features/reports/request.js';
 import { loadLatestReport } from '../../public/app/features/reports/latest.js';
 import { enterReports, invalidateReports } from '../../public/app/features/reports/index.js';
-import { renderProgress, waitingCeiling } from '../../public/app/features/reports/progress.js';
+import { renderProgress } from '../../public/app/features/reports/progress.js';
 import { createReportRequests } from '../../public/app/core/report-requests.js';
 import { reportFailure } from '../../public/app/features/reports/errors.js';
-import { estimateLabel, friendlyDate, initialEstimate, installationDate, progressRange, recordCursor, selectedDays } from '../../public/app/features/reports/estimates.js';
+import { estimateLabel, friendlyDate, initialEstimate, installationDate, progressRange, selectedDays } from '../../public/app/features/reports/estimates.js';
 import { element, deferred, selected, report, snapshot, absent, change, submit,
   setupReportsTestContext, teardownReportsTestContext } from './helpers/reports-test-context.js';
 
@@ -26,7 +26,7 @@ beforeEach(async () => {
 });
 afterEach(() => teardownReportsTestContext(controller));
 
-describe('Reports date-based wait estimates and quiet progress polling', () => {
+describe('Reports idle estimates, factual elapsed time and quiet progress polling', () => {
   it.each([['14', [30, 45], 'About 30–45 sec'], ['90', [180, 240], 'About 3–4 min']])
   ('honors the supplied %s-day time sample below Generate', (timeframe, seconds, label) => {
     expect(initialEstimate({ timeframe })).toEqual(seconds);
@@ -35,12 +35,12 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     expect(element('reports-generation-help').closest('.form-group').contains(element('btn-generate-report'))).toBe(true);
     expect(element('reports-generation-help').getAttribute('aria-live')).toBe('off');
     renderProgress(document, {}, { reset: true, range: { timeframe } });
-    expect(element('reports-progress-elapsed').textContent).toBe(`${label} left`);
+    expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
     renderProgress(document, {}, { activityMs: timeframe === '14' ? 5000 : 30000 });
-    expect(element('reports-progress-elapsed').textContent).toBe(timeframe === '14' ? 'About 25–40 sec left' : 'About 2.5–3.5 min left');
+    expect(element('reports-progress-elapsed').textContent).toBe(timeframe === '14' ? '5s elapsed' : '30s elapsed');
     renderProgress(document, {}, { activityMs: seconds[1] * 1000 });
-    expect(element('reports-progress-elapsed').textContent).toBe('Still working…');
-    expect(element('reports-progress').textContent).not.toContain('elapsed');
+    expect(element('reports-progress-elapsed').textContent).toBe(timeframe === '14' ? '45s elapsed' : '4m 0s elapsed');
+    expect(element('reports-progress').textContent).not.toMatch(/About|left|remaining|Still working|ETA/);
   });
 
   it.each([['2026-03-01', '2026-03-14', 14], ['2024-02-28', '2024-03-12', 14], ['2026-07-10', '2026-07-10', 1]])
@@ -51,7 +51,7 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     expect(progressRange(range).days).toBe(days);
   });
 
-  it('interpolates/extrapolates monotonically without reusing the progress-ceiling anchors', () => {
+  it('interpolates/extrapolates static idle estimates monotonically', () => {
     const values = Array.from({ length: 366 }, (_, index) => initialEstimate({ timeframe: String(index + 1) }));
     expect(values.every((pair, index) => pair[0] <= pair[1] && (!index || pair.every((value, bound) => value > values[index - 1][bound])))).toBe(true);
     expect(initialEstimate({ timeframe: '52' })).toEqual([105, 142.5]);
@@ -63,7 +63,7 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     expect(initialEstimate(range)).toBeNull();
     expect(estimateLabel(initialEstimate(range))).toBe('');
     renderProgress(document, {}, { reset: true, range });
-    expect(element('reports-progress-elapsed').textContent).toBe('Still working…');
+    expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
   });
 
   it('formats actual cursor dates without shifting a civil date into the browser timezone', () => {
@@ -76,45 +76,36 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     expect(today).toBeNull();
     renderProgress(document, {}, { reset: true, range: { timeframe: '14' }, today });
     renderProgress(document, { stage: 'acquisition', pct: 40, cursor_date: '2026-03-07' }, { elapsedMs: 20000 });
-    expect(element('reports-progress-elapsed').textContent).toBe('About 10–25 sec left');
+    expect(element('reports-progress-elapsed').textContent).toBe('20s elapsed');
     renderProgress(document, {}, { activityMs: 45000 });
-    expect(element('reports-progress-elapsed').textContent).toBe('Still working…');
+    expect(element('reports-progress-elapsed').textContent).toBe('45s elapsed');
   });
 
-  it('counts down calibrated remaining bounds, then refines them only after a real in-range cursor advances', () => {
+  it('keeps elapsed time independent of cursor position, repeated receipts and missing date bounds', () => {
     const range = { timeframe: 'custom', startDate: '2026-03-01', endDate: '2026-03-14' };
     renderProgress(document, {}, { reset: true, range });
-    expect(element('reports-progress-elapsed').textContent).toBe('About 30–45 sec left');
+    expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
     renderProgress(document, {}, { activityMs: 10000 });
     expect(element('reports-progress-date').textContent).toBe('');
-    expect(element('reports-progress-elapsed').textContent).toBe('About 20–35 sec left');
+    expect(element('reports-progress-elapsed').textContent).toBe('10s elapsed');
     renderProgress(document, { stage: 'acquisition', pct: 40, cursor_date: '2026-03-07' }, { elapsedMs: 20000 });
-    expect(element('reports-progress-elapsed').textContent).toBe('About 30 sec left');
+    expect(element('reports-progress-elapsed').textContent).toBe('20s elapsed');
     const stage = element('reports-progress-stage').firstChild;
     renderProgress(document, { stage: 'acquisition', pct: 46, cursor_date: '2026-03-08' }, { elapsedMs: 22000 });
     expect(element('reports-progress-stage').firstChild).toBe(stage);
     expect(element('reports-progress-date').getAttribute('aria-live')).toBe('off');
-    expect(element('reports-progress-elapsed').textContent).toBe('About 30 sec left');
+    expect(element('reports-progress-elapsed').textContent).toBe('22s elapsed');
     renderProgress(document, { stage: 'acquisition', pct: 80, cursor_date: '2026-03-14' }, { elapsedMs: 30000 });
-    expect(element('reports-progress-elapsed').textContent).toBe('About 15 sec left');
-    renderProgress(document, {}, { activityMs: 30000, outage: true });
-    expect(element('reports-progress-elapsed').textContent).toBe('Still working…');
-    renderProgress(document, {}, { activityMs: 90000 });
-    expect(element('reports-progress-elapsed').textContent).toBe('Still working…');
-    expect(element('reports-progress').textContent).not.toContain('elapsed');
-    const state = { bounds: progressRange(range) };
-    recordCursor(state, '2026-03-07', 20000);
-    recordCursor(state, '2026-03-07', 200000);
-    expect(state.remainingMs).toBe(30000); // Repeated receipts cannot inflate the estimate.
-    recordCursor(state, '2026-03-06', 210000);
-    recordCursor(state, '2026-02-30', 210000);
-    recordCursor(state, '2026-03-15', 210000);
-    expect(state.cursor).toBe('2026-03-07');
-    recordCursor(state, '2026-03-08', 220000);
-    expect(state.remainingMs).toBeCloseTo(261250); // A new real cursor recalibrates an expired estimate.
+    expect(element('reports-progress-elapsed').textContent).toBe('30s elapsed');
+    renderProgress(document, {}, { activityMs: 192000 });
+    expect(element('reports-progress-elapsed').textContent).toBe('3m 12s elapsed');
+    renderProgress(document, { stage: 'acquisition', pct: 70, cursor_date: '2026-03-06' }, { elapsedMs: 200000 });
+    expect(element('reports-progress-date').textContent).toBe(': Mar 14, 2026');
+    expect(element('reports-progress-elapsed').textContent).toBe('3m 20s elapsed');
+    expect(element('reports-progress').textContent).not.toMatch(/About|left|remaining|Still working|ETA/);
   });
 
-  it('holds the last good stage through errors/unknown, warns once after 15s, then clears on recovery', async () => {
+  it('silently holds the last good phase and percentage through errors/unknown beyond 15s', async () => {
     vi.useFakeTimers();
     const body = deferred();
     ctx.deps.requestReport.mockReturnValue(body.promise);
@@ -126,42 +117,42 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     const pending = generateReport(ctx, selected('orchard'));
     await vi.advanceTimersByTimeAsync(1000);
     const check = element('btn-reload-report');
-    const visibility = vi.spyOn(element('reports-progress-notice'), 'hidden', 'set');
     check.focus();
     expect(element('reports-progress-stage').textContent).toBe('Calculating report…');
     mode = 'error';
     await vi.advanceTimersByTimeAsync(7000);
     mode = 'unknown';
     await vi.advanceTimersByTimeAsync(7999);
-    expect(element('reports-progress-notice').hidden).toBe(true);
+    expect(element('reports-progress-notice')).toBeNull();
     expect(element('reports-progress-percent').textContent).toBe('84%');
     expect(element('reports-progress-stage').textContent).toBe('Calculating report…');
     await vi.advanceTimersByTimeAsync(1);
-    expect(element('reports-progress-notice').hidden).toBe(false);
-    expect(visibility.mock.calls).toEqual([[false]]);
-    expect(element('reports-progress-notice').getAttribute('aria-live')).toBe('polite');
+    expect(element('reports-progress-notice')).toBeNull();
+    expect(element('reports-progress-elapsed').textContent).toBe('16s elapsed');
+    expect(element('reports-progress').textContent).not.toMatch(/unavailable|Still working|About|left|remaining|ETA/);
     expect(element('reports-generation-help').hidden).toBe(true);
     expect(check.disabled).toBe(false);
     expect(document.activeElement).toBe(check);
     mode = 'valid';
     await vi.advanceTimersByTimeAsync(1000);
-    expect(element('reports-progress-notice').hidden).toBe(true);
-    expect(visibility.mock.calls).toEqual([[false], [true]]);
+    expect(element('reports-progress-notice')).toBeNull();
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     body.resolve(snapshot()); await pending;
+    await vi.advanceTimersByTimeAsync(400);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('keeps the first second still and all local query smoothing below 15% in the first 15s', async () => {
+  it('keeps waiting indeterminate and still rather than inventing percent motion', async () => {
     vi.useFakeTimers();
     ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
     ctx.deps.requestReportProgress.mockResolvedValue({ status: 'unknown' });
     const pending = generateReport(ctx, { ...selected('orchard'), range: { timeframe: '3' } });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(element('reports-progress-percent').textContent).toBe('1%');
+    expect(element('reports-progress-percent').textContent).toBe('—');
     for (let tick = 0; tick < 28; tick++) {
       await vi.advanceTimersByTimeAsync(500);
-      expect(Number(element('reports-progress-bar').getAttribute('aria-valuenow'))).toBeLessThanOrEqual(15);
+      expect(element('reports-progress-bar').hasAttribute('aria-valuenow')).toBe(false);
+      expect(element('reports-progress-fill').style.width).toBe('1%');
       expect(element('reports-progress-date').textContent).toBe('');
     }
     expect(element('reports-progress-stage').textContent).toBe('Querying 3 days of sensor history…');
@@ -201,7 +192,7 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('keeps query dates/ETA captured while drafts change and maps the three actual phases without a false 100', async () => {
+  it('keeps query dates captured while drafts change and maps three actual phases without a false 100', async () => {
     vi.useFakeTimers();
     const body = deferred();
     ctx.deps.requestReport.mockReturnValue(body.promise);
@@ -210,7 +201,7 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     const selection = { ...selected('orchard'), range: { timeframe: 'custom', startDate: '2026-03-01', endDate: '2026-03-14' } };
     const pending = generateReport(ctx, selection);
     expect(element('reports-progress-stage').textContent).toBe('Querying 14 days of sensor history…');
-    expect(element('reports-progress-elapsed').textContent).toBe('About 30–45 sec left');
+    expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
     expect(element('reports-generation-help').textContent).toBe('About 30–45 sec');
     expect(element('reports-generation-help').hidden).toBe(true);
     change('reports-timeframe', '90');
@@ -229,7 +220,11 @@ describe('Reports date-based wait estimates and quiet progress polling', () => {
     expect(element('reports-progress').textContent).not.toMatch(/Stage|rows|work items|coverage/);
     body.resolve(snapshot()); await pending;
     expect(element('reports-progress-percent').textContent).toBe('100%');
+    expect(element('reports-progress').hidden).toBe(false);
     expect(element('reports-status').textContent).toContain('Report ready and saved');
+    expect(element('reports-generation-help').hidden).toBe(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(element('reports-progress').hidden).toBe(true);
     expect(element('reports-generation-help').hidden).toBe(false);
     expect(element('reports-generation-help').textContent).toBe('About 3–4 min');
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
@@ -476,23 +471,8 @@ describe('Reports known failures and unknown request outcomes', () => {
 });
 
 describe('Server-accounted cumulative progress with separate stage counts', () => {
-  it.each([[3, 60], [7, 50], [14, 45], [30, 40], [90, 30], [180, 20], [1, 60], [5, 55], [10, 48], [45, 38], [135, 25], [365, 20]])
-  ('uses a range-based waiting ceiling for %s days without restricting valid ranges to presets', (days, ceiling) => {
-    expect(waitingCeiling({ timeframe: String(days) })).toBe(ceiling);
-  });
-
-  it('uses inclusive civil dates for custom ranges and stays bounded and monotone across arbitrary lengths', () => {
-    expect(waitingCeiling({ timeframe: 'custom', startDate: '2026-03-07', endDate: '2026-03-13' })).toBe(50);
-    expect(waitingCeiling({ timeframe: 'custom', startDate: '2026-01-01', endDate: '2026-02-14' })).toBe(38);
-    for (const range of [{}, { timeframe: 'unreadable' }, { timeframe: 'custom', startDate: '2026-02-30', endDate: '2026-03-01' }]) {
-      expect(waitingCeiling(range)).toBe(40);
-    }
-    const ceilings = Array.from({ length: 366 }, (_, index) => waitingCeiling({ timeframe: String(index + 1) }));
-    expect(ceilings.every((value, index) => value >= 20 && value <= 60 && (!index || value <= ceilings[index - 1]))).toBe(true);
-  });
-
-  it.each([[3, 60, 62], [7, 50, 52], [14, 45, 47], [30, 40, 43], [90, 30, 33], [180, 20, 24], [45, 38, 41]])
-  ('eases %s-day waiting to %s, anchors the first server receipt there, and reaches100 only after saving', async (days, ceiling, secondWork) => {
+  it.each([3, 14, 30, 90, 180, 365])
+  ('holds %s-day waiting still, then displays the late 80→88 server receipts on their original scale', async days => {
     vi.useFakeTimers();
     const body = deferred(), progressRead = deferred();
     ctx.deps.requestReport.mockReturnValue(body.promise);
@@ -501,31 +481,37 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     const pending = generateReport(ctx, selection);
     const bar = element('reports-progress-bar');
     const stageWrites = vi.spyOn(element('reports-progress-stage'), 'textContent', 'set');
-    expect(bar.getAttribute('aria-valuenow')).toBe('1');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
     expect(element('reports-progress-stage').textContent).toBe(`Querying ${days} days of sensor history…`);
     expect(element('reports-progress-help')).toBeNull();
     await vi.advanceTimersByTimeAsync(5000);
-    const first = Number(bar.getAttribute('aria-valuenow'));
-    expect(first).toBeGreaterThan(1);
-    expect(first).toBeLessThan(ceiling);
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
     expect(element('reports-progress-units').hidden).toBe(true);
-    // Editing controls cannot change this request's captured waiting ceiling.
+    // Reproduce the delayed 90-day receipt without any live history.
+    // Editing controls cannot change this request's captured selection/scale.
     change('reports-timeframe', '365');
     await vi.advanceTimersByTimeAsync(60000);
-    expect(bar.getAttribute('aria-valuenow')).toBe(String(ceiling));
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(element('reports-progress-percent').textContent).toBe('—');
+    expect(element('reports-progress-fill').style.width).toBe('1%');
     expect(stageWrites).not.toHaveBeenCalled();
     expect(bar.getAttribute('aria-live')).toBe('off');
-    renderProgress(document, { stage: 'acquisition', pct: 5, completed_units: 5, total_units: 100, unit: 'history_rows' });
-    expect(bar.getAttribute('aria-valuenow')).toBe(String(ceiling));
+    renderProgress(document, { stage: 'acquisition', pct: 80, completed_units: 5, total_units: 100, unit: 'history_rows' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('80');
+    expect(element('reports-progress-percent').textContent).toBe('80%');
     expect(element('reports-progress-stage').textContent).toBe(`Querying ${days} days of sensor history…`);
     expect(stageWrites).not.toHaveBeenCalled();
     expect(element('reports-progress-units').textContent).toBe('');
     await vi.advanceTimersByTimeAsync(5000);
-    expect(bar.getAttribute('aria-valuenow')).toBe(String(ceiling));
+    expect(bar.getAttribute('aria-valuenow')).toBe('80');
     expect(stageWrites).not.toHaveBeenCalled();
-    renderProgress(document, { stage: 'calculation', pct: 10, completed_units: 1, total_units: 3, unit: 'windows' });
-    expect(bar.getAttribute('aria-valuenow')).toBe(String(secondWork));
+    renderProgress(document, { stage: 'calculation', pct: 88, completed_units: 1, total_units: 3, unit: 'windows' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('88');
+    expect(element('reports-progress-percent').textContent).toBe('88%');
     expect(stageWrites).toHaveBeenCalledTimes(1);
+    renderProgress(document, { stage: 'acquisition', pct: 60, cursor_date: '2026-03-02' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('88');
+    expect(element('reports-progress-stage').textContent).toBe('Calculating report…');
     renderProgress(document, { stage: 'saving', pct: 99 });
     expect(bar.getAttribute('aria-valuenow')).toBe('99');
     renderProgress(document, { stage: 'saving', pct: 100 });
@@ -533,14 +519,16 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     body.resolve(snapshot()); await pending;
     expect(bar.getAttribute('aria-valuenow')).toBe('100');
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(0);
+    expect(element('reports-progress').hidden).toBe(false);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(element('reports-progress').hidden).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('shows99 for a first completed-work receipt of100 while saving remains unconfirmed', () => {
     renderProgress(document, {}, { reset: true, range: { timeframe: '3' } });
     renderProgress(document, {}, { activityMs: 65000 });
-    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('60');
+    expect(element('reports-progress-bar').hasAttribute('aria-valuenow')).toBe(false);
     renderProgress(document, { stage: 'saving', pct: 100, completed_units: 1, total_units: 1, unit: 'report' });
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
     expect(element('reports-progress-percent').textContent).toBe('99%');
@@ -549,7 +537,7 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('99');
   });
 
-  it('stops waiting motion on exit, preserves its floor for GET re-entry and resets it only for a new manual report', async () => {
+  it('preserves confirmed percent through GET re-entry and resets only for a new manual report', async () => {
     vi.useFakeTimers();
     ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
     ctx.deps.requestReportProgress.mockReturnValue(new Promise(() => {}));
@@ -557,7 +545,8 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     await vi.advanceTimersByTimeAsync(65000);
     const attempt = ctx.state.reportsView.pending;
     const bar = element('reports-progress-bar');
-    expect(bar.getAttribute('aria-valuenow')).toBe('60');
+    renderProgress(document, { stage: 'calculation', pct: 88 });
+    expect(bar.getAttribute('aria-valuenow')).toBe('88');
     invalidateReports(ctx, { reason: 'tab-exit' }); await pending;
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -565,7 +554,7 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     ctx.deps.requestLatestReport.mockResolvedValue(absent());
     enterReports(ctx); await ctx.state.reportsView.checkPromise;
     expect(ctx.state.reportsView.pending).toBe(attempt);
-    expect(bar.getAttribute('aria-valuenow')).toBe('60');
+    expect(bar.getAttribute('aria-valuenow')).toBe('88');
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
     ctx.deps.requestReportProgress.mockResolvedValue({ status: 'saved' });
     ctx.deps.requestLatestReport.mockResolvedValue(snapshot(report(), { report_id: attempt.reportId }));
@@ -574,8 +563,8 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     const body = deferred();
     ctx.deps.requestReport.mockReturnValue(body.promise);
     const next = generateReport(ctx, { ...selected('orchard'), range: { timeframe: '180' } });
-    expect(bar.getAttribute('aria-valuenow')).toBe('1');
-    expect(bar.dataset.waitingCeiling).toBe('20');
+    expect(bar.hasAttribute('aria-valuenow')).toBe(false);
+    expect(element('reports-progress-percent').textContent).toBe('—');
     invalidateReports(ctx, { reason: 'tab-exit' }); await next;
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
@@ -603,8 +592,8 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
   it('never exposes row/work counts or computes percentages from them', () => {
     renderProgress(document, {}, { reset: true });
     renderProgress(document, { stage: 'acquisition', completed_units: 129600, total_units: null, unit: 'history_rows' });
-    expect(element('reports-progress-percent').textContent).toBe('1%');
-    expect(element('reports-progress-bar').getAttribute('aria-valuenow')).toBe('1');
+    expect(element('reports-progress-percent').textContent).toBe('—');
+    expect(element('reports-progress-bar').hasAttribute('aria-valuenow')).toBe(false);
     expect(element('reports-progress-units').textContent).toBe('');
     renderProgress(document, { stage: 'calculation', pct: 54, completed_units: 2, total_units: 9, unit: 'work_items' });
     expect(element('reports-progress-units').textContent).toBe('');

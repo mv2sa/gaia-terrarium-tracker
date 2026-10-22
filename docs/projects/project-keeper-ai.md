@@ -1,13 +1,63 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: paused
-current: "3.16.8/4b161aab deployed healthy with reviewed progress and Keeper fixes; Owner acceptance remains separate."
-next: "Owner checks 14-/90-day progress, approximate waits, mobile resume/download and Keeper behavior; preserve all unrelated holds."
+status: active
+current: "Issue #983 follow-up independently reviewed and exact local gate passed; source PR and release delivery pending."
+next: "Merge one source PR, reserve and deploy the follow-up; Owner/device/provider acceptance remains separate."
 updated: "2026-10-22"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## 3.16.8 Reports progress and citation follow-up (#983, 2026-10-22)
+
+The Owner-approved follow-up preserves the idle 14-day/90-day calibrated estimate but replaces
+active remaining-time claims with factual elapsed time. Reports display the validated cumulative
+server percentage directly and monotonically; passive progress-read failures silently retain the
+last confirmed phase, percentage and cursor. Only a matching durable save shows 100%, visibly before
+the progress panel hides. The existing 0–80/80–92/92–99 phase bands remain unchanged. Saved report
+bytes, authorization, scope/identity, read-only single-flight checks, no duplicate/aborted POST and
+manual saved-report recovery are preserved.
+
+An injected synthetic Pi history reader exercises the real SensorsService, structured telemetry,
+report route, progress GET and durable report store without live data or network calls. With four
+probes at 90 days, 15-minute cadence took about 3.0s end-to-end and observed a ~383ms maximum progress
+GET; at one-minute cadence the report saved in ~37.8s with a ~1.19s maximum successful GET, zero
+2-second GET timeouts after calculation and comparison-row yields, and 0–80/80–92/92–99 progress.
+A 14-day/one-minute run completed in ~7.3s with a ~181ms maximum GET. Before the yield changes the
+90-day dense case recorded five GET timeouts and a ~4.7s uninterrupted calculation/comparison span.
+CPU profiling identified repeated metric parsing, timezone-boundary and lineage work; it did not
+reproduce the Owner's 3:12/12-second live split or establish the deployment history source.
+
+The synthetic Keeper regression confirms that an exact scalar token may add its validated pinned
+evidence ID only to the finding containing it; unknown declarations/tokens, unsupported quantities,
+units and indices, and top-level citation scope remain closed. The validation contract advanced to
+v4 and prompt provenance to v6; old receipts require the Owner-controlled compatibility test and
+explicit enablement. No provider call, private-response inspection/capture, key access or AI
+enablement occurred.
+
+| Workstream | State | Evidence / remaining boundary |
+| --- | --- | --- |
+| Reports loading UI | Implemented / focused checks pass | Reports Vitest 216/216, browser smoke 24/24, build/bundle/design checks pass; exact integrated gate and independent review remain. |
+| Synthetic responsiveness profile | Implemented / focused checks pass | Real-factory Pi path only, injected zero-latency data; 14d/90d and 1-minute 90d cases pass after yields. Canonical server source and live deployment timing remain unclassified. |
+| Same-finding citation normalization | Implemented / focused checks pass | 195 targeted Keeper tests pass; actual Owner rejection remains uninspected and unclassified. |
+| Integrated review, gate and delivery | Reviewed/gated; PR pending | Exact local gate and independent reviews pass; create one source PR, then reserve, merge and deliver the follow-up release. |
+| Owner/device/provider acceptance | Separate / pending | #983 remains open; physical-device and real-provider checks are Owner-controlled. |
+
+The first exact `ci:all -- --force` attempt stopped before validation because the candidate was not
+staged. After staging the complete candidate, the exact run passed **926 suites / 16,461 tests** but
+failed strict backend branch coverage at **99.99%** and the dead-code ratchet (three newly unused
+exports); the integrated review also found stale active-ETA examples in `/style-guide`. No baseline or
+threshold was changed. The exports are removed, both scalar-inventory branches are covered, and
+`/style-guide` now shows waiting, elapsed and saved-only completion states. Its focused visual suite
+passes **13/13** with the dead-code, design, HTML-drift and whitespace checks passing. The corrected
+staged candidate then passed `DESIGN_REVIEWED=1 npm run ci:all -- --force`: **926 Node suites / 16,463
+tests passed**, **1,063 Python tests** passed, all **266 smoke cases** and **95 blocking visual cases**
+passed, along with strict backend coverage and the dead-code, design, docs, architecture and bundle
+gates. Independent integrated and security reviews approve. This is still a staged source candidate:
+no source PR, release reservation, merge or deploy has occurred. The project metadata/index now reflect
+PR and release delivery as the next steps; that final metadata/index update requires a fresh exact gate
+before commit.
 
 ## Post-3.16.7 progress and quantity feedback (2026-10-21)
 

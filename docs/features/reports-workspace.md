@@ -123,31 +123,31 @@ local-midnight half-open `[start,end)` chunks (at most 30), preserving the widen
 final boundaries byte-for-byte. Non-progress history callers retain the original single request.
 Enclosure and reference scans advance together; a reference failure discards partial reference rows
 without stopping enclosure acquisition. Each actual chunk yields before the next one. Keep row/work
-counts and implementation details out of keeper-facing progress. A valid server percentage anchors
-the visible meter at its existing fill and maps later cumulative work without a backward jump; the
-display-only waiting motion cannot be mistaken for completed work and stops advancing after server
-progress arrives. Before server work arrives, it moves from 1% toward a range-dependent ceiling
-(3d 60%, 7d 50%, 14d 45%, 30d 40%, 90d 30%, 180d 20%; interpolate, clamp 20–60%, unreadable
-selection defaults to 30 days). Capture the request's range so draft edits cannot move that ceiling.
-Its 250ms ticks do not announce every percentage to screen readers.
+counts and implementation details out of keeper-facing progress. Before the first valid server
+receipt, show honest indeterminate activity without inventing a numeric percentage. Thereafter show
+the server-owned cumulative percentage directly, monotonically within that request; do not rebase it
+to a waiting floor or animate it with local timing. Never fabricate a cursor or measurement-coverage
+claim. Capture the request range so draft edits cannot change its estimate or cursor bounds.
+Structured generation yields between completed metric substeps and climate/reference comparison rows
+so read-only progress GETs can be served; these scheduling checkpoints do not complete work or
+advance the percentage.
 
-The separate remaining-time estimate is approximate, not a promise or measurement coverage. Use the
-Owner's calibration: 14 days about 30–45 seconds and 90 days about 3–4 minutes; scale shorter ranges
-and interpolate/extrapolate other supported inclusive civil-date ranges. Show the static calibrated
-range beside Generate while idle, hide it during an attempt, and show a decreasing remaining range
-while active. Real, in-range cursor dates refine that estimate from observed elapsed time and scan
-position while reserving time for calculation/save. When the estimate expires, cursor/date bounds are
-unavailable, or progress is stale, say **Still working…** rather than showing elapsed time or a false
-near-zero ETA. Never fabricate a cursor or measurement-coverage claim. Preserve the last-known phase
-through transient read failures; show the unavailable warning only after 15 continuous seconds
-without valid progress. Progress/latest GETs are read-only and single-flight; they never duplicate,
-abort or retry the generation POST. Unknown outcomes use the existing explicit read-only saved-report
-reconciliation. Request identity, scope, authorization, cleanup and 20-minute client deadline remain.
+The calibrated remaining-time estimate is approximate, not a promise or measurement coverage. Use
+the Owner's calibration: 14 days about 30–45 seconds and 90 days about 3–4 minutes. Show that static
+range beside Generate while idle, hide it during an attempt, and show factual elapsed time during
+generation; never show an active remaining-time estimate or “Still working…” timer copy. Display
+100% only after a matching durable save and keep the completed state visible briefly before hiding
+the progress panel. A transient passive progress-GET failure silently retains the last confirmed
+phase, percentage and cursor; no passive “Report status unavailable” warning is shown. Progress and
+latest-report GETs are read-only and single-flight, with bounded background progress-only checks and
+the existing longer manual/latest-inclusive reconciliation budget. They never duplicate, abort or
+retry the generation POST. Manual saved-report recovery failures remain actionable. Request identity,
+scope, authorization, cleanup and the 20-minute client deadline remain.
 
-Use short action/status copy such as **Preparing report…**, **Checking saved report…** and
-**Report status unavailable.** Preserve concise actionable uncertainty/acknowledgement warnings,
-not explanations of implementation choices. Errors use static reviewed copy and a bounded endpoint/method/status/code allowlist, never raw server
-text or the last polled stage as a cause. Exact `{error, code}` bodies are limited to 4096 bytes.
+Use short action/status copy such as **Preparing report…** and **Checking saved report…** while
+preserving concise actionable uncertainty/acknowledgement warnings. Errors use static reviewed copy
+and a bounded endpoint/method/status/code allowlist, never raw server text or the last polled stage as
+a cause. Exact `{error, code}` bodies are limited to 4096 bytes.
 Known compilation (`REPORT_GENERATION_FAILED`), server pre-save validation
 (`REPORT_VALIDATION_FAILED`), saved-context and definite storage failures remain distinct; supported
 ranges must not depend on asking keepers to remove sections or shorten dates. Support codes are allowlisted and
