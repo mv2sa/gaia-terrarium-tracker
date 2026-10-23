@@ -2,12 +2,70 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "PR #993 merged; 3.16.9 reserved for the merged source; reservation qualification remains."
-next: "Gate/review/merge reservation, then publish and guarded-deploy; Owner acceptance stays separate."
-updated: "2026-10-22"
+current: "3.16.9/2ce6b7c9 deployed healthy; Reports progress and citation v4/prompt v6 delivered; #983 Owner acceptance remains open."
+next: "Owner checks reports/devices and exact saved-model compatibility, then explicitly enables AI only after success; unrelated holds remain."
+updated: "2026-10-23"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## 3.16.9 guarded delivery closeout (#983, 2026-10-23)
+
+This section supersedes the historical pending reservation/qualification status recorded below; that
+original text is preserved verbatim as durable history.
+
+The parent observed the actual guarded app-only deployment at `2026-10-23T03:33Z` to target **3.16.9**
+from source `2ce6b7c98d93e1310003a12715f7c9301cee3de6`, index
+`sha256:00f2944ab972d09d3813c3dfc891fed01554f91681c615e14d803926c7ac446d`, data format **2**.
+Published children are amd64 `sha256:7546749be27b4c86afb221c5c78b2e1bfe1a24c11e537f7b8571878c9796a4a1`
+and arm64 `sha256:ffed54708035e91d09706897900c9084b7bd335b586ad2009519579fe14bef88`. Both GHCR
+namespaces and platform metadata were verified and the rehearsal passed. Publication Oracle Gate 2
+returned APPROVE, which is not deployment authority.
+
+Source PR #993 merged as `2ce6b7c98d93e1310003a12715f7c9301cee3de6`; reservation PR #994 merged as
+`2118d41bf1974c0b5635efb14f986ee81ea737cf` with tree
+`95a0fc85ed9605d8ae01106efbe1cbf6fac09613`. The exact local gate passed **39/39** with receipt
+`33cb894de645eb6b3c4bfaca232ee905dce0c15cfc1c492f32bdcd6b793d6a6b` and log
+`591dde816e89157e20055e2f979aadc35d2e8b9cde483ab543cf22dc4a51e7c3`. Hosted run `39886362265`
+was refused before any step by the account billing limit, so it is **NOTPASS**, not a hosted pass.
+
+Fresh target-bound security review (sec-1) returned APPROVE conditioned on parent tests; all
+conditions were satisfied: parent **257/257** tests with zero skips, **10/10** independent
+verification tests, and reviewed hashes unchanged with no synthetic residue. Identity
+`645c2628a19c40356503c2e11d73b3f77dea32c7ef1112ed99e704185c8fa094`, approval
+`5f15709921ffef2410f28c78087fda8842096e80b145c25e710037f2bd9cb9a9`, and the parent seal
+`a520a9f7119d684d92b6dc2c40c5f3de0c579d4ca926d3328c58873c243138d7` operate under the existing
+Owner app-only authority; review itself grants no authority. The strict reviewed-hash/preflight chain
+passed before locked dry-run and again before apply; the transaction reported `applied:true`,
+`health:true`, `evidenceRetained:true`, and `lockReleased:true`.
+
+Independent postcheck `7eee79844778bb74b2fca5f5d288763e80600d9f67248fe7d3e05ef9c96ca54e` passed
+target/API/source/format, reporting healthy with zero restarts, `10001:10001`, and nine mounts. Mount,
+port and restart-policy fingerprints match the preserved baseline and the stable network fingerprint
+is unchanged; there is one network at MTU **1280**. All **19** changed shipped `lib/`/`public/` files
+hash-match the reserved source, and the opaque environment comparison shows only the
+`TERRARIUM_IMAGE_REF` line changed with all unrelated bytes preserved; no values were printed. The
+rollback image remains locally inspectable at **3.16.8** / source
+`4b161aabb1e1fd8d59202b3c1e18a196036a8c32` / index
+`sha256:004d4390aae1d08b434a3be0fb680dc2ce956346e9b68a2eb9488dfc8575b039` / format **2**, with the
+private mode-0600 backup and journals retained. No rollback rehearsal occurred.
+
+This closeout record requires its own exact local gate and independent Oracle review before PR
+merge; it does not inherit acceptance from the reservation tree. Primary `master` fast-forward and
+merged-lane cleanup must preserve the seven unrelated tracked and four untracked changes captured
+before closeout. No forced cleanup or replacement of unrelated work is authorized.
+
+**Owner handoff — issue #983 must remain open.** Owner checks are separate: reload and generate the
+14-/90-day reports; confirm factual elapsed time, monotone direct server percentage, silent passive
+read retention and saved-only visible 100%; then on the affected device verify keyboard recovery,
+background/resume and the exact download. Keeper validation v4/prompt v6 require the Owner
+compatibility test of the exact saved key/model after cooldown, with explicit enablement only after
+success, and reported presets, follow-ups and same-finding citations within actual quota/headroom.
+No provider call, key or private report inspection, or AI enablement occurred, and real
+Pi/device/provider acceptance remains unproven. All unrelated operational holds remain unchanged.
+
+Nonblocking follow-ups: a separate hardening change for mutable-tag metadata verification, and future
+cleanup of test temporary directories.
 
 ## 3.16.9 release reservation (#993 source, 2026-10-22)
 
