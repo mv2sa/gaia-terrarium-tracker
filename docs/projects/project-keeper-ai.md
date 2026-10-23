@@ -2,12 +2,26 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Issue #983 follow-up independently reviewed and exact local gate passed; source PR and release delivery pending."
-next: "Merge one source PR, reserve and deploy the follow-up; Owner/device/provider acceptance remains separate."
+current: "PR #993 merged; 3.16.9 reserved for the merged source; reservation qualification remains."
+next: "Gate/review/merge reservation, then publish and guarded-deploy; Owner acceptance stays separate."
 updated: "2026-10-22"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## 3.16.9 release reservation (#993 source, 2026-10-22)
+
+Source PR [#993](https://github.com/mv2sa/terrarium-tracker/pull/993) merged as
+`2ce6b7c98d93e1310003a12715f7c9301cee3de6`; its tree matches the gated source tree from
+`6c70cf0c5bc8789d324c4bba508453289f7680b1`, and source branch/worktree cleanup was completed only
+after merged-ancestry and clean-worktree verification.
+
+The official release-ledger CLI dry-run verified 3.16.9 was unreserved and that the matching Git tag
+and both GHCR namespace tags were absent. One explicit `--apply` appended exactly one entry for
+version **3.16.9**, source revision `2ce6b7c98d93e1310003a12715f7c9301cee3de6`, reserved at
+`2026-10-22T21:45:59.043Z` by `mv2sa`. No image was published. The reservation branch still needs
+its own gate, independent review and PR merge before image publication/deployment. Issue #983 remains
+open for owner-controlled acceptance.
 
 ## 3.16.8 Reports progress and citation follow-up (#983, 2026-10-22)
 
@@ -41,7 +55,7 @@ enablement occurred.
 | Reports loading UI | Implemented / focused checks pass | Reports Vitest 216/216, browser smoke 24/24, build/bundle/design checks pass; exact integrated gate and independent review remain. |
 | Synthetic responsiveness profile | Implemented / focused checks pass | Real-factory Pi path only, injected zero-latency data; 14d/90d and 1-minute 90d cases pass after yields. Canonical server source and live deployment timing remain unclassified. |
 | Same-finding citation normalization | Implemented / focused checks pass | 195 targeted Keeper tests pass; actual Owner rejection remains uninspected and unclassified. |
-| Integrated review, gate and delivery | Reviewed/gated; PR pending | Exact local gate and independent reviews pass; create one source PR, then reserve, merge and deliver the follow-up release. |
+| Integrated review, gate and delivery | Source PR #993 merged; reservation pending | Source gate/reviews pass; 3.16.9 is reserved for the merged source and awaits its own gate, review and PR merge. |
 | Owner/device/provider acceptance | Separate / pending | #983 remains open; physical-device and real-provider checks are Owner-controlled. |
 
 The first exact `ci:all -- --force` attempt stopped before validation because the candidate was not
@@ -54,10 +68,9 @@ passes **13/13** with the dead-code, design, HTML-drift and whitespace checks pa
 staged candidate then passed `DESIGN_REVIEWED=1 npm run ci:all -- --force`: **926 Node suites / 16,463
 tests passed**, **1,063 Python tests** passed, all **266 smoke cases** and **95 blocking visual cases**
 passed, along with strict backend coverage and the dead-code, design, docs, architecture and bundle
-gates. Independent integrated and security reviews approve. This is still a staged source candidate:
-no source PR, release reservation, merge or deploy has occurred. The project metadata/index now reflect
-PR and release delivery as the next steps; that final metadata/index update requires a fresh exact gate
-before commit.
+gates. Independent integrated and security reviews approve. Source PR #993 later merged with a tree
+matching the gated source; the 3.16.9 reservation and remaining release boundaries are recorded above.
+Image publication, deployment and owner/device/provider acceptance remain pending.
 
 ## Post-3.16.7 progress and quantity feedback (2026-10-21)
 
