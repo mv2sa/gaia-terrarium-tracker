@@ -3,6 +3,12 @@ import { friendlyDate, progressRange, selectedDays } from './estimates.js';
 
 const STAGES = Object.freeze({ calculation: 'Calculating report…', assembly: 'Preparing and saving report…',
   records: 'Preparing and saving report…', formatting: 'Preparing and saving report…', saving: 'Saving report…' });
+const ACQUISITION_ACTIONS = Object.freeze({
+  'Reading latest sensor readings…': 'latest',
+  'Querying historical sensor telemetry…': 'query',
+  'Reading enclosure history…': 'history',
+  'Enclosure history scan complete': 'history'
+});
 const views = new WeakMap();
 export const hasProgress = data => ['acquisition', 'calculation', 'assembly', 'records', 'formatting', 'saving'].includes(data?.stage)
   && typeof data.pct === 'number' && Number.isFinite(data.pct) && data.pct >= 0 && data.pct <= 100;
@@ -15,13 +21,20 @@ export function renderProgress(doc, data, { reset = false, complete = false, act
   // Delayed receipts may not roll either the meter or its phase/cursor backwards.
   const validPct = typeof data?.pct === 'number' && Number.isFinite(data.pct) && data.pct >= 0 && data.pct <= 100;
   const stale = validPct && state.pct !== null && data.pct < state.pct;
+  const action = typeof data?.action === 'string' && Object.hasOwn(ACQUISITION_ACTIONS, data.action)
+    ? ACQUISITION_ACTIONS[data.action] : null;
   if (!reset && !activityOnly && !stale && data?.stage === 'acquisition') {
     const day = civilDateNumber(data.cursor_date);
     if (day !== null && (!state.bounds || (day >= state.bounds.start && day <= state.bounds.end))
       && (!state.cursor || data.cursor_date > state.cursor)) state.cursor = data.cursor_date;
+    // Confirmed history work wins over delayed latest-reading receipts, even at equal pct.
+    if (action === 'history') state.acquisition = 'history';
+    else if (action === 'query' && !state.acquisition) state.acquisition = 'query';
   }
   const query = state.days && state.sensors ? `Querying ${state.days} ${state.days === 1 ? 'day' : 'days'} of sensor history…` : 'Preparing report…';
-  const label = data?.stage === 'acquisition' ? state.cursor ? 'Reading enclosure history' : query
+  const acquisition = state.cursor || state.acquisition === 'history' ? 'Reading enclosure history'
+    : action === 'latest' && !state.acquisition ? 'Reading latest sensor readings…' : query;
+  const label = data?.stage === 'acquisition' ? acquisition
     : Object.hasOwn(STAGES, data?.stage) ? STAGES[data.stage] : query;
   const text = complete ? 'Report ready' : reset ? query : activityOnly || stale ? stage.textContent : label;
   if (stage.textContent !== text) stage.textContent = text;
