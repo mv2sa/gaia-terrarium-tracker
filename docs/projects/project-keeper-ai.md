@@ -2,12 +2,49 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Owner rejected 3.16.9 Reports acceptance; bounded latest acquisition and truthful phase correction implemented; #983 remains open."
-next: "Review the integrated corrective PR; device/Pi/provider acceptance and any new deployment remain separately controlled."
-updated: "2026-10-23"
+current: "Corrective source PR #996 merged as 505928d4; fresh 3.16.10 reservation pending qualification; #983 remains open."
+next: "Qualify and merge the reservation, publish fresh images, then complete target-bound review and guarded app-only deployment; Owner acceptance stays separate."
+updated: "2026-10-24"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## 3.16.10 corrective release reservation (#996 source, 2026-10-24)
+
+After the corrective source PR handoff, the Owner explicitly authorized its merge, a fresh release
+and publication, and guarded app-only deployment after the required checks and fresh target-bound
+review. This authority does not reuse the prior 3.16.9 target approval or lift unrelated holds.
+
+Source PR #996 merged as `505928d47c83c413412592317d7903996bb0ace5`. Its merged tree is exactly
+`4419e0fcf3e5a012141837e1b20bcca90b33fe5b`, matching the independently reviewed and exact-gated
+corrective candidate. Fresh source requalification passed all **39/39 commands**, fingerprint
+`36b7cae57f3c1e5f9539bcba3d2b5a5cbbfc6361a34f390c46408d77d81202db`, run
+`97dd96f8-0523-4eda-9da2-8223b619fccd`. A prior receipt-reuse probe unexpectedly started a full rerun
+under a different invocation environment and was interrupted by its outer timeout; that interruption
+remains failed evidence, not a reused pass. The subsequent completion-owned exact run passed.
+
+The supplementary post-merge hosted CI run `40050735697` failed before execution: all four jobs have
+zero steps, and GitHub's annotation reports the account payment/spending-limit refusal. This is
+**NOTPASS**, not a hosted success. No PR checks are configured for this repository; master was
+independently confirmed unprotected, and the exact local 39-command policy remains the merge gate.
+
+The parent positively established ledger uniqueness, absence of the matching origin Git tag, and
+absence of the proposed image tag in both namespaces. This is stronger than treating the reservation
+CLI's exit status as availability: its existing-tag path only warns. The official CLI dry-run then
+passed, and one explicit apply appended **3.16.10**, bound to source
+`505928d47c83c413412592317d7903996bb0ace5`, reserved at `2026-10-24T01:39:25.560Z` by `mv2sa`.
+All preceding ledger bytes remain unchanged. The reservation candidate requires its own exact gate,
+independent review and PR merge before non-publishing rehearsal and immutable image publication.
+
+Allowlisted read-only live identity still reports 3.16.9, source `2ce6b7c9`, format 2, healthy with zero
+restarts, user `10001:10001` and nine mounts. This is rollback/baseline metadata, not product acceptance.
+The new private preparation contains only copied code/tests with unfinalized zero target placeholders;
+no old approval, identity, seal, journal or environment snapshot was copied. Fresh actual-target
+security review, approval/seal, strict locked dry-run/apply and independent postchecks remain required.
+No new image has been published or deployed at this reservation checkpoint. Issue #983 remains open
+for Owner/device/Pi/provider acceptance; no private care/report/transcript/key inspection, provider
+call, AI enablement, unrelated config/prompt/service change, hardware/recovery activation or data/schema
+rewrite is included. Only the app image/reference replacement is operationally authorized.
 
 ## Owner-rejected initial acquisition correction (#983, 2026-10-23)
 
