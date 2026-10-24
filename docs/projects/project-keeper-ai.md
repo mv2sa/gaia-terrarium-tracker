@@ -2,12 +2,88 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Corrective source PR #996 merged as 505928d4; fresh 3.16.10 reservation pending qualification; #983 remains open."
-next: "Qualify and merge the reservation, publish fresh images, then complete target-bound review and guarded app-only deployment; Owner acceptance stays separate."
+current: "3.16.10/505928d4 deployed healthy through the guarded app-only chain; Reports correction delivered; #983 Owner acceptance remains open."
+next: "Owner checks the affected-device 30-day report and real progress delivery; #983 stays open, with provider/AI and unrelated holds unchanged."
 updated: "2026-10-24"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## 3.16.10 guarded corrective delivery (#983, 2026-10-24)
+
+The Owner's fresh **Proceed guarded deployment** decision covered source merge, a new release and
+publication, and guarded app-only deployment after the required checks and actual-target review.
+Source PR #996 merged as `505928d47c83c413412592317d7903996bb0ace5`, tree
+`4419e0fcf3e5a012141837e1b20bcca90b33fe5b`. Reservation PR #997 merged as
+`a9e455f4e5bb99edb8feda58b14f94862cb4655f`, tree `4142aff7541baa8f756b0f184f6cea5e5045c069`.
+Both merged trees equal their independently reviewed, exact **39/39** local-gated candidates. Their
+source/reservation branches were removed only after merged-ancestry verification; the same isolated
+worktree is retained for this closeout, without touching unrelated primary-checkout source edits.
+
+The official non-publishing amd64/arm64 OCI rehearsal passed. Fresh publication of **3.16.10** then
+passed the official dual-image and metadata checks, repeated independently by the parent. Both
+namespaces resolve to index `sha256:4c1e9fdca1f29ef0cc5bc353648c11ad0a08f203528a391cfb976cd3cf26c88f`;
+the runnable children are amd64 `sha256:5ab019730026f5dfab66a365f8e7052cb1949b9aedb83796e0d53a2a09535a0b`
+and arm64 `sha256:0ee8071c5fb093c697764451fa44ae90dffd0a6cf8948bf6df99c17f3cf0c62c`. Labels identify the
+reserved source and data format **2**. The actual published index differs from the rehearsal index;
+the rehearsal digest was never substituted for publication identity.
+
+New private preparation, baseline, pins, evidence, identity, security approval and parent seal were
+created for this target; no 3.16.9 authority/approval/identity/seal was reused. Final preparation tests
+pass **257/257 with zero skips** under execution umask 002. Two preparation cases are live read-only,
+not networkless. The first full preparation attempt failed only two stale version-regex assertions;
+the intended guards rejected correctly. Test-only corrections, focused checks and the fresh full pass
+are retained separately from that failed evidence.
+
+Independent actual-target security review approved the exact 21-file manifest
+`49e8d1460f8ac64ec1463218b6eae2075fd6bad8c7d5f17509cd08dff715580a`, identity
+`3ba88ac183ca567ae150b7881bcfcbb48ad2bd98cef21d2d560f5fef829d560b`, and pins
+`773d92d0d994f0d4c89a0a9bfb404651e7088908b6653347f9cde95e76542983`. Exactly seven permitted pin leaves
+changed; every protected toolchain input stayed pinned. Fresh approval
+`783692ab030f94f75e8f5e92213f6e84a63b9eb3110b847b9c7ff41026a8d279` and parent workflow seal
+`c8d739b535ed6391c2e52e0c837834f9618c22080d0449d25f3d1cab9a841c87` bind those bytes under the explicit
+Owner authority. Review and seal alone grant no authority. The parent rechecked all reviewed hashes
+and the immutable predecessor-pin anchor before each required boundary; strict verification passed
+before sealing and again before apply. The immutable target was locally pulled and its identity,
+labels and format verified before application recreation.
+
+The outer-locked dry-run passed, then the single completion-owned apply at
+`2026-10-24T02:48:12.293Z` completed with `applied:true`, `health:true`, `evidenceRetained:true` and
+`lockReleased:true`. The live version API reports **3.16.10 / 505928d4 / format 2**. Deployment metadata
+records healthy, zero restarts, `10001:10001`, nine mounts, matching protected-boundary fingerprints
+and one unchanged network. Only the image-selector environment-file line changed; unrelated bytes
+were preserved by the reviewed opaque comparison, never exported or printed. The rollback target
+remains the locally retained **3.16.9 / 2ce6b7c9 / format 2**, index
+`sha256:00f2944ab972d09d3813c3dfc891fed01554f91681c615e14d803926c7ac446d`, with the private backup and
+journal retained. No rollback or data restoration occurred. The namespace verifier's old-namespace
+alias of the new digest is not a deployment rollback target.
+
+The independent allowlisted postcheck passed **81 checks with zero failures**, and the parent
+independently repeated all 81 successfully. Its metadata-only result hash is
+`13924e74469ee9ef975ed577575c137ea5ef6b3c70550da2e4ef08a1f90b21b3`. It confirms live identity, health,
+zero restarts, user, mounts, port/restart/protected fingerprints and the one network's MTU **1280**.
+Both shipped corrective files hash-match the reserved source: telemetry
+`1d8a032fc6cc91fe530c998323a3c346fbdac4d84d865768a430b58e4ec14841` and browser progress
+`a11a86ff82cf2ca9529a7893334666a246ee78b6b5453546361b188f3c0d45a0`. The postcheck intentionally did
+not read the private pre-deploy environment backup, so it does **not** independently prove byte
+preservation; that remains enforced by the reviewed transaction's opaque comparison. This closeout
+text requires its own independent review and exact gate before PR merge; source/reservation receipts
+are not inherited as acceptance of new documentation.
+
+Supplementary hosted source/reservation CI runs `40050735697` and `40053853821` were both refused
+before execution by account payment/spending limits: all four jobs have zero steps and the GitHub
+annotations confirm the refusal. Both remain **NOTPASS**, not hosted successes or gate waivers. The
+repository's mandatory exact local gate remains enforced; no test, threshold, inventory or gate was
+weakened to deliver the correction.
+
+**Product acceptance is still unresolved; issue #983 remains open.** The Owner must check the affected
+device's 30-day report, truthful latest/history labels, direct server percentage, real cursor and
+elapsed time, saved-only 100%, background/resume recovery and exact download. The restored backend
+15-second latest budget does not cap stale browser-visible 2% after unsuccessful delivery, and the
+rejected live run's transport cause remains unclassified. No live report was generated or inspected
+by agents. No provider call, private care/report/transcript/key inspection, AI enablement, unrelated
+configuration/prompt/service change, Pi/hardware/backup/recovery activation or data/schema rewrite
+was performed. All unrelated operational holds remain.
 
 ## 3.16.10 corrective release reservation (#996 source, 2026-10-24)
 
