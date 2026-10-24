@@ -128,6 +128,11 @@ receipt, show honest indeterminate activity without inventing a numeric percenta
 the server-owned cumulative percentage directly, monotonically within that request; do not rebase it
 to a waiting floor or animate it with local timing. Never fabricate a cursor or measurement-coverage
 claim. Capture the request range so draft edits cannot change its estimate or cursor bounds.
+Map exact allowlisted acquisition actions to reviewed local copy: **Reading latest sensor readings…**,
+the range-aware **Querying N days of sensor history…**, then **Reading enclosure history** with only
+the validated cursor date. Confirmed history work wins over delayed latest-reading text, including
+equal-percentage receipts; lower-percentage receipts cannot relabel progress. Never render receipt
+action text: unknown or malformed actions use the existing phase fallback.
 Structured generation yields between completed metric substeps and climate/reference comparison rows
 so read-only progress GETs can be served; these scheduling checkpoints do not complete work or
 advance the percentage.

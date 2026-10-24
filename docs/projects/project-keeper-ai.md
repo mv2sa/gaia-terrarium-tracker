@@ -2,12 +2,63 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "3.16.9/2ce6b7c9 deployed healthy; Reports progress and citation v4/prompt v6 delivered; #983 Owner acceptance remains open."
-next: "Owner checks reports/devices and exact saved-model compatibility, then explicitly enables AI only after success; unrelated holds remain."
+current: "Owner rejected 3.16.9 Reports acceptance; bounded latest acquisition and truthful phase correction implemented; #983 remains open."
+next: "Review the integrated corrective PR; device/Pi/provider acceptance and any new deployment remain separately controlled."
 updated: "2026-10-23"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Owner-rejected initial acquisition correction (#983, 2026-10-23)
+
+This corrective milestone supersedes any interpretation of the earlier deployment-health records as
+product acceptance; all historical release evidence below is retained unchanged. The Owner reported a
+30-day report still at **2% after one minute**, then **80% / calculation at 1m16s**, and explicitly
+rejected **3.16.9** as a passing solution. Issue **#983**
+remains **open**, with failed acceptance recorded separately from deployment health and synthetic gates.
+
+Source tracing identified a concrete omission: normal report latest acquisition called the sensors
+service with fresh `noCache` semantics but without the existing **15-second report Pi timeout**.
+Structured progress publishes 2% before this serial read and 5% before history starts. The corrective
+call now passes that existing budget through the real sensors/Pi factories; timeout still produces
+explicit **latest unavailable**, while historical evidence is acquired independently. Cache freshness,
+transport/body ownership, ignored-abort and late-settlement handling are preserved; no outer race,
+retry, concurrency change, percentage rescaling or generation-POST cancellation is added.
+
+The browser now maps only exact allowlisted acquisition actions to static reviewed latest/history
+copy. Real cursor metadata alone supplies the scan date; delayed latest text cannot replace confirmed
+history work. Percentage and elapsed-time behavior are unchanged. Successful repeated 2% receipts,
+failed/held delivery after one 2% receipt, and admission rejection have separate synthetic regressions.
+No new visible warning/receipt-age threshold, diagnostic surface or artificial percentage motion is
+introduced. Failed progress reads can still retain old confirmed work: the backend budget does **not**
+bound stale browser-visible 2% or identify the rejected run's actual transport/delivery cause.
+
+Focused parent validation passed **167 backend tests across eight suites**, plus **189 frontend tests
+across four suites**. After review, the real-factory regression expanded from six to eight cases,
+while all 31 new frontend cases remain. Backend evidence includes a missing-option red test before
+implementation, fetch/body timeout boundaries,
+ignored abort, late fulfillment/rejection, successful independent history and shutdown ownership.
+Design, docs-size, architecture, size, frontend build and bundle checks pass. Independent Oracle Gate2
+approved the five-path implementation with no material findings. Additional parent evidence passes
+**49 tests across four suites** for the eight-case latest regression plus real history chunks,
+reference containment, restored-cache fallback and source-attempt handling. The frozen synthetic
+30-day complete model and Markdown hashes match pre-correction source `8c9bb42a` exactly; slow success
+before the deadline preserves fresh captured readings and heater state. All **17 Reports progress
+browser smoke cases** pass against the isolated synthetic server. Final integrated review and the
+exact candidate gate are mandatory before PR handoff, with final receipts recorded in the corrective
+PR rather than inherited from 3.16.9; none establishes live acceptance.
+
+The initial corrective exact-gate run failed the frozen rename inventory because this new section
+duplicated an already-retained issue URL. Only the redundant new hyperlink was removed; existing
+issue links, historical release records and all inventory/test requirements remain unchanged. That
+failed run is retained as failed evidence; it does not qualify the candidate or its skipped late gates.
+
+Only the explicitly authorized isolated correction worktree is used; unrelated primary-checkout work
+is not touched. No private care/report/transcript/key inspection, provider call, AI enablement,
+configuration/prompt/service change, Pi/hardware/recovery activation or data/schema rewriting occurred.
+Any later publish/deploy needs fresh source/ledger/actual-target review and the guarded app-only chain
+under actual user authority; prior 3.16.9 target approval is not reusable. Owner/device/Pi/provider
+acceptance remains separate and unproven.
 
 ## 3.16.9 guarded delivery closeout (#983, 2026-10-23)
 
