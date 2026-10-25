@@ -149,6 +149,15 @@ the existing longer manual/latest-inclusive reconciliation budget. They never du
 retry the generation POST. Manual saved-report recovery failures remain actionable. Request identity,
 scope, authorization, cleanup and the 20-minute client deadline remain.
 
+After a latest-inclusive check validates current generating progress, it paints that receipt before
+waiting for the optional latest-report body. A latest-read failure does not discard that receipt;
+the matching validated saved snapshot still takes precedence, and only that durable match reaches
+100%. The existing single-flight worker remains occupied through the latest read or its existing
+deadline, so later progress checks join it instead of issuing another progress GET. This establishes
+first-paint priority, not continued polling freshness while latest is held. A regression exercises
+the real HTTP body decoder, progress validation and DOM render with the latest body held, then checks
+saved precedence, failure retention and single-worker joining.
+
 Use short action/status copy such as **Preparing report…** and **Checking saved report…** while
 preserving concise actionable uncertainty/acknowledgement warnings. Errors use static reviewed copy
 and a bounded endpoint/method/status/code allowlist, never raw server text or the last polled stage as

@@ -61,6 +61,13 @@ async function reconcile(ctx, attempt, signal, read, check) {
     failAttempt(ctx, attempt, { code: progress.code });
     return;
   }
+  const doc = ctx.deps.document;
+  // A latest read may stall or fail independently of this validated progress.
+  // Paint first; the same bounded worker still owns both reads.
+  if (progress.status === 'generating') {
+    if (hasProgress(progress)) renderProgress(doc, progress, { elapsedMs: attempt.elapsed?.() });
+    doc.getElementById('reports-progress').hidden = false;
+  }
   let snapshot;
   if (check.includeLatest || attempt.savedReceipt || (!attempt.postInFlight && progress.status !== 'generating')) {
     snapshot = validateSnapshot(await read(view.ports.requestLatestReport(args)), attempt.scopeId, { latest: true });
@@ -71,15 +78,12 @@ async function reconcile(ctx, attempt, signal, read, check) {
       return;
     }
   }
-  const doc = ctx.deps.document;
   if (attempt.savedReceipt) {
     delete status.dataset.passiveFailure;
     finishSavedElsewhere(ctx, attempt, snapshot);
     return false;
   }
   if (progress.status === 'generating') {
-    if (hasProgress(progress)) renderProgress(doc, progress, { elapsedMs: attempt.elapsed?.() });
-    doc.getElementById('reports-progress').hidden = false;
     if (check.manual) {
       showCheckStatus(status, 'Preparing report…');
     } else clearPassiveStatus(status);

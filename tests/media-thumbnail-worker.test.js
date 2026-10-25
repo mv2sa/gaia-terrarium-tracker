@@ -14,7 +14,7 @@ const python = process.env.MEDIA_THUMBNAIL_TEST_PYTHON || (fs.existsSync(private
 const worker = path.resolve(__dirname, '../scripts/media-thumbnail.py');
 
 function fixture(code, input) {
-  const result = spawnSync(python, ['-I', '-c', code], { input, maxBuffer: 55 * 1024 * 1024 });
+  const result = spawnSync(python, ['-I', '-B', '-c', code], { input, maxBuffer: 55 * 1024 * 1024 });
   expect(result.status).toBe(0);
   return result.stdout;
 }
@@ -45,7 +45,7 @@ with Image.open(io.BytesIO(sys.stdin.buffer.read())) as image:
 }
 
 function run(input) {
-  return spawnSync(python, ['-I', worker], { input, timeout: 11_000, maxBuffer: 3 * 1024 * 1024 });
+  return spawnSync(python, ['-I', '-B', worker], { input, timeout: 11_000, maxBuffer: 3 * 1024 * 1024 });
 }
 
 describe('real bounded Pillow worker', () => {
@@ -78,10 +78,44 @@ describe('real bounded Pillow worker', () => {
       const result = await decodeWorker(jpeg()); expect(result.state).toBe('created');
       expect(decode(result.bytes).format).toBe('JPEG');
       expect(spawn.mock.calls[0][0]).toBe(actual);
+      expect(spawn.mock.calls[0][1]).toEqual(['-I', '-B', worker]);
       expect(spawn.mock.calls[0][2].env).toEqual({ LANG: 'C', PATH: '/usr/bin:/bin' });
     } finally {
       for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
+  });
+  test('isolated worker suppresses bytecode from a startup .pth import in a fresh venv', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbnail-bytecode-guard-'));
+    fs.chmodSync(root, 0o700);
+    try {
+      const venv = path.join(root, 'venv');
+      const created = spawnSync(python, ['-I', '-B', '-m', 'venv', '--without-pip', '--copies', venv], {
+        encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024
+      });
+      expect(created.status).toBe(0);
+      const venvPython = path.join(venv, 'bin', 'python');
+      const site = spawnSync(venvPython, ['-I', '-B', '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], {
+        encoding: 'utf8', timeout: 30_000, maxBuffer: 1024 * 1024
+      });
+      expect(site.status).toBe(0);
+      const sitePackages = site.stdout.trim();
+      expect(sitePackages.startsWith(`${venv}${path.sep}`)).toBe(true);
+
+      const marker = path.join(sitePackages, 'startup-imported');
+      fs.writeFileSync(path.join(sitePackages, 'thumbnail_startup_probe.py'),
+        `from pathlib import Path\nPath(${JSON.stringify(marker)}).write_text('loaded', encoding='utf-8')\n`, { mode: 0o600 });
+      fs.writeFileSync(path.join(sitePackages, 'thumbnail_startup_probe.pth'), 'import thumbnail_startup_probe\n', { mode: 0o600 });
+      const probe = path.join(root, 'probe.py');
+      fs.writeFileSync(probe, 'import json, sys\nprint(json.dumps({"isolated": sys.flags.isolated, "no_bytecode": sys.dont_write_bytecode}))\n', { mode: 0o600 });
+
+      const decodeWorker = createThumbnailWorker({ python: venvPython, workerPath: probe,
+        limits: { outputBytes: 1024, stderrBytes: 1024 } });
+      const result = await decodeWorker(Buffer.alloc(0));
+      expect(result.state).toBe('created');
+      expect(JSON.parse(result.bytes.toString('utf8'))).toEqual({ isolated: 1, no_bytecode: true });
+      expect(fs.readFileSync(marker, 'utf8')).toBe('loaded');
+      expect(fs.existsSync(path.join(sitePackages, '__pycache__'))).toBe(false);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
   test('real composed thumbnail service uses an explicit interpreter and preserves original bytes', async () => {
     const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbnail-service-python-'));
