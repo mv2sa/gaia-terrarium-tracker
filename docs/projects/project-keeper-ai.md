@@ -2,8 +2,8 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "Source candidate passed 39/39; five care pins reconciled; Owner cause unclassified; #983 stays open."
-next: "Complete source PR/merge and guarded app-only Owner verification; Owner acceptance remains separate."
+current: "PR #999 merged; 3.16.11 reservation staged for 2228db; Owner cause unclassified; #983 stays open."
+next: "Review/gate/merge the 3.16.11 reservation, then rehearse, publish, and deploy app-only; Owner acceptance remains separate."
 updated: "2026-10-24"
 ---
 
@@ -45,6 +45,30 @@ run passed **39/39** commands on staged candidate tree
 `1e6d88b5a3492bd44e4c6cc95de1f420cd57ed32e8583c3bb1ff156c768b10de`. The private receipt binds
 that exact tree. This local source-validation pass does not establish live Reports behavior, Owner
 acceptance, or deployment; #983 remains open and the prior failure evidence remains unchanged.
+
+### Source PR #999 merged; 3.16.11 reservation candidate (2026-10-24)
+
+Source PR #999 merged as
+`2228db231f48f205eea973aea8b0f495106f92e4`; its tree
+`01fc1125d4b49befca10ef698ddc12209a9c2081` exactly matches the final 39/39 local gate candidate.
+That gate passed in run `f2a50793-3179-4979-9b52-f1028f61a86d` with receipt SHA-256
+`70d018b7bf5fd73fb785fbf575d03abc10f543b1605233fc4d28c0bbda88ec39`. The push-triggered hosted
+run `40152711457` completed as **NOTPASS**: all four jobs had zero steps and no logs were available;
+the API did not expose a reason. No hosted pass or code-test failure is inferred from that
+pre-execution result. The exact local gate remains the required source acceptance.
+
+For the separate release-reservation PR, the official CLI dry-run confirmed version **3.16.11** was
+absent from the ledger, `v3.16.11` was absent on origin, and both GHCR namespace tags were absent.
+The explicit apply appended exactly one ledger entry for merged source `2228db231f48f205eea973aea8b0f495106f92e4`
+at `2026-10-25T02:02:37.171Z` by `keeper-reports-983`; all preceding ledger bytes are unchanged.
+The first exact gate on reservation tree `7e667c5b45c9d3a59967b3c0ef838e2e0c147e32` failed one Node
+test: the frozen rename inventory counted 20 repository-URL occurrences in this tracker against the
+expected 19, because the new section added a hyperlink. Only that redundant link was replaced with
+plain PR text; inventory and test requirements are unchanged, and the failed run is retained as failed
+evidence, not a pass. This reservation is present in the pending candidate, not yet merged, and no image has been published. Its independent review,
+exact gate and PR merge remain pending before non-publishing multi-architecture rehearsal and
+publication. Fresh target-bound review and guarded app-only deployment remain separate; no live or
+private data, provider, Pi/hardware or backup/recovery operation occurred. #983 remains open.
 
 ## 3.16.10 guarded corrective delivery (#983, 2026-10-24)
 
