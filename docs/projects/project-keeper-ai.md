@@ -2,12 +2,72 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "PR #999 merged; 3.16.11 reservation staged for 2228db; Owner cause unclassified; #983 stays open."
-next: "Review/gate/merge the 3.16.11 reservation, then rehearse, publish, and deploy app-only; Owner acceptance remains separate."
+current: "3.16.11/2228db23 deployed healthy through the guarded app-only chain; Owner cause unclassified; #983 stays open."
+next: "Owner checks affected-device 30-day Reports progress and saved report; #983 stays open, with provider/AI and unrelated holds unchanged."
 updated: "2026-10-24"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## 3.16.11 guarded corrective delivery (#983, 2026-10-24)
+
+Reservation PR #1000 merged as `26c2b2c165bab50489de41ac5e76bb65cb7478c0`, tree
+`d97685bffe12083a81138501a60711b17a895966`, matching the exact **39/39** local-gated reservation
+candidate (run `890796d0-f996-4476-929a-e88f4aaaf431`, receipt SHA-256
+`1f7b5edae975ad5bce4c65dadc5e73edfe74e36263e2fccb710694ef3283ad71`). Its push-triggered hosted run
+`40157526282` completed as **NOTPASS** with zero steps across all four jobs; no hosted pass or code
+failure is inferred. The merged source and reservation branches were removed only after merged-ancestry
+and clean-worktree verification, without touching unrelated primary-checkout work.
+
+The official non-publishing amd64/arm64 OCI rehearsal passed for reserved source
+`2228db231f48f205eea973aea8b0f495106f92e4`. Fresh publication of **3.16.11** then passed the official
+dual-image and published-metadata checks, repeated independently by the parent. Both GHCR namespaces
+resolve to index `sha256:9e7536f567bea71b59f2a310e4cbc618a56e401368cfb5216017db6426cd0a07`, with
+runnable children amd64 `sha256:72b9724ad40c93eefc6d8bd7e41f218b08b1cb9f9f0e27de5a352dfd12fe6735`
+and arm64 `sha256:0ed19564e86d76c68ba0b331ecac555892141dac0bdc21ec80015cdd9dd144c8`, data format **2**.
+The rehearsal digest `sha256:cae386b004cafb76147b3fbdf21c3a2a287358685c0b9fbcbedba6d79c81e175` was
+disposable only and never substituted for published identity.
+
+New private preparation, live `3.16.10` baseline capture, pins, evidence, identity, security approval
+and parent workflow seal were derived for `3.16.11`; no `3.16.10` approval, identity, seal, journal or
+environment backup was copied. The first preparation test run failed one stale `3.16.10` regex while
+the guard rejected with `3.16.11`; that failed log is retained separately, and the corrected suite
+passes **257/257 with zero skips** under `umask 002` (including two live read-only checks).
+
+Independent actual-target security review (`sec-1`) approved the 21-file manifest
+`9e6182184469ec26b2e9bf0eb41b0376562e77350920c7fef96cbb60ebdbc843`, identity
+`c00d901f423e0cf2ff3d2341963bde22ad9356861f227adade5ea30a3c3f8d92`, pins
+`ec3cbac137ca58d7593a89fb730df0ecd151b10dfba6c8b1d13bdcb9e7550dea`, and baseline
+`e12c96c8e4230437f7f328a52e5d056411fffc517bb16a1db8a4d9dadab5c314`, with exactly seven permitted pin
+leaves changed against immutable anchor
+`563b91e72f76e2e76553235a0f641763c728ffc7bafa9dfd880031435d0aaa68`. Fresh approval
+`4b2003510378e373ead20e7244c895b6b9038ada5bcdedfc8c7c8b156f3b3cfc` and parent seal
+`71ef297aab85f96abe67e19cf4befa7c36e762e7469ef4301d836a8462fe37cf` operate under the explicit Owner
+guarded-deployment authority; review and seal alone grant no authority. Strict verification and all
+21 reviewed file hashes were rechecked before sealing and again immediately before apply.
+
+The outer-locked dry-run passed, then the single completion-owned apply (`2026-10-25T03-39-58-224Z-652635b86c8471a5`,
+checked at `2026-10-25T03:40:10.212Z`, report SHA-256
+`92c86e3df3c3ee544043d2cdfa141cb2aa70e9823e2151af893256826f6c4f11`) completed with `applied:true`,
+`health:true`, `evidenceRetained:true` and `lockReleased:true`. The repeatable allowlisted postcheck
+passed **83/83 checks with zero failures** (result SHA-256
+`555177aeaa49c59758bcc6e4d84c4753cf7f63ee498c5c9475c9e145ca032cca`): live `/api/version` reports
+**3.16.11 / 2228db23 / format 2**, container runs healthy with zero restarts as `10001:10001`, nine
+mounts, matching mount/port/restart/protected fingerprints, and one network at MTU **1280**
+(`ea7a49a694bb5377a86297b2758e137b14aaea240a74d9f431275a4ded518ba3`). All three shipped source files
+hash-match reserved Git commit `2228db23`: `lib/media-thumbnail-worker.js`
+(`961c6c876a7ff72b1bb2307db4f93e5e4b757e002f36bf29543263d22196a3ce`), `lib/source-ownership.js`
+(`cc88af33586c9fc1d6edb661c6e93a76a6c159cce9a364c208c36a8a0f25b2eb`), and
+`public/app/features/reports/recovery.js`
+(`a3f57b970d9c5d960b978c3b767cb530418972fc3630102b23951773d89a9593`). Only the `TERRARIUM_IMAGE_REF`
+line changed by the transaction's opaque byte comparison; no environment values were read or printed
+by the postcheck. Rollback target **3.16.10 / 505928d4 / format 2** (`sha256:4c1e9fdca1f29ef0cc5bc353648c11ad0a08f203528a391cfb976cd3cf26c88f`)
+remains locally retained with the mode-0600 backup and journal.
+
+**Owner acceptance remains separate; issue #983 stays open.** The Owner's reported live cause remains
+unclassified, and this closeout requires its own independent review and exact gate before merge. No
+live report was generated or inspected; no private care/report/transcript/key access, provider call,
+AI enablement, Pi/hardware/backup/recovery activation, or data/schema rewrite occurred.
 
 ## Owner-rejected 3.16.10: progress diagnosis in progress (#983, 2026-10-24)
 
