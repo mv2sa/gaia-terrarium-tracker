@@ -196,7 +196,7 @@ describe('executable source ownership', () => {
     const worker = EXECUTION_SOURCE_INVENTORY.filter(item => item.id === 'media-thumbnail-worker');
     expect(worker).toHaveLength(1);
     expect(worker[0]).toMatchObject({ callsite: 'lib/media-thumbnail-worker.js',
-      invocation: "spawn(python, ['-I', workerPath]", executable: 'python3',
+      invocation: "spawn(python, ['-I', '-B', workerPath]", executable: 'python3',
       source: 'scripts/media-thumbnail.py', classification: 'repository-module' });
     expect(worker[0].toolDependencies).toEqual(['Configured Python interpreter and installed Pillow decoder']);
     expect(javascriptExecutionCalls(path.join(ROOT, worker[0].callsite))).toHaveLength(1);

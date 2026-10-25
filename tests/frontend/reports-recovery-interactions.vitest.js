@@ -48,6 +48,30 @@ describe('Manual and background recovery interactions', () => {
     return ctx.state.reportsView.pending.reportId;
   }
 
+  it.each([false, true])('retains freshly painted generating progress after a latest failure (manual: %s)', async manual => {
+    vi.useFakeTimers();
+    await uncertain();
+    invalidateReports(ctx, { reason: 'tab-exit' });
+    const latest = deferred();
+    ctx.deps.requestReportProgress.mockResolvedValue(progress('generating', { stage: 'calculation', pct: 45 }));
+    ctx.deps.requestLatestReport.mockReturnValue(latest.promise);
+    const checking = checkPendingReport(ctx, { manual });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(element('reports-progress').hidden).toBe(false);
+    expect(element('reports-progress-stage').textContent).toBe('Calculating report…');
+    expect(element('reports-progress-percent').textContent).toBe('45%');
+    latest.reject(new Error('RAW_PRIVATE_SENTINEL'));
+    await checking;
+    expect(element('reports-progress').hidden).toBe(false);
+    expect(element('reports-progress-percent').textContent).toBe('45%');
+    expect(element('reports-snapshot-status').hidden).toBe(!manual);
+    if (manual) expect(element('reports-snapshot-status').textContent).toBe('Could not check the saved report. Try again.');
+    expect(element('btn-reload-report').disabled).toBe(false);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    invalidateReports(ctx, { reason: 'tab-exit' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(['progress', 'latest'])('joins or upgrades a held background %s read when a focused keeper checks, without duplicate workers', async held => {
     vi.useFakeTimers();
     const hydrationReads = ctx.deps.requestLatestReport.mock.calls.length;

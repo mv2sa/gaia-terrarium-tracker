@@ -4,10 +4,24 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 current: "C08-a delivered in 3.15.0: native, gate and rollout proofs verified; unexplained availability-stall follow-up retained"
 next: "Owner read-only version/CLI verification; C08-b needs a new scoped dispatch; all operational holds unchanged"
-updated: "2026-10-18"
+updated: "2026-10-24"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## BW-C20 care source-binding refresh supporting #983 (2026-10-24)
+
+The #983 thumbnail worker adds Python `-B` to its isolated invocation. Because the BW-C20 care
+executable closure includes `lib/source-ownership.js`, the source-bound care digests for v7–v11 and
+their five matching Keeper canary baselines were recomputed from the reviewed bytes. Only those five
+`careContractDigest` values and five corresponding `baselineCareDigest` literals changed; contract
+versions, other digest fields, inventory membership, review rules and negative tamper assertions are
+unchanged. The focused disposition, weight-preference, Keeper-binding and care-closure suites pass
+**93/93** under `umask 002` with the prepared toolset. An authority enrolled against the prior source
+bytes fails closed rather than silently reusing stale review. This is source-binding maintenance only:
+no Blue Whale runtime behavior, data, migration, re-enrollment, backup or recovery operation changed
+or was authorized. The exact #983 integrated gate remains pending; all existing Blue Whale operational
+holds remain.
 
 ## C08-a delivered in 3.15.0; operational holds retained (2026-10-18)
 

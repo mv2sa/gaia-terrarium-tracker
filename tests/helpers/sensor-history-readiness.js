@@ -77,4 +77,4 @@ function seedReleasedHistoryReadiness(target, options = {}) {
   return db;
 }
 
-module.exports = { seedReleasedHistoryReadiness };
+module.exports = { seedReleasedHistoryReadiness, checkpointFor, insertCheckpoint };

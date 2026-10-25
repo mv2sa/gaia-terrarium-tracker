@@ -73,7 +73,7 @@ describe('bounded private media thumbnails', () => {
       sourceSha256: crypto.createHash('sha256').update('verified-source').digest('hex') });
     expect(first.bytes).toEqual(output);
     expect(Buffer.concat(process.children[0].input)).toEqual(Buffer.from('verified-source'));
-    expect(process.spawn).toHaveBeenCalledWith(resolveMediaPython(), ['-I', path.resolve(__dirname, '../scripts/media-thumbnail.py')],
+    expect(process.spawn).toHaveBeenCalledWith(resolveMediaPython(), ['-I', '-B', path.resolve(__dirname, '../scripts/media-thumbnail.py')],
       { shell: false, stdio: ['pipe', 'pipe', 'pipe'], env: { LANG: 'C', PATH: '/usr/bin:/bin' } });
     expect(verify).toHaveBeenCalledWith(original.identity);
     expect(original.close).toHaveBeenCalledTimes(1);

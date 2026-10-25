@@ -2,12 +2,49 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "3.16.10/505928d4 deployed healthy through the guarded app-only chain; Reports correction delivered; #983 Owner acceptance remains open."
-next: "Owner checks the affected-device 30-day report and real progress delivery; #983 stays open, with provider/AI and unrelated holds unchanged."
+current: "Source candidate passed 39/39; five care pins reconciled; Owner cause unclassified; #983 stays open."
+next: "Complete source PR/merge and guarded app-only Owner verification; Owner acceptance remains separate."
 updated: "2026-10-24"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Owner-rejected 3.16.10: progress diagnosis in progress (#983, 2026-10-24)
+
+The Owner rejected 3.16.10 after a 30-day Reports run remained at a dash at 1m0s and showed 80% / “Calculating” at 1m9s. The deployment remains healthy but is **not accepted**; issue #983 stays open. Neither health checks, image identity nor synthetic tests substitute for that acceptance.
+
+An unmerged frontend correction now paints a current, validated generating receipt before an optional latest-report body settles. A loopback HTTP regression exercises the production request decoder, progress validation and DOM, including held/successful/failed latest bodies; it confirms saved-snapshot precedence, saved-only 100%, and that later polls still join the existing worker. Independent Oracle review approved this frontend phase. Focused tests passed 74/74, plus design, docs-size, project-docs and Markdown checks. This establishes first-paint priority only: while latest remains held, the same worker still delays subsequent progress reads.
+
+The Owner’s reported cause remains **unclassified**. Numeric acquisition progress is preserved through the producer, record and DTO, so “percentage withheld until ledger seal” is disproved. The earlier timing profile used injected Pi history, excluded 30-day runs, and did not exercise a representative saved slot or independent client event loop. A dedicated `REPORT_V10_PROFILE=1` run (Jest coverage disabled and in-band) now passes through a real V9→V10 migration, the V10 authority group, canonical `selectedSource: 'server'` history, real diagnostic service/latest store, and loopback POST/progress routes. With four synthetic series at five-minute cadence, it seeded **73,728** events over 32 days and read **141,288 canonical rows across 143 pages** for the 30-day report. The independent worker observed **21/21** exact-scope/reportId progress reads under 2 seconds (maximum **1,309.2 ms**), first current receipt at **1,684.4 ms**, and maximum successful-receipt gap **2,309.3 ms**; there were **zero timeouts**. The profile recorded **292** V10 opens/closes and **292** each of `quick_check` and `foreign_key_check`. It observed acquisition/calculation phases and real cursors, generated a **147,733-byte** Markdown report with all eleven sections, and confirmed the exact latest slot/report ID plus terminal `saved` progress; generating receipts never reached 100%. A separate labeled sensitivity control injected one 2.5-second stall after a real V10 quick check and produced one sampler timeout. This shows the fixture can detect that controlled stall; it does **not** establish the Owner’s cause. The default coverage/four-worker suite logs timing without enforcing machine-dependent bounds and uses a 60-second sampler deadline; strict request/receipt bounds and the sensitivity control are opt-in. No failure was reproduced in the unforced synthetic profile, so no backend optimization or change is justified by this evidence.
+
+Only a synthetic report and temporary synthetic V10 database were generated; no live or private report/care data, database, or credential was inspected, and no provider/Pi/hardware operation occurred. The first exact integrated gate ran all **39/39** manifest commands successfully but failed its final candidate-integrity comparison. Source and dependency digests stayed unchanged; the toolchain digest changed from `1e93d3d2` to `5d3cdf83`. During the run, **27** Python bytecode files and two `__pycache__` directories appeared in the prepared Venv. Oracle traced the likely writer to the media-thumbnail worker launching raw Venv Python with `-I` but without `-B`; `-I` ignores Python environment bytecode flags, while startup `.pth`/Pillow imports can write caches. The worker now passes `-B`, the source-ownership/argv contracts and raw test helpers match, and a no-pip Venv `.pth` regression proves isolated startup runs without generating `__pycache__`. The exact focused thumbnail/source-ownership suite passes **117/117** under `umask 002`; the verified toolchain digest stayed `5d3cdf83` before and after. This corrects the cache side effect but the full gate has not yet been rerun; the first run remains failed evidence, not acceptance. The candidate has not been committed, opened as a PR, merged, reserved for release or deployed. Owner acceptance and all existing operational holds remain separate.
+
+### BW-C20 care-digest reconciliation (2026-10-24)
+
+The next exact full-gate attempt passed **31 of 39** manifest commands before the Node command failed
+11 assertions across three Blue Whale BW-C20 audit suites; browser and visual stages were not reached.
+This was a stale source-bound contract pin, not a Reports or backup runtime failure. The BW-C20 care
+executable inventory includes `lib/source-ownership.js`, so the reviewed `-B` invocation change
+re-bound the care digests for v7–v11. Parent recomputation yielded all five updated care digests, and
+a `HEAD`-byte control reproduced every prior digest. Exactly five `careContractDigest` literals and
+five matching `baselineCareDigest` canaries changed; no other contract digest, version, selection,
+reviewed hash, assertion, or tamper canary changed. The four focused disposition, weight-preference,
+Keeper-binding and care-closure suites now pass **93/93** under `umask 002` with the prepared toolset.
+Authorities enrolled against the prior source bytes fail closed; this binding refresh does not imply
+migration, re-enrollment, or backup/recovery authorization. The failed gate remains failed evidence;
+the subsequent exact-gate result is recorded below and does not relabel that failure.
+
+### Exact integrated gate result (2026-10-24)
+
+The exact `DESIGN_REVIEWED=1 npm run ci:all -- --force --scratch-parent "$HOME/.cache/gate-tmp"`
+run passed **39/39** commands on staged candidate tree
+`795b415e484e0c571a7e7424d194af984998e05e`, run
+`69dd064a-125f-48a3-a599-46a10d4cfdd1`. Receipt SHA-256:
+`75acedba36be4953de12e183a044785c8f83c1877fd118ac59d3909ad7040075`; toolchain digest
+`5d3cdf835848845b5afe508415c596984d8200f4e7902b16cf61a49c599a70cb`; dependency digest
+`1e6d88b5a3492bd44e4c6cc95de1f420cd57ed32e8583c3bb1ff156c768b10de`. The private receipt binds
+that exact tree. This local source-validation pass does not establish live Reports behavior, Owner
+acceptance, or deployment; #983 remains open and the prior failure evidence remains unchanged.
 
 ## 3.16.10 guarded corrective delivery (#983, 2026-10-24)
 
