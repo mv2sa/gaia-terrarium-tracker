@@ -304,7 +304,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
       expect(prog.pct).toBe(98);
       expect(prog.stage).toBe('assembly');
 
-      // Full save complete -> 100
+      // Work is complete, but the active generating receipt remains below 100 until durable publish.
       handler(4, 'Report saved', 100, 4, {
         stage: 'saving',
         completed_units: 1,
@@ -312,7 +312,7 @@ describe('Cumulative Monotonic Reports Progress (0..99)', () => {
         unit: null
       });
       prog = getReportProgressExact(activeMap, () => new Date(1500), 't1', 'test-rep-1');
-      expect(prog.pct).toBe(100);
+      expect(prog.pct).toBe(99);
     });
 
     test('stepRecordProgress and stepFormattingProgress and stepSavingProgress functions operate correctly', async () => {

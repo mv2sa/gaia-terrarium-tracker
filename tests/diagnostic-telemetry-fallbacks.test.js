@@ -442,6 +442,29 @@ test('resolves the report instant from numeric/string asOf and date factory fall
   // options omitted entirely -> default {} options
   const defaultMd = await badAsOfReport.buildSensorTelemetryMarkdown({ id: 'primary', has_sensors: true });
   expect(defaultMd).toContain('**Selected period:** 30 local dates through the report instant');
+
+  // temperature unit 'f' and allowReference with reference zone (lines 406, 728)
+  const { report: refReport } = telemetryHarness({
+    isReferenceZone: t => t?.id === 'ref-zone',
+    getRegistryTerrariums: () => [{ id: 'ref-zone', role: 'reference' }]
+  });
+  const refTerrarium = { id: 'ref-zone', has_sensors: true };
+  const repFahrenheit = await refReport.buildSensorTelemetryReport(refTerrarium, {
+    timeframe: 7,
+    asOf: AS_OF,
+    allowReference: true,
+    temperatureUnit: 'f',
+    structured: true,
+    onOperationComplete: () => {}
+  });
+  expect(repFahrenheit.summary.temperature_unit).toBe('f');
+  const syncRefMd = await refReport.buildSensorTelemetryMarkdown(refTerrarium, {
+    timeframe: 7,
+    asOf: AS_OF,
+    allowReference: true,
+    temperatureUnit: 'f'
+  });
+  expect(syncRefMd).toBeDefined();
 });
 
 test('falls back to SENSOR_HISTORY_UNAVAILABLE for errors without a sensor code', async () => {
@@ -544,4 +567,91 @@ test('renders room-reference n/a values and skips missing enclosure deltas', asy
     { timeframe: 7, tPaths: { terrarium: { id: 'primary', has_sensors: true } }, asOf: AS_OF }
   );
   expect(throwMd).not.toContain('Room reference');
+});
+
+test('handles structured and non-structured inventory/ambient error fallbacks cleanly', async () => {
+  // 1. Structured report with throwing probe series triggering catch in resolveTelemetryInventoryAsync
+  const malformedHistory = {
+    contract_version: 'sensor-telemetry-v2',
+    rows: [],
+    get probe_series() { throw new Error('discovery failure'); }
+  };
+  const malformedAmbient = {
+    contract_version: 'sensor-telemetry-v2',
+    rows: [{ timestamp: '2026-08-24T10:00:00Z', readings: {} }],
+    get probe_series() { throw new Error('ambient discovery failure'); }
+  };
+  const { report: malformedReport } = telemetryHarness({
+    sensorsService: {
+      loadSensorHistoryWindow: jest.fn(async () => ({
+        source: 'server_sensor_authority',
+        diagnostics: [],
+        terrariumHistory: malformedHistory,
+        ambientHistory: malformedAmbient
+      }))
+    }
+  });
+
+  const structuredMalformed = await malformedReport.buildSensorTelemetryReport(
+    { id: 'primary', has_sensors: true },
+    { asOf: AS_OF, structured: true }
+  );
+  expect(structuredMalformed.summary.history_status).toBe('unavailable');
+
+  // 2. Non-structured report with valid ambientEnvelope exercising analyzeAmbientEvidence sync
+  const validAmbientHistory = {
+    contract_version: 'sensor-telemetry-v2',
+    probe_series: [{ series_id: 'amb-1', name: 'Ambient', recorded_label: 'Ambient' }],
+    rows: [{ timestamp: '2026-08-24T10:00:00Z', readings: { 'amb-1': { temp_c: 21, humidity_pct: 50 } } }]
+  };
+  const { report: ambientReport } = telemetryHarness({
+    sensorsService: {
+      loadSensorHistoryWindow: jest.fn(async () => ({
+        source: 'server_sensor_authority',
+        diagnostics: [],
+        terrariumHistory: hourlyHistory(),
+        ambientHistory: validAmbientHistory
+      }))
+    }
+  });
+  const syncAmbientResult = await ambientReport.buildSensorTelemetryReport(
+    { id: 'primary', has_sensors: true },
+    { asOf: AS_OF, structured: false }
+  );
+  expect(syncAmbientResult.ambientEvidence).toBeDefined();
+
+  // 3. Non-structured report with malformed envelope exercising sync resolveTelemetryInventory catch
+  const syncMalformed = await malformedReport.buildSensorTelemetryReport(
+    { id: 'primary', has_sensors: true },
+    { asOf: AS_OF, structured: false }
+  );
+  expect(syncMalformed.summary.history_status).toBe('unavailable');
+
+  // 4. Structured report with ledger pruning when computeTelemetryEvidence fails
+  const mockPrune = jest.fn();
+  const failingEvidenceReport = telemetryHarness({
+    sensorsService: {
+      loadSensorHistoryWindow: jest.fn(async () => ({
+        source: 'server_sensor_authority',
+        diagnostics: [],
+        terrariumHistory: hourlyHistory()
+      }))
+    }
+  }).report;
+
+  const ledgerObj = { prunePrimaryCalculationTasks: mockPrune, seal: jest.fn() };
+  const throwingBaseline = {
+    schedules: {
+      get main_lights() { throw new Error('forced calculation failure'); }
+    }
+  };
+
+  const failedCalcResult = await failingEvidenceReport.buildSensorTelemetryReport(
+    { id: 'primary', has_sensors: true },
+    { asOf: AS_OF, structured: true, ledger: ledgerObj, baseline: throwingBaseline, setProgress: jest.fn() }
+  );
+  expect(mockPrune).toHaveBeenCalled();
+  expect(failedCalcResult.evidence).toBeNull();
+  expect(mockPrune).toHaveBeenCalled();
+  expect(failedCalcResult.evidence).toBeNull();
 });

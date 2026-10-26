@@ -128,14 +128,20 @@ receipt, show honest indeterminate activity without inventing a numeric percenta
 the server-owned cumulative percentage directly, monotonically within that request; do not rebase it
 to a waiting floor or animate it with local timing. Never fabricate a cursor or measurement-coverage
 claim. Capture the request range so draft edits cannot change its estimate or cursor bounds.
-Map exact allowlisted acquisition actions to reviewed local copy: **Reading latest sensor readings…**,
-the range-aware **Querying N days of sensor history…**, then **Reading enclosure history** with only
-the validated cursor date. Confirmed history work wins over delayed latest-reading text, including
-equal-percentage receipts; lower-percentage receipts cannot relabel progress. Never render receipt
-action text: unknown or malformed actions use the existing phase fallback.
-Structured generation yields between completed metric substeps and climate/reference comparison rows
-so read-only progress GETs can be served; these scheduling checkpoints do not complete work or
-advance the percentage.
+Map acquisition receipts to reviewed local copy: **Reading retained evidence** and **Reading latest
+sensor readings…** use the latest-reading label; the range-aware **Querying N days of sensor
+history…** remains the query label; **Reference acquisition…**, its completion receipt, and the
+recognized enclosure/reference history-through-date receipts use **Reading enclosure history**.
+Confirmed history work wins over delayed latest-reading text, including equal-percentage receipts;
+lower-percentage receipts cannot relabel progress. Never render receipt action text or derive a date
+from it: only a calendar-valid `cursor_date` may appear, range-checked when request bounds are known.
+A valid cursor confirms history work even for an unknown action; otherwise use the phase fallback.
+
+Structured generation cooperatively yields during bounded batches of post-fetch history
+normalization/filtering and telemetry inventory, window, daily-consistency, and event-response scans,
+as well as between completed metric substeps and climate/reference comparison rows, so read-only
+progress GETs can be served. These scheduling checkpoints do not complete work or advance the
+percentage; synchronous compatibility APIs retain their existing results and behavior.
 
 The calibrated remaining-time estimate is approximate, not a promise or measurement coverage. Use
 the Owner's calibration: 14 days about 30–45 seconds and 90 days about 3–4 minutes. Show that static

@@ -108,6 +108,13 @@ describe('terrarium-scoped window.fetch contract', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/backup/export/jobs', { method: 'POST' });
   });
 
+  it('does not scope install-wide /api/version when an active terrarium is set', async () => {
+    const { fetchMock } = await loadApp('?terrarium=gaia');
+
+    await window.fetch('/api/version');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/version', undefined);
+  });
+
   it('passes already-scoped URLs through unchanged', async () => {
     const { fetchMock } = await loadApp('?terrarium=gaia');
 
@@ -308,5 +315,67 @@ describe('terrarium-scoped window.fetch contract', () => {
 
     await expect(appContext.deps.requestReport({ scopeId: 'unknown-explicit' })).rejects.toThrow('Reports could not be generated for this scope.');
     expect(fetchMock.mock.calls[0][0]).toContain('terrarium=unknown-explicit');
+  });
+});
+
+describe('global app-shell footer version contract', () => {
+  afterEach(() => {
+    vi.resetModules();
+    document.body.innerHTML = '';
+  });
+
+  it('displays only valid payload.version and hides on errors or invalid payload', async () => {
+    document.body.innerHTML = `
+      <main class="app-layout"></main>
+      <footer id="app-footer" class="app-footer" aria-label="Deployment version" hidden>
+        <span id="app-version" class="app-version"></span>
+      </footer>
+    `;
+    const footer = document.getElementById('app-footer');
+    const versionEl = document.getElementById('app-version');
+    const { updateAppVersion } = await import('../../public/app.js');
+
+    // Valid version payload: displays only payload.version, revision and uptime are absent
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ version: '3.16.11', revision: '2228db23', appDataFormatVersion: 2, uptimeSeconds: 123 })
+    });
+    await updateAppVersion();
+    expect(window.fetch).toHaveBeenCalledWith('/api/version');
+    expect(footer.hidden).toBe(false);
+    expect(footer.getAttribute('aria-label')).toBe('Deployment version');
+    expect(versionEl.textContent).toBe('3.16.11');
+    expect(footer.textContent.trim()).toBe('3.16.11');
+    expect(footer.textContent).not.toMatch(/2228db23|123|format/);
+
+    // Empty or whitespace-only version: footer hidden
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ version: '   ' })
+    });
+    await updateAppVersion();
+    expect(footer.hidden).toBe(true);
+    expect(versionEl.textContent).toBe('');
+
+    // Non-string version: footer hidden
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ version: 123 })
+    });
+    await updateAppVersion();
+    expect(footer.hidden).toBe(true);
+
+    // HTTP error status: footer hidden
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503
+    });
+    await updateAppVersion();
+    expect(footer.hidden).toBe(true);
+
+    // Network error: footer hidden, does not throw
+    window.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
+    await expect(updateAppVersion()).resolves.toBeUndefined();
+    expect(footer.hidden).toBe(true);
   });
 });

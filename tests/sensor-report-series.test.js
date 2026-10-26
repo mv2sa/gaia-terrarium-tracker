@@ -16,19 +16,26 @@ const {
   inWindow,
   extractGapReason,
   buildCoverageGapProvenance,
+  buildCoverageGapProvenanceAsync,
   parseMetricRows,
+  parseMetricRowsAsync,
   scopeSamplesToWindow,
+  scopeSamplesToWindowAsync,
   deduplicateAndFilterSamples,
   matchingSourceExclusions,
   buildReasonSummary,
   buildExclusionDetails,
   buildHygiene,
   extractMetricRows,
+  extractMetricRowsAsync,
   estimateMetricCadence,
   buildMetricIntervals,
+  buildMetricIntervalsAsync,
   unavailableMetricDuration,
   availableMetricDuration,
+  availableMetricDurationAsync,
   buildMetricSeries,
+  buildMetricSeriesAsync,
   formatExclusionAndGapMarkdown
 } = require('../lib/sensor-report-series');
 
@@ -590,5 +597,331 @@ describe('Sensor Report Series Seam', () => {
 
     // formatExclusionAndGapMarkdown without series property
     expect(formatExclusionAndGapMarkdown({})).toContain('**Reading exclusions:** None');
+  });
+
+  test('async series seam operations yield in bounded batches and maintain exact equivalence', async () => {
+    let yields = 0;
+    const yieldFn = jest.fn(async () => { yields++; });
+
+    // 1. parseMetricRowsAsync coverage of candidate exclusions and batching
+    const candidateRows = [
+      null,
+      { timestamp: 'not-a-date', readings: { p1: { temp_c: 24 } } },
+      { timestamp: '2026-08-24T10:00:00Z', instrumentation_gap: true, readings: {} },
+      { timestamp: '2026-08-24T10:05:00Z', heater_active: true, readings: { p1: { temp_c: 24 } } },
+      { timestamp: '2026-08-24T10:10:00Z', readings: { other: { temp_c: 24 } } },
+      { timestamp: '2026-08-24T10:15:00Z', readings: { p1: { temp_c: null } } },
+      { timestamp: '2026-08-24T10:20:00Z', readings: { p1: { temp_c: NaN } } },
+      { timestamp: '2026-08-24T10:25:00Z', readings: { p1: { temp_c: 150 } } },
+      { timestamp: '2026-08-24T10:28:00Z', readings: { p1: { humidity_pct: 120 } } },
+      { timestamp: '2026-08-24T10:30:00Z', readings: { p1: { temp_c: 24.5, humidity_pct: 60 } } }
+    ];
+
+    const historyObj = { rows: candidateRows };
+    const asyncParsed = await parseMetricRowsAsync({
+      history: historyObj,
+      seriesId: 'p1',
+      metric: 'temp_c',
+      yieldEventLoop: yieldFn,
+      batchSize: 2
+    });
+    expect(asyncParsed.records).toHaveLength(1);
+    expect(asyncParsed.records[0].value).toBe(24.5);
+    expect(yields).toBeGreaterThan(0);
+
+    // Cache hit branch
+    const cachedParsed = await parseMetricRowsAsync({
+      history: historyObj,
+      seriesId: 'p1',
+      metric: 'temp_c'
+    });
+    expect(cachedParsed).toBe(asyncParsed);
+
+    // Humidity out of range branch in parseMetricRowsAsync
+    const humHistory = { rows: candidateRows };
+    const humParsed = await parseMetricRowsAsync({
+      history: humHistory,
+      seriesId: 'p1',
+      metric: 'humidity_pct',
+      yieldEventLoop: yieldFn,
+      batchSize: 2
+    });
+    expect(humParsed.records).toHaveLength(1);
+    expect(humParsed.records[0].value).toBe(60);
+
+    // Sync parseMetricRows with humidity out of range
+    const humSyncParsed = parseMetricRows({
+      history: { rows: candidateRows },
+      seriesId: 'p1',
+      metric: 'humidity_pct'
+    });
+    expect(humSyncParsed.records).toHaveLength(1);
+    expect(humSyncParsed.records[0].value).toBe(60);
+
+    // 2. extractMetricRowsAsync without window and with successor
+    const windowless = await extractMetricRowsAsync({
+      history: { rows: [{ timestamp: '2026-08-24T10:00:00Z', readings: { p1: { temp_c: 24.0 } } }] },
+      seriesId: 'p1',
+      metric: 'temp_c',
+      yieldEventLoop: yieldFn,
+      batchSize: 1
+    });
+    expect(windowless.samples).toHaveLength(1);
+    expect(windowless.predecessor).toBeUndefined();
+
+    // extractMetricRowsAsync with predecessor and successor
+    const windowWithSuccessor = await extractMetricRowsAsync({
+      history: {
+        rows: [
+          { timestamp: '2026-08-24T08:00:00Z', readings: { p1: { temp_c: 23.0 } } },
+          { timestamp: '2026-08-24T10:00:00Z', readings: { p1: { temp_c: 24.0 } } },
+          { timestamp: '2026-08-24T14:00:00Z', readings: { p1: { temp_c: 25.0 } } }
+        ]
+      },
+      seriesId: 'p1',
+      metric: 'temp_c',
+      window: { start_ms: Date.parse('2026-08-24T09:00:00Z'), end_ms: Date.parse('2026-08-24T12:00:00Z'), is_rolling: false },
+      yieldEventLoop: yieldFn,
+      batchSize: 1
+    });
+    expect(windowWithSuccessor.predecessor).toBeDefined();
+    expect(windowWithSuccessor.successor).toBeDefined();
+
+    // scopeSamplesToWindowAsync with excluded events batch yielding
+    const scopeWithExcl = await scopeSamplesToWindowAsync(
+      {
+        records: [],
+        excludedEvents: [
+          { tsMs: 1000, reason: 'heater_active' }
+        ]
+      },
+      { start_ms: 500, end_ms: 1500, is_rolling: false },
+      { yieldEventLoop: yieldFn, batchSize: 1 }
+    );
+    expect(scopeWithExcl.inExcluded).toHaveLength(1);
+
+    // 3. buildMetricIntervalsAsync with clipping edge cases (before start, after end, clipStart >= clipEnd)
+    const baseMs = 10000;
+    const intervalRes = await buildMetricIntervalsAsync({
+      samples: [
+        { tsMs: 1000, value: 20 },
+        { tsMs: 2000, value: 20 }, // t2 <= windowStartMs (10000)
+        { tsMs: 11000, value: 22 },
+        { tsMs: 12000, value: 22 },
+        { tsMs: 20000, value: 25 }, // t1 >= windowEndMs (15000)
+        { tsMs: 21000, value: 25 }
+      ],
+      cadenceMs: 300000,
+      barrierTimestamps: new Set([11500]),
+      windowStartMs: 10000,
+      windowEndMs: 15000,
+      yieldEventLoop: yieldFn,
+      batchSize: 1
+    });
+    expect(intervalRes.internalGaps.length).toBeGreaterThan(0);
+
+    // Empty interval samples where minPairMs === null
+    const emptyIntervalAsync = await buildMetricIntervalsAsync({
+      samples: [],
+      cadenceMs: 300000,
+      windowStartMs: 10000,
+      windowEndMs: 15000,
+      yieldEventLoop: yieldFn
+    });
+    expect(emptyIntervalAsync.knownDurationMs).toBe(0);
+    expect(emptyIntervalAsync.leadingGapMs).toBe(5000);
+
+    const emptyIntervalSync = buildMetricIntervals({
+      samples: [],
+      cadenceMs: 300000,
+      windowStartMs: 10000,
+      windowEndMs: 15000
+    });
+    expect(emptyIntervalSync.knownDurationMs).toBe(0);
+    expect(emptyIntervalSync.leadingGapMs).toBe(5000);
+
+    // 4. buildMetricSeriesAsync when cadence is unavailable
+    const sparseHistory = {
+      rows: [
+        { timestamp: '2026-08-24T10:00:00Z', readings: { p1: { temp_c: 24 } } }
+      ]
+    };
+    const sparseSeries = await buildMetricSeriesAsync({
+      history: sparseHistory,
+      seriesId: 'p1',
+      metric: 'temp_c',
+      window: { start_ms: Date.parse('2026-08-24T00:00:00Z'), end_ms: Date.parse('2026-08-24T23:59:59Z'), duration_ms: 86400000 },
+      timezone: 'UTC',
+      yieldEventLoop: yieldFn
+    });
+    expect(sparseSeries.cadence.available).toBe(false);
+    expect(sparseSeries.duration.available).toBe(false);
+
+    // Async gap provenance yields during the raw-history filter and during the later
+    // aggregation pass, including skipped invalid/out-of-window rows.
+    const gapWindow = {
+      start_ms: Date.parse('2026-08-24T10:00:00Z'),
+      end_ms: Date.parse('2026-08-24T11:00:00Z'),
+      is_rolling: false
+    };
+    const gapRows = [
+      { timestamp: 'not-a-date', instrumentation_gap: true },
+      { timestamp: '2026-08-24T09:00:00Z', instrumentation_gap: true },
+      { timestamp: '2026-08-24T10:30:00Z', instrumentation_gap: { reason: 'wifi_drop' } },
+      { timestamp: '2026-08-24T10:45:00Z', instrumentation_gap: { reason: 'wifi_drop' } }
+    ];
+    const syncGapProvenance = buildCoverageGapProvenance({ rows: gapRows }, gapWindow);
+    const gapYield = jest.fn(async () => {});
+    const asyncGapProvenance = await buildCoverageGapProvenanceAsync(
+      { rows: gapRows },
+      gapWindow,
+      { yieldEventLoop: gapYield, batchSize: 2 }
+    );
+    expect(asyncGapProvenance).toEqual(syncGapProvenance);
+    expect(asyncGapProvenance).toEqual([expect.objectContaining({ reason: 'wifi_drop', count: 2 })]);
+    expect(gapYield).toHaveBeenCalledTimes(6);
+
+    const intervalYield = jest.fn(async () => {});
+    await buildMetricIntervalsAsync({
+      samples: [{ tsMs: 1000, value: 20 }, { tsMs: 2000, value: 21 }, { tsMs: 3000, value: 22 }],
+      cadenceMs: 300000,
+      windowStartMs: 10000,
+      windowEndMs: 15000,
+      yieldEventLoop: intervalYield,
+      batchSize: 1
+    });
+    expect(intervalYield).toHaveBeenCalledTimes(3);
+  });
+
+  test('barrier timestamps handle frozen Sets, avoid mutating caller Sets, and recompute on same-size Set mutation', () => {
+    const { buildMetricIntervals } = require('../lib/sensor-report-series');
+    const samples = [
+      { tsMs: 1000, value: 20 },
+      { tsMs: 2000, value: 21 },
+      { tsMs: 3000, value: 22 }
+    ];
+
+    // Frozen Set
+    const frozenBarriers = Object.freeze(new Set([1500]));
+    const resFrozen = buildMetricIntervals({
+      samples,
+      cadenceMs: 2000,
+      barrierTimestamps: frozenBarriers,
+      windowStartMs: 500,
+      windowEndMs: 3500
+    });
+    expect(resFrozen.internalGaps.length).toBe(1);
+    expect(resFrozen.internalGaps[0].startMs).toBe(1000);
+    expect(resFrozen.internalGaps[0].endMs).toBe(2000);
+
+    // Same-size Set mutation: replace 1500 with 2500 (size is still 1)
+    const mutableSet = new Set([1500]);
+    const res1 = buildMetricIntervals({
+      samples,
+      cadenceMs: 2000,
+      barrierTimestamps: mutableSet,
+      windowStartMs: 500,
+      windowEndMs: 3500
+    });
+    expect(res1.internalGaps[0].startMs).toBe(1000);
+
+    mutableSet.delete(1500);
+    mutableSet.add(2500); // Same size (1), different barrier timestamp
+    const res2 = buildMetricIntervals({
+      samples,
+      cadenceMs: 2000,
+      barrierTimestamps: mutableSet,
+      windowStartMs: 500,
+      windowEndMs: 3500
+    });
+    // Gap should now be at [2000, 3000], not stale [1000, 2000]
+    expect(res2.internalGaps[0].startMs).toBe(2000);
+    expect(res2.internalGaps[0].endMs).toBe(3000);
+    expect(mutableSet.has(2500)).toBe(true);
+    expect(mutableSet.size).toBe(1);
+  });
+
+  test('scopeSamplesToWindow efficiently handles large duplicate timestamp groups preserving order', async () => {
+    const { scopeSamplesToWindow, scopeSamplesToWindowAsync } = require('../lib/sensor-report-series');
+    const window = {
+      start_ms: 10000,
+      end_ms: 20000,
+      is_rolling: false
+    };
+
+    // Duplicate timestamps before window
+    const records = [];
+    for (let i = 0; i < 50; i++) {
+      records.push({ tsMs: 5000, value: i, id: `before-${i}` });
+    }
+    // Samples inside window
+    for (let i = 0; i < 10; i++) {
+      records.push({ tsMs: 10000 + i * 1000, value: 100 + i, id: `in-${i}` });
+    }
+    // Duplicate timestamps after window
+    for (let i = 0; i < 50; i++) {
+      records.push({ tsMs: 25000, value: 200 + i, id: `after-${i}` });
+    }
+
+    const parsed = {
+      records,
+      excludedEvents: []
+    };
+
+    const syncScoped = scopeSamplesToWindow(parsed, window);
+    expect(syncScoped.predecessorGroup).toHaveLength(50);
+    expect(syncScoped.predecessorGroup[0].id).toBe('before-0');
+    expect(syncScoped.predecessorGroup[49].id).toBe('before-49');
+    expect(syncScoped.successorGroup).toHaveLength(50);
+    expect(syncScoped.successorGroup[0].id).toBe('after-0');
+    expect(syncScoped.successorGroup[49].id).toBe('after-49');
+
+    let yields = 0;
+    const asyncScoped = await scopeSamplesToWindowAsync(parsed, window, {
+      batchSize: 10,
+      yieldEventLoop: async () => { yields++; }
+    });
+    expect(yields).toBeGreaterThan(0);
+    expect(asyncScoped.predecessorGroup).toEqual(syncScoped.predecessorGroup);
+    expect(asyncScoped.successorGroup).toEqual(syncScoped.successorGroup);
+
+    // Empty array and non-iterable barrierTimestamps branches
+    const resEmptyArray = buildMetricIntervals({
+      samples: [{ tsMs: 1000, value: 20 }, { tsMs: 2000, value: 21 }],
+      cadenceMs: 2000,
+      barrierTimestamps: [],
+      windowStartMs: 500,
+      windowEndMs: 2500
+    });
+    expect(resEmptyArray.supportedIntervals.length).toBe(1);
+
+    const resNonIterable = buildMetricIntervals({
+      samples: [{ tsMs: 1000, value: 20 }, { tsMs: 2000, value: 21 }],
+      cadenceMs: 2000,
+      barrierTimestamps: 12345,
+      windowStartMs: 500,
+      windowEndMs: 2500
+    });
+    expect(resNonIterable.supportedIntervals.length).toBe(1);
+
+    const { availableMetricDurationAsync } = require('../lib/sensor-report-series');
+    const windowClamp = {
+      start_ms: 1000,
+      end_ms: 5000,
+      effective_start_ms: 2000
+    };
+    const cadenceAvail = { available: true, cadence_ms: 1000 };
+    const durRes = await availableMetricDurationAsync({
+      samples: [{ tsMs: 1500, value: 20 }, { tsMs: 2500, value: 21 }, { tsMs: 3500, value: 22 }],
+      predecessor: null,
+      successor: null,
+      barrierTimestamps: new Set(),
+      cadence: cadenceAvail,
+      window: windowClamp,
+      dayIntervals: [],
+      timezone: 'UTC'
+    });
+    expect(durRes.duration.available).toBe(true);
+    expect(durRes.subIntervals).toBeDefined();
   });
 });

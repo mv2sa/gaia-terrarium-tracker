@@ -6,9 +6,19 @@ const STAGES = Object.freeze({ calculation: 'Calculating report…', assembly: '
 const ACQUISITION_ACTIONS = Object.freeze({
   'Reading latest sensor readings…': 'latest',
   'Querying historical sensor telemetry…': 'query',
+  'Reading retained evidence': 'latest',
   'Reading enclosure history…': 'history',
-  'Enclosure history scan complete': 'history'
+  'Enclosure history scan complete': 'history',
+  'Reference acquisition…': 'history',
+  'Reference acquisition complete': 'history'
 });
+const HISTORY_ACTION_PATTERN = /^(?:Reading enclosure history|Reference acquisition) through \d{4}-\d{2}-\d{2}$/;
+function resolveAcquisitionAction(action) {
+  if (typeof action !== 'string') return null;
+  if (Object.hasOwn(ACQUISITION_ACTIONS, action)) return ACQUISITION_ACTIONS[action];
+  if (HISTORY_ACTION_PATTERN.test(action)) return 'history';
+  return null;
+}
 const views = new WeakMap();
 export const hasProgress = data => ['acquisition', 'calculation', 'assembly', 'records', 'formatting', 'saving'].includes(data?.stage)
   && typeof data.pct === 'number' && Number.isFinite(data.pct) && data.pct >= 0 && data.pct <= 100;
@@ -21,8 +31,7 @@ export function renderProgress(doc, data, { reset = false, complete = false, act
   // Delayed receipts may not roll either the meter or its phase/cursor backwards.
   const validPct = typeof data?.pct === 'number' && Number.isFinite(data.pct) && data.pct >= 0 && data.pct <= 100;
   const stale = validPct && state.pct !== null && data.pct < state.pct;
-  const action = typeof data?.action === 'string' && Object.hasOwn(ACQUISITION_ACTIONS, data.action)
-    ? ACQUISITION_ACTIONS[data.action] : null;
+  const action = resolveAcquisitionAction(data?.action);
   if (!reset && !activityOnly && !stale && data?.stage === 'acquisition') {
     const day = civilDateNumber(data.cursor_date);
     if (day !== null && (!state.bounds || (day >= state.bounds.start && day <= state.bounds.end))

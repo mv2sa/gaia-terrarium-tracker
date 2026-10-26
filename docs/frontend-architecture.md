@@ -113,7 +113,7 @@ When changing styles, edit the relevant partial and run `npm run build:frontend`
 | 12 | `public/html/12-tab-settings-residents-hardware-camera-soil.html` | Settings form open, residents, care profiles, hardware, camera setup, and soil subpages. |
 | 13 | `public/html/13-tab-settings-environment-schedules-crew.html` | Environment targets, lighting, water cycles, fans, cleanup crew, plant inventory, general instructions, and save/export actions; closes the settings form. |
 | 14 | `public/html/14-tab-settings-data-protection-support-manage.html` | Data protection, support & diagnostics, and manage-terrariums subpages; closes the settings container and tab pane. |
-| 15 | `public/html/15-overlays-lightbox-photo-picker.html` | Closes tab-contents/main-content/`<main>`; lightbox and photo-picker modals; notification toast. |
+| 15 | `public/html/15-overlays-lightbox-photo-picker.html` | Closes `<main>`; version footer; lightbox/photo-picker modals and toast. |
 | 16 | `public/html/16-onboarding-wizard-scripts-close.html` | Onboarding wizard modal, closing `<script>` tags, and the closing `</body></html>`. |
 
 Partials are HTML fragments, not standalone documents — several intentionally

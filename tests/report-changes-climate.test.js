@@ -5,6 +5,7 @@ const {
   countContributingSamples,
   buildComparisonRow,
   resolveSeriesData,
+  resolveSeriesDataAsync,
   buildClimateComparisonsContainer,
   buildClimateComparisonsContainerAsync,
   buildReferenceComparisonsContainer,
@@ -506,6 +507,54 @@ describe('report-changes-climate module', () => {
         terrarium: { id: 't1', has_sensors: true }
       });
       expect(resFallback.comparisons).toBeDefined();
+
+      const resFallbackAsync = await buildClimateComparisonsContainerAsync({
+        evidence: null,
+        history,
+        period,
+        timezone: 'Etc/UTC',
+        inclusions: { includeSensors: true },
+        terrarium: { id: 't1', has_sensors: true }
+      });
+      expect(resFallbackAsync.comparisons).toBeDefined();
+
+      const seriesAsyncWithHistory = await resolveSeriesDataAsync(
+        { series_id: 's1', recorded_label: 'p1' },
+        'temp_c',
+        null,
+        history,
+        null,
+        'Etc/UTC'
+      );
+      expect(seriesAsyncWithHistory).toBeDefined();
+      expect(seriesAsyncWithHistory.samples).toBeDefined();
+
+      const seriesAsyncNull = await resolveSeriesDataAsync(
+        { series_id: 's1', recorded_label: 'p1' },
+        'temp_c',
+        null,
+        null,
+        null,
+        'Etc/UTC'
+      );
+      expect(seriesAsyncNull).toBeNull();
+
+      // Fallback window without selected_ id and missing _seriesData
+      const seriesFallbackWin = await resolveSeriesDataAsync(
+        { series_id: 's1', recorded_label: 'p1' },
+        'temp_c',
+        { windows: [{ window: { id: 'other_window' }, series: [{ series_id: 's1', metrics: {} }] }] },
+        history,
+        null,
+        'Etc/UTC'
+      );
+      expect(seriesFallbackWin).toBeDefined();
+
+      // Default args for containers
+      expect(buildClimateComparisonsContainer()).toMatchObject({ status: 'unavailable' });
+      expect(buildReferenceComparisonsContainer()).toMatchObject({ status: 'not_measured' });
+      await expect(buildClimateComparisonsContainerAsync()).resolves.toMatchObject({ status: 'unavailable' });
+      await expect(buildReferenceComparisonsContainerAsync()).resolves.toMatchObject({ status: 'not_measured' });
 
       const resEmpty = buildClimateComparisonsContainer({
         evidence: null,

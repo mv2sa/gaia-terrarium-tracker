@@ -18,7 +18,7 @@ export const BRIDGED_INLINE_GLOBAL_NAMES = [
 // Endpoints that describe the INSTALLATION rather than one enclosure. Scoping these to the active
 // terrarium is misleading: the server ignores the parameter, so the request would imply a
 // per-enclosure answer that does not exist.
-const INSTALL_WIDE_API_PATHS = new Set(['/api/sensors/map', '/api/sensors/map/cancel', '/api/overview', '/api/live-monitor-mode',
+const INSTALL_WIDE_API_PATHS = new Set(['/api/version', '/api/sensors/map', '/api/sensors/map/cancel', '/api/overview', '/api/live-monitor-mode',
   '/api/keeper-ai/status', '/api/keeper-ai/settings', '/api/keeper-ai/key', '/api/keeper-ai/models', '/api/keeper-ai/test']);
 
 export function installScopedFetch(ctx, windowObj = window) {

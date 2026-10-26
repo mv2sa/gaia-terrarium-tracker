@@ -217,12 +217,34 @@ installScopedFetch(appContext, window);
 const dateInput = document.getElementById('date-select');
 if (dateInput) dateInput.value = appState.selectedDate;
 
+export async function updateAppVersion() {
+  const footer = document.getElementById('app-footer');
+  const versionEl = document.getElementById('app-version');
+  if (!footer) return;
+  try {
+    const resp = await window.fetch('/api/version');
+    if (!resp?.ok) throw new Error('Failed to fetch version');
+    const payload = await resp.json();
+    if (typeof payload?.version === 'string' && payload.version.trim()) {
+      const version = payload.version.trim();
+      if (versionEl) versionEl.textContent = version;
+      else footer.textContent = version;
+      footer.hidden = false;
+      return;
+    }
+    throw new Error('Invalid version payload');
+  } catch {
+    footer.hidden = true;
+    if (versionEl) versionEl.textContent = '';
+  }
+}
+
 // ─── Initialization ──────────────────────────────────────────────────
 async function initializeAppShell({ signal } = {}) {
   bindClockPreference();
   bindIdleReturn(appContext);
   installUnloadGuard(window);
-  return initializeAppShellFeature({
+  const shellOutcome = await initializeAppShellFeature({
     setupEventListeners: (ctx) => bindAppControls(ctx, { signal }),
     appContext,
     fetchAuthRole,
@@ -238,6 +260,8 @@ async function initializeAppShell({ signal } = {}) {
       checkRenderStatus();
     }
   });
+  void updateAppVersion();
+  return shellOutcome;
 }
 
 document.addEventListener('DOMContentLoaded', () => {

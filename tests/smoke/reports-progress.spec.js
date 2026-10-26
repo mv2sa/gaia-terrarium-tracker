@@ -240,7 +240,7 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     await page.locator('#reports-timeframe').selectOption('90');
     await page.locator('#btn-generate-report').click();
     await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
-    await expect(page.locator('#reports-progress-stage')).toHaveText('Querying 90 days of sensor history…');
+    await expect(page.locator('#reports-progress-stage')).toHaveText('Reading enclosure history');
     state.release();
     await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
     await expect(page.locator('#reports-error')).toContainText('may have been saved');
@@ -475,7 +475,7 @@ test('Reports final validation failure is the same after different progress labe
     await page.locator('#reports-timeframe').selectOption('90');
     await page.locator('#btn-generate-report').click();
     await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
-    await expect(page.locator('#reports-progress-stage')).toHaveText(progressStage === 'calculation' ? 'Calculating report…' : 'Querying 90 days of sensor history…');
+    await expect(page.locator('#reports-progress-stage')).toHaveText(progressStage === 'calculation' ? 'Calculating report…' : 'Reading enclosure history');
     state.release();
     await expect(page.locator('#reports-error')).toContainText('format checks and was not saved');
     await expect(page.locator('#reports-error')).toContainText('Error code: REPORT_VALIDATION_FAILED');

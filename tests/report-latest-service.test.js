@@ -110,7 +110,7 @@ test('save progress keeps the same report id at 97 until publish and reports 100
       completed_units: 7, total_units: 8, unit: 'work_items'
     });
     expect(completedProgress).toMatchObject({
-      status: 'generating', stage: 'assembly', action: 'Report saved', pct: 100,
+      status: 'generating', stage: 'assembly', action: 'Report saved', pct: 99,
       completed_units: 8, total_units: 8, unit: 'work_items'
     });
     expect(service.reportProgressExact('custom-enclosure', 'save-stage-report')).toEqual({ status: 'idle' });

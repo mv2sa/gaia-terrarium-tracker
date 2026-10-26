@@ -8,7 +8,8 @@ const {
 } = require('../lib/sensor-report-event-markdown');
 const { createDiagnosticTelemetryReport } = require('../lib/diagnostic-telemetry');
 const {
-  buildDiagnosticEventResponseContext
+  buildDiagnosticEventResponseContext,
+  buildDiagnosticEventResponseContextAsync
 } = require('../lib/diagnostic-telemetry-event-response');
 const { buildEventResponseEvidence } = require('../lib/sensor-report-event-response');
 const { analyzeMetricResponse, extremaEvidence } = require('../lib/sensor-report-event-metrics');
@@ -783,4 +784,127 @@ test('emits Confounded Historical Data warning when schedule changes occur in wi
   expect(fallbackMd).toContain('unknown date');
   expect(fallbackMd).toContain('changed schedule');
   expect(fallbackMd).toContain('changed schedules.mist');
+});
+
+test('buildDiagnosticEventResponseContextAsync yields to event loop and produces identical result to sync', async () => {
+  const window = { id: 'w1', start_ms: Date.parse('2026-08-24T00:00:00.000Z'), end_ms: Date.parse(AS_OF) };
+  const base = {
+    terrarium: { id: 'primary' },
+    envelope: history(),
+    asOfMs: Date.parse(AS_OF),
+    timezone: 'Etc/UTC',
+    evidence: { windows: [{ window }], descriptors: [descriptor] },
+    baseline: {
+      schedules: {
+        fogger: [{ id: 'fog', start_time: '08:00', duration_minutes: 5 }]
+      },
+      environment_targets: { temperature_day: { min_c: 24 } }
+    },
+    activeProbesByWindow: { w1: ['upper'] }
+  };
+
+  const syncResult = buildDiagnosticEventResponseContext(base);
+
+  let yieldCount = 0;
+  const yieldEventLoop = jest.fn(async () => { yieldCount++; });
+
+  const asyncResult = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    yieldEventLoop
+  });
+
+  expect(yieldFn => yieldFn).toBeDefined();
+  expect(yieldCount).toBeGreaterThan(0);
+  expect(asyncResult.scheduleStatus).toBe(syncResult.scheduleStatus);
+  expect(asyncResult.warnings).toEqual(syncResult.warnings);
+  expect(asyncResult.windows).toEqual(syncResult.windows);
+  expect(asyncResult.evidence.windows.length).toBe(syncResult.evidence.windows.length);
+  expect(asyncResult.evidence.windows[0].bundles.length).toBe(syncResult.evidence.windows[0].bundles.length);
+
+  // Unavailable schedules path
+  const noSchedResult = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    baseline: null
+  });
+  expect(noSchedResult.scheduleStatus).toBe('no_saved_schedules');
+
+  // Empty descriptors / windows
+  const noSeriesResult = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    evidence: { windows: [{ window }], descriptors: [] }
+  });
+  expect(noSeriesResult.scheduleStatus).toBe('no_series_or_windows');
+
+  // Invalid schedules with warnings
+  const invalidSchedResult = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    baseline: {
+      schedules: { fogger: [{ id: 'bad', start_time: '' }] }
+    }
+  });
+  expect(invalidSchedResult.scheduleStatus).toBe('invalid_saved_schedules');
+  expect(invalidSchedResult.warnings.length).toBeGreaterThan(0);
+
+  // Partial saved schedules (one valid, one invalid) without environment_targets
+  const partialSchedResult = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    baseline: {
+      schedules: {
+        fogger: [
+          { id: 'valid', start_time: '08:00', duration_minutes: 5 },
+          { id: 'bad', start_time: '' }
+        ]
+      }
+    }
+  });
+  expect(partialSchedResult.scheduleStatus).toBe('partial_saved_schedules');
+  expect(partialSchedResult.warnings.length).toBeGreaterThan(0);
+
+  // With schedule changes in enclosure_change_log and without yieldEventLoop
+  const withChangesResult = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    baseline: {
+      ...base.baseline,
+      enclosure_change_log: [
+        { category: 'schedule', timestamp: new Date(Date.parse(AS_OF) - 3600000).toISOString() },
+        { category: 'other', timestamp: new Date(Date.parse(AS_OF) - 3600000).toISOString() }
+      ]
+    }
+  });
+  expect(withChangesResult.scheduleChanges).toHaveLength(1);
+
+  // Default options
+  expect((await buildDiagnosticEventResponseContextAsync()).scheduleStatus).toBe('no_saved_schedules');
+
+  // Descriptor name fallbacks
+  const fallbackDescs = [
+    { series_id: 'has-rec', recorded_label: 'RecOnly' },
+    { series_id: 'id-only' }
+  ];
+  const descFallbackRes = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    activeProbesByWindow: { w1: ['has-rec', 'id-only'] },
+    evidence: { windows: [{ window }], descriptors: fallbackDescs }
+  });
+  expect(descFallbackRes.evidence.windows[0].observations.map(o => o.probe_name)).toEqual(['RecOnly', 'id-only']);
+
+  // Throwing / fail-soft path with window preservation
+  const throwingAsyncWithWin = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    get baseline() { throw new Error('baseline error'); }
+  });
+  expect(throwingAsyncWithWin.scheduleStatus).toBe('event_response_unavailable');
+  expect(throwingAsyncWithWin.windows).toHaveLength(1);
+
+  // Throwing / fail-soft path where evidence throws during initial processing
+  let evidenceReads = 0;
+  const throwingAsync = await buildDiagnosticEventResponseContextAsync({
+    ...base,
+    get evidence() {
+      evidenceReads += 1;
+      if (evidenceReads === 1) throw new Error('forced error');
+      return undefined;
+    }
+  });
+  expect(throwingAsync.scheduleStatus).toBe('event_response_unavailable');
 });
