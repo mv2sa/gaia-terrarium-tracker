@@ -8,7 +8,8 @@ const {
   summarizeHumidityConsistency,
   summarizeTemperatureConsistency,
   summarizeCrossProbeSpread,
-  computeDailyConsistencyEvidence
+  computeDailyConsistencyEvidence,
+  computeDailyConsistencyEvidenceAsync
 } = require('../lib/sensor-report-daily-consistency');
 
 describe('Sensor Report Daily Consistency Evidence', () => {
@@ -339,6 +340,84 @@ describe('Sensor Report Daily Consistency Evidence', () => {
       expect(s2.available).toBe(false);
       expect(s2.reason).toBe('insufficient_supported_probes');
       expect(s2.dates).toBeUndefined();
+    });
+
+    test('computeDailyConsistencyEvidenceAsync handles non-selected-period, unavailable, and full batched parity', async () => {
+      // 0. default argument call
+      expect(computeDailyConsistencyEvidence()).toBeUndefined();
+      expect(await computeDailyConsistencyEvidenceAsync()).toBeUndefined();
+
+      // 1. non-selected-period returns undefined
+      expect(await computeDailyConsistencyEvidenceAsync({ window: { mode: 'rolling_24h' } })).toBeUndefined();
+
+      // 2. schedule unavailable
+      expect(await computeDailyConsistencyEvidenceAsync({
+        window: { mode: 'selected_period' },
+        scheduleAvailable: false
+      })).toEqual({ available: false, reason: 'schedule_unavailable' });
+
+      // 3. no probes
+      expect(await computeDailyConsistencyEvidenceAsync({
+        window: { mode: 'selected_period' },
+        scheduleAvailable: true,
+        seriesEvidenceList: []
+      })).toEqual({ available: false, reason: 'no_probes' });
+
+      // 4. no dates (e.g. invalid start/end)
+      expect(await computeDailyConsistencyEvidenceAsync({
+        window: { mode: 'selected_period', start_ms: 1000, end_ms: 500, timezone: 'Etc/UTC' },
+        scheduleAvailable: true,
+        seriesEvidenceList: [{ series_id: 'p1' }]
+      })).toEqual({ available: false, reason: 'no_dates' });
+
+      // 5. full batched run with yield
+      let yields = 0;
+      const yieldFn = jest.fn(async () => { yields++; });
+      const window = {
+        mode: 'selected_period',
+        start_ms: Date.parse('2026-08-20T00:00:00.000Z'),
+        end_ms: Date.parse('2026-08-23T12:00:00.000Z'),
+        timezone: 'Etc/UTC'
+      };
+      const seriesEvidenceList = [
+        {
+          series_id: 'p1',
+          name: 'Probe 1',
+          metrics: {
+            temp_c: { duration: { available: true }, _subIntervals: [] },
+            humidity_pct: { duration: { available: true }, _subIntervals: [] }
+          }
+        }
+      ];
+      const syncRes = computeDailyConsistencyEvidence({
+        window,
+        timezone: 'Etc/UTC',
+        dayIntervals: [],
+        scheduleAvailable: true,
+        seriesEvidenceList
+      });
+
+      const asyncRes = await computeDailyConsistencyEvidenceAsync({
+        window,
+        timezone: 'Etc/UTC',
+        dayIntervals: [],
+        scheduleAvailable: true,
+        seriesEvidenceList,
+        yieldFn,
+        batchSize: 2
+      });
+
+      expect(yields).toBeGreaterThan(0);
+      expect(asyncRes).toEqual(syncRes);
+
+      // 6. async run without yieldFn or batchSize (default 5, no dayIntervals passed)
+      const asyncNoYield = await computeDailyConsistencyEvidenceAsync({
+        window,
+        timezone: 'Etc/UTC',
+        scheduleAvailable: true,
+        seriesEvidenceList
+      });
+      expect(asyncNoYield).toEqual(syncRes);
     });
   });
 

@@ -336,7 +336,11 @@ test('profiles a synthetic 14- or 90-day sensor-enabled report through real Pi, 
     expect(measurement.publishFinishedAt).toBeGreaterThan(measurement.publishStartedAt);
     expect(measurement.progressReadErrors).toBe(0);
     expect(measurement.progressSamples.length).toBeGreaterThan(0);
+    expect(Math.max(0, ...measurement.progressReadMs)).toBeLessThan(2000);
+    expect(measurement.yieldSpans.some(span => span.stage === 'acquisition')).toBe(true);
     expect(measurement.yieldSpans.some(span => span.stage === 'calculation')).toBe(true);
+    const maxCalcYieldSpan = Math.max(0, ...measurement.yieldSpans.filter(span => span.stage === 'calculation').map(span => span.durationMs));
+    expect(maxCalcYieldSpan).toBeLessThan(250);
   } finally {
     postFinished = true;
     recordYieldSpans = false;
@@ -346,3 +350,213 @@ test('profiles a synthetic 14- or 90-day sensor-enabled report through real Pi, 
     fs.rmSync(root, { recursive: true, force: true });
   }
 }, 600000);
+
+test('proves exact equivalence and bounded batch yields for series parsing and intervals with small batch sizes', async () => {
+  const {
+    buildMetricSeries,
+    buildMetricSeriesAsync,
+    parseMetricRows,
+    parseMetricRowsAsync,
+    buildCoverageGapProvenance,
+    buildCoverageGapProvenanceAsync,
+    buildMetricIntervals,
+    buildMetricIntervalsAsync
+  } = require('../lib/sensor-report-series');
+
+  const history = {
+    contract_version: 'sensor-telemetry-v2',
+    probe_series: [{ series_id: 'p1', recorded_label: 'p1', name: 'Probe 1' }],
+    rows: [
+      { timestamp: '2026-08-20T10:00:00Z', readings: { p1: { temp_c: 24.0, humidity_pct: 60 } } },
+      { timestamp: '2026-08-20T10:05:00Z', instrumentation_gap: { reason: 'power_loss' }, readings: {} },
+      { timestamp: '2026-08-20T10:10:00Z', readings: { p1: { temp_c: 24.5, humidity_pct: 61 } } },
+      { timestamp: '2026-08-20T10:15:00Z', readings: { p1: { temp_c: 25.0, humidity_pct: 62 } } },
+      { timestamp: '2026-08-20T10:20:00Z', readings: { p1: { temp_c: 25.5, humidity_pct: 63 } } }
+    ]
+  };
+
+  const window = {
+    id: 'test_window',
+    mode: 'selected_period',
+    start_ms: Date.parse('2026-08-20T10:00:00Z'),
+    end_ms: Date.parse('2026-08-20T10:30:00Z'),
+    duration_ms: 1800000,
+    is_rolling: false
+  };
+
+  // Exact equivalence for parseMetricRows and parseMetricRowsAsync
+  let parseYields = 0;
+  const parseYieldFn = jest.fn(async () => { parseYields++; });
+  const syncParsed = parseMetricRows({ history, seriesId: 'p1', recordedLabel: 'p1', metric: 'temp_c' });
+  const asyncParsed = await parseMetricRowsAsync({
+    history: { ...history },
+    seriesId: 'p1',
+    recordedLabel: 'p1',
+    metric: 'temp_c',
+    yieldEventLoop: parseYieldFn,
+    batchSize: 2
+  });
+  expect(parseYields).toBeGreaterThan(0);
+  expect(asyncParsed.records).toEqual(syncParsed.records);
+  expect(asyncParsed.excludedEvents).toEqual(syncParsed.excludedEvents);
+  expect(Array.from(asyncParsed.barrierTimestamps)).toEqual(Array.from(syncParsed.barrierTimestamps));
+
+  // Exact equivalence for buildCoverageGapProvenance and buildCoverageGapProvenanceAsync
+  let gapYields = 0;
+  const gapYieldFn = jest.fn(async () => { gapYields++; });
+  const syncGaps = buildCoverageGapProvenance(history, window);
+  const asyncGaps = await buildCoverageGapProvenanceAsync({ ...history }, window, { yieldEventLoop: gapYieldFn, batchSize: 2 });
+  expect(gapYields).toBeGreaterThan(0);
+  expect(asyncGaps).toEqual(syncGaps);
+
+  // Exact equivalence for buildMetricIntervals and buildMetricIntervalsAsync
+  let intervalYields = 0;
+  const intervalYieldFn = jest.fn(async () => { intervalYields++; });
+  const intervalParams = {
+    samples: syncParsed.records,
+    cadenceMs: 300000,
+    barrierTimestamps: syncParsed.barrierTimestamps,
+    windowStartMs: window.start_ms,
+    windowEndMs: window.end_ms
+  };
+  const syncIntervals = buildMetricIntervals(intervalParams);
+  const asyncIntervals = await buildMetricIntervalsAsync({
+    ...intervalParams,
+    yieldEventLoop: intervalYieldFn,
+    batchSize: 2
+  });
+  expect(intervalYields).toBeGreaterThan(0);
+  expect(asyncIntervals).toEqual(syncIntervals);
+
+  // Exact equivalence for buildMetricSeries and buildMetricSeriesAsync
+  let seriesYields = 0;
+  const seriesYieldFn = jest.fn(async () => { seriesYields++; });
+  const syncSeries = buildMetricSeries({
+    history,
+    seriesId: 'p1',
+    recordedLabel: 'p1',
+    metric: 'temp_c',
+    window,
+    timezone: 'UTC'
+  });
+  const asyncSeries = await buildMetricSeriesAsync({
+    history: { ...history },
+    seriesId: 'p1',
+    recordedLabel: 'p1',
+    metric: 'temp_c',
+    window,
+    timezone: 'UTC',
+    yieldEventLoop: seriesYieldFn,
+    batchSize: 2
+  });
+  expect(seriesYields).toBeGreaterThan(0);
+  expect(asyncSeries.samples).toEqual(syncSeries.samples);
+  expect(asyncSeries.cadence).toEqual(syncSeries.cadence);
+  expect(asyncSeries.duration).toEqual(syncSeries.duration);
+  expect(asyncSeries.hygiene).toEqual(syncSeries.hygiene);
+  expect(asyncSeries.supportedIntervals).toEqual(syncSeries.supportedIntervals);
+  expect(asyncSeries.internalGaps).toEqual(syncSeries.internalGaps);
+  expect(asyncSeries.coverage_gap_provenance).toEqual(syncSeries.coverage_gap_provenance);
+});
+
+test('dense high-row-rate synthetic envelope keeps calculation yield spans comfortably under 250ms', async () => {
+  const { analyzeSensorTelemetryEvidenceAsync, resolveReportWindowsAsync } = require('../lib/sensor-report-telemetry');
+  const { buildDiagnosticEventResponseContextAsync } = require('../lib/diagnostic-telemetry-event-response');
+
+  // Dense 1-minute cadence across 4 probes for 90 full days = 129,600 timestamps x 4 probes
+  const denseCount = 90 * 1440;
+  const startMs = AS_OF_MS - 90 * DAY_MS;
+  const probeIds = ['probe-1', 'probe-2', 'probe-3', 'probe-4'];
+  const probeSeries = probeIds.map((id, index) => ({
+    series_id: id,
+    name: `Dense Probe ${index + 1}`,
+    recorded_label: `p${index + 1}`,
+    purpose: 'basking'
+  }));
+
+  const rows = [];
+  for (let i = 0; i < denseCount; i++) {
+    const tsMs = startMs + i * 60000;
+    const readings = {};
+    for (const [pIdx, id] of probeIds.entries()) {
+      readings[id] = {
+        temp_c: 22 + ((i + pIdx * 5) % 100) / 10,
+        humidity_pct: 50 + ((i * 2 + pIdx * 7) % 300) / 10
+      };
+    }
+    rows.push({ timestamp: new Date(tsMs).toISOString(), readings });
+  }
+
+  const denseHistory = {
+    contract_version: 'sensor-telemetry-v2',
+    probe_series: probeSeries,
+    rows
+  };
+
+  let lastYieldAt = performance.now();
+  const yieldSpans = [];
+
+  const yieldFn = async () => {
+    const now = performance.now();
+    yieldSpans.push(now - lastYieldAt);
+    lastYieldAt = now;
+    await new Promise(resolve => setImmediate(resolve));
+    lastYieldAt = performance.now();
+  };
+
+  const windows = await resolveReportWindowsAsync({
+    asOf: AS_OF,
+    selectedDays: 90,
+    timezone: 'Etc/UTC',
+    terrariumHistory: denseHistory,
+    yieldEventLoop: yieldFn
+  });
+
+  lastYieldAt = performance.now();
+  const evidenceResult = await analyzeSensorTelemetryEvidenceAsync({
+    asOf: AS_OF,
+    selectedDays: 90,
+    timezone: 'Etc/UTC',
+    terrariumHistory: denseHistory,
+    windows,
+    mainLightsSchedule: [{ start_time: '08:00', end_time: '20:00' }],
+    yieldEventLoop: yieldFn
+  });
+
+  expect(evidenceResult.status.history).toBe('available');
+  expect(evidenceResult.windows.length).toBeGreaterThan(0);
+  expect(yieldSpans.length).toBeGreaterThan(10);
+  const maxYieldSpan = Math.max(0, ...yieldSpans);
+  expect(maxYieldSpan).toBeLessThan(250);
+
+  // Dense event response post-await yield check
+  let eventYields = 0;
+  let postAwaitYieldSeen = false;
+  const eventYieldFn = async () => {
+    eventYields++;
+    if (eventYields > 1) {
+      postAwaitYieldSeen = true;
+    }
+    await new Promise(resolve => setImmediate(resolve));
+  };
+
+  const eventContext = await buildDiagnosticEventResponseContextAsync({
+    baseline: {
+      schedules: {
+        main_lights: [{ id: 'lights-1', start_time: '08:00', end_time: '20:00' }],
+        fogger: [{ id: 'fog-1', start_time: '09:00', duration_minutes: 10 }]
+      },
+      environment_targets: { temperature_day: { min_c: 24 } }
+    },
+    terrarium: { id: 'dense-terrarium' },
+    envelope: denseHistory,
+    evidence: evidenceResult,
+    asOfMs: AS_OF_MS,
+    timezone: 'Etc/UTC',
+    yieldEventLoop: eventYieldFn
+  });
+
+  expect(eventContext.scheduleStatus).toBe('ok');
+  expect(eventYields).toBeGreaterThan(1);
+  expect(postAwaitYieldSeen).toBe(true);
+}, 60000);

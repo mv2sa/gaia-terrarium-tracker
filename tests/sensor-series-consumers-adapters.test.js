@@ -15,8 +15,10 @@ const {
   untrustedSensorMetadataBlock,
   stripUntrustedSensorMetadata,
   adaptLatestToV2,
-  adaptHistoryToV2
+  adaptHistoryToV2,
+  adaptHistoryToV2Async
 } = require('../lib/sensor-series-adapters');
+const { aggregateSensorTrends, filterSensorHistoryForWindowAsync } = require('../lib/sensor-trends');
 const { createSensorsService } = require('../lib/services/sensors');
 const { createTrendWindowResolver } = require('../lib/trend-window');
 const { createSensorTrendsRouter } = require('../routes/sensor-trends');
@@ -618,5 +620,190 @@ describe('sensor-series-adapters edge cases and extended behavior', () => {
     // 5. fetchLatest with string, sensor_id only, and no getSensorTerrariumParam
     await svc.fetchLatest('string-terra');
     await svc.fetchLatest({ sensor_id: 'pi-sensor-id' });
+  });
+
+  test('adaptHistoryToV2Async and filterSensorHistoryForWindowAsync bounded batch and fallback behavior', async () => {
+    let yields = 0;
+    const yieldFn = jest.fn(async () => { yields++; });
+
+    // 1. adaptHistoryToV2Async with already-V2 structure (with provenance)
+    const v2Input = {
+      contract_version: 'sensor-telemetry-v2',
+      probe_series: [{ series_id: 'b-series', name: 'B' }, { series_id: 'a-series', name: 'A' }],
+      rows: [{ timestamp: '2026-08-23T12:00:00Z', readings: {} }],
+      source_exclusion_provenance: [{ reason: 'unparseable_time', count: 2, scope: { type: 'report' }, source_stage: 'server' }]
+    };
+    const v2Res = await adaptHistoryToV2Async(v2Input, { yieldEventLoop: yieldFn });
+    expect(v2Res.contract_version).toBe('sensor-telemetry-v2');
+    expect(v2Res.probe_series[0].series_id).toBe('a-series');
+    expect(v2Res.source_exclusion_provenance).toHaveLength(1);
+    expect(yieldFn).toHaveBeenCalled();
+
+    // 2. adaptHistoryToV2Async with already-V2 structure without provenance
+    const v2NoProv = await adaptHistoryToV2Async({
+      contract_version: 'sensor-telemetry-v2',
+      probe_series: []
+    });
+    expect(v2NoProv.source_exclusion_provenance).toBeUndefined();
+
+    // Sync adaptHistoryToV2 with provenance on both branches
+    const syncV2Prov = adaptHistoryToV2({
+      contract_version: 'sensor-telemetry-v2',
+      probe_series: [],
+      source_exclusion_provenance: [{ reason: 'unparseable_time', count: 1, scope: { type: 'report' }, source_stage: 'test' }]
+    });
+    expect(syncV2Prov.source_exclusion_provenance).toHaveLength(1);
+    const syncRawProv = adaptHistoryToV2({
+      rows: [],
+      source_exclusion_provenance: [{ reason: 'unparseable_time', count: 1, scope: { type: 'report' }, source_stage: 'test' }]
+    });
+    expect(syncRawProv.source_exclusion_provenance).toHaveLength(1);
+
+    // 3. adaptHistoryToV2Async with raw rows and batchSize triggering multiple yields
+    const rawRows = [
+      null,
+      { timestamp: '2026-08-23T12:00:00Z', probes: { Upper: { temp_c: 24 } } },
+      { timestamp: '2026-08-23T12:05:00Z', probes: { Upper: { temp_c: 25 } } },
+      { timestamp: '2026-08-23T12:10:00Z', probes: { Upper: { temp_c: 26 } } }
+    ];
+    const adaptedRaw = await adaptHistoryToV2Async({
+      rows: rawRows,
+      probe_series: [null, { series_id: 's-upper', recorded_label: 'Upper', name: 'Upper' }],
+      source_exclusion_provenance: [{ reason: 'unparseable_time', count: 1, scope: { type: 'report' }, source_stage: 'pi' }]
+    }, {
+      allowLegacy: true,
+      batchSize: 1,
+      yieldEventLoop: yieldFn,
+      nextCursor: 'fallback-cur'
+    });
+    expect(adaptedRaw.rows).toHaveLength(3);
+    expect(adaptedRaw.probe_series).toHaveLength(1);
+    expect(adaptedRaw.source_exclusion_provenance).toHaveLength(1);
+
+    // 3b. adaptHistoryToV2Async with direct array input and without provenance
+    const adaptedArray = await adaptHistoryToV2Async(rawRows, {
+      allowLegacy: true,
+      nextCursor: 'arr-cur'
+    });
+    expect(adaptedArray.rows).toHaveLength(3);
+    expect(adaptedArray.next_cursor).toBe('arr-cur');
+    expect(adaptedArray.source_exclusion_provenance).toBeUndefined();
+
+    // 3c. adaptHistoryToV2Async with empty object (no rows property)
+    const adaptedEmptyObj = await adaptHistoryToV2Async({});
+    expect(adaptedEmptyObj.rows).toEqual([]);
+
+    // 3d. adaptHistoryToV2Async with nextCursor on historyData, and probe_series descriptors with name or series_id only
+    const adaptedWithNext = await adaptHistoryToV2Async({
+      nextCursor: 'hist-next-cur',
+      rows: [],
+      probe_series: [
+        { series_id: 's-no-rec', name: 'Name Only' },
+        { series_id: 's-id-only' }
+      ]
+    });
+    expect(adaptedWithNext.next_cursor).toBe('hist-next-cur');
+    expect(adaptedWithNext.probe_series).toHaveLength(2);
+
+    // 4. filterSensorHistoryForWindowAsync with invalid window / envelope
+    expect(await filterSensorHistoryForWindowAsync(null, null)).toBeNull();
+    expect(await filterSensorHistoryForWindowAsync({ rows: [] }, { start_ms: NaN, end_ms: 100 })).toEqual({ rows: [] });
+    expect(await filterSensorHistoryForWindowAsync({}, { start_ms: 1000, end_ms: 2000 })).toEqual([]);
+
+    // 5. filterSensorHistoryForWindowAsync with rows envelope and batching
+    const win = { start_ms: 1000, end_ms: 3000 };
+    const envelope = {
+      contract_version: 'sensor-telemetry-v2',
+      rows: [
+        { timestamp: 500 },
+        { timestamp: 1500 },
+        { timestamp: 2500 },
+        { timestamp: 3000 },
+        { timestamp: 3500 }
+      ]
+    };
+    const filteredEnv = await filterSensorHistoryForWindowAsync(envelope, win, {
+      includeEndBoundary: true,
+      batchSize: 2,
+      yieldEventLoop: yieldFn
+    });
+    expect(filteredEnv.rows).toHaveLength(3);
+    expect(filteredEnv.rows.map(r => r.timestamp)).toEqual([1500, 2500, 3000]);
+
+    // 6. filterSensorHistoryForWindowAsync with raw array and boundary exclusions
+    const rawFiltered = await filterSensorHistoryForWindowAsync([
+      { timestamp: 500 },
+      { timestamp: 1000 },
+      { timestamp: 1500 },
+      { timestamp: 3000 },
+      { timestamp: 'invalid' },
+      { timestamp: 3500 }
+    ], win);
+    expect(rawFiltered).toHaveLength(2); // 1000 and 1500 (500 < 1000, 3000 excluded because includeEnd is false, 3500 > 3000)
+
+    const rawFilteredIncl = await filterSensorHistoryForWindowAsync([
+      { timestamp: 1000 },
+      { timestamp: 3000 }
+    ], win, { includeEndBoundary: true });
+    expect(rawFilteredIncl).toHaveLength(2);
+
+    // 6b. filterSensorHistoryForWindow sync with invalid timestamp and non-inclusive end
+    const { filterSensorHistoryForWindow } = require('../lib/sensor-trends');
+    const syncFiltered = filterSensorHistoryForWindow([
+      { timestamp: 500 },
+      { timestamp: 1000 },
+      { timestamp: 3000 },
+      { timestamp: 'bad' }
+    ], win);
+    expect(syncFiltered).toHaveLength(1); // only 1000
+
+    const syncFilteredIncl = filterSensorHistoryForWindow([
+      { timestamp: 1000 },
+      { timestamp: 3000 }
+    ], win, { includeEndBoundary: true });
+    expect(syncFilteredIncl).toHaveLength(2);
+
+    // 7. aggregateSensorTrends gradient calculation with multi-probe readings at same timestamp
+    const gradTrends = aggregateSensorTrends({
+      rows: [
+        { timestamp: '2026-08-23T12:00:00Z', probes: { p1: { temp_c: 20, humidity_pct: 50 }, p2: { temp_c: 24, humidity_pct: 60 } } }
+      ]
+    });
+    expect(gradTrends.buckets[0].temp_gradient_c).toBe(4);
+    expect(gradTrends.buckets[0].humidity_spread_pct).toBe(10);
+
+    const { createTrendWindowResolver } = require('../lib/trend-window');
+    const resolver = createTrendWindowResolver({ timezone: 'Etc/UTC', now: () => Date.parse('2026-06-19T14:30:00.000Z') });
+    const winForGrad = resolver.resolve({ range: '1d', asOf: '2026-06-19T14:30:00.000Z' });
+    const { aggregateSensorTrendsForWindow } = require('../lib/sensor-trends');
+    const gradWinTrends = aggregateSensorTrendsForWindow(
+      {
+        contract_version: 'sensor-telemetry-v2',
+        probe_series: [
+          { series_id: 'series-top', name: 'Top', recorded_label: 'Top' },
+          { series_id: 'series-low', name: 'Low', recorded_label: 'Low' }
+        ],
+        rows: [
+          {
+            observed_at_utc: '2026-06-19T10:00:00.000Z',
+            readings: {
+              'series-top': { temp_c: 24, humidity_pct: null },
+              'series-low': { temp_c: null, humidity_pct: 50 }
+            }
+          },
+          {
+            observed_at_utc: '2026-06-19T10:05:00.000Z',
+            readings: {
+              'series-top': { temp_c: 24, humidity_pct: 60 },
+              'series-low': { temp_c: 20, humidity_pct: 50 }
+            }
+          }
+        ]
+      },
+      [],
+      winForGrad,
+      { format: 'v2', terrariumId: 'primary', allowLegacy: true }
+    );
+    expect(gradWinTrends.buckets.some(b => b.temp_gradient_c === 4 && b.humidity_spread_pct === 10)).toBe(true);
   });
 });

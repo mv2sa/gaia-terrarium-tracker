@@ -276,3 +276,27 @@
 .hidden {
   display: none !important;
 }
+
+/* ─── Global App Footer ─────────────────────────────────────────────────── */
+.app-footer {
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-8) var(--space-4);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-family: var(--font-family);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.app-footer[hidden] {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .app-footer {
+    padding: 0 var(--space-3-75) var(--space-4);
+  }
+}

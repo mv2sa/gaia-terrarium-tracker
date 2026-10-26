@@ -11,7 +11,9 @@ const {
 const {
   createDumpProgressHandler,
   reportProgressKey,
+  getReportProgress,
   getReportProgressExact,
+  getReportProgressV2,
   stepRecordProgress,
   stepFormattingProgress
 } = require('../lib/report-progress');
@@ -503,7 +505,6 @@ describe('Reports Progress Pipeline Integration', () => {
     });
   });
 });
-
 describe('createTelemetryProgressTracker structured combinations', () => {
   test('enclosure + reference combining streams monotonically without ratio reset', () => {
     const calls = [];
@@ -732,5 +733,81 @@ describe('calculateScanRatio civil date cursor progression', () => {
       currentTimestamp,
       hasMore: true
     })).toBe(0.5);
+  });
+});
+
+describe('only durable saved publication reaches 100 contract', () => {
+  test('clamps active generating progress to 0..99 across all progress readers', async () => {
+    const activeMap = new Map();
+    const terrariumId = 'enclosure-clamp-test';
+    const reportId = 'report-clamp-1';
+    const key = reportProgressKey(terrariumId, reportId);
+
+    // Active record attempting to advertise 100% while still generating
+    activeMap.set(key, {
+      step: 3,
+      total_steps: 3,
+      action: 'Finalizing report',
+      stage: 'assembly',
+      pct: 100,
+      started_at: Date.now() - 5000
+    });
+
+    const v2Progress = await getReportProgressV2({
+      activeReportProgress: activeMap,
+      scope: { id: terrariumId, kind: 'enclosure' },
+      reportId,
+      dateFactory: () => new Date()
+    });
+    expect(v2Progress.status).toBe('generating');
+    expect(v2Progress.pct).toBe(99);
+
+    const exactProgress = getReportProgressExact(activeMap, () => new Date(), terrariumId, reportId);
+    expect(exactProgress.status).toBe('generating');
+    expect(exactProgress.pct).toBe(99);
+
+    const generalProgress = getReportProgress(activeMap, () => new Date(), terrariumId, reportId);
+    expect(generalProgress.status).toBe('generating');
+    expect(generalProgress.pct).toBe(99);
+
+    // Negative pct is clamped to 0
+    activeMap.set(key, {
+      ...activeMap.get(key),
+      pct: -15
+    });
+    const v2Negative = await getReportProgressV2({
+      activeReportProgress: activeMap,
+      scope: { id: terrariumId, kind: 'enclosure' },
+      reportId,
+      dateFactory: () => new Date()
+    });
+    expect(v2Negative.pct).toBe(0);
+
+    // Non-number pct preserves value without clamping
+    activeMap.set(key, {
+      ...activeMap.get(key),
+      pct: null
+    });
+    const v2NullPct = await getReportProgressV2({
+      activeReportProgress: activeMap,
+      scope: { id: terrariumId, kind: 'enclosure' },
+      reportId,
+      dateFactory: () => new Date()
+    });
+    expect(v2NullPct.pct).toBeNull();
+
+    // When saved, status is saved and no longer clamped to generating 0..99
+    activeMap.delete(key);
+    const savedReader = async () => ({
+      status: 'saved',
+      report_id: reportId
+    });
+    const savedProgress = await getReportProgressV2({
+      activeReportProgress: activeMap,
+      scope: { id: terrariumId, kind: 'enclosure' },
+      reportId,
+      readLatestReport: savedReader
+    });
+    expect(savedProgress.status).toBe('saved');
   });
 });

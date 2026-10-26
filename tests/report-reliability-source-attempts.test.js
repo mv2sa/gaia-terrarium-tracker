@@ -53,6 +53,11 @@ test('structured and legacy ambient analysis reuse the same once-prepared inputs
           preparedWindows(options.terrariumHistory, result);
           return result;
         },
+        resolveReportWindowsAsync: async options => {
+          const result = await actual.resolveReportWindowsAsync(options);
+          preparedWindows(options.terrariumHistory, result);
+          return result;
+        },
         resolveProbeDescriptors: history => {
           const result = actual.resolveProbeDescriptors(history);
           preparedDescriptors(history, result);

@@ -50,6 +50,7 @@ describe('Sensor Report Daily Evidence Helpers', () => {
 
     test('computePointStats returns nulls on empty and valid stats on non-empty', () => {
       expect(computePointStats([])).toEqual({ count: 0, mean: null, median: null, min: null, max: null, iqr: null });
+      expect(computePointStats([null, undefined])).toEqual({ count: 0, mean: null, median: null, min: null, max: null, iqr: null });
       expect(computePointStats([10, 20, 30])).toEqual({ count: 3, mean: 20, median: 20, min: 10, max: 30, iqr: 10 });
     });
 

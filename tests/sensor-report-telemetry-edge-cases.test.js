@@ -16,7 +16,10 @@ const {
   expandMainLightsSchedule,
   findMaxValidTimestamp,
   findMinValidTimestamp,
+  findMinMaxValidTimestampsAsync,
   resolveReportWindows,
+  resolveReportWindowsAsync,
+  extractMetricHistoryLineageAsync,
   parseMetricRows,
   extractMetricRows,
   buildMetricIntervals,
@@ -30,7 +33,9 @@ const {
   evaluateSeriesMetricEvidence,
   evaluateLogicalSeries,
   evaluateWindowEvidence,
-  analyzeSensorTelemetryEvidence
+  evaluateWindowEvidenceAsync,
+  analyzeSensorTelemetryEvidence,
+  analyzeSensorTelemetryEvidenceAsync
 } = require('../lib/sensor-report-telemetry');
 
 describe('Sensor Report Telemetry Analyzer Edge Cases (Lane A)', () => {
@@ -545,6 +550,380 @@ describe('Sensor Report Telemetry Analyzer Edge Cases (Lane A)', () => {
       expect(selectedWin.series[0].metrics.humidity_pct.daily_consistency).toBeUndefined();
       expect(Object.keys(selectedWin.series[0].metrics.temp_c)).not.toContain('_subIntervals');
       expect(JSON.stringify(res)).not.toContain('_subIntervals');
+    });
+
+    test('findMinMaxValidTimestampsAsync, resolveReportWindowsAsync, and extractMetricHistoryLineageAsync yield in bounded batches', async () => {
+      let yields = 0;
+      const yieldFn = jest.fn(async () => { yields++; });
+
+      // 1. findMinMaxValidTimestampsAsync with null, heater_active, invalid ts, and out-of-physical-range values
+      const emptyRes = await findMinMaxValidTimestampsAsync([], yieldFn);
+      expect(emptyRes).toEqual({ minTs: null, maxTs: null });
+
+      const t1 = Date.parse('2026-08-20T10:00:00.000Z');
+      const t2 = Date.parse('2026-08-20T12:00:00.000Z');
+      const t3 = Date.parse('2026-08-20T14:00:00.000Z');
+
+      const mixedRows = [
+        null,
+        { heater_active: true, timestamp: t1, readings: { p1: { temp_c: 25 } } },
+        { timestamp: 'invalid-time', readings: { p1: { temp_c: 25 } } },
+        { timestamp: t1, readings: { p1: { temp_c: 999, humidity_pct: 50 } } }, // temp out of range, hum in range
+        { timestamp: t2, readings: { p1: { temp_c: 25, humidity_pct: -50 } } }, // temp in range, hum out of range
+        { timestamp: t3, probes: { p1: { temp_c: 26 } } }
+      ];
+
+      const timestamps = await findMinMaxValidTimestampsAsync(mixedRows, yieldFn, 2);
+      expect(timestamps).toEqual({ minTs: t1, maxTs: t3 });
+      expect(yields).toBeGreaterThan(0);
+
+      // 2. resolveReportWindowsAsync error and success branches
+      await expect(resolveReportWindowsAsync({ asOf: 'invalid-date' })).rejects.toMatchObject({ code: 'INVALID_AS_OF' });
+
+      const env = { contract_version: 'sensor-telemetry-v2', probe_series: [], rows: mixedRows };
+      const winWithAnchor = await resolveReportWindowsAsync({
+        asOf: '2026-08-24T18:00:00.000Z',
+        selectedDays: 14,
+        timezone: 'UTC',
+        terrariumHistory: env,
+        rollingAnchorMs: t3,
+        yieldEventLoop: yieldFn
+      });
+      expect(winWithAnchor.length).toBe(3); // rolling_24h, recent_7d, selected_14d
+      const rolling = winWithAnchor.find(w => w.id === 'rolling_24h');
+      expect(rolling.start_ms).toBe(t3 - 86400000);
+
+      const winWithoutAnchor = await resolveReportWindowsAsync({
+        asOf: '2026-08-24T18:00:00.000Z',
+        selectedDays: 7,
+        timezone: 'UTC',
+        terrariumHistory: env,
+        yieldEventLoop: yieldFn
+      });
+      expect(winWithoutAnchor.length).toBe(2);
+
+      // 3. extractMetricHistoryLineageAsync
+      const lineageHistory = {
+        rows: [
+          null,
+          { heater_active: true, timestamp: new Date(t1).toISOString(), readings: { p1: { temp_c: 25 } } },
+          {
+            timestamp: new Date(t1).toISOString(),
+            readings: {
+              p1: {
+                temp_c: 25,
+                _lineage: {
+                  temp_c: { available: true, conflict: false, producer_id: 'prod-1', calibration_revision_id: 'cal-1' }
+                }
+              }
+            }
+          },
+          {
+            timestamp: new Date(t2).toISOString(),
+            readings: {
+              p1: {
+                temp_c: 26,
+                _lineage: {
+                  temp_c: { available: false, conflict: true }
+                }
+              }
+            }
+          }
+        ]
+      };
+
+      const lin1 = await extractMetricHistoryLineageAsync(lineageHistory, 'p1', 'temp_c', yieldFn, 1);
+      expect(lin1.entries).toHaveLength(2);
+      expect(lin1.entries[0].available).toBe(true);
+      expect(lin1.entries[1].available).toBe(false);
+      expect(lin1.unlineagedCount).toBe(1);
+
+      // Synchronous lineage extraction coverage
+      const syncLin = evaluateSeriesMetricEvidence(logicalArgs({ series_id: 'p1', recorded_label: 'p1' }, { history: lineageHistory, metric: 'temp_c' }));
+      expect(syncLin._lineage.entries).toHaveLength(2);
+      expect(syncLin._lineage.entries[0].available).toBe(true);
+
+      // Cache hit branch
+      const lin2 = await extractMetricHistoryLineageAsync(lineageHistory, 'p1', 'temp_c', yieldFn);
+      expect(lin2).toBe(lin1);
+    });
+
+    test('async windows validation handles empty, non-array, and malformed windows without re-entering sync scans', async () => {
+      const telemetry = require('../lib/sensor-report-telemetry');
+      const syncSpy = jest.spyOn(telemetry, 'resolveReportWindows');
+
+      const testHistory = {
+        contract_version: 'sensor-telemetry-v2',
+        probe_series: [{ series_id: 'probe1', recorded_label: 'p1' }],
+        rows: [
+          { timestamp: '2026-08-20T10:00:00Z', readings: { probe1: { temp_c: 24.5 } } }
+        ]
+      };
+
+      let yields = 0;
+      const yieldFn = jest.fn(async () => { yields++; });
+
+      // 1. windows: [] (empty array)
+      const resEmpty = await telemetry.analyzeSensorTelemetryEvidenceAsync({
+        asOf: '2026-08-20T18:00:00Z',
+        selectedDays: 7,
+        timezone: 'UTC',
+        terrariumHistory: testHistory,
+        windows: [],
+        yieldEventLoop: yieldFn
+      });
+      expect(resEmpty.status.history).toBe('available');
+      expect(resEmpty.windows.length).toBeGreaterThan(0);
+      expect(syncSpy).not.toHaveBeenCalled();
+
+      // 2. windows: 'invalid-string' (non-array)
+      const resString = await telemetry.analyzeSensorTelemetryEvidenceAsync({
+        asOf: '2026-08-20T18:00:00Z',
+        selectedDays: 7,
+        timezone: 'UTC',
+        terrariumHistory: testHistory,
+        windows: 'not-an-array',
+        yieldFn
+      });
+      expect(resString.windows.length).toBeGreaterThan(0);
+      expect(syncSpy).not.toHaveBeenCalled();
+
+      // 3. windows: [{}] (malformed window without start_ms)
+      const resMalformed = await telemetry.analyzeSensorTelemetryEvidenceAsync({
+        asOf: '2026-08-20T18:00:00Z',
+        selectedDays: 7,
+        timezone: 'UTC',
+        terrariumHistory: testHistory,
+        windows: [{}],
+        window: { not_valid: true },
+        yieldEventLoop: yieldFn
+      });
+      expect(resMalformed.windows.length).toBeGreaterThan(0);
+      expect(syncSpy).not.toHaveBeenCalled();
+
+      // 4. Async helper options compatibility: { yieldFn }, { yieldEventLoop }, function, batchSize
+      const linOptionsYieldFn = await telemetry.extractMetricHistoryLineageAsync(
+        testHistory, 'probe1', 'temp_c', { yieldFn, batchSize: 5 }
+      );
+      expect(linOptionsYieldFn.entries).toBeDefined();
+
+      const linOptionsYieldLoop = await telemetry.extractMetricHistoryLineageAsync(
+        testHistory, 'probe1', 'temp_c', { yieldEventLoop: yieldFn, batchSize: 5 }
+      );
+      expect(linOptionsYieldLoop.entries).toBeDefined();
+
+      const linOptionsNumber = await telemetry.extractMetricHistoryLineageAsync(
+        testHistory, 'probe1', 'temp_c', 50
+      );
+      expect(linOptionsNumber.entries).toBeDefined();
+
+      await telemetry.findMinMaxValidTimestampsAsync(testHistory.rows, 50);
+      await telemetry.findMinMaxValidTimestampsAsync(testHistory.rows, { yieldFn });
+      await telemetry.findMinMaxValidTimestampsAsync(testHistory.rows, { yieldEventLoop: yieldFn, batchSize: 50 });
+
+      // Daily evidence and climate edge case branches
+      const { minOf, maxOf, computePointStats, computeWarmOpportunityEvidence } = require('../lib/sensor-report-daily-evidence');
+      const {
+        extractSampleBoundaries,
+        computeHourlyProfile,
+        computeHourlyProfileSteps,
+        attachMetricSpecificEvidenceAsync
+      } = require('../lib/sensor-report-telemetry-climate');
+
+      expect(minOf([10, 5])).toBe(5);
+      expect(maxOf([5, 10])).toBe(10);
+      expect(computePointStats([null, undefined])).toEqual({
+        count: 0, mean: null, median: null, min: null, max: null, iqr: null
+      });
+
+      // Warm opportunity non-selected period and no_light_dates
+      expect(computeWarmOpportunityEvidence({ window: { mode: 'rolling_24h' } })).toBeUndefined();
+      const noLightRes = computeWarmOpportunityEvidence({
+        window: { mode: 'selected_period', start_ms: 1000, end_ms: 5000 },
+        dayIntervals: [],
+        scheduleAvailable: true,
+        durationAvailable: true,
+        timezone: 'UTC'
+      });
+      expect(noLightRes).toMatchObject({ available: false, reason: 'no_light_dates' });
+
+      // Climate helper edge cases
+      expect(extractSampleBoundaries(null)).toEqual({
+        sampleStats: { count: 0, mean: null, median: null, min: null, max: null, iqr: null },
+        firstSample: null,
+        lastSample: null
+      });
+      expect(computeHourlyProfile()).toMatchObject({ available: false, reason: 'window_under_7_days' });
+
+      const genNoEligible = computeHourlyProfileSteps({ eligibleProfile: false });
+      expect(genNoEligible.next().value).toMatchObject({ available: false, reason: 'window_under_7_days' });
+
+      const genNoDurDefault = computeHourlyProfileSteps({ eligibleProfile: true, durationAvailable: false, durationReason: null });
+      expect(genNoDurDefault.next().value).toMatchObject({ available: false, reason: 'duration_unavailable' });
+
+      const mockEv = {};
+      await attachMetricSpecificEvidenceAsync(mockEv, { metric: 'unknown_metric', seriesData: {} });
+      expect(mockEv).toEqual({});
+
+      // Temp without yield and humidity with yield in attachMetricSpecificEvidenceAsync
+      const tempEv = {};
+      await attachMetricSpecificEvidenceAsync(tempEv, {
+        metric: 'temp_c',
+        seriesData: { subIntervals: [], duration: { known_duration_ms: 0, available: true } },
+        window: { mode: 'rolling_24h' }
+      });
+      expect(tempEv.bands).toBeDefined();
+
+      const humEv = {};
+      let humYields = 0;
+      await attachMetricSpecificEvidenceAsync(humEv, {
+        metric: 'humidity_pct',
+        seriesData: { subIntervals: [], duration: { available: true } },
+        window: { mode: 'rolling_24h' },
+        yieldEventLoop: async () => { humYields++; }
+      });
+      expect(humEv.lights_on_rh).toBeDefined();
+      expect(humYields).toBe(1);
+
+      // Hourly profile generator subIntervals and windowSamples batching
+      const genHourlyEmpty = computeHourlyProfileSteps({
+        eligibleProfile: true,
+        durationAvailable: true,
+        subIntervals: undefined,
+        windowSamples: undefined
+      });
+      expect(genHourlyEmpty.next().done).toBe(false);
+
+      const genHourlyIter = computeHourlyProfileSteps({
+        eligibleProfile: true,
+        durationAvailable: true,
+        subIntervals: [{ localHour: 5, durationMs: 500 }],
+        windowSamples: [{ tsMs: Date.parse('2026-08-20T05:00:00Z'), value: 22 }],
+        timezone: 'UTC',
+        batchSize: 1
+      });
+      let hStep = genHourlyIter.next();
+      while (!hStep.done) hStep = genHourlyIter.next();
+      expect(hStep.value.available).toBe(true);
+
+      // findMinMaxValidTimestampsSteps with invalid ts at batch boundary
+      const badTsHistory = [
+        { timestamp: 'not-a-timestamp' }
+      ];
+      await telemetry.findMinMaxValidTimestampsAsync(badTsHistory, { batchSize: 1 });
+
+      // Negative selectedDays fallback
+      const negDaysWins = await telemetry.resolveReportWindowsAsync({
+        asOf: '2026-08-20T18:00:00Z',
+        selectedDays: -5,
+        terrariumHistory: testHistory
+      });
+      expect(negDaysWins).toBeDefined();
+
+      // options.as_of in analyzeSensorTelemetryEvidenceAsync
+      const resAsOfSnake = await telemetry.analyzeSensorTelemetryEvidenceAsync({
+        as_of: '2026-08-20T18:00:00Z',
+        selectedDays: 7,
+        timezone: 'UTC',
+        terrariumHistory: testHistory
+      });
+      expect(resAsOfSnake.status.history).toBe('available');
+
+      // Lineage async yield loop and batchSize fallback
+      const multiRowHistory = {
+        contract_version: 'sensor-telemetry-v2',
+        probe_series: [{ series_id: 'probe1', recorded_label: 'p1' }],
+        rows: [
+          { timestamp: '2026-08-20T10:00:00Z', readings: { probe1: { temp_c: 24.5 } } },
+          { timestamp: '2026-08-20T10:01:00Z', readings: { probe1: { temp_c: 24.6 } } }
+        ]
+      };
+      let linYields = 0;
+      await telemetry.extractMetricHistoryLineageAsync(multiRowHistory, 'probe1', 'temp_c', {
+        yieldFn: async () => { linYields++; }
+      }, 1);
+      expect(linYields).toBeGreaterThan(0);
+
+      // Lineage async without yieldFn
+      await telemetry.extractMetricHistoryLineageAsync(multiRowHistory, 'probe1', 'humidity_pct', null, 1);
+
+      // selectedDays: 0 and 'invalid' fallback to 7
+      const zeroDaysWins = await telemetry.resolveReportWindowsAsync({
+        asOf: '2026-08-20T18:00:00Z',
+        selectedDays: 0,
+        terrariumHistory: testHistory
+      });
+      expect(zeroDaysWins).toBeDefined();
+
+      // Numeric asOf and invalid asOf in analyzeSensorTelemetryEvidenceAsync
+      const resNumericAsOf = await telemetry.analyzeSensorTelemetryEvidenceAsync({
+        asOf: Date.parse('2026-08-20T18:00:00Z'),
+        selectedDays: 7,
+        timezone: 'UTC',
+        terrariumHistory: testHistory
+      });
+      expect(resNumericAsOf.status.history).toBe('available');
+
+      await expect(telemetry.analyzeSensorTelemetryEvidenceAsync({
+        asOf: 'invalid-as-of-date',
+        selectedDays: 7,
+        timezone: 'UTC',
+        terrariumHistory: testHistory
+      })).rejects.toMatchObject({ code: 'INVALID_AS_OF' });
+
+      // No args default in analyzeSensorTelemetryEvidenceAsync
+      await expect(telemetry.analyzeSensorTelemetryEvidenceAsync()).rejects.toMatchObject({ code: 'INVALID_AS_OF' });
+
+      // evaluateWindowEvidenceAsync with unavailable window and onOperationComplete (lines 862-867)
+      const opCompleteCalls = [];
+      const onOpComplete = op => opCompleteCalls.push(op);
+      const unavailWin = { id: 'unavail-1', available: false, label: 'Unavail 1' };
+      const unavailEv = await evaluateWindowEvidenceAsync({
+        window: unavailWin,
+        history: testHistory,
+        descriptors: [],
+        timezone: 'UTC',
+        scheduleInput: null,
+        onOperationComplete: onOpComplete,
+        yieldFn: async () => {},
+        isAmbient: false
+      });
+      expect(unavailEv.series).toEqual([]);
+      expect(opCompleteCalls.some(c => c.id.includes('window_unavailable'))).toBe(true);
+
+      const opAmbientCalls = [];
+      const unavailAmbEv = await evaluateWindowEvidenceAsync({
+        window: unavailWin,
+        history: testHistory,
+        descriptors: [],
+        timezone: 'UTC',
+        scheduleInput: null,
+        onOperationComplete: op => opAmbientCalls.push(op),
+        yieldFn: async () => {},
+        isAmbient: true
+      });
+      expect(unavailAmbEv.series).toEqual([]);
+      expect(opAmbientCalls.some(c => c.id.includes('ambient_window_unavailable'))).toBe(true);
+
+      // Multi-batch sync generator loops (lines 128, 443)
+      const bigHistory = {
+        contract_version: 'sensor-telemetry-v2',
+        probe_series: [{ series_id: 'probe1', recorded_label: 'p1' }],
+        rows: Array.from({ length: 1005 }, (_, i) => ({
+          timestamp: new Date(1700000000000 + i * 60000).toISOString(),
+          readings: { probe1: { temp_c: 20 } }
+        }))
+      };
+      expect(telemetry.findMaxValidTimestamp(bigHistory)).toBeDefined();
+      expect(telemetry.evaluateSeriesMetricEvidence({
+        history: bigHistory,
+        descriptor: { series_id: 'probe1', recorded_label: 'p1' },
+        metric: 'temp_c',
+        window: { start_ms: 1700000000000, end_ms: 1700000000000 + 60000000 },
+        timezone: 'UTC'
+      })).toBeDefined();
+
+      syncSpy.mockRestore();
     });
   });
 });

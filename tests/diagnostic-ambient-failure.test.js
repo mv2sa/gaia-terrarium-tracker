@@ -33,6 +33,12 @@ test('an ambient calculation failure degrades that evidence without discarding t
     expect(result.details.history.status).not.toBe('unavailable');
     expect(result.ambientEvidence).toBeNull();
     expect(result.markdown).toContain('Sensor Data Evidence Report');
+
+    const unstructResult = await helper.buildSensorTelemetryReport({ id: 'example-enclosure', has_sensors: true }, {
+      asOf: '2026-10-08T00:00:00Z', structured: false,
+      referenceContext: { referenceZone: { id: 'example-room', role: 'reference' }, configurationError: null }
+    });
+    expect(unstructResult.ambientEvidence).toBeNull();
   } finally {
     jest.dontMock('../lib/sensor-report-telemetry');
     jest.resetModules();

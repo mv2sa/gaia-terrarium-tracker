@@ -49,13 +49,27 @@ describe('Reviewed acquisition copy', () => {
     expectProgress(5, 'Preparing report…');
   });
 
-  it.each(['Reading enclosure history…', 'Enclosure history scan complete'])
-  ('maps exact %s to static history copy without inventing a date', action => {
+  it.each([
+    'Reading enclosure history…',
+    'Enclosure history scan complete',
+    'Reference acquisition…',
+    'Reference acquisition complete',
+    'Reading enclosure history through 2026-07-09',
+    'Reference acquisition through 2026-07-09'
+  ])('maps exact %s to static history copy without inventing a date', action => {
     renderProgress(document, {}, { reset: true, range: RANGE });
     renderProgress(document, { ...PRE_HISTORY, action, pct: 40 });
     expectProgress(40, HISTORY);
     renderProgress(document, { ...PRE_HISTORY, pct: 40 });
     expectProgress(40, HISTORY);
+  });
+
+  it('maps Reading retained evidence to reviewed latest copy and keeps later latest receipts valid', () => {
+    renderProgress(document, {}, { reset: true, range: RANGE });
+    renderProgress(document, { stage: 'acquisition', action: 'Reading retained evidence', pct: 0 });
+    expectProgress(0, LATEST);
+    renderProgress(document, PRE_HISTORY);
+    expectProgress(2, LATEST);
   });
 
   it('uses only the validated real cursor, never a date or private text embedded in the action', () => {
@@ -70,11 +84,25 @@ describe('Reviewed acquisition copy', () => {
     }
   });
 
+  it('shows real cursor date when installation timezone is null on first report', () => {
+    renderProgress(document, {}, { reset: true, range: { timeframe: '30' }, today: null });
+    renderProgress(document, { stage: 'acquisition', action: 'Reading enclosure history through 2026-07-09',
+      cursor_date: '2026-07-09', pct: 40 });
+    expectProgress(40, HISTORY, ': Jul 9, 2026');
+  });
+
+  it('rejects invalid cursor date when installation timezone is null on first report', () => {
+    renderProgress(document, {}, { reset: true, range: { timeframe: '30' }, today: null });
+    renderProgress(document, { stage: 'acquisition', action: 'Reading enclosure history through 2026-07-09',
+      cursor_date: '2026-02-30', pct: 40 });
+    expectProgress(40, HISTORY);
+  });
+
   it.each([null, '', '2026-02-30', '2026-06-10', '2026-07-11', 'PRIVATE_SENTINEL'])
   ('does not invent a cursor from an action when cursor_date is %s', cursor_date => {
     renderProgress(document, {}, { reset: true, range: RANGE });
     renderProgress(document, { ...PRE_HISTORY, action: 'Reading enclosure history through 2026-07-09', cursor_date });
-    expectProgress(2, 'Querying 30 days of sensor history…');
+    expectProgress(2, HISTORY);
   });
 
   it.each([

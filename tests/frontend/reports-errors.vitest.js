@@ -455,7 +455,7 @@ describe('Reports known failures and unknown request outcomes', () => {
       const pending = generateReport(ctx, selected('orchard'), { acknowledged: Boolean(ctx.state.reportsView.pending?.checkedUnknown) });
       await vi.advanceTimersByTimeAsync(1000);
       expect(element('reports-progress-percent').textContent).toBe('64%');
-      expect(element('reports-progress-stage').textContent).toBe(stage === 'acquisition' ? 'Querying 30 days of sensor history…' : 'Calculating report…');
+      expect(element('reports-progress-stage').textContent).toBe(stage === 'acquisition' ? 'Reading enclosure history' : 'Calculating report…');
       result.reject(Object.assign(new Error('/private/fault'), { code }));
       await pending;
       messages.push(element('reports-error').textContent);

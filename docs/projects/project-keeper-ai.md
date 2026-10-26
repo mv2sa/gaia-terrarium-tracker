@@ -2,12 +2,37 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
-current: "3.16.11/2228db23 deployed healthy through the guarded app-only chain; Owner cause unclassified; #983 stays open."
-next: "Owner checks affected-device 30-day Reports progress and saved report; #983 stays open, with provider/AI and unrelated holds unchanged."
-updated: "2026-10-24"
+current: "Owner rejected 3.16.11: 90-day progress stayed indeterminate then jumped to calculation; #983 remains open."
+next: "Finish source gates/review and 3.16.12 reservation/rehearsal; publish and deploy under fresh conditional authority; await Owner acceptance."
+updated: "2026-10-25"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+## Owner-rejected 3.16.11: acquisition progress and deployment version (#983, 2026-10-25)
+
+The Owner rejected **3.16.11** after a 90-day Reports run remained indeterminate at 1m1s and 1m30s,
+then jumped to 91% / “Calculating report…” at 1m59s. The deployment's health does not establish
+product acceptance; issue **#983 remains open**. Code review identified two candidate contributors:
+the browser's exact acquisition-action allowlist misses several emitted receipt forms, and large
+post-fetch history/telemetry scans include synchronous work that can starve the 2-second read-only
+progress poll. The live request was not instrumented, so these code paths do not by themselves prove
+the cause of the Owner's timing.
+
+The approved correction is in implementation: add bounded event-loop yields through report-path
+post-fetch processing while preserving synchronous compatibility results; map known receipt actions
+to static copy while showing dates only from validated `cursor_date`; and add a global app-shell footer
+below `<main>` showing only the installation version from `/api/version`. The version API remains
+install-wide, and failed/invalid reads leave the footer hidden. No report/care records, provider, Pi,
+hardware, backup/recovery, or schema/data rewrite is involved.
+
+Owner acceptance remains separate. Source validation, publication, and deployment each require their
+own applicable review and exact gate; the prior 3.16.11 authority does not authorize a new release or
+deployment. On 2026-10-25 the Owner explicitly selected **Authorize publish and deploy** for 3.16.12,
+conditional on all required gates, independent reviews, rehearsal, and fresh target-bound safety
+checks. This authorizes only the app image update, not Pi/hardware, private care/report/key/provider
+access, backup/recovery activation, or data/schema changes; prior approvals and seals are not reused.
+Keep **#983 open** until the Owner verifies the affected device and accepts the result.
 
 ## 3.16.11 guarded corrective delivery (#983, 2026-10-24)
 
