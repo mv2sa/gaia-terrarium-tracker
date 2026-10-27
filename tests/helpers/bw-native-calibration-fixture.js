@@ -20,10 +20,10 @@ const path = require('path');
 const crypto = require('crypto');
 const Database = require('better-sqlite3');
 
-const { V7_SCHEMA } = require('../../lib/sensor-authority-schema');
-const { migrateV7ToV8 } = require('../../lib/sensor-authority-schema-v8');
-const { migrateV8ToV9 } = require('../../lib/sensor-authority-schema-v9');
-const { migrateV9ToV10, validateV10 } = require('../../lib/sensor-authority-schema-v10');
+const { createCurrentSensorAuthoritySchema } = require('../../lib/sensor-authority-current-schema');
+const { validateV10 } = require('../../lib/sensor-authority-schema-v10');
+const { canonicalStoredNodeMap } = require('../../lib/sensor-assignment-stored-canonical');
+const { deterministicSeriesId } = require('../../lib/sensor-logical-series-canonical');
 const {
   seedPilotAuthorityEvents,
   validateCompleteSeed,
@@ -63,21 +63,42 @@ function canonicalCalibrationPayload(offsets) {
 // picks it up and the whole V10 database stays internally consistent.
 function seedPristineV7({ terrariumId, calibrationPayload, calibrationHash }) {
   const db = new Database(':memory:');
-  db.exec(V7_SCHEMA);
-  db.pragma('user_version = 7');
+  createCurrentSensorAuthoritySchema(db);
+
+  const config = Buffer.from(JSON.stringify({ channel: 0, terrarium: terrariumId, label: 'temp' }));
+  const configHash = sha256Hex(config);
+
   db.prepare('INSERT INTO sensor_producers VALUES (?,?,?,?,?)').run('producer-a', 'node-a', terrariumId, 'temp', 1);
   db.prepare('INSERT INTO sensor_node_credentials VALUES (?,?,?,?,?)').run('credential-a', 'node-a', 'active', 1, null);
-  const config = Buffer.from(JSON.stringify({ channel: 0, terrarium: terrariumId, label: 'temp' }));
   db.prepare('INSERT INTO sensor_config_revisions (revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)')
-    .run('config-a', terrariumId, 'temp', config.toString(), sha256Hex(config), 1);
+    .run('config-a', terrariumId, 'temp', config.toString(), configHash, 1);
   db.prepare('INSERT INTO sensor_calibration_revisions (revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)')
     .run(CALIBRATION_REVISION_ID, terrariumId, 'temp', calibrationPayload, calibrationHash, 1);
   db.prepare('INSERT INTO sensor_generations VALUES (?,?,?,?,?,?,?,?)').run('producer-a', 'generation-a', terrariumId, 'temp', 1, 'active', 'capture', 1);
   db.prepare('INSERT INTO sensor_generation_revisions VALUES (?,?,?,?,?)').run('producer-a', 'generation-a', 'config-a', CALIBRATION_REVISION_ID, 1);
   db.prepare('INSERT INTO sensor_provisioning_acknowledgments VALUES (?,?,?,?,?,?,?,?,?)').run('producer-a', 'generation-a', 'node-a', terrariumId, 'temp', 1, 'config-a', CALIBRATION_REVISION_ID, 1);
-  migrateV7ToV8(db);
-  migrateV8ToV9(db);
-  migrateV9ToV10(db);
+
+  const probes = [{
+    terrarium_id: terrariumId,
+    label: 'temp',
+    producer_id: 'producer-a',
+    generation_id: 'generation-a',
+    fence: 1,
+    config_revision: { id: 'config-a', sha256: configHash, payload: config.toString() },
+    calibration_revision: { id: CALIBRATION_REVISION_ID, sha256: calibrationHash, payload: calibrationPayload }
+  }];
+  const nodeMap = canonicalStoredNodeMap('node-a', probes);
+  db.prepare('INSERT INTO sensor_assignment_node_maps VALUES (?,?,?,?,?)')
+    .run('node-a', nodeMap.bytes, nodeMap.sha256, nodeMap.sha256, 0);
+
+  const seriesId = deterministicSeriesId(terrariumId, 'temp');
+  db.prepare('INSERT INTO sensor_logical_series VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run(seriesId, terrariumId, 'temp', 'temp', 'temp', 1, 'active', 1, 1, 1);
+  db.prepare('INSERT INTO sensor_logical_name_reservations VALUES (?,?,?,?)')
+    .run(terrariumId, 'temp', seriesId, 1);
+  db.prepare('INSERT INTO sensor_logical_memberships VALUES (?,?,?,?,?,?)')
+    .run(seriesId, 'producer-a', terrariumId, 'temp', 'v9_seed', 1);
+
   validateV10(db);
   return db;
 }
@@ -158,5 +179,6 @@ function createPilotCalibrationFixture({
 module.exports = {
   CALIBRATION_REVISION_ID,
   canonicalCalibrationPayload,
-  createPilotCalibrationFixture
+  createPilotCalibrationFixture,
+  seedPristineV7
 };

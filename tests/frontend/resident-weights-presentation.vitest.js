@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { renderWeightChart, renderWeightValues, renderWeightAmendments, weightDialogMarkup } from '../../public/app/features/weights/view.js';
 import { formatWeightDate, plotWeight } from '../../public/app/features/weights/values.js';
+import { renderResidentRoster } from '../../public/app/features/residents/roster.js';
 import { row } from './weight-fixture.js';
 
 afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); });
@@ -97,18 +97,52 @@ it('selected date details preserve exact source decimals, plain notes and role-l
   expect(document.querySelector('script')).toBeNull();
 });
 it('both roster templates put Weight history after their fields or archive reason', () => {
-  const source = readFileSync('public/app/features/residents/roster.js', 'utf8');
-  expect(source).toMatch(/<\/fieldset>\s*<\/div>\s*<div class="resident-card-actions">\s*<button[^>]*data-resident-weights/);
-  expect(source).toMatch(/Reason:[^\n]+\n\s*<button[^>]*data-resident-weights/);
+  document.body.innerHTML = `
+    <div id="resident-roster"></div>
+    <div id="resident-roster-archived-section"><div id="resident-roster-archived"></div></div>
+    <button id="btn-add-resident"></button>
+  `;
+  renderResidentRoster({
+    residents: [
+      { id: 'r1', name: 'Active Resident', active: true, species: 'Gecko' },
+      { id: 'r2', name: 'Archived Resident', active: false, species: 'Frog', archive_reason: 'rehomed' }
+    ],
+    context_epoch: '0'.repeat(64)
+  });
+  // Active card: button[data-resident-weights] is inside .resident-card-actions, following .form-grid
+  const activeCard = document.querySelector('.resident-card:not(.resident-card-archived)');
+  expect(activeCard).not.toBeNull();
+  const formGrid = activeCard.querySelector('.form-grid');
+  const activeActions = activeCard.querySelector('.resident-card-actions');
+  const activeWeightBtn = activeActions.querySelector('button[data-resident-weights]');
+  expect(activeWeightBtn).not.toBeNull();
+  expect(formGrid.compareDocumentPosition(activeActions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+  // Archived card: button[data-resident-weights] follows .section-desc (which contains "Reason:")
+  const archivedCard = document.querySelector('.resident-card-archived');
+  expect(archivedCard).not.toBeNull();
+  const desc = archivedCard.querySelector('.section-desc');
+  expect(desc.textContent).toContain('Reason:');
+  const archivedWeightBtn = archivedCard.querySelector('button[data-resident-weights]');
+  expect(archivedWeightBtn).not.toBeNull();
+  expect(desc.compareDocumentPosition(archivedWeightBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
-it('feature documentation defines straight observed connections without adding line-related app copy', () => {
-  for (const dimension of ['weights', 'lengths']) {
-    const contract = readFileSync(`docs/features/resident-${dimension}-ui.md`, 'utf8');
-    expect(contract).toMatch(/2px straight/); expect(contract).toMatch(/one measurement is a dot only/);
-    expect(contract).toMatch(/Explicit missing values break segments/); expect(contract).toMatch(/No line-related help or disclaimer is added/);
-  }
-  const { view } = setup([]);
+
+it('chart presentation defines straight observed connections without adding line-related app copy', () => {
+  const items = [
+    { ...row('first', '2025-01-01'), source_value: '1.00', source_unit: 'oz', grams: '28.349523125' },
+    { ...row('second', '2025-02-19'), source_value: '2.00', source_unit: 'oz', grams: '56.69904625' }
+  ];
+  const { ctx, view, constructed } = setup(items);
   renderWeightValues(document, view);
-  expect(document.getElementById('weight-accessible-values').textContent).toBe('');
+  renderWeightChart(ctx, view);
+
+  const dataset = constructed[0].config.data.datasets[0];
+  // Straight observed connections contract: tension is 0 (no spline/curved interpolation), line is shown without artificial spanGaps
+  expect(dataset.tension).toBe(0);
+  expect(dataset.showLine).toBe(true);
+  expect(dataset.spanGaps).toBe(false);
+
+  // No line-related or speculative trend copy added to DOM
   expect(document.body.textContent).not.toMatch(/visual trend|estimated|interpolat|straight segments|connecting line|disclaimer/i);
 });

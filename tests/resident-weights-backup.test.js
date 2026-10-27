@@ -20,13 +20,15 @@ test('snapshot rechecks roots and care path exclusions and propagates non-absenc
   fs.writeFileSync(path.join(root, 'external'), 'private');
   fs.symlinkSync(path.join(root, 'external'), path.join(dir, 'care/resident-weights.jsonl'));
   fs.symlinkSync(dir, path.join(notesDir, 'alias'));
-  const registry = { terrariums: [{ id: 'habitat' }, { id: 'alias' }] };
+  const registry = { default_terrarium: 'habitat', terrariums: [{ id: 'habitat' }, { id: 'alias' }] };
+  fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify(registry));
+  fs.writeFileSync(path.join(dir, 'enclosure_baseline.json'), '{"generation":1}');
   const result = await createBackupArchive({ notesDir, registry });
-  expect(result.manifest.files).toEqual([]);
+  expect(result.manifest.files.filter(f => f.path.includes('care/') || f.path.includes('alias/'))).toEqual([]);
   const lstat = fs.lstatSync;
   let calls = 0;
   const spy = jest.spyOn(fs, 'lstatSync').mockImplementation((file, ...args) => {
-    if (file === dir && ++calls === 2) throw Object.assign(new Error('root denied'), { code: 'EACCES' });
+    if (file === dir && ++calls === 1) throw Object.assign(new Error('root denied'), { code: 'EACCES' });
     return lstat(file, ...args);
   });
   await expect(createBackupArchive({ notesDir, registry })).rejects.toThrow('root denied'); spy.mockRestore();
@@ -47,7 +49,8 @@ test.each(['buffered', 'staged'])('%s snapshots care created after scan under th
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'weight-snapshot-')); roots.push(root);
   const notesDir = path.join(root, 'notes'), dir = path.join(notesDir, 'habitat');
   fs.mkdirSync(dir, { recursive: true });
-  const registry = { terrariums: [{ id: 'habitat' }, { id: 'absent' }] };
+  const registry = { default_terrarium: 'habitat', terrariums: [{ id: 'habitat' }, { id: 'absent' }] };
+  fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify(registry));
   fs.writeFileSync(path.join(dir, 'enclosure_baseline.json'), '{"generation":1}');
   fs.writeFileSync(path.join(dir, 'enclosure_baseline.txt'), 'generation 1');
   const ledger = path.join(dir, 'care/resident-weights.jsonl'), pref = path.join(dir, 'care/resident-weight-preferences.json');
@@ -118,7 +121,7 @@ test('generic backup retains weight ledger bytes and preference, including prior
   await service.target({ ...input, body: { target: { lower: '10', upper: '20', unit: 'g' }, context_epoch: authority.context_epoch } });
   const historyWithTarget = await service.history(input);
   const archive = await createBackupArchive({ notesDir, registry });
-  expect(archive.manifest.version).toBe(1); // Additive app-data format 2 does not change backup manifest v1.
+  expect(archive.manifest.version).toBe(2);
   expect(archive.manifest.files.some(file => file.path.includes('/auth/'))).toBe(false);
   for (const name of ['resident-weights.jsonl', 'resident-weight-preferences.json']) {
     const source = fs.readFileSync(path.join(p.notesDir, 'care', name));

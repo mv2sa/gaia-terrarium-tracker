@@ -1,0 +1,4 @@
+'use strict';
+const mod = 'fs';
+const x = require(mod);
+module.exports = { x };

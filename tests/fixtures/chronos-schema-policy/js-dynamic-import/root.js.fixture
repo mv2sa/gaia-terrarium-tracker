@@ -1,0 +1,6 @@
+'use strict';
+async function load() {
+  const mod = 'path';
+  await import(mod);
+}
+module.exports = { load };

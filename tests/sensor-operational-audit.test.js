@@ -8,7 +8,7 @@ const path = require('path');
 const Database = require('better-sqlite3');
 const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9 } = require('../lib/sensor-authority-schema-v9');
-const { migrateV9ToV10 } = require('../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
 const { v7Database, hex } = require('./helpers/sensor-authority-v8-fixture');
 const {
   parseArgs, collectDocker, requestJson, parseNodeMaps, classifyParity,

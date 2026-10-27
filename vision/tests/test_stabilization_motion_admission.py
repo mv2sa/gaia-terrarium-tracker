@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 
 import vision.stabilization_motion_admission as motion
-from vision.stabilization_admission import get_admission_profile
-from vision.stabilization_motion_admission import (
+from vision.tests.references import motion as reference_motion
+from vision.tests.references.admission import get_admission_profile
+from vision.tests.references.motion import (
     ADMISSION_PROFILE_V4,
     MAX_SAMPLE_IDS,
     create_sequence_motion_admission,
@@ -84,12 +85,12 @@ def test_profile_v4_validation_rejects_all_boundaries():
 
 
 def test_resolve_v4_profile_branches():
-    assert motion._resolve_v4_profile(None)["version"] == 4
+    assert reference_motion._resolve_v4_profile(None)["version"] == 4
     with pytest.raises(ValueError, match="invalid_profile"):
-        motion._resolve_v4_profile("not_a_mapping")
+        reference_motion._resolve_v4_profile("not_a_mapping")
     with pytest.raises(ValueError, match="invalid_profile"):
-        motion._resolve_v4_profile({"min_support_tracks": "bad"})
-    merged = motion._resolve_v4_profile({"min_support_tracks": 40})
+        reference_motion._resolve_v4_profile({"min_support_tracks": "bad"})
+    merged = reference_motion._resolve_v4_profile({"min_support_tracks": 40})
     assert merged["min_support_tracks"] == 40
 
 
@@ -549,7 +550,8 @@ def test_real_build_reference_sample_tracks_are_accepted():
     """A real tracker sample (build_reference_sample + track_reference_sample) validates and admits."""
     import cv2
 
-    from vision.stabilization_validation_tracks import build_reference_sample, track_reference_sample
+    from vision.tests.references.motion import build_reference_sample
+    from vision.stabilization_validation_tracks import track_reference_sample
     from vision.tests.stabilization_test_helpers import make_textured_image
 
     ref = make_textured_image(640, 480, seed=42)
@@ -592,7 +594,7 @@ def test_shared_cohort_covers_branches(monkeypatch):
 
 def test_factory_and_profile_property():
     adm = create_sequence_motion_admission(2, _one_point_sample(), {"min_support_tracks": 40})
-    assert isinstance(adm, motion.SequenceMotionAdmission)
+    assert isinstance(adm, reference_motion.SequenceMotionAdmission)
     assert adm.profile["min_support_tracks"] == 40
 
 

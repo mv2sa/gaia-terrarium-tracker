@@ -96,8 +96,9 @@ test('Overview live camera stays off until activated, then activates, stops, and
   await expect(card.locator('[data-overview-live-frame]')).toBeHidden();
   await expect(card.locator('[data-overview-live-badge]')).toBeHidden();
   await expect(toggle).toHaveText('Go live');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   const settled = fixture.liveRequests.length;
-  await page.waitForTimeout(400);
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
   expect(fixture.liveRequests.length).toBe(settled);
 
   expect(fixture.errors).toEqual([]);

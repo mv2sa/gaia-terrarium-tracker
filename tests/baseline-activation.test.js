@@ -324,7 +324,10 @@ test('covers default dependencies, resident id/species alias fallbacks, disappea
   try {
     const service = createBaselineActivationService({ fs });
     await expect(service.activate()).resolves.toEqual({ enabled: false, migrated: 0 });
-  } finally { process.env.TZ = originalTz; }
+  } finally {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  }
 });
 
 test('wraps an untyped migration failure with the fleet activation code', async () => {
@@ -533,4 +536,37 @@ test('rollback guard treats an absent strict registry as a safe empty check', ()
     getTerrariumPaths: () => ({ baselineJsonFile: '/unused' })
   });
   expect(guard.assertNoVersionedAuthority()).toEqual({ checked: 0 });
+});
+
+test('rejects unsupported legacy shape and wraps migration failures', async () => {
+  const service = createBaselineActivationService({
+    capabilities: { baseline_migration: true }, fs: { readFileSync: () => Buffer.from('{}') },
+    loadRegistry: () => ({ terrariums: [{ id: 'a' }] }), getTerrariumPaths: () => ({ baselineJsonFile: '/notes/a/baseline.json' }),
+    notesDir: '/notes', generateBaselineMarkdown: () => '', persistBaseline: () => {}, mutateRegistryDurably: async () => {}
+  });
+  await expect(service.activate()).rejects.toMatchObject({ code: 'BASELINE_UNSUPPORTED' });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'activation-closure-'));
+  fs.mkdirSync(path.join(root, 'a'));
+  fs.writeFileSync(path.join(root, 'a', 'baseline.json'), JSON.stringify({ resident: { id: 'r' } }));
+  const failing = createBaselineActivationService({
+    capabilities: { baseline_migration: true }, fs,
+    loadRegistry: () => ({ terrariums: [{ id: 'a' }] }), getTerrariumPaths: () => ({ baselineJsonFile: path.join(root, 'a', 'baseline.json') }),
+    notesDir: root, persistBaseline: () => { throw new Error('migrate failed'); }, mutateRegistryDurably: async () => {}
+  });
+  await expect(failing.activate()).rejects.toMatchObject({ code: 'BASELINE_ACTIVATION_FAILED' });
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('maps activation manifest publication failures through the typed wrapper', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'activation-publish-'));
+  const file = path.join(root, 'a', 'baseline.json'); fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ resident: { id: 'r' } }));
+  const service = createBaselineActivationService({
+    capabilities: { baseline_migration: true }, fs, notesDir: root,
+    loadRegistry: () => ({ terrariums: [{ id: 'a' }] }), getTerrariumPaths: () => ({ terrariumId: 'a', baselineJsonFile: file }),
+    persistBaseline: () => {}, generateBaselineMarkdown: () => '',
+    mutateRegistryDurably: async mutator => { const result = await mutator({ terrariums: [{ id: 'a' }] }); result.publish(result.registry, () => { throw new Error('manifest failed'); }); }
+  });
+  await expect(service.activate()).rejects.toMatchObject({ code: 'BASELINE_ACTIVATION_FAILED' });
+  fs.rmSync(root, { recursive: true, force: true });
 });

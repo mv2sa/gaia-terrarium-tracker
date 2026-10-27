@@ -32,10 +32,12 @@ tracker for the relevant project.
 | Amora | Homelab-first launch and operational hardening. | 2026-07-12 | [Project Amora](project-amora.md) |
 | Arcadia | Polished, isolated, deterministic full-dashboard demo and E2E scenario. | 2026-07-13 | [Project Arcadia](project-arcadia.md) |
 | Blue Ribbon | Photo award scoring and ranking hardening. | 2026-07-12 | [Project Blue Ribbon](project-blue-ribbon.md) |
+| Chronos | Consolidate current schemas and compatibility without losing historical data or backup recovery. | 2026-10-27 | [Project Chronos](project-chronos.md) |
 | Documentation and Licensing | Newcomer-friendly documentation, clearer validation guidance, and GPL-3.0-or-later licensing. | 2026-10-11 | [Project Documentation and Licensing](project-documentation-licensing.md) |
 | Ecdysis | Gaia shedding unnecessary complexity. | 2026-09-22 | [Project Ecdysis](project-ecdysis.md) |
 | Frontend Feature Ownership | Decentralize feature event listeners and establish explicit frozen ports across app controls. | 2026-10-03 | [Project Frontend Feature Ownership](project-frontend-ownership.md) |
 | Gaia Logo Navigation | Reliable loading branding, a larger splash, and guarded header navigation to Overview. | 2026-10-10 | [Project Gaia Logo Navigation](project-gaia-logo-navigation.md) |
+| Gandalf | Intelligent, cohesive local testing, early failures, flake detection and isolated owner previews. | 2026-10-27 | [Project Gandalf](project-gandalf.md) |
 | Iris | Live camera view on the Overview with honest snapshot fallback. | 2026-10-02 | [Project Iris](project-iris.md) |
 | Keeper of Books | Canonical repository documentation migration and cleanup. | 2026-07-12 | [Project Keeper of Books](project-keeper-of-books.md) |
 | Logbook | Resident-linked keeper notes and an optional keeper-set resident weight target. | 2026-10-01 | [Project Logbook](project-logbook.md) |

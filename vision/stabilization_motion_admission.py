@@ -39,10 +39,8 @@ from vision.stabilization_validation_tracks import _fine_sample_capacity
 V4_VALIDATION_LABEL = "sequence_motion_corroboration_single_tracker"
 MAX_SAMPLE_IDS = 1000
 
-ADMISSION_PROFILE_V4 = MappingProxyType(
+MOTION_POLICY = MappingProxyType(
     {
-        "id": "timelapse-stabilization-admission-v4",
-        "version": 4,
         "max_candidate_residual_norm_px": 0.75,
         "min_support_tracks": 30,
         "min_support_ratio": 0.65,
@@ -74,16 +72,16 @@ ADMISSION_PROFILE_V4 = MappingProxyType(
 # v5 inherits the immutable v4 motion policy verbatim; only the reference sampling changes.
 ADMISSION_PROFILE_V5 = MappingProxyType(
     {
-        **dict(ADMISSION_PROFILE_V4),
         "id": "timelapse-stabilization-admission-v5",
         "version": 5,
+        **dict(MOTION_POLICY),
         "sampling_cols": 32,
         "sampling_rows": 24,
     }
 )
 
 
-def _validate_v4_params(merged: Mapping[str, Any]) -> None:
+def _validate_motion_params(merged: Mapping[str, Any]) -> None:
     """Frozen v4 numeric acceptance range for sequence motion admission."""
     if not (
         (0.0 < float(merged["max_candidate_residual_norm_px"]) <= 20.0)
@@ -135,7 +133,7 @@ def _validate_v4_params(merged: Mapping[str, Any]) -> None:
 
 def _validate_v5_params(merged: Mapping[str, Any]) -> None:
     """v5 keeps the immutable v4 motion policy and adds a typed fine sampling grid."""
-    _validate_v4_params(merged)
+    _validate_motion_params(merged)
     sampling_cols = merged["sampling_cols"]
     sampling_rows = merged["sampling_rows"]
     if (
@@ -155,24 +153,10 @@ def _validate_v5_params(merged: Mapping[str, Any]) -> None:
         raise ValueError("invalid_profile")
 
 
-def _resolve_motion_profile(profile: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Resolve a v4/v5 sequence motion profile over the immutable v4 policy base."""
-    if profile is None:
-        return dict(ADMISSION_PROFILE_V4)
-    if not isinstance(profile, Mapping):
-        raise ValueError("invalid_profile")
-    merged = dict(ADMISSION_PROFILE_V4)
-    merged.update(profile)
-    for key, value in merged.items():
-        if key == "id":
-            continue
-        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
-            raise ValueError("invalid_profile")
-    return merged
 
 
-# Historical API name retained for explicit version-4 callers and tests.
-_resolve_v4_profile = _resolve_motion_profile
+
+
 
 
 def _represented_cells(cell_ids: np.ndarray, mask: np.ndarray, min_cell_inliers: int) -> int:
@@ -199,7 +183,7 @@ def _canonical_cell_index(x: float, y: float, col_edges: np.ndarray, row_edges: 
     return row * cols + col
 
 
-class SequenceMotionAdmission:
+class _SequenceMotionAdmission:
     """Accumulates ordered per-frame candidate support into a sticky admit/veto decision."""
 
     def __init__(
@@ -216,7 +200,7 @@ class SequenceMotionAdmission:
             if key not in reference_sample:
                 raise ValueError("invalid_reference_sample")
 
-        self._prof = _resolve_motion_profile(profile)
+        self._prof = dict(profile)
         self._frame_count = frame_count
         self._width = int(reference_sample["width"])
         self._height = int(reference_sample["height"])
@@ -540,6 +524,13 @@ class SequenceMotionAdmission:
         return {"status": "admitted", "reason": None}
 
 
+class SequenceMotionAdmission(_SequenceMotionAdmission):
+    """Public current-only constructor; historical policies use test-only references."""
+    def __init__(self, frame_count, reference_sample, profile=None):
+        from vision.stabilization_admission import get_admission_profile
+        super().__init__(frame_count, reference_sample, get_admission_profile(profile))
+
+
 def create_sequence_motion_admission(
     frame_count: int,
     reference_sample: Mapping[str, Any],
@@ -550,13 +541,11 @@ def create_sequence_motion_admission(
 
 
 __all__ = [
-    "ADMISSION_PROFILE_V4",
     "ADMISSION_PROFILE_V5",
     "MAX_SAMPLE_IDS",
     "SequenceMotionAdmission",
     "V4_VALIDATION_LABEL",
-    "_resolve_motion_profile",
-    "_validate_v4_params",
+    "_validate_motion_params",
     "_validate_v5_params",
     "create_sequence_motion_admission",
 ]

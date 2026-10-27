@@ -42,11 +42,12 @@ describe('local-ci stage-runner', () => {
       result.commands.forEach(command => expect(command.blocking).toBe(true));
     });
 
-    it.each(commandsForStage('visual').map(command => command.id))('blocks on %s alone while still running all three visuals', failedId => {
+    it.each(commandsForStage('visual').map(command => command.id))('blocks on %s alone while still running all visual commands', failedId => {
       const runCommandImpl = command => ({ id: command.id, status: command.id === failedId ? 'fail' : 'pass' });
       const result = runStage('visual', { runCommandImpl });
       expect(result.status).toBe('fail');
-      expect(result.commands).toHaveLength(3);
+      expect(result.commands).toHaveLength(commandsForStage('visual').length);
+      expect(result.commands).toHaveLength(4);
     });
 
     it('invokes onCommandStart/onCommandEnd once per command, in order', () => {

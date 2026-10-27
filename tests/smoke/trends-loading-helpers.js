@@ -44,26 +44,40 @@ function trendsResidentBaseline() {
   return migrateLegacyOccupancy({ baseline: legacy, installationTimezone: 'Etc/UTC', migrationInstant: '2020-01-01T00:00:00.000Z' });
 }
 
+const { isAuthProtectedPath } = require('../../lib/auth-data-protection');
+const { isReservedOperationalRootName } = require('../../lib/backup-path-policy');
+
+function resetNotesTerrariumEntries(notesDir) {
+  for (const entry of fs.readdirSync(notesDir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    if (isAuthProtectedPath(`notes/${entry.name}`) || isReservedOperationalRootName(entry.name)) continue;
+    if (entry.name === 'terrariums.json' || entry.isDirectory()) {
+      fs.rmSync(path.join(notesDir, entry.name), { recursive: true, force: true });
+    }
+  }
+}
+
 function seedTrendsWorkspace() {
   const notesDir = getNotesDir();
   const timelapseDir = getTimelapseDir();
-  // The server already owns persistent upload/export staging siblings in its workspace.
-  // Reset only fixture data, not the live server's upload directories and recovery journals.
-  fs.rmSync(notesDir, { recursive: true, force: true });
-  fs.rmSync(timelapseDir, { recursive: true, force: true });
-  fs.mkdirSync(path.join(notesDir, trendsTerrarium.id, 'observations'), { recursive: true });
-  fs.mkdirSync(path.join(notesDir, trendsTerrarium.id, 'photos'), { recursive: true });
+  // Reset only fixture data, never wipe the live server's data root or upload directories.
+  fs.mkdirSync(notesDir, { recursive: true });
   fs.mkdirSync(timelapseDir, { recursive: true });
+  resetNotesTerrariumEntries(notesDir);
+
+  const terrariumDir = path.join(notesDir, trendsTerrarium.id);
+  fs.mkdirSync(path.join(terrariumDir, 'observations'), { recursive: true });
+  fs.mkdirSync(path.join(terrariumDir, 'photos'), { recursive: true });
   fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify({
     default_terrarium: trendsTerrarium.id,
     terrariums: [trendsTerrarium]
   }, null, 2));
   fs.writeFileSync(
-    path.join(notesDir, trendsTerrarium.id, 'enclosure_baseline.json'),
+    path.join(terrariumDir, 'enclosure_baseline.json'),
     JSON.stringify(trendsResidentBaseline(), null, 2)
   );
   fs.writeFileSync(
-    path.join(notesDir, trendsTerrarium.id, 'config.json'),
+    path.join(terrariumDir, 'config.json'),
     JSON.stringify({ temperatureUnit: 'c' }, null, 2)
   );
 }
@@ -344,13 +358,10 @@ async function createSmokePage(test, testInfo, {
   delayPaint = false
 } = {}) {
   const chromiumPath = chromium.executablePath();
-  test.skip(!fs.existsSync(chromiumPath), `Chromium is not installed at ${chromiumPath}`);
-  let browser;
-  try {
-    browser = await chromium.launch();
-  } catch (error) {
-    test.skip(true, `Chromium could not launch: ${error.message}`);
+  if (!fs.existsSync(chromiumPath)) {
+    throw new Error(`Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
   }
+  const browser = await chromium.launch();
   const baseURL = testInfo?.project?.use?.baseURL || process.env.SMOKE_BASE_URL;
   const context = await browser.newContext({
     baseURL,

@@ -170,14 +170,11 @@ async function expectHeaderBrandGeometry(page, viewport, { name, switchable }) {
 
 test('mobile app keeps a dark canvas while index.css is delayed', async ({}, testInfo) => {
   const chromiumPath = chromium.executablePath();
-  test.skip(!fs.existsSync(chromiumPath), `Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
-
-  let browser;
-  try {
-    browser = await chromium.launch();
-  } catch (error) {
-    test.skip(true, `Chromium could not launch in this environment: ${error.message}`);
+  if (!fs.existsSync(chromiumPath)) {
+    throw new Error(`Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
   }
+
+  const browser = await chromium.launch();
 
   const context = await browser.newContext({
     baseURL: testInfo?.project?.use?.baseURL || process.env.SMOKE_BASE_URL,

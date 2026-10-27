@@ -6,12 +6,11 @@ const path = require('path');
 const Database = require('better-sqlite3');
 const { DIR_MODE, DB_MODE, authorityError } = require('../lib/sensor-authority-config');
 const {
-  migrateV9ToV10,
   validateV10,
   schemaFingerprint,
-  isV10,
-  seriesV9Evidence
+  isV10
 } = require('../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10, seriesV9Evidence } = require('./sensor-authority-v10-offline-migration');
 const { validateV9 } = require('../lib/sensor-authority-schema-v9');
 const { rowsEvidence } = require('../lib/sqlite-typed-evidence');
 const {

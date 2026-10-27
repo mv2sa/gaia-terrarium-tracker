@@ -21,35 +21,24 @@ const {
   createSensorsService
 } = require('../lib/services/sensors');
 const {
+  jsonSafeTelemetryValue,
   createTelemetryProgressTracker
 } = require('../lib/diagnostic-telemetry-presentation');
 const {
   calculateScanRatio
 } = require('../lib/report-work-pipeline');
+const {
+  sampleEnvelope,
+  emptyHistory,
+  bareProbeLatest,
+  throwingAmbientHistory
+} = require('./helpers/diagnostic-telemetry-harness');
 
 describe('Reports Progress Pipeline Integration', () => {
   const AS_OF = '2026-10-15T12:00:00.000Z';
   const TIMEZONE = 'America/New_York';
 
-  function makeSampleEnvelope(terrariumId, count = 10) {
-    const rows = [];
-    const baseTime = Date.parse('2026-10-08T00:00:00.000Z');
-    for (let i = 0; i < count; i++) {
-      rows.push({
-        timestamp: new Date(baseTime + i * 3600000 * 12).toISOString(),
-        readings: {
-          'probe-1': { temp_c: 24.5, humidity_pct: 70.0 }
-        }
-      });
-    }
-    return {
-      contract_version: 'sensor-telemetry-v2',
-      probe_series: [
-        { series_id: 'probe-1', name: 'Probe 1', recorded_label: 'Basking' }
-      ],
-      rows
-    };
-  }
+  const makeSampleEnvelope = (_id, count = 10) => sampleEnvelope('probe-1', count);
 
   describe('analyzeSensorTelemetryEvidenceAsync parity and work-boundary yields', () => {
     test('produces identical output to synchronous analyzeSensorTelemetryEvidence while yielding and reporting progress', async () => {
@@ -118,6 +107,64 @@ describe('Reports Progress Pipeline Integration', () => {
     test('invalid asOf throws expected error', async () => {
       await expect(analyzeSensorTelemetryEvidenceAsync({ asOf: 'invalid-date' }))
         .rejects.toMatchObject({ code: 'INVALID_AS_OF' });
+    });
+
+    test('analyzeSensorTelemetryEvidenceAsync executes correctly without yieldEventLoop option', async () => {
+      const history = {
+        contract_version: 'sensor-telemetry-v2',
+        probe_series: [{ series_id: 'p1', name: 'Probe 1', recorded_label: 'perch' }],
+        rows: [
+          { timestamp: '2026-10-10T12:00:00Z', readings: { p1: { temp_c: 24, humidity_pct: 60 } } }
+        ]
+      };
+
+      const result = await analyzeSensorTelemetryEvidenceAsync({
+        asOf: '2026-10-15T12:00:00Z',
+        timezone: 'UTC',
+        terrariumHistory: history,
+        selectedDays: 3
+      });
+
+      expect(result.contract_version).toBe('sensor-telemetry-evidence-v1');
+      expect(result.windows.length).toBeGreaterThan(0);
+    });
+
+    test('handles default options across synchronous and asynchronous telemetry evidence analyzers', async () => {
+      expect(() => analyzeSensorTelemetryEvidence()).toThrow();
+      await expect(analyzeSensorTelemetryEvidenceAsync()).rejects.toThrow();
+
+      const resAsOf = analyzeSensorTelemetryEvidence({
+        as_of: '2026-10-15T12:00:00Z',
+        history: emptyHistory(),
+        window: { id: 'single_w', mode: 'rolling_24h', available: false },
+        selected_days: 14,
+        schedule: [{ start_time: '08:00', end_time: '20:00' }]
+      });
+      expect(resAsOf.windows.length).toBe(1);
+
+      const resEmptyWindows = analyzeSensorTelemetryEvidence({
+        asOf: '2026-10-15T12:00:00Z',
+        terrariumHistory: emptyHistory(),
+        windows: [],
+        schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] }
+      });
+      expect(resEmptyWindows.windows.length).toBeGreaterThan(0);
+
+      const resBaselineSchedule = analyzeSensorTelemetryEvidence({
+        asOf: '2026-10-15T12:00:00Z',
+        terrariumHistory: emptyHistory(),
+        windows: [],
+        baseline: { schedules: { main_lights: [{ start_time: '08:00', end_time: '20:00' }] } }
+      });
+      expect(resBaselineSchedule.windows.length).toBeGreaterThan(0);
+
+      const resAsyncEmpty = await analyzeSensorTelemetryEvidenceAsync({
+        asOf: '2026-10-15T12:00:00Z',
+        terrariumHistory: emptyHistory(),
+        windows: [],
+        onProgress: jest.fn()
+      });
+      expect(resAsyncEmpty.windows.length).toBeGreaterThan(0);
     });
   });
 
@@ -363,6 +410,100 @@ describe('Reports Progress Pipeline Integration', () => {
 
       expect(reportResult.details.history.error_code).toBe('SENSOR_QUERY_FAILED');
       expect(reportResult.markdown).toContain('History unavailable');
+    });
+  });
+
+  describe('Diagnostic telemetry report generation error boundaries and demo mode', () => {
+    test('returns null ambient evidence when ambient window evaluation encounters an error', async () => {
+      const terrarium = { id: 'encl-1', has_sensors: true };
+      const refTerrarium = { id: 'ref-1', role: 'reference', has_sensors: true };
+
+      const sensorsService = {
+        trendWindowResolver: { getTimezone: () => 'UTC' },
+        fetchLatest: jest.fn(async () => null),
+        loadSensorHistoryWindow: jest.fn(async () => ({
+          terrariumHistory: emptyHistory(),
+          ambientHistory: throwingAmbientHistory(),
+          source: 'canonical',
+          metadata: { available: true },
+          diagnostics: []
+        }))
+      };
+
+      const report = createDiagnosticTelemetryReport({
+        sensorsService,
+        piClient: { getJson: jest.fn(async () => null) },
+        dateFactory: () => new Date('2026-10-15T12:00:00.000Z'),
+        isReferenceZone: scope => scope?.role === 'reference',
+        getRegistryTerrariums: () => [terrarium, refTerrarium],
+        loadRegistry: () => [terrarium, refTerrarium],
+        referenceZoneId: 'ref-1',
+        getSensorTerrariumParam: t => t.id
+      });
+
+      const result = await report.buildSensorTelemetryReport(terrarium, {
+        asOf: '2026-10-15T12:00:00.000Z',
+        structured: true,
+        referenceContext: { referenceZone: refTerrarium }
+      });
+
+      expect(result.ambientEvidence).toBeNull();
+    });
+
+    test('reports empty probe status without error when evaluated in demo mode', async () => {
+      const terrarium = { id: 'demo-encl', has_sensors: true };
+      const report = createDiagnosticTelemetryReport({
+        sensorsService: {
+          trendWindowResolver: { getTimezone: () => 'UTC' },
+          loadSensorHistoryWindow: jest.fn(async () => ({
+            terrariumHistory: emptyHistory(),
+            diagnostics: []
+          }))
+        },
+        piClient: { getJson: jest.fn() },
+        dateFactory: () => new Date('2026-10-15T12:00:00.000Z')
+      });
+
+      const result = await report.buildSensorTelemetryReport(terrarium, {
+        tPaths: { demo: true, terrarium }
+      });
+
+      expect(result.details.latest.status).toBe('no_probes');
+      expect(result.details.latest.readings).toEqual([]);
+    });
+
+    test('falls back to default descriptor name and null values for unrecorded probe metrics', async () => {
+      const terrarium = { id: 'encl-minimal', has_sensors: true };
+      const report = createDiagnosticTelemetryReport({
+        sensorsService: {
+          trendWindowResolver: { getTimezone: () => 'UTC' },
+          fetchLatest: jest.fn(async () => bareProbeLatest('bare-series-id', '2026-10-15T12:00:00Z')),
+          loadSensorHistoryWindow: jest.fn(async () => ({
+            terrariumHistory: {
+              contract_version: 'sensor-telemetry-v2',
+              probe_series: [{ series_id: 'bare-series-id', recorded_label: 'probe' }],
+              rows: []
+            },
+            diagnostics: []
+          }))
+        },
+        piClient: { getJson: jest.fn() },
+        dateFactory: () => new Date('2026-10-15T12:00:00.000Z')
+      });
+
+      const calls = [];
+      const setProgress = (...args) => calls.push(args);
+      const result = await report.buildSensorTelemetryReport(terrarium, {
+        structured: true,
+        setProgress,
+        asOf: '2026-10-15T12:00:00.000Z',
+        timeframe: 7
+      });
+
+      const latestReadings = result.details.latest.readings;
+      expect(latestReadings[0].name).toBe('bare-series-id');
+      expect(latestReadings[0].temp_c).toBeNull();
+      expect(latestReadings[0].humidity_pct).toBeNull();
     });
   });
 
@@ -809,5 +950,48 @@ describe('only durable saved publication reaches 100 contract', () => {
       readLatestReport: savedReader
     });
     expect(savedProgress.status).toBe('saved');
+  });
+});
+
+describe('Diagnostic telemetry presentation serialization and progress tracking', () => {
+  test('jsonSafeTelemetryValue handles non-finite numbers and cyclic structures', () => {
+    // Non-finite numbers return null
+    expect(jsonSafeTelemetryValue(NaN)).toBeNull();
+    expect(jsonSafeTelemetryValue(Infinity)).toBeNull();
+    expect(jsonSafeTelemetryValue(-Infinity)).toBeNull();
+    expect(jsonSafeTelemetryValue(42)).toBe(42);
+
+    // Cyclic Map returns {} on cycle detection
+    const map = new Map();
+    map.set('child', map);
+    expect(jsonSafeTelemetryValue(map)).toEqual({ child: {} });
+
+    // Cyclic Array returns [] on cycle detection
+    const arr = [];
+    arr.push(arr);
+    expect(jsonSafeTelemetryValue(arr)).toEqual([[]]);
+
+    // Cyclic Object returns {} on cycle detection
+    const obj = {};
+    obj.self = obj;
+    expect(jsonSafeTelemetryValue(obj)).toEqual({ self: {} });
+  });
+
+  test('createTelemetryProgressTracker handles undefined and non-numeric rowCount safely', () => {
+    const calls = [];
+    const tracker = createTelemetryProgressTracker((...args) => calls.push(args), true);
+
+    // rowCount is undefined
+    tracker({
+      target: 'enclosure',
+      rowCount: undefined,
+      currentTimestamp: '2026-10-01T12:00:00Z',
+      startISO: '2026-10-01T00:00:00Z',
+      endISO: '2026-10-05T00:00:00Z',
+      hasMore: true
+    });
+
+    expect(calls.length).toBe(1);
+    expect(calls[0][4].completed_units).toBe(0);
   });
 });

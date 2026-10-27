@@ -1,15 +1,16 @@
 'use strict';
 
-// Full-gate lane runner (#830, Project Roadrunner RR-03).
+// Full-gate lane runner (#830, Project Roadrunner RR-03 / Gandalf GD-01).
 //
 // Only the verified full-snapshot run uses this module; diagnostic partial runs keep the
-// synchronous stage runner. The independent early stages run as four concurrent lanes
-// (structure -> lint, node, frontend, python). Inside a lane, stages keep the serial gate's
-// semantics exactly: every command of a stage runs (within-stage full summary) and a failed stage
-// ends its lane. Once any lane has failed, no lane starts another command; commands already
-// running finish normally. Later stages (browser, then visual) run one after another only when
-// every early lane passed. Nothing here signals a child: on an internal runner failure the
-// snapshot executable kills its own process group (see snapshot-runner.js).
+// synchronous stage runner. The cheap barrier stages run first as a fast validation lane
+// (structure -> lint). Only after the cheap barrier passes, the independent heavy stages
+// run as concurrent worker lanes (node, frontend, python). Inside a lane, stages keep the
+// serial gate's semantics exactly: every command of a stage runs (within-stage full summary)
+// and a failed stage ends its lane. Once any lane has failed, no lane starts another command;
+// commands already running finish normally. Later stages (browser, then visual) run one after
+// another only when every early lane passed. Nothing here signals a child: on an internal runner
+// failure the snapshot executable kills its own process group (see snapshot-runner.js).
 //
 // Results are reported in canonical manifest order, never completion order, so full-gate
 // acceptance compares exactly as it did for the serial runner.
@@ -18,16 +19,21 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { commandsForStage, isBlocking } = require('./command-manifest');
 
-const EARLY_LANES = Object.freeze([['structure', 'lint'], ['node'], ['frontend'], ['python']]);
+const BARRIER_LANES = Object.freeze([['structure', 'lint']]);
+const WORKER_LANES = Object.freeze([['node'], ['frontend'], ['python']]);
+const EARLY_LANES = Object.freeze([...BARRIER_LANES, ...WORKER_LANES]);
 const MAX_LINE_BYTES = 64 * 1024;
 
 function lanePlan(stageOrder) {
   const assigned = new Set();
-  const early = EARLY_LANES.map(lane => lane.filter(stage => stageOrder.includes(stage))).filter(lane => lane.length);
-  for (const stage of early.flat()) assigned.add(stage);
+  const barrier = BARRIER_LANES.map(lane => lane.filter(stage => stageOrder.includes(stage))).filter(lane => lane.length);
+  for (const stage of barrier.flat()) assigned.add(stage);
+  const workers = WORKER_LANES.map(lane => lane.filter(stage => stageOrder.includes(stage))).filter(lane => lane.length);
+  for (const stage of workers.flat()) assigned.add(stage);
+  const early = [...barrier, ...workers];
   const late = stageOrder.filter(stage => !assigned.has(stage));
   if (new Set(stageOrder).size !== stageOrder.length) throw new Error('Duplicate stage in manifest order.');
-  return { early, late };
+  return { barrier, workers, early, late };
 }
 
 function laneName(stages) { return stages.join('+'); }
@@ -102,7 +108,7 @@ function validResult(command, result) {
 
 async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.stdout, runCommandImpl = spawnCommand,
   nowImpl = Date.now, onCommandStart = () => {}, onCommandEnd = () => {} }) {
-  const { early, late } = lanePlan(stageOrder);
+  const { barrier, workers, late } = lanePlan(stageOrder);
   const canonical = new Map(allCommands.map((command, index) => [command.id, index]));
   if (canonical.size !== allCommands.length) throw new Error('Duplicate command id in manifest.');
   const results = new Map();
@@ -144,7 +150,16 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
 
   // Ordinary command failures are fulfilled results. A rejection is an internal runner fault:
   // surface it at once (siblings may never settle) so the executable kills its process group.
-  await Promise.all(early.map(runLane));
+  //
+  // Phase 1: Cheap barrier (structure -> lint) executes BEFORE heavy workers.
+  await Promise.all(barrier.map(runLane));
+
+  // Phase 2: Concurrent heavy workers (node, frontend, python) only run if barrier passed.
+  if (!failed) {
+    await Promise.all(workers.map(runLane));
+  }
+
+  // Phase 3: Sequential late stages (browser, visual) only run if all prior passed.
   for (const stage of late) {
     if (failed) break;
     await runStageCommands(stage, stage, { stopOnSiblingFailure: false });
@@ -155,4 +170,4 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
 
 function laneTmpDir(tmpRoot, lane) { return path.join(tmpRoot, lane.replace(/[^a-z0-9+-]/gi, '_')); }
 
-module.exports = { EARLY_LANES, lanePlan, laneName, laneTmpDir, pipePrefixed, spawnCommand, validResult, runLanes };
+module.exports = { BARRIER_LANES, WORKER_LANES, EARLY_LANES, lanePlan, laneName, laneTmpDir, pipePrefixed, spawnCommand, validResult, runLanes };

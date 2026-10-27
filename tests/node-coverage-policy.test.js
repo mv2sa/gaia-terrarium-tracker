@@ -18,7 +18,7 @@ function evaluate(entries, expectedFiles = Object.keys(entries), policy = {}) {
 }
 test('overlapping groups sum raw counters, never per-file percentages or subtracted global coverage', () => {
   const map = { 'lib/a.js': file('lib/a.js', 1, 10), 'routes/a.js': file('routes/a.js'), 'scripts/a.js': file('scripts/a.js', 0, 2), 'server.js': file('server.js') };
-  const result = evaluate(map);
+  const result = evaluate(map, Object.keys(map), { expanded: { statements: 85, branches: 41, functions: 52, lines: 47 } });
   expect(result.pass).toBe(true);
   const oldBackend = createCoverageMap(Object.fromEntries(Object.entries(map).filter(([name]) => name.startsWith('lib/') || name.startsWith('routes/')))).getCoverageSummary().toJSON();
   const oldExpanded = createCoverageMap(map).getCoverageSummary().toJSON();

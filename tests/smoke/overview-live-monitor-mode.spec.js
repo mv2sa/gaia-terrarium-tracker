@@ -77,14 +77,15 @@ test('Overview live monitor mode starts the wall without a click', async ({ page
 test('Overview live monitor mode stays manual when the setting is off', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const fixture = await installFixture(page, { enabled: false });
+  const monitorModeResponsePromise = page.waitForResponse(response => response.url().includes('/api/live-monitor-mode'));
   await page.goto('/?tab=tab-overview&date=2026-07-10', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await expect(page.locator('#overview-grid .overview-card [data-overview-live]').first()).toBeVisible();
 
-  await page.waitForTimeout(600);
-  expect(fixture.liveRequests).toEqual([]);
+  await monitorModeResponsePromise;
   await expect(page.locator('#overview-monitor-bar')).toBeHidden();
   await expect(page.locator('[data-overview-live-badge]').first()).toBeHidden();
+  expect(fixture.liveRequests).toEqual([]);
   expect(fixture.errors).toEqual([]);
 });
 

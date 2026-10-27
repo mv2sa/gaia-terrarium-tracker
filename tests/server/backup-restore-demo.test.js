@@ -46,7 +46,7 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
   installServerTestHooks({ primaryDir, photosDir, secondaryPhotosDir, obsDir, secondaryObsDir, stagingDir });
 
   describe('Multi-Terrarium Support', () => {
-    it('should export a backup ZIP with manifest while excluding auth and disabled capability data', async () => {
+    it('should export V2 excluding auth while retaining stored disabled-capability data with notices', async () => {
       fs.writeFileSync(path.join(process.env.NOTES_DIR, 'setup-token.txt'), 'secret-token', 'utf8');
       fs.mkdirSync(path.join(process.env.NOTES_DIR, 'auth'), { recursive: true });
       fs.writeFileSync(path.join(process.env.NOTES_DIR, 'auth', 'local-auth.json'), '{}', 'utf8');
@@ -69,9 +69,11 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       expect(entries).toContain('notes/terrariums.json');
       expect(entries).not.toContain('notes/setup-token.txt');
       expect(entries).not.toContain('notes/auth/local-auth.json');
-      expect(entries).not.toContain('notes/secondary/photos/skip.jpg');
+      expect(entries).toContain('notes/secondary/photos/skip.jpg');
       const manifest = JSON.parse((await readZipEntryBuffer(response.body, 'backup-manifest.json')).toString('utf8'));
       expect(manifest.exclusions).toContain('auth-protected-paths');
+      expect(manifest).toMatchObject({ version: 2, archive_scope: 'selective' });
+      expect(manifest.omissions).toContainEqual(expect.objectContaining({ path: 'notes/secondary/photos/skip.jpg', reason: 'stored-photos-retained-camera-disabled' }));
       expect(manifest.files.some(file => file.path === 'notes/primary/photos/a.jpg')).toBe(true);
     });
 
@@ -114,7 +116,7 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       expect(status.body.bytes.archive).toBeGreaterThan(0);
       expect(status.body.elapsed_ms).toBeGreaterThanOrEqual(0);
       expect(status.body.excluded_roots).toEqual(expect.arrayContaining([
-        { root: 'setup-token.txt', reason: 'auth-safety-checklist-state' },
+        { root: 'setup-token.txt', reason: 'root-file-not-in-backup-scope' },
         { root: 'staging_photos/', reason: 'staging-photos' }
       ]));
       expect(JSON.stringify(status.body)).not.toContain(process.env.NOTES_DIR);
@@ -132,7 +134,9 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       expect(entries).toContain('notes/primary/photos/a.jpg');
       expect(entries).toContain('notes/terrariums.json');
       expect(entries).not.toContain('notes/setup-token.txt');
-      expect(entries).not.toContain('notes/secondary/photos/skip.jpg');
+      expect(entries).toContain('notes/secondary/photos/skip.jpg');
+      expect(status.body.archive_scope).toBe('selective');
+      expect(status.body.omissions).toContainEqual(expect.objectContaining({ path: 'notes/secondary/photos/skip.jpg', reason: 'stored-photos-retained-camera-disabled' }));
 
       const afterDownload = await request(app).get(`/api/backup/export/jobs/${started.body.job_id}`);
       expect(afterDownload.body).toMatchObject({
@@ -472,19 +476,22 @@ describe('Gaia Terrarium Tracker Test Suite', () => {
       fs.rmSync(process.env.NOTES_DIR, { recursive: true, force: true });
       fs.mkdirSync(process.env.NOTES_DIR, { recursive: true });
       try {
-        const dryRun = await request(app)
-          .post('/api/backup/restore/dry-run')
+        const uploaded = await request(app)
+          .post('/api/backup/restore/jobs')
           .attach('archive', archive.buffer, { filename: 'fresh-backup.zip', contentType: 'application/zip' });
+        expect(uploaded.status).toBe(201);
+        const dryRun = await request(app).post(`/api/backup/restore/jobs/${uploaded.body.id}/preview`);
         expect(dryRun.status).toBe(200);
-        expect(dryRun.body.terrariums).toEqual([expect.objectContaining({ id: 'fresh-tank', action: 'create' })]);
-        expect(dryRun.body.files).toEqual(expect.arrayContaining([
+        expect(dryRun.body.restore_scope).toBe('selective');
+        expect(dryRun.body.preview.terrariums).toEqual([expect.objectContaining({ id: 'fresh-tank', action: 'create' })]);
+        expect(dryRun.body.preview.files).toEqual(expect.arrayContaining([
           expect.objectContaining({ path: 'notes/fresh-tank/photos/uploaded_2026-06-22T08-30-00-000Z.jpg', action: 'write' }),
           expect.objectContaining({ path: 'notes/fresh-tank/sensors/2026-06-22-sensors.jsonl', action: 'write' })
         ]));
 
         const applied = await request(app)
-          .post('/api/backup/restore/apply')
-          .attach('archive', archive.buffer, { filename: 'fresh-backup.zip', contentType: 'application/zip' });
+          .post(`/api/backup/restore/jobs/${uploaded.body.id}/apply`)
+          .send({ sha256: uploaded.body.sha256, mode: 'additive' });
         expect(applied.status).toBe(200);
         expect(applied.body.restore_audit).toMatchObject({
           terrarium_count: 1,

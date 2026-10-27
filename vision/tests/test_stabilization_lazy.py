@@ -12,6 +12,9 @@ import pytest
 from vision.stabilization_geometry import identity_matrix, render_crop
 from vision.tests.stabilization_test_helpers import make_textured_image
 from vision.timelapse_stabilization import plan_stabilization, stabilize_frames
+from vision.tests.references.stabilization import (
+    plan_stabilization as reference_plan, stabilize_frames as reference_stabilize,
+)
 
 
 def _moved(image, tx=1.0, ty=0.5):
@@ -23,8 +26,8 @@ def test_plan_matches_in_memory_list_for_aligned_render():
     ref = make_textured_image(640, 480)
     moved = _moved(ref)
     # Planner/renderer parity uses the historical admission policy, not v3 qualification.
-    list_result = stabilize_frames([ref, moved], admission_profile={"version": 2})
-    plan = plan_stabilization(2, lambda index: [ref, moved][index], admission_profile={"version": 2})
+    list_result = reference_stabilize([ref, moved], admission_profile={"version": 2})
+    plan = reference_plan(2, lambda index: [ref, moved][index], admission_profile={"version": 2})
 
     assert plan["status"] == list_result["status"] == "aligned"
     assert plan["matrices"] == list_result["matrices"]
@@ -106,7 +109,7 @@ def test_plan_unsupported_frame_and_crop_budget_bypass():
 
     big = make_textured_image(640, 480)
     moved = _moved(big)
-    plan_crop = plan_stabilization(
+    plan_crop = reference_plan(
         2, lambda index: [big, moved][index], profile={"min_retained_area": 0.99999},
         admission_profile={"version": 2},
     )

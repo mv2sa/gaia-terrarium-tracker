@@ -15,6 +15,61 @@ function makeMockResponse(data, status = 200) {
   });
 }
 
+// Factories and mocks belong to the calling test, never to module-level state.
+function createServiceHarness({ fixture, createService, mock, catalogModels, key }) {
+  const fetch = mock();
+  const diagnosticService = {
+    getLatestReport: mock().mockImplementation(async () => fixture.createStandardReport('primary'))
+  };
+  function createTestService(custom = {}) {
+    return fixture.createService(createService, {
+      diagnosticService,
+      resolveCurrentScope: fixture.resolveCurrentScope,
+      fetch,
+      ...custom
+    });
+  }
+
+  async function selectModel(svc, req, model = 'gemini-2.5-flash', models = [model, ...catalogModels]) {
+    await svc.setKey({ req, body: { key, consent: true } });
+    fixture.advanceClock(35000);
+    fetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCatalogResponse(models)));
+    await svc.listModels({ req });
+    await svc.updateSettings({ req, body: { model } });
+  }
+
+  function queueValidationResponse(candidate = fixture.createStandardCandidateResponse(), totalTokens = 100) {
+    fetch.mockResolvedValueOnce(makeMockResponse({ totalTokens }));
+    fetch.mockResolvedValueOnce(makeMockResponse(candidate));
+  }
+
+  async function activateService(svc, req, model = 'gemini-2.5-flash') {
+    await selectModel(svc, req, model);
+    fixture.advanceClock(35000);
+    queueValidationResponse();
+    await svc.runTest({ req });
+    await svc.updateSettings({ req, body: { enabled: true } });
+  }
+
+  return { mockFetch: fetch, createTestService, selectModel, queueValidationResponse, activateService };
+}
+
+function providerRuntimeFactory({ createStateStore, createAuthScopeRuntime, createReviewContextStore, createProviderOperations }) {
+  return function createProviderRuntime(fixture) {
+    const store = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
+    const auth = createAuthScopeRuntime({
+      notesDir: fixture.notesDir,
+      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
+      clock: fixture.getClockTime
+    });
+    const contexts = createReviewContextStore({ clock: fixture.getClockTime });
+    function createOperations() {
+      return createProviderOperations({ store, auth, contexts, clock: fixture.getClockTime });
+    }
+    return { store, auth, contexts, createOperations };
+  };
+}
+
 function createRuntimeFixture(options = {}) {
   const prefix = options.prefix || 'keeper-runtime-fixture-';
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -56,6 +111,15 @@ function createRuntimeFixture(options = {}) {
 
   function registerScope(req, scopeData) {
     scopeMap.set(req, scopeData);
+  }
+
+  function createService(createServiceFactory, custom = {}) {
+    return createServiceFactory({
+      notesDir,
+      resolveCurrentIdentity,
+      clock: getClockTime,
+      ...custom
+    });
   }
 
   function createMockReq({
@@ -232,6 +296,7 @@ function createRuntimeFixture(options = {}) {
     resolveCurrentScope,
     registerSession,
     registerScope,
+    createService,
     createMockReq,
     createStandardReport,
     createStandardCandidateResponse,
@@ -245,5 +310,7 @@ function createRuntimeFixture(options = {}) {
 
 module.exports = {
   makeMockResponse,
+  createServiceHarness,
+  providerRuntimeFactory,
   createRuntimeFixture
 };

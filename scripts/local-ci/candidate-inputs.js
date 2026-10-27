@@ -101,6 +101,6 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
     execution: tools.execution, dependencyRoot: tools.dependencyRoot, accounting: tools.accounting };
 }
 
-function compareCandidate(first, second) { return first.fingerprint === second.fingerprint; }
+function compareCandidate(first, second) { return Boolean(first && second && first.fingerprint === second.fingerprint); }
 
 module.exports = { captureCandidate, compareCandidate, sourceIdentity, gateEnvironment, git, digest };

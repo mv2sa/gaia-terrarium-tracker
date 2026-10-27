@@ -125,16 +125,21 @@ describe('sensor metadata isolation, history, and assignment staging', () => {
     );
   });
 
-  test('V8 apply stages validated logical metadata with mode 0600 and rejects conflicting pending content', () => {
+  test('V1 document admission through current V10 maintenance succeeds and preserves pending file absence', () => {
     const { createSensorAssignmentBrowserService } = require('../lib/services/sensor-assignment-browser');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pending-stage-test-'));
     const authorityDir = path.join(root, 'authority');
     fs.mkdirSync(authorityDir, { mode: 0o700 });
 
+    const applyLogicalSeriesMetadataV10 = jest.fn(() => ({ status: 'applied', replayed: false }));
+    const domain = { applyLogicalSeriesMetadataV10 };
+    const withLogicalImportMaintenance = jest.fn((metadata, fn) => fn());
+    const withAssignmentRequest = jest.fn(fn => fn(domain));
+
     const browserService = createSensorAssignmentBrowserService({
-      withAssignmentRequest: jest.fn(),
-      authorityService: { beginMaintenance: jest.fn(), holdMaintenance: jest.fn(), releaseMaintenance: jest.fn() },
-      runtimeSchema: 'v8',
+      withAssignmentRequest,
+      withLogicalImportMaintenance,
+      runtimeSchema: 'v10',
       controlsEnabled: true,
       authorityDir,
       fs,
@@ -160,30 +165,44 @@ describe('sensor metadata isolation, history, and assignment staging', () => {
       )
     };
 
-    const confirmation = require('../lib/sensor-logical-series-canonical').importConfirmationCode(docWithHash.document_sha256);
+    const confirmation = require('../lib/sensor-logical-series-v2-canonical').importConfirmationCodeV2(docWithHash.document_sha256);
     const res = browserService.applyLogicalMetadata({ document: docWithHash, document_sha256: docWithHash.document_sha256, confirmation_code: confirmation });
-    expect(res.status).toBe('pending_staged');
-    expect(res.document_sha256).toBe(docWithHash.document_sha256);
+    expect(res.status).toBe('applied');
+    expect(withLogicalImportMaintenance).toHaveBeenCalled();
+    expect(applyLogicalSeriesMetadataV10).toHaveBeenCalled();
 
+    // In current V10 runtime, pending files are never written to disk
     const pendingFile = path.join(authorityDir, 'pending-logical-series-import-v1.json');
-    expect(fs.existsSync(pendingFile)).toBe(true);
-    const stat = fs.statSync(pendingFile);
-    expect(stat.mode & 0o777).toBe(0o600);
-
-    const conflicting = { ...doc, generated_at: new Date(200).toISOString() };
-    const conflictingDoc = { ...conflicting, document_sha256: require('../lib/sensor-logical-series-canonical').sha256(require('../lib/sensor-logical-series-canonical').canonicalBytes(conflicting)) };
-    expect(() => browserService.applyLogicalMetadata({ document: conflictingDoc, document_sha256: conflictingDoc.document_sha256, confirmation_code: require('../lib/sensor-logical-series-canonical').importConfirmationCode(conflictingDoc.document_sha256) })).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_IMPORT_CONFLICT' }));
+    expect(fs.existsSync(pendingFile)).toBe(false);
 
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  test('V8 apply guards controls-disabled and missing authority dir', () => {
+  test('apply guards controls-disabled and missing coordinator', () => {
     const { createSensorAssignmentBrowserService } = require('../lib/services/sensor-assignment-browser');
 
     const disabled = createSensorAssignmentBrowserService({ controlsEnabled: false });
     expect(() => disabled.applyLogicalMetadata({})).toThrow(expect.objectContaining({ code: 'SENSOR_ASSIGNMENT_V8_UNAVAILABLE' }));
 
-    const missingDir = createSensorAssignmentBrowserService({ controlsEnabled: true, runtimeSchema: 'v8', withAssignmentRequest: jest.fn() });
-    expect(() => missingDir.applyLogicalMetadata({ document: {} })).toThrow();
+    const doc = {
+      format: 'gaia-sensor-logical-series',
+      version: 1,
+      generated_at: new Date(100).toISOString(),
+      source_schema: 9,
+      series: [],
+      name_events: [],
+      rename_requests: [],
+      name_reservations: [],
+      memberships: []
+    };
+    const docWithHash = {
+      ...doc,
+      document_sha256: require('../lib/sensor-logical-series-canonical').sha256(
+        require('../lib/sensor-logical-series-canonical').canonicalBytes(doc)
+      )
+    };
+
+    const missingCoord = createSensorAssignmentBrowserService({ controlsEnabled: true, runtimeSchema: 'v10', withAssignmentRequest: jest.fn() });
+    expect(() => missingCoord.applyLogicalMetadata({ document: docWithHash })).toThrow(expect.objectContaining({ code: 'SENSOR_COORDINATOR_UNAVAILABLE' }));
   });
 });

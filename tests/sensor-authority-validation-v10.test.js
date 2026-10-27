@@ -1,12 +1,13 @@
 'use strict';
 
+const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
+
 const { v7Database, hex } = require('./helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8, validateV8 } = require('../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9, validateV9 } = require('../lib/sensor-authority-schema-v9');
 const {
   V10_OBJECTS,
   createV10Objects,
-  migrateV9ToV10,
   validateV10,
   canonicalPurposeRequest
 } = require('../lib/sensor-authority-schema-v10');

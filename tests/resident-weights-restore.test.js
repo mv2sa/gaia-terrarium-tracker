@@ -66,7 +66,7 @@ async function syncPreview(client, archive) {
   return { ...body, care_preimage_token: preview.body.care_preimage_token, mode: 'overwrite' };
 }
 test.each(['sync', 'job'])('%s actual preview/apply restores bytes, amendments and preference with real lifecycle locks', async kind => {
-  const s = fixture(), source = await s.archive(), archive = { ...source, buffer: source.exported.buffer };
+  const s = fixture(), source = await s.archive(), archive = { ...source, buffer: kind === 'job' ? source.exported.buffer : source.buffer };
   for (const name of names) fs.unlinkSync(carePath(name));
   const { client } = f.mountedBackup({ crypto, lifecycleRestoreHooks: s.lifecycleRestoreHooks });
   let result;

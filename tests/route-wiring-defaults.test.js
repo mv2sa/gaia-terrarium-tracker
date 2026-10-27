@@ -120,5 +120,17 @@ describe('route wiring sensor-history defaults', () => {
       assignmentControlsEnabled: false,
       purposeEditEnabled: undefined
     });
+    mountTerrariumSensorRoutes(deps, registerSpy(), {
+      demoScopeResolver: { getDemoTerrariumForSession: jest.fn() },
+      diagnosticService: {},
+      machineAuthority: { runtimeSchema: 'v10', config: { enabled: false }, assignmentControlsEnabled: false },
+      assignmentBrowserService
+    });
+    expect(createSensorAssignmentBrowserRouter).toHaveBeenLastCalledWith({
+      service: assignmentBrowserService,
+      runtimeSchema: 'v7',
+      assignmentControlsEnabled: false,
+      purposeEditEnabled: undefined
+    });
   });
 });

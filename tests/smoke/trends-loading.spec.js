@@ -64,18 +64,26 @@ test('refresh covers stale plots without collapsing their geometry and retains f
 });
 test('a stale delayed response cannot replace a newer range', async ({}, info) => {
   const { page, cleanup } = await createSmokePage(test, info); await routeStandardTrends(page);
-  const delay = gate(); let requested = false;
+  const delay = gate(); let requested = false; let staleRouteSettled = false;
   await page.route('**/api/sensor-trends?*', async route => {
     const range = new URL(route.request().url()).searchParams.get('range');
     if (range === '7d') { requested = true; await delay.promise; }
-    try { await route.fulfill({ contentType: 'application/json', body: JSON.stringify(createSensorPayload(createDeterministicWindow(range))) }); } catch (_) { /* aborted old request */ }
+    try {
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(createSensorPayload(createDeterministicWindow(range))) });
+    } catch (_) {
+      /* aborted old request */
+    } finally {
+      if (range === '7d') staleRouteSettled = true;
+    }
   });
   try {
     await page.goto('/?tab=tab-trends', { waitUntil: 'domcontentloaded' }); await settled(page);
     await page.locator('[data-trend-range="7d"]').click(); await expect.poll(() => requested).toBe(true);
     await page.locator('[data-trend-range="30d"]').click(); await settled(page);
     const text = await page.locator('#sensor-trends-meta').textContent();
-    delay.release(); await page.waitForTimeout(100);
+    delay.release();
+    await expect.poll(() => staleRouteSettled).toBe(true);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(r)));
     await expect(page.locator('#sensor-trends-meta')).toHaveText(text);
     await expect(page.locator('[data-trend-range="30d"]')).toHaveAttribute('aria-pressed', 'true');
   } finally { delay.release(); await cleanup(); }

@@ -96,9 +96,16 @@ test('host npm selection validates npm/npx identity without project package reso
 
 test('full pass publishes after snapshot cleanup; unchanged exact candidate reuses; forced run executes', async () => {
   const deps = options();
-  expect(await ensureFullGate(deps)).toMatchObject({ success: true, reused: false });
+  const first = await ensureFullGate(deps);
+  expect(first).toMatchObject({ success: true, reused: false });
+  expect(first.verifiedCandidate).toBeDefined();
+  expect(first.verifiedCandidate.fingerprint).toBe(first.fingerprint);
+  expect(first.verifiedCandidate.candidateTree).toBe(first.candidateTree);
   expect(fs.existsSync(path.join(root, '.local-ci-tmp'))).toBe(false);
-  expect(await ensureFullGate(deps)).toMatchObject({ success: true, reused: true });
+  const second = await ensureFullGate(deps);
+  expect(second).toMatchObject({ success: true, reused: true });
+  expect(second.verifiedCandidate).toBeDefined();
+  expect(second.verifiedCandidate.fingerprint).toBe(second.fingerprint);
   expect(deps.run).toHaveBeenCalledTimes(1);
   expect(await ensureFullGate({ ...deps, force: true })).toMatchObject({ success: true, reused: false });
   expect(deps.run).toHaveBeenCalledTimes(2);
@@ -244,7 +251,7 @@ test('transient original base/config changes cannot affect isolated comparison p
 // Only a tiny synthetic stage is executed: never recurse into repository CI.
 function installSnapshotRunnerFixture(commandOrCommands) {
   const directory = path.join(root, 'scripts', 'local-ci'); fs.mkdirSync(directory, { recursive: true });
-  for (const name of ['snapshot-runner.js', 'lane-runner.js', 'stage-runner.js', 'process-runner.js', 'scratch-env.js', 'gate-evidence.js']) {
+  for (const name of ['snapshot-runner.js', 'lane-runner.js', 'stage-runner.js', 'process-runner.js', 'scratch-env.js', 'gate-evidence.js', 'flake-ledger.js']) {
     fs.copyFileSync(path.join(__dirname, '../scripts/local-ci', name), path.join(directory, name));
   }
   fs.writeFileSync(path.join(directory, 'preflight.js'), 'module.exports = {runTier1Checks: () => ({ok:true}), describeTier1Failure: () => "failed"};');
@@ -508,7 +515,8 @@ test('real snapshot design check requires explicit assertion but still rejects i
   installSnapshotRunnerFixture({ id: 'design', stage: 'fixture', run: { cmd: 'node', args: ['scripts/check-design-drift.js'] } });
   fs.copyFileSync(path.join(__dirname, '../scripts/check-design-drift.js'), path.join(root, 'scripts/check-design-drift.js'));
   fs.writeFileSync(path.join(root, 'scripts/build-html.js'), 'exports.HTML_DIR = "public/html";');
-  fs.writeFileSync(path.join(root, 'AGENTS.md'), '# Nonvisual guidance\n');
+  fs.mkdirSync(path.join(root, 'public'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'public/example.css'), '.fixture { color: red; }\n');
   git('add', '.');
   expect(await ensureFullGate({ cwd: root, capture, env: {} })).toMatchObject({ success: false });
   expect(await ensureFullGate({ cwd: root, capture, env: { DESIGN_REVIEWED: '1' } })).toMatchObject({ success: true });

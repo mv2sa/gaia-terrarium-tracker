@@ -124,7 +124,7 @@ describe('V10 sensor assignment browser integration', () => {
     );
   });
 
-  test('V10 export requires explicit v2 and rejects downgrade while V9 behavior remains in existing suite', async () => {
+  test('current export requires explicit v2 and rejects downgrade and old runtime selection', async () => {
     const exportLogicalSeriesMetadataV2 = jest.fn(() => ({ format: 'gaia-sensor-logical-series', version: 2 }));
     const service = createSensorAssignmentBrowserService({
       runtimeSchema: 'v10', controlsEnabled: true,
@@ -177,6 +177,28 @@ describe('V10 sensor assignment browser integration', () => {
       .set('Content-Type', 'application/octet-stream').send(document.bytes);
     expect(routeResponse.status).toBe(200);
     expect(preview).toHaveBeenCalled();
+  });
+
+  test('current default service admits v1 documents through V10 maintenance and never stages old DB imports', () => {
+    const { canonicalBytes, sha256 } = require('../lib/sensor-logical-series-canonical');
+    const payload = { format: 'gaia-sensor-logical-series', version: 1, generated_at: '2026-10-25T00:00:00.000Z', source_schema: 9, series: [], name_events: [], rename_requests: [], name_reservations: [], memberships: [] };
+    const document = { ...payload, document_sha256: sha256(canonicalBytes(payload)) };
+    const maintenance = jest.fn((_identity, callback) => callback());
+    const preview = jest.fn(() => ({ result: 'no_change' }));
+    const apply = jest.fn(() => ({ result: 'no_change' }));
+    const service = createSensorAssignmentBrowserService({
+      controlsEnabled: true, withLogicalImportMaintenance: maintenance,
+      withAssignmentRequest: callback => callback({ previewLogicalSeriesMetadataV10: preview, applyLogicalSeriesMetadataV10: apply })
+    });
+    expect(service.previewLogicalMetadata(canonicalBytes(document))).toEqual({ result: 'no_change' });
+    const body = { document, document_sha256: document.document_sha256, confirmation_code: importConfirmationCodeV2(document.document_sha256) };
+    expect(service.applyLogicalMetadata(body)).toEqual({ result: 'no_change' });
+    expect(maintenance).toHaveBeenCalledWith({ operationId: importOperationId(document.document_sha256), documentSha256: document.document_sha256, archiveVersion: 1 }, expect.any(Function));
+    expect(preview).toHaveBeenCalledWith(canonicalBytes(document), undefined);
+    expect(apply).toHaveBeenCalledWith(body, undefined);
+    const disabled = createSensorAssignmentBrowserService({ controlsEnabled: false });
+    expect(() => disabled.previewLogicalMetadata(canonicalBytes(document))).toThrow(expect.objectContaining({ code: 'SENSOR_ASSIGNMENT_V8_UNAVAILABLE' }));
+    expect(() => disabled.applyLogicalMetadata(body)).toThrow(expect.objectContaining({ code: 'SENSOR_ASSIGNMENT_V8_UNAVAILABLE' }));
   });
 
   test('service fails closed when V10 domains or maintenance are absent and router validates V10 flags', () => {

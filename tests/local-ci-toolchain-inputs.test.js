@@ -6,7 +6,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
-const { resolveGateToolset, browserInputs, pythonInputs } = require('../scripts/local-ci/toolchain-inputs');
+const { resolveGateToolset, captureToolset, browserInputs, pythonInputs } = require('../scripts/local-ci/toolchain-inputs');
 const { nativeClosure, nativeSeeds, parseDynamic, classifyNativeSeeds } = require('../scripts/local-ci/toolset-native');
 const { sourceInputs, MANIFESTS, NODE_VERSION, controlledEnvironment } = require('../scripts/local-ci/toolset-profile');
 
@@ -156,6 +156,40 @@ describe('private controlled gate toolset inputs', () => {
     expect(result.dependencyRoot).toBe(path.join(root, 'dependencies/node_modules'));
     expect(result.accounting.files).toBeGreaterThan(0);
     expect(result.accounting.bytes).toBeGreaterThan(0);
+    expect(result.accounting.depFiles).toBeGreaterThan(0);
+    expect(result.accounting.depBytes).toBeGreaterThan(0);
+  });
+  it('reduces toolset traversals to 2 and detects mutation during native discovery as UNSTABLE', () => {
+    const calls = [];
+    const spy = jest.fn(opt => {
+      calls.push(opt);
+      return fingerprintInputs(opt);
+    });
+    const result = captureToolset({
+      root,
+      fsImpl: fs,
+      run: () => '',
+      fingerprintImpl: spy,
+      discover: options.discover,
+      native: options.native,
+      seeds: options.seeds
+    });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(calls[0].groups).toBeUndefined();
+    expect(calls[1].groups).toBeDefined();
+    expect(calls[1].groups.base).toBeDefined();
+    expect(calls[1].groups.deps).toBeDefined();
+    expect(result.dependencyDigest).toMatch(/^[a-f0-9]{64}$/);
+
+    // Mutation during native discovery
+    const tampered = {
+      ...options,
+      native: () => {
+        write(path.join(root, 'venv/lib/module.py'), 'tampered during native discovery');
+        return [];
+      }
+    };
+    expect(() => resolveGateToolset(tampered)).toThrow(/UNSTABLE/);
   });
   it.each(['venv/lib/module.py', 'launchers/node', 'dependencies/node_modules/pkg/index.js'])('invalidates %s by content, not timestamps', file => {
     const first = resolveGateToolset(options);

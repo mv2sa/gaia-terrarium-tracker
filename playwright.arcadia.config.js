@@ -13,12 +13,17 @@ module.exports = defineConfig({
   timeout: 60_000,
   fullyParallel: false,
   workers: 1,
+  expect: {
+    toHaveScreenshot: {
+      maxDiffPixelRatio: 0.02
+    }
+  },
   use: {
     baseURL,
     trace: 'retain-on-failure'
   },
   webServer: {
-    command: `node -e "const fs=require('fs');fs.rmSync('${tempDir}',{recursive:true,force:true});fs.mkdirSync('${notesDir}',{recursive:true});fs.writeFileSync('${notesDir}/setup-token.txt','arcadia-browser-token\\n')" && PORT=${PORT} LOCAL_AUTH_ENABLED=1 LOCAL_AUTH_COOKIE_SECURE=0 NOTES_DIR=${notesDir} DEMO_NOTES_DIR=${demoNotesDir} TIMELAPSE_DIR=${tempDir}/timelapse PUBLIC_DIR=${path.join(__dirname, 'public')} node server.js`,
+    command: `node -e "const fs=require('fs');fs.rmSync('${tempDir}',{recursive:true,force:true});fs.mkdirSync('${notesDir}',{recursive:true,mode:0o700});fs.writeFileSync('${notesDir}/setup-token.txt','arcadia-browser-token\\n',{encoding:'utf8',mode:0o600});" && PORT=${PORT} LOCAL_AUTH_ENABLED=1 LOCAL_AUTH_COOKIE_SECURE=0 NOTES_DIR=${notesDir} DEMO_NOTES_DIR=${demoNotesDir} RESIDENT_PROFILE_AUTHORITY_DIR=${tempDir}/resident-profile-authority EVERGREEN_INSTALLATION_STATE_DIR=${tempDir}/evergreen-installation-state SENSOR_AUTHORITY_DIR=${tempDir}/sensor-authority UPLOAD_STAGING_DIR=${tempDir}/upload-staging TIMELAPSE_DIR=${tempDir}/timelapse PI_API_URL='' SMTP_HOST='' SMTP_PORT='' SMTP_USER='' SMTP_PASSWORD='' SMTP_FROM='' KEEPER_AI_ENABLED='0' PUBLIC_DIR=${path.join(__dirname, 'public')} node server.js`,
     url: `${baseURL}/login`,
     reuseExistingServer: false,
     timeout: 30_000

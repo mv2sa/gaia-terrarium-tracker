@@ -37,6 +37,40 @@ afterAll(() => {
 });
 
 describe('backup route factory (Blue Whale BW-01 file-backed export jobs)', () => {
+  test.each(['absent', 'empty'])('real %s HTTP export job defaults to full V2 and retains stored disabled-capability photos', async body => {
+    const { createBackupArchiveToFile } = require('../lib/backup-export');
+    const { readBackupManifest } = require('../lib/restore-preview');
+    const { readZipEntryBuffer } = require('../lib/archive-helper');
+    const snapshotProvider = jest.fn(() => { throw new Error('held authority must not be read'); });
+    const scheduled = [];
+    const { client, router } = mountedBackup({ createBackupArchiveToFile, setImmediateFn: fn => scheduled.push(fn), sensorRecoveryConfig: { archiveEnabled: true, sourceOperational: true, recoveryPort: {}, snapshotProvider } });
+    const req = client.post('/api/backup/export/jobs');
+    const queued = await (body === 'empty' ? req.send({}) : req);
+    expect(queued.status).toBe(202);
+    expect(queued.body).toMatchObject({ archive_scope: 'selective', selection: { terrariums: ['camera-off', 'primary'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'] } });
+    expect(queued.body.omissions).toBeUndefined();
+    await scheduled[0]();
+    const ready = await client.get(`/api/backup/export/jobs/${queued.body.job_id}`);
+    expect(ready.body).toMatchObject({ status: 'ready', archive_scope: 'selective', selection: queued.body.selection });
+    const job = router.backupExportJobs.get(queued.body.job_id);
+    const manifest = await readBackupManifest(job.path, { sensorAuthorityArchiveEnabled: true });
+    expect(manifest).toMatchObject({ version: 2, archive_scope: 'selective', selection: queued.body.selection });
+    expect(ready.body.omissions).toEqual(manifest.omissions);
+    expect(ready.body.categories).toEqual(manifest.categories);
+    expect(ready.body.counts.files_processed).toBe(manifest.files.length);
+    const download = await client.get(`/api/backup/export/jobs/${queued.body.job_id}/download`).buffer(true).parse(binaryParser);
+    expect(download.status).toBe(200);
+    expect(await readZipEntryBuffer(download.body, 'notes/camera-off/photos/excluded.jpg')).toEqual(Buffer.from('secret photo'));
+    expect(snapshotProvider).not.toHaveBeenCalled();
+  });
+
+  test('empty HTTP registry explicitly rejects default jobs', async () => {
+    const { client } = mountedBackup({ loadRegistry: () => ({ terrariums: [] }) });
+    const response = await client.post('/api/backup/export/jobs');
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('BACKUP_SELECTION_EMPTY_REGISTRY');
+  });
+
   test('runs export jobs through active, ready, download, TTL cleanup, and not-found states', async () => {
     const scheduled = [];
     let now = 1000;

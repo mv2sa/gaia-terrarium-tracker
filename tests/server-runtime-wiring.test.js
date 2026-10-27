@@ -1,4 +1,22 @@
+const express = require('express');
+const request = require('supertest');
 const { setAppShellNoCacheHeaders, createServerRuntimeApp } = require('../lib/server-app-runtime');
+const { createRuntimeLifecycle } = require('../lib/runtime-lifecycle');
+const { wireServerRoutes } = require('../lib/server-route-wiring');
+
+test('history defaults to canonical server only with enabled authority and never overrides explicit selection', () => {
+  const fs = require('fs');
+  const acorn = require('acorn');
+  const source = fs.readFileSync(require.resolve('../server'), 'utf8');
+  const declaration = acorn.parse(source, { ecmaVersion: 'latest' }).body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'readSensorHistorySource');
+  const select = require('vm').runInNewContext(`(${source.slice(declaration.start, declaration.end)})`);
+  expect(select({ SENSOR_AUTHORITY_ENABLED: '1' })).toBe('server');
+  expect(select({ SENSOR_AUTHORITY_ENABLED: '0' })).toBe('pi');
+  expect(select({})).toBe('pi');
+  expect(select({ SENSOR_AUTHORITY_ENABLED: '1', SENSOR_HISTORY_SOURCE: 'pi' })).toBe('pi');
+  expect(select({ SENSOR_AUTHORITY_ENABLED: '0', SENSOR_HISTORY_SOURCE: 'server' })).toBe('server');
+  expect(() => select({ SENSOR_HISTORY_SOURCE: 'unknown' })).toThrow('SENSOR_HISTORY_SOURCE must be pi or server');
+});
 
 test('app runtime wiring preserves static headers and app contracts', () => {
   const headers = {};
@@ -120,4 +138,277 @@ test('app runtime wiring preserves static headers and app contracts', () => {
   expect(runtime.middleware).not.toHaveProperty('aiExecutionPolicy');
   expect(app.__runtimeContext).toBe(runtime);
   expect(runtime.lifecycle).toBe(lifecycle);
+});
+
+describe('Server route wiring restore mutation handling and session revocation', () => {
+  function makeWiringDeps(overrides = {}) {
+    const registeredTerrariums = [{ id: 'orchard', name: 'Orchard', role: 'animal' }];
+    const lifecycle = createRuntimeLifecycle();
+    return {
+      core: { fs: require('fs'), path: require('path'), spawn: jest.fn() },
+      paths: {
+        NOTES_DIR: '/tmp/notes',
+        DEMO_NOTES_DIR: '/tmp/demo',
+        STAGING_DIR: '/tmp/staging',
+        PUBLIC_DIR: '/tmp/public',
+        TIMELAPSE_DIR: '/tmp/tl',
+        REGISTRY_FILE: '/tmp/notes/terrariums.json',
+        TIMELAPSE_HD_SCALE_FILTER: ''
+      },
+      constants: {
+        REFERENCE_ZONE_ID: 'ambient',
+        DIAGNOSTIC_MIN_DAYS: 1,
+        DIAGNOSTIC_TIMEOUT_MS: 1000,
+        DIAGNOSTIC_ID_RE: /^[a-z0-9-]+$/,
+        evergreenCutover: {},
+        TIMELAPSE_OUTPUT_FPS: 30
+      },
+      careAndBaseline: {
+        emptyBaseline: jest.fn(() => ({}))
+      },
+      infrastructure: {
+        createDiagnosticsBundle: jest.fn(),
+        buildSetupChecks: jest.fn(),
+        smtpValidationCheck: jest.fn(),
+        createUploadMiddleware: jest.fn(() => (req, res, next) => next()),
+        demoWorkspaceMaxBytes: 1000,
+        directorySizeBytes: jest.fn(),
+        touchWorkspaceActivity: jest.fn(),
+        assertWorkspaceGeneration: jest.fn(),
+        withWorkspaceLifecycleLock: jest.fn((key, fn) => fn()),
+        deriveWorkspaceKey: jest.fn(),
+        deleteSessionWorkspace: jest.fn()
+      },
+      auth: {
+        getLocalAuthService: jest.fn(() => ({
+          activateInvitedAccount: jest.fn(),
+          sessionFromRequest: jest.fn(() => ({ session: { id: 'ses-active-1' } })),
+          findInvitedAccountBinding: jest.fn(),
+          identifierExists: jest.fn(),
+          invitationIdentityEligible: jest.fn(),
+          logout: jest.fn(req => ({
+            status: req?.query?.fail ? 500 : 200,
+            body: { success: !req?.query?.fail }
+          }))
+        })),
+        localAuthEnabled: jest.fn(() => true),
+        renderLocalAuthPage: jest.fn(),
+        renderLocalAuthRecoveryPage: jest.fn(),
+        renderInvitationAcceptPage: jest.fn(),
+        renderPasswordResetPage: jest.fn(),
+        renderPasswordResetRequestPage: jest.fn(),
+        clearSessionCookie: jest.fn(() => 'session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT'),
+        reauthGrantStore: {},
+        reauthRateLimit: {}
+      },
+      machineAuthority: {
+        service: { getJson: jest.fn() },
+        validateTerrarium: jest.fn(),
+        withAssignmentRequest: jest.fn(),
+        withAssignmentReadOnlyRequest: jest.fn(),
+        withLogicalImportMaintenance: jest.fn(),
+        runtimeSchema: 'v8',
+        assignmentControlsEnabled: false,
+        purposeEditEnabled: false,
+        config: { authorityDir: '/tmp/authority' }
+      },
+      services: {
+        sensorsService: {
+          ensureReferenceZone: jest.fn(),
+          piOfflinePayload: {},
+          fetchPiHistoryRange: jest.fn(),
+          fetchAllCanonicalHistory: jest.fn(),
+          historySource: 'pi'
+        },
+        piClient: { getJson: jest.fn() },
+        lifecycleService: null,
+        baselineService: { persistBaseline: jest.fn() },
+        uploadsService: {
+          isLikelyJpeg: jest.fn(() => true),
+          moveUploadWithoutOverwrite: jest.fn(),
+          resolveUploadTakenDate: jest.fn(() => new Date())
+        }
+      },
+      observations: {
+        observationJsonlPath: jest.fn(() => '/tmp/obs.jsonl')
+      },
+      helpers: {
+        loadConfig: jest.fn(() => ({})),
+        withConfigDefaults: jest.fn(c => c),
+        normalizeBaselineResidents: jest.fn(r => r),
+        formatScheduleEntry: jest.fn(),
+        formatChangeValue: jest.fn(),
+        cameraLocationLabel: jest.fn(),
+        renderResidentCareOverridesMarkdown: jest.fn(),
+        renderUntrustedCareSheetMarkdown: jest.fn(),
+        activeCareProfiles: jest.fn(() => []),
+        careProfileLabel: jest.fn(),
+        careSheetHeadingSubject: jest.fn(),
+        markdownHeadingText: jest.fn(),
+        generateBaselineMarkdown: jest.fn(),
+        writeFileAtomic: jest.fn(),
+        isValidTrendDate: jest.fn(),
+        getLocalDateStr: jest.fn(),
+        buildSeedBaseline: jest.fn(),
+        writeBaselineFiles: jest.fn(),
+        aggregateSensorTrends: jest.fn(),
+        formatLocalDateTime: jest.fn()
+      },
+      registry: {
+        loadRegistry: jest.fn(() => ({ terrariums: registeredTerrariums })),
+        saveRegistry: jest.fn(),
+        mutateRegistryDurably: jest.fn(),
+        mutateRegistryDurablySync: jest.fn(),
+        getRegistryTerrariums: jest.fn(() => registeredTerrariums),
+        isReferenceZone: jest.fn(t => t?.role === 'reference'),
+        getSensorTerrariumParam: jest.fn(t => t?.id || t),
+        getTerrariumPaths: jest.fn(() => ({ notesDir: '/tmp/notes/orchard' })),
+        slugifyTerrariumId: jest.fn(id => id),
+        terrariumDataExistsOnDisk: jest.fn(() => true),
+        readTerrariumManifest: jest.fn(() => null),
+        writeTerrariumManifest: jest.fn(),
+        getTerrariumTimelapseOutputDir: jest.fn(() => '/tmp'),
+        syncRegistryPrimaryResident: jest.fn()
+      },
+      observability: {
+        backupLogger: { info: jest.fn(), error: jest.fn() },
+        diagnosticLogger: { info: jest.fn(), error: jest.fn() }
+      },
+      timelapse: {
+        findLatestImage: jest.fn(() => null),
+        renderStates: new Map(),
+        createScratchDirectory: jest.fn()
+      },
+      uploads: {
+        isDemoTerrariumId: jest.fn(() => false)
+      },
+      protectedResidentProfileGroup: {
+        profileService: {},
+        mediaService: {}
+      },
+      runtimeLifecycle: lifecycle,
+      ...overrides
+    };
+  }
+
+  test('increments report restore epoch, preserves previous callback, and revokes scopes', () => {
+    // 1. Test with previousOnRestoreMutation function present before root wrapper installation
+    jest.isolateModules(() => {
+      let capturedCoordinator = null;
+      let capturedReportRestoreFence = null;
+      const previousOnRestoreMutation = jest.fn();
+
+      jest.doMock('../routes/backup', () => ({
+        createBackupRouter: jest.fn(() => {
+          const router = express.Router();
+          router.onRestoreMutation = previousOnRestoreMutation;
+          router.restoreBlocked = jest.fn(() => false);
+          capturedCoordinator = router;
+          return router;
+        })
+      }));
+
+      jest.doMock('../lib/services/diagnostic', () => ({
+        createDiagnosticService: jest.fn(options => {
+          capturedReportRestoreFence = options.reportRestoreFence;
+          return options;
+        })
+      }));
+
+      const { wireServerRoutes: wireRoutes } = require('../lib/server-route-wiring');
+      const deps = makeWiringDeps();
+      const wiring = wireRoutes(deps);
+
+      const revokeAllSpy = jest.spyOn(wiring.overviewTimeline.scopes, 'revokeAll');
+
+      // Verify the coordinator wrapper was installed on the router
+      expect(capturedCoordinator).toBeDefined();
+      expect(capturedReportRestoreFence).toBeDefined();
+      expect(capturedReportRestoreFence.epoch()).toBe(0);
+      expect(capturedReportRestoreFence.isBlocked()).toBe(false);
+
+      // Trigger the actual coordinator callback installed by wireServerRoutes
+      capturedCoordinator.onRestoreMutation('arg-1', 'arg-2');
+
+      // Verify actual production reportRestoreEpoch incremented to 1
+      expect(capturedReportRestoreFence.epoch()).toBe(1);
+      // Verify previous callback was invoked with exact same arguments
+      expect(previousOnRestoreMutation).toHaveBeenCalledWith('arg-1', 'arg-2');
+      // Verify overviewTimeline.scopes.revokeAll was called
+      expect(revokeAllSpy).toHaveBeenCalledTimes(1);
+
+      // Trigger second time -> epoch increments to 2
+      capturedCoordinator.onRestoreMutation('arg-3');
+      expect(capturedReportRestoreFence.epoch()).toBe(2);
+      expect(previousOnRestoreMutation).toHaveBeenCalledWith('arg-3');
+      expect(revokeAllSpy).toHaveBeenCalledTimes(2);
+    });
+
+    // 2. Test when coordinator has no previous onRestoreMutation (undefined branch)
+    jest.isolateModules(() => {
+      let capturedCoordinatorNoPrev = null;
+      let capturedFenceNoPrev = null;
+
+      jest.doMock('../routes/backup', () => ({
+        createBackupRouter: jest.fn(() => {
+          const router = express.Router();
+          router.restoreBlocked = jest.fn(() => true);
+          capturedCoordinatorNoPrev = router;
+          return router;
+        })
+      }));
+
+      jest.doMock('../lib/services/diagnostic', () => ({
+        createDiagnosticService: jest.fn(options => {
+          capturedFenceNoPrev = options.reportRestoreFence;
+          return options;
+        })
+      }));
+
+      const { wireServerRoutes: wireRoutes } = require('../lib/server-route-wiring');
+      const deps = makeWiringDeps();
+      const wiring = wireRoutes(deps);
+
+      const revokeAllSpy = jest.spyOn(wiring.overviewTimeline.scopes, 'revokeAll');
+
+      expect(capturedCoordinatorNoPrev).toBeDefined();
+      expect(capturedFenceNoPrev).toBeDefined();
+      expect(capturedFenceNoPrev.epoch()).toBe(0);
+      expect(capturedFenceNoPrev.isBlocked()).toBe(true);
+
+      // Trigger without previous callback
+      expect(() => capturedCoordinatorNoPrev.onRestoreMutation('no-prev-payload')).not.toThrow();
+      expect(capturedFenceNoPrev.epoch()).toBe(1);
+      expect(revokeAllSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test('revokes overview timeline session on successful auth logout and handles disabled auth', async () => {
+    const deps = makeWiringDeps();
+    const wiring = wireServerRoutes(deps);
+    const expressApp = express();
+    wiring.mountAuthRoutes(expressApp);
+    expressApp.all('/api/auth/logout', (req, res) => {
+      res.status(req.query?.fail ? 500 : 200).send('logout done');
+    });
+
+    const logoutSpy = jest.spyOn(wiring.overviewTimeline.scopes, 'logout');
+
+    // 1. Active session with status 200 -> calls scopes.logout on finish
+    const res1 = await request(expressApp).post('/api/auth/logout');
+    expect(res1.status).toBe(200);
+    expect(logoutSpy).toHaveBeenCalledWith({ auth: { session: { id: 'ses-active-1' } } });
+
+    // 2. Auth disabled -> session is null -> no logout call on finish
+    deps.auth.localAuthEnabled.mockReturnValue(false);
+    const res2 = await request(expressApp).post('/api/auth/logout');
+    expect(res2.status).toBe(200);
+    expect(logoutSpy).toHaveBeenCalledTimes(1); // not called again
+
+    // 3. Response status not 2xx -> no logout call on finish
+    deps.auth.localAuthEnabled.mockReturnValue(true);
+    const res3 = await request(expressApp).post('/api/auth/logout?fail=true');
+    expect(res3.status).toBe(500);
+    expect(logoutSpy).toHaveBeenCalledTimes(1); // not called again
+  });
 });

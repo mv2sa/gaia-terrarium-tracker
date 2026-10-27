@@ -151,7 +151,8 @@ function initializeUploadDirectories({ fs, stagingDir, helpersOnly, getTerrarium
 }
 
 function readSensorHistorySource(env = process.env) {
-  const value = String(env.SENSOR_HISTORY_SOURCE || 'pi').trim().toLowerCase();
+  // Disabled authority cannot serve canonical history; retain the explicit Pi compatibility path.
+  const value = String(env.SENSOR_HISTORY_SOURCE || (env.SENSOR_AUTHORITY_ENABLED === '1' ? 'server' : 'pi')).trim().toLowerCase();
   if (value !== 'pi' && value !== 'server') {
     throw Object.assign(new Error('SENSOR_HISTORY_SOURCE must be pi or server.'), { code: 'SENSOR_HISTORY_SOURCE_INVALID' });
   }

@@ -1,10 +1,8 @@
 'use strict';
 
-// Project Blue Whale BW-01: createBackupArchiveToFile() is a bounded-memory, file-backed sibling
-// of createBackupArchive() used only by the export job queue (routes/backup.js). These tests are
-// additive -- they never alter the BW-00 characterization assertions in tests/backup-export.test.js
-// -- and confirm the new function produces an identical manifest/candidate-filtering outcome while
-// writing straight to disk via an atomic temp-then-rename write instead of returning a Buffer.
+// File-backed V2 is the sole current archive engine; the buffered API adapts its output.
+// Historical V1 characterization remains isolated in the legacy fixture builder.
+// These checks retain immutable staging, atomic writes, and adversarial path assertions.
 
 const fs = require('fs');
 const os = require('os');
@@ -58,10 +56,12 @@ describe('createBackupArchiveToFile (Blue Whale BW-01 file-backed export)', () =
       JSON.stringify({ image: '/frames/pending.jpg', resident_sighted: true })
     ].join('\n') + '\n');
 
+    const fileSource = tempDir();
+    fs.cpSync(root, fileSource, { recursive: true });
     const buffered = await createBackupArchive({ notesDir: root, registry, generatedAt: '2026-01-01T00:00:00.000Z' });
     const outDir = tempDir();
     const { tmpPath, destPath, scratchDir } = archivePaths(outDir);
-    const fileBacked = await createBackupArchiveToFile({ notesDir: root, registry, generatedAt: '2026-01-01T00:00:00.000Z', tmpPath, destPath, scratchDir });
+    const fileBacked = await createBackupArchiveToFile({ notesDir: fileSource, registry, generatedAt: '2026-01-01T00:00:00.000Z', tmpPath, destPath, scratchDir });
 
     expect(fileBacked.manifest).toEqual(buffered.manifest);
     expect(fs.existsSync(destPath)).toBe(true);
@@ -176,14 +176,12 @@ describe('createBackupArchiveToFile (Blue Whale BW-01 file-backed export)', () =
     expect((await listZipEntries(destPath)).map(entry => entry.name).some(name => name.includes('enclosure_baseline'))).toBe(false);
   });
 
-  test('creates an empty archive with only a manifest for a missing notes dir', async () => {
+  test('rejects missing registry bytes rather than producing an empty V1 archive', async () => {
     const outDir = tempDir();
     const { tmpPath, destPath, scratchDir } = archivePaths(outDir);
-    const fileBacked = await createBackupArchiveToFile({ notesDir: path.join(tempDir(), 'missing'), registry, tmpPath, destPath, scratchDir });
-
-    expect(fileBacked.manifest.files).toEqual([]);
-    const entries = (await listZipEntries(destPath)).map(entry => entry.name);
-    expect(entries).toEqual([BACKUP_MANIFEST_ENTRY]);
+    await expect(createBackupArchiveToFile({ notesDir: path.join(tempDir(), 'missing'), registry, tmpPath, destPath, scratchDir })).rejects.toMatchObject({ code: 'BACKUP_V2_MANIFEST_INVALID' });
+    expect(fs.existsSync(destPath)).toBe(false);
+    expect(fs.existsSync(scratchDir)).toBe(false);
   });
 
   test('reports the same progress-event shape as createBackupArchive, without leaking the raw notesDir path', async () => {
@@ -268,7 +266,7 @@ describe('createBackupArchiveToFile (Blue Whale BW-01 file-backed export)', () =
       // (the manifest and the zip entry) is built from the scratch copy, not from re-reading
       // this path.
       onProgress: event => {
-        if (!mutated && event.phase === 'hashing' && event.filesProcessed === 1 && event.currentItem === 'notes/primary/config.json') {
+        if (!mutated && event.phase === 'hashing' && event.filesProcessed === 2 && event.currentItem === 'notes/primary/config.json') {
           mutated = true;
           fs.writeFileSync(configPath, '{"ok":false,"note":"mutated-after-staging"}');
         }
@@ -611,7 +609,7 @@ describe('createBackupArchiveToFile (Blue Whale BW-01 file-backed export)', () =
       destPath,
       scratchDir,
       onProgress: event => {
-        if (event.phase === 'hashing' && event.filesProcessed === 0 && event.currentItem === 'notes/primary/config.json') {
+        if (event.phase === 'hashing' && event.filesProcessed === 1 && event.currentItem === 'notes/primary/config.json') {
           fs.unlinkSync(targetPath);
           fs.symlinkSync(linkTarget, targetPath);
         }
@@ -638,7 +636,7 @@ describe('createBackupArchiveToFile (Blue Whale BW-01 file-backed export)', () =
       destPath,
       scratchDir,
       onProgress: event => {
-        if (event.phase === 'hashing' && event.filesProcessed === 0 && event.currentItem === 'notes/primary/config.json') {
+        if (event.phase === 'hashing' && event.filesProcessed === 1 && event.currentItem === 'notes/primary/config.json') {
           fs.unlinkSync(targetPath);
           fs.mkdirSync(targetPath);
         }
@@ -664,7 +662,7 @@ describe('createBackupArchiveToFile (Blue Whale BW-01 file-backed export)', () =
       destPath,
       scratchDir,
       onProgress: event => {
-        if (event.phase === 'hashing' && event.filesProcessed === 0 && event.currentItem === 'notes/primary/config.json') {
+        if (event.phase === 'hashing' && event.filesProcessed === 1 && event.currentItem === 'notes/primary/config.json') {
           fs.renameSync(primaryDir, `${primaryDir}-original`);
           fs.symlinkSync(outsideDir, primaryDir);
         }
@@ -680,14 +678,18 @@ describe('createBackupArchiveToFile (Blue Whale BW-01 file-backed export)', () =
     writeFile(path.join(root, 'primary', 'config.json'), '{"ok":true}');
     const outDir = tempDir();
     const { tmpPath, destPath, scratchDir } = archivePaths(outDir);
-    const fstatSpy = jest.spyOn(fs, 'fstatSync').mockImplementationOnce(() => {
-      const err = new Error('simulated fstat failure');
-      err.code = 'EIO';
-      throw err;
-    });
+    const fstatSpy = jest.spyOn(fs, 'fstatSync');
 
     try {
-      await expect(createBackupArchiveToFile({ notesDir: root, registry, tmpPath, destPath, scratchDir }))
+      await expect(createBackupArchiveToFile({ notesDir: root, registry, tmpPath, destPath, scratchDir,
+        onProgress: event => {
+          // V2 captures the registry first. Inject at the actual source open, not
+          // its separately classified registry-snapshot boundary.
+          if (event.phase === 'hashing' && event.filesProcessed === 1 && event.currentItem === 'notes/primary/config.json') {
+            fstatSpy.mockImplementationOnce(() => { throw Object.assign(new Error('simulated fstat failure'), { code: 'EIO' }); });
+          }
+        }
+      }))
         .rejects.toMatchObject({ code: 'EIO' });
     } finally {
       fstatSpy.mockRestore();

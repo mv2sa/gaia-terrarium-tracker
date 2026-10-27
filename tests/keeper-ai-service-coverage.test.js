@@ -13,19 +13,20 @@ const { createAuthScopeRuntime } = require('../lib/keeper-ai/state-auth-runtime'
 const { createReviewContextStore } = require('../lib/keeper-ai/review-context-store');
 const { buildReportProjection } = require('../lib/keeper-ai/report-projection');
 const { LIMITS, STATE_FILE_NAME } = require('../lib/keeper-ai/constants');
-const { makeMockResponse, createRuntimeFixture } = require('./helpers/keeper-ai-runtime-fixture');
+const { createRuntimeFixture, createServiceHarness } = require('./helpers/keeper-ai-runtime-fixture');
 
-describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
+describe('Keeper AI service failure handling and context validation', () => {
   let fixture;
-  let mockFetch;
-  let diagnosticService;
+  let createTestService;
+  let activateService;
+  let queueValidationResponse;
 
   beforeEach(() => {
     fixture = createRuntimeFixture({ prefix: 'keeper-svc-cov-' });
-    mockFetch = jest.fn();
-    diagnosticService = {
-      getLatestReport: jest.fn().mockImplementation(async () => fixture.createStandardReport('primary'))
-    };
+    ({ createTestService, activateService, queueValidationResponse } = createServiceHarness({
+      fixture, createService: createKeeperAiService, mock: jest.fn,
+      key: 'AIzaSyD-valid-100cov-key-12345', catalogModels: ['gemini-1.5-flash']
+    }));
   });
 
   afterEach(() => {
@@ -33,33 +34,7 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
     jest.restoreAllMocks();
   });
 
-  function createTestService(custom = {}) {
-    return createKeeperAiService({
-      notesDir: fixture.notesDir,
-      diagnosticService,
-      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
-      resolveCurrentScope: fixture.resolveCurrentScope,
-      fetch: mockFetch,
-      clock: fixture.getClockTime,
-      ...custom
-    });
-  }
-
-  async function activateService(svc, ownerReq, model = 'gemini-2.5-flash') {
-    await svc.setKey({ req: ownerReq, body: { key: 'AIzaSyD-valid-100cov-key-12345', consent: true } });
-    fixture.advanceClock(35000);
-    mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCatalogResponse([model, 'gemini-1.5-flash'])));
-    await svc.listModels({ req: ownerReq });
-    await svc.updateSettings({ req: ownerReq, body: { model } });
-
-    fixture.advanceClock(35000);
-    mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 100 }));
-    mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCandidateResponse()));
-    await svc.runTest({ req: ownerReq });
-    await svc.updateSettings({ req: ownerReq, body: { enabled: true } });
-  }
-
-  test('routes/keeper-ai error handler handles destroyed responses, custom status, and retryAfter', async () => {
+  test('handles destroyed responses, status code mapping, and fallback status on route failures', async () => {
     const { createKeeperAiRouter } = require('../routes/keeper-ai');
     let injectedError;
     const mockService = {
@@ -96,7 +71,7 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
     expect(resOutOfRange.status).toBe(500);
   });
 
-  test('lib/services/keeper-ai.js exercises candidate lookup, prompt token check, thinking level fallback, and body errors', async () => {
+  test('validates model candidate existence, prompt token ceilings, and request payloads', async () => {
     const ownerReq = fixture.createMockReq({ userId: 'usr_owner_cov', role: 'owner' });
     const keeperReq = fixture.createMockReq({ userId: 'usr_keeper_cov', role: 'keeper' });
     const svc = createTestService();
@@ -141,11 +116,10 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
     });
 
     fixture.advanceClock(35000);
-    mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 100 }));
-    mockFetch.mockResolvedValueOnce(makeMockResponse({
+    queueValidationResponse({
       candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ answer: 'ok', evidence_backed_findings: [], missing_limited_evidence: [], manual_questions_checks: [], approved_source_views: [] }) }] } }],
       usageMetadata: { promptTokenCount: 1000500, candidatesTokenCount: 10, totalTokenCount: 1000510 }
-    }));
+    });
 
     await expect(svc.turnReview({
       req: keeperReq,
@@ -154,7 +128,7 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
     })).rejects.toMatchObject({ code: 'INPUT_TOKEN_LIMIT_EXCEEDED', status: 400 });
   });
 
-  test('state-file: exercises write failure and mutation conflict branches', () => {
+  test('verifies state file write failure error handling', () => {
     // 1. write fails on count <= 0 (line 68)
     const resolvedNotes = path.resolve(fixture.notesDir);
     const resolvedAuth = path.join(resolvedNotes, 'auth');
@@ -209,7 +183,7 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
     expect(() => sf.write('test data')).toThrow(expect.objectContaining({ code: 'STATE_WRITE_FAILED' }));
   });
 
-  test('state-auth-runtime: exercises getAuthority with role demo and unauthenticated paths', () => {
+  test('evaluates authentication authority for demo mode and unauthenticated callers', () => {
     // 1. demo in getAuthority (lines 16-18)
     const rtDemo = createAuthScopeRuntime({
       resolveCurrentIdentity: () => ({ isDemo: true })
@@ -233,7 +207,7 @@ describe('Keeper AI Service & Core Modules Complete Branch Coverage', () => {
     });
   });
 
-  test('report-projection: exercises remaining <= 0 and copyEvidenceValue failure in add()', () => {
+  test('rejects report projections whose non-optional sections exceed size limits', () => {
     // Create an artificial report with non-optional sections that trigger PROJECTION_TOO_LARGE
     expect(() => buildReportProjection({
       report: {

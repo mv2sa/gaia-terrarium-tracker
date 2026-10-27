@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const Database = require('better-sqlite3');
-const { migrateV9ToV10, tableEvidence, validateV10 } = require('../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
+const { tableEvidence, validateV10 } = require('../lib/sensor-authority-schema-v10');
 const { createSensorLogicalSeriesImportRecovery } = require('../lib/sensor-logical-series-import-recovery');
 const { createV9Fixture } = require('./helpers/sensor-authority-v10-fixture');
 const {

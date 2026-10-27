@@ -5,7 +5,7 @@ const { v7Database } = require('./helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9 } = require('../lib/sensor-authority-schema-v9');
 const logicalCanonical = require('../lib/sensor-logical-series-canonical');
-const { createSensorLogicalSeriesDomain } = require('../lib/sensor-logical-series-domain');
+const { createSensorLogicalSeriesOfflineDomain: createSensorLogicalSeriesDomain } = require('../scripts/sensor-logical-series-offline-domain');
 
 function v9Database() {
   const db = v7Database();

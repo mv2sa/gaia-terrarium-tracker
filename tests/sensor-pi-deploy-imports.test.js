@@ -80,6 +80,12 @@ test('Pi deploy manifest copies the complete flat sensor-daemon import closure',
   expect(closure).toContain('sensor_daemon.py');
   expect(closure).toContain('sensor_outbox_sender.py');
   expect(closure).toContain('sensor_v1_transport.py');
+  expect(closure).toContain('sensor_migration_evidence.py');
+  expect([...closure].filter(module => module.startsWith('sensor_migration_')))
+    .toEqual(['sensor_migration_evidence.py']);
+  expect([...copiedFiles].filter(module => module.startsWith('sensor_migration_')))
+    .toEqual(['sensor_migration_evidence.py']);
+  expect(copiedFiles).not.toContain('bw07_fault_manifest.py');
   expect(missingClosureModules(closure, copiedFiles)).toEqual([]);
 });
 

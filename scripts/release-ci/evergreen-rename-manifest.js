@@ -80,14 +80,6 @@ const REQUIRED_SEMANTIC_SEAMS = [
     description: 'Release ID reservation CLI and ledger service binding IMAGE_REPOSITORY to GHCR package path with dual old/new image repository parameter support.'
   },
   {
-    id: 'release-workflow',
-    name: 'Release Dry-Run Workflow',
-    path: '.github/workflows/release-dry-run.yml',
-    literal: 'ghcr.io/mv2sa/terrarium-tracker',
-    classification: 'dual_compatibility',
-    description: 'GitHub Actions workflow performing non-publishing multi-arch dry-run builds against GHCR image tag, requiring dual old/new image repository compatibility before publication.'
-  },
-  {
     id: 'docker-source-url',
     name: 'Docker Image Source URL',
     path: 'Dockerfile',
@@ -170,7 +162,6 @@ const REQUIRED_GAIA_IDENTITY_SEAMS = [
 
 const ENTRIES = [
   {"path":".env.example","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":3},
-  {"path":".github/workflows/release-dry-run.yml","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Non-publishing release workflow requiring dual old/new image repository compatibility before publication.","expectedCount":1},
   {"path":".opencode/oh-my-opencode-slim/council_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":2},
   {"path":".opencode/oh-my-opencode-slim/reviewer_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":1},
   {"path":".opencode/oh-my-opencode-slim/security-reviewer_append.md","literal":"Terrarium Tracker","classification":"retained_internal","rationale":"Repository-local user-owned agent overlay retains the legacy project name; prompt changes require separate owner direction.","expectedCount":1},
@@ -276,6 +267,7 @@ const ENTRIES = [
   {"path":"tests/backup-selective-dataset.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Selective dataset test fixture asserting the frozen terrarium-tracker-backup wire format.","expectedCount":1},
   {"path":"tests/check-compose-env.test.js","literal":"ghcr.io/mv2sa/terrarium-tracker","classification":"dual_compatibility","rationale":"Release/deployment validator and immutable quarantine tests accept both old and new identifiers with old as default.","expectedCount":8},
   {"path":"tests/check-compose-env.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Tests preserve frozen development and offline image identifiers.","expectedCount":6},
+  {"path":"tests/chronos-data-versions.test.js","literal":"terrarium-tracker","classification":"test_fixture","rationale":"Retained backup archive inspection fixtures verify backward-compatible terrarium-tracker-backup archive manifest formats.","expectedCount":3},
   {"path":"tests/continuity-archive.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},
   {"path":"tests/diagnostics-bundle.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":1},
   {"path":"tests/ev-01b-restore-routes-coverage-closure.test.js","literal":"terrarium-tracker","classification":"retained_internal","rationale":"Frozen internal wire/storage/package identifier retained for backwards compatibility.","expectedCount":2},

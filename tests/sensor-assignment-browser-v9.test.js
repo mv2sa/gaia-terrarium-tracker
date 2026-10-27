@@ -4,7 +4,7 @@ const express=require('express');const request=require('supertest');const {creat
 const uuid='01234567-89ab-4cde-8123-456789abcdef',hash='a'.repeat(64),probe={channel:0,terrarium:'ambient',label:'Room'},body={operation_id:uuid,node_id:'node',base_version:hash,intent:'start_fresh',history_policy:'preserve',probes:[probe],reset_scopes:[{terrarium:'ambient',label:'Room'}],confirm_remove_all:false};
 const validTerrarium = id => ['terra', 'ambient'].includes(id);
 const browserDefaults = { validateTerrarium: validTerrarium };
-function app(service,runtimeSchema='v8',assignmentControlsEnabled){
+function app(service,runtimeSchema='v10',assignmentControlsEnabled){
   const app=express();
   app.use('/api/sensors/logical-series/import', express.raw({ limit: '1mb', type: () => true }));
   app.use(express.json());
@@ -22,7 +22,8 @@ function app(service,runtimeSchema='v8',assignmentControlsEnabled){
 }
 
 
-describe('V9 logical series browser routes & service', () => {
+// Historical filename: current V10 execution still admits canonical V1 documents.
+describe('current logical series browser routes & service', () => {
   test('browser service and routes for logical-series, rename, assign, reassign, move, and companion archive with no-store', async () => {
     const seriesId = 'series-' + uuid;
     const domain = {
@@ -32,9 +33,9 @@ describe('V9 logical series browser routes & service', () => {
       assign: jest.fn(() => ({ operation_id: uuid, result: 'transition', series_id: seriesId, name: 'New Sensor', purpose: 'Ambient' })),
       reassign: jest.fn(() => ({ operation_id: uuid, result: 'transition', series_id: seriesId, name: 'Reassigned', purpose: 'Warm' })),
       moveDestination: jest.fn(() => ({ operation_id: uuid, result: 'transition', series_id: seriesId, name: 'Moved', purpose: 'Cool' })),
-      exportLogicalSeriesMetadata: jest.fn(() => ({ format: 'gaia-sensor-logical-series', version: 1, series: [] })),
-      previewLogicalSeriesMetadata: jest.fn(() => ({ contract_version: 'sensor-logical-series-import-v1', confirmation_code: '1234567890ab' })),
-      applyLogicalSeriesMetadata: jest.fn(() => ({ contract_version: 'sensor-logical-series-import-v1', result: 'applied' }))
+      exportLogicalSeriesMetadataV2: jest.fn(() => ({ format: 'gaia-sensor-logical-series', version: 2, series: [] })),
+      previewLogicalSeriesMetadataV10: jest.fn(() => ({ contract_version: 'sensor-logical-series-import-preview-v2', confirmation_code: '1234567890ab' })),
+      applyLogicalSeriesMetadataV10: jest.fn(() => ({ contract_version: 'sensor-logical-series-import-v2', result: 'applied' }))
     };
 
     const authorityService = {
@@ -48,14 +49,18 @@ describe('V9 logical series browser routes & service', () => {
       withAssignmentRequest,
       withAssignmentReadOnlyRequest: withAssignmentRequest,
       authorityService,
-      runtimeSchema: 'v9',
+      withLogicalImportMaintenance: (_metadata, callback) => {
+        authorityService.beginMaintenance(); authorityService.holdMaintenance();
+        try { return callback(); } finally { authorityService.releaseMaintenance(); }
+      },
+      runtimeSchema: 'v10',
       controlsEnabled: true,
       referenceZoneId: 'ambient',
       validateTerrarium: validTerrarium,
       audit
     });
 
-    const instance = app(service, 'v9');
+    const instance = app(service, 'v10');
 
     // GET /api/sensors/map advertises logical-series capability without changing its array body.
     let res = await request(instance).get('/api/sensors/map');
@@ -116,12 +121,12 @@ describe('V9 logical series browser routes & service', () => {
     expect(res.headers['cache-control']).toBe('no-store');
 
     // GET /api/sensors/logical-series/export
-    res = await request(instance).get('/api/sensors/logical-series/export');
+    res = await request(instance).get('/api/sensors/logical-series/export?format=v2');
     expect(res.status).toBe(200);
     expect(res.headers['cache-control']).toBe('no-store');
     expect(res.headers['content-disposition']).toBe('attachment; filename="gaia-sensor-logical-series.json"');
 
-    // POST /api/sensors/logical-series/import/preview (pure read-only, no maintenance coordinator writes)
+    // Preview uses the current held-coordinator admission path for canonical V1 input.
     const emptyPayload = { format: 'gaia-sensor-logical-series', version: 1, generated_at: '2026-08-23T00:00:00.000Z', source_schema: 9, series: [], name_events: [], rename_requests: [], name_reservations: [], memberships: [] };
     const emptyDoc = { ...emptyPayload, document_sha256: require('../lib/sensor-logical-series-canonical').sha256(require('../lib/sensor-logical-series-canonical').canonicalBytes(emptyPayload)) };
     res = await request(instance).post('/api/sensors/logical-series/import/preview').send(emptyDoc);
@@ -154,10 +159,10 @@ describe('V9 logical series browser routes & service', () => {
     // 1. Controls disabled
     const disabledService = createSensorAssignmentBrowserService({
       withAssignmentRequest: jest.fn(),
-      runtimeSchema: 'v9',
+      runtimeSchema: 'v10',
       controlsEnabled: false
     });
-    const disabledApp = app(disabledService, 'v9');
+    const disabledApp = app(disabledService, 'v10');
 
     let res = await request(disabledApp).post('/api/sensors/assign').send({});
     expect(res.status).toBe(503);
@@ -183,10 +188,10 @@ describe('V9 logical series browser routes & service', () => {
     const noCoordService = createSensorAssignmentBrowserService({
       withAssignmentRequest: jest.fn(fn => fn({}, null)),
       withAssignmentReadOnlyRequest: jest.fn(fn => fn({}, null)),
-      runtimeSchema: 'v9',
+      runtimeSchema: 'v10',
       controlsEnabled: true
     });
-    const noCoordApp = app(noCoordService, 'v9');
+    const noCoordApp = app(noCoordService, 'v10');
 
     res = await request(noCoordApp).post('/api/sensors/logical-series/import/preview').send(validDoc);
     expect(res.status).toBe(503);
@@ -214,14 +219,15 @@ describe('V9 logical series browser routes & service', () => {
       withAssignmentRequest: jest.fn(fn => fn(emptyDomain, authorityService)),
       withAssignmentReadOnlyRequest: jest.fn(fn => fn(emptyDomain, authorityService)),
       authorityService,
-      runtimeSchema: 'v9',
+      withLogicalImportMaintenance: (_metadata, callback) => callback(),
+      runtimeSchema: 'v10',
       controlsEnabled: true,
       referenceZoneId: 'ref-zone',
       ensureReferenceZone: () => { ensuredRef += 1; },
       validateTerrarium: mockValidator
     });
 
-    const instance = app(service, 'v9');
+    const instance = app(service, 'v10');
 
     // 1. Rename invalid body & missing domain method
     let res = await request(instance).post('/api/sensors/logical-series/series-1/rename').send([]);
@@ -295,7 +301,7 @@ describe('V9 logical series browser routes & service', () => {
       withAssignmentRequest: jest.fn(fn => fn(notFoundDomain, authorityService)),
       controlsEnabled: true
     });
-    const notFoundApp = app(notFoundService, 'v9');
+    const notFoundApp = app(notFoundService, 'v10');
     res = await request(notFoundApp).post('/api/sensors/logical-series/series-missing/rename').send({ name: 'Valid' });
     expect(res.status).toBe(404);
 
@@ -303,16 +309,16 @@ describe('V9 logical series browser routes & service', () => {
     res = await request(instance).get('/api/sensors/logical-series');
     expect(res.status).toBe(503);
 
-    res = await request(instance).get('/api/sensors/logical-series/export');
-    expect(res.status).toBe(503);
+    res = await request(instance).get('/api/sensors/logical-series/export?format=v2');
+    expect(res.status).toBe(409);
 
     const emptyPayload = { format: 'gaia-sensor-logical-series', version: 1, generated_at: '2026-08-23T00:00:00.000Z', source_schema: 9, series: [], name_events: [], rename_requests: [], name_reservations: [], memberships: [] };
     const emptyDoc = { ...emptyPayload, document_sha256: require('../lib/sensor-logical-series-canonical').sha256(require('../lib/sensor-logical-series-canonical').canonicalBytes(emptyPayload)) };
     res = await request(instance).post('/api/sensors/logical-series/import/preview').send(emptyDoc);
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(409);
 
-    res = await request(instance).post('/api/sensors/logical-series/import/apply').send({ document: emptyDoc, document_sha256: emptyDoc.document_sha256, confirmation_code: require('../lib/sensor-logical-series-canonical').importConfirmationCode(emptyDoc.document_sha256) });
-    expect(res.status).toBe(503);
+    res = await request(instance).post('/api/sensors/logical-series/import/apply').send({ document: emptyDoc, document_sha256: emptyDoc.document_sha256, confirmation_code: require('../lib/sensor-logical-series-v2-canonical').importConfirmationCodeV2(emptyDoc.document_sha256) });
+    expect(res.status).toBe(409);
   });
 
   test('dedicated 1MiB parser rejects oversized and malformed bytes on import routes', async () => {
@@ -320,7 +326,7 @@ describe('V9 logical series browser routes & service', () => {
       previewLogicalMetadata: jest.fn(() => ({ status: 'previewed' })),
       applyLogicalMetadata: jest.fn(() => ({ status: 'applied' }))
     };
-    const testApp = app(service, 'v9');
+    const testApp = app(service, 'v10');
 
     // 1. Oversized body (> 1MiB) rejected with 400 SENSOR_LOGICAL_IMPORT_SIZE_EXCEEDED
     const bigBuffer = Buffer.alloc(1048577, 0x20);
@@ -375,7 +381,7 @@ describe('V9 logical series browser routes & service', () => {
       document: reorderedDocument,
       document_sha256: canonicalDocument.document_sha256,
       confirmation_code: logical.importConfirmationCode(canonicalDocument.document_sha256)
-    })).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_IMPORT_INVALID' }));
+    })).toThrow(expect.objectContaining({ code: 'SENSOR_COORDINATOR_UNAVAILABLE' }));
     const response = await request(app(service, 'v8')).post('/api/sensors/logical-series/import/apply').send({
       document: reorderedDocument,
       document_sha256: canonicalDocument.document_sha256,
@@ -391,15 +397,29 @@ describe('V9 logical series browser routes & service', () => {
     const path = require('path');
     const logical = require('../lib/sensor-logical-series-canonical');
 
-    // 1. Service V8 stagePendingLogicalMetadata: unknown terrarium, existing pending file with same/different hash, invalid confirmation
+    // 1. Canonical V1 admission now executes on V10, never stages a predecessor runtime file.
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sensor-browser-edge-'));
     const payload = { format: 'gaia-sensor-logical-series', version: 1, generated_at: '2026-08-23T00:00:00.000Z', source_schema: 9, series: [], name_events: [], rename_requests: [], name_reservations: [], memberships: [] };
     const doc = { ...payload, document_sha256: logical.sha256(logical.canonicalBytes(payload)) };
 
-    const v8Service = createSensorAssignmentBrowserService({
-      runtimeSchema: 'v8',
+    const db = new (require('better-sqlite3'))(':memory:');
+    require('../lib/sensor-authority-current-schema').createCurrentSensorAuthoritySchema(db);
+    const domain = require('../lib/sensor-logical-series-v2-domain').createSensorLogicalSeriesV2Domain({ database: db, now: () => 1000 });
+    const { heldCoordinator } = require('./helpers/sensor-logical-v2-domain-fixture');
+    const currentCanonical = require('../lib/sensor-logical-series-v2-canonical');
+    const coordinator = { releaseMaintenance: jest.fn() };
+    const withLogicalImportMaintenance = (metadata, callback) => {
+      const parsed = currentCanonical.parseBoundedCompanionDocumentV10(activeDocument);
+      expect(metadata.archiveVersion).toBe(1);
+      heldCoordinator(db, parsed.value, 1);
+      try { return callback(); } finally { coordinator.releaseMaintenance(); }
+    };
+    let activeDocument = doc;
+    const currentService = createSensorAssignmentBrowserService({
+      runtimeSchema: 'v10',
       controlsEnabled: true,
-      authorityService: { beginMaintenance: jest.fn(), holdMaintenance: jest.fn(), releaseMaintenance: jest.fn() },
+      withLogicalImportMaintenance,
+      withAssignmentRequest: callback => callback(domain),
       authorityDir: tempDir,
       fs,
       path,
@@ -416,39 +436,40 @@ describe('V9 logical series browser routes & service', () => {
     const alienDocHash = logical.sha256(logical.canonicalBytes(alienDocRaw));
     const alienTerraDoc = { ...alienPayload, document_sha256: alienDocHash };
 
-    expect(() => v8Service.applyLogicalMetadata({
+    activeDocument = alienTerraDoc;
+    expect(() => currentService.applyLogicalMetadata({
       document: alienTerraDoc,
       document_sha256: alienTerraDoc.document_sha256,
-      confirmation_code: logical.importConfirmationCode(alienTerraDoc.document_sha256)
+      confirmation_code: currentCanonical.importConfirmationCodeV2(alienTerraDoc.document_sha256)
     })).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_TERRARIUM_UNKNOWN' }));
 
-    const coordinator = { beginMaintenance: jest.fn(), holdMaintenance: jest.fn(), releaseMaintenance: jest.fn() };
-    const v8Preview = createSensorAssignmentBrowserService({
-      runtimeSchema: 'v8', controlsEnabled: true, authorityService: coordinator,
-      withAssignmentRequest: jest.fn(), validateTerrarium: id => id === 'allowed-terra'
+    const currentPreview = createSensorAssignmentBrowserService({
+      runtimeSchema: 'v10', controlsEnabled: true, withLogicalImportMaintenance,
+      withAssignmentRequest: callback => callback(domain), validateTerrarium: id => id === 'allowed-terra'
     });
-    expect(() => v8Preview.previewLogicalMetadata(logical.canonicalBytes(alienTerraDoc))).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_TERRARIUM_UNKNOWN' }));
+    expect(() => currentPreview.previewLogicalMetadata(logical.canonicalBytes(alienTerraDoc))).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_TERRARIUM_UNKNOWN' }));
     expect(coordinator.releaseMaintenance).toHaveBeenCalled();
-    const v8PreviewResult = v8Preview.previewLogicalMetadata(logical.canonicalBytes(doc));
-    expect(v8PreviewResult).toMatchObject({
-      contract_version: 'sensor-logical-series-import-v1', document_sha256: doc.document_sha256,
-      series_add: 0, events_add: 0, rename_requests_add: 0, reservations_add: 0, memberships_add: 0,
-      detached_memberships: 0, confirmation_code: logical.importConfirmationCode(doc.document_sha256)
+    activeDocument = doc;
+    const currentPreviewResult = currentPreview.previewLogicalMetadata(logical.canonicalBytes(doc));
+    expect(currentPreviewResult).toMatchObject({
+      contract_version: 'sensor-logical-series-import-preview-v2', document_sha256: doc.document_sha256,
+      series_add: 0, name_events_add: 0, purpose_events_add: 0, purpose_requests_add: 0, rename_requests_add: 0, reservations_add: 0, memberships_add: 0,
+      detached_memberships: 0, confirmation_code: currentCanonical.importConfirmationCodeV2(doc.document_sha256)
     });
-    // Wrong confirmation_code or wrong document_sha256 under V8
-    expect(() => v8Service.applyLogicalMetadata({
+    // Wrong confirmation_code or wrong document_sha256 remains rejected on V10.
+    expect(() => currentService.applyLogicalMetadata({
       document: doc,
       document_sha256: doc.document_sha256,
       confirmation_code: 'bad-code-1234'
     })).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_IMPORT_INVALID' }));
 
-    expect(() => v8Service.applyLogicalMetadata({
+    expect(() => currentService.applyLogicalMetadata({
       document: doc,
       document_sha256: '0'.repeat(64),
-      confirmation_code: logical.importConfirmationCode(doc.document_sha256)
+      confirmation_code: currentCanonical.importConfirmationCodeV2(doc.document_sha256)
     })).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_IMPORT_INVALID' }));
 
-    // Successful first-time stage under V8 with valid terrarium series
+    // Successful V1-on-V10 admission, and replay without a second application proof.
     const validSeries = { series_id: 'series-11111111-1111-4111-8111-111111111111', terrarium_id: 'allowed-terra', recorded_label: 'temp', name: 'Temp', purpose: 'temp', name_version: 1, status: 'active', created_at_ms: 100 };
     const validSeriesHash = logical.sha256(logical.canonicalBytes(validSeries));
     const validRes = { terrarium_id: 'allowed-terra', name: 'Temp', series_id: validSeries.series_id, reserved_at_ms: 100 };
@@ -457,45 +478,48 @@ describe('V9 logical series browser routes & service', () => {
     const validDocRaw = { ...validPayload }; delete validDocRaw.document_sha256;
     const validDocHash = logical.sha256(logical.canonicalBytes(validDocRaw));
     const validTerraDoc = { ...validPayload, document_sha256: validDocHash };
-    expect(v8Service.previewLogicalMetadata(logical.canonicalBytes(validTerraDoc))).toMatchObject({ series_add: 1, reservations_add: 1 });
+    activeDocument = validTerraDoc;
+    expect(currentService.previewLogicalMetadata(logical.canonicalBytes(validTerraDoc))).toMatchObject({ series_add: 1, reservations_add: 1 });
 
-    const firstStage = v8Service.applyLogicalMetadata({
+    const firstStage = currentService.applyLogicalMetadata({
       document: validTerraDoc,
       document_sha256: validTerraDoc.document_sha256,
-      confirmation_code: logical.importConfirmationCode(validTerraDoc.document_sha256)
+      confirmation_code: currentCanonical.importConfirmationCodeV2(validTerraDoc.document_sha256)
     });
-    expect(firstStage).toMatchObject({ status: 'pending_staged' });
+    expect(firstStage).toMatchObject({ replayed: false });
 
-    // Replay with identical pending file
-    const secondStage = v8Service.applyLogicalMetadata({
+    // Replay with the identical stored import proof.
+    const secondStage = currentService.applyLogicalMetadata({
       document: validTerraDoc,
       document_sha256: validTerraDoc.document_sha256,
-      confirmation_code: logical.importConfirmationCode(validTerraDoc.document_sha256)
+      confirmation_code: currentCanonical.importConfirmationCodeV2(validTerraDoc.document_sha256)
     });
-    expect(secondStage).toMatchObject({ status: 'pending_staged' });
+    expect(secondStage).toMatchObject({ replayed: true });
+    expect(db.prepare('SELECT COUNT(*) count FROM sensor_logical_import_applications').get().count).toBe(1);
+    expect(fs.existsSync(path.join(tempDir, 'pending-logical-series-import-v1.json'))).toBe(false);
 
-    const busyV8 = createSensorAssignmentBrowserService({
-      runtimeSchema: 'v8', controlsEnabled: true, authorityDir: tempDir, fs, path, validateTerrarium: () => true,
-      authorityService: {
-        beginMaintenance: () => { throw Object.assign(new Error('busy'), { code: 'SENSOR_AUTHORITY_MAINTENANCE', retryable: true }); },
-        holdMaintenance: jest.fn(), releaseMaintenance: jest.fn()
-      }
+    const busyCurrent = createSensorAssignmentBrowserService({
+      runtimeSchema: 'v10', controlsEnabled: true, authorityDir: tempDir, fs, path, validateTerrarium: () => true,
+      withLogicalImportMaintenance: () => { throw Object.assign(new Error('busy'), { code: 'SENSOR_AUTHORITY_MAINTENANCE', retryable: true }); }
     });
-    expect(() => busyV8.applyLogicalMetadata({
+    expect(() => busyCurrent.applyLogicalMetadata({
       document: validTerraDoc, document_sha256: validTerraDoc.document_sha256,
-      confirmation_code: logical.importConfirmationCode(validTerraDoc.document_sha256)
+      confirmation_code: currentCanonical.importConfirmationCodeV2(validTerraDoc.document_sha256)
     })).toThrow(expect.objectContaining({ code: 'SENSOR_AUTHORITY_MAINTENANCE', retryable: true }));
 
-    // Conflict with different pending file
-    const diffPayload = { ...payload, generated_at: '2026-08-23T01:00:00.000Z' };
+    // Conflicting series state replaces obsolete different-pending-file conflict semantics.
+    const conflictingSeries = { ...validSeries, purpose: 'conflicting purpose' };
+    const diffPayload = { ...validPayload, series: [{ ...conflictingSeries, entry_sha256: logical.sha256(logical.canonicalBytes(conflictingSeries)) }] };
     const diffDoc = { ...diffPayload, document_sha256: logical.sha256(logical.canonicalBytes(diffPayload)) };
-    expect(() => v8Service.applyLogicalMetadata({
+    activeDocument = diffDoc;
+    expect(() => currentService.applyLogicalMetadata({
       document: diffDoc,
       document_sha256: diffDoc.document_sha256,
-      confirmation_code: logical.importConfirmationCode(diffDoc.document_sha256)
+      confirmation_code: currentCanonical.importConfirmationCodeV2(diffDoc.document_sha256)
     })).toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_IMPORT_CONFLICT' }));
 
-    // V8 stagePendingLogicalMetadata with memberships having terrarium_id
+    expect(db.prepare('SELECT COUNT(*) count FROM sensor_logical_import_applications').get().count).toBe(1);
+    // Explicit membership terrarium identity remains admitted without fabricating a producer.
     fs.rmSync(path.join(tempDir, 'pending-logical-series-import-v1.json'), { force: true });
     const memItem = { series_id: validSeries.series_id, producer_id: 'prod-1', terrarium_id: 'allowed-terra', recorded_label: 'temp', reason: 'restore', linked_at_ms: 100 };
     const memItemHash = logical.sha256(logical.canonicalBytes(memItem));
@@ -508,20 +532,22 @@ describe('V9 logical series browser routes & service', () => {
     const memDocRaw = { ...memPayload }; delete memDocRaw.document_sha256;
     const memDocHash = logical.sha256(logical.canonicalBytes(memDocRaw));
     const memDoc = { ...memPayload, document_sha256: memDocHash };
-    expect(v8Preview.previewLogicalMetadata(logical.canonicalBytes(memDoc))).toMatchObject({ memberships_add: 1 });
-    const memStage = v8Service.applyLogicalMetadata({
+    activeDocument = memDoc;
+    expect(currentPreview.previewLogicalMetadata(logical.canonicalBytes(memDoc))).toMatchObject({ detached_memberships: 1 });
+    const memStage = currentService.applyLogicalMetadata({
       document: memDoc,
       document_sha256: memDoc.document_sha256,
-      confirmation_code: logical.importConfirmationCode(memDoc.document_sha256)
+      confirmation_code: currentCanonical.importConfirmationCodeV2(memDoc.document_sha256)
     });
-    expect(memStage).toMatchObject({ status: 'pending_staged' });
+    expect(memStage).toMatchObject({ replayed: false });
+    db.close();
 
     fs.rmSync(tempDir, { recursive: true, force: true });
 
-    // 2. V9 apply audit and onAuditError for rename, reassign, assign, moveDestination, and apply
+    // 2. Audit and onAuditError remain post-commit for each current operation.
     let auditErrors = [];
     const v9AuditService = createSensorAssignmentBrowserService({
-      runtimeSchema: 'v9',
+      runtimeSchema: 'v10',
       controlsEnabled: true,
       referenceZoneId: 'ambient',
       ensureReferenceZone: () => {},
@@ -529,12 +555,13 @@ describe('V9 logical series browser routes & service', () => {
       authorityService: {
         beginMaintenance: jest.fn(), holdMaintenance: jest.fn(), releaseMaintenance: jest.fn()
       },
+      withLogicalImportMaintenance: (_metadata, callback) => callback(),
       withAssignmentRequest: fn => fn({
         renameLogicalSeries: () => ({ result: 'renamed' }),
         reassign: () => ({ result: 'transition' }),
         assign: () => ({ result: 'transition' }),
         moveDestination: () => ({ result: 'transition' }),
-        applyLogicalSeriesMetadata: () => ({ result: 'applied' })
+        applyLogicalSeriesMetadataV10: () => ({ result: 'applied' })
       }),
       audit: () => { throw new Error('audit failed'); },
       onAuditError: (err) => { auditErrors.push(err); }
@@ -552,7 +579,7 @@ describe('V9 logical series browser routes & service', () => {
       previewLogicalMetadata: jest.fn(() => ({ status: 'previewed' })),
       applyLogicalMetadata: jest.fn(() => ({ status: 'applied' }))
     };
-    const router = createSensorAssignmentBrowserRouter({ service: mockService, runtimeSchema: 'v9' });
+    const router = createSensorAssignmentBrowserRouter({ service: mockService, runtimeSchema: 'v10' });
 
     // Mount router in a raw express app to test express buffer / string / error handler branches
     const directApp = express();
@@ -628,20 +655,21 @@ describe('V9 logical series browser routes & service', () => {
     errHandler(null, {}, mockRes, nextSpy);
     expect(nextSpy).toHaveBeenCalled();
 
-    // Service dependency checks for stagePendingLogicalMetadata
+    // Current import dependency check: filesystem-only predecessor staging cannot substitute for a coordinator.
     const noFsService = createSensorAssignmentBrowserService({
-      runtimeSchema: 'v8', controlsEnabled: true, authorityDir: '/tmp',
+      runtimeSchema: 'v10', controlsEnabled: true, authorityDir: '/tmp',
       authorityService: { beginMaintenance: jest.fn(), holdMaintenance: jest.fn(), releaseMaintenance: jest.fn() }
     });
     expect(() => noFsService.applyLogicalMetadata({ document: doc, document_sha256: doc.document_sha256, confirmation_code: logical.importConfirmationCode(doc.document_sha256) })).toThrow(
-      expect.objectContaining({ code: 'SENSOR_ASSIGNMENT_V8_UNAVAILABLE' })
+      expect.objectContaining({ code: 'SENSOR_COORDINATOR_UNAVAILABLE' })
     );
 
     // previewLogicalMetadata with only withAssignmentRequest (no withAssignmentReadOnlyRequest)
     const readOnlyFallbackService = createSensorAssignmentBrowserService({
       controlsEnabled: true,
+      withLogicalImportMaintenance: (_metadata, callback) => callback(),
       authorityService: { beginMaintenance: jest.fn(), holdMaintenance: jest.fn(), releaseMaintenance: jest.fn() },
-      withAssignmentRequest: fn => fn({ previewLogicalSeriesMetadata: () => ({ status: 'previewed-ro' }) })
+      withAssignmentRequest: fn => fn({ previewLogicalSeriesMetadataV10: () => ({ status: 'previewed-ro' }) })
     });
     expect(readOnlyFallbackService.previewLogicalMetadata(doc)).toEqual({ status: 'previewed-ro' });
   });
@@ -704,5 +732,24 @@ describe('V9 logical series browser routes & service', () => {
         expect.objectContaining({ code: 'SENSOR_ASSIGNMENT_CONTROLS_FLAG_INVALID' })
       );
     }
+
+    const v9PreviewService = { previewLogicalMetadata: jest.fn(() => ({ status: 'previewed-v9' })) };
+    const v9PreviewApp = app(v9PreviewService, 'v9', true);
+    const canonical = require('../lib/sensor-logical-series-canonical');
+    const payload = {
+      format: 'gaia-sensor-logical-series',
+      version: 1,
+      generated_at: '2026-08-23T00:00:00.000Z',
+      source_schema: 9,
+      series: [],
+      name_events: [],
+      rename_requests: [],
+      name_reservations: [],
+      memberships: []
+    };
+    const doc = { ...payload, document_sha256: canonical.sha256(canonical.canonicalBytes(payload)) };
+    const previewRes = await request(v9PreviewApp).post('/api/sensors/logical-series/import/preview').send(doc);
+    expect(previewRes.status).toBe(200);
+    expect(v9PreviewService.previewLogicalMetadata).toHaveBeenCalledWith(expect.any(Buffer));
   });
 });

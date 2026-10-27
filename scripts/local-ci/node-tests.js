@@ -4,12 +4,41 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { randomUUID } = require('crypto');
+const { randomUUID, createHash } = require('crypto');
 const { createCoverageMap } = require('istanbul-lib-coverage');
+const { createDiagnosticRetention } = require('./diagnostic-retention');
 const { COVERAGE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage } = require('./node-coverage');
 const { coverageInventory } = require('./node-coverage-inventory');
+const { parseTestReport } = require('../detect-flaky-tests');
 
 const JEST_MAX_WORKERS = 4;
+const NATIVE_SEED = 42;
+
+// Keep only bounded, pseudonymous outcomes. Raw Jest JSON can contain failure
+// messages, source excerpts and fixture data and must never be published/retained.
+function captureNativeReport({ root, runDir, result, io, logger }) {
+  const raw = path.join(runDir, 'native-jest-report.json');
+  try {
+    const report = parseTestReport(raw, 'jest', [], { root });
+    const failed = report.testCases.some(test => test.status === 'failed');
+    const incomplete = Boolean(result.error || result.signal || ![0, 1].includes(result.status) || report.error ||
+      report.infrastructureFailure || (result.status !== 0 && !failed) || (result.status === 0 && failed));
+    const testCases = report.testCases.slice(-200).map(test => ({
+      testId: `jest:${createHash('sha256').update(test.testId).digest('hex')}`,
+      status: test.status, durationMs: test.durationMs, seed: String(NATIVE_SEED),
+      incompleteIdentity: incomplete || test.incompleteIdentity === true,
+      ...(test.identityReason ? { identityReason: test.identityReason } : {})
+    }));
+    io.writeFileSync(path.join(runDir, 'native-jest-outcomes.json'), JSON.stringify({ version: 1, testCases }), { flag: 'wx', mode: 0o600 });
+    io.writeFileSync(path.join(root, '.local-ci-tmp/gate-native-jest.json'),
+      JSON.stringify({ version: 1, directory: path.basename(runDir) }), { flag: 'wx', mode: 0o600 });
+    if (report.error) logger.error('Native Jest diagnostic unavailable (missing, unsafe or invalid report).');
+  } catch (_) { logger.error('Native Jest diagnostic persistence unavailable. Gate result unchanged.'); }
+  finally {
+    try { io.rmSync(raw, { force: true }); }
+    catch (_) { logger.error('Native Jest diagnostic cleanup unavailable.'); }
+  }
+}
 
 function testArguments(args) {
   if (!Array.isArray(args)) throw new Error('INVALID_TEST_ARGUMENTS');
@@ -71,9 +100,60 @@ function reportLock(root, io) {
   };
 }
 
-/** Executes exactly one Jest test child plus one public --showConfig query (no tests).
- * Focused requests still enforce both coverage contracts but
- * never publish a full-run receipt. Only full successful runs replace conventional reports.
+function runFocusedDiagnostic({ root, scratch, args, fsImpl, spawn, logger, jestBin }) {
+  const diagScratch = path.join(scratch, 'node-diagnostics');
+  const retention = createDiagnosticRetention({ scratchDir: diagScratch, fsImpl, prefix: 'node-coverage-' });
+  const handle = retention.allocate();
+  const runDir = handle.runDir;
+  const runId = handle.runId;
+
+  logger.log(`\n================================================================================`);
+  logger.log(`[focused-test] Diagnostic run (${runId}): focused test diagnostic`);
+  logger.log(`[focused-test] Full-inventory coverage judgment skipped; full-run receipt not published.`);
+  logger.log(`================================================================================\n`);
+
+  const command = [
+    jestBin,
+    ...args,
+    `--maxWorkers=${JEST_MAX_WORKERS}`,
+    '--coverage=false',
+    '--coverageThreshold={}',
+    `--coverageDirectory=${runDir}`
+  ];
+  const result = spawn(process.execPath, command, { cwd: root, stdio: 'inherit', env: process.env });
+  if (result.error || result.signal || result.status !== 0) {
+    retention.completeRun(runId, { status: 'failed', hasEvidence: true });
+    logger.error(`[focused-test] Diagnostic run (${runId}) failed; evidence retained at ${runDir}`);
+    return {
+      exitCode: 1,
+      fullRun: false,
+      runDir,
+      cleanup: { removed: false, runId, retained: true }
+    };
+  }
+
+  const evaluation = { pass: true, fullRun: false, runId, focused: true, errors: [] };
+  fsImpl.writeFileSync(path.join(runDir, 'node-policy.json'), JSON.stringify(evaluation, null, 2));
+
+  retention.completeRun(runId, { status: 'passed', hasEvidence: false });
+  const removeResult = retention.removeRun(runId);
+  let cleanup;
+  if (removeResult.ok) {
+    cleanup = { removed: true, runId };
+  } else {
+    const warnFn = typeof logger.warn === 'function' ? logger.warn.bind(logger) : logger.log.bind(logger);
+    warnFn(`[focused-test] Diagnostic cleanup warning: ${removeResult.reason}`);
+    cleanup = { removed: false, runId, reason: removeResult.reason };
+  }
+
+  logger.log(`[focused-test] Diagnostic run (${runId}): passed (focused diagnostic, no full-run receipt).`);
+  return { exitCode: 0, fullRun: false, runDir, evaluation, cleanup };
+}
+
+/** Executes Jest for node tests.
+ * Focused requests run as diagnostics: full-inventory coverage judgment is skipped,
+ * and no full-run receipt is published. Existing conventional coverage reports are preserved.
+ * Full runs enforce fail-closed coverage across the full source inventory and publish reports.
  * spawn and fs injection support unit tests without recursively invoking the project suite.
  */
 function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], fsImpl = fs,
@@ -82,19 +162,29 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
   let runDir;
   let reportDir;
   let lock;
+  let focused = false;
   try {
+    focused = testArguments(args);
+    const scratch = safeDirectory(root, '.local-ci-tmp', fsImpl);
+    if (focused) {
+      return runFocusedDiagnostic({ root, scratch, args, fsImpl, spawn, logger, jestBin });
+    }
+
+    runDir = fsImpl.mkdtempSync(path.join(scratch, 'node-coverage-'));
+    const runId = path.basename(runDir);
+
     lock = reportLock(root, fsImpl);
+    fsImpl.rmSync(path.join(root, '.local-ci-tmp/gate-native-jest.json'), { force: true });
     reportDir = safeDirectory(root, 'coverage', fsImpl);
     // A failed attempt cannot leave prior reports masquerading as current assurance. Removing
     // entries (rather than copying over them) also avoids following stale report symlinks.
     for (const name of fsImpl.readdirSync(reportDir)) fsImpl.rmSync(path.join(reportDir, name), { recursive: true, force: true });
-    const focused = testArguments(args);
-    const scratch = safeDirectory(root, '.local-ci-tmp', fsImpl);
-    runDir = fsImpl.mkdtempSync(path.join(scratch, 'node-coverage-'));
+
     const command = [jestBin, ...args, `--maxWorkers=${JEST_MAX_WORKERS}`, '--coverage', '--coverageProvider=babel',
       `--collectCoverageFrom=${JSON.stringify(EXPANDED_COVERAGE_GLOBS)}`, '--coverageThreshold={}',
       `--coverageDirectory=${runDir}`, '--coverageReporters=json', '--coverageReporters=text',
-      '--coverageReporters=lcov', '--coverageReporters=clover'];
+      '--coverageReporters=lcov', '--coverageReporters=clover', '--json',
+      `--outputFile=${path.join(runDir, 'native-jest-report.json')}`, `--seed=${NATIVE_SEED}`, '--showSeed'];
     const shown = spawn(process.execPath, [...command, '--showConfig'], { cwd: root, stdio: 'pipe', encoding: 'utf8', env: process.env });
     if (shown.error || shown.signal || shown.status !== 0) throw new Error('JEST_CONFIG_FAILED');
     const normalized = JSON.parse(shown.stdout);
@@ -104,6 +194,7 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
     fsImpl.writeFileSync(path.join(runDir, 'eligible-sources.json'), JSON.stringify(expectedFiles, null, 2));
     lock.assert();
     const result = spawn(process.execPath, command, { cwd: root, stdio: 'inherit', env: process.env });
+    captureNativeReport({ root, runDir, result, io: fsImpl, logger });
     lock.assert();
     if (result.error || result.signal || result.status !== 0) throw new Error('JEST_FAILED');
     const file = path.join(runDir, 'coverage-final.json');
@@ -111,7 +202,7 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
     const coverageMap = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
     if (JSON.stringify(expectedFiles) !== JSON.stringify(coverageInventory(root, fsImpl, normalized, jestBin))) throw new Error('SOURCE_INVENTORY_CHANGED');
     const evaluation = evaluateCoverage({ coverageMap, expectedFiles, policy: { ...COVERAGE_POLICY, rootDir: root } });
-    fsImpl.writeFileSync(path.join(runDir, 'node-policy.json'), JSON.stringify({ ...evaluation, fullRun: !focused, runId: path.basename(runDir) }, null, 2));
+    fsImpl.writeFileSync(path.join(runDir, 'node-policy.json'), JSON.stringify({ ...evaluation, fullRun: true, runId }, null, 2));
     if (!evaluation.pass) {
       logger.error(evaluation.errors.join('\n'));
       return { exitCode: 1, fullRun: false, runDir, evaluation };
@@ -124,20 +215,18 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
       }
     }
     fsImpl.writeFileSync(path.join(runDir, 'coverage-summary.json'), JSON.stringify(summary));
-    if (!focused) {
-      // Publish the receipt last; incomplete publication can never announce a successful full run.
-      for (const entry of fsImpl.readdirSync(runDir).filter(name => name !== 'node-policy.json')) {
-        lock.assert();
-        fsImpl.cpSync(path.join(runDir, entry), path.join(reportDir, entry), { recursive: true });
-      }
+    // Publish the receipt last; incomplete publication can never announce a successful full run.
+    for (const entry of fsImpl.readdirSync(runDir).filter(name => name !== 'node-policy.json' && name !== 'owner.json' && !name.startsWith('native-jest-'))) {
       lock.assert();
-      fsImpl.copyFileSync(path.join(runDir, 'node-policy.json'), path.join(reportDir, 'node-policy.json'));
+      fsImpl.cpSync(path.join(runDir, entry), path.join(reportDir, entry), { recursive: true });
     }
-    logger.log(`Node coverage policy passed (backend + expanded; ${focused ? 'focused, not full assurance' : 'full run'}).`);
-    return { exitCode: 0, fullRun: !focused, runDir, evaluation };
+    lock.assert();
+    fsImpl.copyFileSync(path.join(runDir, 'node-policy.json'), path.join(reportDir, 'node-policy.json'));
+    logger.log('Node coverage policy passed (backend + expanded; full run).');
+    return { exitCode: 0, fullRun: true, runDir, evaluation };
   } catch (error) {
     logger.error(`Node test validation failed: ${error.code || error.message}`);
-    if (reportDir && lock?.owned()) for (const name of ['coverage-final.json', 'coverage-summary.json', 'node-policy.json']) {
+    if (!focused && reportDir && lock?.owned()) for (const name of ['coverage-final.json', 'coverage-summary.json', 'node-policy.json']) {
       fsImpl.rmSync(path.join(reportDir, name), { force: true });
     }
     return { exitCode: 1, fullRun: false, runDir };

@@ -1,10 +1,12 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const Database = require('better-sqlite3');
 const { createSensorAuthorityGroup } = require('../lib/server-wiring/sensor-authority-group');
-const { migrateV9ToV10, canonicalImportApplicationResult, validateV10 } = require('../lib/sensor-authority-schema-v10');
+const { canonicalImportApplicationResult, validateV10 } = require('../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
 const { createV9Fixture } = require('./helpers/sensor-authority-v10-fixture');
 const {
   canonicalImportRecoveryMetadata,
@@ -61,6 +63,62 @@ function metadata(documentSha256, archiveVersion = 2) {
 }
 
 describe('sensor authority group V10 integration', () => {
+  test('export facade forwards only explicit isolated paths and all media fallbacks', () => {
+    jest.resetModules();
+    const snapshot = jest.fn(value => value);
+    const factory = jest.fn(() => ({ snapshotLogicalAuthorityForExport: snapshot }));
+    jest.doMock('../lib/sensor-logical-authority-export-maintenance', () => ({ createSensorLogicalAuthorityExportMaintenance: factory }));
+    try {
+      jest.isolateModules(() => {
+        const { createSensorAuthorityGroup: create } = require('../lib/server-wiring/sensor-authority-group');
+        for (const [env, mediaDir, options, expected] of [
+          [{}, undefined, undefined, undefined],
+          [{}, undefined, { mediaDir: '/explicit', snapshotParent: '/private' }, '/explicit'],
+          [{}, '/group', {}, '/group'],
+          [{ MEDIA_DIR: '/media' }, undefined, {}, '/media'],
+          [{ SENSOR_MEDIA_DIR: '/sensor-media' }, undefined, {}, '/sensor-media']
+        ]) {
+          const group = create({ env, mediaDir, notesDir: '/notes', fs: {}, Database });
+          const result = group.snapshotLogicalAuthorityForExport(options);
+          expect(result.mediaDir).toBe(expected);
+          expect(result.snapshotParent).toBe(options?.snapshotParent);
+          expect(factory.mock.calls.at(-1)[0].mediaDir).toBe(expected);
+        }
+      });
+    } finally {
+      jest.dontMock('../lib/sensor-logical-authority-export-maintenance');
+      jest.resetModules();
+    }
+  });
+  test('initializes fresh V10 database on startup when file does not exist', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'v10-fresh-init-'));
+    const notesDir = path.join(root, 'notes');
+    const authorityDir = path.join(root, 'authority');
+    const authDir = path.join(notesDir, 'auth');
+    fs.mkdirSync(notesDir);
+    fs.mkdirSync(authorityDir, { mode: 0o700 });
+    const freshDbPath = path.join(authorityDir, 'sensor-authority.db');
+    expect(fs.existsSync(freshDbPath)).toBe(false);
+
+    const group = createSensorAuthorityGroup({
+      env: { SENSOR_AUTHORITY_ENABLED: '1', SENSOR_AUTHORITY_DIR: authorityDir },
+      notesDir,
+      authDir,
+      registryFile: path.join(notesDir, 'terrariums.json'),
+      loadRegistry: () => ({ terrariums: [] }),
+      getRegistryTerrariums: () => [],
+      fs,
+      Database
+    });
+
+    expect(fs.existsSync(freshDbPath)).toBe(true);
+    expect(group.runtimeSchema).toBe('v10');
+    const opened = group.service.open();
+    expect(opened.pragma('user_version', { simple: true })).toBe(10);
+    opened.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
   test('default environment remains dormant', () => {
     const original = process.env.SENSOR_AUTHORITY_ENABLED;
     process.env.SENSOR_AUTHORITY_ENABLED = '0';
@@ -73,6 +131,14 @@ describe('sensor authority group V10 integration', () => {
       if (original === undefined) delete process.env.SENSOR_AUTHORITY_ENABLED;
       else process.env.SENSOR_AUTHORITY_ENABLED = original;
     }
+  });
+  test('disabled request scopes and missing registry dependencies fail closed', () => {
+    const group = createSensorAuthorityGroup({ env: {}, notesDir: '/notes', fs: {}, Database });
+    expect(() => group.withAssignmentReadOnlyRequest(() => {})).toThrow(expect.objectContaining({ code: 'SENSOR_ASSIGNMENT_V8_UNAVAILABLE' }));
+    expect(group.validateTerrarium(null)).toBe(false);
+    expect(() => group.validateTerrarium('terra')).toThrow(expect.objectContaining({ code: 'SENSOR_TERRARIUM_VALIDATOR_UNAVAILABLE' }));
+    const partial = createSensorAuthorityGroup({ env: {}, notesDir: '/notes', fs: {}, Database, loadRegistry: () => ({}) });
+    expect(() => partial.validateTerrarium('terra')).toThrow(expect.objectContaining({ code: 'SENSOR_TERRARIUM_VALIDATOR_UNAVAILABLE' }));
   });
   test('opens exact V10 request scopes, exposes projection v2, and keeps Purpose independently disabled by default', () => {
     const value = fixture();
@@ -199,9 +265,9 @@ describe('sensor authority group V10 integration', () => {
     fs.rmSync(value.tempDir, { recursive: true, force: true });
   });
 
-  test('non-V10 maintenance rejects before storage and exact release races remain blocked', () => {
+  test('disabled maintenance rejects before storage and exact release races remain blocked', () => {
     const disabled = createSensorAuthorityGroup({
-      env: { SENSOR_AUTHORITY_ENABLED: '0', SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v9' },
+      env: { SENSOR_AUTHORITY_ENABLED: '0' },
       notesDir: '/notes', authDir: '/notes/auth', fs: {}, Database
     });
     expect(() => disabled.withLogicalImportMaintenance({

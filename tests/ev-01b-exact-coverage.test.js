@@ -34,7 +34,7 @@ function adapter(overrides = {}) {
   }) };
 }
 
-test('restore lifecycle adapter closes prepared, abandon, finalize, and legacy guards', async () => {
+test('orchestrates restore lifecycle preparation, abandonment, and finalization transitions', async () => {
   const { adapter: subject, lifecycleService } = adapter();
   const entry = { buffer: Buffer.from(JSON.stringify({ residents: [{ id: 'r', name: 'R', species: 'frog' }], primary_resident_id: 'r' })) };
   const plan = { entries: { 'notes/a/enclosure_baseline.json': entry } };
@@ -69,7 +69,7 @@ test('restore staging sweep handles missing directory, interrupted incomplete lo
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('restore apply lifecycle hooks cover absent and present hooks', async () => {
+test('executes restore apply lifecycle hooks when present and safely passes when omitted', async () => {
   const base = { readZipEntryBuffer: jest.fn(), correctLegacyJsonPaths: x => ({ text: x, corrections: [] }), getRegistryTerrariums: x => x?.terrariums || [], isValidTrendDate: () => false, getLocalDateStr: () => '2026-01-01', RestorePreviewError: Error, fileTargetPath: path.join, assertNoSymlinkPathComponents: jest.fn(), assertNotAuthProtectedPath: jest.fn(), writeFileAtomic: jest.fn(), fs, path };
   const plain = createRestoreApplyEngine(base);
   await expect(plain.preflightRestoreLifecycle()).resolves.toBeNull();
@@ -94,7 +94,7 @@ test('resident restore journal enumeration fails closed on permission errors', (
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('registry plan validation closes key and target registry alternatives', () => {
+test('enforces registry plan validation against mismatched target and expected schemas', () => {
   const base = { repairIds: ['a'], expected: { a: { id: 'wrong' } }, target: { a: { id: 'a' } }, targetRegistry: { terrariums: [{ id: 'a' }] }, publication: { completed: false } };
   expect(isValidRegistryPlan(base)).toBe(false);
   expect(isValidRegistryPlan({ ...base, expected: { a: null }, target: { a: { id: 'wrong' } } })).toBe(false);
@@ -106,7 +106,7 @@ test('registry plan validation closes key and target registry alternatives', () 
   expect(isValidRegistryPlan({ ...base, repairIds: ['a'], expected: { a: null, b: null } })).toBe(false);
 });
 
-test('adapter uses null expected registry and fails closed for incomplete plans', async () => {
+test('fails closed on incomplete registry plans during restore preparation', async () => {
   const calls = [];
   const subject = createRestoreLifecycleAdapter({
     fs, lifecycleService: { assertRepairClearLocked: jest.fn(), prepareRestoreRepairLocked: jest.fn(value => calls.push(value)) },

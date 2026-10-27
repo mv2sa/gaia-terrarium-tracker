@@ -33,7 +33,7 @@ const {
 } = require('../../lib/restore-jobs');
 const { createSensorAuthorityGroup } = require('../../lib/server-wiring/sensor-authority-group');
 const { createV9Fixture } = require('../helpers/sensor-authority-v10-fixture');
-const { migrateV9ToV10 } = require('../../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10 } = require('../../scripts/sensor-authority-v10-offline-migration');
 const { createRoutesBackupFixtures } = require('../routes-backup-demo-fixtures');
 const { registerRestoreJobRoutes } = require('../../lib/restore-job-routes');
 

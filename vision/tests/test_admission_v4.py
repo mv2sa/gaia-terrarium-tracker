@@ -9,17 +9,17 @@ import cv2
 import numpy as np
 import pytest
 
-from vision.stabilization_admission import get_admission_profile, validate_perimeter_admission
-from vision.stabilization_motion_admission import ADMISSION_PROFILE_V4, create_sequence_motion_admission
+from vision.tests.references.admission import get_admission_profile, validate_perimeter_admission
+from vision.tests.references.motion import ADMISSION_PROFILE_V4, create_sequence_motion_admission
 from vision.stabilization_registration import estimate_to_reference
 from vision.tests.stabilization_test_helpers import make_textured_image
-from vision.timelapse_stabilization import (
+from vision.tests.references.stabilization import (
     ADMISSION_PROFILE_V4 as EXPORTED_V4,
 )
-from vision.timelapse_stabilization import (
+from vision.tests.references.stabilization import (
     ADMISSION_PROFILE_V5 as EXPORTED_V5,
 )
-from vision.timelapse_stabilization import plan_stabilization, stabilize_frames
+from vision.tests.references.stabilization import plan_stabilization, stabilize_frames
 
 GLOBAL_PARITY_SHA256 = "424eddc0644e032e76c1133aa99aaadbc802d86391bfebb81fdbbafd3e902ef5"
 

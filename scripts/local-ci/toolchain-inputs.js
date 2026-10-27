@@ -203,14 +203,28 @@ function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl 
     allowedRoots: [...admitted, ...SYSTEM_ROOTS], fsImpl: io, run, env, maxEntries: LIMITS.entries });
   // One bounded combined traversal is authoritative. Separate digests permit the coordinator
   // to distinguish dependency changes, but never bypass the aggregate 100k / 4 GiB limit.
-  const all = fingerprintImpl({ inputs: [...inputs, ...dependencies, ...closure], allowedRoots: admitted, limits: LIMITS, fsImpl: io });
-  const deps = fingerprintImpl({ inputs: dependencies, allowedRoots: [root], limits: LIMITS, fsImpl: io });
-  const stable = fingerprintImpl({ inputs: [...inputs, ...dependencies], allowedRoots: admitted, limits: LIMITS, fsImpl: io });
-  if (stable.digest !== preliminary.digest) throw new Error('Toolset changed during native discovery');
+  const all = fingerprintImpl({
+    inputs: [...inputs, ...dependencies, ...closure],
+    allowedRoots: admitted,
+    limits: LIMITS,
+    fsImpl: io,
+    groups: {
+      base: [...inputs, ...dependencies].map(input => input.id),
+      deps: dependencies.map(input => input.id)
+    }
+  });
+  const baseDigest = all.groups?.base?.digest || all.groups?.base;
+  if (baseDigest !== preliminary.digest) {
+    throw Object.assign(new Error('Toolset changed during native discovery: UNSTABLE'), { code: 'INPUT_FINGERPRINT_UNSTABLE' });
+  }
+  const depDigest = all.groups?.deps?.digest || all.groups?.deps;
+  const depFiles = all.groups?.deps?.files ?? 0;
+  const depBytes = all.groups?.deps?.bytes ?? 0;
   const toolchainDigest = crypto.createHash('sha256').update(JSON.stringify({ profile: 'linux-x64-v1',
     content: all.digest, classification, execution, environment: env })).digest('hex');
-  return { toolchainDigest, dependencyDigest: deps.digest, execution, dependencyRoot,
-    accounting: { files: all.files, bytes: all.bytes }, environment: env, nativeClassification: classification };
+  return { toolchainDigest, dependencyDigest: depDigest, execution, dependencyRoot,
+    accounting: { files: all.files, bytes: all.bytes, depFiles, depBytes, dependencies: { files: depFiles, bytes: depBytes } },
+    environment: env, nativeClassification: classification };
 }
 
 function resolveGateToolset({ cwd, toolRoot, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,

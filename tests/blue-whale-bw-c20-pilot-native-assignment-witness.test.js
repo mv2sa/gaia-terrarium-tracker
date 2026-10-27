@@ -323,15 +323,29 @@ describe('BW-C20:F native assignment workflow witnesses', () => {
 
   describe('logical series companion metadata', () => {
     test('export + preview tie the confirmation code to the full canonical document and refuse conflicts', () => {
-      const domain = env.createDomain(fixture.db);
+      const db = new (require('better-sqlite3'))(':memory:');
+      require('../lib/sensor-authority-current-schema').createCurrentSensorAuthoritySchema(db);
+      expect(db.prepare("SELECT COUNT(*) count FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite@_%' ESCAPE '@'").get().count).toBe(168);
+      const domain = require('../lib/sensor-assignment-domain').createSensorAssignmentDomain({ database: db, now: () => FIXED_NOW });
+      const { heldCoordinator, buildV2Document } = require('./helpers/sensor-logical-v2-domain-fixture');
+      const { importConfirmationCodeV2 } = require('../lib/sensor-logical-series-v2-canonical');
+      try {
       const document = domain.exportLogicalSeriesMetadata();
+      expect(document).toMatchObject({ version: 2, source_schema: 10 });
+      heldCoordinator(db, document);
       const preview = domain.previewLogicalSeriesMetadata(document, env.validateTerrarium);
-      expect(preview.contract_version).toBe('sensor-logical-series-import-v1');
+      expect(preview.contract_version).toBe('sensor-logical-series-import-preview-v2');
       expect(preview.document_sha256).toBe(document.document_sha256);
-      expect(preview.confirmation_code).toBe(logicalCanonical.importConfirmationCode(document.document_sha256));
+      expect(preview.confirmation_code).toBe(importConfirmationCodeV2(document.document_sha256));
+      const args = { document, document_sha256: document.document_sha256, confirmation_code: preview.confirmation_code };
+      expect(domain.applyLogicalSeriesMetadata(args, env.validateTerrarium).replayed).toBe(false);
+      expect(domain.applyLogicalSeriesMetadata(args, env.validateTerrarium).replayed).toBe(true);
+      const proofBefore = db.prepare('SELECT * FROM sensor_logical_import_applications').all();
+      expect(proofBefore).toHaveLength(1);
 
       // Unknown explicit terrarium is rejected before any ledger advance
-      const baseSeries = document.series[0];
+      const baseSeries = buildV2Document({ seriesSpecs: [{ series_id: 'series-11111111-1111-4111-8111-111111111111',
+        terrarium_id: TERRARIUM, recorded_label: 'temp', name: 'Temp', purpose: 'Ambient', status: 'active', created_at_ms: 100 }] }).value.series[0];
       const foreignSeriesPayload = { ...baseSeries, terrarium_id: 'rogue-unknown' };
       delete foreignSeriesPayload.entry_sha256;
       const foreignSeries = { ...foreignSeriesPayload, entry_sha256: logicalCanonical.sha256(logicalCanonical.canonicalBytes(foreignSeriesPayload)) };
@@ -339,41 +353,37 @@ describe('BW-C20:F native assignment workflow witnesses', () => {
       const foreignReservation = { ...foreignReservationPayload, entry_sha256: logicalCanonical.sha256(logicalCanonical.canonicalBytes(foreignReservationPayload)) };
       const unknownPayload = {
         format: document.format, version: document.version, generated_at: document.generated_at, source_schema: document.source_schema,
-        series: [foreignSeries], name_events: [], rename_requests: [], name_reservations: [foreignReservation], memberships: []
+        series: [foreignSeries], name_events: [], rename_requests: [], purpose_events: [], purpose_requests: [], name_reservations: [foreignReservation], memberships: []
       };
       const unknownDoc = { ...unknownPayload, document_sha256: logicalCanonical.sha256(logicalCanonical.canonicalBytes(unknownPayload)) };
       const cursorBefore = env.cursor();
+      heldCoordinator(db, unknownDoc);
+      const currentStoreBefore = db.serialize();
       expect(() => domain.previewLogicalSeriesMetadata(unknownDoc, env.validateTerrarium))
         .toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_TERRARIUM_UNKNOWN' }));
       expect(env.cursor()).toEqual(cursorBefore);
+      expect(db.serialize()).toEqual(currentStoreBefore);
+      expect(db.prepare('SELECT * FROM sensor_logical_import_applications').all()).toEqual(proofBefore);
 
       // Wrong document hash is rejected
       const tampered = { ...document, document_sha256: 'f'.repeat(64) };
       expect(() => domain.previewLogicalSeriesMetadata(tampered, env.validateTerrarium))
-        .toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_SERIES_INVALID' }));
+        .toThrow(expect.objectContaining({ code: 'SENSOR_LOGICAL_IMPORT_INVALID' }));
+      expect(db.prepare('SELECT * FROM sensor_logical_import_applications').all()).toEqual(proofBefore);
+      expect(db.serialize()).toEqual(currentStoreBefore);
+      } finally { db.close(); }
     });
 
-    test('apply on the pilot V11 fixture reports the exact V9 precondition without ledger advance', () => {
+    test('pilot V11 rejects current export, preview and apply at the schema boundary without ledger advance', () => {
       const domain = env.createDomain(fixture.db);
-      const document = domain.exportLogicalSeriesMetadata();
-      const preview = domain.previewLogicalSeriesMetadata(document, env.validateTerrarium);
+      expect(fixture.db.pragma('user_version', { simple: true })).toBe(11);
       const cursorBefore = env.cursor();
       const journalBefore = env.journalRecords().length;
-
-      // LEGACY V9 apply refusal, NOT a positive native current-import claim: the pilot fixture
-      // is V11 while applyLogicalSeriesMetadata validates a V9 schema. This records the exact
-      // precondition refusal rather than substituting DML; the guard stays strict and the
-      // paired V10 native-import boundary is qualified separately.
-      let refusal = null;
-      try {
-        env.runDomain('apply-metadata', txDomain => txDomain.applyLogicalSeriesMetadata({
-          document, document_sha256: document.document_sha256, confirmation_code: preview.confirmation_code
-        }, env.validateTerrarium));
-      } catch (error) { refusal = error; }
-
-      expect(refusal).not.toBeNull();
-      expect(refusal.code).toBe('SENSOR_LOGICAL_IMPORT_INVALID');
-      expect(refusal.message).toMatch(/not V9/i);
+      for (const invoke of [() => domain.exportLogicalSeriesMetadata(),
+        () => domain.previewLogicalSeriesMetadata(null, env.validateTerrarium),
+        () => env.runDomain('apply-metadata', txDomain => txDomain.applyLogicalSeriesMetadata(null, env.validateTerrarium))]) {
+        expect(invoke).toThrow(expect.objectContaining({ code: 'SENSOR_AUTHORITY_SCHEMA_VERSION_INVALID', message: 'Sensor authority database must be schema version 10.' }));
+      }
       expect(env.cursor()).toEqual(cursorBefore);
       expect(env.journalRecords().length).toBe(journalBefore);
       expect(fixture.db.prepare('SELECT count(*) c FROM _bw_tx_touches').get().c).toBe(0);

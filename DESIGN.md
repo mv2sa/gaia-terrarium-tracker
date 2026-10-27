@@ -339,15 +339,15 @@ See [Settings and demo](docs/features/settings-and-demo.md) for Hydra navigation
 
 ## Visual regression workflow
 
-`npm run test:visual` targets `/style-guide` at desktop `1280x900` and mobile `390x844`. It is non-gating in the first Picasso pass.
+`npm run test:visual` targets `/style-guide` at desktop `1280x900` and mobile `390x844` and is blocking locally. Screenshot tolerances are `0.005` for style-guide suites and `0.02` for application suites.
 
-`npm run test:smoke` runs the dashboard critical-tab Playwright smoke with Local Auth disabled and isolated `tests/.tmp/smoke` data directories. It checks the live dashboard tabs — Reports, Timeline, Uploads, Trends, and Settings — with functional selectors and fails on browser console errors or page errors. Chart.js 4.5.1 is exact-pinned and served from `/vendor/chart.umd.min.js`; smoke tests use that real local runtime and stub only external fonts. `npm run check:vendor-chart` verifies the committed browser bundle is byte-identical to the installed package. If Chromium is unavailable, the smoke self-skips and should be rerun after `npx playwright install chromium`.
+`npm run test:smoke` runs functional dashboard journeys with Local Auth disabled and isolated per-worker data, failing on browser console/page errors. Screenshot comparisons run separately under single-worker visual configurations. Chart.js 4.5.1 is exact-pinned and served from `/vendor/chart.umd.min.js`; smoke uses that real runtime and stubs only external fonts. `npm run check:vendor-chart` verifies its bytes. Missing Chromium fails explicitly; prepare the controlled toolset rather than silently skipping coverage.
 
 `npm run test:arcadia:browser` runs the authenticated populated-dashboard critical journey in a separate empty-mount server. It provisions Arcadia through the public lifecycle API, exercises Reports, Timeline, Uploads, Trends, Residents & Care, a sandbox mutation, and confirmed reset, while blocking non-local browser requests.
 
-`npm run test:arcadia:visual` uses the same isolated server and captures populated Arcadia report, observation, sensor-trend, and resident surfaces at desktop and mobile widths. Trends baselines must render the session workspace's complete synthetic JSONL telemetry (all configured `(terrarium, label)` series and daily variation), not a sparse live/Pi fallback. It runs in the non-blocking visual burn-in job until its baselines demonstrate the same stability as the semantic journey.
+`npm run test:arcadia:visual` captures populated Arcadia report, observation, sensor-trend, and resident surfaces at desktop and mobile widths using an isolated server. Trends baselines render the workspace's complete synthetic JSONL telemetry (all configured `(terrarium, label)` series and daily variation), not a sparse live/Pi fallback. It is blocking locally, not a burn-in warning.
 
-Husky's pre-push hook runs `npm run test:browser:pre-push`, which serializes the smoke, Arcadia browser, standard visual, and Arcadia visual suites with one worker. This provides a blocking local browser and screenshot gate while CI visual regression remains in burn-in; intentional baseline changes still require reviewing the screenshot diff before pushing.
+Husky pre-push requires the exact-candidate `npm run ci:all` gate or its valid receipt. All four visual commands (standard, Arcadia, Evergreen, settings) are blocking and single-worker; hosted CI only verifies receipts. Settings comparisons use `playwright.settings-visual.config.js`. Intentional baseline changes still require screenshot-diff review before pushing.
 
 When a visual change is intentional and the local Playwright stack runs successfully:
 

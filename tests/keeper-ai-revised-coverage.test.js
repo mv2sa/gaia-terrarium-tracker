@@ -5,8 +5,8 @@ const { dateBounds, priority, createOmissionLedger } = require('../lib/keeper-ai
 const { buildReportProjection } = require('../lib/keeper-ai/report-projection');
 const { extractSignedNumbers, verifyNumericFacts, verifyAnswerNumericClaims } = require('../lib/keeper-ai/safety-quantity');
 
-describe('Keeper AI Revised Strict Coverage Suite', () => {
-  describe('evidence-value: omitted array bounds and nested note omissions', () => {
+describe('Keeper AI evidence projection and quantity safety contracts', () => {
+  describe('Evidence value array boundary omission and nested note scrubbing', () => {
     test('copyEvidenceValue tracks from and to date bounds in omitted array tails', () => {
       const omittedEvents = [];
       const arrayWithDates = [
@@ -47,7 +47,7 @@ describe('Keeper AI Revised Strict Coverage Suite', () => {
     });
   });
 
-  describe('projection-budget: dateBounds ordering and priority classification', () => {
+  describe('Projection budget date bounds ordering and priority classification', () => {
     test('dateBounds handles items with descending and out-of-order dates', () => {
       const items = [
         { date: '2026-10-15' },
@@ -83,7 +83,7 @@ describe('Keeper AI Revised Strict Coverage Suite', () => {
     });
   });
 
-  describe('report-projection: prompt limit bytes enforcement', () => {
+  describe('Report projection prompt byte limit enforcement', () => {
     test('buildReportProjection throws PROJECTION_TOO_LARGE when essential lines exceed PROMPT_LIMIT_BYTES', () => {
       // Large scope name in report header makes lines exceed PROMPT_LIMIT_BYTES (32000)
       const hugeReport = {
@@ -103,7 +103,7 @@ describe('Keeper AI Revised Strict Coverage Suite', () => {
     });
   });
 
-  describe('safety-quantity: fahrenheit canonical unit and schedule clock validation', () => {
+  describe('Safety quantity unit normalization and schedule time verification', () => {
     test('extractSignedNumbers converts fahrenheit to f unit', () => {
       const numbers = extractSignedNumbers('Target was 85fahrenheit during day.');
       expect(numbers).toHaveLength(1);

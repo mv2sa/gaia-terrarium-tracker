@@ -29,8 +29,17 @@ describe('coverage-ignore guard', () => {
       expect(msgs(guard.findFileViolations('lib/a.js', '/* istanbul ignore next -- r */\nmodule.exports.createX = async function (d) {};'))).toContain('function/class');
     });
 
-    it('does NOT flag an ignore before an arrow assignment (narrow default-param use)', () => {
+    it('flags an ignore before an arrow function assignment (closing whole-function loophole)', () => {
       const v = guard.findFileViolations('lib/services/x.js', '/* istanbul ignore next -- default is defensive */\nconst expectValue = (a, b, points = 5) => a + points;');
+      expect(msgs(v)).toContain('precedes a function/class declaration');
+      const v2 = guard.findFileViolations('lib/services/x.js', '/* istanbul ignore next -- reason */\nexports.fn = (a) => a;');
+      expect(msgs(v2)).toContain('precedes a function/class declaration');
+      const v3 = guard.findFileViolations('lib/services/x.js', '/* istanbul ignore next -- reason */\nlet fn = async (a) => a;');
+      expect(msgs(v3)).toContain('precedes a function/class declaration');
+    });
+
+    it('does NOT flag a narrow default-param ignore inside the parameter list', () => {
+      const v = guard.findFileViolations('lib/services/x.js', 'const expectValue = (a, b, /* istanbul ignore next -- default is defensive */ points = 5) => a + points;');
       expect(v).toEqual([]);
     });
 
@@ -83,6 +92,63 @@ describe('coverage-ignore guard', () => {
       expect(r.violations.length).toBeGreaterThanOrEqual(2);
       // the public/app file must not be scanned
       expect(msgs(r.violations)).not.toContain('public/app');
+    });
+
+    it('enforces ratcheted ceiling on total JS ignores', () => {
+      const files = [];
+      const content = '/* istanbul ignore next -- reason */\nconst x = 1;\n';
+      // Create content with 126 ignores
+      let text = '';
+      for (let i = 0; i < 126; i++) {
+        text += `/* istanbul ignore next -- reason ${i} */\nconst x${i} = 1;\n`;
+      }
+      const r = guard.checkCoverageIgnores({
+        files: ['lib/a.js'],
+        readFile: () => text
+      });
+      expect(r.ok).toBe(false);
+      expect(msgs(r.violations)).toContain('exceeds ratcheted ceiling (125)');
+    });
+
+    it('enforces Python pragma checks and ceiling', () => {
+      // Clean python files with justified pragmas
+      const cleanPython = 'try:\n  import foo\nexcept ImportError:  # pragma: no cover\n  import bar\n';
+      const cleanResult = guard.checkCoverageIgnores({
+        files: ['sensors/a.py', 'vision/b.py'],
+        readFile: () => cleanPython
+      });
+      expect(cleanResult.ok).toBe(true);
+      expect(cleanResult.counts.pythonPragmas).toBe(2);
+
+      // Unjustified pragma
+      const unjustifiedPy = 'x = 1  # pragma: no cover\n';
+      const unResult = guard.checkCoverageIgnores({
+        files: ['sensors/bad.py'],
+        readFile: () => unjustifiedPy
+      });
+      expect(unResult.ok).toBe(false);
+      expect(msgs(unResult.violations)).toContain('has no justification');
+
+      // Pragma before function def (whole-function ignore)
+      const funcPy = 'def compute():  # pragma: no cover -- why\n  return 1\n';
+      const funcResult = guard.checkCoverageIgnores({
+        files: ['sensors/func.py'],
+        readFile: () => funcPy
+      });
+      expect(funcResult.ok).toBe(false);
+      expect(msgs(funcResult.violations)).toContain('whole-function ignore');
+
+      // Exceeding Python ceiling (10)
+      let manyPragmas = '';
+      for (let i = 0; i < 11; i++) {
+        manyPragmas += `try:\n  import f${i}\nexcept ImportError:  # pragma: no cover\n  import b${i}\n`;
+      }
+      const manyResult = guard.checkCoverageIgnores({
+        files: ['sensors/many.py'],
+        readFile: () => manyPragmas
+      });
+      expect(manyResult.ok).toBe(false);
+      expect(msgs(manyResult.violations)).toContain('exceeds ratcheted ceiling (10)');
     });
   });
 

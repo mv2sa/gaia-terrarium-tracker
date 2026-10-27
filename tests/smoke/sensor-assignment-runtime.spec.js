@@ -43,17 +43,22 @@ function smokeResidentBaseline() {
 function seedSmokeWorkspace() {
   const notesDir = getSmokeNotesDir();
   const timelapseDir = getSmokeTimelapseDir();
-  fs.rmSync(notesDir, { recursive: true, force: true });
-  fs.rmSync(timelapseDir, { recursive: true, force: true });
-  fs.mkdirSync(path.join(notesDir, smokeTerrarium.id, 'observations'), { recursive: true });
-  fs.mkdirSync(path.join(notesDir, smokeTerrarium.id, 'photos'), { recursive: true });
+  // Reset only fixture data; never wipe the live server's data root or upload staging.
+  fs.mkdirSync(notesDir, { recursive: true });
   fs.mkdirSync(timelapseDir, { recursive: true });
+
+  const terrariumDir = path.join(notesDir, smokeTerrarium.id);
+  if (fs.existsSync(terrariumDir)) {
+    fs.rmSync(terrariumDir, { recursive: true, force: true });
+  }
+  fs.mkdirSync(path.join(terrariumDir, 'observations'), { recursive: true });
+  fs.mkdirSync(path.join(terrariumDir, 'photos'), { recursive: true });
   fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify({
     default_terrarium: smokeTerrarium.id,
     terrariums: [smokeTerrarium]
   }, null, 2));
   fs.writeFileSync(
-    path.join(notesDir, smokeTerrarium.id, 'enclosure_baseline.json'),
+    path.join(terrariumDir, 'enclosure_baseline.json'),
     JSON.stringify(smokeResidentBaseline(), null, 2)
   );
 }
@@ -130,14 +135,10 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
   for (const viewport of VIEWPORTS) {
     test(`V8 map with exact headers proves persistent visible Channel/Terrarium/Label labels and invalid-label first focus (${viewport.name})`, async ({}, testInfo) => {
       const chromiumPath = chromium.executablePath();
-      test.skip(!fs.existsSync(chromiumPath), `Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
-
-      let browser;
-      try {
-        browser = await chromium.launch();
-      } catch (error) {
-        test.skip(true, `Chromium could not launch in this environment: ${error.message}`);
+      if (!fs.existsSync(chromiumPath)) {
+        throw new Error(`Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
       }
+      const browser = await chromium.launch();
 
       seedSmokeWorkspace();
 
@@ -237,14 +238,10 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
 
     test(`V9 controls-off map with logical-series available and controls disabled plus delayed non-empty scan (${viewport.name})`, async ({}, testInfo) => {
       const chromiumPath = chromium.executablePath();
-      test.skip(!fs.existsSync(chromiumPath), `Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
-
-      let browser;
-      try {
-        browser = await chromium.launch();
-      } catch (error) {
-        test.skip(true, `Chromium could not launch in this environment: ${error.message}`);
+      if (!fs.existsSync(chromiumPath)) {
+        throw new Error(`Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
       }
+      const browser = await chromium.launch();
 
       seedSmokeWorkspace();
 
@@ -371,9 +368,6 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         // Now resolve delayed scan
         resolveScanPromise();
 
-        // Wait a short time for scan processing to finish
-        await page.waitForTimeout(100);
-
         // Re-verify after delayed non-empty scan
         await expect(body).toContainText('Upper ledge');
         await expect(row.locator('.sensor-series-purpose')).toBeVisible();
@@ -405,14 +399,10 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
 
     test(`V9 controls-on proves logical row actions, visible Change connection Channel label, delayed suggestion, and invalid Rename focus (${viewport.name})`, async ({}, testInfo) => {
       const chromiumPath = chromium.executablePath();
-      test.skip(!fs.existsSync(chromiumPath), `Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
-
-      let browser;
-      try {
-        browser = await chromium.launch();
-      } catch (error) {
-        test.skip(true, `Chromium could not launch in this environment: ${error.message}`);
+      if (!fs.existsSync(chromiumPath)) {
+        throw new Error(`Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
       }
+      const browser = await chromium.launch();
 
       seedSmokeWorkspace();
 
@@ -591,9 +581,10 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
 
     test(`V10 Purpose edit success, validation, stale review, exact requests, and focus (${viewport.name})`, async ({}, testInfo) => {
       const chromiumPath = chromium.executablePath();
-      test.skip(!fs.existsSync(chromiumPath), `Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
-      let browser;
-      try { browser = await chromium.launch(); } catch (error) { test.skip(true, `Chromium could not launch in this environment: ${error.message}`); }
+      if (!fs.existsSync(chromiumPath)) {
+        throw new Error(`Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
+      }
+      const browser = await chromium.launch();
       seedSmokeWorkspace();
       const context = await browser.newContext({ baseURL: testInfo?.project?.use?.baseURL || process.env.SMOKE_BASE_URL, viewport });
       await stubExternalAssets(context);

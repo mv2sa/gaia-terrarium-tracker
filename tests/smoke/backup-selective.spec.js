@@ -7,9 +7,15 @@ const { migrateLegacyOccupancy } = require('../../lib/occupancy-authority');
 
 function seed() {
   const notes = getSmokeNotesDir();
-  // Reset only this fixture's notes, never the worker root: staging siblings belong to the
+  // Reset only this fixture's notes, never the live server's data root: staging siblings belong to the
   // already-running real server and must survive between the viewport journeys.
-  fs.rmSync(notes, { recursive: true, force: true });
+  fs.mkdirSync(notes, { recursive: true });
+  for (const id of ['smoke-enclosure', 'unselected-zone', 'room-reference']) {
+    const dir = path.join(notes, id);
+    if (fs.existsSync(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
   fs.mkdirSync(path.join(notes, 'smoke-enclosure', 'observations'), { recursive: true });
   const resident = { id: 'synthetic-resident', name: 'Fern', species: 'Synthetic species', gender: 'unknown_unsexed', gender_confirmed: false, active: true };
   const baseline = migrateLegacyOccupancy({ baseline: { resident, residents: [resident], primary_resident_id: resident.id, care_profiles: [], care_sheet: '', general_instructions: '', enclosure: {}, soil: {}, environment_targets: {}, schedules: {}, cleanup_crew: {}, plants: {} }, installationTimezone: 'Etc/UTC', migrationInstant: '2020-01-01T00:00:00.000Z' });

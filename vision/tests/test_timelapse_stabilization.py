@@ -19,6 +19,7 @@ from vision.stabilization_registration import (
 )
 from vision.tests.stabilization_test_helpers import make_textured_image
 from vision.timelapse_stabilization import _validate_frames, stabilize_frames
+from vision.tests.references.stabilization import stabilize_frames as reference_stabilize
 
 
 def _grid_points(width: int, height: int, cols: int, rows: int) -> np.ndarray:
@@ -481,17 +482,17 @@ def test_stabilize_frames_geometry_mismatch_and_aliasing():
     assert res["frames"][0] is img_480 and res["frames"][1] is img_481
     res["matrices"][0][0][0] = 777.0
     assert res["matrices"][1][0][0] == 1.0
-    assert stabilize_frames([img_480, img_481])["matrices"][0][0][0] == 1.0
+    assert reference_stabilize([img_480, img_481])["matrices"][0][0][0] == 1.0
 
 
 def test_stabilize_frames_poor_reference_and_all_identity():
     flat = np.full((100, 100, 3), 128, np.uint8)
-    res = stabilize_frames([flat, flat])
+    res = reference_stabilize([flat, flat])
     assert res["status"] == "bypassed" and res["reason"] == "poor_reference"
     assert res["viewport"] == [0, 0, 100, 100] and res["frames"][0] is flat
 
     img = make_textured_image(320, 240)
-    res_id = stabilize_frames([img, img])
+    res_id = reference_stabilize([img, img])
     assert res_id["status"] == "aligned"
     assert res_id["matrices"] == [identity_matrix(), identity_matrix()]
     assert res_id["viewport"] == [0, 0, 320, 240] and res_id["retained_area"] == 1.0
@@ -501,7 +502,7 @@ def test_stabilize_frames_poor_reference_and_all_identity():
 def test_stabilize_frames_unsupported_frame_bypass_and_crop_budget():
     img = make_textured_image(320, 240)
     spun = cv2.warpAffine(img, cv2.getRotationMatrix2D((160, 120), 45, 1.0), (320, 240))
-    res = stabilize_frames([img, spun])
+    res = reference_stabilize([img, spun])
     assert res["status"] == "bypassed" and res["reason"] is not None
     assert res["viewport"] == [0, 0, 320, 240] and res["retained_area"] == 1.0
 
@@ -509,7 +510,7 @@ def test_stabilize_frames_unsupported_frame_bypass_and_crop_budget():
     moved = cv2.warpAffine(img_big, np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 0.5]], np.float32), (640, 480),
                            borderMode=cv2.BORDER_REFLECT)
     # Exercise the crop contract independently of the new admission experiment.
-    res_crop = stabilize_frames([img_big, moved], profile={"min_retained_area": 0.99999},
+    res_crop = reference_stabilize([img_big, moved], profile={"min_retained_area": 0.99999},
                                 admission_profile={"version": 2})
     assert res_crop["status"] == "bypassed" and res_crop["reason"] == "crop_budget_exceeded"
     assert res_crop["viewport"] == [0, 0, 640, 480]
@@ -519,7 +520,7 @@ def test_stabilize_frames_successful_alignment():
     img = make_textured_image(640, 480)
     moved = cv2.warpAffine(img, np.array([[1.0, 0.0, 1.0], [0.0, 1.0, 0.5]], np.float32), (640, 480),
                            borderMode=cv2.BORDER_REFLECT)
-    res = stabilize_frames([img, moved], admission_profile={"version": 2})
+    res = reference_stabilize([img, moved], admission_profile={"version": 2})
     assert res["status"] == "aligned" and res["retained_area"] >= 0.90
     assert len(res["frames"]) == 2
     vw, vh = res["viewport"][2], res["viewport"][3]

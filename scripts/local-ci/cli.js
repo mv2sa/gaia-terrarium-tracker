@@ -22,6 +22,19 @@ const {
 
 const COMMANDS_BY_ID = new Map(ALL_STAGE_COMMANDS.map(command => [command.id, command]));
 
+function helpText() {
+  return [
+    'Local validation (authoritative): npm run ci:all [-- --force --scratch-parent /private/disk]',
+    `Diagnostic stage: npm run ci:<stage> (${STAGE_ORDER.join(', ')})`,
+    'Focused Jest diagnostic: npm test -- tests/<file>.test.js',
+    'Bounded flake diagnostic: node scripts/detect-flaky-tests.js --runs=3 --seed=42 <test-files>',
+    'Test hygiene diagnostic: node scripts/check-test-hygiene.js <test-files>',
+    'Partial stages, focused tests, previews and flake hunts never issue a full-gate receipt.',
+    'Provisioning is separate: node scripts/local-ci/toolset-prepare.js --help',
+    'See docs/operations/testing.md for prerequisites, evidence limits and owner acceptance.'
+  ].join('\n');
+}
+
 // Reads a "--flag <value>" space-form value without ever silently treating a missing value as
 // "flag not passed" (the previous bug): a missing next token, an empty string, or a token that
 // itself looks like another flag (e.g. `--only --keep-going`) are all rejected as "missing value"
@@ -448,6 +461,11 @@ function main({
   nowIso = () => new Date().toISOString()
   ,ensureFullGateImpl = ensureFullGate
 } = {}) {
+  if (argv.includes('--help') || argv.includes('-h')) {
+    logger.log(helpText());
+    exit(0);
+    return;
+  }
   const reportFailure = createFailureReporter({
     logger,
     exit,
@@ -520,6 +538,7 @@ function main({
 }
 
 module.exports = {
+  helpText,
   parseArgs,
   resolveRequestedStages,
   computeDisclosure,

@@ -6,6 +6,11 @@ what the gates are. These are the traps that cost a full re-run when discovered 
 
 ## Establish exact full-gate acceptance before merge
 
+For focused diagnostics use `npm test -- tests/<file>.test.js`; this does not publish a full-run
+receipt. Use `npm run ci:<stage>` for one diagnostic stage, `npm run test:flake-hunt -- --help`
+for bounded repeat/shuffle diagnostics, and `npm run ci:all` for authoritative acceptance.
+See [testing operations](../operations/testing.md) for prerequisites and evidence limits.
+
 `npm run ci:all` remains the pre-merge gate because this repository intentionally has **no automatic
 `pull_request` CI**. The local candidate policy (EX-02) uses the same coordinator for this command and
 pre-push: only verified exact full-gate success can be reused. Run it before the first commit when
@@ -16,16 +21,15 @@ practical; `--force` reruns, while identical-tree commits alone do not invalidat
 
 Local commit checks are cheap and staged-aware: whitespace, project docs, design review and baseline
 freeze via direct Node checkers. Pre-push checks each actual outgoing commit/base context and then
-requires full-gate acceptance, including all three blocking visuals. Budget time for a complete
+requires full-gate acceptance, including all four blocking visual commands. Budget time for a complete
 run on a receipt miss; short timeouts can interrupt validation. Focused checks are not full proof.
 
 ## `DESIGN_REVIEWED=1` is correct for non-visual edits to design-affecting files
 
 `check:design` treats a wider set of files as design-affecting than most contributors expect:
-all of `public/**/*.js|css|html`, plus `tests/visual/`, the Vite/Vitest/Playwright configs,
-`lib/services/auth.js`, and — surprisingly — `DESIGN.md`, `AGENTS.md`, and
-`.github/copilot-instructions.md`. Editing any of them demands either a staged `DESIGN.md` or
-`DESIGN_REVIEWED=1`.
+all of `public/**/*.js|css|html`, plus `tests/visual/`, Vite/Playwright configs,
+`lib/services/auth.js`, and `DESIGN.md`. Editing any of them demands either a staged `DESIGN.md` or
+`DESIGN_REVIEWED=1`. Non-visual Vitest configuration and agent-governance files do not trigger it.
 
 `DESIGN.md` sits at its **shrink-only** 400-line ratchet, and feature UI contracts are
 deliberately delegated to `docs/features/`. So when a change touches a design-affecting file
@@ -46,7 +50,9 @@ a budget ceiling. Material reductions should lower stale ceilings.
 
 ## New files under `lib/`, `routes/`, or `vision/` need full-branch tests in the same change
 
-Backend coverage is 100% on `lib/**` + `routes/**`, and `vision/` is 100% including branches.
+Backend core and all `routes/**` require 100% coverage; only explicitly classified composition
+glue uses 98% statements/functions/lines and 95% branches. Security wiring stays core.
+`vision/` requires 100% including branches.
 The usual miss is defensive code: an unreachable-looking `throw`, a rethrow of a non-`ENOENT`
 error, a `catch` that returns a fallback. Cover them through the public API with injected
 fakes; blanket ignores and baseline entries are forbidden.

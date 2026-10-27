@@ -21,6 +21,7 @@ const {
   createBackupArchive
 } = require('../lib/backup-export');
 const { readZipEntryBuffer, listZipEntries } = require('../lib/archive-helper');
+const { createLegacyV1BackupFixture } = require('./helpers/legacy-v1-backup-fixture');
 
 const tempRoots = [];
 
@@ -318,12 +319,14 @@ describe('backup-export', () => {
     });
     expect(archive.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(archive.manifest.files.map(file => file.path)).toEqual([
-      'notes/primary/config.json',
-      'notes/terrariums.json'
+      'notes/terrariums.json',
+      'notes/manual/photos/skip.jpg',
+      'notes/primary/config.json'
     ]);
     const entries = await listZipEntries(archive.buffer);
     expect(entries.map(entry => entry.name).sort()).toEqual([
       BACKUP_MANIFEST_ENTRY,
+      'notes/manual/photos/skip.jpg',
       'notes/primary/config.json',
       'notes/terrariums.json'
     ]);
@@ -385,10 +388,10 @@ describe('backup-export', () => {
     expect(archiving).toMatchObject({
       filesProcessed: 2,
       filesTotal: 2,
-      bytesTotal: Buffer.byteLength('{"ok":true}') + Buffer.byteLength(JSON.stringify(registry)),
+      bytesTotal: Buffer.byteLength(JSON.stringify(archive.manifest, null, 2)),
       currentItem: BACKUP_MANIFEST_ENTRY
     });
-    expect(archiving.excludedRoots).toEqual([{ root: 'auth/', reason: 'auth-safety-checklist-state' }]);
+    expect(archiving.excludedRoots).toEqual([{ root: 'auth/', reason: 'not-listed-in-terrariums-json' }]);
   });
 
   test('excludes auth.db and auth sidecar files from the backup archive', async () => {
@@ -415,18 +418,49 @@ describe('backup-export', () => {
     expect(names).not.toContain('notes/auth/oracle-ledger.json');
     expect(names).not.toContain('notes/setup-token.txt');
     expect(archive.manifest.excluded_roots).toEqual(expect.arrayContaining([
-      { root: 'auth/', reason: 'auth-safety-checklist-state' },
-      { root: 'setup-token.txt', reason: 'auth-safety-checklist-state' }
+      { root: 'auth/', reason: 'not-listed-in-terrariums-json' },
+      { root: 'setup-token.txt', reason: 'root-file-not-in-backup-scope' }
     ]));
   });
 
-  test('creates an empty backup archive with only a manifest for missing notes dir', async () => {
-    const archive = await createBackupArchive({ notesDir: path.join(tempDir(), 'missing'), registry });
-    expect(archive.manifest.files).toEqual([]);
-    expect(archive.manifest.excluded_roots).toEqual([]);
-    const entries = await listZipEntries(archive.buffer);
-    expect(entries.map(entry => entry.name)).toEqual([BACKUP_MANIFEST_ENTRY]);
-    expect((await createBackupArchive()).manifest.files).toEqual([]);
+  test('rejects missing registry bytes or an empty registry instead of producing a V1 fallback', async () => {
+    await expect(createBackupArchive({ notesDir: path.join(tempDir(), 'missing'), registry })).rejects.toMatchObject({ code: 'BACKUP_V2_MANIFEST_INVALID' });
+    await expect(createBackupArchive()).rejects.toMatchObject({ code: 'BACKUP_EXPORT_STAGING_UNSAFE' });
+  });
+
+  test('snapshotBaselineFiles supports stageBaseline callbacks for JSON+Markdown, care files, and legacy Markdown-only roots', async () => {
+    const { snapshotBaselineFiles } = require('../lib/backup-export');
+    const root = tempDir();
+    const dualRegistry = {
+      default_terrarium: 'primary',
+      terrariums: [
+        { id: 'primary', name: 'Primary', role: 'animal', has_camera: true, has_sensors: true },
+        { id: 'legacy-md', name: 'Legacy MD', role: 'animal', has_camera: true, has_sensors: true }
+      ]
+    };
+    writeFile(path.join(root, 'terrariums.json'), JSON.stringify(dualRegistry));
+    writeFile(path.join(root, 'primary', 'enclosure_baseline.json'), '{"schema_version":2}');
+    writeFile(path.join(root, 'primary', 'enclosure_baseline.txt'), '# Primary\n');
+    writeFile(path.join(root, 'primary', 'care', 'resident-weights.jsonl'), '{"weight_g":42}\n');
+    writeFile(path.join(root, 'legacy-md', 'enclosure_baseline.txt'), '# Legacy Markdown Only\n');
+
+    const staged = [];
+    const result = await snapshotBaselineFiles([], root, {
+      buffer: false,
+      registry: dualRegistry,
+      stageBaseline: async file => {
+        staged.push(file.relativePath);
+        return { ...file, staged: true };
+      }
+    });
+
+    expect(staged.sort()).toEqual([
+      'legacy-md/enclosure_baseline.txt',
+      'primary/care/resident-weights.jsonl',
+      'primary/enclosure_baseline.json',
+      'primary/enclosure_baseline.txt'
+    ]);
+    expect(result.every(item => item.staged === true)).toBe(true);
   });
 
   // BW-00 (docs/projects/project-blue-whale.md) characterizes and freezes the current v1
@@ -544,7 +578,7 @@ describe('backup-export', () => {
       writeFile(path.join(root, 'terrariums.json'), JSON.stringify(registry));
       const before = fs.readFileSync(obsPath);
 
-      const archive = await createBackupArchive({ notesDir: root, registry });
+      const archive = await createLegacyV1BackupFixture({ notesDir: root, registry });
 
       expect(fs.readFileSync(obsPath).equals(before)).toBe(true);
       expect(archive.manifest.files.map(file => file.path)).toContain(`notes/${obsRelative}`);

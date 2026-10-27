@@ -123,11 +123,36 @@ function copyDependencies(source, destination, expectedDigest) {
   if (dependencyFingerprint(destination) !== expectedDigest) throw new Error('Snapshot dependencies differ.');
 }
 
+function candidateSourceBytes(cwd, candidate) {
+  if (Number.isSafeInteger(candidate.sourceBytes) && candidate.sourceBytes >= 0) {
+    return candidate.sourceBytes;
+  }
+  let total = 0;
+  if (Array.isArray(candidate.entries)) {
+    for (const entry of candidate.entries) {
+      if (Number.isSafeInteger(entry.size) && entry.size >= 0) {
+        total += entry.size;
+      } else if (cwd && typeof entry.path === 'string') {
+        try {
+          const stat = fs.lstatSync(path.join(cwd, entry.path));
+          total += stat.size;
+        } catch {
+          // ignore unreadable/missing entry in fallback
+        }
+      }
+    }
+  }
+  return total;
+}
+
 function createCandidateSnapshot({ cwd, candidate, scratchParent }) {
   if (candidate.entries.some(entry => entry.path.startsWith('.local-ci-tmp/') || entry.path.startsWith('node_modules/'))) {
     throw new Error('Generated/dependency roots must not be tracked.');
   }
-  const directory = privateDirectory(cwd, candidate, scratchParent, candidate.accounting?.bytes || 0);
+  const depBytes = candidate.accounting?.depBytes ?? candidate.accounting?.dependencies?.bytes ?? (candidate.dependencyRoot ? (candidate.accounting?.bytes || 0) : 0);
+  const sourceBytes = candidateSourceBytes(cwd, candidate);
+  const requiredBytes = depBytes + sourceBytes;
+  const directory = privateDirectory(cwd, candidate, scratchParent, requiredBytes);
   const checkout = path.join(directory, 'checkout');
   const cleanup = () => fs.rmSync(directory, { recursive: true });
   try {

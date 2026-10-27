@@ -58,7 +58,9 @@ test.each([['--runTestsByPath', 'a.test.js'], ['-t', 'one'], ['--testNamePattern
   const result = runNodeTests({ rootDir: root, args, spawn: fakeJest(), logger });
   expect(result.exitCode).toBe(0); expect(result.fullRun).toBe(false);
   expect(fs.existsSync(path.join(root, 'coverage/node-policy.json'))).toBe(false);
-  expect(JSON.parse(fs.readFileSync(path.join(result.runDir, 'node-policy.json'))).fullRun).toBe(false);
+  expect(result.evaluation.fullRun).toBe(false);
+  expect(result.cleanup.removed).toBe(true);
+  expect(fs.existsSync(path.join(result.runDir, 'node-policy.json'))).toBe(false);
 });
 test.each([['--coverage=false'], ['--config', 'evil'], ['--watch'], ['--passWithNoTests'], ['--testNamePattern'], ['--testNamePattern='], ['']].map(args => [args]))('rejects unsafe or incomplete arguments: %j', args => {
   const spawn = fakeJest(); expect(runNodeTests({ rootDir: root, args, spawn, logger }).exitCode).toBe(1); expect(spawn).not.toHaveBeenCalled();
@@ -103,11 +105,29 @@ test('fresh map must be a regular run-owned file and source paths must remain lo
 
 function realFixture(kind) {
   // A separate tiny checkout with no repository config/setup; this never runs the root suite.
-  const backend = kind === 'backend' ? 'module.exports = x => x ? 1 : 2;' : 'module.exports = () => 1;';
+  const backend = kind === 'backend'
+    ? `module.exports = x => {
+  let s = 0;
+  if (x > 0) s++; else s--;
+  if (x > 1) s++; else s--;
+  if (x > 2) s++; else s--;
+  if (x > 3) s++; else s--;
+  if (x > 4) s++; else s--;
+  if (x > 5) s++; else s--;
+  if (x > 6) s++; else s--;
+  if (x > 7) s++; else s--;
+  if (x > 8) s++; else s--;
+  if (x === 42) s++; else s--;
+  return s;
+};`
+    : 'module.exports = () => 1;';
   fs.writeFileSync(path.join(root, 'lib/a.js'), backend);
   const extra = Array.from({ length: 20 }, (_, i) => `exports.f${i} = () => ${i};`).join('\n');
   fs.writeFileSync(path.join(root, 'scripts/extra.js'), extra);
-  fs.writeFileSync(path.join(root, 'sample.test.js'), `test('tiny', () => { expect(require('./lib/a')(true)).toBe(1); ${kind === 'backend' ? "Object.values(require('./scripts/extra')).forEach(fn => fn()); require('./server');" : ''} });`);
+  fs.writeFileSync(path.join(root, 'sample.test.js'), `test('tiny', () => {
+    const f = require('./lib/a');
+    ${kind === 'backend' ? "f(10); f(-1); Object.values(require('./scripts/extra')).forEach(fn => fn()); require('./server');" : 'expect(f()).toBe(1);'}
+  });`);
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ jest: { testEnvironment: 'node', testMatch: ['**/sample.test.js'] } }));
 }
 test.each(['backend', 'expanded'])('tiny real Jest proves independent %s failure with fresh unexecuted instrumentation', kind => {
@@ -218,15 +238,18 @@ test('contending run cannot clear reports or launch Jest while the owner is test
     if (!args.includes('--showConfig')) during.push(runNodeTests({ rootDir: root, spawn: contender, logger }));
     return child(node, args, options);
   };
+  let publishedMap;
+  let copiedMap;
   const io = { ...fs, copyFileSync(source, target) {
     if (target.endsWith('node-policy.json')) {
-      const map = fs.readFileSync(path.join(root, 'coverage/coverage-final.json'));
+      copiedMap = fs.readFileSync(path.join(root, 'coverage/coverage-final.json'));
       during.push(runNodeTests({ rootDir: root, spawn: contender, logger }));
-      expect(fs.readFileSync(path.join(root, 'coverage/coverage-final.json'))).toEqual(map);
+      publishedMap = fs.readFileSync(path.join(root, 'coverage/coverage-final.json'));
     }
     return fs.copyFileSync(source, target);
   } };
   const owner = runNodeTests({ rootDir: root, spawn, fsImpl: io, logger });
+  expect(publishedMap).toEqual(copiedMap);
   expect(owner.exitCode).toBe(0); expect(during.map(r => r.exitCode)).toEqual([1, 1]); expect(contender).not.toHaveBeenCalled();
   expect(JSON.parse(fs.readFileSync(path.join(root, 'coverage/node-policy.json'))).runId).toBe(path.basename(owner.runDir));
   expect(fs.existsSync(path.join(root, '.node-coverage.lock'))).toBe(false);

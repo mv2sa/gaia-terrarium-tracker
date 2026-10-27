@@ -112,6 +112,7 @@ describe('BW07 backup through actual server composition', () => {
       SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v10',
       SENSOR_AUTHORITY_ARCHIVE_ENABLED: '1',
       SENSOR_RECOVERY_ROOT: recoveryRoot,
+      SENSOR_HISTORY_SOURCE: 'pi',
       BACKUP_EXPORT_STAGING_DIR: makeDirectory(root, 'export-staging'),
       BACKUP_RESTORE_STAGING_DIR: makeDirectory(root, 'restore-staging'),
       PORT: '0'
@@ -150,6 +151,7 @@ describe('BW07 backup through actual server composition', () => {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const result = await client.get(`/api/backup/export/jobs/${jobId}`);
       if (result.body.status === 'ready' || result.body.status === 'failed') return result.body;
+      // @hygiene-exempt: fixed-sleep (backup export polling interval)
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     throw new Error('Composed backup export did not reach a terminal phase.');

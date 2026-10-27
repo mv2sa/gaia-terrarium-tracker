@@ -3,15 +3,25 @@
 const path = require('path');
 const { createCoverageMap } = require('istanbul-lib-coverage');
 
+const GLUE_POLICY = Object.freeze({ statements: 98, branches: 95, functions: 98, lines: 98 });
 const COVERAGE_POLICY = Object.freeze({
   backend: Object.freeze({ statements: 100, branches: 100, functions: 100, lines: 100 }),
-  expanded: Object.freeze({ statements: 46, branches: 41, functions: 52, lines: 47 })
+  glue: GLUE_POLICY,
+  expanded: Object.freeze({ statements: 90, branches: 85, functions: 90, lines: 90 })
 });
 const EXPANDED_COVERAGE_GLOBS = Object.freeze(['server.js', 'lib/**/*.js', 'routes/**/*.js', 'scripts/**/*.js']);
+// Positive, source-reviewed exceptions only. runtime-context merely freezes and
+// forwards injected dependencies; it makes no authorization/response decisions.
+// Route mounting, application middleware, recovery and security stay core.
+const REVIEWED_GLUE_FILES = new Set(['lib/runtime-context.js']);
 const metrics = ['statements', 'branches', 'functions', 'lines'];
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const eligible = file => file === 'server.js' || /^(?:lib|routes|scripts)\/.+\.js$/.test(file);
 const backend = file => /^(?:lib|routes)\/.+\.js$/.test(file);
+
+function isGlue(file) {
+  return REVIEWED_GLUE_FILES.has(file);
+}
 
 function relativeFile(file, root) {
   if (typeof file !== 'string' || !file || file.includes('\0') || file.includes('\\')) throw new Error('INVALID_COVERAGE_PATH');
@@ -88,11 +98,19 @@ function validateFile(data, file) {
  */
 function evaluateCoverage({ coverageMap, expectedFiles, policy = COVERAGE_POLICY }) {
   const errors = [];
-  const groups = { backend: null, expanded: null };
+  const groups = { backend: null, glue: null, expanded: null };
   try {
     if (!record(policy)) throw new Error('INVALID_COVERAGE_POLICY');
     const root = path.resolve(policy.rootDir || process.cwd());
-    for (const group of Object.keys(groups)) {
+    const effectivePolicy = {
+      ...policy,
+      backend: policy.backend || COVERAGE_POLICY.backend,
+      glue: policy.glue || GLUE_POLICY,
+      expanded: policy.expanded || COVERAGE_POLICY.expanded
+    };
+    const requiredGroups = ['backend', 'expanded'];
+    if (policy.glue !== undefined) requiredGroups.push('glue');
+    for (const group of requiredGroups) {
       if (!record(policy[group]) || metrics.some(metric => !Number.isFinite(policy[group][metric]) ||
           policy[group][metric] < 0 || policy[group][metric] > 100)) throw new Error('INVALID_COVERAGE_POLICY');
     }
@@ -107,7 +125,7 @@ function evaluateCoverage({ coverageMap, expectedFiles, policy = COVERAGE_POLICY
     // Accept the library CoverageMap as well as Jest's plain coverage-final.json object.
     const raw = typeof coverageMap?.toJSON === 'function' ? coverageMap.toJSON() : coverageMap;
     if (!record(raw)) throw new Error('INVALID_COVERAGE_MAP');
-    const maps = { backend: createCoverageMap({}), expanded: createCoverageMap({}) };
+    const maps = { backend: createCoverageMap({}), glue: createCoverageMap({}), expanded: createCoverageMap({}) };
     const seen = new Set();
     for (const [key, entry] of Object.entries(raw)) {
       const file = relativeFile(key, root);
@@ -119,22 +137,35 @@ function evaluateCoverage({ coverageMap, expectedFiles, policy = COVERAGE_POLICY
       if (!eligible(file)) continue;
       if (!expected.has(file)) throw new Error('UNEXPECTED_COVERAGE_SOURCE');
       maps.expanded.addFileCoverage({ ...data, path: file });
-      if (backend(file)) maps.backend.addFileCoverage({ ...data, path: file });
+      if (backend(file)) {
+        if (isGlue(file)) maps.glue.addFileCoverage({ ...data, path: file });
+        else maps.backend.addFileCoverage({ ...data, path: file });
+      }
     }
     for (const file of expected) if (!seen.has(file)) errors.push(`MISSING_COVERAGE_SOURCE: ${file}`);
+    const glueExpected = Array.from(expected).some(isGlue);
     for (const [name, map] of Object.entries(maps)) {
       const summary = map.getCoverageSummary().toJSON();
-      groups[name] = { files: map.files().length, summary, thresholds: { ...policy[name] }, pass: true };
-      if (!map.files().length || metrics.every(metric => summary[metric].total === 0) ||
+      const groupPolicy = effectivePolicy[name];
+      groups[name] = { files: map.files().length, summary, thresholds: { ...groupPolicy }, pass: true };
+      if (!map.files().length) {
+        if (name !== 'glue' || glueExpected) {
+          errors.push(`EMPTY_OR_INVALID_GROUP: ${name}`);
+          groups[name].pass = false;
+        }
+        continue;
+      }
+      if (metrics.every(metric => summary[metric].total === 0) ||
           metrics.some(metric => !Number.isSafeInteger(summary[metric].total) || !Number.isSafeInteger(summary[metric].covered))) {
         errors.push(`EMPTY_OR_INVALID_GROUP: ${name}`);
         groups[name].pass = false;
+        continue;
       }
       for (const metric of metrics) {
         const value = summary[metric];
         if (value.total === 0) continue; // Istanbul's empty-metric convention; files are still required.
-        if (value.pct < policy[name][metric]) {
-          errors.push(`COVERAGE_THRESHOLD: ${name}.${metric} ${value.pct} < ${policy[name][metric]}`);
+        if (value.pct < groupPolicy[metric]) {
+          errors.push(`COVERAGE_THRESHOLD: ${name}.${metric} ${value.pct} < ${groupPolicy[metric]}`);
           groups[name].pass = false;
         }
       }
@@ -145,4 +176,4 @@ function evaluateCoverage({ coverageMap, expectedFiles, policy = COVERAGE_POLICY
   return { pass: errors.length === 0, groups, errors };
 }
 
-module.exports = { COVERAGE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage };
+module.exports = { COVERAGE_POLICY, GLUE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage, isGlue };

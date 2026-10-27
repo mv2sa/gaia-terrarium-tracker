@@ -250,4 +250,173 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
       expect(gate).not.toHaveBeenCalled();
     });
   });
+
+  describe('in-process capture boundary reuse and mutation rejection', () => {
+    it('custom gate returning verifiedCandidate does not authorize reuse and rejects working tree mutation', async () => {
+      const initialCandidate = capture({ cwd });
+      // Injected custom gate edits working tree, but forges/returns the old valid candidate
+      const forgedGate = jest.fn(async () => {
+        fs.writeFileSync(path.join(cwd, 'source.js'), 'tampered by gate\n');
+        return {
+          success: true,
+          candidateTree: tree,
+          fingerprint: initialCandidate.fingerprint,
+          verifiedCandidate: initialCandidate
+        };
+      });
+      await expect(runPrePush({
+        ...options,
+        captureCandidateImpl: capture,
+        ensureFullGateImpl: forgedGate
+      })).rejects.toThrow(/Index and working/);
+      expect(forgedGate).toHaveBeenCalledTimes(1);
+    });
+
+    it('custom gate returning verifiedCandidate does not authorize reuse and rejects index/base mutation', async () => {
+      const initialCandidate = capture({ cwd });
+      const otherTree = git('write-tree');
+      const otherCommit = git('commit-tree', otherTree, '-m', 'forged-remote-advance');
+      const forgedGate = jest.fn(async () => {
+        git('update-ref', 'refs/remotes/origin/master', otherCommit);
+        return {
+          success: true,
+          candidateTree: tree,
+          fingerprint: initialCandidate.fingerprint,
+          verifiedCandidate: initialCandidate
+        };
+      });
+      await expect(runPrePush({
+        ...options,
+        captureCandidateImpl: capture,
+        ensureFullGateImpl: forgedGate
+      })).rejects.toThrow(/Candidate changed during pre-push validation/);
+      expect(forgedGate).toHaveBeenCalledTimes(1);
+    });
+
+    it('builtin defaultEnsureFullGate path reuses in-process verified candidate reducing pre-push capture count to 1', async () => {
+      const fullGate = require('../scripts/local-ci/full-gate');
+      const candidateInputs = require('../scripts/local-ci/candidate-inputs');
+      let captureCount = 0;
+      const originalCapture = candidateInputs.captureCandidate;
+      const captureSpy = jest.spyOn(candidateInputs, 'captureCandidate').mockImplementation((...args) => {
+        captureCount++;
+        return originalCapture({
+          toolchain: () => ({ digest: 'tools', browserRoot: '/unused' }),
+          dependencies: () => 'deps',
+          ...args[0]
+        });
+      });
+      const gateSpy = jest.spyOn(fullGate, 'ensureFullGate').mockImplementation(async opts => {
+        const c = capture({ cwd: opts.cwd });
+        return {
+          success: true,
+          candidateTree: tree,
+          fingerprint: c.fingerprint,
+          verifiedCandidate: c
+        };
+      });
+      try {
+        const result = await runPrePush({
+          cwd,
+          input: update(),
+          contextChecksImpl: async () => ({ ok: true })
+          // omit captureCandidateImpl and ensureFullGateImpl to exercise the builtin default path
+        });
+        expect(result.ok).toBe(true);
+        expect(gateSpy).toHaveBeenCalledTimes(1);
+        // Only 1 capture in pre-push before; post-gate reuses verifiedCandidate from builtin gate
+        expect(captureCount).toBe(1);
+      } finally {
+        captureSpy.mockRestore();
+        gateSpy.mockRestore();
+      }
+    });
+
+    it('rejects index mutation between pre-push start and gate', async () => {
+      const initialCandidate = capture({ cwd });
+      const contextMutateIndex = jest.fn(async () => {
+        fs.writeFileSync(path.join(cwd, 'source.js'), 'module.exports = 3;\n');
+        git('add', 'source.js');
+        return { ok: true };
+      });
+      // Gate captures fresh state after context checks and returns its verified candidate
+      const gateObservingMutated = jest.fn(async () => {
+        const mutated = capture({ cwd });
+        return { success: true, candidateTree: mutated.candidateTree, fingerprint: mutated.fingerprint, verifiedCandidate: mutated };
+      });
+      await expect(runPrePush({
+        ...options,
+        captureCandidateImpl: capture,
+        contextChecksImpl: contextMutateIndex,
+        ensureFullGateImpl: gateObservingMutated
+      })).rejects.toThrow(/Full gate did not return verified success|Candidate changed/);
+    });
+
+    it('rejects working tree mutation between pre-push start and gate', async () => {
+      const contextMutateWorking = jest.fn(async () => {
+        fs.writeFileSync(path.join(cwd, 'source.js'), 'unstaged change\n');
+        return { ok: true };
+      });
+      await expect(runPrePush({
+        ...options,
+        captureCandidateImpl: capture,
+        contextChecksImpl: contextMutateWorking,
+        ensureFullGateImpl: () => ensureFullGate({
+          cwd, capture, snapshot: () => ({ cwd, verify: () => {}, cleanup: () => {} })
+        })
+      })).rejects.toThrow(/Index and working|Full gate did not return verified success/);
+    });
+
+    it('rejects comparison base mutation between pre-push start and gate', async () => {
+      const otherTree = git('write-tree');
+      const otherCommit = git('commit-tree', otherTree, '-m', 'remote-advance');
+      const contextMutateBase = jest.fn(async () => {
+        git('update-ref', 'refs/remotes/origin/master', otherCommit);
+        return { ok: true };
+      });
+      const gateObservingBaseChange = jest.fn(async () => {
+        const mutated = capture({ cwd });
+        return { success: true, candidateTree: tree, fingerprint: mutated.fingerprint, verifiedCandidate: mutated };
+      });
+      await expect(runPrePush({
+        ...options,
+        captureCandidateImpl: capture,
+        contextChecksImpl: contextMutateBase,
+        ensureFullGateImpl: gateObservingBaseChange
+      })).rejects.toThrow(/Candidate changed during pre-push validation/);
+    });
+
+    it('receipt cache hit still fresh validates candidate against disk and fails on mutation', async () => {
+      const store = {
+        locked: false,
+        lock: () => () => {},
+        read: jest.fn(),
+        invalidate: jest.fn(),
+        publish: jest.fn()
+      };
+      const candidate = capture({ cwd });
+      store.read.mockReturnValue({
+        version: 1, status: 'passed', runId: 'prior-run',
+        fingerprint: candidate.fingerprint, candidateTree: candidate.candidateTree,
+        sourceDigest: candidate.sourceDigest, policyDigest: candidate.policyDigest,
+        dependencyDigest: candidate.dependencyDigest, toolchainDigest: candidate.toolchainDigest,
+        environmentDigest: candidate.environmentDigest, comparisonBase: candidate.comparisonBase,
+        startedAt: 1000, endedAt: 1200, bootId: 'boot',
+        commands: [{ id: 'test', status: 'pass' }]
+      });
+
+      // Valid unchanged candidate reuses receipt and returns verifiedCandidate
+      const reuseGate = opts => ensureFullGate({
+        ...opts, capture, commands: ['test'], storeFactory: () => store, getBootId: () => 'boot', now: () => 1500,
+        snapshot: () => ({ cwd, verify: () => {}, cleanup: () => {} })
+      });
+      const valid = await runPrePush({ ...options, ensureFullGateImpl: reuseGate });
+      expect(valid.ok).toBe(true);
+      expect(valid.gate.reused).toBe(true);
+
+      // Mutated candidate on disk fails receipt verification despite cached receipt
+      fs.writeFileSync(path.join(cwd, 'source.js'), 'mutated after receipt\n');
+      await expect(runPrePush({ ...options, ensureFullGateImpl: reuseGate })).rejects.toThrow(/Index and working/);
+    });
+  });
 });

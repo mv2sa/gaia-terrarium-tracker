@@ -82,7 +82,13 @@ async function runPrePush({
     throw new Error(`Full gate did not return verified success for the outgoing tree${result?.error ? `: ${result.error}` : ''}`);
   }
   // Check again after the gate: a gate must never validate a different tree due to an edit race.
-  const after = await captureCandidateImpl({ cwd });
+  // Reuse is restricted strictly to the builtin defaultEnsureFullGate boundary with the default
+  // capture context; injected custom gates (even if providing verifiedCandidate) must always
+  // trigger a fresh capture to detect mutations.
+  const canReuse = ensureFullGateImpl === defaultEnsureFullGate
+    && captureCandidateImpl === defaultCaptureCandidate
+    && Boolean(result?.verifiedCandidate);
+  const after = canReuse ? result.verifiedCandidate : await captureCandidateImpl({ cwd });
   if (!after || after.candidateTree !== tree || after.fingerprint !== candidate.fingerprint) {
     throw new Error('Candidate changed during pre-push validation');
   }
@@ -96,4 +102,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseUpdates, runPrePush };
+module.exports = { parseUpdates, runPrePush, defaultCaptureCandidate, defaultEnsureFullGate };

@@ -19,14 +19,14 @@ const fs = require('fs');
 const { execFileSync } = require('child_process');
 
 const SCANNED_PREFIXES = ['lib/', 'routes/'];
+const PYTHON_PREFIXES = ['sensors/', 'vision/'];
+const MAX_JUSTIFIED_IGNORES = 125;
+const MAX_PYTHON_PRAGMAS = 10;
 
-// Matches the start of a function/class declaration or a `= function` expression assignment — i.e.
-// ignoring the "next" node here would suppress a whole function/factory, not a single branch. This
-// is deliberately limited to named `function`/`class` declarations and `= function` expressions
-// (the factory pattern the project actually uses, e.g. `function createXService(deps) {`). Arrow
-// assignments (`const x = (…) => …`) are intentionally NOT treated as whole-function ignores,
-// because a narrow ignore of a default-parameter branch legitimately sits before one.
-const FUNCTION_DECLARATION = /^(?:(?:module\.)?exports(?:\.[A-Za-z_$][\w$]*)?\s*=\s*(?:async\s+)?function\b|(?:export\s+)?(?:default\s+)?(?:async\s+)?function\b|(?:export\s+)?class\b|(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?function\b)/;
+// Matches the start of a function/class declaration, a `= function` expression assignment, or an
+// arrow function declaration/assignment — i.e. ignoring the "next" node here suppresses an entire
+// function/factory rather than a narrow branch.
+const FUNCTION_DECLARATION = /^(?:(?:export\s+)?(?:default\s+)?(?:async\s+)?function\b|(?:export\s+)?class\b|(?:(?:module\.)?exports(?:\.[A-Za-z_$][\w$]*)?|(?:export\s+)?(?:const|let|var)\s+[A-Za-z_$][\w$]*)\s*=\s*(?:(?:async\s+)?function\b|(?:async\s*)?(?:\((?:[^()]*|\([^()]*\))*\)|[A-Za-z_$][\w$]*)\s*=>))/;
 
 function normalizePath(file) {
   return String(file || '').replace(/\\/g, '/').replace(/^\.\//, '');
@@ -41,6 +41,10 @@ function defaultTrackedFiles({ execImpl = execFileSync } = {}) {
 
 function scannedFiles(files) {
   return files.filter(f => f.endsWith('.js') && SCANNED_PREFIXES.some(p => f.startsWith(p)));
+}
+
+function scannedPythonFiles(files) {
+  return files.filter(f => f.endsWith('.py') && PYTHON_PREFIXES.some(p => f.startsWith(p)));
 }
 
 // Strip leading whitespace and any immediately-following comments so we can inspect the next real code.
@@ -58,6 +62,18 @@ function nextCode(source) {
 
 function lineOf(content, index) {
   return content.slice(0, index).split('\n').length;
+}
+
+function countFileIgnores(content) {
+  const patterns = [
+    /\/\*\s*(istanbul|c8|v8)\s+ignore\s+(file|next|if|else|start|stop)\b([\s\S]*?)\*\//g,
+    /\/\/[ \t]*(istanbul|c8|v8)\s+ignore\s+(file|next|if|else|start|stop)\b([^\n]*)/g
+  ];
+  let count = 0;
+  for (const pattern of patterns) {
+    while (pattern.exec(content)) count++;
+  }
+  return count;
 }
 
 function findFileViolations(file, content) {
@@ -90,12 +106,77 @@ function findFileViolations(file, content) {
   return violations;
 }
 
+function findPythonFileViolations(file, content) {
+  const violations = [];
+  const lines = content.split('\n');
+  let pragmaCount = 0;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const match = /#\s*pragma:\s*no cover\b(.*)/.exec(line);
+    if (!match) continue;
+    pragmaCount++;
+    const trailing = match[1] || '';
+    const isJustified = /^\s*(--|:|-)\s*\S/.test(trailing) || line.includes('except ImportError:');
+    if (!isJustified) {
+      violations.push({
+        file,
+        line: index + 1,
+        message: `# pragma: no cover at ${file}:${index + 1} has no justification — add \`-- <why this branch is genuinely unreachable>\`.`
+      });
+    }
+    const beforeComment = line.slice(0, match.index).trim();
+    if (/^(?:async\s+)?def\b|class\b/.test(beforeComment)) {
+      violations.push({
+        file,
+        line: index + 1,
+        message: `# pragma: no cover at ${file}:${index + 1} precedes a function/class declaration (whole-function ignore).`
+      });
+    }
+  }
+  return { violations, pragmaCount };
+}
+
 function checkCoverageIgnores({ files, readFile = f => fs.readFileSync(f, 'utf8') } = {}) {
   const violations = [];
+  let totalJsIgnores = 0;
+  let totalPythonPragmas = 0;
+
   for (const file of scannedFiles(files)) {
-    violations.push(...findFileViolations(file, readFile(file)));
+    const content = readFile(file);
+    violations.push(...findFileViolations(file, content));
+    totalJsIgnores += countFileIgnores(content);
   }
-  return { ok: violations.length === 0, violations };
+
+  for (const file of scannedPythonFiles(files)) {
+    const content = readFile(file);
+    const { violations: pyViolations, pragmaCount } = findPythonFileViolations(file, content);
+    violations.push(...pyViolations);
+    totalPythonPragmas += pragmaCount;
+  }
+
+  if (totalJsIgnores > MAX_JUSTIFIED_IGNORES) {
+    violations.push({
+      file: 'lib/routes',
+      line: 0,
+      message: `Total coverage ignores in lib/ and routes/ (${totalJsIgnores}) exceeds ratcheted ceiling (${MAX_JUSTIFIED_IGNORES}).`
+    });
+  }
+
+  if (totalPythonPragmas > MAX_PYTHON_PRAGMAS) {
+    violations.push({
+      file: 'sensors/vision',
+      line: 0,
+      message: `Total Python coverage pragmas (${totalPythonPragmas}) exceeds ratcheted ceiling (${MAX_PYTHON_PRAGMAS}).`
+    });
+  }
+
+  const result = { ok: violations.length === 0, violations };
+  Object.defineProperty(result, 'counts', {
+    value: { jsIgnores: totalJsIgnores, pythonPragmas: totalPythonPragmas },
+    enumerable: false,
+    configurable: true
+  });
+  return result;
 }
 
 function main({
@@ -106,10 +187,10 @@ function main({
 } = {}) {
   const result = checkCoverageIgnores({ files: trackedFilesImpl(), readFile });
   if (result.ok) {
-    logger.log('Coverage-ignore guard passed (no blanket/whole-function/unjustified ignores in lib/ + routes/).');
+    logger.log('Coverage-ignore guard passed (no blanket/whole-function/unjustified ignores in lib/ + routes/ or sensors/ + vision/).');
     return exit(0);
   }
-  logger.error('Coverage-ignore guard FAILED — coverage ignores in lib/ + routes/ must be narrow and justified:');
+  logger.error('Coverage-ignore guard FAILED — coverage ignores in lib/ + routes/ and sensors/ + vision/ must be narrow and justified:');
   result.violations.forEach(v => logger.error(`  - ${v.message}`));
   logger.error('\nJest enforces 100% on lib/** + routes/**. Do not blanket-ignore a file or function to make it pass. See AGENTS.md and docs/backend-architecture.md (coverage rules).');
   return exit(1);
@@ -121,12 +202,18 @@ if (require.main === module) {
 
 module.exports = {
   SCANNED_PREFIXES,
+  PYTHON_PREFIXES,
+  MAX_JUSTIFIED_IGNORES,
+  MAX_PYTHON_PRAGMAS,
   FUNCTION_DECLARATION,
   normalizePath,
   defaultTrackedFiles,
   scannedFiles,
+  scannedPythonFiles,
   nextCode,
+  countFileIgnores,
   findFileViolations,
+  findPythonFileViolations,
   checkCoverageIgnores,
   main
 };

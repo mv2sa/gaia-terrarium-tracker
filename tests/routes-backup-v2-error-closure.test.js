@@ -50,10 +50,35 @@ test('a queued selector survives when the archive adapter supplies no additional
   expect(result.body.selection).toEqual({ terrariums: ['primary'], categories: ['core'] });
 });
 
-test.each([undefined, { archive_scope: 'selective' }])('does not manufacture a selector for a legacy request when adapter metadata is %p', async manifest => {
+test.each([undefined, { archive_scope: 'selective' }])('preserves canonical queued selection for default request when adapter metadata is %p', async manifest => {
   const { client } = fixture.mountedBackup({ createBackupArchiveToFile: async ({ destPath }) => ({ path: destPath, size: 1, sha256: 'a'.repeat(64), manifest }) });
   const accepted = await client.post('/api/backup/export/jobs');
   const result = await client.get(`/api/backup/export/jobs/${accepted.body.job_id}`);
   expect(result.body.status).toBe('ready');
-  expect(result.body.selection).toBeUndefined();
+  expect(result.body.selection).toEqual({
+    categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'],
+    terrariums: ['camera-off', 'primary']
+  });
+});
+
+test('serializes jobs without an archiveScope or without a selection when adapter clears or replaces scope', async () => {
+  const { client, deps } = fixture.mountedBackup({
+    createBackupArchiveToFile: async ({ destPath }) => ({
+      path: destPath,
+      size: 1,
+      sha256: 'a'.repeat(64),
+      manifest: { archive_scope: 'selective' }
+    })
+  });
+  const accepted = await client.post('/api/backup/export/jobs');
+  const job = deps.backupExportJobs.get(accepted.body.job_id);
+  job.selection = null;
+  const selectiveWithoutSelection = await client.get(`/api/backup/export/jobs/${accepted.body.job_id}`);
+  expect(selectiveWithoutSelection.body.archive_scope).toBe('selective');
+  expect(selectiveWithoutSelection.body.selection).toBeUndefined();
+
+  job.archiveScope = null;
+  const unScoped = await client.get(`/api/backup/export/jobs/${accepted.body.job_id}`);
+  expect(unScoped.body.archive_scope).toBeUndefined();
+  expect(unScoped.body.selection).toBeUndefined();
 });

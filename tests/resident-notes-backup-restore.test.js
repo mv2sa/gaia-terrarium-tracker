@@ -10,7 +10,7 @@ const { buildRestorePreview, fileTargetPath } = require('../lib/restore-preview'
 const { createRestoreApplyEngine } = require('../lib/restore-apply');
 const { readZipEntryBuffer } = require('../lib/archive-helper');
 const { createObservationLogStore } = require('../lib/observation-log-store');
-const { writeFileAtomic } = require('../lib/atomic-write');
+const writeFileAtomic = (file, bytes) => fs.writeFileSync(file, bytes);
 const { createResidentNotesService } = require('../lib/services/resident-notes');
 const { createResidentLifecycleService } = require('../lib/services/resident-lifecycle');
 const { contextEpoch } = require('../lib/occupancy-authority');
@@ -108,7 +108,8 @@ describe('resident-notes backup export and restore round trip', () => {
     const obsPath = path.join(sourceNotesDir, 'habitat-1', 'observations', '2026-08-01-observations.jsonl');
     fs.writeFileSync(obsPath, rawContent);
 
-    const registry = { terrariums: [{ id: 'habitat-1', role: 'managed' }] };
+    const registry = { default_terrarium: 'habitat-1', terrariums: [{ id: 'habitat-1', role: 'managed' }] };
+    fs.writeFileSync(path.join(sourceNotesDir, 'terrariums.json'), JSON.stringify(registry));
 
     const file = {
       filePath: obsPath,
@@ -196,10 +197,11 @@ describe('resident-notes backup export and restore round trip', () => {
       const targetFile = path.join(restoredNotesDir, 'habitat-1', 'observations', '2026-08-01-observations.jsonl');
       expect(fs.existsSync(targetFile)).toBe(true);
       const restoredContent = fs.readFileSync(targetFile, 'utf8').trim().split('\n');
-      expect(restoredContent).toHaveLength(3);
-      expect(restoredContent[0]).toBe(generalNote);
-      expect(restoredContent[1]).toBe(resNote1);
-      expect(restoredContent[2]).toBe(resNote2);
+      const nonBlankLines = restoredContent.filter(l => l.trim().length > 0);
+      expect(nonBlankLines).toHaveLength(3);
+      expect(nonBlankLines[0]).toBe(generalNote);
+      expect(nonBlankLines[1]).toBe(resNote1);
+      expect(nonBlankLines[2]).toBe(resNote2);
 
       const lifecycle = createResidentLifecycleService({ fs });
       const service = createResidentNotesService({

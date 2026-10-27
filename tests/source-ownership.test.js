@@ -55,6 +55,9 @@ function javascriptExecutionCalls(filePath, source = fs.readFileSync(filePath, '
     if (/\bbootstrap = bootstrapPip\b/.test(source)) names.add('bootstrap');
     if (/\bcheckPlatform = assertCoveragePlatform\b/.test(source)) names.add('checkPlatform');
   }
+  if (['schema-import-parser.js', 'schema-version-policy.js'].includes(path.basename(filePath))) {
+    names.add('spawnSync');
+  }
   const ast = acorn.parse(source, {
     ecmaVersion: 'latest',
     sourceType: 'script'
@@ -66,7 +69,7 @@ function javascriptExecutionCalls(filePath, source = fs.readFileSync(filePath, '
     if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && names.has(node.callee.name)) {
       // Identical wheel-verification calls in different policy functions are distinct
       // inventory entries. Scope every call in this module, not just known duplicates.
-      const prefix = path.basename(filePath) === 'python-startup-policy.js' ? `${scope}: ` : '';
+      const prefix = ['python-startup-policy.js', 'node-tests.js'].includes(path.basename(filePath)) ? `${scope}: ` : '';
       calls.push(prefix + source.slice(node.start, node.end));
     }
     if (node.type === 'TemplateLiteral' && node.quasis[0]?.value.cooked.startsWith('#!/bin/sh\n')) {
@@ -215,7 +218,7 @@ describe('executable source ownership', () => {
     const dependencies = EXECUTION_SOURCE_INVENTORY.filter(item => item.classification === 'approved-tool-dependency' &&
       item.callsite.startsWith('scripts/local-ci/'));
     expect(dependencies.map(item => item.id)).toEqual([
-      'local-ci-jest-config', 'local-ci-jest-tests', 'local-ci-prepared-node-version', 'local-ci-prepare-venv',
+      'local-ci-jest-focused', 'local-ci-jest-config', 'local-ci-jest-tests', 'local-ci-prepared-node-version', 'local-ci-prepare-venv',
       'local-ci-prepare-python-packages', 'local-ci-prepare-python-inventory',
       'local-ci-prepare-node-packages', 'local-ci-prepare-browser', 'local-ci-capture-node-version',
       'local-ci-playwright-install-plan', 'local-ci-pip-wheel-execution'
@@ -264,7 +267,9 @@ describe('executable source ownership', () => {
     const extra = javascriptExecutionCalls(file, source + '\nfreshPython(root, executable, ["unexpected"], options);');
     expect(extra).toHaveLength(calls.length + 1);
     expect(EXECUTION_SOURCE_INVENTORY.filter(item => extra.at(-1).startsWith(item.invocation))).toEqual([]);
-    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).filter(call => call.startsWith('spawn('))).toHaveLength(2);
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).filter(call => call.includes('spawn('))).toHaveLength(3);
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).some(call => call.startsWith('runFocusedDiagnostic: '))).toBe(true);
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).some(call => call.startsWith('runNodeTests: '))).toBe(true);
     expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/snapshot-process.js')).filter(call => call.startsWith('spawn('))).toHaveLength(1);
     const policy = javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/python-startup-policy.js'));
     expect(policy.filter(call => call.includes('VERIFY_INSTALLED, site, archive]'))).toHaveLength(2);
@@ -326,6 +331,53 @@ describe('executable source ownership', () => {
       'scripts/ts00_video.py',
       'scripts/ts00_worker.py'
     ]));
+  });
+
+  test('controlled tools inventory mirror, flake runner, schema python AST parsers, and portable receipts', () => {
+    expect(APPROVED_PLATFORM_EXECUTABLES.has('bwrap')).toBe(true);
+
+    const bwrap = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'mirror-sandbox-bwrap');
+    expect(bwrap).toMatchObject({
+      callsite: 'scripts/mirror-sandbox.js',
+      executable: 'bwrap',
+      classification: 'approved-platform-executable'
+    });
+
+    const proxy = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'mirror-server-proxy');
+    expect(proxy).toMatchObject({
+      callsite: 'scripts/mirror-server.js',
+      source: 'scripts/mirror-proxy.js',
+      executable: 'node',
+      classification: 'repository-module'
+    });
+
+    const flake = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'native-flake-runner');
+    expect(flake).toMatchObject({
+      callsite: 'scripts/detect-flaky-tests.js',
+      approvedExecutables: ['npx', 'python3'],
+      classification: 'approved-platform-executable'
+    });
+
+    const schemaAst = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'schema-import-parser-python-ast');
+    expect(schemaAst).toMatchObject({
+      callsite: 'scripts/schema-import-parser.js',
+      executable: 'python3',
+      classification: 'repository-inline-source'
+    });
+
+    const schemaSelector = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'schema-version-policy-admission-parser');
+    expect(schemaSelector).toMatchObject({
+      callsite: 'scripts/schema-version-policy.js',
+      executable: 'python3',
+      classification: 'repository-inline-source'
+    });
+
+    const receiptGit = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'local-ci-portable-receipt-git');
+    expect(receiptGit).toMatchObject({
+      callsite: 'scripts/local-ci/portable-receipt.js',
+      executable: 'git',
+      classification: 'approved-platform-executable'
+    });
   });
 
   test('python AST scanner resolves nested scopes uniquely without executing parsed code', () => {

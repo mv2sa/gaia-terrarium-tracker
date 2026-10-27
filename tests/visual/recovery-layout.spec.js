@@ -1,15 +1,4 @@
-const fs = require('fs');
-const path = require('path');
-const { expect, test } = require('@playwright/test');
-
-const notesDir = path.join(__dirname, '.tmp', 'notes');
-const setupTokenFile = path.join(notesDir, 'setup-token.txt');
-
-function resetAuthStorage(setupToken) {
-  fs.rmSync(notesDir, { recursive: true, force: true });
-  fs.mkdirSync(notesDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(setupTokenFile, `${setupToken}\n`, { encoding: 'utf8', mode: 0o600 });
-}
+const { expect, test } = require('../helpers/gandalf-browser-fixture');
 
 async function expectNoHorizontalOverflow(page) {
   const overflow = await page.evaluate(() => ({
@@ -34,10 +23,8 @@ async function configureAccount(request, setupToken) {
   expect(setup.status()).toBe(200);
 }
 
-test('/recover break-glass reset layout does not overflow on narrow screens', async ({ page, request }) => {
-  const setupToken = 'recovery-layout-token';
-  resetAuthStorage(setupToken);
-  await configureAccount(request, setupToken);
+test('/recover break-glass reset layout does not overflow on narrow screens', async ({ page, request, authServer }) => {
+  await configureAccount(request, authServer.setupToken);
 
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/recover', { waitUntil: 'domcontentloaded' });
@@ -47,10 +34,10 @@ test('/recover break-glass reset layout does not overflow on narrow screens', as
   await expect(page.locator('.auth-brand-eyebrow')).toHaveText('Gaia Terrarium Tracker');
   await expect(page.locator('.auth-brand-mark')).toBeVisible();
   await expect(page.locator('.auth-brand-mark .gaia-compact-mark')).toHaveCount(1);
-  await expect(page.locator('body')).not.toContainText(setupToken);
+  await expect(page.locator('body')).not.toContainText(authServer.setupToken);
   await expect(page.getByText('NOTES_DIR/setup-token.txt').first()).toBeVisible();
 
-  await page.locator('#setupToken').fill(setupToken);
+  await page.locator('#setupToken').fill(authServer.setupToken);
   await page.locator('#identifier').fill('admin@example.com');
   await page.locator('#password').fill('brand-new-password-456');
   await page.locator('#confirmPassword').fill('brand-new-password-456');
@@ -59,10 +46,8 @@ test('/recover break-glass reset layout does not overflow on narrow screens', as
   await expectNoHorizontalOverflow(page);
 });
 
-test('/recover shows a generic invalid-token error without overflow on narrow screens', async ({ page, request }) => {
-  const setupToken = 'recovery-error-token';
-  resetAuthStorage(setupToken);
-  await configureAccount(request, setupToken);
+test('/recover shows a generic invalid-token error without overflow on narrow screens', async ({ page, request, authServer }) => {
+  await configureAccount(request, authServer.setupToken);
 
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/recover', { waitUntil: 'domcontentloaded' });
@@ -78,15 +63,13 @@ test('/recover shows a generic invalid-token error without overflow on narrow sc
   await expectNoHorizontalOverflow(page);
 });
 
-test('/recover shows a success state without overflow after a valid reset', async ({ page, request }) => {
-  const setupToken = 'recovery-success-token';
-  resetAuthStorage(setupToken);
-  await configureAccount(request, setupToken);
+test('/recover shows a success state without overflow after a valid reset', async ({ page, request, authServer }) => {
+  await configureAccount(request, authServer.setupToken);
 
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/recover', { waitUntil: 'domcontentloaded' });
 
-  await page.locator('#setupToken').fill(setupToken);
+  await page.locator('#setupToken').fill(authServer.setupToken);
   await page.locator('#identifier').fill('admin@example.com');
   await page.locator('#password').fill('brand-new-password-456');
   await page.locator('#confirmPassword').fill('brand-new-password-456');
@@ -101,10 +84,8 @@ test('/recover shows a success state without overflow after a valid reset', asyn
   await expectNoHorizontalOverflow(page);
 });
 
-test('/recover discloses committed recovery when secure cleanup remains pending', async ({ page, request }) => {
-  const setupToken = 'recovery-cleanup-token';
-  resetAuthStorage(setupToken);
-  await configureAccount(request, setupToken);
+test('/recover discloses committed recovery when secure cleanup remains pending', async ({ page, request, authServer }) => {
+  await configureAccount(request, authServer.setupToken);
   await page.route('**/api/auth/recover', route => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -113,7 +94,7 @@ test('/recover discloses committed recovery when secure cleanup remains pending'
 
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/recover', { waitUntil: 'domcontentloaded' });
-  await page.locator('#setupToken').fill(setupToken);
+  await page.locator('#setupToken').fill(authServer.setupToken);
   await page.locator('#identifier').fill('admin@example.com');
   await page.locator('#password').fill('brand-new-password-456');
   await page.locator('#confirmPassword').fill('brand-new-password-456');

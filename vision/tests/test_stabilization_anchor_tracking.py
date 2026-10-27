@@ -18,7 +18,7 @@ from vision.stabilization_anchor_tracking import (
     create_footprint_sector_masks,
     track_anchor_correspondences,
 )
-from vision.stabilization_admission import get_admission_profile
+from vision.tests.references.admission import get_admission_profile
 from vision.stabilization_registration import _lk_track_full_res, _track_precision_points
 
 

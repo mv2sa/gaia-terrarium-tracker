@@ -236,7 +236,8 @@ describe('release-ci/dry-run-parity', () => {
   });
 
   describe('checkFile (real files)', () => {
-    it('passes for the real workflow file', () => {
+    it('confirms the hosted workflow file is retired under GD-07', () => {
+      expect(fs.existsSync(WORKFLOW_PATH)).toBe(false);
       const errors = checkFile(WORKFLOW_PATH, 'workflow');
       expect(errors).toEqual([]);
     });
@@ -303,28 +304,8 @@ describe('release-ci/dry-run-parity', () => {
   });
 
   describe('release-version and repository input handling (EV-04A)', () => {
-    it('passes the dispatch inputs through the job environment only', () => {
-      const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
-      expect(workflow.match(/\$\{\{\s*inputs\.version\s*\}\}/g)).toHaveLength(1);
-      expect(workflow.match(/\$\{\{\s*inputs\.repository\s*\}\}/g)).toHaveLength(1);
-      expect(workflow).toContain('RELEASE_VERSION: ${{ inputs.version }}');
-      expect(workflow).toContain('REPOSITORY_SELECTOR: ${{ inputs.repository }}');
-      expect(workflow).toContain('${RELEASE_VERSION}');
-      expect(workflow).toContain('process.env.REPOSITORY_SELECTOR');
-      expect(workflow).toContain('node -e');
-    });
-
-    it('declares closed repository choice input with exact options old and gaia (default old)', () => {
-      const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
-      expect(workflow).toMatch(/repository:\s*\n\s*description:[^\n]+\n\s*required:\s*true\n\s*type:\s*choice\n\s*options:\s*\n\s*-\s*old\n\s*-\s*gaia\n\s*default:\s*old/m);
-    });
-
-    it('resolves IMAGE_REPOSITORY via shared policy in workflow and tags disposable OCI output only', () => {
-      const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
-      expect(workflow).toContain('resolveImageRepository(process.env.REPOSITORY_SELECTOR)');
-      expect(workflow).toContain('--tag "${IMAGE_REPOSITORY}:${RELEASE_VERSION}"');
-      expect(workflow).toContain('--output "type=oci,dest=${DRY_RUN_OUTPUT}/image.tar"');
-      expect(workflow).toContain("trap 'rm -rf \"${DRY_RUN_OUTPUT}\"");
+    it('confirms the hosted release workflow is retired so cloud cannot run dry-run builds', () => {
+      expect(fs.existsSync(WORKFLOW_PATH)).toBe(false);
     });
 
     it('does not interpolate the local arguments into Node source', () => {
@@ -542,22 +523,26 @@ exec "${process.execPath}" "$@"
   });
 
   describe('real file content safety', () => {
-    it('workflow does not contain attestation actions', () => {
-      const content = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    it('confirms hosted release workflow is retired so cloud cannot run dry-run builds', () => {
+      expect(fs.existsSync(WORKFLOW_PATH)).toBe(false);
+    });
+
+    it('reference dry-run workflow does not contain attestation actions', () => {
+      const content = fs.readFileSync(VALID_WORKFLOW, 'utf8');
       expect(content).not.toMatch(/attest-build-provenance/);
       expect(content).not.toMatch(/gh attestation/);
     });
 
-    it('workflow does not contain write permissions', () => {
-      const content = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    it('reference dry-run workflow does not contain write permissions', () => {
+      const content = fs.readFileSync(VALID_WORKFLOW, 'utf8');
       expect(content).not.toMatch(/id-token:\s*write/);
       expect(content).not.toMatch(/attestations:\s*write/);
       expect(content).not.toMatch(/packages:\s*write/);
       expect(content).not.toMatch(/contents:\s*write/);
     });
 
-    it('workflow is workflow_dispatch only', () => {
-      const content = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    it('reference dry-run workflow is workflow_dispatch only', () => {
+      const content = fs.readFileSync(VALID_WORKFLOW, 'utf8');
       expect(content).toMatch(/on:\s*\n\s*workflow_dispatch:/m);
       // Should not have push or pull_request triggers
       expect(content).not.toMatch(/\n\s+push:/);
@@ -574,33 +559,24 @@ exec "${process.execPath}" "$@"
       expect(content).toMatch(/trap.*rm -rf/);
     });
 
-    it('neither file contains --load', () => {
-      const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    it('local script does not contain --load', () => {
       const local = fs.readFileSync(LOCAL_SCRIPT_PATH, 'utf8');
-      expect(workflow).not.toMatch(/--load/);
       expect(local).not.toMatch(/--load/);
     });
 
-    it('both files use OCI output type', () => {
-      const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    it('local script uses OCI output type', () => {
       const local = fs.readFileSync(LOCAL_SCRIPT_PATH, 'utf8');
-      expect(workflow).toMatch(/type=oci/);
       expect(local).toMatch(/type=oci/);
     });
 
-    it('both files validate ledger reservation before build', () => {
-      const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    it('local script validates ledger reservation before build', () => {
       const local = fs.readFileSync(LOCAL_SCRIPT_PATH, 'utf8');
-      expect(workflow).toMatch(/release-source-cli\.js.*--prepare/);
       expect(local).toMatch(/release-source-cli\.js.*--prepare/);
     });
 
-    it('neither file mutates the ledger', () => {
-      const workflow = fs.readFileSync(WORKFLOW_PATH, 'utf8');
+    it('local script does not mutate the ledger', () => {
       const local = fs.readFileSync(LOCAL_SCRIPT_PATH, 'utf8');
-      expect(workflow).not.toMatch(/atomicAppend/);
       expect(local).not.toMatch(/atomicAppend/);
-      expect(workflow).not.toMatch(/apply:\s*true/);
       expect(local).not.toMatch(/apply:\s*true/);
     });
   });

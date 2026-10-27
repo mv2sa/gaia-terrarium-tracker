@@ -31,10 +31,13 @@ describe('local-ci command-manifest', () => {
       expect(manifest.isBlocking({ id: 'x', blocking: true })).toBe(true);
     });
 
-    it('includes all three visual commands in blockingCommandsForStage("visual")', () => {
+    it('includes all four visual commands including settings in the blocking stage', () => {
       const blocking = manifest.blockingCommandsForStage('visual');
       expect(blocking).toEqual(manifest.commandsForStage('visual'));
-      expect(blocking).toHaveLength(3);
+      expect(blocking).toHaveLength(4);
+      expect(blocking.find(command => command.id === 'test-settings-visual').run.args).toEqual([
+        '--no-install', 'playwright', 'test', '--config=playwright.settings-visual.config.js', '--workers=1'
+      ]);
     });
 
     it('includes every lint command in blockingCommandsForStage("lint")', () => {
@@ -89,6 +92,8 @@ describe('local-ci command-manifest', () => {
     it('includes every ciText, every extraCiTexts entry, and every ciLines entry', () => {
       const lines = manifest.manifestCommandLines();
       expect(lines).toContain('npm run check:design');
+      expect(lines).toContain('npm run check:schema-versions');
+      expect(lines).toContain('npm run check:test-hygiene');
       expect(lines).toContain('npm run test:coverage:python');
       // extraCiTexts entry (node-tests job's narrower vision-only pip install line).
       expect(lines).toContain('pip install -r vision/requirements.txt');

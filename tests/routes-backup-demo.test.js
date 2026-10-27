@@ -42,7 +42,7 @@ afterAll(() => {
 });
 
 describe('backup route factory', () => {
-  test('exports backup archives while preserving auth and disabled-capability exclusions', async () => {
+  test('exports V2 archives excluding auth while retaining stored disabled-capability photos with notice', async () => {
     fs.writeFileSync(path.join(notesDir, 'setup-token.txt'), 'secret-token', 'utf8');
     fs.mkdirSync(path.join(notesDir, 'auth'), { recursive: true });
     fs.writeFileSync(path.join(notesDir, 'auth', 'local-auth.json'), '{"secret":true}', 'utf8');
@@ -60,9 +60,11 @@ describe('backup route factory', () => {
     expect(entries).toContain('notes/terrariums.json');
     expect(entries).not.toContain('notes/setup-token.txt');
     expect(entries).not.toContain('notes/auth/local-auth.json');
-    expect(entries).not.toContain('notes/camera-off/photos/excluded.jpg');
+    expect(entries).toContain('notes/camera-off/photos/excluded.jpg');
     const manifest = JSON.parse((await readZipEntryBuffer(response.body, 'backup-manifest.json')).toString('utf8'));
     expect(manifest.exclusions).toEqual(expect.arrayContaining(['auth-protected-paths', 'environment-secrets']));
+    expect(manifest).toMatchObject({ version: 2, archive_scope: 'selective' });
+    expect(manifest.omissions).toContainEqual(expect.objectContaining({ path: 'notes/camera-off/photos/excluded.jpg', reason: 'stored-photos-retained-camera-disabled' }));
   });
 
   test('maps direct backup export failures to the existing 500 response', async () => {
