@@ -7,8 +7,10 @@ the enclosure in the header. Demo Mode hides the live controls and never request
 metadata. Selection is temporary UI state, never an enclosure setting or a background write.
 
 The format-2 primary action explicitly sends `format_version: 2`, unique selected terrarium IDs
-and available selected category IDs to `POST /api/backup/export/jobs`. Legacy no-body requests
-and the synchronous v1 API remain format 1. Choices come only from the Owner-only, no-store
+and available selected category IDs to `POST /api/backup/export/jobs`. No-body/empty jobs and
+`GET /api/backup/export` also write format 2, selecting all registered IDs and available ordinary
+categories; held authority is never implicitly selected. An empty registry fails explicitly.
+The buffered API uses the same file-backed engine. Choices come only from the Owner-only, no-store
 `GET /api/backup/export/options`; failed or malformed metadata disables export and offers Retry.
 All registered IDs, including Room Reference, initially appear selected. Core is locked on.
 
@@ -26,6 +28,9 @@ and resident notes. Deselecting Observations omits those daily logs; other eligi
 files remain retained. Other optional categories are Historical reports, Uploaded photos and Sensor
 cache. Historical reports are original retained files, never regenerated or described as current
 analysis. Selecting sensor cache never includes server-authoritative sensor history.
+Stored photos and sensor-cache files remain eligible even when those capabilities are disabled,
+with explicit retention notices. `omissions` contains both omission reasons and retention notices;
+its length is not a count of omitted files. Full selection is not a whole-install recovery backup.
 Canonical sensor history is a separate, default-off capability: it is available only with an enabled
 V10 authority source and a configured trusted recovery port. Selecting it requires every registered
 enclosure/reference zone and Core; a partial scope blocks export rather than silently expanding it.
@@ -35,8 +40,9 @@ tooling and separate isolated-recovery acceptance are required. There is no acti
 the backup UI. See the [BW-07 recovery contract](blue-whale-bw07-recovery.md).
 
 The archive is not encrypted. Auth, account state, credentials, setup tokens and local consent
-remain excluded. Raw camera frames, raw videos and generated timelapses are outside this ZIP;
-raw media needs separate protection and generated timelapses may be regenerated from it.
+remain excluded. External raw camera/video and generated-timelapse roots are outside this ZIP;
+media needs separate protection. Eligible files already inside selected notes trees are classified
+by category, including unknown core paths; filenames alone do not imply an extension-based purge.
 Protected archived-resident profiles and keeper continuity retain their separate manifest-v2
 scopes. The UI links to Residents & Care for the existing protected-profile export, without
 calling cross-feature internals or inventing a keeper-continuity navigation action.
@@ -71,6 +77,10 @@ last; there is no request-wide rollback. Interrupted jobs retain recovery contro
 the ordinary staged job without claiming to undo already restored files. Recovery stores only
 job ID, archive hash and minimal completion metadata in optional browser storage, never care
 content or paths.
+
+API clients restoring newly exported v2 ZIPs must use this upload/preview/apply job flow. Legacy
+direct dry-run/apply endpoints return `409 SELECTIVE_RESTORE_JOB_REQUIRED` for selective archives;
+exports never downgrade to v1 for those clients. Existing v1 archives remain readable/recoverable.
 
 If files were restored but the terminal record could not be persisted, the interface says that
 completion is still pending and care entries remain paused. **Finish restore** confirms the same

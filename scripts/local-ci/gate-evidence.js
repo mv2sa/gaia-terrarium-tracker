@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { FlakeLedger } = require('./flake-ledger');
 
 const LIMITS = Object.freeze({ entries: 4096, bytes: 256 * 1024 ** 2, summary: 1024 * 1024 });
 const NODE_FILES = new Set(['coverage-final.json', 'coverage-summary.json', 'node-policy.json', 'eligible-sources.json']);
@@ -116,11 +117,133 @@ function browserEvidenceCapture(snapshot, limits = LIMITS) {
   };
 }
 
+function mapResultStatus(r) {
+  if (r.signal) return 'infra_failure';
+  const s = typeof r.status === 'string' ? r.status.trim().toLowerCase() : '';
+  if (s === 'pass' || s === 'passed' || s === 'success') return 'passed';
+  if (s === 'fail' || s === 'failed' || s === 'failure') return 'failed';
+  if (s === 'skipped' || s === 'skip' || s === 'pending' || s === 'todo' || s === 'skipped-by-fail-fast') return 'skipped';
+  if (s === 'cancelled' || s === 'canceled') return 'cancelled';
+  if (s === 'missing') return 'missing';
+  return 'infra_failure';
+}
+
+function recordPassiveOutcomes({ gitDir, candidate, results = [], testOutcomes = [] }) {
+  try {
+    const ledgerDir = path.join(gitDir, 'flake-ledger');
+    const ledger = new FlakeLedger({ directory: ledgerDir });
+    try { ledger.load(); } catch (_) {}
+
+    const authCandidate = candidate?.sourceDigest || candidate?.fingerprint || candidate?.candidateTree || null;
+    const authToolset = candidate?.toolchainDigest || null;
+    const authEnv = candidate?.environmentDigest || null;
+
+    const outcomes = [];
+    if (Array.isArray(testOutcomes)) {
+      for (const t of testOutcomes) {
+        if (!t || typeof t !== 'object') continue;
+        const candidateMismatch = Boolean(t.candidate && authCandidate && t.candidate !== authCandidate);
+        const toolsetMismatch = Boolean(t.toolset && authToolset && t.toolset !== authToolset);
+        const envMismatch = Boolean(t.environment && authEnv && t.environment !== authEnv);
+        const incomplete = Boolean(
+          t.incompleteIdentity ||
+          !authCandidate ||
+          !authToolset ||
+          !authEnv ||
+          candidateMismatch ||
+          toolsetMismatch ||
+          envMismatch
+        );
+
+        outcomes.push({
+          testId: t.testId,
+          status: mapResultStatus(t),
+          candidate: authCandidate || 'unknown-candidate',
+          toolset: authToolset || 'unknown-toolset',
+          environment: authEnv || 'unknown-env',
+          seed: t.seed !== undefined ? t.seed : null,
+          attempt: t.attempt || 1,
+          durationMs: t.durationMs,
+          kind: 'test',
+          isCommand: false,
+          incompleteIdentity: incomplete
+        });
+      }
+    }
+
+    if (Array.isArray(results)) {
+      for (const r of results) {
+        if (!r || typeof r !== 'object') continue;
+        const id = r.testId || r.id;
+        if (!id) continue;
+        const isCmd = !r.testId;
+        const status = mapResultStatus(r);
+        outcomes.push({
+          testId: id,
+          commandId: isCmd ? id : undefined,
+          status,
+          candidate: authCandidate || 'unknown-candidate',
+          toolset: authToolset || 'unknown-toolset',
+          environment: authEnv || 'unknown-env',
+          seed: r.seed !== undefined ? r.seed : (isCmd ? 'gate' : null),
+          attempt: r.attempt || 1,
+          durationMs: r.durationMs,
+          kind: isCmd ? 'command' : 'test',
+          isCommand: isCmd,
+          incompleteIdentity: Boolean(!authCandidate || !authToolset || !authEnv)
+        });
+      }
+    }
+
+    if (outcomes.length > 0) {
+      ledger.recordOutcomes(outcomes);
+      ledger.save();
+    }
+    return { status: 'saved' };
+  } catch (_) {
+    console.warn('[gate-evidence] Warning: passive flake ledger persistence skipped (storage unavailable or unwritable).');
+    return { status: 'failed', warning: 'storage unavailable or unwritable' };
+  }
+}
+
+function readNativeOutcomes(snapshot, identityComplete) {
+  if (!snapshot) return [];
+  const pointer = path.join(snapshot, '.local-ci-tmp/gate-native-jest.json');
+  if (!fs.existsSync(pointer)) return [];
+  function read(file, bytes) {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.nlink !== 1 || fs.realpathSync(file) !== file || stat.size > bytes ||
+        stat.uid !== process.getuid() || (stat.mode & 0o077)) throw new Error('UNSAFE_NATIVE_REPORT');
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  }
+  try {
+    const ref = read(pointer, 1024);
+    if (ref.version !== 1 || !/^node-coverage-[A-Za-z0-9]+$/.test(ref.directory)) throw new Error('INVALID_NATIVE_POINTER');
+    const report = read(path.join(snapshot, '.local-ci-tmp', ref.directory, 'native-jest-outcomes.json'), 64 * 1024);
+    if (report.version !== 1 || !Array.isArray(report.testCases) || report.testCases.length > 200) throw new Error('INVALID_NATIVE_REPORT');
+    const outcomes = report.testCases.map(test => {
+      if (!/^jest:[a-f0-9]{64}$/.test(test.testId) || test.seed !== '42' ||
+          !['passed', 'failed', 'skipped', 'cancelled', 'infra_failure'].includes(test.status) ||
+          typeof test.incompleteIdentity !== 'boolean') throw new Error('INVALID_NATIVE_CASE');
+      return { testId: test.testId, status: test.status, seed: test.seed,
+        durationMs: test.durationMs, incompleteIdentity: test.incompleteIdentity || !identityComplete };
+    });
+    fs.unlinkSync(pointer); // Consume once; later fallback preservation must not replay cases.
+    return outcomes;
+  } catch (_) {
+    console.warn('[gate-evidence] Native Jest diagnostic unavailable (missing, unsafe or invalid report).');
+    return [];
+  }
+}
+
 function gateEvidence(cwd, limits = LIMITS) {
   const { git } = require('./candidate-inputs');
-  const directory = path.join(git(cwd, ['rev-parse', '--absolute-git-dir']).trim(), 'ex02-gate-evidence');
+  const gitDir = git(cwd, ['rev-parse', '--absolute-git-dir']).trim();
+  const directory = path.join(gitDir, 'ex02-gate-evidence');
   privateDirectory(directory);
-  function preserve({ snapshot, runId, candidate, startedAt, endedAt, status, results = [], retentionFailed = false }) {
+  let lastLedgerStatus = { status: 'idle' };
+  function preserve({ snapshot, runId, candidate, startedAt, endedAt, status, results = [], retentionFailed = false,
+    testOutcomes = [], nativeIdentityComplete = true }) {
     if (!['passed', 'failed'].includes(status) || !/^[a-f0-9-]{36}$/.test(runId)) throw fail('summary-identity');
     const slot = path.join(directory, status === 'passed' ? 'last-success' : 'last-failure');
     const pending = path.join(directory, 'pending');
@@ -147,10 +270,22 @@ function gateEvidence(cwd, limits = LIMITS) {
       fs.writeFileSync(path.join(pending, 'summary.json'), text, { flag: 'wx', mode: 0o600 });
       if (fs.existsSync(slot)) { privateDirectory(slot); fs.rmSync(slot, { recursive: true }); }
       fs.renameSync(pending, slot);
+
+      lastLedgerStatus = recordPassiveOutcomes({ gitDir, candidate, results,
+        testOutcomes: [...testOutcomes, ...readNativeOutcomes(snapshot, nativeIdentityComplete)] });
+
       return slot;
     } catch (error) { fs.rmSync(pending, { recursive: true, force: true }); throw error; }
   }
-  return { preserve };
+  return {
+    preserve,
+    getLedger: () => {
+      const ledger = new FlakeLedger({ directory: path.join(gitDir, 'flake-ledger') });
+      try { ledger.load(); } catch (_) {}
+      return ledger;
+    },
+    getLastLedgerStatus: () => ({ ...lastLedgerStatus })
+  };
 }
 
 module.exports = { gateEvidence, browserEvidenceCapture };

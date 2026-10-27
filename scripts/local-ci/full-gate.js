@@ -21,6 +21,7 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   run = runFullCandidate, now = Date.now, getBootId = bootId,
   commands, inspector = createCandidateInspector, scratchParent, evidenceFactory = gateEvidence, signal: externalSignal } = {}) {
   let store, unlock, disposable, candidate, evidence, evidencePath, results = [], executionStarted = false;
+  let nativeIdentityComplete = false;
   const runId = crypto.randomUUID();
   const controller = new AbortController();
   const interrupt = () => { controller.abort(); if (store) store.invalidate(); };
@@ -49,10 +50,11 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     }
     const previous = store.read();
     if (!force && reusableReceipt(previous, candidate, { now: startedAt, boot, commands })) {
-      if (!compareCandidate(candidate, capture({ cwd, env }))) throw new Error('Candidate changed during receipt verification.');
+      const verified = capture({ cwd, env });
+      if (!compareCandidate(candidate, verified)) throw new Error('Candidate changed during receipt verification.');
       if (disposable) { disposable.cleanup(); disposable = null; }
       return { success: true, reused: true, candidateTree: candidate.candidateTree, fingerprint: candidate.fingerprint,
-        sourceDigest: candidate.sourceDigest, runId: previous.runId };
+        sourceDigest: candidate.sourceDigest, runId: previous.runId, verifiedCandidate: verified };
     }
     store.invalidate();
     evidence = evidenceFactory(cwd);
@@ -60,6 +62,10 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     disposable.verify();
     executionStarted = true;
     results = await run({ cwd: disposable.cwd, origin: cwd, candidate, signal: controller.signal, commands });
+    // Case-level diagnostics are comparable only after the executed snapshot's
+    // source/toolset boundary is reverified, including ordinary test failures.
+    disposable.verify();
+    nativeIdentityComplete = !results.some(result => result.signal || result.status === 'error');
     // Synchronous stage execution can defer JS signal callbacks. Drain pending
     // signals before considering publication, never use an environment bypass.
     await new Promise(resolve => setImmediate(resolve));
@@ -70,20 +76,24 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     }
     // End checks detect persistent changes, not deliberate mutate-and-restore
     // inside a command. This is local assurance, not hostile-code containment.
+    nativeIdentityComplete = false;
     disposable.verify();
-    evidencePath = evidence.preserve({ snapshot: disposable.cwd, runId, candidate, startedAt, endedAt: now(), status: 'passed', results });
+    nativeIdentityComplete = true;
+    evidencePath = evidence.preserve({ snapshot: disposable.cwd, runId, candidate, startedAt, endedAt: now(), status: 'passed', results, nativeIdentityComplete });
     disposable.cleanup(); disposable = null;
-    if (!compareCandidate(candidate, capture({ cwd, env }))) throw new Error('Candidate inputs changed during the full gate.');
+    const verified = capture({ cwd, env });
+    if (!compareCandidate(candidate, verified)) throw new Error('Candidate inputs changed during the full gate.');
     const endedAt = now();
     if (controller.signal.aborted || endedAt < startedAt || endedAt - startedAt > 86400000) throw new Error('Full gate interrupted or clock changed.');
     const { fingerprint, candidateTree, sourceDigest, policyDigest, dependencyDigest, toolchainDigest, environmentDigest, comparisonBase } = candidate;
     store.publish({ version: 1, status: 'passed', runId, fingerprint, candidateTree, sourceDigest, policyDigest,
       dependencyDigest, toolchainDigest, environmentDigest, comparisonBase, startedAt, endedAt, bootId: boot, commands: passList });
-    return { success: true, reused: false, candidateTree, fingerprint, sourceDigest, runId, evidencePath };
+    return { success: true, reused: false, candidateTree, fingerprint, sourceDigest, runId, evidencePath, verifiedCandidate: verified };
   } catch (error) {
     if (store && unlock) store.invalidate();
     if (evidence) {
-      const details = { runId, candidate, startedAt, endedAt: now(), status: 'failed', results };
+      const details = { runId, candidate, startedAt, endedAt: now(), status: 'failed', results,
+        nativeIdentityComplete: nativeIdentityComplete && !controller.signal.aborted };
       try { evidencePath = evidence.preserve({ ...details, snapshot: executionStarted ? disposable?.cwd : undefined }); }
       catch (_) {
         error = new Error(`${error.message} Gate evidence retention failed.`);

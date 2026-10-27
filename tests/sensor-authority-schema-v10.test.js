@@ -1,5 +1,7 @@
 'use strict';
 
+const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
+
 const Database = require('better-sqlite3');
 const { v7Database, hex } = require('./helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
@@ -8,7 +10,6 @@ const {
   V10_OBJECTS,
   V10_STATEMENTS,
   createV10Objects,
-  migrateV9ToV10,
   validateV10,
   schemaFingerprint,
   expectedV10Fingerprint,

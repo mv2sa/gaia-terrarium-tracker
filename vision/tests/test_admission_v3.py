@@ -16,8 +16,8 @@ import cv2
 import numpy as np
 import pytest
 
-import vision.stabilization_admission_v3 as admission_v3
-from vision.stabilization_admission import (
+import vision.tests.references.admission_v3 as admission_v3
+from vision.tests.references.admission import (
     ADMISSION_PROFILE_V2,
     ADMISSION_PROFILE_V3,
     SECTOR_NAMES,
@@ -27,10 +27,10 @@ from vision.stabilization_admission import (
 from vision.stabilization_registration import estimate_to_reference
 from vision.tests.stabilization_test_helpers import make_textured_image
 from vision.tests.test_stabilization_admission import make_cork_fern_control
-from vision.timelapse_stabilization import ADMISSION_PROFILE_V3 as EXPORTED_V3
-from vision.timelapse_stabilization import ADMISSION_PROFILE_V4 as EXPORTED_V4
-from vision.timelapse_stabilization import ADMISSION_PROFILE_V5 as EXPORTED_V5
-from vision.timelapse_stabilization import plan_stabilization
+from vision.tests.references.stabilization import ADMISSION_PROFILE_V3 as EXPORTED_V3
+from vision.tests.references.stabilization import ADMISSION_PROFILE_V4 as EXPORTED_V4
+from vision.tests.references.stabilization import ADMISSION_PROFILE_V5 as EXPORTED_V5
+from vision.tests.references.stabilization import plan_stabilization
 
 V3_PROFILE_SHA256 = "ca7974fe860d6c445a3b96874304e41224268150dc6b1f3c7fe45e0846784ef9"
 GLOBAL_PARITY_SHA256 = "424eddc0644e032e76c1133aa99aaadbc802d86391bfebb81fdbbafd3e902ef5"

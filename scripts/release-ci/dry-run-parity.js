@@ -623,6 +623,10 @@ function checkContent(content, label, { isWorkflow = false } = {}) {
 
 function checkFile(filePath, label) {
   if (!fs.existsSync(filePath)) {
+    if (label === 'workflow' && filePath === WORKFLOW_PATH) {
+      // Hosted release dry-run workflow is retired under Gandalf GD-07.
+      return [];
+    }
     return [`${label}: file not found at ${path.relative(REPO_ROOT, filePath)}`];
   }
 
@@ -663,6 +667,10 @@ function checkParameterPresence(content, param, label) {
 
 function checkWorkflowPermissions(workflowPath = WORKFLOW_PATH) {
   if (typeof workflowPath === 'string' && !fs.existsSync(workflowPath)) {
+    if (workflowPath === WORKFLOW_PATH) {
+      // Retired hosted release workflow has no triggers or permissions.
+      return [];
+    }
     return [`workflow: file not found at ${path.relative(REPO_ROOT, workflowPath)}`];
   }
 
@@ -678,7 +686,14 @@ function checkWorkflowPermissions(workflowPath = WORKFLOW_PATH) {
 function runParityCheck({ workflowPath = WORKFLOW_PATH, localScriptPath = LOCAL_SCRIPT_PATH, logger = console } = {}) {
   const errors = [];
 
-  errors.push(...checkFile(workflowPath, 'workflow'));
+  if (fs.existsSync(workflowPath)) {
+    errors.push(...checkFile(workflowPath, 'workflow'));
+  } else if (workflowPath === WORKFLOW_PATH) {
+    logger.log('Hosted release dry-run workflow is retired (all release rehearsals are strictly local).');
+  } else {
+    errors.push(`workflow: file not found at ${path.relative(REPO_ROOT, workflowPath)}`);
+  }
+
   errors.push(...checkFile(localScriptPath, 'local-script'));
 
   const uniqueErrors = [...new Set(errors)];

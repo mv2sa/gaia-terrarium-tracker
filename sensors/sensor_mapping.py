@@ -299,11 +299,13 @@ def apply_fence(
     else:
         manifest_raw = None
     try:
-        from .sensor_migration_fault_recovery import parse_manifest_bytes, sha256, verify_manifest
-        from .bw07_fault_manifest import artifact_bytes as manifest_artifact_bytes
+        from .sensor_migration_evidence import (
+            parse_manifest_bytes, sha256, verify_manifest, artifact_bytes as manifest_artifact_bytes,
+        )
     except ImportError:
-        from sensor_migration_fault_recovery import parse_manifest_bytes, sha256, verify_manifest
-        from bw07_fault_manifest import artifact_bytes as manifest_artifact_bytes
+        from sensor_migration_evidence import (
+            parse_manifest_bytes, sha256, verify_manifest, artifact_bytes as manifest_artifact_bytes,
+        )
     if rehearsal_artifact_dir is None:
         raise ValueError("Rehearsal artifact directory is required.")
     rehearsal = Path(rehearsal_artifact_dir)

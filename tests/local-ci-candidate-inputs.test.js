@@ -221,6 +221,45 @@ test('source checks precede toolset discovery; missing preparation is actionable
   expect(resolveToolset).toHaveBeenCalledWith({ cwd: root });
 });
 
+test('candidate mutation during toolset resolution causes rejection', () => {
+  const mutateStaged = () => {
+    fs.writeFileSync(path.join(root, 'source.js'), 'staged during toolset');
+    git('add', 'source.js');
+    return toolset();
+  };
+  expect(() => capture({ resolveToolset: mutateStaged })).toThrow(
+    'Candidate source, index, HEAD, or comparison base changed during toolset resolution.'
+  );
+
+  git('checkout', '--', 'source.js');
+  const mutateHead = () => {
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'mutation during toolset');
+    return toolset();
+  };
+  expect(() => capture({ resolveToolset: mutateHead })).toThrow(
+    'Candidate source, index, HEAD, or comparison base changed during toolset resolution.'
+  );
+
+  git('reset', '--hard', 'HEAD~1');
+  const mutateBase = () => {
+    const other = git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+      'commit-tree', git('write-tree').trim(), '-m', 'other base').trim();
+    git('update-ref', 'refs/remotes/origin/master', other);
+    return toolset();
+  };
+  expect(() => capture({ resolveToolset: mutateBase })).toThrow(
+    'Candidate source, index, HEAD, or comparison base changed during toolset resolution.'
+  );
+
+  git('update-ref', 'refs/remotes/origin/master', git('rev-parse', 'HEAD').trim());
+  const mutateWorking = () => {
+    fs.writeFileSync(path.join(root, 'source.js'), 'unstaged change');
+    return toolset();
+  };
+  expect(() => capture({ resolveToolset: mutateWorking })).toThrow('Index and working');
+  git('checkout', '--', 'source.js');
+});
+
 test('coordinator ignores global Git config while private snapshot fixes HEAD and base', () => {
   const config = path.join(root, '.local-ci-tmp', 'global-config');
   fs.mkdirSync(path.dirname(config));

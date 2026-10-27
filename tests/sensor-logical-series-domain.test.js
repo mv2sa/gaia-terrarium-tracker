@@ -5,7 +5,7 @@ const { v7Database } = require('./helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9, validateV9 } = require('../lib/sensor-authority-schema-v9');
 const logicalCanonical = require('../lib/sensor-logical-series-canonical');
-const { createSensorLogicalSeriesDomain } = require('../lib/sensor-logical-series-domain');
+const { createSensorLogicalSeriesOfflineDomain: createSensorLogicalSeriesDomain } = require('../scripts/sensor-logical-series-offline-domain');
 
 function v9Database() {
   const db = v7Database();
@@ -501,7 +501,7 @@ describe('Logical series domain operations', () => {
       operation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', node_id: 'node-a', base_version: map.node_version,
       destination: { channel: 1, terrarium: 'terra', name: 'Pending sensor', purpose: 'Pending purpose' }
     });
-    const archive = assignment.exportLogicalSeriesMetadata();
+    const archive = createSensorLogicalSeriesDomain({ database: db, now: () => 100 }).exportLogicalSeriesMetadata();
     expect(archive.series.some(item => item.name === 'Pending sensor')).toBe(false);
     expect(archive.memberships.some(item => item.producer_id.startsWith('generated-'))).toBe(false);
     expect(() => logicalCanonical.parseBoundedCompanionDocument(logicalCanonical.canonicalBytes(archive))).not.toThrow();
@@ -620,7 +620,8 @@ describe('Logical series domain operations', () => {
     expect(validatedV1.value.name_reservations.filter(r => r.series_id === seriesId).length).toBe(3);
 
     // Migrate to V10 and verify V10 validation + companion archive v2
-    const { migrateV9ToV10, validateV10 } = require('../lib/sensor-authority-schema-v10');
+    const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
+    const { validateV10 } = require('../lib/sensor-authority-schema-v10');
     migrateV9ToV10(db);
     validateV10(db);
 

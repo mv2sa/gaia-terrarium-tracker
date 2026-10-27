@@ -15,11 +15,12 @@ an omitted scope is reported as unavailable rather than discovered or substitute
 | `--container NAME` | `SENSOR_AUDIT_CONTAINER` | Docker container to inspect |
 | `--authority-db ABSOLUTE_PATH` | `SENSOR_AUDIT_AUTHORITY_DB` | Authority SQLite file to open read-only |
 | `--pi-url URL` | `SENSOR_AUDIT_PI_URL` | Pi base URL for `/api/sensors/operational-status` |
-| `--expected-schema v8\|v9` | `SENSOR_AUDIT_EXPECTED_SCHEMA` | Pin expected schema (`v8` or `v9`) for standalone audit or schema validation |
+| `--expected-schema v8\|v9\|v10` | `SENSOR_AUDIT_EXPECTED_SCHEMA` | Pin expected schema (`v8`, `v9`, or `v10`) for standalone audit or schema validation |
 | `--freshness-seconds N` | — | Maximum age for current readings |
 | `--timeout-ms N` | — | Pi request timeout |
 | `--expect-phase-e` | — | Require the Phase E runtime flags, enabled controls/sync/sender, and healthy zero-restart container |
 | `--expect-v9-controls-off` | — | Require V9 controls/publication/sender off, fresh Pi acquisition, and server readings no newer than matching Pi readings |
+| `--expect-v10-controls-off` | — | Require V10 controls/publication/sender off, fresh Pi acquisition, and server readings no newer than matching Pi readings |
 | `--pretty` | — | Indent JSON output |
 
 Values may be supplied on the command line or through the named environment variables. Do not put
@@ -46,7 +47,7 @@ Standalone database audit example:
 audit_db="<absolute-authority-db-path>"
 npm run audit:sensor-operations -- \
   --authority-db "$audit_db" \
-  --expected-schema v9 \
+  --expected-schema v10 \
   --pretty
 ```
 

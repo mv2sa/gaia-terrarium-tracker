@@ -104,14 +104,21 @@ test('composed staged authorization is signed by the current active credential',
     const group = createSensorAuthorityGroup({ env: { SENSOR_AUTHORITY_ENABLED: '1' }, notesDir, authDir, registryFile, loadRegistry, getRegistryTerrariums, fs, Database, now: () => 1700000000000, randomBytes: size => Buffer.alloc(size, 1) });
     group.service.registerCredentialMetadata({ credentialId: 'active', nodeId: 'n1', state: 'active', allowedTerrariumIds: ['terra'] });
     writeNodeCredentialSecret({ authDir, credentialId: 'active', secret: Buffer.alloc(32, 1), fs });
-    group.service.registerProducer({ producerId: 'p1', nodeId: 'n1', terrariumId: 'terra', label: 'temp', generationId: 'g1', fence: 1 });
+    const db = group.service.open();
+    db.prepare('INSERT OR IGNORE INTO sensor_producers(producer_id,node_id,terrarium_id,label,created_at_ms) VALUES (?,?,?,?,?)').run('p1', 'n1', 'terra', 'temp', 1);
     const hash = value => require('crypto').createHash('sha256').update(value).digest('hex');
-    group.service.saveAndIssueAssignmentRevisions({ producerId: 'p1', generationId: 'g1', config: { kind: 'config', revisionId: 'r1', terrariumId: 'terra', label: 'temp', payloadJson: '{}', payloadHash: hash('{}') }, calibration: { kind: 'calibration', revisionId: 'c1', terrariumId: 'terra', label: 'temp', payloadJson: '{}', payloadHash: hash('{}') } });
-    group.service.stageGeneration({ producerId: 'p1', nodeId: 'n1', terrariumId: 'terra', label: 'temp', generationId: 'g2', fence: 2, config: { kind: 'config', revisionId: 'r2', terrariumId: 'terra', label: 'temp', payloadJson: '{"x":2}', payloadHash: hash('{"x":2}') }, calibration: { kind: 'calibration', revisionId: 'c2', terrariumId: 'terra', label: 'temp', payloadJson: '{"y":2}', payloadHash: hash('{"y":2}') } });
+    db.prepare('INSERT OR IGNORE INTO sensor_config_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('r1', 'terra', 'temp', '{}', hash('{}'), 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_calibration_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('c1', 'terra', 'temp', '{}', hash('{}'), 1);
+    db.prepare("INSERT OR IGNORE INTO sensor_generations(producer_id,generation_id,terrarium_id,label,fence,state,purpose,created_at_ms) VALUES (?,?,?,?,?,?,?,?)").run('p1', 'g1', 'terra', 'temp', 1, 'active', 'capture', 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_generation_revisions(producer_id,generation_id,config_revision_id,calibration_revision_id,created_at_ms) VALUES (?,?,?,?,?)').run('p1', 'g1', 'r1', 'c1', 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_config_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('r2', 'terra', 'temp', '{"x":2}', hash('{"x":2}'), 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_calibration_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('c2', 'terra', 'temp', '{"y":2}', hash('{"y":2}'), 1);
+    db.prepare("INSERT OR IGNORE INTO sensor_generations(producer_id,generation_id,terrarium_id,label,fence,state,purpose,created_at_ms) VALUES (?,?,?,?,?,?,?,?)").run('p1', 'g2', 'terra', 'temp', 2, 'staged', 'capture', 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_generation_revisions(producer_id,generation_id,config_revision_id,calibration_revision_id,created_at_ms) VALUES (?,?,?,?,?)').run('p1', 'g2', 'r2', 'c2', 1);
     group.service.recordStagedProvisioningAcknowledgment({ nodeId: 'n1', producerId: 'p1', terrariumId: 'terra', label: 'temp', generationId: 'g2', fence: 2, configRevisionId: 'r2', configRevisionSha256: hash('{"x":2}'), calibrationRevisionId: 'c2', calibrationRevisionSha256: hash('{"y":2}') });
     const authorization = group.service.stagedProvisioning({ nodeId: 'n1' }).activationAuthorization;
     expect(authorization.signing_credential_id).toBe('active'); expect(authorization.signature).toMatch(/^[0-9a-f]{64}$/);
-    group.service.open().close();
+    db.close();
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -129,12 +136,19 @@ test('composed staged authorization fails closed when active signer disappears',
     const group = createSensorAuthorityGroup({ env: { SENSOR_AUTHORITY_ENABLED: '1' }, notesDir, authDir, registryFile, loadRegistry, getRegistryTerrariums, fs, Database, now: () => 1700000000000, randomBytes: size => Buffer.alloc(size, 1) });
     const hash = value => require('crypto').createHash('sha256').update(value).digest('hex');
     group.service.registerCredentialMetadata({ credentialId: 'active', nodeId: 'n1', state: 'active', allowedTerrariumIds: ['terra'] });
-    group.service.registerProducer({ producerId: 'p1', nodeId: 'n1', terrariumId: 'terra', label: 'temp', generationId: 'g1', fence: 1 });
-    group.service.saveAndIssueAssignmentRevisions({ producerId: 'p1', generationId: 'g1', config: { kind: 'config', revisionId: 'r1', terrariumId: 'terra', label: 'temp', payloadJson: '{}', payloadHash: hash('{}') }, calibration: { kind: 'calibration', revisionId: 'c1', terrariumId: 'terra', label: 'temp', payloadJson: '{}', payloadHash: hash('{}') } });
-    group.service.stageGeneration({ producerId: 'p1', nodeId: 'n1', terrariumId: 'terra', label: 'temp', generationId: 'g2', fence: 2, config: { kind: 'config', revisionId: 'r2', terrariumId: 'terra', label: 'temp', payloadJson: '{}', payloadHash: hash('{}') }, calibration: { kind: 'calibration', revisionId: 'c2', terrariumId: 'terra', label: 'temp', payloadJson: '{}', payloadHash: hash('{}') } });
+    const db = group.service.open();
+    db.prepare('INSERT OR IGNORE INTO sensor_producers(producer_id,node_id,terrarium_id,label,created_at_ms) VALUES (?,?,?,?,?)').run('p1', 'n1', 'terra', 'temp', 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_config_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('r1', 'terra', 'temp', '{}', hash('{}'), 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_calibration_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('c1', 'terra', 'temp', '{}', hash('{}'), 1);
+    db.prepare("INSERT OR IGNORE INTO sensor_generations(producer_id,generation_id,terrarium_id,label,fence,state,purpose,created_at_ms) VALUES (?,?,?,?,?,?,?,?)").run('p1', 'g1', 'terra', 'temp', 1, 'active', 'capture', 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_generation_revisions(producer_id,generation_id,config_revision_id,calibration_revision_id,created_at_ms) VALUES (?,?,?,?,?)').run('p1', 'g1', 'r1', 'c1', 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_config_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('r2', 'terra', 'temp', '{}', hash('{}'), 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_calibration_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('c2', 'terra', 'temp', '{}', hash('{}'), 1);
+    db.prepare("INSERT OR IGNORE INTO sensor_generations(producer_id,generation_id,terrarium_id,label,fence,state,purpose,created_at_ms) VALUES (?,?,?,?,?,?,?,?)").run('p1', 'g2', 'terra', 'temp', 2, 'staged', 'capture', 1);
+    db.prepare('INSERT OR IGNORE INTO sensor_generation_revisions(producer_id,generation_id,config_revision_id,calibration_revision_id,created_at_ms) VALUES (?,?,?,?,?)').run('p1', 'g2', 'r2', 'c2', 1);
     group.service.recordStagedProvisioningAcknowledgment({ nodeId: 'n1', producerId: 'p1', terrariumId: 'terra', label: 'temp', generationId: 'g2', fence: 2, configRevisionId: 'r2', configRevisionSha256: hash('{}'), calibrationRevisionId: 'c2', calibrationRevisionSha256: hash('{}') });
-    group.service.open().prepare("UPDATE sensor_node_credentials SET state='revoked'").run();
+    db.prepare("UPDATE sensor_node_credentials SET state='revoked'").run();
     expect(() => group.service.stagedProvisioning({ nodeId: 'n1' })).toThrow(expect.objectContaining({ code: 'SENSOR_ACTIVATION_SIGNER_UNAVAILABLE' }));
-    group.service.open().close();
+    db.close();
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

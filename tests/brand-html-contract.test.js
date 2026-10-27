@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { JSDOM } = require('jsdom');
 const { GAIA_COMPACT_INLINE_SVG } = require('../lib/generated/gaia-inline-mark');
 
 const root = path.resolve(__dirname, '..');
@@ -13,53 +14,123 @@ function read(relativePath) {
 describe('Gaia browser identity contract', () => {
   test('main shell declares the explicit favicon family after the critical canvas', () => {
     const html = read('public/index.html');
+    const dom = new JSDOM(html);
+    const doc = dom.window.document;
+
+    expect(doc.title).toBe('Gaia Terrarium Tracker');
+
     const canvasAt = html.indexOf('<style>html,body{background:#050d05;color:#f1f8f1}</style>');
     const svgAt = html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml">');
     expect(canvasAt).toBeGreaterThan(-1);
     expect(svgAt).toBeGreaterThan(canvasAt);
-    expect(html).toContain('<link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32">');
-    expect(html).toContain('<link rel="icon" href="/favicon-16x16.png" type="image/png" sizes="16x16">');
-    expect(html).toContain('<link rel="shortcut icon" href="/favicon.ico">');
-    expect(html).toContain('<title>Gaia Terrarium Tracker</title>');
+
+    const svgIcon = doc.querySelector('link[rel="icon"][href="/favicon.svg"][type="image/svg+xml"]');
+    const png32 = doc.querySelector('link[rel="icon"][href="/favicon-32x32.png"][sizes="32x32"]');
+    const png16 = doc.querySelector('link[rel="icon"][href="/favicon-16x16.png"][sizes="16x16"]');
+    const ico = doc.querySelector('link[rel="shortcut icon"][href="/favicon.ico"]');
+
+    expect(svgIcon).not.toBeNull();
+    expect(png32).not.toBeNull();
+    expect(png16).not.toBeNull();
+    expect(ico).not.toBeNull();
   });
 
   test('generated splash uses the exact compact inline module and Gaia accessible name', () => {
     const html = read('public/index.html');
-    expect(html).toContain(GAIA_COMPACT_INLINE_SVG);
-    expect(html.split('class="gaia-compact-mark"')).toHaveLength(2);
-    expect(html).toContain('#app-loading-splash-card{flex-shrink:0;max-width:360px;width:100%}');
-    expect(html).toContain('#app-loading-splash-mark{height:160px;margin:0 auto 20px;width:160px}');
-    expect(html).not.toContain('#app-loading-splash-mark{height:72px');
-    expect(html).toContain('aria-label="Gaia Terrarium Tracker is preparing your enclosure"');
-    expect(html).toContain('<p id="app-loading-splash-eyebrow">Gaia Terrarium Tracker</p>');
+    const dom = new JSDOM(html);
+    const doc = dom.window.document;
+
+    const splash = doc.querySelector('#app-loading-splash');
+    expect(splash).not.toBeNull();
+    expect(splash.getAttribute('role')).toBe('status');
+    expect(splash.getAttribute('aria-label')).toBe('Gaia Terrarium Tracker is preparing your enclosure');
+
+    const mark = splash.querySelector('#app-loading-splash-mark');
+    expect(mark).not.toBeNull();
+    const svgMark = splash.querySelector('svg.gaia-compact-mark');
+    expect(svgMark).not.toBeNull();
+
+    const eyebrow = splash.querySelector('#app-loading-splash-eyebrow');
+    expect(eyebrow).not.toBeNull();
+    expect(eyebrow.textContent.trim()).toBe('Gaia Terrarium Tracker');
+
+    const splashCard = splash.querySelector('#app-loading-splash-card');
+    expect(splashCard).not.toBeNull();
+
+    // Verify critical style defines splash dimensions without brittle minified string locks
+    const criticalStyle = doc.querySelector('#app-loading-splash-critical');
+    expect(criticalStyle).not.toBeNull();
+    expect(criticalStyle.textContent).toMatch(/#app-loading-splash-mark\s*\{[^}]*160px/);
+    expect(criticalStyle.textContent).not.toMatch(/#app-loading-splash-mark\s*\{[^}]*72px/);
   });
 
   test('main app header uses one native Overview link with a decorative 48px compact mark outside the picker', () => {
     const html = read('public/index.html');
-    const header = html.match(/<header class="app-header">[\s\S]*?<\/header>/)?.[0] || '';
-    const compactMark = '<img class="app-header-brand-mark" src="/assets/brand/gaia-compact.svg" width="48" height="48" alt="" aria-hidden="true">';
-    expect(header).toContain(compactMark);
-    expect(header).toMatch(/<a id="gaia-overview-link" class="gaia-overview-link app-header-brand-link" href="\/\?tab=tab-overview" aria-label="Gaia — Overview">\s*<img[^>]+>\s*<\/a>\s*<div class="terrarium-switcher-shell">/);
-    expect(header.split('/assets/brand/gaia-compact.svg')).toHaveLength(2);
-    expect(header).not.toMatch(/\/assets\/brand\/gaia-(?:full|micro)\.svg/);
-    expect(header).toContain('<span class="logo-emoji">🏡</span><span id="terrarium-logo-name">');
-    expect(header).toContain('aria-labelledby="terrarium-switcher-label terrarium-logo-name"');
+    const dom = new JSDOM(html);
+    const doc = dom.window.document;
+
+    const header = doc.querySelector('header.app-header');
+    expect(header).not.toBeNull();
+
+    const overviewLink = header.querySelector('a#gaia-overview-link.gaia-overview-link.app-header-brand-link');
+    expect(overviewLink).not.toBeNull();
+    expect(overviewLink.getAttribute('href')).toBe('/?tab=tab-overview');
+    expect(overviewLink.getAttribute('aria-label')).toBe('Gaia — Overview');
+
+    const brandImg = overviewLink.querySelector('img.app-header-brand-mark');
+    expect(brandImg).not.toBeNull();
+    expect(brandImg.getAttribute('src')).toBe('/assets/brand/gaia-compact.svg');
+    expect(brandImg.getAttribute('width')).toBe('48');
+    expect(brandImg.getAttribute('height')).toBe('48');
+    expect(brandImg.getAttribute('aria-hidden')).toBe('true');
+
+    // Structural relationship: overview link sits immediately before switcher shell
+    const switcher = overviewLink.nextElementSibling;
+    expect(switcher).not.toBeNull();
+    expect(switcher.classList.contains('terrarium-switcher-shell')).toBe(true);
+
+    const logoName = header.querySelector('#terrarium-logo-name');
+    expect(logoName).not.toBeNull();
+    const trigger = header.querySelector('#terrarium-picker-trigger');
+    expect(trigger).not.toBeNull();
+    expect(trigger.getAttribute('aria-labelledby')).toContain('terrarium-switcher-label');
+    expect(trigger.getAttribute('aria-labelledby')).toContain('terrarium-logo-name');
   });
 
   test('style guide declares the favicon and exact three-tier identity samples', () => {
     const html = read('public/style-guide.html');
-    const canvasAt = html.indexOf('<style>html,body{background:#050d05;color:#f1f8f1}</style>');
-    expect(html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml">')).toBeGreaterThan(canvasAt);
-    expect(html).toContain('<h1>Gaia Terrarium Tracker Style Guide</h1>');
-    expect(html).toContain('class="style-guide-hero-mark" src="/assets/brand/gaia-full.svg" width="160" height="160"');
-    expect(html).toContain('use at 96px and above');
-    expect(html.match(/src="\/assets\/brand\/gaia-full\.svg" width="192" height="192"/g)).toHaveLength(1);
-    expect(html.match(/src="\/assets\/brand\/gaia-compact\.svg" width="160" height="160"/g)).toHaveLength(1);
-    expect(html).toContain('160px splash · previously 108px');
-    expect(html.match(/src="\/assets\/brand\/gaia-compact\.svg" width="64" height="64"/g)).toHaveLength(1);
-    expect(html.match(/src="\/assets\/brand\/gaia-compact\.svg" width="48" height="48"/g)).toHaveLength(1);
-    expect(html.match(/src="\/assets\/brand\/gaia-micro\.svg" width="16" height="16"/g)).toHaveLength(1);
-    expect(html).not.toMatch(/gaia-compact\.svg" width="(?:16|32|128)" height="(?:16|32|128)"/);
-    expect(html).not.toContain('128px source');
+    const dom = new JSDOM(html);
+    const doc = dom.window.document;
+
+    const heading = doc.querySelector('h1');
+    expect(heading).not.toBeNull();
+    expect(heading.textContent).toBe('Gaia Terrarium Tracker Style Guide');
+
+    const svgFavicon = doc.querySelector('link[rel="icon"][href="/favicon.svg"]');
+    expect(svgFavicon).not.toBeNull();
+
+    const hero = doc.querySelector('img.style-guide-hero-mark');
+    expect(hero).not.toBeNull();
+    expect(hero.getAttribute('src')).toBe('/assets/brand/gaia-full.svg');
+    expect(hero.getAttribute('width')).toBe('160');
+    expect(hero.getAttribute('height')).toBe('160');
+
+    // Identity tier samples
+    const full192 = doc.querySelector('img[src="/assets/brand/gaia-full.svg"][width="192"][height="192"]');
+    const compact160 = doc.querySelector('img[src="/assets/brand/gaia-compact.svg"][width="160"][height="160"]');
+    const compact64 = doc.querySelector('img[src="/assets/brand/gaia-compact.svg"][width="64"][height="64"]');
+    const compact48 = doc.querySelector('img[src="/assets/brand/gaia-compact.svg"][width="48"][height="48"]');
+    const micro16 = doc.querySelector('img[src="/assets/brand/gaia-micro.svg"][width="16"][height="16"]');
+
+    expect(full192).not.toBeNull();
+    expect(compact160).not.toBeNull();
+    expect(compact64).not.toBeNull();
+    expect(compact48).not.toBeNull();
+    expect(micro16).not.toBeNull();
+
+    // Rejection of non-canonical scale variants
+    expect(doc.querySelector('img[src*="gaia-compact.svg"][width="16"]')).toBeNull();
+    expect(doc.querySelector('img[src*="gaia-compact.svg"][width="32"]')).toBeNull();
+    expect(doc.querySelector('img[src*="gaia-compact.svg"][width="128"]')).toBeNull();
   });
 });

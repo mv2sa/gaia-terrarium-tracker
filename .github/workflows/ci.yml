@@ -1,171 +1,39 @@
 name: CI
 
+# Budget and local-authority policy (Project Gandalf GD-07):
+# All test suites, linters, visual regressions, frontend builds, and release rehearsals
+# run exclusively on the local orchestrator (scripts/local-ci.js / `npm run ci:all`).
+# This hosted workflow is optional, manually dispatched only, and performs receipt
+# verification against trusted git objects without running tests, builds, or package installs.
+
 on:
-  push:
-    branches: [master]
-  # Budget posture (Amora 2.0 A2-03): automatic `pull_request` runs are intentionally removed.
-  # Push-to-master CI stays fully automatic. Use `workflow_dispatch` for a manual run against any
-  # branch/PR head, or `npm run ci:all` (scripts/local-ci.js) locally before merging — see
-  # docs/projects/project-amora-2.md (A2-03) for the required-check implications of this change.
   workflow_dispatch:
+    inputs:
+      receipt_json:
+        description: "Owner-reported portable gate receipt JSON"
+        required: true
+        type: string
+      target_commit:
+        description: "Target commit SHA to verify"
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-  node-tests:
-    name: Node tests (jest)
+  verify-receipt:
+    name: Verify portable receipt
     runs-on: ubuntu-latest
-    env:
-      HUSKY: "0" # don't install git hooks in CI
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # full history so check:baseline can diff the baselines against the base branch
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r vision/requirements.txt
-      - run: npm ci
-      - run: npm run check:design
-      - run: npm run check:size
-      - run: npm run check:deadcode
-      - run: npm run check:baseline
-      - run: npm run check:coverage-ignores
-      - run: npm run check:architecture
-      - run: npm run check:observation-writes
-      - run: npm run check:resident-consumers
-      - run: npm run check:complexity
-      - run: npm run check:vendor-chart
-      - run: npm run check:vendor-simplewebauthn
-      # Non-mutating byte-identical HTML rebuild + partial-sequence check (A2-03 refinement):
-      # rebuilds public/html/ partials into a scratch dir and diffs bytes against the committed
-      # public/index.html; never writes the committed file itself.
-      - run: npm run check:html-drift
-      # Cross-checked against scripts/local-ci/command-manifest.js (A2-03): fails if this workflow
-      # and the local orchestrator ever disagree about which commands exist.
-      - run: npm run check:local-ci-parity
-      # Release dry-run parity (A2-12.3c): fails if the dry-run workflow and local fallback
-      # drift from the command-manifest contract or contain forbidden patterns.
-      - run: npm run check:release-dry-run-parity
-      # Evergreen rename check (EV-04): enforces rename inventory contract before merge.
-      - run: npm run check:evergreen-rename
-      # Stylelint (CSS lint) is BLOCKING: the public/css/ partials are clean, so new findings fail CI.
-      # (Graduated from the warn-only lint job once its findings hit zero.)
-      - run: npm run lint:css
-      # ESLint (JS lint) is BLOCKING: lib/**, routes/**, server.js, scripts/**, public/app* are clean.
-      # (Graduated from the warn-only lint job once its findings hit zero.)
-      - run: npm run lint:js
-      # html-validate (HTML lint) is BLOCKING: complete public/**/*.html documents are clean
-      # (style-guide demo values are carved out in-file); public/html/ source fragments are ignored
-      # and validated through their byte-identical generated public/index.html document.
-      - run: npm run lint:html
-      - run: npm test
-      - run: npm run build:frontend
-      - run: npm run check:bundle
-      - run: npm run test:coverage:frontend
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:smoke
-      - run: npm run test:arcadia:browser
-      - run: npm run test:evergreen:browser
-      - run: npm run test:evergreen-owner:browser
-
-  visual-regression:
-    name: Visual regression
-    runs-on: ubuntu-latest
-    env:
-      HUSKY: "0" # don't install git hooks in CI
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python -m pip install -r vision/requirements.txt
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      # Every visual suite is blocking; upload diagnostics even when a suite fails.
-      - id: visual-tests
-        run: npm run test:visual -- --workers=1
-      - id: arcadia-visual-tests
-        run: npm run test:arcadia:visual -- --workers=1
-      - id: evergreen-visual-tests
-        run: npm run test:evergreen:visual -- --workers=1
-      - uses: actions/upload-artifact@v4
-        if: failure() && (steps.visual-tests.outcome == 'failure' || steps.arcadia-visual-tests.outcome == 'failure' || steps.evergreen-visual-tests.outcome == 'failure')
-        with:
-          name: visual-playwright-artifacts
-          path: |
-            playwright-report/
-            test-results/
-          if-no-files-found: ignore
-
-  python-tests:
-    name: Python tests (pytest)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      # The sensor tests mock the Adafruit/board hardware libraries, so CI only needs the web stack
-      # plus an HTTP client for FastAPI's TestClient.
-      - run: pip install -r sensors/requirements.txt -r sensors/requirements-test.txt -r vision/requirements.txt
-      # `npm run <script>` needs no `npm ci` here: ubuntu-latest ships Node.js preinstalled, and
-      # none of these three wrapped python commands touch node_modules — setup-node above only
-      # provides the `npm run` launcher itself (npm/node), not any installed dependency.
-      - run: npm run vision:import-check
-      - run: npm run test:coverage:python
-        # The daemon module creates its data dir at import time; default is /home/keeper (not writable
-        # on the runner), so point it at a writable temp path. The tests override paths per-test.
+          ref: master
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify owner-reported local evidence consistency
         env:
-          TERRARIUM_SENSORS_DIR: ${{ runner.temp }}/terrarium-sensors
-      - run: |
-          set +e
-          mkdir -p .local-ci-tmp
-          python3 -m pytest vision/tests --basetemp=.local-ci-tmp/vision-pytest --cov=vision --cov-branch --cov-report=term-missing --cov-fail-under=100
-          status=$?
-          rm -rf .local-ci-tmp/vision-pytest
-          exit $status
-      # Ruff (Python lint) is BLOCKING: sensors/, scripts/, and vision/ are clean.
-      # (Graduated from the warn-only lint job once its findings hit zero.)
-      - run: pip install ruff==0.15.21 # pinned for reproducibility
-      - run: npm run lint:py
-
-  lint-config-docs:
-    name: Lint config/docs
-    runs-on: ubuntu-latest
-    env:
-      HUSKY: "0" # don't install git hooks in CI
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: npm ci
-      - run: pip install yamllint==1.38.0 # pinned for reproducibility
-      - run: |
-          sudo curl -fsSL -o /usr/local/bin/hadolint https://github.com/hadolint/hadolint/releases/download/v2.14.0/hadolint-Linux-x86_64
-          sudo chmod +x /usr/local/bin/hadolint
-      # These four config/docs linters are BLOCKING: they graduated from warn-only once their
-      # findings hit zero, the same on-ramp the four language linters took. yamllint (pip) and
-      # hadolint (release binary) are bootstrapped above; shellcheck is preinstalled on the runner.
-      # Tuning lives in-repo: .yamllint, .markdownlint-cli2.jsonc, .hadolint.yaml (+ a husky shebang).
-      - run: npm run check:project-docs
-      - run: npm run check:docs-size
-      - run: npm run lint:yaml
-      - run: npm run lint:md
-      - run: npm run lint:sh
-      - run: npm run lint:docker
+          RECEIPT_JSON: ${{ inputs.receipt_json }}
+          TARGET_COMMIT: ${{ inputs.target_commit }}
+        run: node scripts/local-ci/portable-receipt.js --verify

@@ -1,0 +1,93 @@
+# Local testing and owner validation
+
+This is the invocation guide for [Project Gandalf](../projects/project-gandalf.md). The project
+tracker records delivery status: a command described as pending there is not a completed capability.
+The executable local command manifest remains the source of truth for blocking checks.
+
+## Choose the smallest meaningful check
+
+| Goal | Invocation | Evidence and limits |
+| --- | --- | --- |
+| Discover commands | `npm run ci:all -- --help` | Read-only help; no provisioning or test acceptance |
+| Focused Node behavior | `npm test -- tests/<file>.test.js` | Diagnostic pass/fail; no coverage threshold or full receipt; preserves earlier full reports |
+| One gate stage | `npm run ci:<stage>` | Exact stage commands; diagnostic only, prerequisites and omitted stages disclosed |
+| Bounded flake search | `npm run test:flake-hunt -- --runs=3 --seed=42 <test-files>` | Repeats selected files; any failure stays nonzero; never creates a full receipt |
+| Inspect flake argv | `node scripts/detect-flaky-tests.js --dry-run <test-files>` | No runner spawned; explicit files, limits, config and seed shown |
+| Inspect test hazards | `npm run check:test-hygiene -- <test-files>` | Full strict AST check of explicit files; no automatic code or test deletion |
+| Complete local acceptance | `npm run ci:all` | Exact snapshot, all blocking commands including browser/visual, final integrity checks and reusable private receipt |
+| Force fresh complete run | `npm run ci:all -- --force` | Invalidates reuse, never bypasses a gate |
+| Schema policy | `npm run check:schema-versions` | Static registry/window check; not live data migration or proof of complete retirement |
+| Data version inventory | `npm run report:data-versions -- --help` | Discover read-only metadata options; never writes or emits care records |
+| Portable receipt | `npm run export:portable-receipt -- --help` | Export options; requires exact reusable full-gate evidence, not a diagnostic pass |
+
+Stages are `structure`, `lint`, `node`, `frontend`, `python`, `browser` and `visual`. The full
+pipeline runs the structure/lint barrier before heavy workers. A failing barrier prevents starting
+Node/frontend/Python workers; an already running command is allowed to settle and clean up normally.
+Within-stage summaries still run each configured check. No fixed subsecond or ten-second promise is
+made; use actual command durations to diagnose feedback cost.
+
+## Prerequisites and scratch
+
+Use a clean external checkout and explicitly prepare its controlled toolset using the
+[validation guide](../agent/validation-evidence.md#controlled-toolset-explicit-preparation-bounded-platform).
+Preparation can download/install tools; checking never silently installs missing dependencies.
+Ordinary checkout `node_modules` supports focused diagnosis, not full acceptance. Changing package,
+lock or requirement inputs requires explicit toolset retirement/preparation; do not edit readiness
+records or substitute borrowed dependencies. Use command-local `umask 0077` during explicit
+preparation; group-writable npm payloads created under a permissive umask are rejected by the native
+ownership checks. Retire incomplete preparation before retrying; never weaken those checks.
+
+Full acceptance requires the complete staged candidate and refuses unrelated untracked or unstaged
+inputs. Preserve user work in its original checkout instead of stashing/resetting it to pass a gate.
+Use `--scratch-parent /absolute/private/disk-backed-directory` when OS temp is too small. Never erase
+another run's scratch/locks. Focused test output belongs to a unique run directory; retained old
+coverage reports do not claim to cover subsequent edits. Only exact coordinator acceptance does.
+
+## Flake evidence, not retry camouflage
+
+Select explicit test files from one runner/config family. Jest uses literal paths and seeded
+randomization; Vitest uses native shuffle; Playwright uses its corresponding suite config and native
+repeats. No full-suite repeat is inferred from an empty selector. Use the printed seed to reproduce
+a run; CLI help gives bounds. Native JSON reports identify cases separately so a failing neighbor
+does not falsely mark all selected files flaky.
+
+A pass/fail flip is only suspected nondeterminism, not proof of a product defect or permission to
+ignore it. Compare source bytes, runner/config identity, environment and seed. Missing reports,
+signals, infrastructure failures, skipped/interrupted cases and incomplete identities do not count
+as comparable test failures. Python repeats without a case reporter are process-level diagnosis
+only; they do not fabricate per-case flake evidence. Any failed attempt keeps the command nonzero.
+Private ledgers must be bounded, owner-only and race-safe; unsafe persistence is an error, not a
+silently discarded warning. No result grants gate reuse or automatic quarantine.
+
+The default hygiene gate compares AST-token finding identities and occurrence counts with raw Git
+blobs at `LOCAL_CI_COMPARISON_BASE` (or `origin/master` outside the coordinator). Unchanged legacy
+findings are disclosed, not copied into a new baseline file; new duplicates or changed hazardous
+conditions/bodies fail. A missing comparison base fails closed. Explicit files and `--all` receive
+strict full checks, including conditional assertions inside loops. Default diagnostic-ledger storage
+failure emits a sanitized warning and does not change the test verdict; an explicitly requested
+unsafe ledger directory remains an error.
+
+## Owner mirror and delivery
+
+Gandalf's mirror milestone must establish a private, coherent, disposable snapshot before exposing
+user-facing changes for acceptance. Production data/credentials must never be writable or active in
+that process. Read-only media means filesystem-enforced read-only access, not a symlink. External AI,
+mail, sensor writes and hardware controls remain disabled; authentication must still protect private
+records. A preview must identify its exact source and snapshot and explain that edits are disposable.
+
+`npm run preview:mirror -- --help` exposes the implemented lifecycle CLI, but source-isolation tests
+alone do not establish operational approval: independent safety review and a real disposable preview
+remain required. Do not improvise one by pointing a second server at live roots. Owner acceptance on the mirror is
+required before production deployment of a user-facing slice. Exact local gates, independent review,
+merge and existing operational holds still apply. Deploy once the acceptance chain is satisfied,
+verify revision/health and retain rollback evidence. A healthy deployment is not owner acceptance.
+
+## Hosted evidence
+
+The approved destination is optional manual receipt verification only: no hosted test suites,
+dependency installs, image builds or release rehearsals. The Gandalf tracker identifies rollout
+status; existing workflows are not silently waived while they are being replaced. An unsigned
+owner-submitted report proves consistency only, not independent execution or signer authenticity.
+Hosted checking must use a trusted verifier and treat candidate source as data, never executable
+code. Private local boot/toolset-bound receipts remain distinct from portable reports. Never commit
+private evidence, credentials, raw care records or a receipt that circularly changes its own tree.

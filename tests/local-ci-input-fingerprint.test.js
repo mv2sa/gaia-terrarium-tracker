@@ -146,3 +146,38 @@ test('optional appearance during capture and same-file path replacement fail clo
     readSync(...args) { const size = fs.readSync(...args); if (!changed) { changed = true; fs.renameSync(file, file + '.old'); fs.writeFileSync(file, 'data'); } return size; }
   } })).toThrow('UNSTABLE');
 });
+
+test('bounded named groups produce exact subdigests matching independent capture on subset', () => {
+  const f1 = path.join(a, 'f1'); fs.writeFileSync(f1, 'content 1');
+  const f2 = path.join(a, 'f2'); fs.writeFileSync(f2, 'content 2');
+  const f3 = path.join(b, 'f3'); fs.writeFileSync(f3, 'content 3');
+  const manifest = [input('in1', f1), input('in2', f2), input('in3', f3)];
+
+  const ind12 = capture([manifest[0], manifest[1]]);
+  const ind3 = capture([manifest[2]]);
+  const grouped = capture(manifest, {
+    groups: {
+      firstTwo: ['in1', 'in2'],
+      lastOne: ['in3']
+    }
+  });
+
+  expect(grouped.groups.firstTwo.digest).toBe(ind12.digest);
+  expect(grouped.groups.lastOne.digest).toBe(ind3.digest);
+  expect(grouped.groups.firstTwo.files).toBe(ind12.files);
+  expect(grouped.groups.firstTwo.bytes).toBe(ind12.bytes);
+  expect(grouped.groups.lastOne.files).toBe(ind3.files);
+  expect(grouped.groups.lastOne.bytes).toBe(ind3.bytes);
+
+  // Group validation failures
+  expect(() => capture(manifest, { groups: null })).toThrow('GROUPS_INVALID');
+  expect(() => capture(manifest, { groups: {} })).toThrow('GROUPS_INVALID');
+  expect(() => capture(manifest, { groups: { g: [] } })).toThrow('GROUPS_INVALID');
+  expect(() => capture(manifest, { groups: { g: ['unknown'] } })).toThrow('GROUPS_INVALID');
+  expect(() => capture(manifest, { groups: { g: ['in1', 'in1'] } })).toThrow('GROUPS_INVALID');
+  expect(() => capture(manifest, { groups: { 'invalid/name': ['in1'] } })).toThrow('GROUPS_INVALID');
+
+  const tooMany = {};
+  for (let i = 0; i < 17; i++) tooMany[`g${i}`] = ['in1'];
+  expect(() => capture(manifest, { groups: tooMany })).toThrow('GROUPS_INVALID');
+});

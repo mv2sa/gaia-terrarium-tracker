@@ -31,14 +31,16 @@ test('length snapshot rechecks roots and care path exclusions and propagates non
   fs.writeFileSync(path.join(root, 'external'), 'private');
   fs.symlinkSync(path.join(root, 'external'), path.join(dir, 'care/resident-lengths.jsonl'));
   fs.symlinkSync(dir, path.join(notesDir, 'alias'));
-  const registry = { terrariums: [{ id: 'habitat' }, { id: 'alias' }] };
+  const registry = { default_terrarium: 'habitat', terrariums: [{ id: 'habitat' }, { id: 'alias' }] };
+  fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify(registry));
+  fs.writeFileSync(path.join(dir, 'enclosure_baseline.json'), '{"generation":1}');
   const result = await createBackupArchive({ notesDir, registry });
-  expect(result.manifest.files).toEqual([]);
+  expect(result.manifest.files.filter(f => f.path.includes('care/') || f.path.includes('alias/'))).toEqual([]);
 
   const lstat = fs.lstatSync;
   let calls = 0;
   const spy = jest.spyOn(fs, 'lstatSync').mockImplementation((file, ...args) => {
-    if (file === dir && ++calls === 2) throw Object.assign(new Error('root denied'), { code: 'EACCES' });
+    if (file === dir && ++calls === 1) throw Object.assign(new Error('root denied'), { code: 'EACCES' });
     return lstat(file, ...args);
   });
   await expect(createBackupArchive({ notesDir, registry })).rejects.toThrow('root denied');
@@ -64,7 +66,8 @@ test.each(['buffered', 'staged'])('%s snapshots length care created after scan u
   const notesDir = path.join(root, 'notes');
   const dir = path.join(notesDir, 'habitat');
   fs.mkdirSync(dir, { recursive: true });
-  const registry = { terrariums: [{ id: 'habitat' }, { id: 'absent' }] };
+  const registry = { default_terrarium: 'habitat', terrariums: [{ id: 'habitat' }, { id: 'absent' }] };
+  fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify(registry));
   fs.writeFileSync(path.join(dir, 'enclosure_baseline.json'), '{"generation":1}');
   fs.writeFileSync(path.join(dir, 'enclosure_baseline.txt'), 'generation 1');
   const ledger = path.join(dir, 'care/resident-lengths.jsonl');
@@ -193,7 +196,7 @@ test('generic backup retains length ledger bytes and preference, including amend
   });
 
   const archive = await createBackupArchive({ notesDir, registry });
-  expect(archive.manifest.version).toBe(1);
+  expect(archive.manifest.version).toBe(2);
   for (const name of ['resident-lengths.jsonl', 'resident-length-preferences.json']) {
     const source = fs.readFileSync(path.join(p.notesDir, 'care', name));
     expect(await readZipEntryBuffer(archive.buffer, `notes/habitat/care/${name}`)).toEqual(source);

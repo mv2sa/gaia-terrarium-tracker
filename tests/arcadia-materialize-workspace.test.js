@@ -290,5 +290,24 @@ describe('lib/arcadia/materialize-workspace', () => {
       expect(() => occupiedAuthorityForScenario(scenario, () => ({ valid: false, errors: ['fixture rejection'] })))
         .toThrow('Arcadia baseline authority is invalid: fixture rejection');
     });
+
+    test('covers non-zoned evidence and invalid generated authority', () => {
+      const paths = demoWorkspacePaths(tempDir('arcadia-closure-'));
+      const scenario = buildDemoFixtures({ anchorDate: FIXED_ANCHOR_DATE });
+      scenario.baseline = { residents: [{ id: 'bad', active: 'yes' }], primary_resident_id: 'bad' };
+      expect(() => materializeArcadiaScenario(paths, scenario)).toThrow(/invalid/);
+    });
+
+    test('covers Arcadia materialization write failures', () => {
+      const paths = demoWorkspacePaths(tempDir('arcadia-write-fail-'));
+      const scenario = buildDemoFixtures({ anchorDate: FIXED_ANCHOR_DATE });
+      const original = fs.writeFileSync;
+      fs.writeFileSync = () => { throw new Error('write failed'); };
+      try {
+        expect(() => materializeArcadiaScenario(paths, scenario)).toThrow('write failed');
+      } finally {
+        fs.writeFileSync = original;
+      }
+    });
   });
 });

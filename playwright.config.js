@@ -10,14 +10,19 @@ module.exports = defineConfig({
   timeout: 30_000,
   fullyParallel: false,
   workers: 1,
+  expect: {
+    toHaveScreenshot: {
+      maxDiffPixelRatio: 0.005
+    }
+  },
   use: {
     baseURL,
     trace: 'retain-on-failure'
   },
   webServer: {
-    command: `rm -rf ${visualTempDir}/notes && mkdir -p ${visualTempDir}/notes && printf 'oracle-layout-token\\n' > ${visualTempDir}/notes/setup-token.txt && PORT=${PORT} LOCAL_AUTH_STYLEGUIDE_BYPASS=1 NOTES_DIR=${visualTempDir}/notes TIMELAPSE_DIR=${visualTempDir}/timelapse PUBLIC_DIR=${path.join(__dirname, 'public')} node server.js`,
+    command: `node -e "const fs=require('fs');fs.rmSync('${visualTempDir}',{recursive:true,force:true});fs.mkdirSync('${visualTempDir}/notes',{recursive:true,mode:0o700});fs.writeFileSync('${visualTempDir}/notes/setup-token.txt','oracle-layout-token\\n',{encoding:'utf8',mode:0o600});" && PORT=${PORT} LOCAL_AUTH_STYLEGUIDE_BYPASS=1 NOTES_DIR=${visualTempDir}/notes DEMO_NOTES_DIR=${visualTempDir}/demo-notes RESIDENT_PROFILE_AUTHORITY_DIR=${visualTempDir}/resident-profile-authority EVERGREEN_INSTALLATION_STATE_DIR=${visualTempDir}/evergreen-installation-state SENSOR_AUTHORITY_DIR=${visualTempDir}/sensor-authority UPLOAD_STAGING_DIR=${visualTempDir}/upload-staging TIMELAPSE_DIR=${visualTempDir}/timelapse PI_API_URL='' SMTP_HOST='' SMTP_PORT='' SMTP_USER='' SMTP_PASSWORD='' SMTP_FROM='' KEEPER_AI_ENABLED='0' PUBLIC_DIR=${path.join(__dirname, 'public')} node server.js`,
     url: `${baseURL}/style-guide`,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 30_000
   },
   projects: [

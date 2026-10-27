@@ -546,6 +546,128 @@ describe('Context dump live telemetry', () => {
       expect(progressTrackingService.reportProgress('primary', 'rep-2')).toEqual({ status: 'idle' });
     });
   });
+
+  describe('Diagnostic route wiring registered report scope resolution', () => {
+    function setupDiagnosticMount(registryTerrariums, isReferenceFn = t => t?.role === 'reference') {
+      let capturedOptions = null;
+      jest.isolateModules(() => {
+        jest.doMock('../lib/services/diagnostic', () => ({
+          createDiagnosticService: jest.fn(options => {
+            capturedOptions = options;
+            return options;
+          })
+        }));
+        jest.doMock('../routes/diagnostic', () => ({
+          createDiagnosticRouter: jest.fn(() => (req, res, next) => next())
+        }));
+        jest.doMock('../routes/backup', () => ({
+          createBackupRouter: jest.fn(() => (req, res, next) => next())
+        }));
+        jest.doMock('../lib/restore-lifecycle-adapter', () => ({
+          createRestoreLifecycleAdapter: jest.fn(options => {
+            options.getTerrariumPathsStrict?.('orchard');
+            return { withRestoreLocks: jest.fn() };
+          })
+        }));
+
+        const { mountBackupDiagnosticsRoutes: mountFn } = require('../lib/route-wiring/backup-diagnostics-routes');
+        const deps = {
+          core: { fs: require('fs'), path: require('path'), crypto: require('crypto') },
+          observability: { backupLogger: {}, diagnosticLogger: {} },
+          paths: { NOTES_DIR: '/tmp/notes', TIMELAPSE_DIR: '', PUBLIC_DIR: '', REGISTRY_FILE: '' },
+          constants: { REFERENCE_ZONE_ID: 'ambient' },
+          infrastructure: {
+            createDiagnosticsBundle: jest.fn(),
+            buildSetupChecks: jest.fn(),
+            smtpValidationCheck: jest.fn()
+          },
+          registry: {
+            loadRegistry: jest.fn(() => ({ terrariums: registryTerrariums })),
+            getRegistryTerrariums: jest.fn(() => registryTerrariums),
+            isReferenceZone: isReferenceFn,
+            getSensorTerrariumParam: jest.fn(t => t?.id || t),
+            getTerrariumPaths: jest.fn(() => ({}))
+          },
+          helpers: {
+            loadConfig: jest.fn(() => ({})),
+            withConfigDefaults: jest.fn(c => c),
+            normalizeBaselineResidents: jest.fn(r => r),
+            formatScheduleEntry: jest.fn(),
+            formatChangeValue: jest.fn(),
+            cameraLocationLabel: jest.fn(),
+            renderResidentCareOverridesMarkdown: jest.fn(),
+            renderUntrustedCareSheetMarkdown: jest.fn(),
+            activeCareProfiles: jest.fn(() => []),
+            careProfileLabel: jest.fn(),
+            careSheetHeadingSubject: jest.fn(),
+            markdownHeadingText: jest.fn(),
+            generateBaselineMarkdown: jest.fn(),
+            mutateRegistryDurably: jest.fn()
+          },
+          services: {
+            piClient: {},
+            sensorsService: { historySource: 'pi' },
+            lifecycleService: { setRestoreLocked: jest.fn() }
+          },
+          routeRuntime: {}
+        };
+
+        mountFn(deps, jest.fn());
+      });
+      return capturedOptions;
+    }
+
+    test('resolves registered report scope for matching kinds and rejects unregistered or mismatched roles', () => {
+      const registryTerrariums = [
+        { id: 'encl-enclosure', role: 'animal' },
+        { id: 'ref-zone', role: 'reference' }
+      ];
+      const isReferenceZone = t => t?.role === 'reference';
+      const opts = setupDiagnosticMount(registryTerrariums, isReferenceZone);
+      const { resolveRegisteredReportScope, dateFactory } = opts;
+
+      // 1. Line 137: !registered (unregistered terrarium id) -> returns null
+      expect(resolveRegisteredReportScope('unregistered-id', { terrarium: { id: 'unregistered-id' } })).toBeNull();
+
+      // 2. Line 137: tPaths.terrarium.id !== id (mismatched tPaths or missing) -> returns null
+      expect(resolveRegisteredReportScope('encl-enclosure', { terrarium: { id: 'different-id' } })).toBeNull();
+      expect(resolveRegisteredReportScope('encl-enclosure', null)).toBeNull();
+      expect(resolveRegisteredReportScope('encl-enclosure', {})).toBeNull();
+      expect(resolveRegisteredReportScope('encl-enclosure', { terrarium: null })).toBeNull();
+
+      // 3. Lines 138-140: Both enclosure (matching kinds) -> returns { id, kind: 'enclosure' }
+      expect(resolveRegisteredReportScope('encl-enclosure', {
+        terrarium: { id: 'encl-enclosure', role: 'animal' }
+      })).toEqual({ id: 'encl-enclosure', kind: 'enclosure' });
+
+      // 4. Lines 138-140: Both reference (matching kinds) -> returns { id, kind: 'reference' }
+      expect(resolveRegisteredReportScope('ref-zone', {
+        terrarium: { id: 'ref-zone', role: 'reference' }
+      })).toEqual({ id: 'ref-zone', kind: 'reference' });
+
+      // 5. Line 140: Kind mismatch (registered is reference, resolved tPaths is enclosure) -> returns null
+      expect(resolveRegisteredReportScope('ref-zone', {
+        terrarium: { id: 'ref-zone', role: 'animal' }
+      })).toBeNull();
+
+      // 6. Line 140: Kind mismatch (registered is enclosure, resolved tPaths is reference) -> returns null
+      expect(resolveRegisteredReportScope('encl-enclosure', {
+        terrarium: { id: 'encl-enclosure', role: 'reference' }
+      })).toBeNull();
+
+      // 7. Line 199: dateFactory defaults to new Date()
+      expect(dateFactory()).toBeInstanceOf(Date);
+    });
+
+    test('defaults report scope kind to enclosure when isReferenceZone is omitted', () => {
+      const registryTerrariums = [{ id: 't-plain' }];
+      const opts = setupDiagnosticMount(registryTerrariums, null); // isReferenceZone = null
+      const { resolveRegisteredReportScope } = opts;
+
+      const res = resolveRegisteredReportScope('t-plain', { terrarium: { id: 't-plain' } });
+      expect(res).toEqual({ id: 't-plain', kind: 'enclosure' });
+    });
+  });
 });
 
 afterAll(() => fs.rmSync(testTempDir, { recursive: true, force: true }));

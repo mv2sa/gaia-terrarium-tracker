@@ -126,8 +126,8 @@ describe('GET /api/backup/export/options', () => {
   });
 });
 
-describe('POST /api/backup/export/jobs (v2 selection & v1 backward compatibility)', () => {
-  test('creates a standard v1 export job when body is absent or empty', async () => {
+describe('POST /api/backup/export/jobs (current v2 selection)', () => {
+  test('creates a full-selection V2 export job when body is absent or empty', async () => {
     const fake = fakeArchiveToFile(Buffer.from('zip-content'), 'fake-sha256');
     const { client } = mountedBackup({ createBackupArchiveToFile: fake });
 
@@ -135,12 +135,13 @@ describe('POST /api/backup/export/jobs (v2 selection & v1 backward compatibility
     const res = await client.post('/api/backup/export/jobs').send({});
     expect(res.status).toBe(202);
     expect(res.body.status).toBe('queued');
-    expect(res.body.archive_scope).toBeUndefined();
+    expect(res.body.archive_scope).toBe('selective');
 
-    // Verify selectionPlan passed as null to exporter
+    // Defaults are an explicit current selection, never a legacy writer selector.
     expect(fake).toHaveBeenCalledWith(expect.objectContaining({
-      selectionPlan: null
+      selectionPlan: res.body.selection
     }));
+    expect(res.body.selection).toEqual({ terrariums: ['camera-off', 'primary'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'] });
   });
 
   test('creates a selective v2 export job when format_version: 2 is provided and aggregates unclassified counts', async () => {

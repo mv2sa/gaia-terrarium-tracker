@@ -1,15 +1,4 @@
-const fs = require('fs');
-const path = require('path');
-const { expect, test } = require('@playwright/test');
-
-const notesDir = path.join(__dirname, '.tmp', 'notes');
-const setupTokenFile = path.join(notesDir, 'setup-token.txt');
-
-function resetAuthStorage(setupToken) {
-  fs.rmSync(notesDir, { recursive: true, force: true });
-  fs.mkdirSync(notesDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(setupTokenFile, `${setupToken}\n`, { encoding: 'utf8', mode: 0o600 });
-}
+const { expect, test } = require('../helpers/gandalf-browser-fixture');
 
 async function expectNoHorizontalOverflow(page) {
   const overflow = await page.evaluate(() => ({
@@ -21,8 +10,7 @@ async function expectNoHorizontalOverflow(page) {
   expect(overflow.document).toBeLessThanOrEqual(overflow.viewport);
 }
 
-test('/login first-run create account layout does not overflow on narrow screens', async ({ page }) => {
-  resetAuthStorage('first-run-token');
+test('/login first-run create account layout does not overflow on narrow screens', async ({ page, authServer }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/login', { waitUntil: 'domcontentloaded' });
 
@@ -32,7 +20,7 @@ test('/login first-run create account layout does not overflow on narrow screens
   await expect(page.locator('.auth-brand-mark')).toBeVisible();
   await expect(page.locator('.auth-brand-mark .gaia-compact-mark')).toHaveCount(1);
   await expect(page.locator('#setup-token-field')).toBeVisible();
-  await expect(page.locator('body')).not.toContainText('first-run-token');
+  await expect(page.locator('body')).not.toContainText(authServer.setupToken);
 
   await page.locator('#password').fill('long-enough-password');
   await page.locator('#confirmPassword').fill('long-enough-password');
@@ -41,12 +29,10 @@ test('/login first-run create account layout does not overflow on narrow screens
   await expectNoHorizontalOverflow(page);
 });
 
-test('/login configured sign in layout does not overflow on narrow screens', async ({ page, request }) => {
-  const setupToken = 'configured-token';
-  resetAuthStorage(setupToken);
+test('/login configured sign in layout does not overflow on narrow screens', async ({ page, request, authServer }) => {
   const setup = await request.post('/api/auth/setup', {
     data: {
-      setupToken,
+      setupToken: authServer.setupToken,
       username: 'Admin',
       email: 'admin@example.com',
       password: 'long-enough-password',

@@ -6,6 +6,7 @@ const crypto = require('crypto');
 
 const CHUNK_BYTES = 64 * 1024;
 const DEFAULT_LIMITS = Object.freeze({ entries: 100000, bytes: 4 * 1024 ** 3, symlinks: 40 });
+const MAX_GROUPS = 16;
 function failure(category) {
   return Object.assign(new Error(`Input fingerprint failed: ${category}`), { code: `INPUT_FINGERPRINT_${category}` });
 }
@@ -26,7 +27,7 @@ function relativeExclusion(value) {
  * bytes counts unique canonical content read. Directory cycles record an edge, not another walk.
  * No captured content, absolute path, timestamp cache or private error detail is published.
  */
-function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs }) {
+function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs, groups }) {
   const bounds = { ...DEFAULT_LIMITS, ...limits };
   const hash = crypto.createHash('sha256');
   let entries = 0;
@@ -51,8 +52,44 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs }) {
           (input.exclusions !== undefined && (input.kind !== 'tree' || !Array.isArray(input.exclusions) || !input.exclusions.every(relativeExclusion)))) throw failure('MANIFEST_INVALID');
       ids.add(input.id);
     }
+    let groupMap = null;
+    let groupEntries = null;
+    const groupHashes = new Map();
+    const groupFiles = new Map();
+    const groupBytes = new Map();
+    const groupContents = new Map();
+    if (groups !== undefined) {
+      if (typeof groups !== 'object' || groups === null || Array.isArray(groups)) throw failure('GROUPS_INVALID');
+      groupEntries = Object.entries(groups);
+      if (groupEntries.length === 0 || groupEntries.length > MAX_GROUPS) throw failure('GROUPS_INVALID');
+      groupMap = new Map();
+      for (const [name, subset] of groupEntries) {
+        if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name)) throw failure('GROUPS_INVALID');
+        if (!Array.isArray(subset) || subset.length === 0) throw failure('GROUPS_INVALID');
+        const subsetIds = new Set();
+        for (const id of subset) {
+          if (typeof id !== 'string' || !ids.has(id) || subsetIds.has(id)) throw failure('GROUPS_INVALID');
+          subsetIds.add(id);
+          if (!groupMap.has(id)) groupMap.set(id, []);
+          groupMap.get(id).push(name);
+        }
+        groupHashes.set(name, crypto.createHash('sha256'));
+        groupFiles.set(name, 0);
+        groupBytes.set(name, 0);
+        groupContents.set(name, new Set());
+      }
+    }
     const assertAllowed = target => { if (!roots.some(root => inside(root, target))) throw failure('ROOT_ESCAPE'); };
-    const emit = value => { hash.update(JSON.stringify(value)); hash.update('\n'); };
+    let currentGroups = null;
+    const emit = value => {
+      const line = JSON.stringify(value) + '\n';
+      hash.update(line);
+      if (currentGroups) {
+        for (const name of currentGroups) {
+          groupHashes.get(name).update(line);
+        }
+      }
+    };
     function count() {
       if (++entries > bounds.entries) throw failure('ENTRY_LIMIT');
     }
@@ -96,6 +133,15 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs }) {
     function regular(file, stat, logical) {
       if (fsImpl.realpathSync(file) !== file) throw failure('UNSTABLE');
       files++;
+      if (currentGroups) {
+        for (const name of currentGroups) {
+          groupFiles.set(name, groupFiles.get(name) + 1);
+          if (!groupContents.get(name).has(file)) {
+            groupContents.get(name).add(file);
+            groupBytes.set(name, groupBytes.get(name) + stat.size);
+          }
+        }
+      }
       const cached = contents.get(file);
       if (cached) {
         if (cached.identity !== identity(stat)) throw failure('UNSTABLE');
@@ -165,12 +211,30 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs }) {
       if (identity(fsImpl.lstatSync(file)) !== identity(stat) || JSON.stringify(fsImpl.readdirSync(file).sort()) !== JSON.stringify(names)) throw failure('UNSTABLE');
     }
     for (const input of [...inputs].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
+      currentGroups = groupMap?.get(input.id) || null;
       const exclusions = [...new Set(input.exclusions || [])].sort();
       emit(['input', input.id, input.kind, exclusions]);
       visit(input.path, input.id, '', exclusions, input.kind);
     }
+    currentGroups = null;
     for (const check of checks) check();
-    return { digest: hash.digest('hex'), files, bytes };
+    const result = { digest: hash.digest('hex'), files, bytes };
+    if (groupEntries) {
+      result.groups = {};
+      result.groupDigests = {};
+      for (const [name] of groupEntries) {
+        const groupDigest = groupHashes.get(name).digest('hex');
+        result.groups[name] = {
+          digest: groupDigest,
+          files: groupFiles.get(name),
+          bytes: groupBytes.get(name),
+          toString() { return groupDigest; },
+          valueOf() { return groupDigest; }
+        };
+        result.groupDigests[name] = groupDigest;
+      }
+    }
+    return result;
   } catch (error) {
     if (typeof error.code === 'string' && error.code.startsWith('INPUT_FINGERPRINT_')) throw error;
     const category = ['ENOENT', 'EACCES', 'EPERM', 'ELOOP', 'ENOTDIR'].includes(error.code) ? error.code : 'IO';

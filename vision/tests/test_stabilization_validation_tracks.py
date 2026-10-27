@@ -5,11 +5,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from vision.stabilization_motion_admission import ADMISSION_PROFILE_V4
+from vision.tests.references.motion import ADMISSION_PROFILE_V4, build_reference_sample
 from vision.stabilization_validation_tracks import (
     REFERENCE_CELL_QUOTA_PRIMARY,
     REFERENCE_CELL_QUOTA_SECONDARY,
-    build_reference_sample,
     track_reference_sample,
 )
 from vision.tests.stabilization_test_helpers import make_textured_image
@@ -84,6 +83,20 @@ def test_build_reference_sample_handles_missing_features(monkeypatch):
     sample = build_reference_sample(make_textured_image(64, 64, seed=3), ADMISSION_PROFILE_V4)
     assert len(sample["points_a"]) == 0
     assert len(sample["ids"]) == 0
+
+
+@pytest.mark.parametrize("overrides", [
+    {"grid_cols": 0}, {"grid_rows": 0}, {"sampling_cols": 0},
+    {"sampling_rows": 0}, {"total_quota": 0},
+    {"sampling_cols": 31}, {"sampling_rows": 23}, {"total_quota": 1},
+])
+def test_internal_fine_sampler_rejects_invalid_resolved_policy(overrides):
+    # Public resolution rejects these first; the shared engine still defends its
+    # already-resolved policy boundary before invoking image detection.
+    from vision.stabilization_validation_tracks import _build_reference_sample_fine
+
+    with pytest.raises(ValueError, match="^invalid_profile$"):
+        _build_reference_sample_fine(np.zeros((64, 64, 3), dtype=np.uint8), overrides)
 
 
 def test_track_reference_sample_returns_raw_tracks():

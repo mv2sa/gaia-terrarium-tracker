@@ -1,0 +1,2 @@
+"""Synthetic fixture: production runtime importing test references."""
+from vision.tests.references.admission import get_admission_profile

@@ -89,7 +89,8 @@ describe('local-ci workflow-run-steps', () => {
       const path = require('path');
       const realYaml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
       const lines = extractMeaningfulCommandLines(realYaml);
-      expect(lines.length).toBeGreaterThan(20);
+      expect(lines.length).toBeGreaterThanOrEqual(1);
+      expect(lines).toContain('node scripts/local-ci/portable-receipt.js --verify');
       lines.forEach(line => {
         expect(line.trim()).not.toBe('');
         expect(line.startsWith('#')).toBe(false);

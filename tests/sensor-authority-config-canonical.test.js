@@ -20,7 +20,15 @@ test('resolves an inert safe sibling by default and exact enabled flag', () => {
   expect(resolveSensorAuthorityConfig({ env: { SENSOR_AUTHORITY_HOST_DIR: path.join(root, 'host-authority') }, notesDir: notes, fs })).toMatchObject({ enabled: false });
 });
 
-test('runtime schema and independent flags default closed and validate exact selectors',()=>{const notes=path.join(root,'notes');fs.mkdirSync(notes);expect(resolveSensorAuthorityConfig({env:{},notesDir:notes,fs})).toMatchObject({runtimeSchema:'v7',assignmentControlsEnabled:false,assignmentPublishEnabled:false,purposeEditEnabled:false});expect(resolveSensorAuthorityConfig({env:{SENSOR_AUTHORITY_RUNTIME_SCHEMA:' V8 ',SENSOR_ASSIGNMENT_CONTROLS_ENABLED:'1',SENSOR_ASSIGNMENT_PUBLISH_ENABLED:'1'},notesDir:notes,fs})).toMatchObject({runtimeSchema:'v8',assignmentControlsEnabled:true,assignmentPublishEnabled:true,purposeEditEnabled:false});expect(resolveSensorAuthorityConfig({env:{SENSOR_AUTHORITY_RUNTIME_SCHEMA:' V9 ',SENSOR_ASSIGNMENT_CONTROLS_ENABLED:'1',SENSOR_ASSIGNMENT_PUBLISH_ENABLED:'1'},notesDir:notes,fs})).toMatchObject({runtimeSchema:'v9',assignmentControlsEnabled:true,assignmentPublishEnabled:true,purposeEditEnabled:false});expect(resolveSensorAuthorityConfig({env:{SENSOR_AUTHORITY_RUNTIME_SCHEMA:' V10 ',SENSOR_PURPOSE_EDIT_ENABLED:'1'},notesDir:notes,fs})).toMatchObject({runtimeSchema:'v10',purposeEditEnabled:true});expect(()=>resolveSensorAuthorityConfig({env:{SENSOR_AUTHORITY_RUNTIME_SCHEMA:'v11'},notesDir:notes,fs})).toThrow(expect.objectContaining({code:'SENSOR_AUTHORITY_RUNTIME_SCHEMA_INVALID'}));for(const value of ['yes','true',''])expect(()=>resolveSensorAuthorityConfig({env:{SENSOR_PURPOSE_EDIT_ENABLED:value},notesDir:notes,fs})).toThrow(expect.objectContaining({code:'SENSOR_PURPOSE_EDIT_FLAG_INVALID'}));});
+test('runtime schema defaults to V10 with controls closed; only current schema is selectable',()=>{
+ const notes=path.join(root,'notes');fs.mkdirSync(notes);
+ for(const enabled of ['0','1']) {
+   expect(resolveSensorAuthorityConfig({env:{SENSOR_AUTHORITY_ENABLED:enabled},notesDir:notes,fs})).toMatchObject({runtimeSchema:'v10',assignmentControlsEnabled:false,assignmentPublishEnabled:false,purposeEditEnabled:false});
+   for(const schema of ['v7','v8','v9','v11','']) expect(()=>resolveSensorAuthorityConfig({env:{SENSOR_AUTHORITY_ENABLED:enabled,SENSOR_AUTHORITY_RUNTIME_SCHEMA:schema},notesDir:notes,fs})).toThrow(expect.objectContaining({code:'SENSOR_AUTHORITY_RUNTIME_SCHEMA_INVALID'}));
+ }
+ expect(resolveSensorAuthorityConfig({env:{SENSOR_AUTHORITY_RUNTIME_SCHEMA:' V10 ',SENSOR_PURPOSE_EDIT_ENABLED:'1'},notesDir:notes,fs})).toMatchObject({runtimeSchema:'v10',purposeEditEnabled:true});
+ for(const value of ['yes','true',''])expect(()=>resolveSensorAuthorityConfig({env:{SENSOR_PURPOSE_EDIT_ENABLED:value},notesDir:notes,fs})).toThrow(expect.objectContaining({code:'SENSOR_PURPOSE_EDIT_FLAG_INVALID'}));
+});
 
 test('configuration fails closed for missing notes, invalid flag/path, lexical and realpath containment', () => {
   expect(() => resolveSensorAuthorityConfig()).toThrow(expect.objectContaining({ code: 'SENSOR_AUTHORITY_NOTES_DIR_REQUIRED' }));
@@ -31,6 +39,9 @@ test('configuration fails closed for missing notes, invalid flag/path, lexical a
   const notes = path.join(root, 'notes'); const inside = path.join(notes, 'inside'); const link = path.join(root, 'link');
   fs.mkdirSync(inside, { recursive: true }); fs.symlinkSync(inside, link);
   expect(() => assertAuthorityDirSafe({ authorityDir: link, notesDir: notes, fs })).toThrow(expect.objectContaining({ code: 'SENSOR_AUTHORITY_DIR_UNSAFE' }));
+  const safeExistingAuth = path.join(root, 'existing-authority');
+  fs.mkdirSync(safeExistingAuth);
+  expect(() => assertAuthorityDirSafe({ authorityDir: safeExistingAuth, notesDir: notes, fs })).not.toThrow();
 });
 
 test.each(['NOTES_DIR', 'DEMO_NOTES_DIR', 'TIMELAPSE_DIR', 'PUBLIC_TIMELAPSE_DIR'])('authority container path refuses equality and containment in both directions with %s', variable => {

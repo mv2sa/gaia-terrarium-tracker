@@ -514,7 +514,6 @@ test('Reports A→B→A range generations ignore late success/error and old clea
   gates[0].release();
   gates[1].release();
   await expect.poll(() => routeOutcomes.filter(Boolean).length).toBe(2);
-  await page.waitForTimeout(25);
   await expect(page.locator('#reports-form')).toHaveAttribute('aria-busy', 'true');
   await expect(page.locator('#reports-result')).toBeHidden();
   await expect(page.locator('#reports-error')).toBeHidden();

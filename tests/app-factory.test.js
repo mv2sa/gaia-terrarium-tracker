@@ -50,6 +50,7 @@ test('runtimeLifecycle alias installs explicit parser accounting and exposes wra
     }
   });
   expect(runtime.lifecycle).toBe(lifecycle);
+  expect(runtime.handlers).toBeDefined();
   const app = createApp(runtime);
   const response = await request(app).post('/api/example').set('Content-Type', 'application/json').send('{');
   expect(response.status).toBe(400);
@@ -210,7 +211,22 @@ describe('sensor authority group wiring', () => {
     let group;
 
     jest.isolateModules(() => {
-      jest.doMock('../lib/sensor-authority-config', () => ({ resolveSensorAuthorityConfig: jest.fn(() => ({ enabled: true })) }));
+      const actualConfig = jest.requireActual('../lib/sensor-authority-config');
+      jest.doMock('../lib/sensor-authority-config', () => ({
+        ...actualConfig,
+        resolveSensorAuthorityConfig: jest.fn(() => ({ enabled: true, dbPath: '/auth/sensor-authority.db' }))
+      }));
+      jest.doMock('../lib/sensor-authority-store-v10', () => ({
+        initSensorAuthorityStoreV10: jest.fn(() => ({ close: jest.fn() })),
+        openSensorAuthorityRequestV10: jest.fn(() => ({
+          prepare: jest.fn(() => ({ get: jest.fn(), run: jest.fn() })),
+          transaction: jest.fn(() => () => ({})),
+          close: jest.fn()
+        }))
+      }));
+      jest.doMock('../lib/sensor-logical-authority-export-recovery', () => ({
+        createSensorLogicalAuthorityExportRecovery: jest.fn(() => ({ recoverStartupCoordinator: jest.fn() }))
+      }));
       jest.doMock('../lib/sensor-authority-store', () => ({ openSensorAuthorityStore: jest.fn() }));
       jest.doMock('../lib/services/sensor-authority', () => ({ createSensorAuthorityService }));
       jest.doMock('../lib/sensor-authority-canonical', () => ({ hashSensorPayload: jest.fn() }));
@@ -379,7 +395,7 @@ test('logical-series import route handles parser size errors and invalid input w
   const { runtime } = makeRuntime();
   const app = createApp(runtime);
 
-  // Oversized payload (> 1MB)
+  // Oversized payload (> 1MB) on apply route
   const bigBuffer = Buffer.alloc(1048577, 0x20);
   let res = await request(app)
     .post('/api/sensors/logical-series/import/apply')
@@ -388,6 +404,15 @@ test('logical-series import route handles parser size errors and invalid input w
   expect(res.status).toBe(400);
   expect(res.headers['cache-control']).toBe('no-store');
   expect(res.body.code).toBe('SENSOR_LOGICAL_IMPORT_SIZE_EXCEEDED');
+
+  // Oversized payload on base raw import route with octet-stream
+  const rawRes = await request(app)
+    .post('/api/sensors/logical-series/import')
+    .set('Content-Type', 'application/octet-stream')
+    .send(bigBuffer);
+  expect(rawRes.status).toBe(400);
+  expect(rawRes.headers['cache-control']).toBe('no-store');
+  expect(rawRes.body.code).toBe('SENSOR_LOGICAL_IMPORT_SIZE_EXCEEDED');
 });
 
 describe('createApp', () => {
@@ -432,21 +457,43 @@ describe('createApp', () => {
     expect((await request(app).post('/app/domain/passkey-signin.js')).status).toBe(401);
   });
 
-  test('does not require an optional machine-route mount', async () => {
+  test('does not require an optional machine-route mount and supports null', async () => {
     const { runtime } = makeRuntime({ mountMachineRoutes: undefined });
     const response = await request(createApp(runtime)).get('/login');
     expect(response.status).toBe(200);
     expect(response.text).toBe('login page');
+
+    const noMachineRuntime = Object.assign({}, makeRuntime().runtime, { mountMachineRoutes: null });
+    expect(createApp(noMachineRuntime)).toBeDefined();
   });
 
-  test('mounts machine routes before browser middleware', async () => {
+  test('mounts machine routes before browser middleware and passes app and runtime', async () => {
     const calls = [];
+    const mountMachineRoutes = jest.fn(app => app.use('/api/node', (_req, res) => { calls.push('machine'); res.status(200).json({ machine: true }); }));
     const { runtime } = makeRuntime({
-      mountMachineRoutes: app => app.use('/api/node', (_req, res) => { calls.push('machine'); res.status(200).json({ machine: true }); }),
+      mountMachineRoutes,
       mountRoutes: app => app.use((_req, _res, next) => { calls.push('browser'); next(); })
     });
-    const response = await request(createApp(runtime)).get('/api/node/v1/sensor-batches');
+    const app = createApp(runtime);
+    expect(mountMachineRoutes).toHaveBeenCalledWith(app, runtime);
+    const response = await request(app).get('/api/node/v1/sensor-batches');
     expect(response.status).toBe(200); expect(response.body).toEqual({ machine: true }); expect(calls).toEqual(['machine']);
+  });
+
+  test('falls back to default static router video and render-state callbacks when services are omitted', async () => {
+    const { runtime } = makeRuntime({
+      services: {
+        diagnosticsLogger: { info: jest.fn(), error: jest.fn() },
+        isActiveDemoSession: jest.fn(() => false),
+        findLatestGeneratedTimelapseVideo: undefined,
+        getRenderState: undefined
+      }
+    });
+    const app = createApp(runtime);
+    expect(app).toBeDefined();
+
+    const tlRes = await request(app).get('/timelapse.mp4');
+    expect(tlRes.status).toBe(404);
   });
 
   test('leaves Express trust proxy at its default (false) when runtime.trustProxy is undefined', () => {

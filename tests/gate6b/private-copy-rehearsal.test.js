@@ -9,7 +9,8 @@ const Database = require('better-sqlite3');
 const { v7Database } = require('../helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8 } = require('../../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9 } = require('../../lib/sensor-authority-schema-v9');
-const { migrateV9ToV10, validateV10 } = require('../../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10 } = require('../../scripts/sensor-authority-v10-offline-migration');
+const { validateV10 } = require('../../lib/sensor-authority-schema-v10');
 const { runCli, parseCli, rehearsePrivateCopy } = require('../../tools/gate6b/rehearse_private_copy');
 
 const REPO_ROOT = path.resolve(__dirname, '../..');

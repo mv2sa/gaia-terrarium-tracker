@@ -50,7 +50,12 @@ const STRUCTURE_COMMANDS = [
   // A2-03 refinement: non-mutating byte-identical HTML rebuild + partial-sequence check (wraps
   // scripts/build-html.js's bundleHtml()/validatePartialSequence(), rebuilding into a scratch dir
   // rather than public/index.html itself — see scripts/check-html-drift.js).
-  { id: 'check-html-drift', stage: 'structure', run: npm('check:html-drift'), ciText: 'npm run check:html-drift' }
+  { id: 'check-html-drift', stage: 'structure', run: npm('check:html-drift'), ciText: 'npm run check:html-drift' },
+  // Historical schema window and user_version policy guard (Chronos CH-00).
+  { id: 'check-schema-versions', stage: 'structure', run: npm('check:schema-versions'), ciText: 'npm run check:schema-versions' },
+  // Test hygiene hazard guard (Gandalf GD-03): detects fixed sleeps, unasserted conditional branches,
+  // and browser-skip masking in test files.
+  { id: 'check-test-hygiene', stage: 'structure', run: npm('check:test-hygiene'), ciText: 'npm run check:test-hygiene' }
 ];
 
 const LINT_COMMANDS = [
@@ -117,28 +122,29 @@ const PYTHON_COMMANDS = [
   }
 ];
 
-// Browser/visual: smoke tests run at --workers=4 with per-worker server isolation; the remaining
-// browser suites preserve the one-worker ordering matching `.husky/pre-push`'s `test:browser:pre-push`
-// (the A2-03 deterministic-browser contract). ci.yml's node-tests job does not pass worker flags to the browser
-// (non-visual) suites — that is a deliberate *local-only* determinism addition, not a parity gap,
-// so `ciText` intentionally omits it while `run` intentionally includes it.
+// Browser/visual: smoke tests run at --workers=4 with per-worker server isolation; visual screenshot
+// comparisons (such as settings-followup) are excluded from the browser stage to guarantee screen-free
+// browser execution and avoid multi-worker screenshot flakiness. The remaining browser suites preserve
+// the one-worker ordering matching `.husky/pre-push`'s `test:browser:pre-push` (the A2-03 deterministic-browser contract).
+// Worker flags are local execution policy. ciText retains command labels for local inventories;
+// the hosted dispatch-only workflow verifies receipts without executing these suites.
 const BROWSER_COMMANDS = [
   { id: 'test-smoke', stage: 'browser', run: npm('test:smoke', ['--workers=4']), ciText: 'npm run test:smoke' },
   { id: 'test-arcadia-browser', stage: 'browser', run: npm('test:arcadia:browser', ['--workers=1']), ciText: 'npm run test:arcadia:browser' },
-  { id: 'test-evergreen-browser', stage: 'browser', run: npm('test:evergreen:browser', ['--workers=1']), ciText: 'npm run test:evergreen:browser' }
-  ,{ id: 'test-evergreen-owner-browser', stage: 'browser', run: npm('test:evergreen-owner:browser', ['--workers=1']), ciText: 'npm run test:evergreen-owner:browser' }
+  { id: 'test-evergreen-browser', stage: 'browser', run: npm('test:evergreen:browser', ['--workers=1']), ciText: 'npm run test:evergreen:browser' },
+  { id: 'test-evergreen-owner-browser', stage: 'browser', run: npm('test:evergreen-owner:browser', ['--workers=1']), ciText: 'npm run test:evergreen-owner:browser' }
 ];
 
-// All three visual suites block the full gate. CI uses the same one-worker invocation.
+// All visual suites block the local full gate and use one worker; hosted CI only checks receipts.
+// Tolerances: 0.005 for style-guide surfaces, 0.02 for application surfaces (Arcadia, Evergreen, settings visual).
 const VISUAL_COMMANDS = [
   { id: 'test-visual', stage: 'visual', run: npm('test:visual', ['--workers=1']), ciText: 'npm run test:visual -- --workers=1', blocking: true },
   { id: 'test-arcadia-visual', stage: 'visual', run: npm('test:arcadia:visual', ['--workers=1']), ciText: 'npm run test:arcadia:visual -- --workers=1', blocking: true },
-  { id: 'test-evergreen-visual', stage: 'visual', run: npm('test:evergreen:visual', ['--workers=1']), ciText: 'npm run test:evergreen:visual -- --workers=1', blocking: true }
+  { id: 'test-evergreen-visual', stage: 'visual', run: npm('test:evergreen:visual', ['--workers=1']), ciText: 'npm run test:evergreen:visual -- --workers=1', blocking: true },
+  { id: 'test-settings-visual', stage: 'visual', run: { cmd: 'npx', args: ['--no-install', 'playwright', 'test', '--config=playwright.settings-visual.config.js', '--workers=1'] }, ciText: 'npx --no-install playwright test --config=playwright.settings-visual.config.js --workers=1', blocking: true }
 ];
 
-// Tier-2 bootstrap installs (--bootstrap only). Each still corresponds to a real `ci.yml` line
-// (or lines — some are deliberately deduped) so the parity guard can account for every row in the
-// design's command table without the orchestrator running an install by default.
+// Optional local bootstrap installs (--bootstrap only); never executed by hosted receipt verification.
 const PREFLIGHT_BOOTSTRAP_COMMANDS = [
   { id: 'bootstrap-npm-ci', stage: 'preflight', run: { cmd: 'npm', args: ['ci'] }, ciText: 'npm ci', ciOccurrences: 3 },
   {

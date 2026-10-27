@@ -27,10 +27,11 @@ describe('backup-v2-selection', () => {
   });
 
   describe('parseSelectionRequest', () => {
-    test('handles v1 fallback on empty plain object, null, or undefined', () => {
-      expect(parseSelectionRequest(undefined, sampleRegistry)).toEqual({ ok: true, selection: null });
-      expect(parseSelectionRequest(null, sampleRegistry)).toEqual({ ok: true, selection: null });
-      expect(parseSelectionRequest({}, sampleRegistry)).toEqual({ ok: true, selection: null });
+    test('empty plain object, null, or undefined resolve the same full V2 selection', () => {
+      const full = { ok: true, selection: { terrariums: ['desert-01', 'rainforest-02', 'room-ref'], categories: ['core', 'observations', 'reports', 'uploads', 'sensor_cache'] } };
+      expect(parseSelectionRequest(undefined, sampleRegistry)).toEqual(full);
+      expect(parseSelectionRequest(null, sampleRegistry)).toEqual(full);
+      expect(parseSelectionRequest({}, sampleRegistry)).toEqual(full);
     });
 
     test('strictly rejects primitives (false, 0, empty string) and arrays', () => {
@@ -315,7 +316,7 @@ describe('backup-v2-selection', () => {
     });
 
     test('handles default empty parameters gracefully and terrarium field defaults', () => {
-      expect(parseSelectionRequest(undefined)).toEqual({ ok: true, selection: null });
+      expect(parseSelectionRequest(undefined)).toEqual({ ok: false, code: 'BACKUP_SELECTION_EMPTY_REGISTRY' });
 
       const minimalRegistry = {
         terrariums: [

@@ -1,5 +1,7 @@
 'use strict';
 
+const { migrateV9ToV10, migrateSensorAuthorityStoreV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
+
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -10,7 +12,6 @@ const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9 } = require('../lib/sensor-authority-schema-v9');
 const { openSensorAuthorityStoreV9 } = require('../lib/sensor-authority-store-v9');
 const {
-  migrateV9ToV10,
   validateV10,
   schemaFingerprint,
   expectedV10Fingerprint,
@@ -21,7 +22,6 @@ const {
   openSensorAuthorityStoreReadOnlyV10,
   openSensorAuthorityStoreSnapshotReadOnlyV10,
   openSensorAuthorityStoreWritableV10,
-  migrateSensorAuthorityStoreV9ToV10,
   openSensorAuthorityRequestV10
 } = require('../lib/sensor-authority-store-v10');
 
@@ -100,6 +100,12 @@ describe('sensor-authority-store-v10', () => {
     fs.chmodSync(dbPath, 0o600);
 
     expect(() => openSensorAuthorityStoreWritableV10({ dbPath, Database, fs })).toThrow(/Sensor authority schema is not V10/);
+    // Obsolete options cannot opt the current opener into recovery or mutate V9.
+    const before = fs.readFileSync(dbPath);
+    const migrationStep = jest.fn();
+    expect(() => openSensorAuthorityStoreV10({ dbPath, Database, fs, migrate: true, schemaMigrationStep: migrationStep })).toThrow(/Sensor authority schema is not V10/);
+    expect(migrationStep).not.toHaveBeenCalled();
+    expect(fs.readFileSync(dbPath)).toEqual(before);
     expect(() => openSensorAuthorityStoreReadOnlyV10({ dbPath, Database, fs })).toThrow(/Sensor authority schema is not V10/);
     expect(() => openSensorAuthorityRequestV10({ dbPath, Database, fs })).toThrow(/Sensor authority schema is not V10/);
 
@@ -712,9 +718,12 @@ describe('sensor-authority-store-v10', () => {
       fs.chmodSync(c.target, c.resetMode);
     }
 
+    const sidecarSnap = await openSensorAuthorityStoreSnapshotReadOnlyV10({ dbPath, Database, fs });
+    sidecarSnap.close();
+
     fs.rmSync(`${dbPath}-wal`, { force: true });
     fs.rmSync(`${dbPath}-shm`, { force: true });
-  });
+  }, 30000);
 
   test('read-only openers never chmod source paths on successful open', async () => {
     const cleanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sensor-store-v10-succ-'));

@@ -31,20 +31,40 @@ function buildTransitionFixture(svc, secretByCredentialId = {}) {
   svc.registerCredentialMetadata({ credentialId: 'tr-cred', nodeId: 'tr-node', state: 'active', allowedTerrariumIds: ['terra'] });
   secretByCredentialId['tr-cred'] = credSecret;
 
-  // Active generation.
-  svc.registerProducer({ producerId: 'tr-prod', nodeId: 'tr-node', terrariumId: 'terra', label: 'temp', generationId: 'tr-g1', fence: 10 });
-  const cfgText = '{"v":1}'; const calText = '{"o":0}';
-  svc.saveRevision({ kind: 'config', revisionId: 'tr-r1', terrariumId: 'terra', label: 'temp', payloadJson: cfgText, payloadHash: crypto.createHash('sha256').update(cfgText, 'utf8').digest('hex') });
-  svc.saveRevision({ kind: 'calibration', revisionId: 'tr-c1', terrariumId: 'terra', label: 'temp', payloadJson: calText, payloadHash: crypto.createHash('sha256').update(calText, 'utf8').digest('hex') });
-  svc.issueAssignmentRevisions({ producerId: 'tr-prod', generationId: 'tr-g1', configRevisionId: 'tr-r1', calibrationRevisionId: 'tr-c1' });
-
-  // Staged generation.
+  const db = svc.open();
+  const hasLogicalSeries = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sensor_logical_series'").get());
   const cfg2 = '{"v":2}'; const cal2 = '{"o":1}';
-  svc.stageGeneration({
-    producerId: 'tr-prod', nodeId: 'tr-node', terrariumId: 'terra', label: 'temp', generationId: 'tr-g2', fence: 20,
-    config: { kind: 'config', revisionId: 'tr-r2', terrariumId: 'terra', label: 'temp', payloadJson: cfg2, payloadHash: crypto.createHash('sha256').update(cfg2, 'utf8').digest('hex') },
-    calibration: { kind: 'calibration', revisionId: 'tr-c2', terrariumId: 'terra', label: 'temp', payloadJson: cal2, payloadHash: crypto.createHash('sha256').update(cal2, 'utf8').digest('hex') }
-  });
+  if (hasLogicalSeries) {
+    db.prepare('INSERT OR IGNORE INTO sensor_producers(producer_id,node_id,terrarium_id,label,created_at_ms) VALUES (?,?,?,?,?)').run('tr-prod', 'tr-node', 'terra', 'temp', 1000);
+    const cfgText = '{"v":1}'; const calText = '{"o":0}';
+    const cfgHash = crypto.createHash('sha256').update(cfgText, 'utf8').digest('hex');
+    const calHash = crypto.createHash('sha256').update(calText, 'utf8').digest('hex');
+    db.prepare('INSERT OR IGNORE INTO sensor_config_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('tr-r1', 'terra', 'temp', cfgText, cfgHash, 1000);
+    db.prepare('INSERT OR IGNORE INTO sensor_calibration_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('tr-c1', 'terra', 'temp', calText, calHash, 1000);
+    db.prepare("INSERT OR IGNORE INTO sensor_generations(producer_id,generation_id,terrarium_id,label,fence,state,purpose,created_at_ms) VALUES (?,?,?,?,?,?,?,?)").run('tr-prod', 'tr-g1', 'terra', 'temp', 10, 'active', 'capture', 1000);
+    db.prepare('INSERT OR IGNORE INTO sensor_generation_revisions(producer_id,generation_id,config_revision_id,calibration_revision_id,created_at_ms) VALUES (?,?,?,?,?)').run('tr-prod', 'tr-g1', 'tr-r1', 'tr-c1', 1000);
+
+    const cfg2Hash = crypto.createHash('sha256').update(cfg2, 'utf8').digest('hex');
+    const cal2Hash = crypto.createHash('sha256').update(cal2, 'utf8').digest('hex');
+    db.prepare('INSERT OR IGNORE INTO sensor_config_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('tr-r2', 'terra', 'temp', cfg2, cfg2Hash, 1000);
+    db.prepare('INSERT OR IGNORE INTO sensor_calibration_revisions(revision_id,terrarium_id,label,payload_json,payload_hash,created_at_ms) VALUES (?,?,?,?,?,?)').run('tr-c2', 'terra', 'temp', cal2, cal2Hash, 1000);
+    db.prepare("INSERT OR IGNORE INTO sensor_generations(producer_id,generation_id,terrarium_id,label,fence,state,purpose,created_at_ms) VALUES (?,?,?,?,?,?,?,?)").run('tr-prod', 'tr-g2', 'terra', 'temp', 20, 'staged', 'capture', 1000);
+    db.prepare('INSERT OR IGNORE INTO sensor_generation_revisions(producer_id,generation_id,config_revision_id,calibration_revision_id,created_at_ms) VALUES (?,?,?,?,?)').run('tr-prod', 'tr-g2', 'tr-r2', 'tr-c2', 1000);
+  } else {
+    // Active generation.
+    svc.registerProducer({ producerId: 'tr-prod', nodeId: 'tr-node', terrariumId: 'terra', label: 'temp', generationId: 'tr-g1', fence: 10 });
+    const cfgText = '{"v":1}'; const calText = '{"o":0}';
+    svc.saveRevision({ kind: 'config', revisionId: 'tr-r1', terrariumId: 'terra', label: 'temp', payloadJson: cfgText, payloadHash: crypto.createHash('sha256').update(cfgText, 'utf8').digest('hex') });
+    svc.saveRevision({ kind: 'calibration', revisionId: 'tr-c1', terrariumId: 'terra', label: 'temp', payloadJson: calText, payloadHash: crypto.createHash('sha256').update(calText, 'utf8').digest('hex') });
+    svc.issueAssignmentRevisions({ producerId: 'tr-prod', generationId: 'tr-g1', configRevisionId: 'tr-r1', calibrationRevisionId: 'tr-c1' });
+
+    // Staged generation.
+    svc.stageGeneration({
+      producerId: 'tr-prod', nodeId: 'tr-node', terrariumId: 'terra', label: 'temp', generationId: 'tr-g2', fence: 20,
+      config: { kind: 'config', revisionId: 'tr-r2', terrariumId: 'terra', label: 'temp', payloadJson: cfg2, payloadHash: crypto.createHash('sha256').update(cfg2, 'utf8').digest('hex') },
+      calibration: { kind: 'calibration', revisionId: 'tr-c2', terrariumId: 'terra', label: 'temp', payloadJson: cal2, payloadHash: crypto.createHash('sha256').update(cal2, 'utf8').digest('hex') }
+    });
+  }
 
   // Record staged ack.
   const cfg2Hash = crypto.createHash('sha256').update(cfg2, 'utf8').digest('hex');
@@ -468,7 +488,8 @@ test('production authority group reads the durable credential secret for epoch t
   };
   const getRegistryTerrariums = (registry = loadRegistry()) =>
     (Array.isArray(registry && registry.terrariums) ? registry.terrariums : []).filter(t => t && typeof t.id === 'string');
-  const group = createSensorAuthorityGroup({ env: { SENSOR_AUTHORITY_ENABLED: '1' }, notesDir: notes, authDir, registryFile, loadRegistry, getRegistryTerrariums, fs, Database, now: () => 1700000000000, randomBytes: size => Buffer.alloc(size, 0x09) });
+  const prodAuthorityDir = path.join(root, 'prod-authority');
+  const group = createSensorAuthorityGroup({ env: { SENSOR_AUTHORITY_ENABLED: '1', SENSOR_AUTHORITY_DIR: prodAuthorityDir }, notesDir: notes, authDir, registryFile, loadRegistry, getRegistryTerrariums, fs, Database, now: () => 1700000000000, randomBytes: size => Buffer.alloc(size, 0x09) });
   const fixture = buildTransitionFixture(group.service, {});
   writeNodeCredentialSecret({ authDir, credentialId: 'tr-cred', secret: fixture.credSecret, fs });
   const built = fixture.buildValidReceipt({}, 'tr-production-reader'); const envelope = { receipt: built.receipt, receipt_sha256: built.receipt_sha256, signature: built.signature, signing_credential_id: built.signing_credential_id }; const db = group.service.open();

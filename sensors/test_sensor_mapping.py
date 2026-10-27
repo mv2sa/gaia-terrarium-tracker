@@ -11,6 +11,56 @@ from sensors.sensor_mapping import (MIGRATION_ID, active_assignment, initialize_
 from sensors.sensor_fence_grant import create_fence_grant
 
 
+def test_retained_evidence_is_byte_compatible_with_offline_recovery():
+    import inspect
+    from sensors import sensor_migration_evidence as current
+    from sensors import sensor_migration_fault_recovery as offline
+    from sensors.bw07_fault_manifest import build_manifest, artifact_bytes
+
+    manifest = build_manifest()
+    raw = artifact_bytes(manifest)
+    assert current.artifact_bytes(manifest) == raw
+    assert current.sha256(raw) == offline.sha256(raw)
+    assert current.parse_manifest_bytes(raw) == offline.parse_manifest_bytes(raw)
+    # Frozen offline tools stay untouched. Guard the extracted validators against drift.
+    for name, value in vars(current).items():
+        if inspect.isfunction(value) and hasattr(offline, name) and name != "artifact_bytes":
+            assert inspect.getsource(value) == inspect.getsource(getattr(offline, name)), name
+    for entry in manifest["entries"]:
+        for projection in entry["projections"]:
+            assert current.legacy_id_samples(manifest["source_namespace"], entry["sample_id"],
+                                             projection["projection_name"]) == projection["legacy_id"]
+    with pytest.raises(ValueError, match="canonical"):
+        current.parse_manifest_bytes(raw + b"\n")
+    manifest["entries"][0]["projections"][0]["allocation_kind"] = "canonical"
+    with pytest.raises(ValueError, match="projection shape"):
+        current.parse_manifest_bytes(current.artifact_bytes(manifest))
+
+
+def test_retained_evidence_verifies_pre_post_and_rejects_source_tamper(tmp_path):
+    from sensors.test_sensor_migration_fault_recovery import _setup, _fence
+    from sensors.sensor_migration_evidence import verify_manifest
+
+    state = _setup(tmp_path)
+    database, _path, rehearsal, _manifest_path, manifest, *_rest = state
+    try:
+        assert verify_manifest(database, manifest, rehearsal_artifact_dir=rehearsal)
+        database.execute("UPDATE sensor_samples SET temp_c=999 WHERE id=1001")
+        with pytest.raises(ValueError, match="sample row hash"):
+            verify_manifest(database, manifest, rehearsal_artifact_dir=rehearsal)
+        database.rollback()
+        _fence(state)
+        assert verify_manifest(database, manifest, rehearsal_artifact_dir=rehearsal, mode="POST")
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            database.execute("DELETE FROM sensor_migration_fault_bindings")
+        database.rollback()
+        (rehearsal / "mapping-manifest.json").write_text("tampered")
+        with pytest.raises(ValueError, match="mapping hash"):
+            verify_manifest(database, manifest, rehearsal_artifact_dir=rehearsal, mode="POST")
+    finally:
+        database.close()
+
+
 @pytest.fixture
 def database(tmp_path):
     value = sqlite3.connect(tmp_path / "mapping.db")

@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 
 from vision.stabilization_admission import get_admission_profile
+from vision.tests.references.motion import ADMISSION_PROFILE_V4, build_reference_sample as reference_sample
+from vision.tests.references.admission import get_admission_profile as reference_profile
 from vision.stabilization_motion_admission import (
-    ADMISSION_PROFILE_V4,
     ADMISSION_PROFILE_V5,
     create_sequence_motion_admission,
 )
@@ -158,7 +159,7 @@ def test_v5_weak_feature_adjacent_to_rich_is_retained_where_v4_omits(monkeypatch
 
     monkeypatch.setattr("vision.stabilization_validation_tracks.cv2.goodFeaturesToTrack", fake_gftt)
     v5 = build_reference_sample(image, ADMISSION_PROFILE_V5)
-    v4 = build_reference_sample(image, ADMISSION_PROFILE_V4)
+    v4 = reference_sample(image, ADMISSION_PROFILE_V4)
     assert any(abs(x - weak[0]) < 1e-6 and abs(y - weak[1]) < 1e-6 for x, y in v5["points_a"])
     assert not any(abs(x - weak[0]) < 1e-6 and abs(y - weak[1]) < 1e-6 for x, y in v4["points_a"])
 
@@ -190,9 +191,9 @@ def test_v5_known_dominant_foreground_negative_bypasses_genuine_competitor():
 
 
 def test_explicit_v4_sampling_still_available():
-    assert get_admission_profile({"version": 4})["version"] == 4
+    assert reference_profile({"version": 4})["version"] == 4
     ref = make_textured_image(640, 480, seed=42)
-    v4_sample = build_reference_sample(ref, ADMISSION_PROFILE_V4)
+    v4_sample = reference_sample(ref, ADMISSION_PROFILE_V4)
     v5_sample = build_reference_sample(ref, ADMISSION_PROFILE_V5)
     assert len(v4_sample["points_a"]) <= 1000 and len(v5_sample["points_a"]) <= 1000
     # v4 uses the 4x3 coarse detector directly; v5 maps its fine grid onto coarse cells.

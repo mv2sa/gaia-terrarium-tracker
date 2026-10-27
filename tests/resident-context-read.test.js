@@ -31,3 +31,19 @@ test('resident IDs require nonblank strings', () => {
   expect(hasResidentId('resident-1')).toBe(true);
   for (const value of ['', '   ', 42, {}, null, undefined]) expect(hasResidentId(value)).toBe(false);
 });
+
+test('resident context projection handles invalid, active, metadata, provenance, and bounded reasons', () => {
+  const project = createResidentContextReader().project;
+  expect(project()).toEqual({ outcome: 'unavailable', reason: 'invalid_context' });
+  expect(project({ outcome: 'active', reason: 'x'.repeat(200), context_epoch: 'e', resident_id: 42,
+    resident: { id: 'r', name: 'R', species: 'fern', ignored: 'x' },
+    provenance: { source: 's', boundary: 'b', migration_instant: 'm', ignored: 'x' } })).toEqual({
+    outcome: 'active', reason: 'x'.repeat(120), context_epoch: 'e', resident_id: '42',
+    resident: { id: 'r', name: 'R', species: 'fern' }, provenance: { source: 's', boundary: 'b', migration_instant: 'm' }
+  });
+  expect(project({ outcome: 'active', resident: { id: null, name: null, species: null }, provenance: {} })).toEqual({ outcome: 'active', resident: {} });
+  expect(project({ outcome: 'not_applicable', reason: 'reason' })).toEqual({ outcome: 'not_applicable', reason: 'reason' });
+  expect(project({ outcome: 'unavailable', reason: 3, provenance: { ignored: true } })).toEqual({ outcome: 'unavailable' });
+  expect(project({ outcome: 'active', resident: 'not-an-object' })).toEqual({ outcome: 'active' });
+  expect(residentContextError({ outcome: 'ambiguous', reason: '' }).body.reason).toBe('overlapping_occupancy');
+});

@@ -5,6 +5,8 @@ const os = require('os');
 const path = require('path');
 const express = require('express');
 const request = require('supertest');
+const { createApp } = require('../lib/create-app');
+const { createRuntimeContext } = require('../lib/runtime-context');
 const { createDiagnosticRouter } = require('../routes/diagnostic');
 const { createDiagnosticService } = require('../lib/services/diagnostic');
 const { jsonSafeTelemetryValue } = require('../lib/diagnostic-telemetry');
@@ -741,4 +743,128 @@ test('trusted Demo scope gets a structured synthetic response without invoking r
   const demoTemperature = fahrenheit.body.telemetry.summary.windows[0].probes[0].metrics.temp_c.sample_stats.mean;
   expect(demoTemperature).toBe(24);
   expect(fahrenheit.body.markdown.match(/75\.2 °F/g)).toHaveLength(1);
+});
+
+describe('Report endpoints cache-control and writeHead response handling', () => {
+  function makeReportRuntime(overrides = {}) {
+    return createRuntimeContext({
+      publicDir: '/tmp',
+      paths: { defaultTimelapseVideoPath: '/video.mp4' },
+      setAppShellNoCacheHeaders: jest.fn(),
+      middleware: {
+        localAuth: { localAuthEnabled: () => false },
+        terrariumScoping: {
+          explicitTerrariumId: req => req.query?.terrarium || 'orchard',
+          invalidTerrariumId: 'INVALID',
+          getTerrariumPaths: () => ({ terrarium: { id: 'orchard' } }),
+          rejectUnresolvedTerrariumScope: () => false
+        },
+        arcadiaScopePolicy: { globalSurfacePolicies: [] },
+        authorization: { localAuthEnabled: () => false },
+        aiExecutionPolicy: {
+          evaluateAiExecutionPolicy: () => ({ allowed: true }),
+          safetyAcceptancePayload: a => a,
+          betaPrivacyConsentPayload: c => c
+        }
+      },
+      mountAuthRoutes: () => {},
+      mountImageRoutes: () => {},
+      mountRoutes: () => {},
+      ...overrides
+    });
+  }
+
+  test('evaluates non-string or malformed request paths safely without setting report cache headers', () => {
+    const runtime = makeReportRuntime();
+    const app = createApp(runtime);
+
+    const reportMiddlewareLayer = app._router.stack.find(layer => (
+      layer.handle?.toString().includes('reportPath')
+    ));
+    expect(reportMiddlewareLayer).toBeDefined();
+    const reportMiddleware = reportMiddlewareLayer.handle;
+
+    const nonStringPaths = [
+      { startsWith: () => false },
+      { startsWith: () => false, toString: () => 'not-a-string' }
+    ];
+    for (const badPath of nonStringPaths) {
+      const req = { path: badPath, method: 'POST' };
+      const res = { set: jest.fn() };
+      const next = jest.fn();
+
+      reportMiddleware(req, res, next);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(res.set).not.toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    }
+  });
+
+  test('enforces private, no-store headers across all writeHead argument shapes on report endpoints', () => {
+    const runtime = makeReportRuntime();
+    const app = createApp(runtime);
+
+    const reportMiddleware = app._router.stack.find(layer => (
+      layer.handle?.toString().includes('reportPath')
+    )).handle;
+
+    function invokeWrappedWriteHead(method, routePath, writeHeadCall) {
+      let returnedArgs;
+      const nativeWriteHead = jest.fn((...args) => {
+        returnedArgs = args;
+        return res;
+      });
+      const res = {
+        headers: {},
+        set: jest.fn((name, value) => { res.headers[name.toLowerCase()] = value; return res; }),
+        setHeader: jest.fn((name, value) => { res.headers[name.toLowerCase()] = value; return res; }),
+        writeHead: nativeWriteHead
+      };
+      const req = { method, path: routePath };
+      reportMiddleware(req, res, () => {});
+      writeHeadCall(res);
+      return { res, nativeWriteHead, returnedArgs };
+    }
+
+    // Form A: writeHead(status, headersObj) -> headersIndex 1, object mutated with private, no-store
+    const callA = invokeWrappedWriteHead('POST', '/api/reports', res => {
+      res.writeHead(200, { 'X-Custom-A': 'val-a', 'Cache-Control': 'public, max-age=3600' });
+    });
+    expect(callA.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(callA.returnedArgs[1]).toEqual({ 'X-Custom-A': 'val-a', 'Cache-Control': 'private, no-store' });
+
+    // Form B: writeHead(status, statusMessage, headersObj) -> headersIndex 2, object mutated with private, no-store
+    const callB = invokeWrappedWriteHead('GET', '/api/reports/latest', res => {
+      res.writeHead(200, 'Custom OK', { 'X-Custom-B': 'val-b', 'Cache-Control': 'public' });
+    });
+    expect(callB.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(callB.returnedArgs[2]).toEqual({ 'X-Custom-B': 'val-b', 'Cache-Control': 'private, no-store' });
+
+    // Form C1: writeHead(status) -> no headers object passed, setHeader enforces private, no-store
+    const callC1 = invokeWrappedWriteHead('GET', '/api/reports/latest/', res => {
+      res.writeHead(200);
+    });
+    expect(callC1.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(callC1.returnedArgs).toEqual([200]);
+
+    // Form C2: writeHead(status, statusMessage) without headers object -> args[2] undefined
+    const callC2 = invokeWrappedWriteHead('POST', '/api/reports/', res => {
+      res.writeHead(200, 'Custom Message');
+    });
+    expect(callC2.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(callC2.returnedArgs).toEqual([200, 'Custom Message']);
+
+    // Form C3: writeHead(status, null, headersObj) -> args[1] null -> headersIndex 2
+    const callC3 = invokeWrappedWriteHead('HEAD', '/api/reports/latest', res => {
+      res.writeHead(200, null, { 'X-Custom-C': 'val-c' });
+    });
+    expect(callC3.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(callC3.returnedArgs[2]).toEqual({ 'X-Custom-C': 'val-c', 'Cache-Control': 'private, no-store' });
+
+    // Form C4: writeHead(status, arrayHeaders) -> Array.isArray is true, not an object to spread
+    const callC4 = invokeWrappedWriteHead('GET', '/api/reports/latest', res => {
+      res.writeHead(200, [['X-Custom-D', 'val-d']]);
+    });
+    expect(callC4.res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(callC4.returnedArgs[1]).toEqual([['X-Custom-D', 'val-d']]);
+  });
 });

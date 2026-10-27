@@ -48,6 +48,39 @@ def _spawn_aligned(stg_dir, out_json, count, status="aligned", matrices=None):
     })
 
 
+def test_chronos_provenance_binds_current_and_explicit_reference_sources():
+    import functools
+
+    current = collect_provenance()
+    assert current["evaluation_boundary"] == "current_v5"
+    assert current["admission_profile"]["version"] == 5
+    for name, filename in {
+        "planner": "stabilization_planner", "admission": "stabilization_admission",
+        "motion_admission": "stabilization_motion_admission", "validation_tracks": "stabilization_validation_tracks",
+        "resampling": "stabilization_resampling", "analysis_profile": "analysis_profile",
+    }.items():
+        assert current["code_hashes"][name] == collect_module_sha256("vision/" + filename + ".py")
+    assert not any(name.startswith("reference_") for name in current["code_hashes"])
+    assert current["code_hashes"]["vision_package"] == collect_module_sha256("vision/__init__.py")
+    assert current["code_hashes"]["fixture_package"] == collect_module_sha256("vision/tests/__init__.py")
+    for version in (1, 2, 3, 4):
+        historical = collect_provenance(reference_version=version)
+        assert historical["evaluation_boundary"] == "test_only_historical_reference"
+        assert historical["admission_profile"]["version"] == version
+        constructor = resolve_stabilize_frames(reference_version=version)
+        assert isinstance(constructor, functools.partial)
+        assert constructor.func.__module__ == "vision.tests.references.stabilization"
+        assert constructor.keywords["admission_profile"] == historical["admission_profile"]
+        assert historical["code_hashes"]["reference_anchor_tracking"] == collect_module_sha256(
+            "vision/stabilization_anchor_tracking.py")
+        for name in ("__init__", "stabilization", "admission", "admission_v3", "motion"):
+            assert historical["code_hashes"]["reference_" + name] == collect_module_sha256(
+                "vision/tests/references/" + name + ".py")
+    for function in (resolve_stabilize_frames, collect_provenance):
+        with pytest.raises(ValueError, match="invalid_reference_version"):
+            function(reference_version=5)
+
+
 def test_provenance_and_resolvers():
     prof_json = json.dumps({"min_retained_area": 0.85})
     prov = collect_provenance(prof_json)

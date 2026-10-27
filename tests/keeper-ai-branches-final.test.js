@@ -11,9 +11,13 @@ const { createProviderOperations } = require('../lib/keeper-ai/provider-operatio
 const { buildReportProjection } = require('../lib/keeper-ai/report-projection');
 const { createKeeperAiRouter } = require('../routes/keeper-ai');
 const { STATE_FILE_NAME, LIMITS } = require('../lib/keeper-ai/constants');
-const { createRuntimeFixture, makeMockResponse } = require('./helpers/keeper-ai-runtime-fixture');
+const { createRuntimeFixture, makeMockResponse, providerRuntimeFactory } = require('./helpers/keeper-ai-runtime-fixture');
 
-describe('Keeper AI Complete Residual Branch Closure', () => {
+const createProviderRuntime = providerRuntimeFactory({
+  createStateStore, createAuthScopeRuntime, createReviewContextStore, createProviderOperations
+});
+
+describe('Keeper AI stream lifecycle and service initialization invariants', () => {
   let fixture;
 
   beforeEach(() => {
@@ -25,7 +29,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     jest.restoreAllMocks();
   });
 
-  test('routes/keeper-ai exercises writableEnded condition on close event', async () => {
+  test('ignores client close event when response stream has already ended', async () => {
     const mockService = { getStatus: jest.fn().mockResolvedValue({ ok: true }) };
     const router = createKeeperAiRouter({ service: mockService });
 
@@ -43,49 +47,46 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
 
     const handler = router.stack.find(l => l.route?.path === '/api/keeper-ai/status')?.route?.stack[0]?.handle;
     const promise = handler(req, res, () => {});
-    if (closeHandler) closeHandler(); // writableEnded is true -> line 17 does not abort
+    if (closeHandler) closeHandler(); // writableEnded is true -> does not abort
     await promise;
     expect(res.json).toHaveBeenCalledWith({ ok: true });
   });
 
-  test('lib/services/keeper-ai.js exercises notesDir, defaultResolveDay, body validations and thinking branches', async () => {
+  test('validates notes directory, default calendar day resolver, request payload schemas, and model thinking controls', async () => {
     const ownerReq = fixture.createMockReq({ userId: 'u1', role: 'owner' });
 
-    // 1. notesDir check (line 29)
+    // Reject missing notesDir
     expect(() => createKeeperAiService({ notesDir: null })).toThrow();
     expect(() => createKeeperAiService({})).toThrow();
 
-    // 2. defaultResolveDay used when resolveDay omitted (line 32)
-    const svcDefaultDay = createKeeperAiService({
-      notesDir: fixture.notesDir,
-      diagnosticService: { getLatestReport: jest.fn().mockResolvedValue(fixture.createStandardReport('primary')) },
-      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
-      clock: fixture.getClockTime
+    // Use default calendar day resolver when omitted
+    const svcDefaultDay = fixture.createService(createKeeperAiService, {
+      diagnosticService: { getLatestReport: jest.fn().mockResolvedValue(fixture.createStandardReport('primary')) }
     });
     expect(svcDefaultDay).toBeDefined();
 
-    // 2b. default localAuthEnabled and getLocalAuthService functions (line 30)
+    // Default local auth handlers reject unauthenticated calls
     const svcDefaults = createKeeperAiService({
       notesDir: fixture.notesDir,
       clock: fixture.getClockTime
     });
     expect(() => svcDefaults.getStatus({ req: {} })).toThrow('AUTH_REQUIRED');
 
-    // 3. body with non-object (line 39)
+    // Reject non-object body payloads
     expect(() => svcDefaultDay.updateSettings({ req: ownerReq, body: 'not-obj' })).toThrow('INVALID_BODY');
     expect(() => svcDefaultDay.updateSettings({ req: ownerReq, body: [1, 2] })).toThrow('INVALID_BODY');
 
-    // 4. updateSettings with unknown keys (line 40)
+    // Reject unknown setting keys
     expect(() => svcDefaultDay.updateSettings({ req: ownerReq, body: { unknownKey: true } })).toThrow('INVALID_BODY');
 
-    // 5. prepareReview with non-boolean include_notes (line 191)
+    // Reject non-boolean include_notes flag
     await expect(svcDefaultDay.prepareReview({
       req: ownerReq,
       query: { terrarium: 'primary' },
       body: { saved_at: '2026-10-15T12:00:00Z', question: 'Q', include_notes: 123 }
     })).rejects.toMatchObject({ code: 'INVALID_BODY' });
 
-    // 5b. prepareReview with aborted signal (line 191)
+    // Aborted signal cancels review preparation
     const storePrep = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
     storePrep.mutateState(fresh => {
       fresh.key = 'valid-key'; fresh.key_revision = 'r1'; fresh.model = 'gemini-1.5-pro';
@@ -103,7 +104,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
       signal: abortCtrl.signal
     })).rejects.toMatchObject({ code: 'REQUEST_ABORTED' });
 
-    // 6. thinking() returns undefined for non-thinking models (line 138)
+    // Omit thinking config for non-thinking models
     const store = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
     store.mutateState(fresh => {
       fresh.key = 'valid-key';
@@ -130,32 +131,29 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
         };
       })
     };
-    const svc15 = createKeeperAiService({
-      notesDir: fixture.notesDir,
-      googleClient: mockClient,
-      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
-      clock: fixture.getClockTime
+    const svc15 = fixture.createService(createKeeperAiService, {
+      googleClient: mockClient
     });
     await svc15.runTest({ req: ownerReq });
     expect(capturedThinking).toBeUndefined();
   });
 
-  test('state-store.js exercises safeInteger with negative, invalid catalog models, clock rollback, and usage mismatch', () => {
-    // defaultResolveDay without arguments (line 15)
+  test('validates state store integers, catalog model schemas, clock monotonicity, and usage tracking', () => {
+    // Default day resolver format
     expect(defaultResolveDay()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     const store = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
 
-    // 1. safeInteger with negative numbers & recordUsageTokens defaults (line 15, 79)
+    // Reject negative usage token numbers and support default options
     expect(() => store.recordUsageTokens({ prompt_tokens: -1 })).toThrow('STATE_CORRUPT');
-    store.recordUsageTokens(); // default parameter line 79
+    store.recordUsageTokens();
 
-    // Integer overflow check in recordUsageTokens (line 83)
+    // Reject safe integer overflow on usage counters
     const sStoreOvf = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
     sStoreOvf.mutateState(fresh => { fresh.usage.prompt_tokens = Number.MAX_SAFE_INTEGER - 5; });
     expect(() => sStoreOvf.recordUsageTokens({ prompt_tokens: 10 })).toThrow('STATE_CORRUPT');
 
-    // 2. catalog_models validations (lines 40-46)
+    // Validate catalog model definitions
     const authDir = path.join(fixture.notesDir, 'auth');
     fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
     const file = path.join(authDir, STATE_FILE_NAME);
@@ -181,7 +179,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     testInvalidCatalogModel({ id: 'gemini-ok', name: 'ok', input_token_limit: -1 }); // negative input limit
     testInvalidCatalogModel({ id: 'gemini-ok', name: 'ok', input_token_limit: 1000, output_token_limit: -1 }); // negative output limit
 
-    // Test invalid usage counter (line 40)
+    // Reject invalid negative usage counters
     const stateBadUsage = {
       key: null, key_revision: null, model: null, model_name: null,
       validated_key_revision: null, validated_model: null, validated_model_version: null, validated_contract: null,
@@ -191,7 +189,8 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     };
     fs.writeFileSync(file, JSON.stringify(stateBadUsage), { mode: 0o600 });
     expect(() => store.readState()).toThrow('STATE_CORRUPT');
-    // Test invalid day format in roll() (line 46)
+
+    // Reject invalid calendar day formatting
     const validState = {
       key: null, key_revision: null, model: null, model_name: null,
       validated_key_revision: null, validated_model: null, validated_model_version: null, validated_contract: null,
@@ -203,24 +202,23 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     const storeInvalidDay = createStateStore({ notesDir: fixture.notesDir, resolveDay: () => 'not-a-day-format' });
     expect(() => storeInvalidDay.readState()).toThrow('STATE_CLOCK_INVALID');
 
-    // Clean up corrupt test file before test 3
+    // Clean up test file before next assertion
     if (fs.existsSync(file)) fs.unlinkSync(file);
 
-    // 3. clock rollback in roll() (line 79)
+    // Reject clock rollback to an earlier date
     let curClock = new Date('2026-10-15T12:00:00Z');
     const storeClock = createStateStore({ notesDir: fixture.notesDir, clock: () => curClock, resolveDay: () => '2026-10-15' });
     storeClock.incrementUsageBeforeRequest();
-    // Clock returns earlier day -> STATE_CLOCK_INVALID
     const storeRolled = createStateStore({ notesDir: fixture.notesDir, clock: () => curClock, resolveDay: () => '2026-10-10' });
     expect(() => storeRolled.incrementUsageBeforeRequest()).toThrow('STATE_CLOCK_INVALID');
 
-    // 4. recordUsageTokens request_day mismatch returns state unchanged (line 83)
+    // Ignore usage records when request day mismatches current state day
     const sBefore = storeClock.readState();
     const sAfter = storeClock.recordUsageTokens({ prompt_tokens: 100, request_day: '2026-10-14' });
     expect(sAfter.usage.prompt_tokens).toBe(sBefore.usage.prompt_tokens);
   });
 
-  test('state-file.js exercises read and write mutation conflict checks', () => {
+  test('detects concurrent filesystem mutation conflicts during atomic state file read and write operations', () => {
     const sf = createStateFile({
       fs, path, crypto: require('crypto'),
       notesDir: fixture.notesDir, filename: STATE_FILE_NAME, limit: 1000
@@ -282,7 +280,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     lstatSpy.mockRestore();
   });
 
-  test('state-auth-runtime.js exercises fallback workspaceKey when tPaths.workspaceKey is undefined', () => {
+  test('derives fallback workspaceKey when request context omits explicit workspace key', () => {
     const runtime = createAuthScopeRuntime({ notesDir: fixture.notesDir });
     const req = {
       query: { terrarium: 'encl-fb' },
@@ -293,7 +291,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     expect(scope.workspaceKey).toBe(path.resolve(fixture.notesDir));
   });
 
-  test('review-context-store.js exercises default projection_text and timers cleanup', () => {
+  test('manages review context lifecycle timers, default projection text, and context revocation', () => {
     const store = createReviewContextStore({ clock: fixture.getClockTime });
 
     // 1. projection_text undefined -> defaults to '' (line 112)
@@ -384,7 +382,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     }
   });
 
-  test('routes/keeper-ai aborts controller on close when writableEnded is false', async () => {
+  test('aborts ongoing service request when client connection closes before response completion', async () => {
     let aborted = false;
     const mockService = {
       getStatus: jest.fn().mockImplementation(({ signal }) => new Promise((resolve) => {
@@ -412,11 +410,9 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     expect(aborted).toBe(true);
   });
 
-  test('provider-operation records 0 thinking tokens when metadata omits thoughts tokens', async () => {
-    const store = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
-    const auth = createAuthScopeRuntime({ notesDir: fixture.notesDir, resolveCurrentIdentity: fixture.resolveCurrentIdentity, clock: fixture.getClockTime });
-    const contexts = createReviewContextStore({ clock: fixture.getClockTime });
-    const ops = createProviderOperations({ store, auth, contexts, clock: fixture.getClockTime });
+  test('records zero thinking tokens when provider usage metadata omits thought token count', async () => {
+    const { store, createOperations } = createProviderRuntime(fixture);
+    const ops = createOperations();
 
     store.mutateState(fresh => { fresh.key = 'valid-key'; fresh.key_revision = 'rev-1'; fresh.model = 'gemini-2.5-flash'; });
     const ownerReq = fixture.createMockReq({ userId: 'u_zero_th', role: 'owner' });
@@ -434,7 +430,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     expect(store.readState().usage.thinking_tokens).toBe(0);
   });
 
-  test('thinking applies LOW for gemini-3 models with thinking: true', async () => {
+  test('applies LOW thinking level for thinking-capable models', async () => {
     const ownerReq = fixture.createMockReq({ userId: 'u_g3', role: 'owner' });
     const store = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
     store.mutateState(fresh => {
@@ -456,17 +452,14 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
         };
       })
     };
-    const svc3 = createKeeperAiService({
-      notesDir: fixture.notesDir,
-      googleClient: mockClient,
-      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
-      clock: fixture.getClockTime
+    const svc3 = fixture.createService(createKeeperAiService, {
+      googleClient: mockClient
     });
     await svc3.runTest({ req: ownerReq });
     expect(capturedThinking).toEqual({ thinkingLevel: 'LOW' });
   });
 
-  test('state-auth-runtime exercises getScope when notesDir is null and resolveCurrentIdentity is omitted', () => {
+  test('handles null notes directory and default identity resolver in authentication scope runtime', () => {
     // 1. notesDir is null -> workspaceKey null -> getScope returns null (lines 44-46)
     const rtNoNotesDir = createAuthScopeRuntime({ notesDir: null });
     const reqNoWk = {
@@ -503,7 +496,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     expect(rtNoNotesDir.getScope({ query: { terrarium: 'encl-1' }, tPaths: { terrarium: { id: 'encl-mismatch' }, demo: false } })).toBeNull();
   });
 
-  test('report-projection handles copyEvidenceValue throwing PROJECTION_TOO_LARGE on optional items', () => {
+  test('omits oversized optional telemetry records and notes omissions in projection manifest', () => {
     const reportOvf = {
       scope: { id: 'encl-ovf' },
       sections: [],
@@ -521,7 +514,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     expect(proj.manifest.omissions).toContain('Sensor Telemetry: 1 whole items omitted');
   });
 
-  test('review-context-store assertCanAppendHistory with omitted arguments defaults to empty array', () => {
+  test('validates review context history append limits with default empty turn array', () => {
     const store = createReviewContextStore({ clock: fixture.getClockTime });
     const res = store.createContext({
       terrariumId: 'primary',
@@ -539,23 +532,16 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     expect(store.assertCanAppendHistory(res.context)).toBe(true);
   });
 
-  test('services/keeper-ai body helper uses params.req.body when params.body is undefined', async () => {
+  test('extracts request body from express request object when explicit body parameter is omitted', async () => {
     const reqWithBody = fixture.createMockReq({ userId: 'u_req_body', role: 'owner', body: { daily_limit: 25 } });
-    const svc = createKeeperAiService({
-      notesDir: fixture.notesDir,
-      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
-      clock: fixture.getClockTime
-    });
+    const svc = fixture.createService(createKeeperAiService);
     // params.body is omitted -> line 39 uses params.req.body
     await svc.updateSettings({ req: reqWithBody });
     expect(svc.getSettings({ req: reqWithBody }).daily_limit).toBe(25);
 
     // createKeeperAiService with resolveDay provided (line 35)
-    const svcWithDay = createKeeperAiService({
-      notesDir: fixture.notesDir,
-      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
-      resolveDay: () => '2026-10-15',
-      clock: fixture.getClockTime
+    const svcWithDay = fixture.createService(createKeeperAiService, {
+      resolveDay: () => '2026-10-15'
     });
     // body helper when neither params.body nor params.req.body is provided (line 42)
     const emptyBodyReq = fixture.createMockReq({ userId: 'u_no_body', role: 'owner' });
@@ -571,7 +557,7 @@ describe('Keeper AI Complete Residual Branch Closure', () => {
     expect(() => createKeeperAiService({ notesDir: '' })).toThrow();
   });
 
-  test('report-projection exercises evidenceMap size cap >= 1000 and room reference with id only, empty object, or string', () => {
+  test('enforces evidence map size limit and formats diverse room reference descriptor shapes', () => {
     // 1. room reference with id only, empty object, and string (line 119)
     const reportRoomId = {
       scope: { id: 'encl-room-id' },

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createBackupArchive } = require('../lib/backup-export');
+const { createLegacyV1BackupFixture } = require('./helpers/legacy-v1-backup-fixture');
 const { readZipEntryBuffer } = require('../lib/archive-helper');
 const { buildRestorePreview, fileTargetPath, RestorePreviewError } = require('../lib/restore-preview');
 const { createRestoreApplyEngine } = require('../lib/restore-apply');
@@ -23,7 +23,7 @@ async function archive(baseline) {
   const bytes = Buffer.from(JSON.stringify(baseline, null, 3) + '\n');
   fs.writeFileSync(path.join(source, 'arbitrary', 'enclosure_baseline.json'), bytes);
   fs.writeFileSync(path.join(source, 'arbitrary', 'config.json'), '{"retained":true}');
-  const result = await createBackupArchive({ notesDir: source, registry });
+  const result = await createLegacyV1BackupFixture({ notesDir: source, registry });
   return { buffer: result.buffer, bytes };
 }
 function engine(overrides = {}) {

@@ -157,7 +157,6 @@ describe('script helpers', () => {
     const design = require('../scripts/check-design-drift');
     const execImpl = jest.fn((_cmd, args) => {
       if (args[0] === 'show') {
-        expect(args[1]).toBe(':public/retained.js');
         return '<button style="background:red">Bad</button>';
       }
       return args.includes('--diff-filter=D') ? 'public/removed.html' : 'public/removed.html\npublic/retained.js\nDESIGN.md';
@@ -165,7 +164,9 @@ describe('script helpers', () => {
     const exit = jest.fn();
     design.main({ execImpl, env: {}, logger: quietLogger(), exit });
     expect(exit).toHaveBeenCalledWith(1);
-    expect(execImpl.mock.calls.some(([, args]) => args[0] === 'show')).toBe(true);
+    const showCalls = execImpl.mock.calls.filter(([, args]) => args[0] === 'show');
+    expect(showCalls).toHaveLength(1);
+    expect(showCalls[0][1][1]).toBe(':public/retained.js');
   });
 
   it('requires the canonical critical canvas before resources in every changed document shell', () => {
@@ -245,7 +246,7 @@ const page = \`<!doctype html><html><head><meta charset="utf-8"><meta name="view
     ]);
   });
 
-  it('classifies the Vite/Vitest frontend module surface as design-affecting', () => {
+  it('classifies the Vite frontend module surface as design-affecting and excludes non-visual configs', () => {
     const design = require('../scripts/check-design-drift');
     const logger = quietLogger();
 
@@ -254,7 +255,6 @@ const page = \`<!doctype html><html><head><meta charset="utf-8"><meta name="view
       'public/app/core/events.js',
       'public/app/core/module-smoke.js',
       'vite.config.mjs',
-      'vitest.config.mjs',
       'tests/visual/style-guide.spec.js',
       'playwright.config.js'
     ];
@@ -267,6 +267,9 @@ const page = \`<!doctype html><html><head><meta charset="utf-8"><meta name="view
     expect(
       design.checkDesignDrift(['public/app/core/events.js'], { env: { DESIGN_REVIEWED: '1' }, logger })
     ).toMatchObject({ ok: true });
+
+    // Non-visual test configs and documentation governance do not trigger design drift.
+    expect(design.designFilesFor(['vitest.config.mjs', 'vitest.config.js', 'AGENTS.md', '.github/copilot-instructions.md'])).toEqual([]);
 
     // Only recognized extensions/config variants should match the Vite config pattern.
     expect(design.designFilesFor(['vite.config.ts', 'vite.config.mjs'])).toEqual(['vite.config.mjs']);

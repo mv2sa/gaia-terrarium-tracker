@@ -22,8 +22,8 @@ below are reference detail.
   22.22.1 and CPython 3.14. It is not a promise for macOS, Windows, musl, ARM or other Python
   versions. Preparation is explicit and separate; the gate never installs missing inputs.
 - **Local, hosted and deployed evidence are separate.** Local evidence is the receipt above.
-  Hosted evidence is the GitHub Actions run, which starts automatically on push to `master` and
-  manually through `workflow_dispatch`; a cancelled or unrun hosted job is not a pass. Deployed
+  Hosted evidence is optional `workflow_dispatch` receipt verification only: no automatic trigger,
+  tests, installs or builds. It verifies owner-reported consistency, not independent execution. Deployed
   evidence is health, version and data checks on a running install, and is needed only when
   runtime behavior changes. Tooling-only or documentation-only work needs no application restart.
   None of these substitutes for another, and no gate or threshold is waived.
@@ -37,7 +37,7 @@ This guide describes the delivered hook/coverage contract, not permission to ski
 general performance claim. Current evidence and remaining documentation closeout belong in
 the [Ecdysis tracker](../projects/project-ecdysis.md#ex-02-validation-consolidation--delivered-and-locally-verified).
 
-## One Node corpus, two unchanged coverage contracts
+## One Node corpus, explicit risk-based coverage contracts
 
 `npm test` and the compatibility alias `npm run test:coverage:js` invoke
 `scripts/local-ci/node-tests.js`. The wrapper runs one Jest test process with expanded coverage
@@ -46,10 +46,11 @@ from the same fresh Istanbul map, rather than using Jest path-threshold subtract
 
 | Aggregate | Sources | Statements | Branches | Functions | Lines |
 | --- | --- | --- | --- | --- | --- |
-| Strict backend | `lib/**/*.js`, `routes/**/*.js` | 100% | 100% | 100% | 100% |
-| Expanded Node | `server.js`, `lib/**/*.js`, `routes/**/*.js`, `scripts/**/*.js` | 46% | 41% | 52% | 47% |
+| Strict backend | All routes and core `lib/**`, excluding reviewed glue | 100% | 100% | 100% | 100% |
+| Reviewed glue | `lib/runtime-context.js` only; unknown wiring stays strict | 98% | 95% | 98% | 98% |
+| Expanded Node | `server.js`, `lib/**/*.js`, `routes/**/*.js`, `scripts/**/*.js` | 90% | 85% | 90% | 90% |
 
-These are the existing thresholds, not new concessions. The eligible source inventory follows
+These are Gandalf's current thresholds; authorization-bearing composition remains strict. Inventory follows
 normalized Jest configuration; missing eligible coverage entries fail rather than disappearing
 from the denominator. Zero-hit eligible entries still count. No new blanket ignores are allowed.
 Focused wrapper arguments do not publish full-run evidence; a Node report is never a full-gate
@@ -61,12 +62,10 @@ package commands remain available for diagnosis and behavioral acceptance. Corpu
 guard that inclusion; passing a focused subset alone cannot authorize full-gate reuse.
 
 Frontend build/bundle/Vitest, sensor Python, the single vision pytest invocation and import smoke,
-all linters/structural checks, and browser journeys remain required. All three visual commands
-(`test:visual`, `test:arcadia:visual`, `test:evergreen:visual`) are **blocking**, locally and hosted.
-Failure artifact uploads remain; the historical visual burn-in warning posture is not a waiver.
-Parity checks command multiplicity and blocking/unconditional policy, including job keys after
-steps. Repeated dependency installs in separate hosted jobs are counted separately; local smoke
-`--workers=4` and local browser `--workers=1` are intentional determinism and concurrency differences, not omitted validation.
+all linters/structural checks, and browser journeys remain required. Every manifest visual command
+is **blocking locally**; hosted verification never repeats it. The historical visual burn-in warning
+posture is not a waiver. Parity checks the local manifest and recursively closed receipt-only
+workflow policy. Worker counts/configurations are explicit per suite, not omitted validation.
 
 ## Fast commit checks do not confer product acceptance
 

@@ -4,17 +4,31 @@ const { chromium, expect, test, getSmokeTempDir, getSmokeNotesDir, getSmokeTimel
 const { migrateLegacyOccupancy } = require('../../lib/occupancy-authority');
 const smokeTerrarium = { id: 'smoke-enclosure', name: 'Smoke Enclosure', theme: 'tropical', has_camera: true, has_sensors: false, resident: 'Dashboard Resident', species: 'Smoke species' };
 
+const { isAuthProtectedPath } = require('../../lib/auth-data-protection');
+const { isReservedOperationalRootName } = require('../../lib/backup-path-policy');
+
+function resetNotesTerrariumEntries(notesDir) {
+  for (const entry of fs.readdirSync(notesDir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    if (isAuthProtectedPath(`notes/${entry.name}`) || isReservedOperationalRootName(entry.name)) continue;
+    if (entry.name === 'terrariums.json' || entry.isDirectory()) {
+      fs.rmSync(path.join(notesDir, entry.name), { recursive: true, force: true });
+    }
+  }
+}
+
 function seedWorkspace(empty = false) {
   const notesDir = getSmokeNotesDir();
   const timelapseDir = getSmokeTimelapseDir();
-  // A worker reuses its running server across files; its upload/recovery staging must survive.
-  fs.rmSync(notesDir, { recursive: true, force: true });
-  fs.rmSync(timelapseDir, { recursive: true, force: true });
+  // Reset only fixture data; never wipe the live server's data root or upload staging.
   fs.mkdirSync(notesDir, { recursive: true });
   fs.mkdirSync(timelapseDir, { recursive: true });
+  resetNotesTerrariumEntries(notesDir);
+
+  const terrariumDir = path.join(notesDir, smokeTerrarium.id);
   if (empty) return;
-  fs.mkdirSync(path.join(notesDir, smokeTerrarium.id, 'observations'), { recursive: true });
-  fs.mkdirSync(path.join(notesDir, smokeTerrarium.id, 'photos'), { recursive: true });
+  fs.mkdirSync(path.join(terrariumDir, 'observations'), { recursive: true });
+  fs.mkdirSync(path.join(terrariumDir, 'photos'), { recursive: true });
   fs.writeFileSync(path.join(notesDir, 'terrariums.json'), JSON.stringify({ default_terrarium: smokeTerrarium.id, terrariums: [smokeTerrarium] }));
   const resident = { id: 'dashboard-resident', name: smokeTerrarium.resident, species: smokeTerrarium.species, gender: 'unknown_unsexed', gender_confirmed: false, active: true };
   const baseline = migrateLegacyOccupancy({ baseline: {
@@ -23,11 +37,14 @@ function seedWorkspace(empty = false) {
     schedules: { main_lights: [], uvb_lights: { bulb: '', last_changed_date: '', timer: [] }, fogger: [], mist_king: [], ventilation: { fans: '', airflow: '', timer: [] } },
     cleanup_crew: { springtails: [], isopods: [], other: [] }, plants: { background: [], cork_mounted: [], ground: [] }
   }, installationTimezone: 'Etc/UTC', migrationInstant: '2020-01-01T00:00:00.000Z' });
-  fs.writeFileSync(path.join(notesDir, smokeTerrarium.id, 'enclosure_baseline.json'), JSON.stringify(baseline));
+  fs.writeFileSync(path.join(terrariumDir, 'enclosure_baseline.json'), JSON.stringify(baseline));
 }
 
 async function browserSession(testInfo, viewport = { width: 1280, height: 900 }) {
-  test.skip(!fs.existsSync(chromium.executablePath()), 'Chromium is not installed; run npx playwright install chromium.');
+  const chromiumPath = chromium.executablePath();
+  if (!fs.existsSync(chromiumPath)) {
+    throw new Error(`Chromium is not installed at ${chromiumPath}; run npx playwright install chromium.`);
+  }
   const browser = await chromium.launch();
   const context = await browser.newContext({ baseURL: testInfo?.project?.use?.baseURL || process.env.SMOKE_BASE_URL, viewport });
   await context.route('**/api/sensors/map', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ probes: [] }) }));

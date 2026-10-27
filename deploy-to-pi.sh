@@ -48,15 +48,8 @@ cp "${REPO_DIR}/sensors/sensor_transition_store.py" "${DEPLOY_DIR}/sensor_transi
 cp "${REPO_DIR}/sensors/sensor_transition_worker.py" "${DEPLOY_DIR}/sensor_transition_worker.py"
 cp "${REPO_DIR}/sensors/sensor_sender_scheduler.py" "${DEPLOY_DIR}/sensor_sender_scheduler.py"
 cp "${REPO_DIR}/sensors/sensor_provision.py" "${DEPLOY_DIR}/sensor_provision.py"
-cp "${REPO_DIR}/sensors/sensor_migration_contract.py" "${DEPLOY_DIR}/sensor_migration_contract.py"
-cp "${REPO_DIR}/sensors/sensor_migration_canonical.py" "${DEPLOY_DIR}/sensor_migration_canonical.py"
-cp "${REPO_DIR}/sensors/sensor_migration_snapshot.py" "${DEPLOY_DIR}/sensor_migration_snapshot.py"
-cp "${REPO_DIR}/sensors/sensor_migration_expected.py" "${DEPLOY_DIR}/sensor_migration_expected.py"
-cp "${REPO_DIR}/sensors/sensor_migration_ledger.py" "${DEPLOY_DIR}/sensor_migration_ledger.py"
-cp "${REPO_DIR}/sensors/sensor_migration_dry_run.py" "${DEPLOY_DIR}/sensor_migration_dry_run.py"
-cp "${REPO_DIR}/sensors/sensor_migration_dry_run_verify.py" "${DEPLOY_DIR}/sensor_migration_dry_run_verify.py"
-cp "${REPO_DIR}/sensors/sensor_migration_fault_recovery.py" "${DEPLOY_DIR}/sensor_migration_fault_recovery.py"
-cp "${REPO_DIR}/sensors/bw07_fault_manifest.py" "${DEPLOY_DIR}/bw07_fault_manifest.py"
+# Retained fault evidence remains verifiable; one-time migration execution stays offline.
+cp "${REPO_DIR}/sensors/sensor_migration_evidence.py" "${DEPLOY_DIR}/sensor_migration_evidence.py"
 cp "${REPO_DIR}/docs/features/blue-whale-bw07-authority.md" "${DEPLOY_DIR}/blue-whale-bw07-authority.md"
 cp "${REPO_DIR}/sensors/requirements.txt" "${DEPLOY_DIR}/requirements.txt"
 

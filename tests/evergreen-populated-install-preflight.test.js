@@ -2,6 +2,7 @@
 
 const crypto=require('crypto'),fs=require('fs'),os=require('os'),path=require('path'),Database=require('better-sqlite3');
 const{contextEpoch}=require('../lib/occupancy-authority');const{V7_SCHEMA}=require('../lib/sensor-authority-schema');const{migrateSensorAuthorityStoreV7ToV8}=require('../lib/sensor-authority-store-v8');
+const { createCurrentSensorAuthoritySchema } = require('../lib/sensor-authority-current-schema');
 const{readMarker,advanceMarkerToFormat2,renderFormat2Marker}=require('../scripts/evergreen/app-data-format-marker');
 const{acquireOperation,readJournal,transitionJournal,releaseOperation,releaseResolvedOperation}=require('../scripts/evergreen/update-journal');
 const{planOwnershipMigration,applyOwnershipMigration}=require('../scripts/evergreen/ownership-migration');
@@ -21,6 +22,74 @@ function migration(){return{required:true,state:'planned',plan_sha256:'c'.repeat
 function authorizedMarkerFixture(){const value=populated(),markerState=mkdir(value.base,'marker-state'),artifacts=artifactSet(value.base),operation=acquireOperation({stateDir:value.state,operationId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',identities:identities(artifacts.hashes),migration:migration()}),fchownSync=jest.fn(),markerFs={...fs,lstatSync(file){const stat=fs.lstatSync(file);if(path.resolve(String(file))!==markerState)return stat;return new Proxy(stat,{get(target,key){if(key==='uid'||key==='gid')return 10001;const result=Reflect.get(target,key,target);return typeof result==='function'?result.bind(target):result;}});},fchownSync};const rendered=renderFormat2Marker({operationId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',migrationInstant:'2026-08-18T00:00:00.000Z',planSha256:'c'.repeat(64)});transitionJournal({stateDir:value.state,token:operation.token,phase:'verified',nextAction:'initialize-marker',identities:{notes_backup_sha256:artifacts.hashes.notesBackup,evidence_manifest_sha256:artifacts.hashes.evidence},migration:{state:'verified',marker_output_sha256:rendered.sha256},incompatibleWrites:true,completedStep:'migration'});return{...value,markerState,markerFs,fchownSync,artifacts,token:operation.token};}
 function writeMarker(state){fs.writeFileSync(path.join(state,'app-data-format.json'),`${JSON.stringify({schema_version:1,app_data_format_version:2,initialized_from:'supervised_occupancy_schema_v2',initialized_at:'2026-08-18T00:00:00.000Z',migration_operation_id:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',migration_plan_sha256:'c'.repeat(64)})}\n`,{mode:0o600});fs.chmodSync(path.join(state,'app-data-format.json'),0o600);}
 function v8Store(base){const dir=mkdir(base,'authority'),dbPath=path.join(dir,'sensor-authority.db');let db=new Database(dbPath);db.transaction(()=>db.exec(V7_SCHEMA))();db.pragma('user_version=7');db.close();fs.chmodSync(dbPath,0o600);migrateSensorAuthorityStoreV7ToV8({dbPath,Database,fs}).close();return dbPath;}
+function currentStore(base){const dir=mkdir(base,'authority'),dbPath=path.join(dir,'sensor-authority.db'),db=new Database(dbPath);createCurrentSensorAuthoritySchema(db);db.prepare('INSERT INTO sensor_node_credentials VALUES(?,?,?,?,?)').run('credential-1','node-1','pending',1,null);db.close();fs.chmodSync(dbPath,0o600);return dbPath;}
+function treeEvidence(directory){return fs.readdirSync(directory).sort().map(name=>{const file=path.join(directory,name),stat=fs.lstatSync(file);return{name,mode:stat.mode,uid:stat.uid,gid:stat.gid,content:stat.isDirectory()?treeEvidence(file):fs.readFileSync(file)};});}
+
+test.each([8,9])('current startup and populated preflight reject historical V%s without migration, bytes/mode changes, or evidence publication',async version=>{
+  const value=populated(),dbPath=v8Store(value.base);
+  if(version===9){const db=new Database(dbPath);require('../lib/sensor-authority-schema-v9').migrateV8ToV9(db);db.close();}
+  writeMarker(value.state);
+  const before=treeEvidence(value.base),quiescence={app_stopped:true,pi_same_pid:true,acquisition_active:true},quiescenceCheck=jest.fn(()=>quiescence);
+  const startup={notesDir:value.notes,authorityState:'enabled',sensorAuthorityDb:dbPath,markerReader:()=>readMarker({stateDir:value.state})};
+  expect(()=>probeStartup(startup)).toThrow(`Unsupported sensor authority schema version: ${version} (expected V10).`);
+  // A former validator override cannot reopen historical production admission.
+  expect(()=>probeStartup({...startup,authorityValidator:()=>{}})).toThrow('expected V10');
+  await expect(snapshotAuthority({state:'enabled',source:dbPath,destination:path.join(value.outParent,'snapshot.db')})).rejects.toThrow('expected V10');
+  await expect(runPreflight({notesDir:value.notes,stateDir:value.state,sensorAuthorityDb:dbPath,authorityState:'enabled',outputDir:path.join(value.outParent,'evidence'),operationId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',operationConfigSha256:'f'.repeat(64),migrationInstant:'2026-08-18T00:00:00.000Z',quiescenceBefore:quiescence,quiescenceCheck})).rejects.toThrow('expected V10');
+  expect(quiescenceCheck).not.toHaveBeenCalled();
+  expect(treeEvidence(value.base)).toEqual(before);
+});
+
+test('default operator marker/CLI contract admits direct V10 and retains nonempty authority evidence',async()=>{
+  const value=populated(),dbPath=currentStore(value.base);writeMarker(value.state);
+  const options=parseArgs(['--notes',value.notes,'--state',value.state,'--authority-state','enabled','--authority-db',dbPath,'--output',path.join(value.outParent,'current-evidence')]);
+  expect(options.maxSchema).toBe(1); // This is the notes data-format limit, not the authority schema selector.
+  const authorityBefore=treeEvidence(path.dirname(dbPath)),notesBefore=treeEvidence(value.notes),quiescence={app_stopped:true,pi_same_pid:true,acquisition_active:true};
+  const result=await runPreflight({...options,operationId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',operationConfigSha256:'f'.repeat(64),migrationInstant:'2026-08-18T00:00:00.000Z',quiescenceBefore:quiescence,quiescenceCheck:()=>quiescence});
+  expect(result.evidence.startup.authority.user_version).toBe(10);
+  expect(result.evidence.authority.source).toMatchObject({user_version:10,counts:{sensor_node_credentials:1}});
+  expect(result.evidence.authority.source).toEqual(result.evidence.authority.snapshot);
+  expect(result.evidence.backup_verified).toBe(true);
+  expect(treeEvidence(path.dirname(dbPath))).toEqual(authorityBefore);
+  expect(treeEvidence(value.notes)).toEqual(notesBefore);
+});
+
+test('current snapshot includes committed WAL rows without changing live database, sidecars, ownership, or modes',async()=>{
+  const value=populated(),source=currentStore(value.base),writer=new Database(source);
+  try {
+    writer.pragma('journal_mode=WAL');
+    writer.prepare('INSERT INTO sensor_node_credentials VALUES(?,?,?,?,?)').run('credential-2','node-2','pending',2,null);
+    const before=treeEvidence(path.dirname(source));
+    const DatabaseImpl=jest.fn((file,options)=>{expect(options).toEqual({readonly:true,fileMustExist:true});expect(file).not.toBe(source);return new Database(file,options);});
+    const result=await snapshotAuthority({state:'enabled',source,destination:path.join(value.outParent,'wal-snapshot.db'),DatabaseImpl});
+    expect(result.source.counts.sensor_node_credentials).toBe(2);
+    expect(result.snapshot).toEqual(result.source);
+    expect(treeEvidence(path.dirname(source))).toEqual(before);
+    expect(DatabaseImpl).toHaveBeenCalled();
+  } finally {writer.close();}
+});
+
+test.each(['quick_check','foreign_key_check'])('current preflight retains %s refusal and closes read-only copies',async check=>{
+  const value=populated(),source=currentStore(value.base),before=treeEvidence(value.base),handles=[];
+  function UnhealthyDatabase(file,options){
+    expect(options).toEqual({readonly:true,fileMustExist:true});
+    const db=new Database(file,options),pragma=db.pragma.bind(db);handles.push(db);
+    db.pragma=(statement,opts)=>statement===check?(check==='quick_check'?'corrupt':[{table:'synthetic',rowid:1,parent:'missing',fkid:0}]):pragma(statement,opts);
+    return db;
+  }
+  expect(()=>probeStartup({notesDir:value.notes,authorityState:'enabled',sensorAuthorityDb:source,requireMarker:false,DatabaseImpl:UnhealthyDatabase})).toThrow(/integrity|foreign/i);
+  await expect(snapshotAuthority({state:'enabled',source,destination:path.join(value.outParent,'bad-snapshot.db'),DatabaseImpl:UnhealthyDatabase})).rejects.toThrow(/integrity|foreign/i);
+  expect(handles.every(db=>!db.open)).toBe(true);
+  expect(treeEvidence(value.base)).toEqual(before);
+});
+
+test('auth schema refusal remains ahead of authority admission and never mutates auth data',()=>{
+  const value=populated(),source=currentStore(value.base),authDir=mkdir(value.notes,'auth'),db=new Database(path.join(authDir,'auth.db'));
+  db.exec('CREATE TABLE invalid_auth(value TEXT)');db.close();fs.chmodSync(path.join(authDir,'auth.db'),0o600);
+  const before=treeEvidence(value.base);
+  expect(()=>probeStartup({notesDir:value.notes,authorityState:'enabled',sensorAuthorityDb:source,requireMarker:false})).toThrow();
+  expect(treeEvidence(value.base)).toEqual(before);
+});
 
 test('marker dry-run performs all checks and apply is artifact/journal bound',()=>{const value=authorizedMarkerFixture();expect(()=>readMarker({stateDir:value.markerState,fsImpl:value.markerFs})).toThrow(expect.objectContaining({code:'APP_DATA_FORMAT_MARKER_MISSING'}));const dry=advanceMarkerToFormat2({stateDir:value.state,markerStateDir:value.markerState,token:value.token,artifacts:value.artifacts.files,operationId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',planSha256:'c'.repeat(64),fsImpl:value.markerFs});expect(dry.applied).toBe(false);expect(dry.path).toBeUndefined();expect(dry.role).toBe('app-data-format');expect(fs.existsSync(path.join(value.markerState, 'app-data-format.json'))).toBe(false);fs.writeFileSync(value.artifacts.files.notesBackup,'drift');expect(()=>advanceMarkerToFormat2({stateDir:value.state,markerStateDir:value.markerState,token:value.token,artifacts:value.artifacts.files,operationId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',planSha256:'c'.repeat(64),fsImpl:value.markerFs})).toThrow('hash mismatch');});
 
@@ -32,9 +101,9 @@ test('resolved operation lock cleanup is idempotent and reclaimable after lease 
 
 test('resuming verify-rollback after resolved journal cleans the stranded lock',async()=>{const value=populated(),artifacts=artifactSet(value.base),config={stateDir:value.state,identities:identities(artifacts.hashes),migration:migration()},bytes=Buffer.from(JSON.stringify(config)),configSha256=crypto.createHash('sha256').update(bytes).digest('hex');config.identities.operation_config_sha256=configSha256;const operation=acquireOperation({stateDir:value.state,operationId:'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',identities:config.identities,migration:config.migration});transitionJournal({stateDir:value.state,token:operation.token,phase:'verified',nextAction:'migrate-ownership',identities:{notes_backup_sha256:artifacts.hashes.notesBackup,evidence_manifest_sha256:artifacts.hashes.evidence}});transitionJournal({stateDir:value.state,token:operation.token,phase:'starting',nextAction:'start-target',migration:{marker_output_sha256:'1'.repeat(64)}});transitionJournal({stateDir:value.state,token:operation.token,phase:'rollback-starting',nextAction:'start-rollback',incompatibleWrites:false,migration:{marker_output_sha256:null}});transitionJournal({stateDir:value.state,token:operation.token,phase:'rollback-starting',nextAction:'verify-rollback'});transitionJournal({stateDir:value.state,token:operation.token,phase:'resolved',nextAction:'none',migration:{state:'recovered'}});const{perform}=require('../scripts/evergreen-cutover-operation');expect((await perform({action:'verify-rollback',config,configSha256,token:operation.token})).phase).toBe('resolved');expect(fs.existsSync(path.join(value.state,'evergreen-update.lock'))).toBe(false);});
 
-test('startup probe reports migration and proves exact V8 authority',()=>{const value=populated(),dbPath=v8Store(value.base);expect(probeStartup({notesDir:value.notes,persistentRoots:[],authorityState:'enabled',sensorAuthorityDb:dbPath,requireMarker:false,migrationInstant:'2026-08-18T00:00:00.000Z'})).toMatchObject({migration_required:true,authority:{user_version:8},target_data_format:2});fs.writeFileSync(path.join(value.notes,'terrariums.json.publication-journal'),'{}');expect(()=>probeStartup({notesDir:value.notes,persistentRoots:[],authorityState:'enabled',sensorAuthorityDb:dbPath,requireMarker:false,migrationInstant:'2026-08-18T00:00:00.000Z'})).toThrow('Pending startup state');});
+test('startup probe reports migration and proves exact current V10 authority',()=>{const value=populated(),dbPath=currentStore(value.base);expect(probeStartup({notesDir:value.notes,persistentRoots:[],authorityState:'enabled',sensorAuthorityDb:dbPath,requireMarker:false,migrationInstant:'2026-08-18T00:00:00.000Z'})).toMatchObject({migration_required:true,authority:{user_version:10},target_data_format:2});fs.writeFileSync(path.join(value.notes,'terrariums.json.publication-journal'),'{}');expect(()=>probeStartup({notesDir:value.notes,persistentRoots:[],authorityState:'enabled',sensorAuthorityDb:dbPath,requireMarker:false,migrationInstant:'2026-08-18T00:00:00.000Z'})).toThrow('Pending startup state');});
 
-test('authority snapshot is exact-schema, fsynced, and aggregate-equivalent',async()=>{const base=root(),source=v8Store(base),destination=path.join(base,'snapshot.db'),result=await snapshotAuthority({state:'enabled',source,destination});expect(result.sha256).toMatch(/^[a-f0-9]{64}$/);expect(result.source).toEqual(result.snapshot);expect(await snapshotAuthority({state:'disabled',source:path.join(base,'absent.db')})).toBeNull();expect(()=>snapshotAuthority({state:'disabled',source})).rejects.toThrow('Disabled authority');});
+test('authority snapshot is exact-schema, fsynced, and aggregate-equivalent',async()=>{const base=root(),source=currentStore(base),destination=path.join(base,'snapshot.db'),result=await snapshotAuthority({state:'enabled',source,destination});expect(result.sha256).toMatch(/^[a-f0-9]{64}$/);expect(result.source).toEqual(result.snapshot);expect(result.source.user_version).toBe(10);expect(result.source.counts.sensor_node_credentials).toBe(1);expect(await snapshotAuthority({state:'disabled',source:path.join(base,'absent.db')})).toBeNull();await expect(snapshotAuthority({state:'disabled',source})).rejects.toThrow('Disabled authority');});
 
 test('ownership inventory rejects unknown modes and resumes from durable checkpoints',()=>{const base=root(),roles=['auth','sensor-authority','resident-profile-authority','backup-export','backup-restore','replay-state','app-data-format'],privateRoots=roles.map(role=>({role,root:mkdir(base,role)})),file=privateFile(privateRoots[0].root,'state.db'),manifest=path.join(base,'ownership.json'),plan=planOwnershipMigration({privateRoots,targetUid:process.getuid(),targetGid:process.getgid()});expect(plan.objects.some(item=>item.relative_path==='state.db')).toBe(true);expect(applyOwnershipMigration({plan,manifestFile:manifest}).complete).toBe(false);expect(applyOwnershipMigration({plan,manifestFile:manifest,apply:true}).complete).toBe(true);expect(applyOwnershipMigration({plan,manifestFile:manifest,apply:true}).complete).toBe(true);fs.chmodSync(file,0o644);expect(()=>planOwnershipMigration({privateRoots})).toThrow('unexpected mode');expect(()=>planOwnershipMigration({privateRoots:privateRoots.slice(1)})).toThrow('exact private-root');});
 

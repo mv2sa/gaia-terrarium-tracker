@@ -24,6 +24,19 @@ const selected = flags => Object.values(sourceContractInventory(flags)).flat().m
 const suffix = require('../tools/blue-whale/bw-c20-durable-admission/pilot-care-executable-source-suffix');
 
 describe('care executable binding, separate from loader authorization', () => {
+  test('Chronos current-only executable delta retains broad provenance and shared writers', () => {
+    // Two current eager descendants replace four predecessor-only descendants: net -2.
+    for (const name of ['sensor-authority-integrity.js', 'sensor-authority-current-schema.js']) {
+      expect(suffix).toContain(`../../../lib/${name}`);
+    }
+    for (const relative of ['../../../lib/sensor-authority-schema-v8.js', '../../../lib/sensor-authority-schema-v9.js',
+      '../../../lib/sensor-authority-schema.js', '../../../tests/helpers/sensor-authority-v8-fixture.js']) {
+      expect(suffix).not.toContain(relative);
+    }
+    expect(suffix).toContain('../../../lib/sensor-logical-series-v2-domain.js');
+    expect(suffix).toContain('../../../lib/sensor-logical-series-canonical.js');
+    expect(suffix).toHaveLength(104);
+  });
   test.each(Object.keys(options))('%s appends only its independently frozen suffix, preserving categories/order', version => {
     const inventory = sourceContractInventory(options[version]);
     const baseline = expected.selections[version];
@@ -50,7 +63,9 @@ describe('care executable binding, separate from loader authorization', () => {
   test.each([
     ['../../../lib/auth-bootstrap.js', 'auth-data-protection.js'],
     ['../../../lib/sensor-authority-dla/index.js', 'baselines.js'],
-    ['../../../lib/sensor-authority-dla/restore.js', 'index.js']
+    ['../../../lib/sensor-authority-dla/restore.js', 'index.js'],
+    ['../../../lib/sensor-authority-integrity.js', 'sensor-authority-schema-v10.js'],
+    ['../../../lib/sensor-authority-current-schema.js', 'sensor-authority-schema-v10.js']
   ])('removing %s fails its real eager chain through %s', (removed, witness) => {
     const paths = selected(options.v11).filter(file => file !== path.resolve(durable, removed));
     const report = auditEagerClosure(paths);

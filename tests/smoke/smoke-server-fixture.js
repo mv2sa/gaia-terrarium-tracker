@@ -26,26 +26,224 @@ function getFreePort() {
   });
 }
 
-function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDir }) {
+function checkPortOccupied(port) {
+  return new Promise(resolve => {
+    const num = Number(port);
+    if (!Number.isInteger(num) || num < 1 || num > 65535) return resolve(false);
+    const s = net.createServer();
+    s.once('error', err => {
+      resolve(err.code === 'EADDRINUSE');
+    });
+    s.listen(num, '127.0.0.1', () => {
+      s.close(() => resolve(false));
+    });
+  });
+}
+
+function serverPidFrom(output) {
+  if (typeof output !== 'string') return null;
+  const match = /(?:^|\r?\n)\[supervisor\] spawned server pid=(\d+)\r?\n/.exec(output);
+  return match ? Number(match[1]) : null;
+}
+
+function signalPid(pid, signal) {
+  if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid) {
+    return;
+  }
+  try { process.kill(pid, signal); } catch (_) { /* already gone */ }
+}
+
+async function terminateSupervisor(child, serverPid, graceMs = 8000) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
+    if (serverPid) signalPid(serverPid, 'SIGKILL');
+    return;
+  }
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  try { if (child.stdin && !child.stdin.destroyed) child.stdin.end(); } catch (_) { /* closed */ }
+  signalPid(child.pid, 'SIGTERM');
+  let timer;
+  const expired = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), graceMs); });
+  const outcome = await Promise.race([exited, expired]);
+  clearTimeout(timer);
+  if (outcome === 'timeout') {
+    if (serverPid) signalPid(serverPid, 'SIGKILL');
+    signalPid(child.pid, 'SIGKILL');
+    await exited;
+  }
+}
+
+function safeRemoveWorkspace(workspaceDir, prefix = 'smoke-') {
+  if (!workspaceDir || typeof workspaceDir !== 'string') return;
+  const resolved = path.resolve(workspaceDir);
+  const tmpRoot = path.resolve(os.tmpdir());
+  if (resolved.startsWith(tmpRoot) && resolved !== tmpRoot && path.basename(resolved).startsWith(prefix)) {
+    try {
+      fs.rmSync(resolved, { recursive: true, force: true });
+    } catch (_) {}
+  }
+}
+
+function isWithinWorkspace(workspaceDir, targetPath) {
+  if (!workspaceDir || !targetPath || typeof targetPath !== 'string') return false;
+
+  const resolvedWorkspace = path.resolve(workspaceDir);
+  const resolvedTarget = path.resolve(targetPath);
+
+  // The filesystem follows symlinks before interpreting `..`; do not validate a
+  // normalized spelling and then use a different, unresolved spelling later.
+  if (targetPath !== resolvedTarget) return false;
+
+  const rel = path.relative(resolvedWorkspace, resolvedTarget);
+  if (rel !== '' && (rel.startsWith('..') || path.isAbsolute(rel))) {
+    return false;
+  }
+
+  let realWorkspace = resolvedWorkspace;
+  try {
+    if (fs.existsSync(resolvedWorkspace)) {
+      realWorkspace = fs.realpathSync(resolvedWorkspace);
+    }
+  } catch (_) {
+    return false;
+  }
+
+  const segments = rel === '' ? [] : rel.split(path.sep);
+  let current = resolvedWorkspace;
+
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    try {
+      const lstat = fs.lstatSync(current);
+      if (lstat.isSymbolicLink()) {
+        return false;
+      }
+      const realCurrent = fs.realpathSync(current);
+      const physicalRel = path.relative(realWorkspace, realCurrent);
+      if (physicalRel !== '' && (physicalRel.startsWith('..') || path.isAbsolute(physicalRel))) {
+        return false;
+      }
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        break;
+      }
+      return false;
+    }
+  }
+
+  return true;
+}
+
+async function stopWorkerServer(child, workspaceDir, serverPid = null) {
+  await terminateSupervisor(child, serverPid);
+  safeRemoveWorkspace(workspaceDir, 'smoke-');
+}
+
+function isPidAlive(pid) {
+  if (!pid || typeof pid !== 'number') return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === 'EPERM';
+  }
+}
+
+function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDir, env = {}, timeoutMs = 12000 }) {
   return new Promise((resolve, reject) => {
     const instanceToken = `smoke-${crypto.randomUUID()}`;
     const supervisorScript = require.resolve('./smoke-server-supervisor');
+
+    const backupExportStagingDir = env.BACKUP_EXPORT_STAGING_DIR || path.join(workspaceDir, 'backup-export-staging');
+    const backupRestoreStagingDir = env.BACKUP_RESTORE_STAGING_DIR || path.join(workspaceDir, 'backup-restore-staging');
+
+    if (!isWithinWorkspace(workspaceDir, backupExportStagingDir)) {
+      return reject(new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${backupExportStagingDir}`));
+    }
+    if (!isWithinWorkspace(workspaceDir, backupRestoreStagingDir)) {
+      return reject(new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${backupRestoreStagingDir}`));
+    }
+
+    // Sibling authority and installation roots must be explicitly isolated inside workspaceDir
+    const residentProfileAuthorityDir = path.join(workspaceDir, 'resident-profile-authority');
+    const demoNotesDir = path.join(workspaceDir, 'demo-notes');
+    const evergreenInstallationStateDir = path.join(workspaceDir, 'evergreen-installation-state');
+    const sensorAuthorityDir = path.join(workspaceDir, 'sensor-authority');
+    const uploadStagingDir = path.join(workspaceDir, 'upload-staging');
+
+    fs.mkdirSync(residentProfileAuthorityDir, { recursive: true });
+    fs.mkdirSync(demoNotesDir, { recursive: true });
+    fs.mkdirSync(evergreenInstallationStateDir, { recursive: true });
+    fs.mkdirSync(sensorAuthorityDir, { recursive: true });
+    fs.mkdirSync(uploadStagingDir, { recursive: true });
+
+    fs.mkdirSync(backupExportStagingDir, { recursive: true, mode: 0o700 });
+    const exportLstat = fs.lstatSync(backupExportStagingDir);
+    if (exportLstat.isSymbolicLink() || !exportLstat.isDirectory()) {
+      return reject(new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to symlink or non-directory: ${backupExportStagingDir}`));
+    }
+    fs.chmodSync(backupExportStagingDir, 0o700);
+
+    fs.mkdirSync(backupRestoreStagingDir, { recursive: true, mode: 0o700 });
+    const restoreLstat = fs.lstatSync(backupRestoreStagingDir);
+    if (restoreLstat.isSymbolicLink() || !restoreLstat.isDirectory()) {
+      return reject(new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to symlink or non-directory: ${backupRestoreStagingDir}`));
+    }
+    fs.chmodSync(backupRestoreStagingDir, 0o700);
+
+    const childEnv = {
+      ...process.env,
+      PORT: String(port),
+      TZ: 'Etc/UTC',
+      LOCAL_AUTH_ENABLED: '0',
+      EVERGREEN_CUTOVER: '1',
+      // Complete isolated state roots (exclusive to this workspace)
+      NOTES_DIR: notesDir,
+      TIMELAPSE_DIR: timelapseDir,
+      RESIDENT_PROFILE_AUTHORITY_DIR: residentProfileAuthorityDir,
+      DEMO_NOTES_DIR: demoNotesDir,
+      EVERGREEN_INSTALLATION_STATE_DIR: evergreenInstallationStateDir,
+      SENSOR_AUTHORITY_DIR: sensorAuthorityDir,
+      UPLOAD_STAGING_DIR: uploadStagingDir,
+      BACKUP_EXPORT_STAGING_DIR: backupExportStagingDir,
+      BACKUP_RESTORE_STAGING_DIR: backupRestoreStagingDir,
+      PUBLIC_DIR: path.resolve(repoRoot, 'public'),
+      IMAGE_REVISION: instanceToken,
+      // Invalidate host mounting paths
+      NOTES_HOST_DIR: '',
+      DEMO_NOTES_HOST_DIR: '',
+      TIMELAPSE_HOST_DIR: '',
+      PUBLIC_TIMELAPSE_HOST_DIR: '',
+      SENSOR_AUTHORITY_HOST_DIR: '',
+      // Deliberately disabled external / hardware / notification / AI planes
+      PI_API_URL: '',
+      PI_URL: '',
+      TERRARIUM_SENSORS_DIR: '',
+      SMTP_HOST: '',
+      SMTP_PORT: '',
+      SMTP_USER: '',
+      SMTP_PASSWORD: '',
+      SMTP_FROM: '',
+      SMTP_SECURE: 'false',
+      NOTIFICATION_WEBHOOK_URL: '',
+      DISCORD_WEBHOOK_URL: '',
+      SLACK_WEBHOOK_URL: '',
+      KEEPER_AI_ENABLED: '0',
+      GEMINI_API_KEY: '',
+      GOOGLE_API_KEY: '',
+      OPENROUTER_API_KEY: '',
+      GITHUB_TOKEN: '',
+      GITHUB_MODELS_TOKEN: '',
+      ...env,
+      BACKUP_EXPORT_STAGING_DIR: backupExportStagingDir,
+      BACKUP_RESTORE_STAGING_DIR: backupRestoreStagingDir
+    };
+
     const child = spawn(process.execPath, [
       supervisorScript,
       `--workspace-dir=${workspaceDir || ''}`
     ], {
       cwd: repoRoot,
-      env: {
-        ...process.env,
-        PORT: String(port),
-        TZ: 'Etc/UTC',
-        LOCAL_AUTH_ENABLED: '0',
-        EVERGREEN_CUTOVER: '1',
-        NOTES_DIR: notesDir,
-        TIMELAPSE_DIR: timelapseDir,
-        PUBLIC_DIR: path.resolve(repoRoot, 'public'),
-        IMAGE_REVISION: instanceToken
-      },
+      env: childEnv,
       stdio: ['pipe', 'pipe', 'pipe']
     });
 
@@ -68,15 +266,16 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
 
     const timeout = setTimeout(() => {
       cleanup();
-      // Let the supervisor stop its server and remove the workspace before rejecting.
       terminateSupervisor(child, serverPid || serverPidFrom(output)).finally(() => {
-        reject(new Error(`Worker server on port ${port} timed out after 20s. Output:\n${output}`));
+        reject(new Error(`Worker server on port ${port} timed out after ${timeoutMs}ms. Output:\n${output}`));
       });
-    }, 20000);
+    }, timeoutMs);
 
-    const onExitBeforeReady = code => {
+    const onExitBeforeReady = async code => {
       cleanup();
-      const isCollision = output.includes('EADDRINUSE') || output.includes('address already in use');
+      const outputCollision = output.includes('EADDRINUSE') || output.includes('address already in use');
+      const occupiedCollision = outputCollision ? true : await checkPortOccupied(port);
+      const isCollision = outputCollision || occupiedCollision;
       const err = new Error(
         `Worker server on port ${port} exited prematurely with code ${code}${isCollision ? ' (EADDRINUSE port collision)' : ''}. Output:\n${output}`
       );
@@ -106,52 +305,61 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
       }
       pollInFlight = true;
 
-      const req = http.get(versionURL, res => {
-        let body = '';
-        res.setEncoding('utf8');
-        res.on('data', chunk => { body += chunk; });
-        res.on('end', () => {
-          pollInFlight = false;
-          if (resolved) return;
+      try {
+        const req = http.get(versionURL, res => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', chunk => { body += chunk; });
+          res.on('end', () => {
+            pollInFlight = false;
+            if (resolved) return;
 
-          if (res.statusCode === 200) {
-            try {
-              const data = JSON.parse(body);
-              if (data && data.revision === instanceToken) {
-                // Identity verified! Child must still be alive.
-                if (child.exitCode === null && !child.killed) {
-                  resolved = true;
-                  cleanup();
-                  serverPid = serverPid || serverPidFrom(output);
-                  resolve({
-                    port,
-                    baseURL,
-                    child,
-                    serverPid,
-                    instanceToken,
-                    getOutput: () => output,
-                    getPostReadinessExit: () => postReadinessExit
-                  });
-                  return;
+            if (res.statusCode === 200) {
+              try {
+                const data = JSON.parse(body);
+                if (data && data.revision === instanceToken) {
+                  // Identity verified! Child must still be alive.
+                  if (child.exitCode === null && !child.killed) {
+                    resolved = true;
+                    cleanup();
+                    serverPid = serverPid || serverPidFrom(output);
+                    resolve({
+                      port,
+                      baseURL,
+                      child,
+                      serverPid,
+                      instanceToken,
+                      workspaceDir,
+                      notesDir,
+                      timelapseDir,
+                      backupExportStagingDir,
+                      backupRestoreStagingDir,
+                      getOutput: () => output,
+                      getPostReadinessExit: () => postReadinessExit
+                    });
+                    return;
+                  }
                 }
+              } catch (_) {
+                // Body was not JSON yet; continue polling
               }
-            } catch (_) {
-              // Body was not JSON yet; continue polling
             }
-          }
+          });
         });
-      });
 
-      req.on('error', () => {
+        req.on('error', () => {
+          pollInFlight = false;
+        });
+
+        req.setTimeout(2000, () => {
+          req.destroy();
+          pollInFlight = false;
+        });
+
+        req.end();
+      } catch (_) {
         pollInFlight = false;
-      });
-
-      req.setTimeout(2000, () => {
-        req.destroy();
-        pollInFlight = false;
-      });
-
-      req.end();
+      }
     }, 50);
 
     function cleanup() {
@@ -162,9 +370,27 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
   });
 }
 
-async function spawnWorkerServer({ notesDir, timelapseDir, workspaceDir, getPort = getFreePort }) {
+async function spawnWorkerServer({ notesDir, timelapseDir, workspaceDir, getPort = getFreePort, totalBudgetMs = 25000, env = {} }) {
+  const exportDir = env.BACKUP_EXPORT_STAGING_DIR || (workspaceDir ? path.join(workspaceDir, 'backup-export-staging') : null);
+  const restoreDir = env.BACKUP_RESTORE_STAGING_DIR || (workspaceDir ? path.join(workspaceDir, 'backup-restore-staging') : null);
+
+  if (exportDir && !isWithinWorkspace(workspaceDir, exportDir)) {
+    throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${exportDir}`);
+  }
+  if (restoreDir && !isWithinWorkspace(workspaceDir, restoreDir)) {
+    throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${restoreDir}`);
+  }
+
+  const deadline = Date.now() + totalBudgetMs;
   let lastError;
-  for (let attempt = 1; attempt <= 5; attempt++) {
+  const maxAttempts = 3;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const remainingBudget = deadline - Date.now();
+    if (remainingBudget <= 1000) {
+      throw lastError || new Error(`Boot budget of ${totalBudgetMs}ms exhausted before worker server became ready`);
+    }
+
     try {
       if (workspaceDir && !fs.existsSync(workspaceDir)) {
         fs.mkdirSync(workspaceDir, { recursive: true });
@@ -178,59 +404,24 @@ async function spawnWorkerServer({ notesDir, timelapseDir, workspaceDir, getPort
 
       const port = await getPort();
       const baseURL = `http://127.0.0.1:${port}`;
-      return await spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDir });
+      const attemptTimeout = Math.min(12000, remainingBudget);
+      return await spawnSingleAttempt({
+        port,
+        baseURL,
+        notesDir,
+        timelapseDir,
+        workspaceDir,
+        env,
+        timeoutMs: attemptTimeout
+      });
     } catch (err) {
       lastError = err;
+      if (err.code !== 'EADDRINUSE') {
+        throw err;
+      }
     }
   }
-  throw lastError || new Error('Failed to start worker server after 5 attempts');
-}
-
-function serverPidFrom(output) {
-  if (typeof output !== 'string') return null;
-  const match = /(?:^|\r?\n)\[supervisor\] spawned server pid=(\d+)\r?\n/.exec(output);
-  return match ? Number(match[1]) : null;
-}
-
-function signalPid(pid, signal) {
-  try { process.kill(pid, signal); } catch (_) { /* already gone */ }
-}
-
-// Ask the supervisor to stop (stdin EOF, then SIGTERM). It stops server.js (escalating to
-// SIGKILL itself after 3 s) and removes the workspace. Only if the supervisor is still alive
-// after that budget do we kill it and the server it reported, so nothing is left running.
-async function terminateSupervisor(child, serverPid, graceMs = 8000) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
-    if (serverPid) signalPid(serverPid, 'SIGKILL');
-    return;
-  }
-  const exited = new Promise(resolve => child.once('exit', resolve));
-  try { if (child.stdin && !child.stdin.destroyed) child.stdin.end(); } catch (_) { /* closed */ }
-  signalPid(child.pid, 'SIGTERM');
-  let timer;
-  const expired = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), graceMs); });
-  const outcome = await Promise.race([exited, expired]);
-  clearTimeout(timer);
-  if (outcome === 'timeout') {
-    if (serverPid) signalPid(serverPid, 'SIGKILL');
-    signalPid(child.pid, 'SIGKILL');
-    await exited;
-  }
-}
-
-async function stopWorkerServer(child, workspaceDir, serverPid = null) {
-  await terminateSupervisor(child, serverPid);
-  if (workspaceDir) fs.rmSync(workspaceDir, { recursive: true, force: true });
-}
-
-function isPidAlive(pid) {
-  if (!pid || typeof pid !== 'number') return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
-  }
+  throw lastError || new Error(`Failed to start worker server after ${maxAttempts} attempts`);
 }
 
 function probeFreshVersion(baseURL, instanceToken = null, timeoutMs = 2000) {
@@ -393,45 +584,70 @@ function getSmokeBaseURL() {
   return process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3304';
 }
 
+async function smokeServerWorkerFixture({}, use, workerInfo) {
+  const tmpBase = os.tmpdir();
+  const workspaceDir = fs.mkdtempSync(path.join(tmpBase, `smoke-worker-${workerInfo?.workerIndex || 0}-`));
+  const notesDir = path.join(workspaceDir, 'notes');
+  const timelapseDir = path.join(workspaceDir, 'timelapse');
+  fs.mkdirSync(notesDir, { recursive: true });
+  fs.mkdirSync(timelapseDir, { recursive: true });
+
+  const serverInfo = await spawnWorkerServer({ notesDir, timelapseDir, workspaceDir });
+  const { port, baseURL, child, serverPid } = serverInfo;
+
+  // Snapshot previous environment variables and baseURL for clean restoration in finally
+  const prevEnv = {
+    SMOKE_TEMP_DIR: process.env.SMOKE_TEMP_DIR,
+    SMOKE_NOTES_DIR: process.env.SMOKE_NOTES_DIR,
+    SMOKE_TIMELAPSE_DIR: process.env.SMOKE_TIMELAPSE_DIR,
+    SMOKE_BASE_URL: process.env.SMOKE_BASE_URL,
+    SMOKE_PORT: process.env.SMOKE_PORT
+  };
+  const prevBaseURL = workerInfo?.project?.use?.baseURL;
+
+  process.env.SMOKE_TEMP_DIR = workspaceDir;
+  process.env.SMOKE_NOTES_DIR = notesDir;
+  process.env.SMOKE_TIMELAPSE_DIR = timelapseDir;
+  process.env.SMOKE_BASE_URL = baseURL;
+  process.env.SMOKE_PORT = String(port);
+
+  if (workerInfo?.project && workerInfo.project.use) {
+    workerInfo.project.use.baseURL = baseURL;
+  }
+
+  try {
+    await use({
+      port,
+      baseURL,
+      workspaceDir,
+      notesDir,
+      timelapseDir,
+      backupExportStagingDir: serverInfo.backupExportStagingDir,
+      backupRestoreStagingDir: serverInfo.backupRestoreStagingDir,
+      child,
+      serverPid,
+      instanceToken: serverInfo.instanceToken,
+      getOutput: serverInfo.getOutput,
+      getPostReadinessExit: serverInfo.getPostReadinessExit
+    });
+  } finally {
+    // Restore previous environment variables and worker baseURL
+    for (const [key, val] of Object.entries(prevEnv)) {
+      if (val === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = val;
+      }
+    }
+    if (workerInfo?.project && workerInfo.project.use) {
+      workerInfo.project.use.baseURL = prevBaseURL;
+    }
+    await stopWorkerServer(child, workspaceDir, serverPid);
+  }
+}
+
 const test = base.extend({
-  smokeServer: [async ({}, use, workerInfo) => {
-    const tmpBase = os.tmpdir();
-    const workspaceDir = fs.mkdtempSync(path.join(tmpBase, `smoke-worker-${workerInfo.workerIndex}-`));
-    const notesDir = path.join(workspaceDir, 'notes');
-    const timelapseDir = path.join(workspaceDir, 'timelapse');
-    fs.mkdirSync(notesDir, { recursive: true });
-    fs.mkdirSync(timelapseDir, { recursive: true });
-
-    const serverInfo = await spawnWorkerServer({ notesDir, timelapseDir, workspaceDir });
-    const { port, baseURL, child, serverPid } = serverInfo;
-
-    process.env.SMOKE_TEMP_DIR = workspaceDir;
-    process.env.SMOKE_NOTES_DIR = notesDir;
-    process.env.SMOKE_TIMELAPSE_DIR = timelapseDir;
-    process.env.SMOKE_BASE_URL = baseURL;
-    process.env.SMOKE_PORT = String(port);
-
-    if (workerInfo.project && workerInfo.project.use) {
-      workerInfo.project.use.baseURL = baseURL;
-    }
-
-    try {
-      await use({
-        port,
-        baseURL,
-        workspaceDir,
-        notesDir,
-        timelapseDir,
-        child,
-        serverPid,
-        instanceToken: serverInfo.instanceToken,
-        getOutput: serverInfo.getOutput,
-        getPostReadinessExit: serverInfo.getPostReadinessExit
-      });
-    } finally {
-      await stopWorkerServer(child, workspaceDir, serverPid);
-    }
-  }, { scope: 'worker', auto: true }],
+  smokeServer: [smokeServerWorkerFixture, { scope: 'worker', auto: true }],
 
   smokeFailureDiagnostics: [async ({ smokeServer }, use, testInfo) => {
     await use();
@@ -464,12 +680,17 @@ module.exports = {
   getSmokeTimelapseDir,
   getSmokeBaseURL,
   getFreePort,
+  checkPortOccupied,
   spawnSingleAttempt,
   spawnWorkerServer,
   stopWorkerServer,
   terminateSupervisor,
+  signalPid,
+  safeRemoveWorkspace,
+  smokeServerWorkerFixture,
   isPidAlive,
   probeFreshVersion,
   captureFailureDiagnostics,
-  serverPidFrom
+  serverPidFrom,
+  isWithinWorkspace
 };

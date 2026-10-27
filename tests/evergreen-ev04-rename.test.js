@@ -169,8 +169,7 @@ describe('evergreen-rename-manifest: exported constants', () => {
     expect(seamMap.get('compose-image-validation').classification).toBe('dual_compatibility');
     expect(seamMap.has('release-reservation')).toBe(true);
     expect(seamMap.get('release-reservation').classification).toBe('dual_compatibility');
-    expect(seamMap.has('release-workflow')).toBe(true);
-    expect(seamMap.get('release-workflow').classification).toBe('dual_compatibility');
+    expect(seamMap.has('release-workflow')).toBe(false);
     expect(seamMap.has('docker-source-url')).toBe(true);
     expect(seamMap.get('docker-source-url').classification).toBe('blocked_external');
     expect(seamMap.has('local-dry-run')).toBe(true);
@@ -292,7 +291,7 @@ describe('evergreen-rename-manifest: ENTRIES structural integrity', () => {
     expect(dualPaths).toContain('scripts/release-ci/command-manifest.js');
     expect(dualPaths).toContain('scripts/release-ci/local-dry-run.sh');
     expect(dualPaths).toContain('scripts/release-ci/reserve-release-id.js');
-    expect(dualPaths).toContain('.github/workflows/release-dry-run.yml');
+    expect(dualPaths).not.toContain('.github/workflows/release-dry-run.yml');
     expect(dualPaths).toContain('docs/features/evergreen-ghcr-cutover.md');
   });
 

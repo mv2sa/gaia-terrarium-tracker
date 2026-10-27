@@ -81,10 +81,21 @@ def resolve_verify_case(
 
 def resolve_stabilize_frames(
     injected: Optional[Callable[..., Dict[str, Any]]] = None,
+    *, reference_version: Optional[int] = None,
 ) -> Callable[..., Dict[str, Any]]:
     """Resolves stabilizer callable from injected mock or active writers (fails closed)."""
     if injected is not None:
         return injected
+    if reference_version is not None:
+        from functools import partial
+
+        from vision.tests.references.admission import get_admission_profile
+        from vision.tests.references.stabilization import stabilize_frames as reference_stabilize
+
+        if reference_version not in (1, 2, 3, 4):
+            raise ValueError("invalid_reference_version")
+        profile = get_admission_profile({"version": reference_version})
+        return partial(reference_stabilize, admission_profile=profile)
     from vision.timelapse_stabilization import stabilize_frames
 
     return stabilize_frames
@@ -102,7 +113,7 @@ def collect_module_sha256(rel_path: str) -> str:
     return "unavailable"
 
 
-def collect_provenance(profile_name: Optional[str] = None) -> Dict[str, Any]:
+def collect_provenance(profile_name: Optional[str] = None, *, reference_version: Optional[int] = None) -> Dict[str, Any]:
     """Binds all source code hashes, environment versions, and frozen profile metadata."""
     import cv2
 
@@ -113,13 +124,42 @@ def collect_provenance(profile_name: Optional[str] = None) -> Dict[str, Any]:
     prof_json = json.dumps(prof_data, sort_keys=True)
     prof_hash = compute_bytes_sha256(prof_json.encode("utf-8"))
 
+    from vision.stabilization_admission import get_admission_profile
+
+    boundary_hashes = {}
+    if reference_version is not None:
+        from vision.tests.references.admission import get_admission_profile as reference_profile
+
+        if reference_version not in (1, 2, 3, 4):
+            raise ValueError("invalid_reference_version")
+        admission = reference_profile({"version": reference_version})
+        boundary_hashes = {
+            "reference_" + name: collect_module_sha256("vision/tests/references/" + name + ".py")
+            for name in ("__init__", "stabilization", "admission", "admission_v3", "motion")
+        }
+        boundary_hashes["reference_anchor_tracking"] = collect_module_sha256(
+            "vision/stabilization_anchor_tracking.py")
+    else:
+        admission = get_admission_profile(None)
+
     return {
+        "evaluation_boundary": "current_v5" if reference_version is None else "test_only_historical_reference",
+        "admission_profile": admission,
         "code_hashes": {
             "runner": compute_file_sha256(os.path.abspath(__file__)),
             "io_module": collect_module_sha256("scripts/ts00_io.py"),
             "video_module": collect_module_sha256("scripts/ts00_video.py"),
             "worker_module": collect_module_sha256("scripts/ts00_worker.py"),
             "stabilizer": collect_module_sha256("vision/timelapse_stabilization.py"),
+            "vision_package": collect_module_sha256("vision/__init__.py"),
+            "fixture_package": collect_module_sha256("vision/tests/__init__.py"),
+            "planner": collect_module_sha256("vision/stabilization_planner.py"),
+            "admission": collect_module_sha256("vision/stabilization_admission.py"),
+            "motion_admission": collect_module_sha256("vision/stabilization_motion_admission.py"),
+            "validation_tracks": collect_module_sha256("vision/stabilization_validation_tracks.py"),
+            "resampling": collect_module_sha256("vision/stabilization_resampling.py"),
+            "analysis_profile": collect_module_sha256("vision/analysis_profile.py"),
+            **boundary_hashes,
             "registration": collect_module_sha256("vision/stabilization_registration.py"),
             "crossfit": collect_module_sha256("vision/stabilization_crossfit.py"),
             "geometry": collect_module_sha256("vision/stabilization_geometry.py"),

@@ -687,4 +687,264 @@ describe('sensors service', () => {
       isReferenceZone: () => false
     })).rejects.toMatchObject({ status: 503, code: 'SENSOR_HISTORY_UNAVAILABLE' });
   });
+
+  describe('Sensors service canonical history lineage and latest cache semantics', () => {
+    function makeSensorsService(overrides = {}) {
+      return createSensorsService(sensorDeps({
+        clock: () => 1000,
+        ...overrides
+      }));
+    }
+
+    test('marks canonical row lineage conflict on differing calibration_revision_id or producer_id', async () => {
+      const canonicalPageReader = jest.fn(async () => ({
+        rows: [
+          {
+            rowid: 1, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C',
+            producer_id: 'sensor-node-1', calibration_revision_id: 'calib-rev-A'
+          },
+          {
+            rowid: 2, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C',
+            producer_id: 'sensor-node-1', calibration_revision_id: 'calib-rev-B'
+          }
+        ],
+        nextCursor: null
+      }));
+
+      const resolver = {
+        resolveDescriptor: ({ recordedLabel, label }) => ({
+          series_id: 'series-temp', name: 'Temp Probe', recorded_label: recordedLabel || label
+        })
+      };
+
+      const service = makeSensorsService({
+        selectedSource: 'server',
+        logicalSeriesResolver: resolver,
+        canonicalPageReader
+      });
+
+      const result = await service.fetchCanonicalHistory('t1', '2026-10-01T00:00:00.000Z', '2026-10-15T00:00:00.000Z', {
+        format: 'v2'
+      });
+
+      expect(result.rows.length).toBe(1);
+      const lineage = result.rows[0].readings['series-temp']._lineage.temp_c;
+      expect(lineage.conflict).toBe(true);
+      expect(lineage.available).toBe(false);
+    });
+
+    test('deduplicates in-flight fetchLatest requests and serves cache hits within TTL', async () => {
+      let resolvePi;
+      const piPromise = new Promise(resolve => { resolvePi = resolve; });
+      const piClient = { getJson: jest.fn(async () => piPromise) };
+
+      let time = 1000;
+      const service = makeSensorsService({
+        piClient,
+        clock: () => time,
+        latestCacheTtlMs: 30000
+      });
+
+      const call1 = service.fetchLatest('t1');
+      const call2 = service.fetchLatest('t1');
+      expect(piClient.getJson).toHaveBeenCalledTimes(1);
+
+      resolvePi({ timestamp: '2026-10-15T12:00:00Z', probes: { temp: { temp_c: 25 } } });
+      const [res1, res2] = await Promise.all([call1, call2]);
+      expect(res1).toEqual(res2);
+
+      time = 5000;
+      const call3 = await service.fetchLatest('t1');
+      expect(call3).toEqual(res1);
+      expect(piClient.getJson).toHaveBeenCalledTimes(1);
+    });
+
+    test('immediately deletes cache when latestCacheTtlMs is zero', async () => {
+      const piClient = {
+        getJson: jest.fn(async () => ({ timestamp: '2026-10-15T12:00:00Z' }))
+      };
+      const service = makeSensorsService({ piClient, latestCacheTtlMs: 0 });
+
+      await service.fetchLatest('t1');
+      await service.fetchLatest('t1');
+      expect(piClient.getJson).toHaveBeenCalledTimes(2);
+    });
+
+    test('evicts cache and rethrows when fetchLatest fails to allow retries', async () => {
+      const piClient = {
+        getJson: jest.fn(async () => { throw new Error('Network timeout'); })
+      };
+      const service = makeSensorsService({ piClient });
+
+      await expect(service.fetchLatest('t1')).rejects.toThrow('Network timeout');
+      await expect(service.fetchLatest('t1')).rejects.toThrow('Network timeout');
+      expect(piClient.getJson).toHaveBeenCalledTimes(2);
+    });
+
+    test('rejects rows lacking producer_id in V2 with SENSOR_LOGICAL_SERIES_UNRESOLVED', async () => {
+      const canonicalPageReader = jest.fn(async () => ({
+        rows: [
+          {
+            rowid: 1, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C', producer_id: ''
+          }
+        ],
+        nextCursor: null
+      }));
+
+      const service = makeSensorsService({ selectedSource: 'server', canonicalPageReader });
+
+      await expect(
+        service.fetchCanonicalHistory('t1', '2026-10-01T00:00:00Z', '2026-10-15T00:00:00Z', { format: 'v2' })
+      ).rejects.toMatchObject({ code: 'SENSOR_LOGICAL_SERIES_UNRESOLVED' });
+    });
+
+    test('rejects contradictory duplicate metrics in the same series with SENSOR_HISTORY_DUPLICATE', async () => {
+      const canonicalPageReader = jest.fn(async () => ({
+        rows: [
+          {
+            rowid: 1, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C', producer_id: 'sensor-node-1'
+          },
+          {
+            rowid: 2, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 26.0, raw_unit: 'C', producer_id: 'sensor-node-1'
+          }
+        ],
+        nextCursor: null
+      }));
+
+      const resolver = {
+        resolveDescriptor: ({ recordedLabel, label }) => ({
+          series_id: 'series-temp', name: 'Temp Probe', recorded_label: recordedLabel || label
+        })
+      };
+
+      const service = makeSensorsService({
+        selectedSource: 'server',
+        logicalSeriesResolver: resolver,
+        canonicalPageReader
+      });
+
+      await expect(
+        service.fetchCanonicalHistory('t1', '2026-10-01T00:00:00Z', '2026-10-15T00:00:00Z', { format: 'v2' })
+      ).rejects.toMatchObject({ code: 'SENSOR_HISTORY_DUPLICATE' });
+    });
+
+    test('marks lineage conflict when differing producer_id is encountered for existing entry', async () => {
+      const canonicalPageReader = jest.fn(async () => ({
+        rows: [
+          {
+            rowid: 1, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C',
+            producer_id: 'sensor-node-A', calibration_revision_id: 'cal-1'
+          },
+          {
+            rowid: 2, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C',
+            producer_id: 'sensor-node-B', calibration_revision_id: 'cal-1'
+          }
+        ],
+        nextCursor: null
+      }));
+
+      const resolver = {
+        resolveDescriptor: ({ recordedLabel, label }) => ({
+          series_id: 'series-temp', name: 'Temp Probe', recorded_label: recordedLabel || label
+        })
+      };
+
+      const service = makeSensorsService({
+        selectedSource: 'server',
+        logicalSeriesResolver: resolver,
+        canonicalPageReader
+      });
+
+      const result = await service.fetchCanonicalHistory('t1', '2026-10-01T00:00:00Z', '2026-10-15T00:00:00Z', {
+        format: 'v2'
+      });
+
+      expect(result.rows[0].readings['series-temp']._lineage.temp_c.conflict).toBe(true);
+      expect(result.rows[0].readings['series-temp']._lineage.temp_c.available).toBe(false);
+    });
+
+    test('resets probes and readings across legacy and v2 formats when heater_active is true', async () => {
+      const canonicalPageReader = jest.fn(async () => ({
+        rows: [
+          {
+            rowid: 1, event_type: 'heater_marker', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', heater_state: 'on'
+          },
+          {
+            rowid: 2, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C', producer_id: 'sensor-node-1'
+          }
+        ],
+        nextCursor: null
+      }));
+
+      const resolver = {
+        resolveDescriptor: ({ recordedLabel, label }) => ({
+          series_id: 'series-temp', name: 'Temp Probe', recorded_label: recordedLabel || label
+        })
+      };
+
+      const service = makeSensorsService({
+        selectedSource: 'server',
+        logicalSeriesResolver: resolver,
+        canonicalPageReader
+      });
+
+      const result = await service.fetchCanonicalHistory('t1', '2026-10-01T00:00:00Z', '2026-10-15T00:00:00Z', {
+        format: 'legacy'
+      });
+      expect(result.rows[0].heater_active).toBe(true);
+      expect(result.rows[0].probes).toEqual({});
+
+      const resultV2 = await service.fetchCanonicalHistory('t1', '2026-10-01T00:00:00Z', '2026-10-15T00:00:00Z', {
+        format: 'v2'
+      });
+      expect(resultV2.rows[0].heater_active).toBe(true);
+      expect(resultV2.rows[0].readings).toEqual({});
+    });
+
+    test('preserves valid lineage without conflict when producer and calibration revision match', async () => {
+      const canonicalPageReader = jest.fn(async () => ({
+        rows: [
+          {
+            rowid: 1, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C',
+            producer_id: 'sensor-node-A', calibration_revision_id: 'cal-1'
+          },
+          {
+            rowid: 2, event_type: 'reading', observed_at_utc: '2026-10-10T12:00:00.000Z',
+            terrarium_id: 't1', label: 'temp', raw_value: 24.0, raw_unit: 'C',
+            producer_id: 'sensor-node-A', calibration_revision_id: 'cal-1'
+          }
+        ],
+        nextCursor: null
+      }));
+
+      const resolver = {
+        resolveDescriptor: ({ recordedLabel, label }) => ({
+          series_id: 'series-temp', name: 'Temp Probe', recorded_label: recordedLabel || label
+        })
+      };
+
+      const service = makeSensorsService({
+        selectedSource: 'server',
+        logicalSeriesResolver: resolver,
+        canonicalPageReader
+      });
+
+      const result = await service.fetchCanonicalHistory('t1', '2026-10-01T00:00:00Z', '2026-10-15T00:00:00Z', {
+        format: 'v2'
+      });
+
+      expect(result.rows[0].readings['series-temp']._lineage.temp_c.conflict).toBe(false);
+      expect(result.rows[0].readings['series-temp']._lineage.temp_c.available).toBe(true);
+    });
+  });
 });

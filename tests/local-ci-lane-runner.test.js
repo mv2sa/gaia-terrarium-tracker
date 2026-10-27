@@ -2,6 +2,8 @@
 
 const EventEmitter = require('events');
 const {
+  BARRIER_LANES,
+  WORKER_LANES,
   EARLY_LANES,
   lanePlan,
   laneName,
@@ -42,27 +44,37 @@ function deferred() {
 
 describe('local-ci lane-runner', () => {
   describe('lanePlan', () => {
-    it('filters EARLY_LANES to stages present and puts remaining stages in late order', () => {
+    it('filters EARLY_LANES, BARRIER_LANES, and WORKER_LANES to stages present and puts remaining stages in late order', () => {
       expect(lanePlan(STAGE_ORDER)).toEqual({
+        barrier: [['structure', 'lint']],
+        workers: [['node'], ['frontend'], ['python']],
         early: [['structure', 'lint'], ['node'], ['frontend'], ['python']],
         late: ['browser', 'visual']
       });
 
       expect(lanePlan(['lint', 'python', 'custom1', 'browser'])).toEqual({
+        barrier: [['lint']],
+        workers: [['python']],
         early: [['lint'], ['python']],
         late: ['custom1', 'browser']
       });
 
       expect(lanePlan(['structure', 'node'])).toEqual({
+        barrier: [['structure']],
+        workers: [['node']],
         early: [['structure'], ['node']],
         late: []
       });
 
       expect(lanePlan(['visual', 'browser', 'frontend'])).toEqual({
+        barrier: [],
+        workers: [['frontend']],
         early: [['frontend']],
         late: ['visual', 'browser']
       });
 
+      expect(BARRIER_LANES).toEqual([['structure', 'lint']]);
+      expect(WORKER_LANES).toEqual([['node'], ['frontend'], ['python']]);
       expect(EARLY_LANES).toEqual([['structure', 'lint'], ['node'], ['frontend'], ['python']]);
     });
 
@@ -85,7 +97,7 @@ describe('local-ci lane-runner', () => {
   });
 
   describe('runLanes concurrency and ordering', () => {
-    it('overlaps four early lanes, completes structure before lint starts, and runs frontend and python in exact order', async () => {
+    it('executes structure+lint cheap barrier first before any node/frontend/python worker, then overlaps workers in exact order', async () => {
       const stages = ['structure', 'lint', 'node', 'frontend', 'python'];
       const allCommands = stages.flatMap(stage => commandsForStage(stage));
       const started = [];
@@ -117,21 +129,46 @@ describe('local-ci lane-runner', () => {
       const firstFrontend = commandsForStage('frontend')[0].id;
       const firstPython = commandsForStage('python')[0].id;
 
-      // 1. All four early lanes overlap: first command of each lane started before any resolves
-      expect(started.slice(0, 4)).toEqual([firstStructure, firstNode, firstFrontend, firstPython]);
+      // 1. Cheap barrier: ONLY structure starts initially. Workers and lint must not start.
+      expect(started).toEqual([firstStructure]);
+      expect(started).not.toContain(firstLint);
+      expect(started).not.toContain(firstNode);
+      expect(started).not.toContain(firstFrontend);
+      expect(started).not.toContain(firstPython);
 
-      // 2. Structure finishes before lint starts
+      // 2. Structure finishes before lint starts, workers still do not start
       const structureIds = commandsForStage('structure').map(c => c.id);
       for (let i = 0; i < structureIds.length; i++) {
         const id = structureIds[i];
         expect(started).not.toContain(firstLint);
+        expect(started).not.toContain(firstNode);
+        expect(started).not.toContain(firstFrontend);
+        expect(started).not.toContain(firstPython);
         getDeferred(id).resolve({ id, status: 'pass', durationMs: 1, exitCode: 0 });
         await new Promise(resolve => setImmediate(resolve));
       }
 
       expect(started).toContain(firstLint);
+      expect(started).not.toContain(firstNode);
+      expect(started).not.toContain(firstFrontend);
+      expect(started).not.toContain(firstPython);
 
-      // 3. Frontend command order is exact
+      // Resolve remaining lint commands; workers only start after all lint commands resolve
+      const lintIds = commandsForStage('lint').map(c => c.id);
+      for (const id of lintIds) {
+        expect(started).not.toContain(firstNode);
+        expect(started).not.toContain(firstFrontend);
+        expect(started).not.toContain(firstPython);
+        getDeferred(id).resolve({ id, status: 'pass', durationMs: 1, exitCode: 0 });
+        await new Promise(resolve => setImmediate(resolve));
+      }
+
+      // 3. Once cheap barrier passed, worker lanes overlap
+      expect(started).toContain(firstNode);
+      expect(started).toContain(firstFrontend);
+      expect(started).toContain(firstPython);
+
+      // 4. Frontend command order is exact
       const frontendIds = commandsForStage('frontend').map(c => c.id);
       expect(started).not.toContain(frontendIds[1]);
       expect(started).not.toContain(frontendIds[2]);
@@ -144,7 +181,7 @@ describe('local-ci lane-runner', () => {
       expect(started).toContain(frontendIds[2]);
       getDeferred(frontendIds[2]).resolve({ id: frontendIds[2], status: 'pass', durationMs: 1, exitCode: 0 });
 
-      // 4. Python command order is exact
+      // 5. Python command order is exact
       const pythonIds = commandsForStage('python').map(c => c.id);
       expect(started).not.toContain(pythonIds[1]);
       expect(started).not.toContain(pythonIds[2]);
@@ -159,13 +196,6 @@ describe('local-ci lane-runner', () => {
 
       // Resolve node command
       getDeferred(firstNode).resolve({ id: firstNode, status: 'pass', durationMs: 1, exitCode: 0 });
-
-      // Resolve remaining lint commands
-      const lintIds = commandsForStage('lint').map(c => c.id);
-      for (const id of lintIds) {
-        getDeferred(id).resolve({ id, status: 'pass', durationMs: 1, exitCode: 0 });
-        await new Promise(resolve => setImmediate(resolve));
-      }
 
       const result = await runPromise;
       expect(result.success).toBe(true);
@@ -292,6 +322,7 @@ describe('local-ci lane-runner', () => {
   describe('lane failure handling', () => {
     test.each([
       ['structure', 'check-design'],
+      ['lint', 'lint-js'],
       ['node', 'test'],
       ['frontend', 'build-frontend'],
       ['python', 'vision-import-check']
@@ -319,7 +350,17 @@ describe('local-ci lane-runner', () => {
         runCommandImpl
       });
 
-      await new Promise(resolve => setImmediate(resolve));
+      // Advance through scheduling until the targeted command has started
+      while (!started.includes(failedId)) {
+        await new Promise(resolve => setImmediate(resolve));
+        const active = started.filter(id => deferreds.has(id) && !deferreds.get(id).settled && id !== failedId);
+        if (active.length === 0) break;
+        for (const id of active) {
+          const dfd = getDeferred(id);
+          dfd.settled = true;
+          dfd.resolve({ id, status: 'pass', durationMs: 1, exitCode: 0 });
+        }
+      }
 
       const failDfd = getDeferred(failedId);
       failDfd.settled = true;
@@ -346,28 +387,45 @@ describe('local-ci lane-runner', () => {
         expect(started).toContain(id);
       }
 
-      // 2. If the failed stage was structure, lint must not have started
+      // 2. Barrier negative path assertions:
       if (failedStage === 'structure') {
         const lintIds = commandsForStage('lint').map(c => c.id);
         for (const id of lintIds) {
           expect(started).not.toContain(id);
         }
-      }
-
-      // 3. Other stages with multiple commands did not start further commands after failure
-      for (const otherStage of ['node', 'frontend', 'python']) {
-        if (otherStage !== failedStage) {
-          const otherIds = commandsForStage(otherStage).map(c => c.id);
-          if (otherIds.length > 1) {
-            expect(started).toContain(otherIds[0]);
-            for (let i = 1; i < otherIds.length; i++) {
-              expect(started).not.toContain(otherIds[i]);
+        for (const workerStage of ['node', 'frontend', 'python']) {
+          for (const id of commandsForStage(workerStage).map(c => c.id)) {
+            expect(started).not.toContain(id);
+          }
+        }
+      } else if (failedStage === 'lint') {
+        for (const workerStage of ['node', 'frontend', 'python']) {
+          for (const id of commandsForStage(workerStage).map(c => c.id)) {
+            expect(started).not.toContain(id);
+          }
+        }
+      } else {
+        // Barrier passed before worker failure
+        for (const barrierStage of ['structure', 'lint']) {
+          for (const id of commandsForStage(barrierStage).map(c => c.id)) {
+            expect(started).toContain(id);
+          }
+        }
+        // Other worker stages with multiple commands did not start further commands after failure
+        for (const otherStage of ['node', 'frontend', 'python']) {
+          if (otherStage !== failedStage) {
+            const otherIds = commandsForStage(otherStage).map(c => c.id);
+            if (otherIds.length > 1) {
+              expect(started).toContain(otherIds[0]);
+              for (let i = 1; i < otherIds.length; i++) {
+                expect(started).not.toContain(otherIds[i]);
+              }
             }
           }
         }
       }
 
-      // 4. No late stage ran
+      // 3. No late stage ran
       const browserIds = commandsForStage('browser').map(c => c.id);
       for (const id of browserIds) {
         expect(started).not.toContain(id);

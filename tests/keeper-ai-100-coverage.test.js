@@ -16,51 +16,31 @@ const { createKeeperAiService } = require('../lib/services/keeper-ai');
 const { createKeeperAiRouter } = require('../routes/keeper-ai');
 const { isClinicalQuestion, medicalResponse, noEvidenceResponse, controlledResponseMatches } = require('../lib/keeper-ai/care-policy');
 const { ERROR_CODES, LIMITS, STATE_FILE_NAME } = require('../lib/keeper-ai/constants');
-const { makeMockResponse, createRuntimeFixture } = require('./helpers/keeper-ai-runtime-fixture');
+const { makeMockResponse, createRuntimeFixture, createServiceHarness, providerRuntimeFactory } = require('./helpers/keeper-ai-runtime-fixture');
 
-describe('Keeper AI 100% Branch Coverage Suite', () => {
+const createProviderRuntime = providerRuntimeFactory({
+  createStateStore, createAuthScopeRuntime, createReviewContextStore, createProviderOperations
+});
+
+describe('Keeper AI domain safety and provider integration contracts', () => {
   let fixture;
   let mockFetch;
-  let diagnosticService;
+  let createTestService;
+  let activateService;
+  let selectModel;
 
   beforeEach(() => {
     fixture = createRuntimeFixture({ prefix: 'keeper-100-cov-' });
-    mockFetch = jest.fn();
-    diagnosticService = {
-      getLatestReport: jest.fn().mockImplementation(async () => fixture.createStandardReport('primary'))
-    };
+    ({ mockFetch, createTestService, activateService, selectModel } = createServiceHarness({
+      fixture, createService: createKeeperAiService, mock: jest.fn,
+      key: 'AIzaSyD-valid-100cov-key-12345', catalogModels: ['gemini-4-argon']
+    }));
   });
 
   afterEach(() => {
     fixture.cleanup();
     jest.restoreAllMocks();
   });
-
-  function createTestService(custom = {}) {
-    return createKeeperAiService({
-      notesDir: fixture.notesDir,
-      diagnosticService,
-      resolveCurrentIdentity: fixture.resolveCurrentIdentity,
-      resolveCurrentScope: fixture.resolveCurrentScope,
-      fetch: mockFetch,
-      clock: fixture.getClockTime,
-      ...custom
-    });
-  }
-
-  async function activateService(svc, ownerReq, model = 'gemini-2.5-flash') {
-    await svc.setKey({ req: ownerReq, body: { key: 'AIzaSyD-valid-100cov-key-12345', consent: true } });
-    fixture.advanceClock(35000);
-    mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCatalogResponse([model, 'gemini-4-argon'])));
-    await svc.listModels({ req: ownerReq });
-    await svc.updateSettings({ req: ownerReq, body: { model } });
-
-    fixture.advanceClock(35000);
-    mockFetch.mockResolvedValueOnce(makeMockResponse({ totalTokens: 100 }));
-    mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCandidateResponse()));
-    await svc.runTest({ req: ownerReq });
-    await svc.updateSettings({ req: ownerReq, body: { enabled: true } });
-  }
 
   describe('care-policy: clinical questions and controlled responses', () => {
     test('isClinicalQuestion detects clinical queries and permits factual handoffs', () => {
@@ -231,11 +211,7 @@ describe('Keeper AI 100% Branch Coverage Suite', () => {
       const ownerReq = fixture.createMockReq({ userId: 'usr_owner_argon', role: 'owner' });
       const svc = createTestService();
 
-      await svc.setKey({ req: ownerReq, body: { key: 'AIzaSyD-valid-100cov-key-12345', consent: true } });
-      fixture.advanceClock(35000);
-      mockFetch.mockResolvedValueOnce(makeMockResponse(fixture.createStandardCatalogResponse(['gemini-4-argon'])));
-      await svc.listModels({ req: ownerReq });
-      await svc.updateSettings({ req: ownerReq, body: { model: 'gemini-4-argon' } });
+      await selectModel(svc, ownerReq, 'gemini-4-argon', ['gemini-4-argon']);
 
       fixture.advanceClock(35000);
       let capturedThinking;
@@ -508,12 +484,10 @@ describe('Keeper AI 100% Branch Coverage Suite', () => {
     });
 
     test('provider-operation handles missing fence, aborted signal, and fallback thinking tokens', async () => {
-      const store = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
-      const auth = createAuthScopeRuntime({ notesDir: fixture.notesDir, resolveCurrentIdentity: fixture.resolveCurrentIdentity, clock: fixture.getClockTime });
-      const contexts = createReviewContextStore({ clock: fixture.getClockTime });
+      const { store, createOperations } = createProviderRuntime(fixture);
 
       // 1. fence undefined -> epoch() returns 0 (line 9)
-      const opsNoFence = createProviderOperations({ store, auth, contexts, clock: fixture.getClockTime });
+      const opsNoFence = createOperations();
       const ownerReq = fixture.createMockReq({ userId: 'usr_ops_owner', role: 'owner' });
 
       // 2. Aborted signal (line 39)
@@ -530,7 +504,7 @@ describe('Keeper AI 100% Branch Coverage Suite', () => {
 
       // 3. Fallback thinkingTokenCount when thoughtsTokenCount is undefined (line 60)
       store.mutateState(fresh => { fresh.key = 'valid-key-for-test'; fresh.key_revision = 'rev-1'; });
-      const ops = createProviderOperations({ store, auth, contexts, clock: fixture.getClockTime });
+      const ops = createOperations();
       const beforeUsage = store.readState().usage;
       const snap = { key: 'valid-key-for-test', key_revision: 'rev-1', config_epoch: store.readState().config_epoch, restore_epoch: 0 };
       await ops.run(ownerReq, {
@@ -597,11 +571,7 @@ describe('Keeper AI 100% Branch Coverage Suite', () => {
         readState: jest.fn(),
         writeState: jest.fn()
       };
-      const errSvc = createKeeperAiService({
-        notesDir: errFixture.notesDir,
-        resolveCurrentIdentity: errFixture.resolveCurrentIdentity,
-        clock: errFixture.getClockTime
-      });
+      const errSvc = errFixture.createService(createKeeperAiService);
       // Mock store on service to test non-STATE_CORRUPT rethrow
       const mockOwnerReq = errFixture.createMockReq({ userId: 'usr_err_owner', role: 'owner' });
       // When auth path is unsafe
@@ -639,11 +609,9 @@ describe('Keeper AI 100% Branch Coverage Suite', () => {
       expect(scopeNotes.workspaceKey).toBe(path.resolve(fixture.notesDir));
     });
 
-    test('provider-operation and review-context-store boundary branches', async () => {
-      const store = createStateStore({ notesDir: fixture.notesDir, clock: fixture.getClockTime });
-      const auth = createAuthScopeRuntime({ notesDir: fixture.notesDir, resolveCurrentIdentity: fixture.resolveCurrentIdentity, clock: fixture.getClockTime });
-      const contexts = createReviewContextStore({ clock: fixture.getClockTime });
-      const ops = createProviderOperations({ store, auth, contexts, clock: fixture.getClockTime });
+    test('validates review context initialization defaults and provider operation generation phase gating', async () => {
+      const { store, contexts, createOperations } = createProviderRuntime(fixture);
+      const ops = createOperations();
 
       // 1. review-context-store cloneEvidenceMap with non-Map input (line 36)
       const resNonMap = contexts.createContext({
@@ -713,7 +681,7 @@ describe('Keeper AI 100% Branch Coverage Suite', () => {
       });
     });
 
-    test('state-file and report-projection edge branches', () => {
+    test('safely handles missing state files and applies report projection compaction', () => {
       // 1. state-file inspect non-existent file returning null (line 20-24)
       const dummySf = createStateFile({
         fs, path, crypto: require('crypto'),

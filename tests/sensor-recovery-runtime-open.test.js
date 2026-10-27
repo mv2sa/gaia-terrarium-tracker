@@ -19,7 +19,7 @@ const { openSensorAuthorityStoreV10 } = require('../lib/sensor-authority-store-v
 const { v7Database } = require('./helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9 } = require('../lib/sensor-authority-schema-v9');
-const { migrateV9ToV10 } = require('../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
 
 describe('Recovery Runtime Openers and Isolation', () => {
   let tmpDir;

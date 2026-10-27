@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-import vision.stabilization_admission as admission
-from vision.timelapse_stabilization import ADMISSION_PROFILE_V2
+import vision.tests.references.admission as admission
+from vision.tests.references.stabilization import ADMISSION_PROFILE_V2
 
 
 def perimeter_tracks(stationary_source_x=1267.0):

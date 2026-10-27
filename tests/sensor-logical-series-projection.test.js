@@ -8,10 +8,10 @@ const { v7Database } = require('./helpers/sensor-authority-v8-fixture');
 const { migrateV7ToV8 } = require('../lib/sensor-authority-schema-v8');
 const { migrateV8ToV9 } = require('../lib/sensor-authority-schema-v9');
 const {
-  migrateV9ToV10,
   validateV10,
   canonicalPurposeRequest
 } = require('../lib/sensor-authority-schema-v10');
+const { migrateV9ToV10 } = require('../scripts/sensor-authority-v10-offline-migration');
 const { canonicalBytes, sha256 } = require('../lib/sensor-logical-series-canonical');
 const Database = require('better-sqlite3');
 const { createDlaSchema, DLA_APPLICATION_ID, DLA_USER_VERSION } = require('../lib/sensor-authority-dla/schema');
@@ -733,5 +733,15 @@ describe('sensor-logical-series-projection', () => {
     v9Db.close();
     dlaDb.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  test('defaultVersion defaults to 2 when configured on resolver', () => {
+    const v10Db = createV10Db();
+    const v2Resolver = createSensorLogicalProjectionResolver({ database: v10Db, defaultVersion: 2 });
+    expect(v2Resolver.listLogicalSeries().contract_version).toBe('sensor-logical-series-browser-v2');
+    expect(v2Resolver.listLogicalSeries({}).contract_version).toBe('sensor-logical-series-browser-v2');
+    expect(v2Resolver.resolveDescriptor({ producerId: 'producer-a' }).purpose_version).toBe(1);
+    expect(v2Resolver.resolveDescriptor({ producerId: 'producer-a', version: undefined }).purpose_version).toBe(1);
+    v10Db.close();
   });
 });

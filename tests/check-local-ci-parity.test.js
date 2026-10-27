@@ -1,78 +1,20 @@
 'use strict';
 
-const { checkParity, main } = require('../scripts/check-local-ci-parity');
+const fs = require('fs');
+const path = require('path');
+const { checkParity, main, CI_WORKFLOW_PATH } = require('../scripts/check-local-ci-parity');
+const { manifestCommandLines, commandsForStage } = require('../scripts/local-ci/command-manifest');
 
-describe('check-local-ci-parity', () => {
-  describe('checkParity', () => {
-    it('is ok when every workflow command line has a matching manifest entry and vice versa', () => {
-      const { manifestCommandLines } = require('../scripts/local-ci/command-manifest');
-      // Build a synthetic workflow whose only run: lines are exactly the manifest's own lines, so
-      // this test never depends on hand-copying real ci.yml text into the test file.
-      const lines = manifestCommandLines();
-      const workflowText = lines.map(line => `      - run: ${line}`).join('\n');
-      const readFileImpl = jest.fn(() => workflowText);
-      const result = checkParity({ readFileImpl });
-      expect(result).toEqual({ ok: true, missingFromManifest: [], missingFromWorkflow: [], countMismatches: [], policyErrors: [] });
-    });
-
-    it('reports a workflow command with no manifest entry as missingFromManifest', () => {
-      const readFileImpl = () => '      - run: echo this-command-does-not-exist-in-the-manifest';
-      const { ok, missingFromManifest } = checkParity({ readFileImpl });
-      expect(ok).toBe(false);
-      expect(missingFromManifest).toEqual(['echo this-command-does-not-exist-in-the-manifest']);
-    });
-
-    it('reports a manifest command with no workflow line as missingFromWorkflow', () => {
-      const readFileImpl = () => ''; // an empty workflow has none of the manifest's commands
-      const { ok, missingFromWorkflow } = checkParity({ readFileImpl });
-      expect(ok).toBe(false);
-      expect(missingFromWorkflow.length).toBeGreaterThan(0);
-    });
-
-    it('passes readFileImpl the resolved workflow path', () => {
-      const readFileImpl = jest.fn(() => '');
-      checkParity({ workflowPath: '/fake/ci.yml', readFileImpl });
-      expect(readFileImpl).toHaveBeenCalledWith('/fake/ci.yml');
-    });
-  });
-
-  describe('main', () => {
-    it('logs a success message and exits 0 when parity holds', () => {
-      const { manifestCommandLines } = require('../scripts/local-ci/command-manifest');
-      const workflowText = manifestCommandLines()
-        .map(line => `      - run: ${line}`)
-        .join('\n');
-      const logger = { log: jest.fn(), error: jest.fn() };
-      const exit = jest.fn();
-      main({ logger, exit, readFileImpl: () => workflowText });
-      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('parity guard passed'));
-      expect(exit).toHaveBeenCalledWith(0);
-      expect(logger.error).not.toHaveBeenCalled();
-    });
-
-    it('logs actionable, itemized errors and exits 1 when parity fails on both sides', () => {
-      const logger = { log: jest.fn(), error: jest.fn() };
-      const exit = jest.fn();
-      main({ logger, exit, readFileImpl: () => '      - run: echo unknown-to-manifest' });
-      expect(exit).toHaveBeenCalledWith(1);
-      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('parity guard FAILED'));
-      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('echo unknown-to-manifest'));
-      expect(logger.log).not.toHaveBeenCalled();
-    });
-  });
-
+describe('check-local-ci-parity (GD-07 local authority & hosted safety guard)', () => {
   describe('against the real .github/workflows/ci.yml on disk', () => {
-    it('passes with zero real-file mismatches (the actual guard this repository runs)', () => {
-      const result = checkParity();
-      expect(result).toEqual({ ok: true, missingFromManifest: [], missingFromWorkflow: [], countMismatches: [], policyErrors: [] });
+    it('passes with zero real-file mismatches and verifies local authority', () => {
+      const result = checkParity({ workflowPath: CI_WORKFLOW_PATH });
+      expect(result.ok).toBe(true);
+      expect(result.errors).toEqual([]);
+      expect(result.policyErrors).toEqual([]);
     });
 
-    it('enforces check:evergreen-rename is present in both command manifest structure stage and ci.yml workflow', () => {
-      const { commandsForStage, manifestCommandLines } = require('../scripts/local-ci/command-manifest');
-      const { extractMeaningfulCommandLines } = require('../scripts/local-ci/workflow-run-steps');
-      const fs = require('fs');
-      const path = require('path');
-
+    it('enforces check:evergreen-rename is present in canonical command manifest structure stage', () => {
       const structureCommands = commandsForStage('structure');
       const evergreenCmd = structureCommands.find(c => c.id === 'check-evergreen-rename');
       expect(evergreenCmd).toEqual({
@@ -81,61 +23,141 @@ describe('check-local-ci-parity', () => {
         run: { cmd: 'npm', args: ['run', 'check:evergreen-rename'] },
         ciText: 'npm run check:evergreen-rename'
       });
-
       expect(manifestCommandLines()).toContain('npm run check:evergreen-rename');
+    });
 
-      const realYaml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
-      const ciLines = extractMeaningfulCommandLines(realYaml);
-      expect(ciLines).toContain('npm run check:evergreen-rename');
+    it('confirms the real workflow is workflow_dispatch only with read-only permissions and no test execution', () => {
+      const realYaml = fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
+      expect(realYaml).toMatch(/on:\s*\n\s*workflow_dispatch:/);
+      expect(realYaml).not.toMatch(/\bpush:/);
+      expect(realYaml).not.toMatch(/\bpull_request:/);
+      expect(realYaml).toMatch(/permissions:\s*\n\s*contents:\s*read/);
+      expect(realYaml).not.toMatch(/\bnpm\s+test\b/);
+      expect(realYaml).not.toMatch(/\bnpm\s+ci\b/);
+      expect(realYaml).not.toMatch(/\bpytest\b/);
+      expect(realYaml).toContain('portable-receipt.js --verify');
     });
   });
 
-  describe('blocking command multiset regressions', () => {
-    const fs = require('fs');
-    const path = require('path');
-    const workflow = () => fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
-    it('rejects an extra validation invocation instead of deduplicating it', () => {
-      const result = checkParity({ readFileImpl: () => workflow().replace('      - run: npm test', '      - run: npm test\n      - run: npm test') });
+  describe('hosted workflow safety guard enforcement (red/green fixtures)', () => {
+    const validWorkflow = () => fs.readFileSync(CI_WORKFLOW_PATH, 'utf8');
+
+    it.each([
+      ['alternate repository', workflow => { workflow.jobs['verify-receipt'].steps[0].with.repository = 'attacker/replacement'; }],
+      ['hidden checkout token', workflow => { workflow.jobs['verify-receipt'].steps[0].with.token = '${{ secrets.TOKEN }}'; }],
+      ['checkout path', workflow => { workflow.jobs['verify-receipt'].steps[0].with.path = 'other'; }],
+      ['workflow loader', workflow => { workflow.env = { NODE_OPTIONS: '--require ./candidate.js' }; }],
+      ['job shell loader', workflow => { workflow.jobs['verify-receipt'].env = { BASH_ENV: './candidate.sh' }; }],
+      ['step loader', workflow => { workflow.jobs['verify-receipt'].steps[1].env.NODE_OPTIONS = '--require ./candidate.js'; }],
+      ['checkout environment', workflow => { workflow.jobs['verify-receipt'].steps[0].env = { NODE_OPTIONS: '--require ./candidate.js' }; }],
+      ['extra dispatch input', workflow => { workflow.on.workflow_dispatch.inputs.loader = { type: 'string' }; }],
+      ['input default', workflow => { workflow.on.workflow_dispatch.inputs.receipt_json.default = 'untrusted'; }],
+      ['job outputs', workflow => { workflow.jobs['verify-receipt'].outputs = { value: 'hidden' }; }],
+      ['job defaults', workflow => { workflow.jobs['verify-receipt'].defaults = { run: { shell: 'bash' } }; }],
+      ['step shell', workflow => { workflow.jobs['verify-receipt'].steps[1].shell = 'python'; }],
+      ['step working directory', workflow => { workflow.jobs['verify-receipt'].steps[1]['working-directory'] = 'candidate'; }],
+      ['step continue on error', workflow => { workflow.jobs['verify-receipt'].steps[1]['continue-on-error'] = true; }],
+      ['step timeout', workflow => { workflow.jobs['verify-receipt'].steps[1]['timeout-minutes'] = 1; }],
+      ['step id', workflow => { workflow.jobs['verify-receipt'].steps[1].id = 'hidden'; }],
+      ['extra verifier action args', workflow => { workflow.jobs['verify-receipt'].steps[1].with = { repository: 'attacker/repo' }; }]
+    ])('rejects closed-schema escape: %s in real YAML', (_label, mutate) => {
+      const YAML = require('yaml');
+      const workflow = YAML.parse(validWorkflow());
+      mutate(workflow);
+      const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => YAML.stringify(workflow) });
       expect(result.ok).toBe(false);
-      expect(result.countMismatches).toContain('npm test: expected 1, found 2');
+      expect(result.errors.some(error => error.includes('forbidden'))).toBe(true);
     });
-    it('accounts for dependency installs in separate jobs, with exact counts', () => {
-      const result = checkParity({ readFileImpl: () => workflow().replace('      - run: npm ci\n', '') });
+
+    it.each([
+      ['push', 'on:\n  push:\n    branches: [master]'],
+      ['pull_request', 'on:\n  pull_request:\n    branches: [master]'],
+      ['schedule', 'on:\n  schedule:\n    - cron: "0 0 * * *"']
+    ])('rejects automatic trigger %s', (_name, triggerYaml) => {
+      const modified = validWorkflow().replace(/on:\s*\n\s*workflow_dispatch:[\s\S]*?(?=permissions:)/, `${triggerYaml}\n`);
+      const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
-      expect(result.countMismatches).toContain('npm ci: expected 3, found 2');
+      expect(result.errors.some(e => e.includes('automatic trigger') || e.includes('only'))).toBe(true);
     });
-    it.each(['if: false', 'if: always()', 'continue-on-error: true', 'continue-on-error: ${{ true }}'])('rejects step policy %s', policy => {
-      const result = checkParity({ readFileImpl: () => workflow().replace('      - run: npm test', `      - run: npm test\n        ${policy}`) });
+
+    it.each([
+      ['write-all', 'permissions: write-all'],
+      ['contents: write', 'permissions:\n  contents: write'],
+      ['id-token: write', 'permissions:\n  contents: read\n  id-token: write'],
+      ['packages: write', 'permissions:\n  contents: read\n  packages: write']
+    ])('rejects forbidden permission %s', (_name, permYaml) => {
+      const modified = validWorkflow().replace(/permissions:\s*\n\s*contents:\s*read/, permYaml);
+      const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
-      expect(result.policyErrors).toHaveLength(1);
+      expect(result.errors.some(e => e.includes('permission'))).toBe(true);
     });
-    it.each(['if: false', 'continue-on-error: true'])('rejects job policy %s', policy => {
-      const result = checkParity({ readFileImpl: () => workflow().replace('  node-tests:', `  node-tests:\n    ${policy}`) });
+
+    it.each([
+      ['npm test', 'run: npm test'],
+      ['npm ci', 'run: npm ci'],
+      ['pip install', 'run: pip install -r requirements.txt'],
+      ['pytest', 'run: python3 -m pytest vision/tests'],
+      ['docker build', 'run: docker build .'],
+      ['build:frontend', 'run: npm run build:frontend'],
+      ['check:design', 'run: npm run check:design']
+    ])('rejects forbidden hosted execution step %s', (_name, stepYaml) => {
+      const modified = validWorkflow().replace('run: node scripts/local-ci/portable-receipt.js --verify', `run: node scripts/local-ci/portable-receipt.js --verify\n      - ${stepYaml}`);
+      const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
-      expect(result.policyErrors.length).toBeGreaterThan(0);
+      expect(result.errors.some(e => e.includes('forbidden'))).toBe(true);
     });
-    it.each(['if: false', 'continue-on-error: true'])('rejects trailing job policy %s after steps', policy => {
-      const text = workflow().replace('  visual-regression:', `    ${policy}\n\n  visual-regression:`);
-      const result = checkParity({ readFileImpl: () => text });
+
+    it.each([
+      ['docker/build-push-action', 'uses: docker/build-push-action@v5'],
+      ['docker/login-action', 'uses: docker/login-action@v3'],
+      ['upload-artifact', 'uses: actions/upload-artifact@v4']
+    ])('rejects forbidden hosted action %s', (_name, actionYaml) => {
+      const modified = validWorkflow().replace('uses: actions/checkout@v4', `uses: actions/checkout@v4\n      - ${actionYaml}`);
+      const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
-      expect(result.policyErrors.some(error => error.startsWith('npm test:'))).toBe(true);
+      expect(result.errors.some(e => e.includes('forbidden'))).toBe(true);
     });
-    it.each(['if: false', 'continue-on-error: true'])('rejects final job policy %s at EOF', policy => {
-      const result = checkParity({ readFileImpl: () => `${workflow()}\n    ${policy}\n` });
+
+    it('rejects YAML anchors and aliases anywhere in workflow text', () => {
+      const modified = validWorkflow().replace('name: CI', 'name: &ci_anchor CI\naliased_name: *ci_anchor');
+      const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
-      expect(result.policyErrors.some(error => error.startsWith('npm run lint:docker:'))).toBe(true);
+      expect(result.errors.some(e => e.includes('YAML anchors'))).toBe(true);
     });
-    it.each(['exit 0\n          npm test', 'npm test\n          exit 0', 'set +e\n          npm test', 'if false; then\n          npm test\n          fi'])('rejects shell bypass %s', shell => {
-      const result = checkParity({ readFileImpl: () => workflow().replace('      - run: npm test', `      - run: |\n          ${shell}`) });
+
+    it('rejects direct context interpolation into run commands to prevent shell injection', () => {
+      const modified = validWorkflow().replace(
+        'run: node scripts/local-ci/portable-receipt.js --verify',
+        'run: node scripts/local-ci/portable-receipt.js --verify --commit="${{ inputs.target_commit }}"'
+      );
+      const result = checkParity({ workflowPath: '/virtual/ci.yml', readFileImpl: () => modified });
       expect(result.ok).toBe(false);
+      expect(result.errors.some(e => e.includes('direct context interpolation'))).toBe(true);
     });
-    it.each(['visual-tests', 'arcadia-visual-tests', 'evergreen-visual-tests'])('keeps %s blocking and covered by failure artifact upload', id => {
-      const text = workflow();
-      expect(text).toContain(`steps.${id}.outcome == 'failure'`);
-      expect(text).toContain('if: failure() &&');
-      const result = checkParity({ readFileImpl: () => text.replace(`      - id: ${id}`, `      - id: ${id}\n        continue-on-error: true`) });
-      expect(result.ok).toBe(false);
-      expect(result.policyErrors).toHaveLength(1);
+  });
+
+  describe('main', () => {
+    it('logs success message and exits 0 when safety guard passes', () => {
+      const logger = { log: jest.fn(), error: jest.fn() };
+      const exit = jest.fn();
+      main({ logger, exit, workflowPath: CI_WORKFLOW_PATH });
+      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('safety guard passed'));
+      expect(exit).toHaveBeenCalledWith(0);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('logs actionable errors and exits 1 when safety guard fails', () => {
+      const logger = { log: jest.fn(), error: jest.fn() };
+      const exit = jest.fn();
+      main({
+        logger,
+        exit,
+        workflowPath: '/virtual/bad.yml',
+        readFileImpl: () => 'on:\n  push:\n    branches: [master]\npermissions: write-all\njobs:\n  t:\n    steps:\n      - run: npm test'
+      });
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('safety guard FAILED'));
+      expect(logger.log).not.toHaveBeenCalled();
     });
   });
 });

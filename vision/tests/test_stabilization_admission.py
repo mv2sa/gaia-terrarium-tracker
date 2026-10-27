@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 import pytest
 
-from vision.stabilization_admission import (
+from vision.tests.references.admission import (
     ADMISSION_PROFILE_V1,
     ADMISSION_PROFILE_V3,
     SECTOR_NAMES,
@@ -34,7 +34,7 @@ from vision.stabilization_crossfit import apply_similarity
 from vision.stabilization_geometry import get_profile, identity_matrix, is_identity_matrix
 from vision.stabilization_registration import _track_precision_points
 from vision.tests.stabilization_test_helpers import make_textured_image
-from vision.timelapse_stabilization import plan_stabilization, stabilize_frames
+from vision.tests.references.stabilization import plan_stabilization, stabilize_frames
 
 
 def make_cork_texture(width: int, height: int, seed: int = 101) -> np.ndarray:
@@ -419,25 +419,25 @@ def test_validate_perimeter_admission_tracking_and_support_failures(monkeypatch)
     img = make_textured_image(640, 480)
     cand = [[1.0, 0.0, 2.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]]
 
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: None)
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: None)
     res_none = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_none["status"] == "rejected" and res_none["reason"] == "anchor_unavailable"
     assert res_none["diagnostics"]["error"] == "insufficient_tracks"
 
     pts = np.tile(np.array([[20.0, 20.0]]), (10, 1))
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts, pts))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts, pts))
     res_few = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_few["status"] == "rejected" and res_few["reason"] == "anchor_unavailable"
     assert res_few["diagnostics"]["error"] == "insufficient_total_anchors"
 
     pts_many = np.tile(np.array([[20.0, 20.0]]), (40, 1))
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts_many, pts_many))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts_many, pts_many))
     res_conc = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_conc["status"] == "rejected" and res_conc["reason"] == "anchor_unavailable"
     assert res_conc["diagnostics"]["error"] == "crossfit_concentrated"
 
-    monkeypatch.setattr("vision.stabilization_admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
-    monkeypatch.setattr("vision.stabilization_admission.check_noncollinear", lambda *a, **k: False)
+    monkeypatch.setattr("vision.tests.references.admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
+    monkeypatch.setattr("vision.tests.references.admission.check_noncollinear", lambda *a, **k: False)
     res_col = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_col["status"] == "rejected" and res_col["reason"] == "anchor_unavailable"
     assert res_col["diagnostics"]["error"] == "crossfit_collinear"
@@ -448,9 +448,9 @@ def test_validate_perimeter_admission_sector_checks(monkeypatch):
     img = make_textured_image(640, 480)
     cand = [[1.0, 0.0, 2.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]]
     pts = np.array([[25.0, 25.0] for _ in range(40)], dtype=np.float64)
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts, pts))
-    monkeypatch.setattr("vision.stabilization_admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
-    monkeypatch.setattr("vision.stabilization_admission.check_noncollinear", lambda *a, **k: True)
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts, pts))
+    monkeypatch.setattr("vision.tests.references.admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
+    monkeypatch.setattr("vision.tests.references.admission.check_noncollinear", lambda *a, **k: True)
 
     def fake_sectors_weak(*a, **k):
         return {
@@ -460,12 +460,12 @@ def test_validate_perimeter_admission_sector_checks(monkeypatch):
             "right_top": np.arange(3), "right_bottom": np.arange(3),
         }
 
-    monkeypatch.setattr("vision.stabilization_admission.assign_points_to_sectors", fake_sectors_weak)
+    monkeypatch.setattr("vision.tests.references.admission.assign_points_to_sectors", fake_sectors_weak)
     res_weak = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_weak["status"] == "rejected" and res_weak["reason"] == "anchor_unavailable"
     assert res_weak["diagnostics"]["error"] == "weak_sector" and res_weak["diagnostics"]["failed_sector"] == "top_right"
 
-    monkeypatch.setattr("vision.stabilization_admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
+    monkeypatch.setattr("vision.tests.references.admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
     res_resid = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_resid["status"] == "rejected" and res_resid["reason"] == "anchor_disagreement"
     assert res_resid["diagnostics"]["error"] == "sector_p95_residual_exceeded"
@@ -478,26 +478,26 @@ def test_validate_perimeter_admission_anchor_crossfit_outcomes(monkeypatch):
     cand = identity_matrix()
     pts = np.tile(np.array([[20.0, 20.0]]), (40, 1))
 
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts, pts))
-    monkeypatch.setattr("vision.stabilization_admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
-    monkeypatch.setattr("vision.stabilization_admission.check_noncollinear", lambda *a, **k: True)
-    monkeypatch.setattr("vision.stabilization_admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts, pts))
+    monkeypatch.setattr("vision.tests.references.admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
+    monkeypatch.setattr("vision.tests.references.admission.check_noncollinear", lambda *a, **k: True)
+    monkeypatch.setattr("vision.tests.references.admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
 
-    monkeypatch.setattr("vision.stabilization_admission.crossfit_similarity", lambda *a, **k: (None, "crossfit_disagreement", {"info": "test"}))
+    monkeypatch.setattr("vision.tests.references.admission.crossfit_similarity", lambda *a, **k: (None, "crossfit_disagreement", {"info": "test"}))
     res_cf_dis = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_cf_dis["status"] == "rejected" and res_cf_dis["reason"] == "anchor_disagreement"
 
-    monkeypatch.setattr("vision.stabilization_admission.crossfit_similarity", lambda *a, **k: (None, "rotation_out_of_bounds", {"info": "test"}))
+    monkeypatch.setattr("vision.tests.references.admission.crossfit_similarity", lambda *a, **k: (None, "rotation_out_of_bounds", {"info": "test"}))
     res_cf_rot = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_cf_rot["status"] == "rejected" and res_cf_rot["reason"] == "anchor_disagreement"
 
-    monkeypatch.setattr("vision.stabilization_admission.crossfit_similarity", lambda *a, **k: (None, "crossfit_insufficient_folds", {"info": "test"}))
+    monkeypatch.setattr("vision.tests.references.admission.crossfit_similarity", lambda *a, **k: (None, "crossfit_insufficient_folds", {"info": "test"}))
     res_cf_fold = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_cf_fold["status"] == "rejected" and res_cf_fold["reason"] == "anchor_unavailable"
 
     shifted_anchor = np.eye(3)
     shifted_anchor[0, 2] = 5.0
-    monkeypatch.setattr("vision.stabilization_admission.crossfit_similarity", lambda *a, **k: (shifted_anchor, None, {"info": "test"}))
+    monkeypatch.setattr("vision.tests.references.admission.crossfit_similarity", lambda *a, **k: (shifted_anchor, None, {"info": "test"}))
     res_probe = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_probe["status"] == "rejected" and res_probe["reason"] == "anchor_disagreement"
     assert res_probe["diagnostics"]["error"] == "probe_disagreement"
@@ -511,25 +511,25 @@ def test_validate_perimeter_admission_malformed_tracks_rejected(monkeypatch):
 
     pts_nan = pts_ok.copy()
     pts_nan[0, 0] = float("nan")
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts_nan, pts_ok))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts_nan, pts_ok))
     res = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res["status"] == "rejected" and res["reason"] == "anchor_unavailable" and res["diagnostics"]["error"] == "malformed_tracks"
 
     pts_inf = pts_ok.copy()
     pts_inf[0, 1] = float("inf")
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts_ok, pts_inf))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts_ok, pts_inf))
     res = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res["status"] == "rejected" and res["reason"] == "anchor_unavailable" and res["diagnostics"]["error"] == "malformed_tracks"
 
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts_ok, pts_ok[:30]))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts_ok, pts_ok[:30]))
     res = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res["status"] == "rejected" and res["reason"] == "anchor_unavailable" and res["diagnostics"]["error"] == "malformed_tracks"
 
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (np.zeros((40, 3)), pts_ok))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (np.zeros((40, 3)), pts_ok))
     res = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res["status"] == "rejected" and res["reason"] == "anchor_unavailable" and res["diagnostics"]["error"] == "malformed_tracks"
 
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: ("not_array", pts_ok))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: ("not_array", pts_ok))
     res = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res["status"] == "rejected" and res["reason"] == "anchor_unavailable" and res["diagnostics"]["error"] == "malformed_tracks"
 
@@ -540,10 +540,10 @@ def test_validate_perimeter_admission_unassigned_anchor(monkeypatch):
     cand = identity_matrix()
     pts = np.tile(np.array([[20.0, 20.0]]), (40, 1))
 
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts, pts))
-    monkeypatch.setattr("vision.stabilization_admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
-    monkeypatch.setattr("vision.stabilization_admission.check_noncollinear", lambda *a, **k: True)
-    monkeypatch.setattr("vision.stabilization_admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(39) for s in SECTOR_NAMES})
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts, pts))
+    monkeypatch.setattr("vision.tests.references.admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
+    monkeypatch.setattr("vision.tests.references.admission.check_noncollinear", lambda *a, **k: True)
+    monkeypatch.setattr("vision.tests.references.admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(39) for s in SECTOR_NAMES})
 
     res = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res["status"] == "rejected" and res["reason"] == "anchor_unavailable"
@@ -556,10 +556,10 @@ def test_validate_perimeter_admission_nonfinite_residuals_and_disp(monkeypatch):
     cand = identity_matrix()
     pts = np.tile(np.array([[25.0, 25.0]]), (40, 1))
 
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts, pts))
-    monkeypatch.setattr("vision.stabilization_admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
-    monkeypatch.setattr("vision.stabilization_admission.check_noncollinear", lambda *a, **k: True)
-    monkeypatch.setattr("vision.stabilization_admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts, pts))
+    monkeypatch.setattr("vision.tests.references.admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
+    monkeypatch.setattr("vision.tests.references.admission.check_noncollinear", lambda *a, **k: True)
+    monkeypatch.setattr("vision.tests.references.admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
 
     call_count = 0
     orig_apply = apply_similarity
@@ -571,18 +571,18 @@ def test_validate_perimeter_admission_nonfinite_residuals_and_disp(monkeypatch):
             return np.full((len(p), 2), float("nan"))
         return orig_apply(mat, p)
 
-    monkeypatch.setattr("vision.stabilization_admission.apply_similarity", fake_apply)
+    monkeypatch.setattr("vision.tests.references.admission.apply_similarity", fake_apply)
     res_nan_res = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_nan_res["status"] == "rejected" and res_nan_res["reason"] == "anchor_disagreement"
     assert res_nan_res["diagnostics"]["error"] == "sector_p95_residual_exceeded"
 
     monkeypatch.undo()
-    monkeypatch.setattr("vision.stabilization_admission._track_precision_points", lambda *a, **k: (pts, pts))
-    monkeypatch.setattr("vision.stabilization_admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
-    monkeypatch.setattr("vision.stabilization_admission.check_noncollinear", lambda *a, **k: True)
-    monkeypatch.setattr("vision.stabilization_admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
-    monkeypatch.setattr("vision.stabilization_admission.crossfit_similarity", lambda *a, **k: (np.eye(3), None, {}))
-    monkeypatch.setattr("vision.stabilization_admission.compute_probe_displacements", lambda *a, **k: float("nan"))
+    monkeypatch.setattr("vision.tests.references.admission._track_precision_points", lambda *a, **k: (pts, pts))
+    monkeypatch.setattr("vision.tests.references.admission.check_spatial_distribution", lambda *a, **k: (True, 6, 3))
+    monkeypatch.setattr("vision.tests.references.admission.check_noncollinear", lambda *a, **k: True)
+    monkeypatch.setattr("vision.tests.references.admission.assign_points_to_sectors", lambda *a, **k: {s: np.arange(40) for s in SECTOR_NAMES})
+    monkeypatch.setattr("vision.tests.references.admission.crossfit_similarity", lambda *a, **k: (np.eye(3), None, {}))
+    monkeypatch.setattr("vision.tests.references.admission.compute_probe_displacements", lambda *a, **k: float("nan"))
     res_nan_disp = validate_perimeter_admission(img, img, cand, profile={"version": 2})
     assert res_nan_disp["status"] == "rejected" and res_nan_disp["reason"] == "anchor_disagreement"
     assert res_nan_disp["diagnostics"]["error"] == "probe_disagreement"

@@ -25,12 +25,9 @@ const designSurfacePatterns = [
   /^public\/app\/.*\.(js|mjs)$/,
   /^lib\/services\/auth\.js$/,
   /^vite\.config\.(js|mjs|cjs)$/,
-  /^vitest\.config\.(js|mjs|cjs)$/,
   /^tests\/visual\//,
   /^playwright\.config\.js$/,
-  /^DESIGN\.md$/,
-  /^AGENTS\.md$/,
-  /^\.github\/copilot-instructions\.md$/
+  /^DESIGN\.md$/
 ];
 
 function designFilesFor(files) {

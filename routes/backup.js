@@ -391,14 +391,11 @@ function createBackupRouter(deps) {
   });
 
   operation('post', '/api/backup/export/jobs', (req, res) => {
-    let selectionPlan = null;
-    if (req.body !== undefined && req.body !== null && !(typeof req.body === 'object' && !Array.isArray(req.body) && Object.keys(req.body).length === 0)) {
-      const parseResult = parseSelectionRequest(req.body, loadRegistry(), { sensorAuthorityArchiveEnabled: sensorAuthorityAvailable });
-      if (!parseResult.ok) {
-        return res.status(400).json({ error: 'Invalid backup selection request.', code: parseResult.code });
-      }
-      selectionPlan = parseResult.selection;
+    const parseResult = parseSelectionRequest(req.body, loadRegistry(), { sensorAuthorityArchiveEnabled: sensorAuthorityAvailable });
+    if (!parseResult.ok) {
+      return res.status(400).json({ error: 'Invalid backup selection request.', code: parseResult.code });
     }
+    const selectionPlan = parseResult.selection;
     cleanupBackupExportJobs();
     const active = activeBackupExportJob();
     if (active) {
@@ -409,10 +406,8 @@ function createBackupRouter(deps) {
       });
     }
     const job = newBackupExportJob();
-    if (selectionPlan) {
-      job.archiveScope = 'selective';
-      job.selection = selectionPlan;
-    }
+    job.archiveScope = 'selective';
+    job.selection = selectionPlan;
     backupExportJobs.set(job.id, job);
     backupExportState.activeJobId = job.id;
     dispatchExport(() => runBackupExportJob(job.id, selectionPlan));

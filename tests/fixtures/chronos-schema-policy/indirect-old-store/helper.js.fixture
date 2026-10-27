@@ -1,0 +1,3 @@
+'use strict';
+const oldSchema = require('../../../../lib/sensor-authority-schema-v9');
+module.exports = { oldSchema };
