@@ -1,9 +1,9 @@
 ---
 project: "Gandalf"
 description: "Intelligent, cohesive local testing, early failures, flake detection and isolated owner previews."
-status: active
-current: "GD-00–GD-07 and review fixes pass 42-command ci:all (63803f3e); PR/merge closeout remains."
-next: "Complete PR review/merge and cleanup; mirror launch stays fail-closed pending an immutable artifact and trusted verifier."
+status: complete
+current: "GD-00–GD-07 merged in #1005; its exact PR tree passed ci:all; isolated toolset prep is verified."
+next: "None (complete; mirror launch stays fail-closed pending an immutable artifact and trusted verifier)."
 updated: "2026-10-27"
 ---
 
@@ -399,3 +399,53 @@ The corrected implementation candidate passed all **42 blocking commands** in ex
 candidate identity recheck, isolated fixture staging roots, and reporter offline-snapshot correction.
 The status/index refresh recording this pass is a later documentation-only candidate change; the
 required pre-push gate must bind that exact final commit before it is sent upstream.
+
+## Final gate toolset preparation — 2026-10-27
+
+Fresh private toolset preparation for closeout exposed two mismatches with the existing native
+admission contract: npm's effective `umask=0` left a package member group-writable, and unconstrained
+pip selected Adafruit-Blinka 10.0.0 while the native classifier explicitly validates 9.2.0 payloads.
+`scripts/local-ci/toolset-prepare.js` now runs npm ci with `--umask=077` and pins Adafruit-Blinka
+9.2.0 only in the generated private toolset constraints; production `sensors/requirements.txt` is
+unchanged. The focused preparation suite passes **34/34**; a new isolated private toolset prepared
+successfully with manifest digest `870a4726fd2b7ca1ceb9c5c1fc766e8eefc4574fe05c0892b4ef4da9cbd50f6b`.
+OpenAI Sol approved the scoped fix. No live sensor data or production dependencies were changed.
+Final closeout validation also exposed a held-scope interaction: `lib/source-ownership.js` is byte-pinned
+by the Blue Whale care source contract, so changing its inventory string invalidated the reviewed digest.
+To preserve all holds without editing Blue Whale files or digests, npm's `--umask=077` now follows the
+`ci` subcommand, preserving the existing inventory prefix; an isolated package-extraction probe still
+confirmed mode `0600`. The three affected Blue Whale audit suites then passed **74/74**, and the reviewed
+care digest matched exactly. The focused source-ownership suite passed **14/14**. The owner-inode
+substitution regression is deterministic by renaming a valid replacement allocated while the original
+inode still exists (focused retention suite **33/33**, substitution case **10/10** repeat runs). The final
+staged candidate subsequently passed exact `TMPDIR=/home/keeper/.cache/gaia-gate-trial npm run ci:all`:
+receipt `c02cf4cf-2415-485a-b128-42f400a603a8`, all **42/42** commands passed, candidate tree
+`87cc0b9bf611ec704b677742ef6eda2bc70137bf`, source digest
+`8232954d8343dfc482e5d9d435f99e17fb75228cb9ff61616500205c13469273`. Recording that result created a
+documentation-only tracker revision, which passed its own exact gate before publication; each receipt
+applies only to its recorded tree, and PR #1005's receipt remains scoped to its original tree.
+
+## Smoke collision retry closeout — 2026-10-27
+
+The final gate twice exposed an intermittent smoke worker startup exit with `[runtime] shutdown failed`.
+The listener error handler had hidden its error code, so the smoke fixture could miss a bind collision if
+the conflicting port was released before its occupancy recheck. `lib/runtime-process.js` now logs only a
+sanitized listener marker (`EADDRINUSE` or generic `error`), preserving fail-closed shutdown while letting
+the fixture retry only positively identified collisions. Regression tests cover redaction and a real
+occupied-port retry. Focused runtime/browser-isolation tests passed **48/48**; `lib/runtime-process.js`
+coverage remained **100%** across all metrics; the implicated smoke tests passed **16/16** across four
+workers. At that point, the exact final-tree `ci:all` was still required before publication. The first
+closeout candidate passed all **42/42** commands (receipt and identity above); after recording that
+result, the tracker-only final revision passed its own exact 42-command gate. Its receipt is retained in
+the private local gate store; PR #1005's receipt remains scoped to its earlier tree.
+
+## Project closeout — 2026-10-27
+
+PR #1005 merged as
+`a256d77cf96140c5517b62f47f72657f0466caed`. Final local full-gate run
+`247af119-7b71-4bc7-8f23-33fe68aa56d1` passed all **42/42** commands for the exact PR tree
+`6712253347049e27e7565596b7b6f44e480f5d3b` (source digest
+`afaecb81677972acdfa356847643f3f69260124aa5212b978861682bdd0bc54`). The final receipt was directly
+verified against the PR head tree. The PR #1005 feature branch and worktree were removed after verifying
+its head was merged. No production mirror preview or deployment occurred; launch remains fail-closed until
+the immutable artifact and trusted acquisition verifier are prepared.

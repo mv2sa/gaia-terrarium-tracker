@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const net = require('net');
 
 const repoRoot = path.resolve(__dirname, '..');
 const playwrightConfig = require('../playwright.config.js');
@@ -27,7 +28,8 @@ const {
   smokeServerWorkerFixture,
   stopWorkerServer,
   isPidAlive,
-  isWithinWorkspace: smokeIsWithinWorkspace
+  isWithinWorkspace: smokeIsWithinWorkspace,
+  getFreePort
 } = require('./smoke/smoke-server-fixture');
 
 const { seedTrendsWorkspace } = require('./smoke/trends-loading-helpers');
@@ -755,6 +757,59 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
     });
+
+    test('spawnWorkerServer retries exactly once on EADDRINUSE port collision and starts successfully', async () => {
+      let portHolder = null;
+      let serverInfo = null;
+      const portSockets = new Set();
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-collision-'));
+      const notesDir = path.join(tmp, 'notes');
+      const timelapseDir = path.join(tmp, 'timelapse');
+
+      try {
+        portHolder = net.createServer(socket => {
+          portSockets.add(socket);
+          socket.once('close', () => portSockets.delete(socket));
+        });
+        await new Promise((resolve, reject) => {
+          portHolder.listen(0, '127.0.0.1', resolve);
+          portHolder.on('error', reject);
+        });
+        const occupiedPort = portHolder.address().port;
+
+        let attempts = 0;
+        const getPort = async () => {
+          attempts++;
+          if (attempts === 1) {
+            return occupiedPort;
+          }
+          return await getFreePort();
+        };
+
+        serverInfo = await spawnWorkerServer({
+          workspaceDir: tmp,
+          notesDir,
+          timelapseDir,
+          getPort,
+          totalBudgetMs: 25000
+        });
+
+        expect(attempts).toBe(2);
+        expect(serverInfo).toBeDefined();
+        expect(typeof serverInfo.port).toBe('number');
+        expect(serverInfo.port).not.toBe(occupiedPort);
+        expect(isPidAlive(serverInfo.serverPid)).toBe(true);
+      } finally {
+        if (serverInfo) {
+          await stopWorkerServer(serverInfo.child, tmp, serverInfo.serverPid);
+        }
+        if (portHolder) {
+          for (const socket of portSockets) socket.destroy();
+          await new Promise(resolve => portHolder.close(resolve));
+        }
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }, 30000);
 
     test('smokeServerWorkerFixture restores process.env mutations and worker baseURL via real fixture execution', async () => {
       const originalPort = process.env.SMOKE_PORT;

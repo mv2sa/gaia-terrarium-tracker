@@ -8,6 +8,10 @@ const { NODE_VERSION, LIMITS, MANIFESTS, REQUIREMENTS, controlledEnvironment, ex
   assertPrivateRoot, assertLinuxProfile, systemTool, sourceInputs, fingerprint, assertToolElf, resolveToolPaths, preparedTools } = require('./toolset-profile');
 const { captureToolset, pythonInputs } = require('./toolchain-inputs');
 const { preparePythonWheels, freshPython, bootstrapPip, WHEELS, assertCoveragePlatform } = require('./python-startup-policy');
+const TOOLSET_CONSTRAINTS = Object.freeze([
+  ...WHEELS.map(wheel => `${wheel.name}==${wheel.version}`),
+  'Adafruit-Blinka==9.2.0'
+]);
 
 const ARCHIVE = `node-v${NODE_VERSION}-linux-x64.tar.xz`;
 const CHECKSUM_URL = `https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt`;
@@ -246,7 +250,7 @@ async function provision({ cwd, root, archive, fsImpl: io = fs, run = execute, i
     io.writeFileSync(destination, io.readFileSync(path.join(cwd, file)), { flag: 'wx', mode: 0o600 });
   }
   const constraints = path.join(root, 'python-wheels/constraints.txt');
-  io.writeFileSync(constraints, WHEELS.map(wheel => `${wheel.name}==${wheel.version}`).join('\n') + '\n', { flag: 'wx', mode: 0o600 });
+  io.writeFileSync(constraints, `${TOOLSET_CONSTRAINTS.join('\n')}\n`, { flag: 'wx', mode: 0o600 });
   freshPython(root, privatePython, ['-I', '-m', 'pip', 'install', '--no-compile', '-c', constraints,
     ...REQUIREMENTS.flatMap(file => ['-r', path.join(root, 'dependencies', file)]),
     'pytest-cov', 'ruff==0.15.21', 'yamllint==1.38.0'], { run, env, fsImpl: io });
@@ -257,7 +261,7 @@ async function provision({ cwd, root, archive, fsImpl: io = fs, run = execute, i
   // Only manifests/requirements and the exact Husky installer are copied, never origin .npmrc
   // or node_modules. Native addon lifecycle runs; the existing installer honors HUSKY=0.
   const npm = path.join(root, 'node/lib/node_modules/npm/bin/npm-cli.js');
-  run(node, [npm, 'ci', '--include=dev'], { cwd: path.join(root, 'dependencies'), env: { ...env, HUSKY: '0' } });
+  run(node, [npm, 'ci', '--umask=077', '--include=dev'], { cwd: path.join(root, 'dependencies'), env: { ...env, HUSKY: '0' } });
   run(node, [path.join(root, 'dependencies/node_modules/playwright/cli.js'), 'install', 'chromium'], { cwd: root, env });
   const systems = resolveToolPaths(root, io);
   const targets = { ...systems, node, npm: path.join(root, 'node/bin/npm'), npx: path.join(root, 'node/bin/npx'),

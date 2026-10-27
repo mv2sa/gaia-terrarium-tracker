@@ -1,9 +1,9 @@
 ---
 project: "Chronos"
 description: "Consolidate current schemas and compatibility without losing historical data or backup recovery."
-status: active
-current: "V10/v2/v5 and role guard pass; integrated ci:all passed (63803f3e); PR/merge closeout remains."
-next: "Merge the reviewed PR and verify closeout; preserve v1 readers and all Blue Whale holds."
+status: complete
+current: "CH-00–CH-05 merged in PR #1005; its exact PR tree passed 42-command ci:all."
+next: "None (complete; preserve v1 readers and all Blue Whale operational holds)."
 updated: "2026-10-27"
 ---
 
@@ -283,3 +283,24 @@ The corrected implementation candidate passed all **42 blocking commands** in ex
 reviewed Chronos reporter correction; the subsequent status/index refresh is documentation-only and
 the pre-push gate remains required to bind the exact final commit. No live DB, backup, or observation
 data was opened or modified.
+
+The final closeout candidate subsequently passed exact
+`TMPDIR=/home/keeper/.cache/gaia-gate-trial npm run ci:all`: receipt
+`c02cf4cf-2415-485a-b128-42f400a603a8`, all **42/42** commands passed, candidate tree
+`87cc0b9bf611ec704b677742ef6eda2bc70137bf`, source digest
+`8232954d8343dfc482e5d9d435f99e17fb75228cb9ff61616500205c13469273`. This supersedes the pending-gate
+note above for this candidate. Recording its result created a documentation-only tracker revision,
+which passed its own exact 42-command gate before publication; that later receipt is retained in the
+private local gate store. PR #1005's receipt continues to apply only to its original tree. No live DB,
+backup, or observation data was opened or modified.
+
+## Project closeout — 2026-10-27
+
+PR #1005 merged as
+`a256d77cf96140c5517b62f47f72657f0466caed`. The final local full-gate run
+`247af119-7b71-4bc7-8f23-33fe68aa56d1` passed all **42/42** commands for exact PR tree
+`6712253347049e27e7565596b7b6f44e480f5d3b` (source digest
+`afaecb81677972acdfa356847643f3f69260124aa5212b978861682bdd0bc54`); parent verified that receipt
+tree equals the merged PR head. The PR #1005 feature branch/worktree were removed after merge verification.
+No live DB, backup, or observation data was opened or modified. V1 backup readers and all Blue Whale
+production/native/Owner F holds remain unchanged.

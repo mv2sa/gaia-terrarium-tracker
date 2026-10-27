@@ -292,11 +292,13 @@ print(json.dumps([vision.VALUE,sys.pycache_prefix]))`;
     for (const file of [...MANIFESTS.map(name => `dependencies/${name}`), 'python-inventory.json', 'python-wheels/constraints.txt']) {
       expect(fs.statSync(path.join(root, file)).mode & 0o777).toBe(0o600);
     }
+    expect(fs.readFileSync(path.join(root, 'python-wheels/constraints.txt'), 'utf8')).toContain('Adafruit-Blinka==9.2.0');
     expect(inspectPython).toHaveBeenCalledTimes(3);
     const bootstrap = run.mock.calls.find(([, args]) => args.includes('venv'));
     expect(bootstrap[1]).toEqual(expect.arrayContaining(['-I', '-S', '-m', 'venv', '--without-pip', '--copies', path.join(root, 'venv')]));
     expect(run.mock.calls.some(([, args]) => args.includes('ensurepip'))).toBe(false);
     const npm = run.mock.calls.find(([, args]) => args.includes('ci'));
+    expect(npm[1]).toEqual(expect.arrayContaining(['--umask=077']));
     expect(npm[2].cwd).toBe(path.join(root, 'dependencies'));
     expect(npm[2].env.HUSKY).toBe('0');
     expect(npm[2].env.npm_config_userconfig).not.toBe(npm[2].env.npm_config_globalconfig);

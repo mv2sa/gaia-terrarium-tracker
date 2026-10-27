@@ -125,6 +125,36 @@ test('startup and asynchronous listen failures close without opening another lis
   }
 });
 
+test('listener errors log sanitized marker distinguishing EADDRINUSE without exposing private details', async () => {
+  for (const [error, expectedMarker] of [
+    [Object.assign(new Error('address in use /secret/path:3000'), { code: 'EADDRINUSE' }), 'EADDRINUSE'],
+    [Object.assign(new Error('permission denied /private/cert.pem'), { code: 'EACCES' }), 'error'],
+    [new Error('unspecified internal error'), 'error'],
+    [null, 'error'],
+    [undefined, 'error']
+  ]) {
+    const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
+    target.exit = jest.fn();
+    const owner = createRuntimeProcess({ runtimeLifecycle: lifecycle, processTarget: target, logger });
+    const server = new EventEmitter();
+    server.closeIdleConnections = jest.fn();
+    server.close = cb => cb();
+    owner.listen({ listen: () => server }, 0);
+    server.emit('error', error);
+
+    expect(logger.log).toHaveBeenCalledWith(`[runtime] http-listen ${expectedMarker}`);
+    const loggedMessages = logger.log.mock.calls.map(c => c[0]);
+    for (const msg of loggedMessages) {
+      expect(msg).not.toContain('/secret/path');
+      expect(msg).not.toContain('/private/cert.pem');
+      expect(msg).not.toContain('permission denied');
+      expect(msg).not.toContain('unspecified internal error');
+    }
+    expect((await owner.stop('test')).status).toBe('failed');
+    expect(target.exitCode).toBe(1);
+  }
+});
+
 test('source ownership survives disconnect and pipe errors until actual close', async () => {
   for (const scenario of ['normal', 'error', 'throw', 'disconnect']) {
     const source = new EventEmitter(), res = response(), onError = jest.fn();

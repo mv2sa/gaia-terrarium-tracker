@@ -316,10 +316,11 @@ describe('diagnostic-retention helper', () => {
       retention.completeRun(handle.runId);
 
       const ownerPath = path.join(handle.runDir, 'owner.json');
-      fs.unlinkSync(ownerPath);
       const dummyFile = path.join(scratchDir, 'dummy-file');
-      fs.writeFileSync(dummyFile, 'holder');
-      fs.writeFileSync(ownerPath, JSON.stringify({ token: handle.token, runId: handle.runId }), { mode: 0o600 });
+      // Allocate a distinct inode before unlinking so immediate inode reuse cannot mask substitution.
+      fs.writeFileSync(dummyFile, JSON.stringify({ token: handle.token, runId: handle.runId }), { mode: 0o600 });
+      fs.unlinkSync(ownerPath);
+      fs.renameSync(dummyFile, ownerPath);
 
       const verifyResult = retention.verifyRun(handle.runId);
       expect(verifyResult).toEqual({ ok: false, reason: 'OWNER_FILE_REPLACED' });
