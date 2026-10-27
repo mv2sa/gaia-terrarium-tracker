@@ -99,6 +99,7 @@ describe('Chronos CH-00: report-data-versions metadata inspector', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     if (tempBaseDir && fs.existsSync(tempBaseDir)) {
       fs.rmSync(tempBaseDir, { recursive: true, force: true });
     }
@@ -138,6 +139,135 @@ describe('Chronos CH-00: report-data-versions metadata inspector', () => {
     it('returns exists: false for non-existent database file', () => {
       const info = inspectAuthorityDatabase(path.join(tempBaseDir, 'nonexistent.db'));
       expect(info.exists).toBe(false);
+    });
+
+    it('inspects a synthetic WAL-mode DB without creating sidecars or modifying source entries, bytes, or modes', () => {
+      const walDir = path.join(tempBaseDir, 'wal-authority');
+      fs.mkdirSync(walDir, { recursive: true });
+      const walDbPath = path.join(walDir, 'sensor-authority.db');
+
+      const setupDb = new Database(walDbPath);
+      setupDb.pragma('journal_mode = WAL');
+      setupDb.pragma('user_version = 10');
+      setupDb.pragma('application_id = 987654');
+      setupDb.exec(`
+        CREATE TABLE sensor_nodes (id TEXT PRIMARY KEY, label TEXT);
+        CREATE TABLE sensor_readings (id TEXT PRIMARY KEY, value REAL);
+        CREATE INDEX idx_wal_readings_value ON sensor_readings(value);
+        CREATE VIEW v_wal_sensors AS SELECT id FROM sensor_nodes;
+        CREATE TRIGGER trg_wal_audit AFTER INSERT ON sensor_readings BEGIN SELECT 1; END;
+      `);
+      // Checkpoint and close so source directory has only the DB file
+      setupDb.pragma('wal_checkpoint(TRUNCATE)');
+      setupDb.close();
+
+      expect(fs.readdirSync(walDir)).toEqual(['sensor-authority.db']);
+
+      const distinctiveMode = 0o640;
+      fs.chmodSync(walDbPath, distinctiveMode);
+
+      const snapshotSource = dir => {
+        const entries = fs.readdirSync(dir).sort();
+        const details = {};
+        for (const name of entries) {
+          const filePath = path.join(dir, name);
+          const stat = fs.lstatSync(filePath);
+          details[name] = {
+            mode: stat.mode & 0o777,
+            size: stat.size,
+            bytes: fs.readFileSync(filePath).toString('hex')
+          };
+        }
+        return { entries, details };
+      };
+
+      const beforeSnapshot = snapshotSource(walDir);
+      expect(beforeSnapshot.details['sensor-authority.db'].mode).toBe(distinctiveMode);
+
+      const info = inspectAuthorityDatabase(walDbPath);
+
+      expect(info.exists).toBe(true);
+      expect(info.user_version).toBe(10);
+      expect(info.application_id).toBe(987654);
+      expect(info.quick_check).toBe('ok');
+      expect(info.table_count).toBeGreaterThanOrEqual(2);
+      expect(info.index_count).toBeGreaterThanOrEqual(1);
+      expect(info.trigger_count).toBe(1);
+      expect(info.view_count).toBe(1);
+      expect(typeof info.v10_fingerprint_match).toBe('boolean');
+
+      const afterSnapshot = snapshotSource(walDir);
+      expect(afterSnapshot.entries).toEqual(['sensor-authority.db']);
+      expect(afterSnapshot).toEqual(beforeSnapshot);
+    });
+
+    it.each(['-wal', '-shm', '-journal'])('fails closed when active sidecar %s is present without modifying source', suffix => {
+      const activeDir = path.join(tempBaseDir, `sidecar${suffix}`);
+      fs.mkdirSync(activeDir, { recursive: true });
+      const activeDbPath = path.join(activeDir, 'sensor-authority.db');
+
+      const setupDb = new Database(activeDbPath);
+      setupDb.pragma('user_version = 10');
+      setupDb.exec('CREATE TABLE t (id TEXT);');
+      setupDb.close();
+
+      const distinctiveMode = 0o640;
+      fs.chmodSync(activeDbPath, distinctiveMode);
+
+      const sidecarPath = `${activeDbPath}${suffix}`;
+      fs.writeFileSync(sidecarPath, Buffer.from('active-sidecar-canary-bytes'));
+      fs.chmodSync(sidecarPath, 0o600);
+
+      const snapshotSource = dir => {
+        const entries = fs.readdirSync(dir).sort();
+        const details = {};
+        for (const name of entries) {
+          const filePath = path.join(dir, name);
+          const stat = fs.lstatSync(filePath);
+          details[name] = {
+            mode: stat.mode & 0o777,
+            size: stat.size,
+            bytes: fs.readFileSync(filePath).toString('hex')
+          };
+        }
+        return { entries, details };
+      };
+
+      const beforeSnapshot = snapshotSource(activeDir);
+
+      const info = inspectAuthorityDatabase(activeDbPath);
+
+      expect(info.exists).toBe(true);
+      expect(info.error).toBe('SQLITE_SIDECARS_PRESENT');
+      expect(info.user_version).toBeUndefined();
+
+      const afterSnapshot = snapshotSource(activeDir);
+      expect(afterSnapshot).toEqual(beforeSnapshot);
+    });
+
+    it('rejects symlinks and non-regular files without opening SQLite', () => {
+      const symlinkPath = path.join(tempBaseDir, 'authority-symlink.db');
+      fs.symlinkSync(authorityDbPath, symlinkPath);
+
+      const symlinkInfo = inspectAuthorityDatabase(symlinkPath);
+      expect(symlinkInfo.exists).toBe(true);
+      expect(symlinkInfo.error).toBe('INVALID_DATABASE_FILE');
+
+      const dirInfo = inspectAuthorityDatabase(tempBaseDir);
+      expect(dirInfo.exists).toBe(true);
+      expect(dirInfo.error).toBe('INVALID_DATABASE_FILE');
+    });
+
+    it('detects and rejects source mutation during snapshot acquisition', () => {
+      const origCopy = fs.copyFileSync;
+      jest.spyOn(fs, 'copyFileSync').mockImplementation((src, dest) => {
+        origCopy(src, dest);
+        fs.appendFileSync(src, '\nEXTRA_MUTATION_BYTES');
+      });
+
+      const info = inspectAuthorityDatabase(authorityDbPath);
+      expect(info.exists).toBe(true);
+      expect(info.error).toBe('SOURCE_DATABASE_MUTATED');
     });
   });
 

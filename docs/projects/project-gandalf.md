@@ -1,9 +1,9 @@
 ---
 project: "Gandalf"
 description: "Intelligent, cohesive local testing, early failures, flake detection and isolated owner previews."
-status: complete
-current: "All 42 blocking local CI commands passed (runId 13f78a43); focused loop, flake history, 100% core coverage and sandboxed mirror lifecycle verified."
-next: "None (complete; production mirror launch stays fail-closed until an external immutable offline snapshot artifact and acquisition verifier are prepared)."
+status: active
+current: "GD-00–GD-07 and review fixes pass 42-command ci:all (63803f3e); PR/merge closeout remains."
+next: "Complete PR review/merge and cleanup; mirror launch stays fail-closed pending an immutable artifact and trusted verifier."
 updated: "2026-10-27"
 ---
 
@@ -351,3 +351,51 @@ tests at 100.00% statement/branch coverage), `browser` (273 tests across 4 suite
 dc8c6095103a3670515febbcb588d5cb227400f2cf9fc554f7c5166185b8f9f7`). Production mirror launch
 intentionally remains fail-closed until a separately prepared immutable offline snapshot artifact
 and trusted acquisition verifier are supplied.
+
+## Rebased integrated closeout — review corrections (2026-10-27)
+
+The earlier successful receipt `13f78a43-3734-47dc-8b98-41de378607f6` is historical evidence for its
+pre-rebase candidate, not the current branch. After rebase onto `22bd011f0c9c0bcc93562265a512462e0d174832`,
+the exact `npm run ci:all` run for tree `8b6d0601ceb56b9cccc64cf0484f1d8c58d9368e` completed all 42
+blocking commands but failed final identity comparison (`Candidate inputs changed during the full gate`);
+run `bc966cae-5d4f-4f04-942a-50dfb4f02f3e` published no acceptance receipt and is not current-tree
+acceptance.
+
+Independent OpenAI Sol review identified two release-blocking corrections: (1) browser/smoke server
+fixtures inherited backup staging roots and could sweep another installation's exports or restore
+uploads; (2) candidate capture could reuse source identity captured before lengthy toolset resolution.
+Both corrections are implemented. Fixture helpers now use private per-workspace staging roots and
+reject outside, symlink, and noncanonical traversal paths; candidate capture revalidates source/index,
+HEAD and comparison base after toolset resolution. Synthetic foreign export/restore sweep sentinels
+and mutation-at-resolution regressions are retained.
+
+Parent-run focused acceptance passes: candidate/pre-push suites **70/70** and browser isolation
+**24/24**. OpenAI Sol independently approved both bounded corrections. The exact integrated gate on
+the corrected, documented candidate remains required before PR/merge. No live data, deployment, or
+production mirror preview was authorized; mirror launch remains fail-closed pending its immutable
+artifact and trusted acquisition verifier.
+
+## Follow-up gate and reporter review (2026-10-27)
+
+The next exact gate attempt, `d45c4675-1d9b-470a-a084-a9dcc940ec72` (candidate tree
+`9b932d1236d7103253575d605e25bd69fe404c47`), stopped at Node test validation and published no
+receipt. **952 suites passed; one failed**: the new candidate-mutation regression called
+`git commit-tree` without a command-scoped identity under the deliberately scrubbed gate environment.
+The test now supplies fixture-only name/email, and its focused candidate/pre-push suites pass
+**70/70**. This run is not full-gate acceptance.
+
+OpenAI Sol's integrated review also found that CH-00's reporter opened a WAL-mode source with SQLite
+and created `-shm`/`-wal` files. The correction and synthetic regression are recorded in the Chronos
+tracker; no source DB or live data was opened or modified during remediation. Remaining acceptance is
+the exact full gate on the final staged candidate, followed by PR/review/merge closeout.
+
+## Integrated gate pass (2026-10-27)
+
+The corrected implementation candidate passed all **42 blocking commands** in exact
+`TMPDIR=/home/keeper/.cache/gaia-gate-trial npm run ci:all`, receipt
+`63803f3e-a3f6-4c2e-947f-679b96ece031` (candidate tree
+`2e97cf001049eb4e0401cccb87f8ad31bdddf6f5`, source digest
+`dd7be3e981d81fc80adb478f5b89dcc9263782fcf41d9bf5dbf01bf2714c22b0`). The candidate included the
+candidate identity recheck, isolated fixture staging roots, and reporter offline-snapshot correction.
+The status/index refresh recording this pass is a later documentation-only candidate change; the
+required pre-push gate must bind that exact final commit before it is sent upstream.

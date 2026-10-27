@@ -85,8 +85,26 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
       throw new Error(`Controlled gate toolset unavailable: ${error.message}. Prepare explicitly: node scripts/local-ci/toolset-prepare.js --node-distribution /absolute/path/to/pinned-node-archive`);
     }
   }
-  const { dependencyDigest, toolchainDigest } = tools;
-  const environment = tools.environment && { ...tools.environment };
+  const finalSource = sourceIdentity(cwd);
+  let finalHead, finalComparisonBase;
+  try {
+    if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) {
+      throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
+    }
+    finalHead = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+    finalComparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
+  } catch (error) {
+    if (error.message === 'Candidate source, index, HEAD, or comparison base changed during toolset resolution.') throw error;
+    throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
+  }
+  if (finalSource.candidateTree !== source.candidateTree ||
+      finalSource.sourceDigest !== source.sourceDigest ||
+      finalHead !== head ||
+      finalComparisonBase !== comparisonBase) {
+    throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
+  }
+  const { dependencyDigest, toolchainDigest } = tools || {};
+  const environment = tools?.environment && { ...tools.environment };
   if (environment) {
     delete environment.DESIGN_REVIEWED;
     if (env.DESIGN_REVIEWED === '1') environment.DESIGN_REVIEWED = '1';
@@ -94,11 +112,11 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
   if (typeof toolchainDigest !== 'string' || !toolchainDigest || typeof dependencyDigest !== 'string' || !dependencyDigest || !environment) {
     throw new Error('Gate toolchain and dependency identities are required.');
   }
-  const policyEntries = source.entries.filter(entry => /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/.test(entry.path));
-  const result = { ...source, comparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
+  const policyEntries = finalSource.entries.filter(entry => /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/.test(entry.path));
+  const result = { ...finalSource, comparisonBase: finalComparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
     dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment, scratchPolicy: 'private-per-run-v1' })) };
-  return { ...result, head, fingerprint: digest(JSON.stringify(result)), environment,
-    execution: tools.execution, dependencyRoot: tools.dependencyRoot, accounting: tools.accounting };
+  return { ...result, head: finalHead, fingerprint: digest(JSON.stringify(result)), environment,
+    execution: tools?.execution, dependencyRoot: tools?.dependencyRoot, accounting: tools?.accounting };
 }
 
 function compareCandidate(first, second) { return Boolean(first && second && first.fingerprint === second.fingerprint); }

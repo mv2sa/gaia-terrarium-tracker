@@ -84,6 +84,56 @@ function safeRemoveWorkspace(workspaceDir, prefix = 'gandalf-') {
   }
 }
 
+function isWithinWorkspace(workspaceDir, targetPath) {
+  if (!workspaceDir || !targetPath || typeof targetPath !== 'string') return false;
+
+  const resolvedWorkspace = path.resolve(workspaceDir);
+  const resolvedTarget = path.resolve(targetPath);
+
+  // The filesystem follows symlinks before interpreting `..`; do not validate a
+  // normalized spelling and then use a different, unresolved spelling later.
+  if (targetPath !== resolvedTarget) return false;
+
+  const rel = path.relative(resolvedWorkspace, resolvedTarget);
+  if (rel !== '' && (rel.startsWith('..') || path.isAbsolute(rel))) {
+    return false;
+  }
+
+  let realWorkspace = resolvedWorkspace;
+  try {
+    if (fs.existsSync(resolvedWorkspace)) {
+      realWorkspace = fs.realpathSync(resolvedWorkspace);
+    }
+  } catch (_) {
+    return false;
+  }
+
+  const segments = rel === '' ? [] : rel.split(path.sep);
+  let current = resolvedWorkspace;
+
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    try {
+      const lstat = fs.lstatSync(current);
+      if (lstat.isSymbolicLink()) {
+        return false;
+      }
+      const realCurrent = fs.realpathSync(current);
+      const physicalRel = path.relative(realWorkspace, realCurrent);
+      if (physicalRel !== '' && (physicalRel.startsWith('..') || path.isAbsolute(physicalRel))) {
+        return false;
+      }
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        break;
+      }
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function buildInertIsolatedEnv({
   port,
   instanceToken,
@@ -94,10 +144,37 @@ function buildInertIsolatedEnv({
   evergreenInstallationStateDir,
   sensorAuthorityDir,
   uploadStagingDir,
+  backupExportStagingDir,
+  backupRestoreStagingDir,
+  workspaceDir,
   localAuthEnabled = '1',
   authV2Enabled = '0',
   envOverrides = {}
 }) {
+  const effectiveWorkspace = workspaceDir || (notesDir ? path.dirname(notesDir) : null);
+
+  if (effectiveWorkspace) {
+    if (backupExportStagingDir && !isWithinWorkspace(effectiveWorkspace, backupExportStagingDir)) {
+      throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${backupExportStagingDir}`);
+    }
+    if (backupRestoreStagingDir && !isWithinWorkspace(effectiveWorkspace, backupRestoreStagingDir)) {
+      throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${backupRestoreStagingDir}`);
+    }
+    if (envOverrides.BACKUP_EXPORT_STAGING_DIR && !isWithinWorkspace(effectiveWorkspace, envOverrides.BACKUP_EXPORT_STAGING_DIR)) {
+      throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${envOverrides.BACKUP_EXPORT_STAGING_DIR}`);
+    }
+    if (envOverrides.BACKUP_RESTORE_STAGING_DIR && !isWithinWorkspace(effectiveWorkspace, envOverrides.BACKUP_RESTORE_STAGING_DIR)) {
+      throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${envOverrides.BACKUP_RESTORE_STAGING_DIR}`);
+    }
+  }
+
+  const exportStagingDir = envOverrides.BACKUP_EXPORT_STAGING_DIR ||
+    backupExportStagingDir ||
+    (effectiveWorkspace ? path.join(effectiveWorkspace, 'backup-export-staging') : '');
+  const restoreStagingDir = envOverrides.BACKUP_RESTORE_STAGING_DIR ||
+    backupRestoreStagingDir ||
+    (effectiveWorkspace ? path.join(effectiveWorkspace, 'backup-restore-staging') : '');
+
   return {
     ...process.env,
     PORT: String(port),
@@ -114,6 +191,8 @@ function buildInertIsolatedEnv({
     EVERGREEN_INSTALLATION_STATE_DIR: evergreenInstallationStateDir,
     SENSOR_AUTHORITY_DIR: sensorAuthorityDir,
     UPLOAD_STAGING_DIR: uploadStagingDir,
+    BACKUP_EXPORT_STAGING_DIR: exportStagingDir,
+    BACKUP_RESTORE_STAGING_DIR: restoreStagingDir,
     PUBLIC_DIR: path.resolve(repoRoot, 'public'),
     IMAGE_REVISION: instanceToken,
     // Invalidate host mounting paths
@@ -141,7 +220,9 @@ function buildInertIsolatedEnv({
     OPENROUTER_API_KEY: '',
     GITHUB_TOKEN: '',
     GITHUB_MODELS_TOKEN: '',
-    ...envOverrides
+    ...envOverrides,
+    BACKUP_EXPORT_STAGING_DIR: exportStagingDir,
+    BACKUP_RESTORE_STAGING_DIR: restoreStagingDir
   };
 }
 
@@ -156,6 +237,8 @@ async function spawnSingleServerAttempt({
   evergreenInstallationStateDir,
   sensorAuthorityDir,
   uploadStagingDir,
+  backupExportStagingDir,
+  backupRestoreStagingDir,
   setupToken,
   localAuthEnabled = '1',
   authV2Enabled = '0',
@@ -168,6 +251,7 @@ async function spawnSingleServerAttempt({
     const childEnv = buildInertIsolatedEnv({
       port,
       instanceToken,
+      workspaceDir,
       notesDir,
       timelapseDir,
       demoNotesDir,
@@ -175,6 +259,8 @@ async function spawnSingleServerAttempt({
       evergreenInstallationStateDir,
       sensorAuthorityDir,
       uploadStagingDir,
+      backupExportStagingDir,
+      backupRestoreStagingDir,
       localAuthEnabled,
       authV2Enabled,
       envOverrides
@@ -267,6 +353,8 @@ async function spawnSingleServerAttempt({
                       evergreenInstallationStateDir,
                       sensorAuthorityDir,
                       uploadStagingDir,
+                      backupExportStagingDir,
+                      backupRestoreStagingDir,
                       getOutput: () => output
                     });
                     return;
@@ -302,7 +390,22 @@ async function spawnSingleServerAttempt({
   });
 }
 
-function initializeWorkspaceDirectories(workspaceDir, setupToken) {
+function initializeWorkspaceDirectories(workspaceDir, setupToken, customPaths = {}) {
+  const {
+    backupExportStagingDir: requestedExportDir,
+    backupRestoreStagingDir: requestedRestoreDir
+  } = customPaths;
+
+  const backupExportStagingDir = requestedExportDir || path.join(workspaceDir, 'backup-export-staging');
+  const backupRestoreStagingDir = requestedRestoreDir || path.join(workspaceDir, 'backup-restore-staging');
+
+  if (!isWithinWorkspace(workspaceDir, backupExportStagingDir)) {
+    throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${backupExportStagingDir}`);
+  }
+  if (!isWithinWorkspace(workspaceDir, backupRestoreStagingDir)) {
+    throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${backupRestoreStagingDir}`);
+  }
+
   const notesDir = path.join(workspaceDir, 'notes');
   const timelapseDir = path.join(workspaceDir, 'timelapse');
   const demoNotesDir = path.join(workspaceDir, 'demo-notes');
@@ -319,6 +422,20 @@ function initializeWorkspaceDirectories(workspaceDir, setupToken) {
   fs.mkdirSync(sensorAuthorityDir, { recursive: true });
   fs.mkdirSync(uploadStagingDir, { recursive: true });
 
+  fs.mkdirSync(backupExportStagingDir, { recursive: true, mode: 0o700 });
+  const exportLstat = fs.lstatSync(backupExportStagingDir);
+  if (exportLstat.isSymbolicLink() || !exportLstat.isDirectory()) {
+    throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to symlink or non-directory: ${backupExportStagingDir}`);
+  }
+  fs.chmodSync(backupExportStagingDir, 0o700);
+
+  fs.mkdirSync(backupRestoreStagingDir, { recursive: true, mode: 0o700 });
+  const restoreLstat = fs.lstatSync(backupRestoreStagingDir);
+  if (restoreLstat.isSymbolicLink() || !restoreLstat.isDirectory()) {
+    throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to symlink or non-directory: ${backupRestoreStagingDir}`);
+  }
+  fs.chmodSync(backupRestoreStagingDir, 0o700);
+
   if (typeof setupToken === 'string') {
     fs.writeFileSync(path.join(notesDir, 'setup-token.txt'), `${setupToken}\n`, { encoding: 'utf8', mode: 0o600 });
   }
@@ -330,7 +447,9 @@ function initializeWorkspaceDirectories(workspaceDir, setupToken) {
     residentProfileAuthorityDir,
     evergreenInstallationStateDir,
     sensorAuthorityDir,
-    uploadStagingDir
+    uploadStagingDir,
+    backupExportStagingDir,
+    backupRestoreStagingDir
   };
 }
 
@@ -339,12 +458,33 @@ async function spawnIsolatedServer(options = {}) {
   const workspaceDir = options.workspaceDir || fs.mkdtempSync(path.join(tmpBase, 'gandalf-browser-'));
   const setupToken = options.setupToken || `gandalf-token-${crypto.randomBytes(8).toString('hex')}`;
 
-  const dirs = initializeWorkspaceDirectories(workspaceDir, setupToken);
+  const customPaths = {};
+  if (options.env?.BACKUP_EXPORT_STAGING_DIR) {
+    if (!isWithinWorkspace(workspaceDir, options.env.BACKUP_EXPORT_STAGING_DIR)) {
+      throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${options.env.BACKUP_EXPORT_STAGING_DIR}`);
+    }
+    customPaths.backupExportStagingDir = options.env.BACKUP_EXPORT_STAGING_DIR;
+  }
+  if (options.env?.BACKUP_RESTORE_STAGING_DIR) {
+    if (!isWithinWorkspace(workspaceDir, options.env.BACKUP_RESTORE_STAGING_DIR)) {
+      throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${options.env.BACKUP_RESTORE_STAGING_DIR}`);
+    }
+    customPaths.backupRestoreStagingDir = options.env.BACKUP_RESTORE_STAGING_DIR;
+  }
+
+  const dirs = initializeWorkspaceDirectories(workspaceDir, setupToken, customPaths);
 
   let activeChild = null;
   let activeServerPid = null;
 
   async function bootServer(currentSetupToken = setupToken, currentEnv = options.env || {}) {
+    if (currentEnv.BACKUP_EXPORT_STAGING_DIR && !isWithinWorkspace(workspaceDir, currentEnv.BACKUP_EXPORT_STAGING_DIR)) {
+      throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${currentEnv.BACKUP_EXPORT_STAGING_DIR}`);
+    }
+    if (currentEnv.BACKUP_RESTORE_STAGING_DIR && !isWithinWorkspace(workspaceDir, currentEnv.BACKUP_RESTORE_STAGING_DIR)) {
+      throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${currentEnv.BACKUP_RESTORE_STAGING_DIR}`);
+    }
+
     let lastError;
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -362,6 +502,8 @@ async function spawnIsolatedServer(options = {}) {
           evergreenInstallationStateDir: dirs.evergreenInstallationStateDir,
           sensorAuthorityDir: dirs.sensorAuthorityDir,
           uploadStagingDir: dirs.uploadStagingDir,
+          backupExportStagingDir: dirs.backupExportStagingDir,
+          backupRestoreStagingDir: dirs.backupRestoreStagingDir,
           setupToken: currentSetupToken,
           localAuthEnabled: options.localAuthEnabled !== undefined ? options.localAuthEnabled : '1',
           authV2Enabled: options.authV2Enabled !== undefined ? options.authV2Enabled : '0',
@@ -387,6 +529,8 @@ async function spawnIsolatedServer(options = {}) {
           evergreenInstallationStateDir: dirs.evergreenInstallationStateDir,
           sensorAuthorityDir: dirs.sensorAuthorityDir,
           uploadStagingDir: dirs.uploadStagingDir,
+          backupExportStagingDir: dirs.backupExportStagingDir,
+          backupRestoreStagingDir: dirs.backupRestoreStagingDir,
           getOutput: info.getOutput
         };
       } catch (err) {
@@ -409,10 +553,18 @@ async function spawnIsolatedServer(options = {}) {
     get setupToken() { return serverInfo.setupToken; },
     get workspaceDir() { return workspaceDir; },
     get notesDir() { return dirs.notesDir; },
+    get backupExportStagingDir() { return dirs.backupExportStagingDir; },
+    get backupRestoreStagingDir() { return dirs.backupRestoreStagingDir; },
     get getOutput() { return serverInfo.getOutput; },
 
     // Coherent reset / restart: stops server cleanly before rewriting storage, no live wipes
     reset: async ({ setupToken: nextToken = serverInfo.setupToken, env: nextEnv = options.env } = {}) => {
+      if (nextEnv?.BACKUP_EXPORT_STAGING_DIR && !isWithinWorkspace(workspaceDir, nextEnv.BACKUP_EXPORT_STAGING_DIR)) {
+        throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${nextEnv.BACKUP_EXPORT_STAGING_DIR}`);
+      }
+      if (nextEnv?.BACKUP_RESTORE_STAGING_DIR && !isWithinWorkspace(workspaceDir, nextEnv.BACKUP_RESTORE_STAGING_DIR)) {
+        throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${nextEnv.BACKUP_RESTORE_STAGING_DIR}`);
+      }
       if (activeChild) {
         await terminateSupervisor(activeChild, activeServerPid);
         activeChild = null;
@@ -467,5 +619,6 @@ module.exports = {
   buildInertIsolatedEnv,
   spawnIsolatedServer,
   createIsolatedAuthServer: spawnIsolatedServer,
-  initializeWorkspaceDirectories
+  initializeWorkspaceDirectories,
+  isWithinWorkspace
 };

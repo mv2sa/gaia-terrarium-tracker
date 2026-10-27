@@ -1,9 +1,9 @@
 ---
 project: "Chronos"
 description: "Consolidate current schemas and compatibility without losing historical data or backup recovery."
-status: complete
-current: "All 6 milestones verified: V10/v2/v5 runtime, 15-contract role guard, 42-command ci:all pass (13f78a43) and source-bound BW/Vision qualification receipts."
-next: "None (complete; v1 archive/companion readers and all Blue Whale operational holds remain preserved)."
+status: active
+current: "V10/v2/v5 and role guard pass; integrated ci:all passed (63803f3e); PR/merge closeout remains."
+next: "Merge the reviewed PR and verify closeout; preserve v1 readers and all Blue Whale holds."
 updated: "2026-10-27"
 ---
 
@@ -239,3 +239,47 @@ Final integrated verification and source-bound qualification are now complete:
   `curated-receipt.json` SHA-256: `52bcfdfdf5e719f9ed572426787e49d6d9248ff742dc9dc944f0dc05acf25f4c`).
   Historical dated receipts remain untouched, v1 archive and companion readers remain preserved
   for durability forever, and all Blue Whale production/native/Owner F holds remain strictly held.
+
+## Rebased integrated closeout — 2026-10-27
+
+The earlier `13f78a43-3734-47dc-8b98-41de378607f6` full-gate receipt and source-bound Vision/Blue
+Whale qualifications remain historical evidence for the pre-rebase candidate and unchanged Chronos
+source. After rebase onto `22bd011f0c9c0bcc93562265a512462e0d174832`, exact `npm run ci:all` run
+`bc966cae-5d4f-4f04-942a-50dfb4f02f3e` ran all 42 blocking commands for candidate tree
+`8b6d0601ceb56b9cccc64cf0484f1d8c58d9368e` but failed the final candidate identity comparison and
+withheld its receipt. It is not acceptance evidence for the current integrated candidate.
+
+The resulting corrections are confined to Gandalf local-CI candidate identity checks and browser/smoke
+fixture backup staging isolation; no Chronos schema, runtime, migration, qualification source, database,
+backup, or live observation data was changed. Parent-run candidate/pre-push suites pass **70/70** and
+browser isolation passes **24/24**; the OpenAI Sol source review approved both corrections. The final
+integrated gate and PR/merge closeout remain pending. V1 backup readers and all Blue Whale operational
+holds remain unchanged.
+
+## Read-only reporter side-effect correction (2026-10-27)
+
+Final integrated review reproduced a write-side effect in `scripts/report-data-versions.js`: opening
+a WAL-mode source with SQLite `{ readonly: true }` created `-shm` and `-wal` sidecars. The reporter now
+validates a regular non-symlink DB, refuses inspection when `-wal`, `-shm`, or `-journal` sidecars are
+present, copies a stable sidecar-free offline DB into a private temporary snapshot, opens only that
+copy, and attempts cleanup in `finally`. It reports a sanitized error for sidecar presence or source
+mutation; it does not use `immutable=1`. The synthetic WAL regression verifies source directory
+entries, bytes, and modes are unchanged; sidecar, symlink, non-regular, and source-mutation cases also
+fail closed. Parent focused verification passes **36/36**, ESLint passes, and OpenAI Sol approved the
+correction. No live DB or observation data was opened or modified.
+
+The latest exact full-gate attempt was `d45c4675-1d9b-470a-a084-a9dcc940ec72`; Node validation stopped
+on a missing command-scoped Git identity in a candidate mutation test, so no receipt was published.
+That test is corrected and its focused suite passes **70/70**. Final integrated gate and PR/merge
+closeout remain pending; historical receipts and all Blue Whale holds remain unchanged.
+
+## Integrated gate pass (2026-10-27)
+
+The corrected implementation candidate passed all **42 blocking commands** in exact
+`TMPDIR=/home/keeper/.cache/gaia-gate-trial npm run ci:all`, receipt
+`63803f3e-a3f6-4c2e-947f-679b96ece031` (candidate tree
+`2e97cf001049eb4e0401cccb87f8ad31bdddf6f5`, source digest
+`dd7be3e981d81fc80adb478f5b89dcc9263782fcf41d9bf5dbf01bf2714c22b0`). This gate includes the
+reviewed Chronos reporter correction; the subsequent status/index refresh is documentation-only and
+the pre-push gate remains required to bind the exact final commit. No live DB, backup, or observation
+data was opened or modified.

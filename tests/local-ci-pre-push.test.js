@@ -332,6 +332,52 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
       }
     });
 
+    it('builtin pre-push verifiedCandidate reuse invokes normal candidate capture and rejects mutation at/within final resolveToolset boundary', async () => {
+      const fullGate = require('../scripts/local-ci/full-gate');
+      const candidateInputs = require('../scripts/local-ci/candidate-inputs');
+      const originalCapture = candidateInputs.captureCandidate;
+      const validToolset = () => ({
+        toolchainDigest: 'tools',
+        dependencyDigest: 'deps',
+        environment: candidateInputs.gateEnvironment({ PATH: '/usr/bin:/bin' })
+      });
+      const captureSpy = jest.spyOn(candidateInputs, 'captureCandidate').mockImplementation((...args) => {
+        const options = args[0] || {};
+        return originalCapture({
+          resolveToolset: validToolset,
+          ...options
+        });
+      });
+      const gateSpy = jest.spyOn(fullGate, 'ensureFullGate').mockImplementation(async opts => {
+        const mutatingToolset = () => {
+          fs.writeFileSync(path.join(cwd, 'source.js'), 'mutated during resolveToolset\n');
+          git('add', 'source.js');
+          return validToolset();
+        };
+        const verified = candidateInputs.captureCandidate({
+          cwd: opts.cwd,
+          resolveToolset: mutatingToolset
+        });
+        return {
+          success: true,
+          candidateTree: verified.candidateTree,
+          fingerprint: verified.fingerprint,
+          verifiedCandidate: verified
+        };
+      });
+      try {
+        await expect(runPrePush({
+          cwd,
+          input: update(),
+          contextChecksImpl: async () => ({ ok: true })
+        })).rejects.toThrow(/Candidate source, index, HEAD, or comparison base changed during toolset resolution/);
+        expect(gateSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        captureSpy.mockRestore();
+        gateSpy.mockRestore();
+      }
+    });
+
     it('rejects index mutation between pre-push start and gate', async () => {
       const initialCandidate = capture({ cwd });
       const contextMutateIndex = jest.fn(async () => {

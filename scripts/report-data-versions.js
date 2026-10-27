@@ -15,6 +15,7 @@
 // - Never emits tokens, secrets, credentials, resident care text, or raw observation rows.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const Database = require('better-sqlite3');
 const { readZipEntryBuffer } = require('../lib/archive-helper');
@@ -43,13 +44,82 @@ function assertNoWriteFlags(args = []) {
   }
 }
 
+function hasDatabaseSidecars(dbPath) {
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    try {
+      fs.lstatSync(`${dbPath}${suffix}`);
+      return true;
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function inspectAuthorityDatabase(dbPath) {
-  if (!dbPath || !fs.existsSync(dbPath)) {
+  if (!dbPath || typeof dbPath !== 'string') {
     return { exists: false, error: 'Database file not found' };
   }
 
-  const db = new Database(dbPath, { readonly: true, fileMustExist: true });
+  let statBefore;
   try {
+    statBefore = fs.lstatSync(dbPath);
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) {
+      return { exists: false, error: 'Database file not found' };
+    }
+    return { exists: true, error: 'DATABASE_INSPECTION_FAILED' };
+  }
+
+  if (statBefore.isSymbolicLink() || !statBefore.isFile()) {
+    return { exists: true, error: 'INVALID_DATABASE_FILE' };
+  }
+
+  if (hasDatabaseSidecars(dbPath)) {
+    return { exists: true, error: 'SQLITE_SIDECARS_PRESENT' };
+  }
+
+  let tempDir = null;
+  let db = null;
+  try {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'authority-snapshot-'));
+    try {
+      fs.chmodSync(tempDir, 0o700);
+    } catch (_) {}
+
+    const snapshotPath = path.join(tempDir, 'snapshot.db');
+    fs.copyFileSync(dbPath, snapshotPath);
+    try {
+      fs.chmodSync(snapshotPath, 0o600);
+    } catch (_) {}
+
+    let statAfter;
+    try {
+      statAfter = fs.lstatSync(dbPath);
+    } catch (_) {
+      return { exists: true, error: 'SOURCE_DATABASE_MUTATED' };
+    }
+
+    if (
+      statBefore.dev !== statAfter.dev ||
+      statBefore.ino !== statAfter.ino ||
+      statBefore.size !== statAfter.size ||
+      statBefore.mtimeMs !== statAfter.mtimeMs ||
+      statBefore.ctimeMs !== statAfter.ctimeMs ||
+      statBefore.mode !== statAfter.mode ||
+      statAfter.isSymbolicLink() ||
+      !statAfter.isFile()
+    ) {
+      return { exists: true, error: 'SOURCE_DATABASE_MUTATED' };
+    }
+
+    if (hasDatabaseSidecars(dbPath)) {
+      return { exists: true, error: 'SQLITE_SIDECARS_PRESENT' };
+    }
+
+    db = new Database(snapshotPath, { readonly: true, fileMustExist: true });
     const userVersion = db.pragma('user_version', { simple: true });
     const applicationId = db.pragma('application_id', { simple: true });
     const quickCheck = db.pragma('quick_check', { simple: true });
@@ -79,8 +149,19 @@ function inspectAuthorityDatabase(dbPath) {
       view_count: viewCount,
       v10_fingerprint_match: v10FingerprintMatch
     };
+  } catch (_) {
+    return { exists: true, error: 'DATABASE_INSPECTION_FAILED' };
   } finally {
-    db.close();
+    if (db) {
+      try {
+        db.close();
+      } catch (_) {}
+    }
+    if (tempDir) {
+      try {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      } catch (_) {}
+    }
   }
 }
 

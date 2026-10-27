@@ -18,14 +18,16 @@ const {
   initializeWorkspaceDirectories,
   buildInertIsolatedEnv,
   safeRemoveWorkspace,
-  signalPid
+  signalPid,
+  isWithinWorkspace
 } = require('./helpers/gandalf-browser-fixture');
 
 const {
   spawnWorkerServer,
   smokeServerWorkerFixture,
   stopWorkerServer,
-  isPidAlive
+  isPidAlive,
+  isWithinWorkspace: smokeIsWithinWorkspace
 } = require('./smoke/smoke-server-fixture');
 
 const { seedTrendsWorkspace } = require('./smoke/trends-loading-helpers');
@@ -125,7 +127,7 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
   });
 
   describe('Isolated state roots, PID ownership, and safe cleanup', () => {
-    test('initializeWorkspaceDirectories creates all 7 sibling authority and install roots inside workspace', () => {
+    test('initializeWorkspaceDirectories creates all sibling authority, install, and backup staging roots inside workspace', () => {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gandalf-test-dirs-'));
       try {
         const dirs = initializeWorkspaceDirectories(tmp, 'test-setup-token');
@@ -136,6 +138,10 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
         expect(fs.existsSync(dirs.evergreenInstallationStateDir)).toBe(true);
         expect(fs.existsSync(dirs.sensorAuthorityDir)).toBe(true);
         expect(fs.existsSync(dirs.uploadStagingDir)).toBe(true);
+        expect(fs.existsSync(dirs.backupExportStagingDir)).toBe(true);
+        expect(fs.existsSync(dirs.backupRestoreStagingDir)).toBe(true);
+        expect(fs.statSync(dirs.backupExportStagingDir).mode & 0o777).toBe(0o700);
+        expect(fs.statSync(dirs.backupRestoreStagingDir).mode & 0o777).toBe(0o700);
 
         const tokenContent = fs.readFileSync(path.join(dirs.notesDir, 'setup-token.txt'), 'utf8');
         expect(tokenContent.trim()).toBe('test-setup-token');
@@ -172,6 +178,8 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       expect(env.EVERGREEN_INSTALLATION_STATE_DIR).toBe(path.join(tmp, 'evergreen-installation-state'));
       expect(env.SENSOR_AUTHORITY_DIR).toBe(path.join(tmp, 'sensor-authority'));
       expect(env.UPLOAD_STAGING_DIR).toBe(path.join(tmp, 'upload-staging'));
+      expect(env.BACKUP_EXPORT_STAGING_DIR).toBe(path.join(tmp, 'backup-export-staging'));
+      expect(env.BACKUP_RESTORE_STAGING_DIR).toBe(path.join(tmp, 'backup-restore-staging'));
 
       // Inactive host mappings
       expect(env.NOTES_HOST_DIR).toBe('');
@@ -307,6 +315,418 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
     });
+
+    test('callers cannot override BACKUP_EXPORT_STAGING_DIR or BACKUP_RESTORE_STAGING_DIR to paths outside workspace', async () => {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gandalf-override-test-'));
+      try {
+        expect(() => initializeWorkspaceDirectories(tmp, 'token', {
+          backupExportStagingDir: '/tmp/outside-export'
+        })).toThrow(/outside workspace/);
+
+        expect(() => initializeWorkspaceDirectories(tmp, 'token', {
+          backupRestoreStagingDir: '/tmp/outside-restore'
+        })).toThrow(/outside workspace/);
+
+        expect(() => buildInertIsolatedEnv({
+          port: 3399,
+          instanceToken: 'token',
+          workspaceDir: tmp,
+          notesDir: path.join(tmp, 'notes'),
+          timelapseDir: path.join(tmp, 'timelapse'),
+          demoNotesDir: path.join(tmp, 'demo-notes'),
+          residentProfileAuthorityDir: path.join(tmp, 'resident-profile-authority'),
+          evergreenInstallationStateDir: path.join(tmp, 'evergreen-installation-state'),
+          sensorAuthorityDir: path.join(tmp, 'sensor-authority'),
+          uploadStagingDir: path.join(tmp, 'upload-staging'),
+          envOverrides: { BACKUP_EXPORT_STAGING_DIR: '/etc/unsafe-staging' }
+        })).toThrow(/outside workspace/);
+
+        expect(() => buildInertIsolatedEnv({
+          port: 3399,
+          instanceToken: 'token',
+          workspaceDir: tmp,
+          notesDir: path.join(tmp, 'notes'),
+          timelapseDir: path.join(tmp, 'timelapse'),
+          demoNotesDir: path.join(tmp, 'demo-notes'),
+          residentProfileAuthorityDir: path.join(tmp, 'resident-profile-authority'),
+          evergreenInstallationStateDir: path.join(tmp, 'evergreen-installation-state'),
+          sensorAuthorityDir: path.join(tmp, 'sensor-authority'),
+          uploadStagingDir: path.join(tmp, 'upload-staging'),
+          envOverrides: { BACKUP_RESTORE_STAGING_DIR: '/etc/unsafe-restore' }
+        })).toThrow(/outside workspace/);
+
+        await expect(
+          spawnWorkerServer({
+            workspaceDir: tmp,
+            notesDir: path.join(tmp, 'notes'),
+            timelapseDir: path.join(tmp, 'timelapse'),
+            env: { BACKUP_EXPORT_STAGING_DIR: '/tmp/outside-export-smoke' }
+          })
+        ).rejects.toThrow(/outside workspace/);
+
+        await expect(
+          spawnWorkerServer({
+            workspaceDir: tmp,
+            notesDir: path.join(tmp, 'notes'),
+            timelapseDir: path.join(tmp, 'timelapse'),
+            env: { BACKUP_RESTORE_STAGING_DIR: '/tmp/outside-restore-smoke' }
+          })
+        ).rejects.toThrow(/outside workspace/);
+
+        // Symlinked intermediate path inside workspace pointing outside
+        const intermediateSymlink = path.join(tmp, 'symlink-parent');
+        fs.symlinkSync(os.tmpdir(), intermediateSymlink);
+        expect(isWithinWorkspace(tmp, path.join(intermediateSymlink, 'child-staging'))).toBe(false);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    });
+
+    test('rejects symlink-plus-parent-traversal staging paths before touching foreign roots', async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gandalf-link-parent-escape-'));
+      const workspaceDir = path.join(root, 'workspace');
+      const foreignExportRoot = path.join(root, 'foreign-export');
+      const foreignRestoreRoot = path.join(root, 'foreign-restore');
+      const foreignExportStaging = path.join(foreignExportRoot, 'backup-export-staging');
+      const foreignRestoreStaging = path.join(foreignRestoreRoot, 'backup-restore-staging');
+
+      try {
+        fs.mkdirSync(workspaceDir);
+        fs.mkdirSync(path.join(foreignExportRoot, 'child'), { recursive: true });
+        fs.mkdirSync(path.join(foreignRestoreRoot, 'child'), { recursive: true });
+        fs.mkdirSync(foreignExportStaging, { recursive: true, mode: 0o750 });
+        fs.mkdirSync(foreignRestoreStaging, { recursive: true, mode: 0o750 });
+        fs.chmodSync(foreignExportStaging, 0o750);
+        fs.chmodSync(foreignRestoreStaging, 0o750);
+
+        const exportSentinel = path.join(foreignExportStaging, 'backup-export-link-parent.zip.tmp');
+        const restoreSentinel = path.join(foreignRestoreStaging, 'restore-upload-cccccccccccccccccccccccccccccccc.tmp');
+        fs.writeFileSync(exportSentinel, 'export-link-parent-sentinel', { mode: 0o640 });
+        fs.writeFileSync(restoreSentinel, 'restore-link-parent-sentinel', { mode: 0o640 });
+        const before = {
+          exportDirMode: fs.statSync(foreignExportStaging).mode & 0o777,
+          restoreDirMode: fs.statSync(foreignRestoreStaging).mode & 0o777,
+          exportSentinelMode: fs.statSync(exportSentinel).mode & 0o777,
+          restoreSentinelMode: fs.statSync(restoreSentinel).mode & 0o777
+        };
+
+        fs.symlinkSync(path.join(foreignExportRoot, 'child'), path.join(workspaceDir, 'export-link'));
+        fs.symlinkSync(path.join(foreignRestoreRoot, 'child'), path.join(workspaceDir, 'restore-link'));
+        const traversalExport = `${workspaceDir}/export-link/../backup-export-staging`;
+        const traversalRestore = `${workspaceDir}/restore-link/../backup-restore-staging`;
+        expect(path.resolve(traversalExport)).toBe(path.join(workspaceDir, 'backup-export-staging'));
+        expect(path.resolve(traversalRestore)).toBe(path.join(workspaceDir, 'backup-restore-staging'));
+        expect(isWithinWorkspace(workspaceDir, traversalExport)).toBe(false);
+        expect(isWithinWorkspace(workspaceDir, traversalRestore)).toBe(false);
+        expect(smokeIsWithinWorkspace(workspaceDir, traversalExport)).toBe(false);
+        expect(smokeIsWithinWorkspace(workspaceDir, traversalRestore)).toBe(false);
+
+        expect(() => initializeWorkspaceDirectories(workspaceDir, 'token', {
+          backupExportStagingDir: traversalExport
+        })).toThrow(/outside workspace/);
+        expect(() => initializeWorkspaceDirectories(workspaceDir, 'token', {
+          backupRestoreStagingDir: traversalRestore
+        })).toThrow(/outside workspace/);
+        await expect(spawnIsolatedServer({ workspaceDir, env: { BACKUP_EXPORT_STAGING_DIR: traversalExport } }))
+          .rejects.toThrow(/outside workspace/);
+        await expect(spawnIsolatedServer({ workspaceDir, env: { BACKUP_RESTORE_STAGING_DIR: traversalRestore } }))
+          .rejects.toThrow(/outside workspace/);
+
+        const notesDir = path.join(workspaceDir, 'notes');
+        const timelapseDir = path.join(workspaceDir, 'timelapse');
+        await expect(spawnWorkerServer({ workspaceDir, notesDir, timelapseDir,
+          env: { BACKUP_EXPORT_STAGING_DIR: traversalExport } })).rejects.toThrow(/outside workspace/);
+        await expect(spawnWorkerServer({ workspaceDir, notesDir, timelapseDir,
+          env: { BACKUP_RESTORE_STAGING_DIR: traversalRestore } })).rejects.toThrow(/outside workspace/);
+
+        expect(fs.readFileSync(exportSentinel, 'utf8')).toBe('export-link-parent-sentinel');
+        expect(fs.readFileSync(restoreSentinel, 'utf8')).toBe('restore-link-parent-sentinel');
+        expect(fs.statSync(foreignExportStaging).mode & 0o777).toBe(before.exportDirMode);
+        expect(fs.statSync(foreignRestoreStaging).mode & 0o777).toBe(before.restoreDirMode);
+        expect(fs.statSync(exportSentinel).mode & 0o777).toBe(before.exportSentinelMode);
+        expect(fs.statSync(restoreSentinel).mode & 0o777).toBe(before.restoreSentinelMode);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test('rejects default staging-directory symlink pointing outside workspace and preserves foreign sentinels and modes', async () => {
+      const foreignExportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-default-export-symlink-'));
+      const foreignRestoreDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-default-restore-symlink-'));
+      const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'gandalf-ws-default-symlink-'));
+
+      try {
+        fs.chmodSync(foreignExportDir, 0o750);
+        fs.chmodSync(foreignRestoreDir, 0o750);
+
+        const exportSentinel = path.join(foreignExportDir, 'backup-export-default.zip.tmp');
+        const restoreSentinel = path.join(foreignRestoreDir, 'restore-upload-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tmp');
+        fs.writeFileSync(exportSentinel, 'export-default-sentinel', { mode: 0o644 });
+        fs.writeFileSync(restoreSentinel, 'restore-default-sentinel', { mode: 0o644 });
+
+        const initialExportMode = fs.statSync(foreignExportDir).mode & 0o777;
+        const initialRestoreMode = fs.statSync(foreignRestoreDir).mode & 0o777;
+        const initialExportSentinelMode = fs.statSync(exportSentinel).mode & 0o777;
+        const initialRestoreSentinelMode = fs.statSync(restoreSentinel).mode & 0o777;
+
+        // Create default staging directory names as symlinks pointing to foreign paths
+        fs.symlinkSync(foreignExportDir, path.join(ws, 'backup-export-staging'));
+        fs.symlinkSync(foreignRestoreDir, path.join(ws, 'backup-restore-staging'));
+
+        // Gandalf fixture rejects default staging symlinks before chmod or launch
+        expect(() => initializeWorkspaceDirectories(ws)).toThrow(/outside workspace/);
+        await expect(spawnIsolatedServer({ workspaceDir: ws })).rejects.toThrow(/outside workspace/);
+
+        // Smoke fixture rejects default staging symlinks before chmod or launch
+        const notesDir = path.join(ws, 'notes');
+        const timelapseDir = path.join(ws, 'timelapse');
+        await expect(
+          spawnWorkerServer({
+            workspaceDir: ws,
+            notesDir,
+            timelapseDir
+          })
+        ).rejects.toThrow(/outside workspace/);
+
+        // Assert foreign sentinels and modes are completely untouched
+        expect(fs.existsSync(exportSentinel)).toBe(true);
+        expect(fs.readFileSync(exportSentinel, 'utf8')).toBe('export-default-sentinel');
+        expect(fs.statSync(exportSentinel).mode & 0o777).toBe(initialExportSentinelMode);
+        expect(fs.statSync(foreignExportDir).mode & 0o777).toBe(initialExportMode);
+
+        expect(fs.existsSync(restoreSentinel)).toBe(true);
+        expect(fs.readFileSync(restoreSentinel, 'utf8')).toBe('restore-default-sentinel');
+        expect(fs.statSync(restoreSentinel).mode & 0o777).toBe(initialRestoreSentinelMode);
+        expect(fs.statSync(foreignRestoreDir).mode & 0o777).toBe(initialRestoreMode);
+      } finally {
+        fs.rmSync(foreignExportDir, { recursive: true, force: true });
+        fs.rmSync(foreignRestoreDir, { recursive: true, force: true });
+        fs.rmSync(ws, { recursive: true, force: true });
+      }
+    });
+
+    test('rejects caller-provided in-workspace custom directory symlink pointing outside workspace and preserves foreign sentinels and modes', async () => {
+      const foreignExportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-custom-export-symlink-'));
+      const foreignRestoreDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-custom-restore-symlink-'));
+      const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'gandalf-ws-custom-symlink-'));
+
+      try {
+        fs.chmodSync(foreignExportDir, 0o750);
+        fs.chmodSync(foreignRestoreDir, 0o750);
+
+        const exportSentinel = path.join(foreignExportDir, 'backup-export-custom.zip.tmp');
+        const restoreSentinel = path.join(foreignRestoreDir, 'restore-upload-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.tmp');
+        fs.writeFileSync(exportSentinel, 'export-custom-sentinel', { mode: 0o644 });
+        fs.writeFileSync(restoreSentinel, 'restore-custom-sentinel', { mode: 0o644 });
+
+        const initialExportMode = fs.statSync(foreignExportDir).mode & 0o777;
+        const initialRestoreMode = fs.statSync(foreignRestoreDir).mode & 0o777;
+        const initialExportSentinelMode = fs.statSync(exportSentinel).mode & 0o777;
+        const initialRestoreSentinelMode = fs.statSync(restoreSentinel).mode & 0o777;
+
+        // Create custom in-workspace symlinks pointing to foreign paths
+        const customExportLink = path.join(ws, 'custom-export-link');
+        const customRestoreLink = path.join(ws, 'custom-restore-link');
+        fs.symlinkSync(foreignExportDir, customExportLink);
+        fs.symlinkSync(foreignRestoreDir, customRestoreLink);
+
+        // Gandalf fixture rejects in-workspace custom symlinks before chmod or launch
+        expect(() => initializeWorkspaceDirectories(ws, 'token', { backupExportStagingDir: customExportLink })).toThrow(/outside workspace/);
+        expect(() => initializeWorkspaceDirectories(ws, 'token', { backupRestoreStagingDir: customRestoreLink })).toThrow(/outside workspace/);
+        await expect(spawnIsolatedServer({ workspaceDir: ws, env: { BACKUP_EXPORT_STAGING_DIR: customExportLink } })).rejects.toThrow(/outside workspace/);
+        await expect(spawnIsolatedServer({ workspaceDir: ws, env: { BACKUP_RESTORE_STAGING_DIR: customRestoreLink } })).rejects.toThrow(/outside workspace/);
+
+        // Smoke fixture rejects in-workspace custom symlinks before chmod or launch
+        const notesDir = path.join(ws, 'notes');
+        const timelapseDir = path.join(ws, 'timelapse');
+        await expect(
+          spawnWorkerServer({
+            workspaceDir: ws,
+            notesDir,
+            timelapseDir,
+            env: { BACKUP_EXPORT_STAGING_DIR: customExportLink }
+          })
+        ).rejects.toThrow(/outside workspace/);
+        await expect(
+          spawnWorkerServer({
+            workspaceDir: ws,
+            notesDir,
+            timelapseDir,
+            env: { BACKUP_RESTORE_STAGING_DIR: customRestoreLink }
+          })
+        ).rejects.toThrow(/outside workspace/);
+
+        // Assert foreign sentinels and modes are completely untouched
+        expect(fs.existsSync(exportSentinel)).toBe(true);
+        expect(fs.readFileSync(exportSentinel, 'utf8')).toBe('export-custom-sentinel');
+        expect(fs.statSync(exportSentinel).mode & 0o777).toBe(initialExportSentinelMode);
+        expect(fs.statSync(foreignExportDir).mode & 0o777).toBe(initialExportMode);
+
+        expect(fs.existsSync(restoreSentinel)).toBe(true);
+        expect(fs.readFileSync(restoreSentinel, 'utf8')).toBe('restore-custom-sentinel');
+        expect(fs.statSync(restoreSentinel).mode & 0o777).toBe(initialRestoreSentinelMode);
+        expect(fs.statSync(foreignRestoreDir).mode & 0o777).toBe(initialRestoreMode);
+      } finally {
+        fs.rmSync(foreignExportDir, { recursive: true, force: true });
+        fs.rmSync(foreignRestoreDir, { recursive: true, force: true });
+        fs.rmSync(ws, { recursive: true, force: true });
+      }
+    });
+
+    test('startup regression: foreign parent backup staging dirs and sweep sentinels are not swept by fixture servers', async () => {
+      const foreignExportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-export-staging-'));
+      const foreignRestoreDir = fs.mkdtempSync(path.join(os.tmpdir(), 'foreign-restore-staging-'));
+      fs.chmodSync(foreignExportDir, 0o700);
+      fs.chmodSync(foreignRestoreDir, 0o700);
+
+      // Sentinels matching server startup sweep patterns:
+      // sweepExportStagingDir unlinks: /^backup-export-.+\.zip(?:\.tmp)?$/ and removes scratch dir /^backup-export-.+\.d$/
+      const exportSentinelZipTmp = path.join(foreignExportDir, 'backup-export-sentinel.zip.tmp');
+      const exportSentinelZip = path.join(foreignExportDir, 'backup-export-sentinel.zip');
+      const exportSentinelScratch = path.join(foreignExportDir, 'backup-export-sentinel.d');
+      fs.writeFileSync(exportSentinelZipTmp, 'export-tmp-sentinel', { mode: 0o644 });
+      fs.writeFileSync(exportSentinelZip, 'export-zip-sentinel', { mode: 0o644 });
+      fs.mkdirSync(exportSentinelScratch, { recursive: true, mode: 0o755 });
+      const exportScratchInner = path.join(exportSentinelScratch, 'inner.txt');
+      fs.writeFileSync(exportScratchInner, 'scratch-inner', { mode: 0o644 });
+
+      // sweepRestoreStagingDir unlinks the exact upload and record-temp naming patterns.
+      const restoreSentinelUploadTmp = path.join(foreignRestoreDir, 'restore-upload-0123456789abcdef0123456789abcdef.tmp');
+      const restoreSentinelRecordTmp = path.join(foreignRestoreDir, 'restore-job-01234567-89ab-cdef-0123-456789abcdef.json.987.tmp');
+      fs.writeFileSync(restoreSentinelUploadTmp, 'restore-upload-sentinel', { mode: 0o644 });
+      fs.writeFileSync(restoreSentinelRecordTmp, 'restore-record-sentinel', { mode: 0o644 });
+
+      // Baseline permissions and modes
+      const initialExportTmpMode = fs.statSync(exportSentinelZipTmp).mode & 0o777;
+      const initialExportZipMode = fs.statSync(exportSentinelZip).mode & 0o777;
+      const initialExportDirMode = fs.statSync(foreignExportDir).mode & 0o777;
+      const initialRestoreUploadMode = fs.statSync(restoreSentinelUploadTmp).mode & 0o777;
+      const initialRestoreRecordMode = fs.statSync(restoreSentinelRecordTmp).mode & 0o777;
+      const initialRestoreDirMode = fs.statSync(foreignRestoreDir).mode & 0o777;
+
+      const prevExportVar = process.env.BACKUP_EXPORT_STAGING_DIR;
+      const prevRestoreVar = process.env.BACKUP_RESTORE_STAGING_DIR;
+
+      let gandalfServer = null;
+      let smokeServer = null;
+      let smokeWorkspaceDir = null;
+
+      try {
+        process.env.BACKUP_EXPORT_STAGING_DIR = foreignExportDir;
+        process.env.BACKUP_RESTORE_STAGING_DIR = foreignRestoreDir;
+
+        // 1. Boot Gandalf browser isolated auth server fixture
+        gandalfServer = await spawnIsolatedServer();
+        expect(typeof gandalfServer.port).toBe('number');
+        expect(isPidAlive(gandalfServer.serverPid)).toBe(true);
+
+        // Child env paths must be isolated to fixture workspace
+        expect(gandalfServer.backupExportStagingDir).toBe(path.join(gandalfServer.workspaceDir, 'backup-export-staging'));
+        expect(gandalfServer.backupRestoreStagingDir).toBe(path.join(gandalfServer.workspaceDir, 'backup-restore-staging'));
+        expect(gandalfServer.backupExportStagingDir).not.toBe(foreignExportDir);
+        expect(gandalfServer.backupRestoreStagingDir).not.toBe(foreignRestoreDir);
+        expect(fs.existsSync(gandalfServer.backupExportStagingDir)).toBe(true);
+        expect(fs.existsSync(gandalfServer.backupRestoreStagingDir)).toBe(true);
+        expect(fs.statSync(gandalfServer.backupExportStagingDir).mode & 0o777).toBe(0o700);
+        expect(fs.statSync(gandalfServer.backupRestoreStagingDir).mode & 0o777).toBe(0o700);
+
+        try {
+          const gandalfEnviron = fs.readFileSync(`/proc/${gandalfServer.serverPid}/environ`, 'utf8');
+          const entries = gandalfEnviron.split('\0').reduce((acc, str) => {
+            const idx = str.indexOf('=');
+            if (idx !== -1) acc[str.slice(0, idx)] = str.slice(idx + 1);
+            return acc;
+          }, {});
+          expect(entries.BACKUP_EXPORT_STAGING_DIR).toBe(gandalfServer.backupExportStagingDir);
+          expect(entries.BACKUP_RESTORE_STAGING_DIR).toBe(gandalfServer.backupRestoreStagingDir);
+          expect(entries.BACKUP_EXPORT_STAGING_DIR).not.toBe(foreignExportDir);
+          expect(entries.BACKUP_RESTORE_STAGING_DIR).not.toBe(foreignRestoreDir);
+        } catch (_) {
+          // Fall back gracefully if /proc is not available in restricted container
+        }
+
+        // 2. Boot smoke worker server fixture
+        smokeWorkspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-worker-sentinel-'));
+        const smokeNotesDir = path.join(smokeWorkspaceDir, 'notes');
+        const smokeTimelapseDir = path.join(smokeWorkspaceDir, 'timelapse');
+        fs.mkdirSync(smokeNotesDir, { recursive: true });
+        fs.mkdirSync(smokeTimelapseDir, { recursive: true });
+
+        smokeServer = await spawnWorkerServer({
+          notesDir: smokeNotesDir,
+          timelapseDir: smokeTimelapseDir,
+          workspaceDir: smokeWorkspaceDir
+        });
+        expect(typeof smokeServer.port).toBe('number');
+        expect(isPidAlive(smokeServer.serverPid)).toBe(true);
+
+        // Child env paths must be isolated to smoke workspace
+        expect(smokeServer.backupExportStagingDir).toBe(path.join(smokeWorkspaceDir, 'backup-export-staging'));
+        expect(smokeServer.backupRestoreStagingDir).toBe(path.join(smokeWorkspaceDir, 'backup-restore-staging'));
+        expect(smokeServer.backupExportStagingDir).not.toBe(foreignExportDir);
+        expect(smokeServer.backupRestoreStagingDir).not.toBe(foreignRestoreDir);
+        expect(fs.existsSync(smokeServer.backupExportStagingDir)).toBe(true);
+        expect(fs.existsSync(smokeServer.backupRestoreStagingDir)).toBe(true);
+        expect(fs.statSync(smokeServer.backupExportStagingDir).mode & 0o777).toBe(0o700);
+        expect(fs.statSync(smokeServer.backupRestoreStagingDir).mode & 0o777).toBe(0o700);
+
+        try {
+          const smokeEnviron = fs.readFileSync(`/proc/${smokeServer.serverPid}/environ`, 'utf8');
+          const entries = smokeEnviron.split('\0').reduce((acc, str) => {
+            const idx = str.indexOf('=');
+            if (idx !== -1) acc[str.slice(0, idx)] = str.slice(idx + 1);
+            return acc;
+          }, {});
+          expect(entries.BACKUP_EXPORT_STAGING_DIR).toBe(smokeServer.backupExportStagingDir);
+          expect(entries.BACKUP_RESTORE_STAGING_DIR).toBe(smokeServer.backupRestoreStagingDir);
+          expect(entries.BACKUP_EXPORT_STAGING_DIR).not.toBe(foreignExportDir);
+          expect(entries.BACKUP_RESTORE_STAGING_DIR).not.toBe(foreignRestoreDir);
+        } catch (_) {
+          // Fall back gracefully if /proc is not available in restricted container
+        }
+
+        // 3. Prove foreign files and modes are completely unchanged
+        expect(fs.existsSync(exportSentinelZipTmp)).toBe(true);
+        expect(fs.readFileSync(exportSentinelZipTmp, 'utf8')).toBe('export-tmp-sentinel');
+        expect(fs.statSync(exportSentinelZipTmp).mode & 0o777).toBe(initialExportTmpMode);
+
+        expect(fs.existsSync(exportSentinelZip)).toBe(true);
+        expect(fs.readFileSync(exportSentinelZip, 'utf8')).toBe('export-zip-sentinel');
+        expect(fs.statSync(exportSentinelZip).mode & 0o777).toBe(initialExportZipMode);
+
+        expect(fs.existsSync(exportSentinelScratch)).toBe(true);
+        expect(fs.existsSync(exportScratchInner)).toBe(true);
+        expect(fs.readFileSync(exportScratchInner, 'utf8')).toBe('scratch-inner');
+
+        expect(fs.statSync(foreignExportDir).mode & 0o777).toBe(initialExportDirMode);
+
+        expect(fs.existsSync(restoreSentinelUploadTmp)).toBe(true);
+        expect(fs.readFileSync(restoreSentinelUploadTmp, 'utf8')).toBe('restore-upload-sentinel');
+        expect(fs.statSync(restoreSentinelUploadTmp).mode & 0o777).toBe(initialRestoreUploadMode);
+
+        expect(fs.existsSync(restoreSentinelRecordTmp)).toBe(true);
+        expect(fs.readFileSync(restoreSentinelRecordTmp, 'utf8')).toBe('restore-record-sentinel');
+        expect(fs.statSync(restoreSentinelRecordTmp).mode & 0o777).toBe(initialRestoreRecordMode);
+
+        expect(fs.statSync(foreignRestoreDir).mode & 0o777).toBe(initialRestoreDirMode);
+      } finally {
+        if (prevExportVar === undefined) delete process.env.BACKUP_EXPORT_STAGING_DIR;
+        else process.env.BACKUP_EXPORT_STAGING_DIR = prevExportVar;
+
+        if (prevRestoreVar === undefined) delete process.env.BACKUP_RESTORE_STAGING_DIR;
+        else process.env.BACKUP_RESTORE_STAGING_DIR = prevRestoreVar;
+
+        if (gandalfServer) {
+          await gandalfServer.stop();
+        }
+        if (smokeServer) {
+          await stopWorkerServer(smokeServer.child, smokeWorkspaceDir, smokeServer.serverPid);
+        }
+
+        fs.rmSync(foreignExportDir, { recursive: true, force: true });
+        fs.rmSync(foreignRestoreDir, { recursive: true, force: true });
+      }
+    }, 45000);
   });
 
   describe('Smoke boot budget, collision handling, and environment restoration via real fixture', () => {
