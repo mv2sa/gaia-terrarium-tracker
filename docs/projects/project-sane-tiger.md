@@ -2,9 +2,11 @@
 project: "Sane Tiger"
 description: "Blocking quality gates and structural regression ratchets."
 status: complete
+availability: "not-applicable"
+availability_note: "Repository quality-gate engineering history, not an application capability; original gate counts are historical."
 current: "All quality-gate tiers shipped"
 next: "Keep blocking gates green"
-updated: "2026-07-12"
+updated: "2026-10-27"
 ---
 
 # Project Sane Tiger — Tracker

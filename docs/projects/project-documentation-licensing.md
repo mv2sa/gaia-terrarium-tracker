@@ -2,12 +2,20 @@
 project: "Documentation and Licensing"
 description: "Newcomer-friendly documentation, clearer validation guidance, and GPL-3.0-or-later licensing."
 status: complete
+availability: "not-applicable"
+availability_note: "Documentation and license maintenance, not an application capability; earlier availability statements are historical."
 current: "Delivered in this change set; acceptance pending exact integrated full gate, independent review, and merged-tree verification."
 next: "Owner or reviewer confirms the receipts recorded in the pull request; no further tracker edits are needed for receipts."
-updated: "2026-10-11"
+updated: "2026-10-27"
 ---
 
 # Project Documentation and Licensing — Execution Tracker
+
+> **Historical scope clarification — 2026-10-27.** The original documentation scope below
+> described Keeper AI as a proposal. Current source implements deterministic Reports and bounded,
+> optional Gemini review/follow-ups; those delivered slices are no longer proposal-only. The old
+> automated provider/report/care and resident-detection pipelines remain retired. Original scope
+> and acceptance narration is preserved verbatim below, not restated as current availability.
 
 ## Outcome
 

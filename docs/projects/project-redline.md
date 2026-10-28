@@ -2,9 +2,11 @@
 project: "Redline"
 description: "Accessible, consistent form validation error indication across all forms."
 status: complete
+availability: "current"
+availability_note: "Accessible inline validation, invalid-field indication and focus/error feedback remain in current form controls."
 current: "RL-03 Local Auth field-level validation shipped; all three milestones merged"
 next: "Maintain via DESIGN.md, /style-guide, and the design/visual regression gates"
-updated: "2026-07-21"
+updated: "2026-10-27"
 ---
 
 # Project Redline — Tracker

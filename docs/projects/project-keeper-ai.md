@@ -2,12 +2,21 @@
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
 status: active
+availability: "partial"
+availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
 current: "3.16.12 deployed healthy; Reports progress/yield/footer correction verified by 101 postchecks; #983 awaits Owner acceptance."
 next: "Owner reloads the affected device, checks the version footer and a 90-day Reports run; keep #983 open until accepted."
-updated: "2026-10-26"
+updated: "2026-10-27"
 ---
 
 # Project Keeper AI — Execution Tracker
+
+> **Implementation availability — assessed 2026-10-27.** Deterministic Reports and bounded,
+> optional Gemini evidence review/follow-ups are implemented (`routes/diagnostic.js`,
+> `routes/keeper-ai.js`, `lib/services/keeper-ai.js`). Review defaults off and requires setup,
+> validation, enablement and explicit send consent. Proposal/future-tense sections below preserve
+> earlier planning, not the availability of these delivered slices. Later roadmap items and Owner
+> acceptance remain separate; this assessment is not fresh deployment verification.
 
 ## 3.16.12 Reports correction deployed; Owner acceptance pending (#983, 2026-10-26)
 

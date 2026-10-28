@@ -3,6 +3,8 @@
 > **Historical.** The provider runtime this contract described was retired with Project Ecdysis
 > EX-01, and Project Oracle is closed. The document is retained as a historical record of the
 > provider-routing Settings surface and the generation-provenance pill; no live route renders it.
+> Current [optional Gemini review](keeper-ai-review.md) is separate from this retired multi-provider
+> pipeline and does not restore automated reports, image analysis or generated care advice.
 
 Feature-specific design/UI contract for Project Oracle's provider-routing Settings surface and the
 shared generation-provenance pill used across every AI-generated artifact. This extends the shared

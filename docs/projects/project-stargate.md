@@ -2,9 +2,11 @@
 project: "Stargate"
 description: "Transactional email verification and account recovery."
 status: paused
+availability: "optional"
+availability_note: "Transactional email/invitation recovery code exists; invited activation is default-off behind AUTH_V2_INVITED_ACTIVATION."
 current: "SG-01, SG-02a/b, SG-03, SG-04 merged; invited activation dormant behind default-off flag; activation gate paused."
 next: "Paused awaiting owner authorization to complete the release gate and enable AUTH_V2_INVITED_ACTIVATION."
-updated: "2026-10-02"
+updated: "2026-10-27"
 ---
 
 # Project Stargate — Execution Tracker

@@ -2,12 +2,20 @@
 project: "Oracle"
 description: "Provider-agnostic LLM routing and automation."
 status: complete
+availability: "retired"
+availability_note: "Multi-provider routing and automated image/report/care generation were removed; optional Gemini review is a separate implementation."
 current: "Closed 2026-09-22: the provider-agnostic LLM routing runtime was retired with Project Ecdysis EX-01; remaining Oracle feature/project docs are historical."
 next: "None. Historical Oracle docs are retained as decision records only."
-updated: "2026-09-22"
+updated: "2026-10-27"
 ---
 
 # Project Oracle — Tracker
+
+> **Retired — availability assessed 2026-10-27.** Oracle's provider adapters, routing, automated
+> analysis/report/care generation and operational controls no longer exist. Current deterministic
+> [Reports](../features/reports-workspace.md) and [optional Gemini review](../features/keeper-ai-review.md)
+> are separate implementations, not Oracle reactivation. The original history below is preserved;
+> its present-tense runtime and configuration descriptions are historical only.
 
 ## Superseding amendment — 2026-08-06
 

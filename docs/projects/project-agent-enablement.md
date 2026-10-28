@@ -2,9 +2,11 @@
 project: "Agent Enablement"
 description: "Reliable agent worktrees, validation concurrency, continuation, and repository guidance."
 status: paused
+availability: "not-applicable"
+availability_note: "Agent worktree and validation-process engineering history, not an application capability."
 current: "AE-00 plan frozen; AE-01 external-worktree and Jest discovery hygiene delivered; later milestones deferred."
 next: "Paused until the Owner authorizes AE-02 validation admission; keep heavy validation serialized meanwhile."
-updated: "2026-10-12"
+updated: "2026-10-27"
 ---
 
 # Project Agent Enablement — Execution Tracker

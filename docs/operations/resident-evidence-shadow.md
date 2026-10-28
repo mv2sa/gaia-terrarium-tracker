@@ -1,5 +1,11 @@
 # Resident evidence prospective shadow operations
 
+> **Retired — documentation reconciled 2026-10-27.** The resident-identity shadow pipeline,
+> environment controls, candidate writes and audit commands below no longer exist in the current
+> runtime. This original operations record is preserved as history, not activation guidance.
+> Raw camera photos and manual resident records remain available; local image-quality checks
+> cannot establish resident identity. See [Looking Glass](../projects/project-looking-glass.md).
+
 ## Safe default
 
 `RESIDENT_EVIDENCE_MODE=shadow` is the default. It keeps the provider-normalized

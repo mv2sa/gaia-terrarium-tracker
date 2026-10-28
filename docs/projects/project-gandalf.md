@@ -2,6 +2,8 @@
 project: "Gandalf"
 description: "Intelligent, cohesive local testing, early failures, flake detection and isolated owner previews."
 status: complete
+availability: "not-applicable"
+availability_note: "Contributor testing, gate and isolated-preview tooling, not a keeper-facing application capability."
 current: "GD-00–GD-07 merged in #1005; its exact PR tree passed ci:all; isolated toolset prep is verified."
 next: "None (complete; mirror launch stays fail-closed pending an immutable artifact and trusted verifier)."
 updated: "2026-10-27"

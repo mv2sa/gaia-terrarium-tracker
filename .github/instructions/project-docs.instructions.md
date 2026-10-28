@@ -14,3 +14,7 @@ applyTo: "docs/projects/**/*.md"
 - Keep `current` and `next` to 160 characters or fewer; they are concise index summaries, not
   milestone narratives.
 - Retain completed trackers as durable history.
+- Optional quoted `availability` and `availability_note` are a pair, separate from project status.
+  Use `current`, `optional`, `partial`, `retired`, `unimplemented`, or `not-applicable`, with a
+  single-line note of 160 characters or fewer. Missing classification means **Not assessed**;
+  completion alone never establishes that an implementation still exists.

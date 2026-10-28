@@ -2,9 +2,11 @@
 project: "Frontend Feature Ownership"
 description: "Decentralize feature event listeners and establish explicit frozen ports across app controls."
 status: complete
+availability: "not-applicable"
+availability_note: "Frontend module/control ownership refactoring and port contracts, not a separate keeper-facing feature."
 current: "3.9.2 deployed from 32c82017 (image f302fc40, format 2, healthy, 0 restarts); frontend control ownership and frozen ports live in production."
 next: "Maintain feature control contracts and regression coverage; execute keeper checks after refreshing the app."
-updated: "2026-10-03"
+updated: "2026-10-27"
 ---
 
 # Project Frontend Feature Ownership

@@ -2,9 +2,11 @@
 project: "Evergreen"
 description: "Resident lifecycle, keeper continuity, and a compatibility-safe Gaia rename."
 status: paused
+availability: "partial"
+availability_note: "Resident lifecycle and keeper-continuity features exist; the repository/product rename and remaining acceptance work stay held."
 current: "3.16.0/0e8cab93 deployed healthy; new_v2 canonical family (151 paths) and new-v1 snapshot verified; EV-05 owner acceptance/rename remain held."
 next: "Owner read-only header/splash/icon checks, separate EV-05 acceptance/rename decision, and primary staged-overlap reconciliation; unrelated holds stay."
-updated: "2026-10-19"
+updated: "2026-10-27"
 ---
 
 # Project Evergreen — Execution Tracker

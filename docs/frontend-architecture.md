@@ -76,9 +76,9 @@ in sync with `lib/generated/gaia-inline-mark.js`; see the [Gaia identity contrac
 | 3 | `public/css/03-cards-header.css` | Typography, glass cards, header, terrarium switcher, and page banners. |
 | 4 | `public/css/04-layout-sidebar-controls.css` | Main layout, sidebar sections, buttons, compact controls, upload drop zone (the retired Oracle provider settings are gone). |
 | 5 | `public/css/05-tabs-report.css` | Tab shells, sidebar navigation, and report-view basics. |
-| 6 | `public/css/06-observations-timeline.css` | Timeline cards, observation media, detection overlays, metrics, and bars. |
-| 7 | `public/css/07-uploads-gallery.css` | Upload gallery cards and sighting feedback CTA. |
-| 8 | `public/css/08-overlays-toast-sighting.css` | Lightbox, photo picker, system dialogs, toasts, spinners, last-sighting card. |
+| 6 | `public/css/06-observations-timeline.css` | Raw camera/upload images, capture-time captions and manual-note cards; no detection overlays. |
+| 7 | `public/css/07-uploads-gallery.css` | Timeline upload drop zone and upload controls; no sighting feedback. |
+| 8 | `public/css/08-overlays-toast-sighting.css` | Lightbox, system dialogs, toasts and spinners; historical filename does not imply last-sighting UI. |
 | 9 | `public/css/09-trends.css` | Trends charts, sensor telemetry cards, and trend style-guide samples. |
 | 10 | `public/css/10-settings-layout-forms.css` | Settings shell, subpage nav, form primitives, and basic controls. |
 | 11 | `public/css/11-settings-residents-care.css` | Resident roster, care profiles, reconciliation, schedules, and compact Settings actions. |
@@ -87,7 +87,7 @@ in sync with `lib/generated/gaia-inline-mark.js`; see the [Gaia identity contrac
 | 14 | `public/css/14-onboarding.css` | Onboarding wizard and demo callout. |
 | 15 | `public/css/15-modals-utilities.css` | Large content modal shell, file-upload utilities, responsive wizard utilities, and diagnostics. |
 | 16 | `public/css/16-style-guide.css` | Static `/style-guide` presentation helpers. |
-| 17 | `public/css/17-oracle-settings-responsive.css` | Reserved cascade slot; the retired AI provider (Oracle) settings styles were removed in EX-01. |
+| 17 | `public/css/17-oracle-settings-responsive.css` | Optional Gemini review and setup styles; historical filename, not the retired Oracle provider UI. |
 | 18 | `public/css/18-mind-eye.css` | Reserved cascade slot; the retired automated image review (Mind Eye) styles were removed in EX-01. |
 | 19 | `public/css/19-evergreen-legacy-profile.css` | Archived-resident legacy profile and protected export/restore flows. |
 | 20–24 | `public/css/20-sensor-assignment.css`, `public/css/21-sensor-technical-details.css`, `public/css/22-overview-timeline.css`, `public/css/23-resident-weights.css`, `public/css/24-settings-support.css` | Sensor assignment/technical details, retained Overview/Timeline, resident weights, and settings setup/validation, restore, and account-management support. |
@@ -108,8 +108,8 @@ When changing styles, edit the relevant partial and run `npm run build:frontend`
 | 7 | `public/html/07-tab-observations-uploads.html` | Observations and Uploads tab panes. |
 | 8 | `public/html/08-tab-trends.html` | Trends tab pane. |
 | 9 | `public/html/09-tab-settings-shell-setup-dashboard.html` | Settings tab open, settings shell, setup validation, and dashboard configuration subpage. |
-| 10 | `public/html/10-tab-settings-system-engine-oracle.html` | Reserved fragment; display preferences live in Dashboard Configuration and the retired AI provider (Oracle) UI is gone. |
-| 11 | `public/html/11-tab-settings-sensors-sighting-timelapse.html` | Sensor assignment, sighting detection, and timelapse configuration subpages. |
+| 10 | `public/html/10-tab-settings-system-engine-oracle.html` | Optional Gemini review setup, key/model/test and enablement controls; historical filename, not Oracle routing. |
+| 11 | `public/html/11-tab-settings-sensors-sighting-timelapse.html` | Sensor assignment and timelapse configuration; historical filename does not imply sighting detection. |
 | 12 | `public/html/12-tab-settings-residents-hardware-camera-soil.html` | Settings form open, residents, care profiles, hardware, camera setup, and soil subpages. |
 | 13 | `public/html/13-tab-settings-environment-schedules-crew.html` | Environment targets, lighting, water cycles, fans, cleanup crew, plant inventory, general instructions, and save/export actions; closes the settings form. |
 | 14 | `public/html/14-tab-settings-data-protection-support-manage.html` | Data protection, support & diagnostics, and manage-terrariums subpages; closes the settings container and tab pane. |

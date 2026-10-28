@@ -2,9 +2,11 @@
 project: "Timelapse Visual Polish"
 description: "Consistent Timelapse action links and compact, balanced collapsed date-range controls."
 status: complete
+availability: "current"
+availability_note: "Timelapse action links and compact custom-range disclosure styling remain implemented."
 current: "Issue #925 fixed and merged in #930; immutable 3.13.3 deployed healthy with source, environment and runtime boundaries verified."
 next: "Owner may hard-refresh Firefox Android and confirm final action/disclosure styling; unrelated primary-checkout reconciliation stays with its owner."
-updated: "2026-10-13"
+updated: "2026-10-27"
 ---
 
 # Timelapse Visual Polish — execution tracker

@@ -10,8 +10,18 @@ const INDEX_PATH = path.join(PROJECT_DIR, 'README.md');
 const INDEX_START = '<!-- project-index:start -->';
 const INDEX_END = '<!-- project-index:end -->';
 const REQUIRED_FIELDS = ['project', 'description', 'status', 'current', 'next', 'updated'];
+const OPTIONAL_FIELDS = ['availability', 'availability_note'];
+const ALLOWED_FIELDS = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 const VALID_STATUSES = new Set(['active', 'complete', 'paused', 'proposed']);
 const STATUS_SUMMARY_MAX_LENGTH = 160;
+const AVAILABILITY_LABELS = {
+  current: 'Current',
+  optional: 'Optional / gated',
+  partial: 'Partially retained',
+  retired: 'Retired',
+  unimplemented: 'Not implemented',
+  'not-applicable': 'Not a product feature'
+};
 
 function parseScalar(rawValue, field, fileName) {
   const raw = rawValue.trim();
@@ -41,7 +51,7 @@ function parseProjectMetadata(content, fileName) {
     const separator = line.indexOf(':');
     if (separator < 1) throw new Error(`${fileName}: invalid metadata line: ${line}`);
     const field = line.slice(0, separator).trim();
-    if (!REQUIRED_FIELDS.includes(field)) {
+    if (!ALLOWED_FIELDS.has(field)) {
       throw new Error(`${fileName}: unsupported metadata field: ${field}`);
     }
     if (Object.hasOwn(metadata, field)) {
@@ -54,6 +64,25 @@ function parseProjectMetadata(content, fileName) {
   if (missing.length) throw new Error(`${fileName}: missing metadata fields: ${missing.join(', ')}`);
   if (!VALID_STATUSES.has(metadata.status)) {
     throw new Error(`${fileName}: invalid project status: ${metadata.status}`);
+  }
+  const hasAvailability = Object.hasOwn(metadata, 'availability');
+  const hasAvailabilityNote = Object.hasOwn(metadata, 'availability_note');
+  if (hasAvailability !== hasAvailabilityNote) {
+    throw new Error(`${fileName}: availability and availability_note must be provided together`);
+  }
+  if (hasAvailability) {
+    if (!Object.hasOwn(AVAILABILITY_LABELS, metadata.availability)) {
+      throw new Error(`${fileName}: invalid availability: ${metadata.availability}`);
+    }
+    if (!metadata.availability_note.trim()) {
+      throw new Error(`${fileName}: availability_note must not be empty`);
+    }
+    if (/[\r\n]/.test(metadata.availability_note)) {
+      throw new Error(`${fileName}: availability_note must be a single line`);
+    }
+    if (metadata.availability_note.length > STATUS_SUMMARY_MAX_LENGTH) {
+      throw new Error(`${fileName}: availability_note must be ${STATUS_SUMMARY_MAX_LENGTH} characters or fewer`);
+    }
   }
   if (metadata.description.length > 100) {
     throw new Error(`${fileName}: description must be 100 characters or fewer`);
@@ -122,6 +151,15 @@ function displayStatus(status) {
   return status[0].toUpperCase() + status.slice(1);
 }
 
+function displayAvailability(availability) {
+  if (!availability) return 'Not assessed';
+  return AVAILABILITY_LABELS[availability] || 'Not assessed';
+}
+
+function displayAvailabilityNote(note) {
+  return note ? escapeTableCell(note) : '—';
+}
+
 function compareProjectNames(left, right) {
   if (left.project < right.project) return -1;
   if (left.project > right.project) return 1;
@@ -135,8 +173,8 @@ function renderProjectTable(projects) {
     INDEX_START,
     '## In progress',
     '',
-    '| Project | Description | Status | Current | Next | Updated | Canonical tracker |',
-    '| --- | --- | --- | --- | --- | --- | --- |'
+    '| Project | Description | Status | Availability | Availability note | Current | Next | Updated | Canonical tracker |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |'
   ];
   const activeRows = inProgress
     .sort(compareProjectNames)
@@ -144,6 +182,8 @@ function renderProjectTable(projects) {
       `| ${escapeTableCell(project.project)}`,
       escapeTableCell(project.description),
       escapeTableCell(displayStatus(project.status)),
+      escapeTableCell(displayAvailability(project.availability)),
+      displayAvailabilityNote(project.availability_note),
       escapeTableCell(project.current),
       escapeTableCell(project.next),
       escapeTableCell(project.updated),
@@ -153,14 +193,16 @@ function renderProjectTable(projects) {
     '',
     '## Completed archive',
     '',
-    '| Project | Description | Updated | Canonical tracker |',
-    '| --- | --- | --- | --- |'
+    '| Project | Description | Availability | Availability note | Updated | Canonical tracker |',
+    '| --- | --- | --- | --- | --- | --- |'
   ];
   const completedRows = completed
     .sort(compareProjectNames)
     .map(project => [
       `| ${escapeTableCell(project.project)}`,
       escapeTableCell(project.description),
+      escapeTableCell(displayAvailability(project.availability)),
+      displayAvailabilityNote(project.availability_note),
       escapeTableCell(project.updated),
       `[Project ${escapeTableCell(project.project)}](${project.fileName}) |`
     ].join(' | '));
@@ -219,7 +261,10 @@ if (require.main === module) {
 }
 
 module.exports = {
+  AVAILABILITY_LABELS,
   compareProjectNames,
+  displayAvailability,
+  displayAvailabilityNote,
   displayStatus,
   escapeTableCell,
   expectedIndex,

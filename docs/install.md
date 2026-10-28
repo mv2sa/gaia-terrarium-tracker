@@ -1,6 +1,6 @@
 # Install guide
 
-This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera and external sensors are optional; a first install can run in manual/app-only mode. No AI provider or credential setup is required, and the app runs no AI analysis.
+This guide starts Gaia Terrarium Tracker as a single Docker Compose app. Camera and external sensors are optional; a first install can run in manual/app-only mode. Deterministic Reports need no AI provider or credentials. Optional Gemini evidence review is disabled by default and requires explicit setup and a requested review.
 
 ## Prerequisites
 
@@ -25,7 +25,7 @@ Edit `.env` and review at least:
 | `APP_PASSWORD` / `SETUP_TOKEN` | `change-me` | Replace with local-only values; Local Auth persists its generated setup token under `NOTES_DIR`. |
 | `NOTES_HOST_DIR` | `./data/notes` | Keep project-local for a first install. |
 | `DEMO_NOTES_HOST_DIR` | `./data/demo-notes` | Keep the Arcadia demo's per-session synthetic workspaces separate from real notes. |
-| `TIMELAPSE_HOST_DIR` | `./data/timelapse` | Host-side camera upload root. Keep project-local for a first install, or set it to the existing folder where your camera/FTP/SFTP job already writes frames. |
+| `TIMELAPSE_HOST_DIR` | `./data/timelapse` | Host-side camera upload root. Keep project-local for a first install, or set it to the existing folder where your camera or external upload job writes frames. |
 | `TIMELAPSE_DIR` | `/data/timelapse` | In-container runtime path read by the app. Keep this matched to the Compose volume target unless you intentionally change both sides. |
 | `PI_API_URL` | blank | Legacy-named URL for a running external sensor-hub API. |
 
@@ -40,7 +40,7 @@ the rendered app container environment. It also refuses to deploy without the ch
 `.env`, preventing a disposable worktree from silently replacing the shared app with incomplete
 runtime configuration.
 
-Open `http://localhost:3003` or `http://<host-lan-name>:3003`. On a fresh install, the app should show the first terrarium setup wizard. Sensor telemetry and camera ingestion can be configured later; AI analysis and report generation are retired (the app shows raw photos, manual records, and sensor evidence).
+Open `http://localhost:3003` or `http://<host-lan-name>:3003`. On a fresh install, the app should show the first terrarium setup wizard. Sensor telemetry and camera ingestion can be configured later. The app presents raw photos, manual records, sensor evidence and [deterministic Reports](features/reports-workspace.md). The old automated image-analysis, report and care-generation pipelines are retired; [optional AI review](features/keeper-ai-review.md) is a separate, bounded, on-demand capability.
 
 ## Data locations
 
@@ -71,7 +71,7 @@ Backup/Restore implementation rules live in [Backup and restore semantics](backu
 
 ### Camera
 
-The tested camera path is a local camera/FTP/SFTP workflow that writes `.jpg` frames into:
+The camera path uses an externally managed upload or local-copy workflow that writes `.jpg` frames into:
 
 ```text
 TIMELAPSE_DIR/YYYY/MM/DD/*.jpg
@@ -79,7 +79,7 @@ TIMELAPSE_DIR/YYYY/MM/DD/*.jpg
 
 For Docker installs, point the camera or upload service at `TIMELAPSE_HOST_DIR` on the host. Docker Compose mounts that directory to `TIMELAPSE_DIR` inside the app container, and the app only reads the configured `TIMELAPSE_DIR` contract. Do not rely on old repository `timelapse/` folders or unconfigured fallback roots.
 
-For a first install, leave camera setup for later and create a terrarium with camera disabled. The hardware guide will expand the known-good Reolink path in a later Project Amora PR.
+For a first install, leave camera setup for later and create a terrarium with camera disabled. See the [camera contract](hardware/camera.md) for file requirements and Reolink FTP/FTPS limitations; guided transport setup is not implemented.
 
 ### External sensor hub
 

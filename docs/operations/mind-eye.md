@@ -1,5 +1,14 @@
 # Mind Eye operations
 
+> **Retired — documentation reconciled 2026-10-27.** The original operations record below describes
+> the removed Mind Eye analyzer, baselines, review/replay and rollout machinery. Its commands,
+> paths and modes are historical, not instructions for the current app. This notice supersedes
+> **the entire body below**, including earlier amendments claiming live in-app change-review
+> validation: that validation API/UI is also retired. Retained local
+> [media quality and default-on stabilization](../features/timelapse-media-quality.md), analysis
+> profile utilities and `GET /api/vision/camera-status` do not enable that runtime.
+> See the [retirement record](../projects/project-mind-eye.md) for scope.
+
 Project Mind Eye is deterministic monitoring support. It records measurements and review evidence;
 it does not diagnose, assert safety, identify an animal, or change environmental controls.
 

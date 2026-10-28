@@ -247,8 +247,8 @@ terrarium-notes/
 Raw camera history enumerates original frames, not inferred observation rows. Demo reads use the
 separate injected `demoCameraFramesForDate(tPaths, date)` adapter returning `{ path, mtime: Date }`
 without falling back to real camera roots. Uploads store originals without provider queues.
-Data Report telemetry retains the canonical #609 pipeline; historical AI-era material is download-only; no AI is generated today.
-Provider, report-generation and analysis schedulers are retired. Sensor-history sync and demo
+Data Report and Reports retain deterministic telemetry; optional, default-off [Gemini review](features/keeper-ai-review.md) uses explicit requests, not the historical AI pipeline.
+Old provider, automated report-generation and analysis schedulers are retired. Sensor-history sync and demo
 workspace cleanup remain; all retained scheduled/on-demand/recovery behavior shares its helpers.
 
 ## Module-load contract (tests assert this — do not break it)

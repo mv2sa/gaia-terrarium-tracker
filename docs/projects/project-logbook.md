@@ -2,9 +2,11 @@
 project: "Logbook"
 description: "Resident-linked keeper notes and an optional keeper-set resident weight target."
 status: complete
+availability: "current"
+availability_note: "Resident-linked keeper notes, revision history and keeper-set weight targets remain implemented."
 current: "Complete: 3.8.1 ships last-write-wins resident notes, the Add note button and the Enclosure option (LB-09), deployed healthy."
 next: "None. Follow-ups: measure live resident-note scan cost; resident length records in #842."
-updated: "2026-10-01"
+updated: "2026-10-27"
 ---
 
 # Project Logbook

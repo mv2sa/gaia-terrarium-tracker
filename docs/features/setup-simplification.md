@@ -49,9 +49,10 @@ moves elsewhere. Stale retest results cannot refresh a different terrarium's vie
 
 ## Informational privacy card
 
-**Privacy & Data Flow** appears after Support & Diagnostics in Data & Support. It is static,
-always readable on that page, and has no consent, withdrawal, network fetch, or storage action.
-The exact wording and historical protected-state exclusions live in
+**Historical EX-05 surface:** the former **Privacy & Data Flow** card appeared after Support &
+Diagnostics as static information, without consent, withdrawal, network fetch or storage actions.
+It is absent from current Settings. Optional Gemini review has separate data-use disclosures and
+consent controls; current data flow and historical protected-state exclusions live in
 [`../beta-privacy-notice.md`](../beta-privacy-notice.md).
 
 All examples use shared forest/glass tokens, native controls, visible keyboard focus, and

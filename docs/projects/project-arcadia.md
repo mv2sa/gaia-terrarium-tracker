@@ -2,12 +2,19 @@
 project: "Arcadia"
 description: "Polished, isolated, deterministic full-dashboard demo and E2E scenario."
 status: complete
+availability: "partial"
+availability_note: "Isolated synthetic Demo Mode remains; historical AI reports, sighting confirmations and analysis showcase surfaces were retired."
 current: "Merged in PR #195"
 next: "Regular maintenance"
-updated: "2026-07-13"
+updated: "2026-10-27"
 ---
 
 # Project Arcadia - Implementation Plan
+
+> **Partially retained — availability assessed 2026-10-27.** Session-scoped synthetic Demo Mode
+> remains implemented in `routes/demo.js` and the demo-scoping adapters. Historical analyzed
+> observations, AI reports, last-sighting and confirmation surfaces below were retired, not restored
+> by the current demo. The original plan and delivery history remain unchanged below.
 
 ## Problem and goal
 

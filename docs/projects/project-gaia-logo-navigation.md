@@ -2,9 +2,11 @@
 project: "Gaia Logo Navigation"
 description: "Reliable loading branding, a larger splash, and guarded header navigation to Overview."
 status: complete
+availability: "current"
+availability_note: "Startup branding and guarded header-logo navigation to Overview remain implemented; no fresh live acceptance claim."
 current: "Gaia 3.12.6 deployed healthy from b7b952d2; #908/#909 closed; exact local gates, image identity and protected mounts verified."
 next: "Keeper refresh and read-only navigation checks; retain rollback backup and prevent lower-version rollout over 3.12.6."
-updated: "2026-10-10"
+updated: "2026-10-27"
 ---
 
 # Gaia Logo Navigation

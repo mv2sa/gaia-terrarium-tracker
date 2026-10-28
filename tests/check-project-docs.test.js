@@ -1,7 +1,10 @@
 'use strict';
 
 const {
+  AVAILABILITY_LABELS,
   compareProjectNames,
+  displayAvailability,
+  displayAvailabilityNote,
   displayStatus,
   escapeTableCell,
   expectedIndex,
@@ -69,6 +72,70 @@ describe('project documentation index', () => {
     [
       'next must be 160 characters or fewer',
       validTracker.replace('ME-01', 'A'.repeat(STATUS_SUMMARY_MAX_LENGTH + 1))
+    ],
+    [
+      'availability and availability_note must be provided together',
+      validTracker.replace('status: active', 'status: active\navailability: "current"')
+    ],
+    [
+      'availability and availability_note must be provided together',
+      validTracker.replace('status: active', 'status: active\navailability_note: "Core engine active."')
+    ],
+    [
+      'invalid availability: unknown',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: "unknown"\navailability_note: "Unknown status."'
+      )
+    ],
+    [
+      'availability must be quoted',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: current\navailability_note: "Unquoted availability."'
+      )
+    ],
+    [
+      'availability_note must be quoted',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: "current"\navailability_note: unquoted'
+      )
+    ],
+    [
+      'availability_note must not be empty',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: "current"\navailability_note: ""'
+      )
+    ],
+    [
+      'availability_note must not be empty',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: "current"\navailability_note: "   "'
+      )
+    ],
+    [
+      'availability_note must be a single line',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: "current"\navailability_note: "first line\\nsecond line"'
+      )
+    ],
+    [
+      'availability_note must be a single line',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: "current"\navailability_note: "first line\\rsecond line"'
+      )
+    ],
+    [
+      'availability_note must be 160 characters or fewer',
+      validTracker.replace(
+        'status: active',
+        'status: active\navailability: "current"\navailability_note: "' + 'A'.repeat(STATUS_SUMMARY_MAX_LENGTH + 1) + '"'
+      )
     ]
   ])('rejects %s', (message, tracker) => {
     expect(() => parseProjectMetadata(tracker, 'tracker.md')).toThrow(message);
@@ -149,15 +216,15 @@ describe('project documentation index', () => {
       '<!-- project-index:start -->',
       '## In progress',
       '',
-      '| Project | Description | Status | Current | Next | Updated | Canonical tracker |',
-      '| --- | --- | --- | --- | --- | --- | --- |',
-      '| Zeta | Later project. | Paused | Waiting | Decide | 2026-07-12 | [Project Zeta](project-zeta.md) |',
+      '| Project | Description | Status | Availability | Availability note | Current | Next | Updated | Canonical tracker |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+      '| Zeta | Later project. | Paused | Not assessed | — | Waiting | Decide | 2026-07-12 | [Project Zeta](project-zeta.md) |',
       '',
       '## Completed archive',
       '',
-      '| Project | Description | Updated | Canonical tracker |',
-      '| --- | --- | --- | --- |',
-      '| Åland | Earlier project. | 2026-07-11 | [Project Åland](project-aland.md) |',
+      '| Project | Description | Availability | Availability note | Updated | Canonical tracker |',
+      '| --- | --- | --- | --- | --- | --- |',
+      '| Åland | Earlier project. | Not assessed | — | 2026-07-11 | [Project Åland](project-aland.md) |',
       '<!-- project-index:end -->'
     ].join('\n'));
   });
@@ -215,5 +282,171 @@ After
       logger
     })).toBe(true);
     expect(writeFileSync).toHaveBeenCalled();
+  });
+
+  test('parses paired availability and availability_note for all enums', () => {
+    const enumExpectations = [
+      ['current', 'Current'],
+      ['optional', 'Optional / gated'],
+      ['partial', 'Partially retained'],
+      ['retired', 'Retired'],
+      ['unimplemented', 'Not implemented'],
+      ['not-applicable', 'Not a product feature']
+    ];
+
+    expect(Object.keys(AVAILABILITY_LABELS)).toEqual(enumExpectations.map(([key]) => key));
+
+    for (const [key, label] of enumExpectations) {
+      expect(displayAvailability(key)).toBe(label);
+
+      const tracker = validTracker.replace(
+        'status: active',
+        `status: active\navailability: "${key}"\navailability_note: "Note for ${key}."`
+      );
+      const parsed = parseProjectMetadata(tracker, `project-${key}.md`);
+      expect(parsed.availability).toBe(key);
+      expect(parsed.availability_note).toBe(`Note for ${key}.`);
+    }
+
+    expect(displayAvailability()).toBe('Not assessed');
+    expect(displayAvailability(null)).toBe('Not assessed');
+    expect(displayAvailability(undefined)).toBe('Not assessed');
+    expect(displayAvailabilityNote('Production ready.')).toBe('Production ready.');
+    expect(displayAvailabilityNote()).toBe('—');
+    expect(displayAvailabilityNote(null)).toBe('—');
+  });
+
+  test('renders complete-but-retired project with visible availability and note', () => {
+    const rendered = renderProjectTable([
+      {
+        project: 'Legacy Auth',
+        description: 'Original homelab credentials system.',
+        status: 'complete',
+        availability: 'retired',
+        availability_note: 'Superseded by WebAuthn passkeys in Amora 2.0.',
+        current: 'Delivered',
+        next: 'None',
+        updated: '2026-06-01',
+        fileName: 'project-legacy-auth.md'
+      },
+      {
+        project: 'Licensing Audit',
+        description: 'GPL compliance audit and header normalization.',
+        status: 'complete',
+        availability: 'not-applicable',
+        availability_note: 'Governance and documentation audit; no code deliverable.',
+        current: 'Audit finished',
+        next: 'None',
+        updated: '2026-07-01',
+        fileName: 'project-licensing.md'
+      }
+    ]);
+
+    expect(rendered).toContain(
+      '| Legacy Auth | Original homelab credentials system. | Retired | Superseded by WebAuthn passkeys in Amora 2.0. | 2026-06-01 | [Project Legacy Auth](project-legacy-auth.md) |'
+    );
+    expect(rendered).toContain(
+      '| Licensing Audit | GPL compliance audit and header normalization. | Not a product feature | Governance and documentation audit; no code deliverable. | 2026-07-01 | [Project Licensing Audit](project-licensing.md) |'
+    );
+  });
+
+  test('renders mixed partial, optional, and unimplemented in-progress projects', () => {
+    const rendered = renderProjectTable([
+      {
+        project: 'Sensor Hub',
+        description: 'Multi-enclosure telemetry and outlet control.',
+        status: 'active',
+        availability: 'partial',
+        availability_note: 'Telemetry streaming live; remote plug control still bench testing.',
+        current: 'Bench test',
+        next: 'Field pilot',
+        updated: '2026-10-25',
+        fileName: 'project-sensor-hub.md'
+      },
+      {
+        project: 'Vision Models',
+        description: 'Optional on-demand vision review with local fallback.',
+        status: 'paused',
+        availability: 'optional',
+        availability_note: 'Disabled by default; requires explicit Owner API consent.',
+        current: 'Review gate',
+        next: 'Owner sign-off',
+        updated: '2026-10-20',
+        fileName: 'project-vision-models.md'
+      },
+      {
+        project: 'Auto Mist',
+        description: 'Automated humidity-triggered solenoid misting.',
+        status: 'proposed',
+        availability: 'unimplemented',
+        availability_note: 'Requirements draft under review; hardware not acquired.',
+        current: 'Specification',
+        next: 'Hardware selection',
+        updated: '2026-10-15',
+        fileName: 'project-auto-mist.md'
+      }
+    ]);
+
+    expect(rendered).toContain(
+      '| Sensor Hub | Multi-enclosure telemetry and outlet control. | Active | Partially retained | Telemetry streaming live; remote plug control still bench testing. | Bench test | Field pilot | 2026-10-25 | [Project Sensor Hub](project-sensor-hub.md) |'
+    );
+    expect(rendered).toContain(
+      '| Vision Models | Optional on-demand vision review with local fallback. | Paused | Optional / gated | Disabled by default; requires explicit Owner API consent. | Review gate | Owner sign-off | 2026-10-20 | [Project Vision Models](project-vision-models.md) |'
+    );
+    expect(rendered).toContain(
+      '| Auto Mist | Automated humidity-triggered solenoid misting. | Proposed | Not implemented | Requirements draft under review; hardware not acquired. | Specification | Hardware selection | 2026-10-15 | [Project Auto Mist](project-auto-mist.md) |'
+    );
+  });
+
+  test('escapes table cells including availability notes with pipe characters', () => {
+    const rendered = renderProjectTable([
+      {
+        project: 'Multi-Arch | Core',
+        description: 'AMD64 | ARM64 build matrix.',
+        status: 'active',
+        availability: 'current',
+        availability_note: 'Verified on Pi 4 | Pi 5 | x86_64 host.',
+        current: 'Matrix green',
+        next: 'CI optimization',
+        updated: '2026-10-27',
+        fileName: 'project-multi-arch.md'
+      }
+    ]);
+
+    expect(rendered).toContain(
+      '| Multi-Arch \\| Core | AMD64 \\| ARM64 build matrix. | Active | Current | Verified on Pi 4 \\| Pi 5 \\| x86_64 host. | Matrix green | CI optimization | 2026-10-27 | [Project Multi-Arch \\| Core](project-multi-arch.md) |'
+    );
+  });
+
+  test('reads project metadata with availability from staged Git tree', () => {
+    const stagedTracker = `---
+project: "Staged Feature"
+description: "Demonstrating staged availability parsing."
+status: active
+availability: "current"
+availability_note: "Live in container deployment."
+current: "Staged pass"
+next: "Production cutover"
+updated: "2026-10-27"
+---
+# Staged Feature
+`;
+    const execImpl = jest.fn()
+      .mockReturnValueOnce('docs/projects/project-staged.md\n')
+      .mockReturnValueOnce(stagedTracker);
+    const context = stagedContext(execImpl);
+
+    const projects = loadProjects(context);
+    expect(projects).toEqual([{
+      project: 'Staged Feature',
+      description: 'Demonstrating staged availability parsing.',
+      status: 'active',
+      availability: 'current',
+      availability_note: 'Live in container deployment.',
+      current: 'Staged pass',
+      next: 'Production cutover',
+      updated: '2026-10-27',
+      fileName: 'project-staged.md'
+    }]);
   });
 });

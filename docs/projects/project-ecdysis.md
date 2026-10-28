@@ -2,12 +2,23 @@
 project: "Ecdysis"
 description: "Gaia shedding unnecessary complexity."
 status: complete
+availability: "not-applicable"
+availability_note: "Simplification/retirement delivery history, not a single feature; current Reports and optional Gemini review are separate later work."
 current: "Closed 2026-09-21 after Gaia 3.0.0/3.0.1 shipped and EX-11 integrated verification passed; follow-up release 3.0.2 deployed 2026-09-22."
 next: "Non-blocking follow-ups tracked separately: GitHub Actions billing, a11y gaps."
-updated: "2026-09-22"
+updated: "2026-10-27"
 ---
 
 # Project Ecdysis: Gaia shedding unnecessary complexity
+
+> **Historical delivery record — reconciled 2026-10-27.** This completed simplification project
+> records retirement of the old automated analysis/report/provider pipelines. Later deterministic
+> [Reports](../features/reports-workspace.md) and [optional Gemini review](../features/keeper-ai-review.md)
+> are implemented separately; blanket no-report/no-AI language below records the earlier scope.
+> Original milestone, planning and delivery narration remains verbatim, including superseded
+> incomplete/planned status statements. This notice is not new deployment evidence.
+
+## Historical delivery record
 
 > **Bounded EX-01 Settings followup delivered and verified as 2.2.1.** The original 2.2.0
 > closeout landed through PR #644. Followup PR #645 and reservation PR #646 are merged; publication,

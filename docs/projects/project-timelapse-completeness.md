@@ -2,9 +2,11 @@
 project: "Timelapse Completeness"
 description: "Preserve selected timelapse frames and explain rendered range, exclusions, and sampling."
 status: complete
+availability: "current"
+availability_note: "Selected-frame preservation and rendered-range, exclusion and sampling explanations remain implemented."
 current: "3.12.7/393cff99 deployed with verified source, health and unchanged mounts/controls; owner acceptance unconfirmed."
 next: "Owner verifies a new dated video; retain rollback and let the primary checkout's owner reconcile its staged sensor work."
-updated: "2026-10-12"
+updated: "2026-10-27"
 ---
 
 # Timelapse Completeness — execution tracker

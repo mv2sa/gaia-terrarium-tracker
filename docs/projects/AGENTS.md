@@ -15,6 +15,10 @@ onboarding material; the [project index](README.md) is navigation only.
 - Every `project-<slug>.md` starts with the required frontmatter: `project`, `description`, `status`,
   `current`, `next`, `updated`. `description` is 100 characters or fewer; `current` and `next` are 160
   or fewer. `status` is one of `active`, `complete`, `paused`, `proposed`.
+- Implementation availability is separate from project progress. Optional quoted `availability`
+  and `availability_note` must be supplied together; the note is one line of 160 characters or fewer.
+  Values are `current`, `optional`, `partial`, `retired`, `unimplemented`, `not-applicable`.
+  Use source evidence, not completion status; omitted availability renders **Not assessed**.
 - Keep scope, decisions, dependencies, milestone ledgers, and evidence in the tracker body — never in
   the index. Preserve existing historical text verbatim when adding a new section.
 - After any metadata change, run `npm run update:project-index` and commit the regenerated

@@ -2,9 +2,11 @@
 project: "Keeper of Books"
 description: "Canonical repository documentation migration and cleanup."
 status: complete
+availability: "not-applicable"
+availability_note: "Repository documentation migration history, not an application capability."
 current: "Closed after PR #182"
 next: "None"
-updated: "2026-07-12"
+updated: "2026-10-27"
 ---
 
 # Project Keeper of Books — Tracker

@@ -2,12 +2,19 @@
 project: "Repository Context"
 description: "Scoped agent guidance, source navigation, and tracker execution briefs."
 status: complete
+availability: "not-applicable"
+availability_note: "Repository guidance/navigation engineering history, not an application capability."
 current: "In-repo RC-01–04 complete in this delivery milestone; no app deployment; RC-05 separately owned and authorized outside app."
 next: "Independent PR review, exact integrated full-gate acceptance, and merged-tree verification are required before delivery completion is accepted."
-updated: "2026-10-11"
+updated: "2026-10-27"
 ---
 
 # Project Repository Context — Execution Tracker
+
+> **Historical reference clarification — 2026-10-27.** References below to proposed Keeper AI
+> describe the original navigation benchmark and planning snapshot. Current source implements
+> deterministic Reports and optional Gemini review/follow-ups; retired CV remains retired. The
+> original benchmark and execution record are preserved, not current feature-availability claims.
 
 Reduce agent context cost and improve navigation through small, path-scoped guidance, a compact
 source-navigation page, and current execution briefs in non-completed trackers. This tracker is the

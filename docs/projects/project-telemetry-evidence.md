@@ -2,9 +2,11 @@
 project: "Telemetry Evidence"
 description: "Compile historical sensor evidence into downloadable reports."
 status: complete
+availability: "current"
+availability_note: "Deterministic sensor coverage, target excursions and event-response evidence remain in Data Report and Reports."
 current: "Release 2.1.36 is live with exclusion and event-response evidence verified"
 next: "None; retain evidence and address only newly scoped follow-up work"
-updated: "2026-09-06"
+updated: "2026-10-27"
 ---
 
 # Project Telemetry Evidence

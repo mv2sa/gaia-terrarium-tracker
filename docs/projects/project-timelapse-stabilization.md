@@ -2,9 +2,11 @@
 project: "Timelapse Stabilization"
 description: "Default-on selective render-stage 2D stabilization for timelapses using existing frame selections."
 status: complete
+availability: "current"
+availability_note: "Default-on selective render-stage stabilization exists with explicit opt-out/fallback; it is not retired automated CV analysis."
 current: "Live 3.12.6 verified (revision b7b952d): default-on selective stabilization shipped; 20 production module hashes match; worker smoke aligned 3 frames."
 next: "Keeper refresh and private comparison using the delivery instructions; preserve the unpublished 3.12.5 draft and prior evidence."
-updated: "2026-10-11"
+updated: "2026-10-27"
 ---
 
 # Project Timelapse Stabilization — Execution Tracker

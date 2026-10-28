@@ -2,9 +2,11 @@
 project: "Roadrunner"
 description: "Halve uncached local full-gate wall time without weakening any gate."
 status: complete
+availability: "not-applicable"
+availability_note: "Local validation performance engineering history, not an application capability or a current timing guarantee."
 current: "Complete: uncached full gate median 607 s vs 1276 s serial baseline (47.6%), three passing runs on f196baf8; released in 3.6.1."
 next: "None. RR-04 browser workers remain an optional follow-up if browser and visual stages become the bottleneck."
-updated: "2026-10-01"
+updated: "2026-10-27"
 ---
 
 # Project Roadrunner
