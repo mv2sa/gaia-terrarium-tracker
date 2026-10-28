@@ -52,4 +52,4 @@ which evidence is local, hosted, or deployed.
 
 Free software under the [GNU GPL v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
 [Licensing and third-party notices](THIRD_PARTY_NOTICES.md) cover the grant, attribution, and component
-exceptions; earlier MIT grants remain unchanged.
+exceptions.

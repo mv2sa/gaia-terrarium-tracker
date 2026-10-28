@@ -23,8 +23,6 @@ The GPL grant above covers the Project's first-party source code and documentati
 does not relicense independently licensed third-party components, such as vendored
 libraries, npm dependencies, fonts, images, or other assets. Those components stay
 under their own licenses and copyright notices.
-This change applies to the Project going forward and does not rewrite historical
-releases.
 
 ## Third-party components that retain their own license
 
