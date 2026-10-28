@@ -1,15 +1,30 @@
 ---
 project: "Documentation Accuracy"
 description: "Separate current capabilities from retired history and improve visual documentation entrances."
-status: active
+status: complete
 availability: "not-applicable"
 availability_note: "Documentation accuracy and navigation work; not an application feature."
-current: "Documentation and 39 classifications implemented; prior full gate passed; preflight guidance added and startup-diagnostics follow-up filed as #1007."
-next: "Validate the final candidate, commit and push the documentation branch as authorized; no merge or deployment is authorized."
+current: "Documentation, availability tooling and branded entrances delivered; published candidate passed all 42 gates; metadata closeout awaits merge validation."
+next: "Merge after the exact closeout gate and verify the merged tree. No deployment. Startup diagnostics remain separate in #1007."
 updated: "2026-10-28"
 ---
 
 # Documentation accuracy audit
+
+## Delivery closeout
+
+The documentation implementation, availability tooling and screenshot assets are delivered on the
+published branch in commit `dc121699e689d727fc7053572970a3bf82ec2427`. Independent review approved
+the implementation and subsequent preflight guidance. All 42 commands passed for published tree
+`93ebd122d35e961174dc7f4c563d6d08fedd355f`, with independently verified receipt
+`204b05da-316f-4cbe-970f-72725356ab66`.
+
+The owner authorized merging this documentation work on 2026-10-28; deployment remains explicitly
+excluded. `complete` records implementation delivery, not advance acceptance of these closeout
+metadata changes. Their exact final gate, PR merge and merged-tree verification are recorded in
+the pull request and owner handoff. The separate startup-diagnostics issue #1007 remains open.
+Earlier pending/publication statements below are the preserved execution history, not a current
+hold on the now-authorized merge.
 
 ## Outcome and scope
 
@@ -164,4 +179,5 @@ requires its own exact full gate before publication; results belong in the owner
 | Initial integrated full local gate | Complete | All 42 commands passed for tree `def92bae1fcc52e02227f22379d0a1b6af1d41e7`; receipt above. |
 | Preparation preflight guidance | Complete, focused checks passed | Owner-approved workflow addition; no validation policy, tool version or runtime change. |
 | Sanitized startup diagnostic follow-up | Filed | #1007; separate implementation, no deployment authorization. |
-| Final publication candidate | Validation pending | Owner authorized commit/push only; exact full-gate result and publication evidence go in the owner handoff. |
+| Published documentation candidate | Complete | Commit `dc121699` pushed; all 42 commands passed for tree `93ebd122d35e961174dc7f4c563d6d08fedd355f`, with receipt recorded above. |
+| Metadata closeout and merge | Authorized, final acceptance pending | Owner authorized merge without deployment; exact closeout gate, merge and merged-tree evidence go in the PR and owner handoff. |
