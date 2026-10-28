@@ -281,15 +281,13 @@ def apply_fence(
         or not payload["assignments"]
     ):
         raise ValueError("Activation authorization invalid.")
-    scopes = [(item.get("terrarium_id"), item.get("label")) for item in payload["assignments"]]
-    if (
-        scopes != sorted(scopes)
-        or len(scopes) != len(set(scopes))
-        or any(
-            not isinstance(item, dict) or tuple(item) != required_entry
-            for item in payload["assignments"]
-        )
+    if any(
+        not isinstance(item, dict) or tuple(item) != required_entry
+        for item in payload["assignments"]
     ):
+        raise ValueError("Activation authorization assignments invalid.")
+    scopes = [(item.get("terrarium_id"), item.get("label")) for item in payload["assignments"]]
+    if scopes != sorted(scopes) or len(scopes) != len(set(scopes)):
         raise ValueError("Activation authorization assignments invalid.")
     activation_id = payload["activation_id"]
     if manifest is None:
