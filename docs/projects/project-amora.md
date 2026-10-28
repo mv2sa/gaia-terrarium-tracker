@@ -2,9 +2,11 @@
 project: "Amora"
 description: "Homelab-first launch and operational hardening."
 status: complete
+availability: "current"
+availability_note: "Onboarding, Local Auth, setup validation, backup/restore, diagnostics and isolated Demo Mode remain implemented."
 current: "Closed after PR #88"
 next: "Regular product backlog"
-updated: "2026-07-12"
+updated: "2026-10-27"
 ---
 
 # Project Amora — Execution Tracker

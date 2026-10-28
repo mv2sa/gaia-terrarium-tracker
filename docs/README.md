@@ -1,8 +1,31 @@
+<p align="center"><img src="../brand/gaia/full.svg" width="96" height="96" alt="Gaia emblem"></p>
+
 # Documentation guide
 
-Use the smallest document set that fits the task. Project trackers retain decisions and delivery
-history under project codenames (for example Blue Whale for backup and storage); they are not
-general onboarding material, and the docs below describe capabilities without needing the codenames.
+Gaia Terrarium Tracker · [Install](install.md) · [Safety and confidence](safety-confidence.md) · [Product introduction](../README.md)
+
+## Product tour
+
+Current UI, isolated synthetic demo data. Expand a view; select its image for full resolution.
+
+<details><summary><strong>Overview</strong> — enclosure sources, probe readings, and camera evidence</summary>
+
+[![Overview with a synthetic enclosure and illustrated camera frame](assets/product/overview.webp)](assets/product/overview.webp)
+
+</details>
+<details><summary><strong>Trends</strong> — temperature, humidity, gradients, and visible data limits</summary>
+
+[![Three sensor charts showing synthetic daily variation and target bands](assets/product/trends.webp)](assets/product/trends.webp)
+
+</details>
+<details><summary><strong>Reports</strong> — on-demand summaries and complete Markdown downloads</summary>
+
+[![Generated synthetic report showing dates, climate readings, and measurement coverage](assets/product/reports.webp)](assets/product/reports.webp)
+
+</details>
+
+[Capture provenance and refresh](assets/product/README.md). Use the smallest document set below;
+project codenames, decisions, and delivery history belong in [project trackers](projects/README.md).
 
 ## Contributors and agents
 
@@ -19,6 +42,7 @@ general onboarding material, and the docs below describe capabilities without ne
 | Frontend | [`frontend-architecture.md`](frontend-architecture.md) |
 | UI or design | [`../DESIGN.md`](../DESIGN.md), then the relevant [`features/`](features/) contract |
 | AI, care, reports, or vision copy | [`safety-confidence.md`](safety-confidence.md) |
+| Reports workspace or optional AI review | [`features/reports-workspace.md`](features/reports-workspace.md), then [`features/keeper-ai-review.md`](features/keeper-ai-review.md) |
 | Data Report UI or evidence | [`features/data-report.md`](features/data-report.md) |
 | Tooltip or contextual help | [`features/tooltip-help.md`](features/tooltip-help.md) |
 | Live camera view or camera credentials | [`features/live-camera.md`](features/live-camera.md), then [`hardware/camera.md`](hardware/camera.md) |

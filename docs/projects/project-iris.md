@@ -2,9 +2,11 @@
 project: "Iris"
 description: "Live camera view on the Overview with honest snapshot fallback."
 status: complete
+availability: "optional"
+availability_note: "Configurable Reolink live view with saved-snapshot fallback exists; physical model/firmware qualification is not established here."
 current: "Delivered live camera view (IR-00–IR-03, IR-05–08); owner closed #748 2026-09-29; closure accepted 2026-10-02 without hardware test; IR-04 not performed."
 next: "Project complete and closed; monitor production camera performance under routine operations."
-updated: "2026-10-02"
+updated: "2026-10-27"
 ---
 
 # Project Iris — Execution Tracker

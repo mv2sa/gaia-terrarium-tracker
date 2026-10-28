@@ -4,8 +4,10 @@ Gaia Terrarium Tracker is monitoring support, not veterinary advice. Use app fin
 
 ## Current evidence and historical tiers
 
-Current surfaces present raw photos, manual records and deterministic environmental evidence—not
-AI/CV sightings, diagnoses, activity scores or generated care advice. Preserve these tier meanings
+Current surfaces present raw photos, manual records and deterministic environmental evidence, with
+optional bounded Gemini review on explicit request—not AI/CV sightings, diagnoses, activity scores
+or generated care advice. AI review is an evidence-review aid, not confirmed animal-care evidence.
+Preserve these tier meanings
 when reading historical records; retirement does not upgrade a candidate into confirmed evidence.
 
 | Tier | Use for | Meaning |

@@ -1,6 +1,6 @@
 # vision — timelapse stabilization and media quality
 
-Python computer-vision code for opt-in render-stage timelapse stabilization and local timelapse
+Python computer-vision code for default-on, keeper-disableable render-stage timelapse stabilization and local timelapse
 quality. Read
 [`docs/features/timelapse-stabilization-runtime.md`](../docs/features/timelapse-stabilization-runtime.md)
 and [`docs/features/timelapse-stabilization-motion-admission.md`](../docs/features/timelapse-stabilization-motion-admission.md)
@@ -13,9 +13,9 @@ before changing admission, registration, or resampling.
 - **Retired:** the Mind Eye learned CV runtime (release 2.2.0 / EX-01). Do not reintroduce analyzer
   state, resident identity inference, or sightings from CV; retirement does not authorize rewriting
   old analyzer records.
-- **Proposed, not here:** Keeper AI is a deterministic reports workspace with optional bounded Gemini
-  review, and its frame-evidence CV branch is retired. Treat it as a separate project, not this
-  package.
+- **Implemented elsewhere:** deterministic Reports and optional bounded Gemini review belong to
+  the application, not this package. Keeper AI's proposed frame-evidence CV branch is retired;
+  application review does not restore resident inference here.
 
 ## Rules
 

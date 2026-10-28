@@ -2,12 +2,24 @@
 project: "Mind Eye"
 description: "Generic, data-safe computer-vision foundation."
 status: complete
+availability: "partial"
+availability_note: "Automated CV/review retired; local media quality, analysis profile, camera-status and default-on timelapse stabilization remain."
 current: "P0 classical cycle complete; runtime CV analysis retired in release 2.2.0 (EX-01); timelapse quality, profile, and camera-status route retained."
 next: "No active CV runtime; any future computer vision requires separate project authorization."
-updated: "2026-10-02"
+updated: "2026-10-27"
 ---
 
 # Project Mind Eye - Computer Vision Intelligence Plan
+
+> **Partially retained — availability assessed 2026-10-27.** Automated CV, scene-change review,
+> replay and rollout machinery are retired. Current source retains image-quality/profile utilities,
+> camera-status and the separately delivered default-on timelapse stabilization. These are local
+> media tools, not resident recognition or biological inference. The original history below is
+> preserved; earlier runtime/rollout instructions do not describe current operation.
+> Links to retired source, tests and validation tools are historical evidence references and may
+> no longer resolve; they do not imply that those modules remain implemented.
+
+## Historical delivery record
 
 > **2026-10-02 Portfolio Reconciliation Update — Project Complete; CV Runtime Retired.**
 > Mind Eye completed its classical P0 cycle (ME-00 through ME-14, ME-17) and its P1 evaluation

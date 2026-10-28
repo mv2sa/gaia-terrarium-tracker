@@ -2,9 +2,11 @@
 project: "Picasso"
 description: "Design-system consistency, accessibility, and visual regression."
 status: complete
+availability: "not-applicable"
+availability_note: "Shared design-system and visual-regression infrastructure; historical feature examples do not establish current feature availability."
 current: "PB-01/PB-02 and PB-03 Phosphor Regular + 5 custom SVGs + typography role refinement deployed in 3.16.0 (0e8cab93); visual suites blocking."
 next: "Maintain design tokens, iconography, typography, components, and blocking visual regression as living design infrastructure."
-updated: "2026-10-19"
+updated: "2026-10-27"
 ---
 
 # Project Picasso — Tracker

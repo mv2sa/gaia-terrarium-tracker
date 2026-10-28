@@ -24,12 +24,12 @@ If your camera uploads somewhere else, set `TIMELAPSE_HOST_DIR` to that host fol
 
 ## Current app behavior
 
-- `.jpg` is the supported extension for latest-image and catch-up analysis paths.
+- `.jpg` is the supported extension for camera frames.
 - Some recursive photo/timelapse paths may see `.jpeg`, but keep `.jpg` for consistent behavior.
 - Time-of-day filtered timelapse renders need a `YYYYMMDDHHMMSS` token in filenames.
-- Latest-image and catch-up capture ordering rely on filesystem `mtime`, not EXIF.
+- Latest-image selection relies on filesystem `mtime`, not EXIF.
 - Phone/manual upload EXIF handling is a separate path and does not satisfy the camera-folder contract.
-- Multi-camera installs use `camera_prefix`. Latest-image, catch-up/backfill, and all-photo timelapse paths match prefixes case-insensitively.
+- Multi-camera installs use `camera_prefix`; camera ownership matching is case-insensitive.
 - A single camera-capable terrarium may omit `camera_prefix` for compatibility; it owns only
   valid timestamp-contract camera frames. Before enabling a second camera-capable terrarium,
   configure a unique `camera_prefix` for every camera. The app rejects ambiguous ownership and
@@ -39,7 +39,7 @@ If your camera uploads somewhere else, set `TIMELAPSE_HOST_DIR` to that host fol
 
 ## Tested path
 
-Reolink PoE cameras are the tested path when configured to write scheduled snapshots via FTP/SFTP to the watched folder. Other cameras are compatible-with-caveats if they can produce local `.jpg` frames in the required date-folder tree with meaningful mtimes.
+The repository's reference setup uses Reolink PoE snapshots in the watched folder. Reolink documents FTP and explicit FTPS on supported models, not SFTP. Verify the exact model and firmware before selecting a transport; the guided-ingestion project's [research and pending hardware bench](../projects/project-silly-eye.md#official-reolink-constraint) do not establish physical FTPS qualification. Other cameras are compatible-with-caveats if they can produce local `.jpg` frames in the required date-folder tree with meaningful mtimes.
 
 Unsupported/risky cameras:
 

@@ -111,8 +111,34 @@ CPython 3.14**. It is not a general Linux, macOS, Windows, musl, ARM or alternat
 Public Playwright probes must resolve the three supported Chromium/headless-shell/FFmpeg layouts.
 Preparation is separate from validation; the full gate never silently installs missing inputs:
 
+### Preparation preflight
+
+- Verify the pinned Node archive and required system tools before starting. If ShellCheck or
+  Hadolint is absent from the controlled search path, supply verified binaries through the
+  supported explicit-tool options below.
+- Prepare with command-scoped `umask 077`. A permissive inherited mask can create group-writable
+  dependency payloads that fail native-input verification.
+- Validate with command-scoped `umask 022`, not the preparation mask. Security tests deliberately
+  create exposed files/directories; `077` changes those fixtures and can invalidate their
+  assertions. Existing private toolset permissions remain unchanged.
+- Preparation can exceed two minutes. For agent execution, use a background command without a
+  short overall timeout and wait for its completion event rather than polling or restarting it.
+- After interruption, preserve diagnostics and inspect lock ownership and active consumers.
+  Follow the recovery boundaries and [retirement rules](#explicit-retirement-and-re-preparation)
+  below; do not blindly retry, delete locks, or change installed payload permissions.
+
+Prepare the private toolset:
+
 ```sh
-node scripts/local-ci/toolset-prepare.js --node-distribution /absolute/path/node-v22.22.1-linux-x64.tar.xz
+(umask 077; node scripts/local-ci/toolset-prepare.js \
+  --node-distribution /absolute/path/node-v22.22.1-linux-x64.tar.xz)
+```
+
+Run validation using an existing private, disk-backed scratch directory outside the checkout:
+
+```sh
+(umask 022; npm run ci:all \
+  -- --scratch-parent /absolute/private/disk-backed/scratch)
 ```
 
 Optional `--shellcheck /absolute/path/shellcheck` and `--hadolint /absolute/path/hadolint` are

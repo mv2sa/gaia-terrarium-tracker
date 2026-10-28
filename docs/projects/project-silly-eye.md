@@ -2,12 +2,20 @@
 project: "Silly Eye"
 description: "Guided, verified camera ingestion and health."
 status: paused
+availability: "unimplemented"
+availability_note: "Guided camera transport, normalizer and sidecar are not implemented; existing watched-folder ingestion remains supported."
 current: "Paused; SE-00 research complete; sidecar selection awaits real Reolink hardware bench testing."
 next: "Awaiting owner-controlled Reolink FTPS/FTP hardware bench before sidecar selection."
-updated: "2026-10-02"
+updated: "2026-10-27"
 ---
 
 # Project Silly Eye — Guided, Verified Camera Ingestion and Health
+
+> **Availability reconciliation — 2026-10-27.** Guided ingestion remains unimplemented; the
+> existing file-based ingestion and camera-status route remain. Current hardware/install guides
+> now distinguish Reolink FTP/explicit FTPS from unsupported SFTP claims. References below to
+> correcting those guides record the original research backlog; physical model/firmware transport
+> qualification and sidecar selection remain pending, not established by this documentation edit.
 
 ## Current execution brief (2026-10-10)
 

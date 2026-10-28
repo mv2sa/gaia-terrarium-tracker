@@ -2,6 +2,8 @@
 project: "Chronos"
 description: "Consolidate current schemas and compatibility without losing historical data or backup recovery."
 status: complete
+availability: "not-applicable"
+availability_note: "Schema/compatibility consolidation engineering history; availability of affected product capabilities is assessed separately."
 current: "CH-00–CH-05 merged in PR #1005; its exact PR tree passed 42-command ci:all."
 next: "None (complete; preserve v1 readers and all Blue Whale operational holds)."
 updated: "2026-10-27"

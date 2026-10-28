@@ -2,9 +2,11 @@
 project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: paused
+availability: "current"
+availability_note: "Scoped dirty-state and genuine-draft navigation safeguards are implemented; physical Owner recurrence acceptance remains pending."
 current: "3.16.4 deployed and verified healthy; closeout gated merge/cleanup pending, then physical Owner recurrence verification."
 next: "Owner checks untouched Settings/navigation/reload and genuine edits on the affected device; report static diagnostic references only."
-updated: "2026-10-20"
+updated: "2026-10-27"
 ---
 
 # Ghost Edits — issue #969

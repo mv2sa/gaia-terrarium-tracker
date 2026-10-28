@@ -1,5 +1,11 @@
 # Oracle provider audit
 
+> **Retired — documentation reconciled 2026-10-27.** Oracle provider routing, verification,
+> ledgers and the audit command described below are historical and no longer available. Preserve
+> this original procedure as an evidence record; do not use it to configure the current app.
+> [Optional Gemini review](../features/keeper-ai-review.md) is a separate default-disabled,
+> explicitly requested capability, not restoration of Oracle or automated report/care generation.
+
 Use the provider audit to answer three separate questions without spending provider requests:
 
 1. Is the provider configured?

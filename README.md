@@ -1,58 +1,55 @@
+<p align="center"><img src="brand/gaia/full.svg" width="128" height="128" alt="Gaia emblem"></p>
+
 # Gaia Terrarium Tracker
 
-Gaia Terrarium Tracker is a local, multi-terrarium monitoring dashboard for keeper-reviewed camera,
-sensor, observation, and report evidence. It supports one enclosure or many while keeping every
-terrarium's data isolated. Keepers can review camera frames and live view, track sensor trends,
-keep resident notes, measurements and weights, build timelapses, download Data Reports, and back up.
+A local dashboard for one terrarium or many: review camera evidence, follow climate trends,
+keep resident notes and measurements, and generate reports from recorded data.
+Camera and sensor hardware are optional; manual-only use needs no AI provider or credential.
 
-It is monitoring support, not veterinary advice. Sensor, camera, and trend outputs are evidence for
-keeper review, not animal-health conclusions. AI-generated care and report analysis and learned
-resident detection are retired; local image-quality checks and timelapse stabilization remain as
-image-processing tools, with no health inference. Read
-[Safety and confidence language](docs/safety-confidence.md) to interpret findings or change care copy.
+[![Overview showing a synthetic enclosure, probe reading, and illustrated camera frame](docs/assets/product/overview.webp)](docs/assets/product/overview.webp)
+*Overview · synthetic demo data, not a real installation. [More views and capture provenance](docs/assets/product/README.md).*
+
+## Explore the app
+
+- **Overview & Timeline:** compare enclosure sources, review camera frames and live view, and browse notes and uploads. [UI contract](docs/features/overview-timeline.md)
+- **Trends:** inspect sensor histories, target ranges, and gaps. [Chart behavior](docs/features/chart-loading.md)
+- **Residents & care:** record notes, weights, and lengths. [Care records](docs/features/resident-notes.md)
+- **Reports:** generate deterministic summaries and download complete Markdown; optional bounded Gemini review is keeper-initiated. [Reports guide](docs/features/reports-workspace.md)
+- **Media & data:** build timelapses and protect enclosure records. [Timelapse](docs/features/timelapse-media-quality.md) · [Backup/restore](docs/backup-restore-semantics.md)
+
+Monitoring support, **not veterinary advice**. Readings, images, trends, and optional AI review are
+evidence for keeper review, not animal-health conclusions. [Safety and confidence](docs/safety-confidence.md).
 
 ## Quick start
 
-The default homelab install is one Docker Compose app. Camera ingestion and sensors are optional,
-so a first installation can run in manual/app-only mode. No AI provider or credential is needed.
+The default homelab install is one Docker Compose app. Review `.env` for port, timezone, and data paths.
 
 ```bash
 cp .env.example .env
 npm run deploy:app
 ```
 
-Review `.env` first if you need another port, timezone, or data path. The
-[install guide](docs/install.md) covers data locations, existing installs, Local Auth, and optional
-camera and sensor setup.
+The [install guide](docs/install.md) covers data locations, existing installs, Local Auth, and optional
+camera and sensor setup. See [hardware](docs/hardware/README.md) and [troubleshooting](docs/troubleshooting/README.md).
 
-## Architecture
+## Architecture & documentation
 
-An Express backend with domain routes and injected services, a native-ES-module browser dashboard,
-Docker Compose deployment, and optional external sensor/camera inputs. Private data lives outside
-Git in per-terrarium directories, and integrations are scoped to the selected enclosure.
+An Express backend with domain routes and injected services serves a native-ES-module browser app.
+Private data stays outside Git in per-terrarium directories; integrations follow enclosure scope.
 
-- Backend contracts and module boundaries: [Backend architecture](docs/backend-architecture.md)
-- Browser runtime and UI module boundaries: [Frontend architecture](docs/frontend-architecture.md)
-- Design system and accessibility: [Design guide](DESIGN.md)
-- Active and completed work, with descriptions of each project: [Project index](docs/projects/README.md)
-
-## Documentation
-
-[Documentation guide](docs/README.md) routes contributors, agents, and operators to the smallest
-relevant document set.
-
-- Operations: [Install guide](docs/install.md), [Troubleshooting](docs/troubleshooting/README.md),
-  [Hardware guide](docs/hardware/README.md), [Backup/restore](docs/backup-restore-semantics.md)
-- Feature-specific UI contracts: [Feature documentation](docs/features/)
-- Contract, code, and focused test for each domain: [Source navigation](docs/agent/source-navigation.md)
+- [Documentation guide](docs/README.md): product tour and complete contributor, agent, and operator routes.
+- [Backend architecture](docs/backend-architecture.md) · [Frontend architecture](docs/frontend-architecture.md) · [Design guide](DESIGN.md)
+- [Feature contracts](docs/features/) · [Source navigation: contract, code, and focused test](docs/agent/source-navigation.md)
+- [Project index](docs/projects/README.md): active and completed work, decisions, and delivery history.
 
 ## Quality gates
 
-Use the smallest relevant check while working; `npm run ci:all` is the complete pre-merge gate. See
-[Validation evidence](docs/agent/validation-evidence.md) for what focused and complete checks prove
-and which evidence is local, hosted, or deployed.
+Use the smallest relevant check while working; `npm run ci:all` is the complete pre-merge gate.
+[Validation evidence](docs/agent/validation-evidence.md) explains focused versus complete checks and
+which evidence is local, hosted, or deployed.
 
 ## License
 
-Gaia Terrarium Tracker is free software under the [GNU GPL v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
-See [licensing and third-party notices](THIRD_PARTY_NOTICES.md) for the grant, attribution, and component exceptions; earlier MIT grants remain unchanged.
+Free software under the [GNU GPL v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
+[Licensing and third-party notices](THIRD_PARTY_NOTICES.md) cover the grant, attribution, and component
+exceptions; earlier MIT grants remain unchanged.

@@ -2,9 +2,11 @@
 project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
+availability: "partial"
+availability_note: "Backup/recovery and sensor-authority code exist; retired migration tooling and held/planned recovery lanes are not current capabilities."
 current: "C08-a delivered in 3.15.0: native, gate and rollout proofs verified; unexplained availability-stall follow-up retained"
 next: "Owner read-only version/CLI verification; C08-b needs a new scoped dispatch; all operational holds unchanged"
-updated: "2026-10-24"
+updated: "2026-10-27"
 ---
 
 # Project Blue Whale — Execution Tracker

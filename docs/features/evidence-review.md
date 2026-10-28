@@ -1,5 +1,12 @@
 # Evidence review (Mind Eye)
 
+> **Retired — documentation reconciled 2026-10-27.** The automated scene-change review panel,
+> baselines, replay controls and vision-analysis APIs described below were removed in Ecdysis
+> EX-01. The original contract is preserved below as history, not current UI or setup guidance.
+> Local [media quality and default-on stabilization](timelapse-media-quality.md) and camera-status
+> checks remain; they do not restore resident recognition or change review. Current Reports use
+> [deterministic evidence](reports-workspace.md) and separate [optional AI review](keeper-ai-review.md).
+
 Feature-specific design/UI contract for Project Mind Eye's deterministic vision change review
 panel at the top of Reports. This extends the shared system in [`DESIGN.md`](../../DESIGN.md) —
 read that first for tokens, accent semantics, components, and accessibility rules that apply

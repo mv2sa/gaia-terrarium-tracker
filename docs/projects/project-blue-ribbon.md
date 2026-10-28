@@ -2,12 +2,22 @@
 project: "Blue Ribbon"
 description: "Photo award scoring and ranking hardening."
 status: complete
-current: "Scoring upgrade shipped"
-next: "None"
-updated: "2026-07-12"
+availability: "retired"
+availability_note: "AI photo award scoring, ranking and report-photo selection were removed; local timelapse quality selection remains separate."
+current: "Historical photo-award scoring upgrade completed; scoring/ranking runtime later retired in Ecdysis EX-01."
+next: "None. Preserve historical scoring evidence; no current photo-awards implementation."
+updated: "2026-10-27"
 ---
 
 # Project Blue Ribbon — Tracker
+
+> **Retired — availability assessed 2026-10-27.** Photo awards, AI score/ranking logic and the
+> report-photo picker described below were removed with Ecdysis EX-01. The original shipped
+> record is retained verbatim, not a statement of current availability. Daily Best and local
+> blur/darkness/condensation checks are retained [media-quality tools](../features/timelapse-media-quality.md),
+> not photo awards or resident/welfare assessments.
+
+## Historical delivery record
 
 > **STATUS: ✅ DONE / CLOSED (2026-07-12).** Scoring system upgraded to 5 dimensions, V1 backward compatibility verified, 100% Jest/Vitest code coverage preserved, and all linters passed. No open project scope.
 

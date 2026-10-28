@@ -2,9 +2,11 @@
 project: "Babylon"
 description: "Local smart-outlet automation, schedule synchronization, and hardware qualification."
 status: active
+availability: "unimplemented"
+availability_note: "Research and hardware provisioning plans only; no smart-outlet drivers, actuation or schedule-control implementation."
 current: "Hardware provisioning: compare five-outlet costs and qualify direct-LAN plugs or strips; no control implementation yet."
 next: "Select and obtain a region/load-compatible bench candidate; verify local schedules, bounded pulses, and outage recovery."
-updated: "2026-10-03"
+updated: "2026-10-27"
 ---
 
 # Project Babylon — Local Smart-Outlet Automation and Hardware Qualification

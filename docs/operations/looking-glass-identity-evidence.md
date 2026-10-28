@@ -1,5 +1,12 @@
 # Project Looking Glass — identity evaluation evidence and decision record
 
+> **Retired — documentation reconciled 2026-10-27.** The shadow-only identity evaluation,
+> two-image provider transport, fuel ledger and Owner invocation described below were removed
+> with the old provider/analysis pipelines. This original decision/evidence record is preserved
+> verbatim below; its shipped/posture language refers to that historical implementation, not
+> current availability. [Optional Gemini review](../features/keeper-ai-review.md) reviews a bounded
+> report evidence projection; it does not restore camera identity evaluation.
+
 ## Superseding amendment — 2026-08-06
 
 Identity-pair payloads are version 2: target/reference derivatives are 3200/2560 pixels with 2 MiB/

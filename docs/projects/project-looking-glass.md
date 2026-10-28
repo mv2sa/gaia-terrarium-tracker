@@ -2,12 +2,20 @@
 project: "Looking Glass"
 description: "Fuel-bounded, reference-linked LLM resident identity evaluation."
 status: complete
-current: "Closed shadow-only; see docs/operations/looking-glass-identity-evidence.md"
-next: "Separately-scoped host memory-observation wiring to make evaluation available (none ships here)"
-updated: "2026-08-06"
+availability: "retired"
+availability_note: "Shadow resident-identity evaluation and its provider transport were removed; no current identity-evaluation capability."
+current: "Historical shadow-only identity evaluation retired with the old provider/analysis pipelines; original delivery evidence retained."
+next: "None. Any future resident-identity evaluation needs separately authorized implementation."
+updated: "2026-10-27"
 ---
 
 # Project Looking Glass — Tracker
+
+> **Retired — availability assessed 2026-10-27.** The identity-pair transport, manual shadow
+> evaluation service and fuel/evidence stores described below are absent from the current runtime.
+> No host-memory wiring or activation can make this retired implementation available. Current
+> optional Gemini review is not image identity evaluation. Original decisions and delivery evidence
+> remain verbatim below; their shipped/current/next wording is historical, not an active work plan.
 
 ## Superseding amendment — 2026-08-06
 

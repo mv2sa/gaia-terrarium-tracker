@@ -2,9 +2,11 @@
 project: "Amora 2.0"
 description: "Staged closed-beta readiness for less-technical hobbyists."
 status: paused
+availability: "partial"
+availability_note: "Auth/passkey staging and internal release tooling exist; participant installer/distribution and later beta stages remain planned."
 current: "A2-00–A2-11 merged; internal dual-GHCR releases active; passkey/auth staging merged; participant distribution and release stages paused."
 next: "Paused awaiting owner authorization for passkey activation, hosted demo deployment (Stage 1), or signed participant release distribution."
-updated: "2026-10-02"
+updated: "2026-10-27"
 ---
 
 # Project Amora 2.0 - Execution Tracker

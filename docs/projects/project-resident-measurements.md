@@ -2,9 +2,11 @@
 project: "Resident Measurements"
 description: "Manual, explicitly attributed resident length measurements with series-aware history and export."
 status: complete
+availability: "current"
+availability_note: "Manual resident length measurements, attributed history and export remain implemented."
 current: "3.12.2 deployed from 1cc612bd; history placeholder removed, packaged UI verified; format 2, healthy container, zero restarts."
 next: "Maintain explicit history and entry classification contracts; execute the 3.12.2 keeper checks below after refreshing the app."
-updated: "2026-10-09"
+updated: "2026-10-27"
 ---
 
 # Project Resident Measurements

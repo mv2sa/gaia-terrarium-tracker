@@ -2,12 +2,19 @@
 project: "Mugshot"
 description: "Uploaded terrarium icon images and branding."
 status: proposed
+availability: "unimplemented"
+availability_note: "Uploaded terrarium icon branding is a proposal; existing emoji/theme identity does not implement the planned image workflow."
 current: "Proposed terrarium icon branding; non-blocking optional lane held under current roadmap priorities."
 next: "Run MG-00 image dependency spike (sharp/multi-arch) when prioritized and authorized."
-updated: "2026-10-02"
+updated: "2026-10-27"
 ---
 
 # Project Mugshot - Implementation Plan
+
+> **Historical source-map references — 2026-10-27.** This unimplemented proposal references a
+> former frontend module map. Links to retired observation/upload cards and the former report
+> module are preserved as planning history and may no longer resolve; they are not current source
+> locations or evidence that the proposed image-branding workflow exists.
 
 ## Current execution brief (2026-10-10)
 

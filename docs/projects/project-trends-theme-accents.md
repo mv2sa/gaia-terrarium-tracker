@@ -2,9 +2,11 @@
 project: "Trends Theme Accents"
 description: "Resolve #970 empty trends pill and align #971 timeline theme accents and heading tokens."
 status: complete
+availability: "current"
+availability_note: "Current Trends controls and Timeline theme-accent styling include the delivered corrections."
 current: "3.16.3 deployed healthy; #970/#971 closed; Owner palette, exact gate and independent reviews approved."
 next: "Owner read-only visual acceptance; no additional implementation or operational activation is authorized by this closeout."
-updated: "2026-10-20"
+updated: "2026-10-27"
 ---
 
 # Trends Theme Accents — execution tracker

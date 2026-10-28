@@ -2,9 +2,11 @@
 project: "Space Scrap"
 description: "Lower-cost sensor-controller research and replication guidance."
 status: complete
+availability: "not-applicable"
+availability_note: "Controller-alternative research and replication documentation; alternative hardware is not bench verified."
 current: "Documentation complete"
 next: "Optional hardware verification"
-updated: "2026-07-12"
+updated: "2026-10-27"
 ---
 
 # Project Space Scrap — Tracker

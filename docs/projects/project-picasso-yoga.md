@@ -2,9 +2,11 @@
 project: "Picasso Yoga"
 description: "Fluid responsive layout and viewport regression coverage."
 status: paused
+availability: "not-applicable"
+availability_note: "Deferred site-wide responsive/accessibility audit, not a separate application capability; existing responsive UI remains."
 current: "Paused; full-site responsive/accessibility pass deferred until feature UI stabilization."
 next: "Resume site-wide fluid layout pass (PY-00) when authorized following UI stabilization."
-updated: "2026-10-02"
+updated: "2026-10-27"
 ---
 
 # Project Picasso Yoga — Tracker

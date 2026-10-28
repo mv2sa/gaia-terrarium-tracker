@@ -1,5 +1,11 @@
 # EX-01 retained interface
 
+> **Historical delivery snapshot with later amendments — reconciled 2026-10-27.** EX-01 rollout,
+> four-view navigation and baseline/screenshot statements below record that delivery, not the
+> current release as a whole. Current navigation is Overview, Timeline, Trends, Reports and Settings.
+> [Deterministic Reports](reports-workspace.md) and [optional Gemini review](keeper-ai-review.md)
+> supersede blanket report/AI retirement wording; the old automated pipelines remain retired.
+
 The later [Overview and Timeline contract](overview-timeline.md#ui-design-and-interaction) supersedes
 this document's historical navigation/gallery descriptions. Its user-reviewed polish uses image
 buttons, concise honest clock captions, independent source toggles and failure-only Retry controls.
@@ -12,8 +18,8 @@ read preserves rendered frames, the last successfully loaded note state and any 
 retry requests only the note. Save waits until the note is known so failure never implies absence.
 Drafts stay in memory keyed by enclosure/date and clear at demo/restore reset boundaries.
 
-Desktop navigation reuses the existing four controls as a compact sticky strip instead of a
-full-height empty report-era sidebar. Raw camera cards use a responsive image-first grid; manual
+The EX-01 four-control strip replaced the full-height report-era sidebar. Current navigation has
+five views: Overview, Timeline, Trends, Reports and Settings. Raw camera cards use an image-first grid; manual
 notes span the bucket width. The mobile date control has a 44px minimum target. Resident diet has
 three complete visible rows and 1.5 line height; each care override has its own persistent,
 associated label. Placeholder text uses a named high-contrast token across all four themes.
@@ -26,8 +32,9 @@ This is deletion-first retirement, not the later overview/unified-timeline redes
 themes, typography, compact cards, responsive navigation, focus rings, modal focus management,
 Settings dirty safeguards and explicit enclosure scope remain in place.
 
-The active views are Camera & Notes, Uploads, Trends and Settings. Old `tab-report` links resolve to
-Camera & Notes without issuing report requests. Trends retains sensor telemetry, targets, gaps,
+The former Camera & Notes/Uploads navigation is superseded by the five-view
+[Reports navigation contract](reports-workspace.md#workspace-and-navigation). Old `tab-report` links
+resolve to Overview without generating a report. Trends retains sensor telemetry, targets, gaps,
 period comparisons and environmental timing; it does not show inferred activity or care markers.
 Manual resident profiles, care-sheet import/download, direct targets, schedules, inventory,
 authentication, gated passkeys, demo, backup/restore and support remain available.
@@ -47,8 +54,9 @@ Unzoned timestamps explicitly say **Timezone not recorded**. Manual-note cards a
 `features/settings/archive.js` owns the Owner-only bounded catalogue and scoped attachment links.
 Sensor Trends captures one request-time `as_of`, sends it to `/api/sensor-trends`, and uses the
 returned window as authority for environmental timing; it never requests retired `/api/trends`
-inference buckets. Reports, Oracle,
-vision review, detection, last-sighting and generated-care implementations are retired. Former
+inference buckets. The old automated Reports, provider routing,
+vision review, detection, last-sighting and generated-care implementations are retired. Current
+deterministic Reports and optional Gemini review are separate capabilities. Former
 numbered HTML/CSS slots remain contiguous for the existing generators; scope and dirty-state
 contracts remain mandatory. The architecture source map’s retired entries describe former slots,
 not permission to restore their features.
@@ -166,9 +174,9 @@ form before capture so hover is not mistaken for a design change.
 
 The uploads, trends, settings, and residents/care Phase 6 extractions follow
 the same rule. Settings dirty tracking, Hydra sub-page navigation, dashboard
-configuration, Oracle controls, sensor assignment, environment targets, and
+configuration, optional AI-review settings, sensor assignment, environment targets, and
 baseline schedule repeaters live under `public/app/features/settings/`.
-Resident roster/photos, care profiles, generated care sheets, and target
+Resident roster/photos, manual care profiles, care-sheet import/download, and target
 reconciliation live under `public/app/features/residents/`. Shared Settings
 state still lives on `ctx.state`/`appState`; extracted modules call back through
 `ctx.actions` rather than introducing second sources of truth.
