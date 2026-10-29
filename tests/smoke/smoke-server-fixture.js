@@ -3,7 +3,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const net = require('net');
 const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
@@ -11,34 +10,18 @@ const { test: base, expect, chromium } = require('@playwright/test');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(err => {
-        if (err) reject(err);
-        else resolve(port);
-      });
-    });
-  });
-}
-
-function checkPortOccupied(port) {
-  return new Promise(resolve => {
-    const num = Number(port);
-    if (!Number.isInteger(num) || num < 1 || num > 65535) return resolve(false);
-    const s = net.createServer();
-    s.once('error', err => {
-      resolve(err.code === 'EADDRINUSE');
-    });
-    s.listen(num, '127.0.0.1', () => {
-      s.close(() => resolve(false));
-    });
-  });
-}
+const {
+  INITIALIZATION_FAILURE_PREFIX,
+  INITIALIZATION_DIAGNOSTIC_PREFIX,
+  parseInitializationDiagnostic,
+  parseInitializationDiagnosticLine,
+  SafeDiagnosticCollector,
+  createStartupAttemptError,
+  getStartupAttemptMetadata,
+  formatCompositeStartupError,
+  getFreePort,
+  checkPortOccupied
+} = require('./smoke-server-startup-diagnostics');
 
 function serverPidFrom(output) {
   if (typeof output !== 'string') return null;
@@ -148,7 +131,7 @@ function isPidAlive(pid) {
   }
 }
 
-function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDir, env = {}, timeoutMs = 12000 }) {
+function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDir, env = {}, timeoutMs = 12000, attemptNumber = 1 }) {
   return new Promise((resolve, reject) => {
     const instanceToken = `smoke-${crypto.randomUUID()}`;
     const supervisorScript = require.resolve('./smoke-server-supervisor');
@@ -247,44 +230,93 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
       stdio: ['pipe', 'pipe', 'pipe']
     });
 
+    const diagnosticCollector = new SafeDiagnosticCollector({ maxDiagnostics: 10 });
     let output = '';
     let serverPid = null;
     let postReadinessExit = null;
 
     child.stdout.on('data', chunk => {
       output = (output + chunk).slice(-16000);
+      diagnosticCollector.feedStdout(chunk);
       if (!serverPid) {
         serverPid = serverPidFrom(output);
       }
     });
     child.stderr.on('data', chunk => {
       output = (output + chunk).slice(-16000);
+      diagnosticCollector.feedStderr(chunk);
     });
 
     let resolved = false;
     let pollInFlight = false;
+    let childClosed = false;
+    let prematureExitHandled = false;
 
     const timeout = setTimeout(() => {
       cleanup();
+      diagnosticCollector.flush();
+      const diagnostics = diagnosticCollector.getDiagnostics();
       terminateSupervisor(child, serverPid || serverPidFrom(output)).finally(() => {
-        reject(new Error(`Worker server on port ${port} timed out after ${timeoutMs}ms. Output:\n${output}`));
+        reject(createStartupAttemptError({
+          attempt: attemptNumber,
+          port,
+          outcome: 'timeout',
+          isCollision: false,
+          exitCode: null,
+          signalCode: null,
+          diagnostics,
+          output,
+          timeoutMs
+        }));
       });
     }, timeoutMs);
 
-    const onExitBeforeReady = async code => {
+    const onExitBeforeReady = async (code, signal) => {
+      if (prematureExitHandled || resolved) return;
+      prematureExitHandled = true;
       cleanup();
-      const outputCollision = output.includes('EADDRINUSE') || output.includes('address already in use');
-      const occupiedCollision = outputCollision ? true : await checkPortOccupied(port);
-      const isCollision = outputCollision || occupiedCollision;
-      const err = new Error(
-        `Worker server on port ${port} exited prematurely with code ${code}${isCollision ? ' (EADDRINUSE port collision)' : ''}. Output:\n${output}`
-      );
-      if (isCollision) {
-        err.code = 'EADDRINUSE';
-      }
+      diagnosticCollector.flush();
+      const diagnostics = diagnosticCollector.getDiagnostics();
+
+      const hasEaddrinuseDiag = diagnostics.some(d => d.code === 'EADDRINUSE' || d.category === 'address-in-use');
+      const occupiedCollision = hasEaddrinuseDiag ? true : await checkPortOccupied(port);
+      const isCollision = hasEaddrinuseDiag || occupiedCollision;
+
+      const effectiveExitCode = typeof code === 'number' ? code : (child ? child.exitCode : null);
+      const effectiveSignal = typeof signal === 'string' ? signal : (child ? child.signalCode : null);
+
+      const err = createStartupAttemptError({
+        attempt: attemptNumber,
+        port,
+        outcome: isCollision ? 'EADDRINUSE' : 'exited-prematurely',
+        isCollision,
+        exitCode: effectiveExitCode,
+        signalCode: effectiveSignal,
+        diagnostics,
+        output
+      });
+
       reject(err);
     };
-    child.once('exit', onExitBeforeReady);
+
+    const handleChildClose = (code, signal) => {
+      if (childClosed) return;
+      childClosed = true;
+      void onExitBeforeReady(code, signal);
+    };
+
+    child.once('close', (code, signal) => {
+      handleChildClose(code, signal);
+    });
+
+    child.once('exit', (code, signal) => {
+      const fallbackTimer = setTimeout(() => {
+        if (!childClosed) {
+          handleChildClose(code, signal);
+        }
+      }, 500);
+      fallbackTimer.unref();
+    });
 
     // Track supervisor post-readiness exit
     child.on('exit', (code, signal) => {
@@ -335,7 +367,8 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
                       backupExportStagingDir,
                       backupRestoreStagingDir,
                       getOutput: () => output,
-                      getPostReadinessExit: () => postReadinessExit
+                      getPostReadinessExit: () => postReadinessExit,
+                      getDiagnostics: () => diagnosticCollector.getDiagnostics()
                     });
                     return;
                   }
@@ -365,7 +398,8 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
     function cleanup() {
       clearTimeout(timeout);
       clearInterval(interval);
-      child.removeListener('exit', onExitBeforeReady);
+      child.removeListener('close', handleChildClose);
+      child.removeListener('exit', handleChildClose);
     }
   });
 }
@@ -375,22 +409,30 @@ async function spawnWorkerServer({ notesDir, timelapseDir, workspaceDir, getPort
   const restoreDir = env.BACKUP_RESTORE_STAGING_DIR || (workspaceDir ? path.join(workspaceDir, 'backup-restore-staging') : null);
 
   if (exportDir && !isWithinWorkspace(workspaceDir, exportDir)) {
-    throw new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${exportDir}`);
+    throw new Error('Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace.');
   }
   if (restoreDir && !isWithinWorkspace(workspaceDir, restoreDir)) {
-    throw new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${restoreDir}`);
+    throw new Error('Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace.');
   }
 
-  const deadline = Date.now() + totalBudgetMs;
-  let lastError;
+  const budgetMs = Number.isSafeInteger(totalBudgetMs) && totalBudgetMs > 0 ? Math.min(25000, totalBudgetMs) : 25000;
+  const deadline = Date.now() + budgetMs;
   const maxAttempts = 3;
+  const attemptSummaries = [];
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const remainingBudget = deadline - Date.now();
     if (remainingBudget <= 1000) {
-      throw lastError || new Error(`Boot budget of ${totalBudgetMs}ms exhausted before worker server became ready`);
+      throw formatCompositeStartupError({
+        attemptCount: attempt - 1,
+        maxAttempts,
+        budgetExhausted: true,
+        totalBudgetMs: budgetMs,
+        attemptSummaries
+      });
     }
 
+    let attemptPort = null;
     try {
       if (workspaceDir && !fs.existsSync(workspaceDir)) {
         fs.mkdirSync(workspaceDir, { recursive: true });
@@ -402,26 +444,54 @@ async function spawnWorkerServer({ notesDir, timelapseDir, workspaceDir, getPort
         fs.mkdirSync(timelapseDir, { recursive: true });
       }
 
-      const port = await getPort();
-      const baseURL = `http://127.0.0.1:${port}`;
+      attemptPort = await getPort();
+      const baseURL = `http://127.0.0.1:${attemptPort}`;
       const attemptTimeout = Math.min(12000, remainingBudget);
       return await spawnSingleAttempt({
-        port,
+        port: attemptPort,
         baseURL,
         notesDir,
         timelapseDir,
         workspaceDir,
         env,
-        timeoutMs: attemptTimeout
+        timeoutMs: attemptTimeout,
+        attemptNumber: attempt
       });
-    } catch (err) {
-      lastError = err;
-      if (err.code !== 'EADDRINUSE') {
-        throw err;
+    } catch (error) {
+      const metadata = getStartupAttemptMetadata(error);
+      attemptSummaries.push(metadata || {
+        attempt,
+        outcome: 'setup-failed',
+        exitCode: null,
+        signalCode: null,
+        diagnostics: []
+      });
+      let occupiedCollision = false;
+      if (attemptPort !== null) {
+        try {
+          occupiedCollision = await checkPortOccupied(attemptPort);
+        } catch {
+          occupiedCollision = false;
+        }
+      }
+      if (!metadata?.isCollision && !occupiedCollision) {
+        throw formatCompositeStartupError({
+          attemptCount: attempt,
+          maxAttempts,
+          budgetExhausted: false,
+          totalBudgetMs: budgetMs,
+          attemptSummaries
+        });
       }
     }
   }
-  throw lastError || new Error(`Failed to start worker server after ${maxAttempts} attempts`);
+  throw formatCompositeStartupError({
+    attemptCount: maxAttempts,
+    maxAttempts,
+    budgetExhausted: false,
+    totalBudgetMs: budgetMs,
+    attemptSummaries
+  });
 }
 
 function probeFreshVersion(baseURL, instanceToken = null, timeoutMs = 2000) {
@@ -531,6 +601,7 @@ async function captureFailureDiagnostics(smokeServer, testInfo) {
   const serverPid = smokeServer.serverPid || null;
   const serverAlive = isPidAlive(serverPid);
   const postReadinessExit = smokeServer.getPostReadinessExit ? smokeServer.getPostReadinessExit() : null;
+  const diagnostics = smokeServer.getDiagnostics ? smokeServer.getDiagnostics() : [];
 
   const livenessSnapshot = {
     supervisorPid: childPid,
@@ -557,6 +628,13 @@ async function captureFailureDiagnostics(smokeServer, testInfo) {
       contentType: 'application/json'
     });
 
+    if (diagnostics && diagnostics.length > 0) {
+      await testInfo.attach('smoke-server-diagnostics', {
+        body: JSON.stringify(diagnostics, null, 2),
+        contentType: 'application/json'
+      });
+    }
+
     if (output) {
       await testInfo.attach('smoke-server-output', {
         body: output,
@@ -565,7 +643,7 @@ async function captureFailureDiagnostics(smokeServer, testInfo) {
     }
   }
 
-  return { liveness: livenessSnapshot, freshProbe, output };
+  return { liveness: livenessSnapshot, freshProbe, output, diagnostics };
 }
 
 function getSmokeTempDir() {
@@ -592,7 +670,13 @@ async function smokeServerWorkerFixture({}, use, workerInfo) {
   fs.mkdirSync(notesDir, { recursive: true });
   fs.mkdirSync(timelapseDir, { recursive: true });
 
-  const serverInfo = await spawnWorkerServer({ notesDir, timelapseDir, workspaceDir });
+  let serverInfo;
+  try {
+    serverInfo = await spawnWorkerServer({ notesDir, timelapseDir, workspaceDir });
+  } catch (err) {
+    safeRemoveWorkspace(workspaceDir, 'smoke-');
+    throw err;
+  }
   const { port, baseURL, child, serverPid } = serverInfo;
 
   // Snapshot previous environment variables and baseURL for clean restoration in finally
@@ -628,7 +712,8 @@ async function smokeServerWorkerFixture({}, use, workerInfo) {
       serverPid,
       instanceToken: serverInfo.instanceToken,
       getOutput: serverInfo.getOutput,
-      getPostReadinessExit: serverInfo.getPostReadinessExit
+      getPostReadinessExit: serverInfo.getPostReadinessExit,
+      getDiagnostics: serverInfo.getDiagnostics
     });
   } finally {
     // Restore previous environment variables and worker baseURL
@@ -692,5 +777,12 @@ module.exports = {
   probeFreshVersion,
   captureFailureDiagnostics,
   serverPidFrom,
-  isWithinWorkspace
+  isWithinWorkspace,
+  INITIALIZATION_FAILURE_PREFIX,
+  INITIALIZATION_DIAGNOSTIC_PREFIX,
+  parseInitializationDiagnostic,
+  parseInitializationDiagnosticLine,
+  SafeDiagnosticCollector,
+  createStartupAttemptError,
+  formatCompositeStartupError
 };

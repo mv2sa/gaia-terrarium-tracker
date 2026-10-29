@@ -137,6 +137,7 @@ describe('actual sandbox and host-owned numeric loopback transport', () => {
       c.on('error',()=>runtime.listen({listen:(p,ready)=>http.createServer((q,r)=>r.end('sandbox-denied-host-access')).listen(p,ready)},process.env.PORT,()=>console.log('READY')));`;
     const child = spawn('/usr/bin/bwrap', [...baseSandboxArgs(), '--bind', state, '/work',
       '--ro-bind', path.resolve(__dirname, '../lib/runtime-process.js'), '/runtime-process.js',
+      '--ro-bind', path.resolve(__dirname, '../lib/runtime-initialization-diagnostic.js'), '/runtime-initialization-diagnostic.js',
       '--setenv', 'PORT', '/work/app.sock',
       '--ro-bind', process.execPath, '/node', '/node', '-e', script],
     { env: { PATH: '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });

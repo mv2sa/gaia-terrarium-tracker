@@ -139,4 +139,5 @@ test('server source preserves lifecycle construction, injection, and fail-stop s
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(source).toContain('void runtimeProcess.start(async () => {');
   expect(source.indexOf('createRuntimeProcess({ runtimeLifecycle })')).toBeLessThan(source.indexOf('void runtimeProcess.start('));
+  expect(source).toContain("runtimeProcess.reportInitializationFailure('composition', error);");
 });

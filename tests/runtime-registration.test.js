@@ -125,13 +125,13 @@ test('startup and asynchronous listen failures close without opening another lis
   }
 });
 
-test('listener errors log sanitized marker distinguishing EADDRINUSE without exposing private details', async () => {
-  for (const [error, expectedMarker] of [
-    [Object.assign(new Error('address in use /secret/path:3000'), { code: 'EADDRINUSE' }), 'EADDRINUSE'],
-    [Object.assign(new Error('permission denied /private/cert.pem'), { code: 'EACCES' }), 'error'],
-    [new Error('unspecified internal error'), 'error'],
-    [null, 'error'],
-    [undefined, 'error']
+test('listener errors log sanitized initialization diagnostic without exposing private details', async () => {
+  for (const [error, expectedCategory, expectedCode] of [
+    [Object.assign(new Error('address in use /secret/path:3000'), { code: 'EADDRINUSE' }), 'address-in-use', 'EADDRINUSE'],
+    [Object.assign(new Error('permission denied /private/cert.pem'), { code: 'EACCES' }), 'permission', 'EACCES'],
+    [new Error('unspecified internal error'), 'unknown', 'UNKNOWN'],
+    [null, 'unknown', 'UNKNOWN'],
+    [undefined, 'unknown', 'UNKNOWN']
   ]) {
     const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
     target.exit = jest.fn();
@@ -142,7 +142,8 @@ test('listener errors log sanitized marker distinguishing EADDRINUSE without exp
     owner.listen({ listen: () => server }, 0);
     server.emit('error', error);
 
-    expect(logger.log).toHaveBeenCalledWith(`[runtime] http-listen ${expectedMarker}`);
+    const expectedLine = `[runtime] initialization-failure ${JSON.stringify({ phase: 'http-listen', category: expectedCategory, code: expectedCode })}`;
+    expect(logger.log).toHaveBeenCalledWith(expectedLine);
     const loggedMessages = logger.log.mock.calls.map(c => c[0]);
     for (const msg of loggedMessages) {
       expect(msg).not.toContain('/secret/path');
@@ -153,6 +154,81 @@ test('listener errors log sanitized marker distinguishing EADDRINUSE without exp
     expect((await owner.stop('test')).status).toBe('failed');
     expect(target.exitCode).toBe(1);
   }
+});
+
+test('synchronous listen throw logs initialization failure and propagates failure without swallowing', async () => {
+  const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
+  target.exit = jest.fn();
+  const owner = createRuntimeProcess({ runtimeLifecycle: lifecycle, processTarget: target, logger });
+  const syncError = Object.assign(new Error('private sync listen failure: /secret/bind'), { code: 'EADDRINUSE' });
+  const throwingApp = {
+    listen: () => {
+      throw syncError;
+    }
+  };
+  expect(() => owner.listen(throwingApp, 0)).toThrow(syncError);
+  expect(logger.log).toHaveBeenCalledWith(
+    '[runtime] initialization-failure {"phase":"http-listen","category":"address-in-use","code":"EADDRINUSE"}'
+  );
+  for (const call of logger.log.mock.calls) {
+    expect(call[0]).not.toContain('/secret/bind');
+    expect(call[0]).not.toContain('private sync listen failure');
+  }
+  const shutdown = await owner.stop('test');
+  expect(shutdown.status).toBe('failed');
+  expect(shutdown.failures).toEqual(['http-listen']);
+  expect(target.exitCode).toBe(1);
+});
+
+test('synchronous listen throw inside startup propagates failure and preserves single http-listen diagnostic', async () => {
+  const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
+  target.exit = jest.fn();
+  const owner = createRuntimeProcess({ runtimeLifecycle: lifecycle, processTarget: target, logger });
+  const syncError = Object.assign(new Error('private sync listen inside start'), { code: 'EADDRINUSE' });
+  const throwingApp = {
+    listen: () => {
+      throw syncError;
+    }
+  };
+  await owner.start(async () => {
+    owner.listen(throwingApp, 0);
+  });
+  const diagnosticCalls = logger.log.mock.calls.filter(c => typeof c[0] === 'string' && c[0].startsWith('[runtime] initialization-failure'));
+  expect(diagnosticCalls).toHaveLength(1);
+  expect(diagnosticCalls[0][0]).toBe(
+    '[runtime] initialization-failure {"phase":"http-listen","category":"address-in-use","code":"EADDRINUSE"}'
+  );
+  for (const call of logger.log.mock.calls) {
+    expect(call[0]).not.toContain('private sync listen inside start');
+  }
+  const shutdown = await owner.stop('test');
+  expect(shutdown.status).toBe('failed');
+  expect(shutdown.failures).toEqual(['http-listen']);
+  expect(target.exitCode).toBe(1);
+});
+
+test('single diagnostic emitted across repeated failure calls', async () => {
+  const lifecycle = createRuntimeLifecycle(), target = new EventEmitter(), logger = { log: jest.fn() };
+  target.exit = jest.fn();
+  const owner = createRuntimeProcess({ runtimeLifecycle: lifecycle, processTarget: target, logger });
+  const server = new EventEmitter();
+  server.closeIdleConnections = jest.fn();
+  server.close = cb => cb();
+  owner.listen({ listen: () => server }, 0);
+  server.emit('error', Object.assign(new Error('first private error'), { code: 'EADDRINUSE' }));
+  server.emit('error', Object.assign(new Error('second private error'), { code: 'EACCES' }));
+  owner.reportInitializationFailure('http-listen', Object.assign(new Error('third private error'), { code: 'EMFILE' }));
+
+  const diagnosticCalls = logger.log.mock.calls.filter(c => typeof c[0] === 'string' && c[0].startsWith('[runtime] initialization-failure'));
+  expect(diagnosticCalls).toHaveLength(1);
+  expect(diagnosticCalls[0][0]).toBe(
+    '[runtime] initialization-failure {"phase":"http-listen","category":"address-in-use","code":"EADDRINUSE"}'
+  );
+  for (const call of logger.log.mock.calls) {
+    expect(call[0]).not.toContain('private error');
+  }
+  const shutdown = await owner.stop('test');
+  expect(shutdown.failures).toEqual(['http-listen']);
 });
 
 test('source ownership survives disconnect and pipe errors until actual close', async () => {

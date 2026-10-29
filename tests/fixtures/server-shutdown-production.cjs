@@ -14,8 +14,12 @@ const runtimeModule = require('../../lib/runtime-process');
 const createRuntimeProcess = runtimeModule.createRuntimeProcess;
 runtimeModule.createRuntimeProcess = deps => {
   const owner = createRuntimeProcess({ ...deps, logger: { log: value => {
-    send({ event: 'outcome', value });
-    process.disconnect();
+    if (typeof value === 'string' && value.startsWith('[runtime] shutdown ')) {
+      send({ event: 'outcome', value });
+      process.disconnect();
+    } else {
+      send({ event: 'diagnostic', value });
+    }
   } } });
   if (scenario === 'close-retained-handle') {
     const timer = setInterval(() => {}, 1000);
@@ -42,6 +46,15 @@ runtimeModule.createRuntimeProcess = deps => {
   return owner;
 };
 
+if (scenario === 'composition-failure') {
+  const constants = require('../../lib/server-wiring/runtime-constants');
+  const build = constants.createRuntimeConstants;
+  constants.createRuntimeConstants = (...args) => {
+    const error = new Error('private composition detail: sensitive-token-999');
+    error.code = 'NOTES_DIR_REQUIRED';
+    throw error;
+  };
+}
 if (scenario === 'startup' || scenario === 'startup-failure') {
   const group = require('../../lib/server-wiring/baseline-activation-group');
   const build = group.createBaselineActivationGroup;

@@ -462,6 +462,5 @@ return app;
 try { module.exports = composeServer(); }
 catch (error) {
   if (!runtimeProcess) throw error;
-  runtimeLifecycle.reportFailure('composition');
-  void runtimeProcess.stop('startup-failure');
+  runtimeProcess.reportInitializationFailure('composition', error);
 }

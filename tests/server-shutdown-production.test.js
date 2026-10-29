@@ -121,10 +121,29 @@ test.each(['startup', 'startup-failure'])('actual entry %s cannot listen late an
   await run.wait('starting');
   if (scenario === 'startup') { run.child.kill('SIGTERM'); await run.wait('signal'); }
   run.child.send('release');
+  if (scenario === 'startup-failure') {
+    const diagnostic = await run.wait('diagnostic');
+    expect(diagnostic.value).toBe('[runtime] initialization-failure {"phase":"startup","category":"unknown","code":"UNKNOWN"}');
+  }
   expect((await run.wait('outcome')).value).toBe(`[runtime] shutdown ${scenario === 'startup' ? 'drained' : 'failed'}`);
   expect(await run.exit).toEqual({ code: scenario === 'startup' ? 0 : 1, signal: null });
   expect(run.events.some(event => event.event === 'listening')).toBe(false);
+  if (scenario === 'startup') {
+    expect(run.events.some(event => event.event === 'diagnostic')).toBe(false);
+  }
   expect(run.output()).not.toContain('private startup details');
+}, 15000);
+
+test('actual entry synthetic composition failure emits sanitized diagnostic and shuts down with failure exit', async () => {
+  const run = launch('composition-failure');
+  const diagnostic = await run.wait('diagnostic');
+  expect(diagnostic.value).toBe(
+    '[runtime] initialization-failure {"phase":"composition","category":"configuration","code":"NOTES_DIR_REQUIRED"}'
+  );
+  expect((await run.wait('outcome')).value).toBe('[runtime] shutdown failed');
+  expect(await run.exit).toEqual({ code: 1, signal: null });
+  expect(run.output()).not.toContain('private composition detail');
+  expect(run.output()).not.toContain('sensitive-token-999');
 }, 15000);
 
 test('production parser owns an incomplete body across the fence and disconnect', async () => {

@@ -57,6 +57,15 @@ The usual miss is defensive code: an unreachable-looking `throw`, a rethrow of a
 error, a `catch` that returns a fallback. Cover them through the public API with injected
 fakes; blanket ignores and baseline entries are forbidden.
 
+## Keep startup diagnostics useful and secret-free
+
+Composition, asynchronous initialization, and HTTP listener failures should emit only a bounded
+record with a fixed phase/category and an explicitly allowlisted error code. Never pass the original
+error, message, stack, cause, paths, or environment values to the logger. Smoke startup diagnostics
+must remain available when a worker fixture fails before the test body; validate the record before
+retaining it, and test sensitive sentinels, nonzero exit, and process/workspace cleanup at that
+boundary.
+
 ## Server-booting tests inherit a repo-local `TMPDIR`
 
 Stage `TMPDIR` is `.local-ci-tmp/` inside the private checkout, not a real home/data directory.

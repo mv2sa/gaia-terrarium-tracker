@@ -6,21 +6,8 @@ const { spawn } = require('child_process');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
-function parseArg(flag) {
-  for (const arg of process.argv.slice(2)) {
-    if (arg.startsWith(`${flag}=`)) {
-      let val = arg.slice(flag.length + 1);
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      return val;
-    }
-  }
-  return null;
-}
-
-const workspaceDir = parseArg('--workspace-dir') || process.env.SMOKE_WORKSPACE_DIR || null;
-const serverEntry = parseArg('--server-entry') || path.resolve(repoRoot, 'server.js');
+const workspaceArgument = process.argv.slice(2).find(arg => arg.startsWith('--workspace-dir='));
+const workspaceDir = workspaceArgument ? workspaceArgument.slice('--workspace-dir='.length) : null;
 
 let isCleaningUp = false;
 let serverChild = null;
@@ -99,7 +86,7 @@ process.on('SIGTERM', () => { void cleanup(0); });
 process.on('SIGINT', () => { void cleanup(0); });
 process.on('SIGHUP', () => { void cleanup(0); });
 
-serverChild = spawn(process.execPath, [serverEntry], {
+serverChild = spawn(process.execPath, [path.resolve(repoRoot, 'server.js')], {
   cwd: repoRoot,
   env: process.env,
   stdio: ['ignore', 'pipe', 'pipe']
@@ -115,12 +102,29 @@ serverChild.stderr.on('data', chunk => {
   process.stderr.write(chunk);
 });
 
-serverChild.once('exit', (code, _signal) => {
-  if (!isCleaningUp) {
-    removeWorkspace();
-    const exitCode = typeof code === 'number' && code !== 0 ? code : 1;
+let childExitCode = null;
+let childTerminated = false;
+
+function handleServerChildExit(code) {
+  if (childTerminated || isCleaningUp) return;
+  childTerminated = true;
+  removeWorkspace();
+  const exitCode = typeof code === 'number' && code !== 0 ? code : (typeof childExitCode === 'number' && childExitCode !== 0 ? childExitCode : 1);
+  setImmediate(() => {
     process.exit(exitCode);
-  }
+  });
+}
+
+serverChild.once('exit', (code, _signal) => {
+  childExitCode = code;
+  const fallback = setTimeout(() => {
+    handleServerChildExit(code);
+  }, 1000);
+  fallback.unref();
+});
+
+serverChild.once('close', (code, _signal) => {
+  handleServerChildExit(code);
 });
 
 serverChild.on('error', (_err) => {

@@ -239,4 +239,30 @@ test.describe('Smoke server supervisor orphan prevention and lifecycle', () => {
     await waitForPidGone(serverPid, 10000);
     await waitForPathGone(tempWorkspace, 10000);
   });
+
+  test('supervisor flushes child output completely on child crash without discarding final diagnostic', async () => {
+    const supervisor = spawn(process.execPath, [
+      supervisorScript,
+      `--workspace-dir=${tempWorkspace}`
+    ], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        PORT: '0',
+        SENSOR_HISTORY_SOURCE: 'invalid-source-flushing-test'
+      },
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+    spawnedPids.push(supervisor.pid);
+
+    let collectedOutput = '';
+    supervisor.stdout.on('data', chunk => { collectedOutput += chunk; });
+    supervisor.stderr.on('data', chunk => { collectedOutput += chunk; });
+
+    const code = await new Promise(resolve => supervisor.once('close', resolve));
+    expect(code).not.toBe(0);
+    expect(collectedOutput).toContain('[runtime] initialization-failure');
+    expect(collectedOutput).toContain('SENSOR_HISTORY_SOURCE_INVALID');
+    await waitForPathGone(tempWorkspace, 5000);
+  });
 });
