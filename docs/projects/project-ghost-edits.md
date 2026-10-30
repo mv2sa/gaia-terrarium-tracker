@@ -3,9 +3,9 @@ project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
 availability: "current"
-availability_note: "The 3.16.13 ownership repair is deployed; bounded Trends recovery is full-gated in an isolated candidate; physical device acceptance is pending."
-current: "3.16.13 remains deployed; bounded Trends recovery passed all 42 full-gate commands on tree a408626; PR, rollout and device acceptance remain."
-next: "Submit the final gated PR, merge and deploy app-only; then verify warning attribution and Trends on physical Firefox Android."
+availability_note: "The 3.16.13 repair remains deployed; 3.16.14 Trends recovery is merged; physical device acceptance is pending."
+current: "3.16.13 remains deployed; 3.16.14 source merged and release identity reserved; publishing and rollout remain."
+next: "Gate and merge the release reservation, publish and verify the dual-architecture image, then deploy app-only and seek device acceptance."
 updated: "2026-10-30"
 ---
 
@@ -508,3 +508,27 @@ bound to its recorded tree; this tracker/index metadata update therefore require
 for the final PR candidate. The implementation is not yet merged or deployed. Issue #969 remains open
 for app-only delivery and the Owner's physical Firefox Android verification; browser automation is
 not a substitute.
+
+## 2026-10-30 — Trends recovery source merge and 3.16.14 reservation
+
+PR #1015 merged as `2e9551280a1d572057e1552cab89bb70181c12f3`, whose tree exactly matches the
+full-gate receipt candidate `bfd4099d5da35c8b87c09379828683ca42f536d6` (42/42 blocking commands,
+receipt `a1f8fcb9-7fa2-4925-a717-00125dd41d7f`). The source branch and its clean worktree were removed
+after verifying the merged identity. The primary checkout was fast-forwarded to the merge while its
+unrelated local splash-test edit was preserved byte-for-byte.
+
+The official release-reservation CLI's default dry-run checked the 3.16.14 Git tag and both image
+registry namespaces, with no collisions. Its explicit `--apply` appended one record to the
+append-only `release-ledger.jsonl`, binding version `3.16.14` to the merged source revision above. The
+previous ledger bytes are unchanged. This is a release-identity reservation only: it has not
+published an image or changed the running installation. The reservation plus this tracker/index
+milestone must pass its own exact full gate and review before merge. Afterward, publish and
+independently verify a fresh dual-architecture image, then perform only the authorized app-image
+rollout and independent postcheck. Issue #969 remains open until the Owner verifies warning attribution
+and Trends recovery on physical Firefox Android; browser automation is not a substitute.
+
+While validating this candidate, the existing sensor-assignment smoke case was observed closing its
+manually managed browser context without waiting for the mocked delayed scan response to finish, a
+gap consistent with intermittent Playwright trace-resource errors at teardown. The shared
+desktop/mobile test path now awaits the exact scan response and its completion before asserting
+success and closing the context; this changes test synchronization only, not application behavior.

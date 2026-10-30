@@ -366,7 +366,14 @@ test.describe('Sensor Assignment Runtime Evidence', () => {
         }
 
         // Now resolve delayed scan
+        const delayedScanResponse = page.waitForResponse(response => {
+          const request = response.request();
+          return request.method() === 'GET' && new URL(response.url()).pathname === '/api/sensors/scan';
+        });
         resolveScanPromise();
+        const scanResponse = await delayedScanResponse;
+        await scanResponse.finished();
+        expect(scanResponse.ok()).toBe(true);
 
         // Re-verify after delayed non-empty scan
         await expect(body).toContainText('Upper ledge');
