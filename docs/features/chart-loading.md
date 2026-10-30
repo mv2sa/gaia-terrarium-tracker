@@ -78,3 +78,13 @@ Retryable API failures start a new request generation. Lazy-module or Chart.js r
 for an app reload rather than pretending a cache-busted import retry is reliable. Zero rows resolve
 to empty, not indefinite loading. Partial restored cache, environmental timing failures, and room
 reference absence remain explicit and never imply safe or normal conditions.
+
+## Bounded loading recovery
+
+A current Trends load that remains pending for 30 seconds stops showing an indefinite
+loading/refreshing spinner and settles the sensor domain to the visible retryable error state
+(`aria-busy="false"` with `↻ Retry`). The deadline covers the asynchronous authority-transport
+import and the returned transport load. It is cancelled upon normal completion and when superseded
+or aborted, and only affects the still-current request. Late transport work and lazy renderers are
+aborted and fenced so late responses or renders cannot publish stale charts or overwrite the visible
+error.
