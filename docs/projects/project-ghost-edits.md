@@ -3,9 +3,9 @@ project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
 availability: "current"
-availability_note: "The 3.16.13 repair remains deployed; 3.16.14 Trends recovery is merged; physical device acceptance is pending."
-current: "3.16.13 remains deployed; 3.16.14 source merged and release identity reserved; publishing and rollout remain."
-next: "Gate and merge the release reservation, publish and verify the dual-architecture image, then deploy app-only and seek device acceptance."
+availability_note: "3.16.13 remains deployed; the 3.16.14 recovery image is published but not deployed; device acceptance is pending."
+current: "3.16.14 dual-architecture image published and verified; app-only rollout awaits authorized guarded tooling."
+next: "Obtain guarded rollout tools; capture a fresh target baseline, deploy app-only, then request physical Firefox Android acceptance."
 updated: "2026-10-30"
 ---
 
@@ -532,3 +532,23 @@ manually managed browser context without waiting for the mocked delayed scan res
 gap consistent with intermittent Playwright trace-resource errors at teardown. The shared
 desktop/mobile test path now awaits the exact scan response and its completion before asserting
 success and closing the context; this changes test synchronization only, not application behavior.
+
+## 2026-10-30 — 3.16.14 dual-image publication (app-only rollout pending)
+
+After reservation PR #1016 merged as `06edff8dcdc608673767980776c15ec264eec25e`, the
+non-publishing dual-architecture rehearsal passed against the reserved Trends source
+`2e9551280a1d572057e1552cab89bb70181c12f3`. The official publisher built and published version
+3.16.14 to both GHCR namespaces. Independent registry and metadata verification confirmed index
+`sha256:440c54453653df3edd6a4607eb91818a13ed65119ee7ef4437f25cd1e5c9b6f1`, with linux/amd64 child
+`sha256:df0438f049670554c736a86bb8276aa7b5bc97269e92761a8aed69ed68d0f22f` and linux/arm64 child
+`sha256:7bf42ffb492569f9921fae3cf442d4740172e03c0157b1814e3c64f8489656b0`; embedded version,
+source revision and data-format metadata match the reservation. No running installation was changed;
+3.16.13 remains deployed.
+
+The app-only rollout has not run. The tracked repository does not provide the guarded live transaction
+runner or target-bound review/seal workflow. The available private delivery helpers are bound to the
+prior target and baseline, so they were not executed or adapted and no previous baseline, approval,
+identity, seal or rollback evidence was reused. Obtain the currently authorized 3.16.14 rollout
+tooling before capturing a fresh live baseline and creating new target/digest-bound review, approval
+and one-use seal. Until then, do not run the generic build-and-deploy command or change the live
+installation. Issue #969 remains open for the Owner's physical Firefox Android acceptance.
