@@ -7,6 +7,7 @@
 // copies rather than reaching into `components.js`'s shared system-dialog singleton -- that
 // dialog is a plain confirm/alert surface and was never designed to host structured form fields).
 import { appState } from '../../app-state.js';
+import { releaseFieldDrafts } from '../../core/idle-return.js';
 import * as modalFocus from '../core/modal-focus.js';
 import {
   LIFECYCLE_ARCHIVE_REASONS,
@@ -17,9 +18,11 @@ import {
 import * as lifecycle from './lifecycle.js';
 
 let activeCtx = null;
+let isSubmitting = false;
 
 export function init(ctx) {
   activeCtx = ctx;
+  isSubmitting = false;
   lifecycle.init(ctx);
   return ctx;
 }
@@ -91,6 +94,8 @@ function modalCard() { return modal()?.querySelector('.lifecycle-modal-card') ||
 function bodyEl() { return document.getElementById('resident-lifecycle-modal-body'); }
 function errorEl() { return document.getElementById('resident-lifecycle-modal-error'); }
 function submitBtn() { return document.getElementById('resident-lifecycle-modal-submit'); }
+function cancelBtn() { return document.getElementById('resident-lifecycle-modal-cancel'); }
+function closeBtn() { return document.getElementById('resident-lifecycle-modal-close'); }
 function titleEl() { return document.getElementById('resident-lifecycle-modal-title'); }
 
 // A sane UI ceiling for the date pickers below (the server is the exact civil-day/timezone
@@ -147,8 +152,13 @@ function setModalError(message) {
 }
 
 function setSubmitting(value) {
-  const btn = submitBtn();
-  if (btn) btn.disabled = !!value;
+  isSubmitting = !!value;
+  const submit = submitBtn();
+  if (submit) submit.disabled = isSubmitting;
+  const cancel = cancelBtn();
+  if (cancel) cancel.disabled = isSubmitting;
+  const close = closeBtn();
+  if (close) close.disabled = isSubmitting;
 }
 
 function focusableInModal() {
@@ -164,6 +174,7 @@ function onLifecycleModalKeydown(event) {
   if (!m || m.hidden) return;
   if (event.key === 'Escape') {
     event.preventDefault();
+    if (isSubmitting) return;
     closeLifecycleModal();
     return;
   }
@@ -179,8 +190,10 @@ function onLifecycleModalKeydown(event) {
 }
 
 export function closeLifecycleModal() {
+  if (isSubmitting) return;
   const m = modal();
   if (!m || m.hidden) return;
+  releaseFieldDrafts(bodyEl());
   m.hidden = true;
   document.removeEventListener('keydown', onLifecycleModalKeydown, true);
   unlockBodyScroll('resident-lifecycle');
@@ -196,8 +209,10 @@ export function closeLifecycleModal() {
 }
 
 function openLifecycleModal({ title, bodyHtml, submitLabel, onSubmit }) {
+  if (isSubmitting) return;
   const m = modal();
   if (!m) return;
+  releaseFieldDrafts(bodyEl());
   previousFocus = document.activeElement;
   if (titleEl()) titleEl().textContent = title;
   if (bodyEl()) bodyEl().innerHTML = bodyHtml;
@@ -251,6 +266,7 @@ function handleLifecycleError(err) {
   if (err?.committed && err.response?.authority) {
     applyLifecycleSuccess(err.response);
     showToast('Saved. Some background bookkeeping is still catching up; try again if something looks off.', 'info');
+    setSubmitting(false);
     closeLifecycleModal();
     return;
   }
@@ -301,6 +317,7 @@ async function submitCreateResident() {
     });
     applyLifecycleSuccess(result);
     showToast(`${name || species} added to the roster.`, 'success');
+    setSubmitting(false);
     closeLifecycleModal();
   } catch (err) {
     handleLifecycleError(err);
@@ -353,6 +370,7 @@ async function submitArchive(residentId, needsReplacement) {
     });
     applyLifecycleSuccess(result);
     showToast('Resident archived.', 'success');
+    setSubmitting(false);
     closeLifecycleModal();
   } catch (err) {
     handleLifecycleError(err);
@@ -408,6 +426,7 @@ async function submitReactivate(residentId, isDeceasedCorrection) {
     });
     applyLifecycleSuccess(result);
     showToast('Resident reactivated.', 'success');
+    setSubmitting(false);
     closeLifecycleModal();
   } catch (err) {
     handleLifecycleError(err);
@@ -467,6 +486,7 @@ async function submitSuccession(outgoingResidentId) {
     });
     applyLifecycleSuccess(result);
     showToast('Succession complete.', 'success');
+    setSubmitting(false);
     closeLifecycleModal();
   } catch (err) {
     handleLifecycleError(err);

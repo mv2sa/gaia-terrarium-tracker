@@ -20,6 +20,8 @@ import {
 } from '../../domain/owner-accounts.js';
 import { requestReenable, reconcileAmbiguousReenableOutcome } from '../../domain/owner-reenable.js';
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
+import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { beginAccountOperation } from '../../core/unload-guard.js';
 import { accountDisplayName } from './account-management.js';
 import { appContext } from '../../runtime-context.js';
 
@@ -206,13 +208,20 @@ export async function openReenableModal({ account } = {}) {
     authorityRevision: roster.authorityRevision,
     grant: null,
     expiresAt: null,
+    mutationInFlight: false,
     previousFocus
   });
-  const { modal, identity, reauthTarget, passwordInput, passkeyBtn } = elements();
+  const { modal, identity, reauthTarget, passwordInput, passkeyBtn, confirmBtn } = elements();
   if (!modal) return;
   setReauthMessage('');
   setReviewMessage('');
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Restore access';
+  }
   if (passwordInput) passwordInput.value = '';
+  releaseFieldDrafts(modal);
+  setMutationPending(false);
   if (passkeyBtn) passkeyBtn.hidden = true;
   const label = accountDisplayName(fresh);
   if (identity) identity.textContent = `${label} \u2022 Restore access`;
@@ -228,14 +237,22 @@ export async function openReenableModal({ account } = {}) {
 }
 
 function hideModalOnly() {
-  const { passwordInput } = elements();
+  const { modal, passwordInput } = elements();
   if (passwordInput) passwordInput.value = '';
+  releaseFieldDrafts(modal);
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-reenable-modal');
   setModalState(null);
 }
 
+function setMutationPending(pending) {
+  const { modal, closeBtn, cancelBtn } = elements();
+  [closeBtn, cancelBtn].forEach(button => { if (button) button.disabled = pending; });
+  if (modal) modal.setAttribute('aria-busy', pending ? 'true' : 'false');
+}
+
 export function closeReenableModal() {
+  if (modalState?.mutationInFlight) return;
   const previousFocus = modalState?.previousFocus;
   hideModalOnly();
   if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
@@ -292,6 +309,10 @@ function enterReviewStep() {
   const { reviewIdentity, confirmBtn } = elements();
   const label = accountDisplayName(modalState.account);
   if (reviewIdentity) reviewIdentity.textContent = label;
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Restore access';
+  }
   setReviewMessage('');
   showStep('review');
   setTimeout(() => confirmBtn?.focus(), 0);
@@ -421,39 +442,53 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, ses
 
 async function handleConfirmReenable() {
   const { confirmBtn } = elements();
-  if (!modalState) return;
+  if (!modalState || modalState.mutationInFlight) return;
   const session = modalSession;
-  const grantStillValid = await syncAuthorityRevision(session);
-  if (isStaleSession(session)) return;
-  if (!grantStillValid || !modalState.grant) {
-    await handleReenableDenied({ message: 'Accounts changed. Confirm again.' }, session);
-    return;
-  }
+  modalState.mutationInFlight = true;
+  setMutationPending(true);
   const originalText = confirmBtn ? confirmBtn.textContent : '';
   if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Restoring\u2026'; }
-  const targetId = modalState.account.id;
-  const boundAuthorityRevision = modalState.authorityRevision;
-  const result = await requestReenable({
-    fetchImpl: fetch,
-    targetId,
-    grant: modalState.grant,
-    authorityRevision: boundAuthorityRevision
-  });
-  if (isStaleSession(session)) return;
-  if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = originalText || 'Restore access'; }
-  if (!result.ok) {
-    if (result.code === 'NETWORK_ERROR') {
-      await handleConfirmNetworkError({ targetId, boundAuthorityRevision, session });
+  const releaseOperation = beginAccountOperation();
+  try {
+    const grantStillValid = await syncAuthorityRevision(session);
+    if (isStaleSession(session)) return;
+    if (!grantStillValid || !modalState.grant) {
+      await handleReenableDenied({ message: 'Accounts changed. Confirm again.' }, session);
+      return;
+    }
+    const targetId = modalState.account.id;
+    const boundAuthorityRevision = modalState.authorityRevision;
+    const result = await requestReenable({
+      fetchImpl: fetch,
+      targetId,
+      grant: modalState.grant,
+      authorityRevision: boundAuthorityRevision
+    });
+    if (isStaleSession(session)) return;
+    if (!result.ok) {
+      if (result.code === 'NETWORK_ERROR') {
+        await handleConfirmNetworkError({ targetId, boundAuthorityRevision, session });
+        return;
+      }
+      modalState.grant = null;
+      modalState.expiresAt = null;
+      await handleReenableDenied(result, session);
       return;
     }
     modalState.grant = null;
     modalState.expiresAt = null;
-    await handleReenableDenied(result, session);
-    return;
+    await finishSuccessfulReenable(accountDisplayName(modalState.account), targetId, session);
+  } finally {
+    try {
+      if (!isStaleSession(session) && modalState) {
+        modalState.mutationInFlight = false;
+        setMutationPending(false);
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = originalText || 'Restore access'; }
+      }
+    } finally {
+      releaseOperation();
+    }
   }
-  modalState.grant = null;
-  modalState.expiresAt = null;
-  await finishSuccessfulReenable(accountDisplayName(modalState.account), targetId, session);
 }
 
 function bindOnce() {

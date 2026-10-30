@@ -93,6 +93,39 @@ it('warns on unload for a control the user actually edited', () => {
   expect(unloadPrevented()).toBe(true);
 });
 
+it('forgets captured clean baselines on form reset before recording a new clean value', () => {
+  bind();
+  const form = append('<form><input value="Old saved value"></form>');
+  const input = form.querySelector('input');
+  input.focus();
+  input.blur();
+
+  input.defaultValue = 'New saved value';
+  form.reset();
+  expect(input.value).toBe('New saved value');
+
+  input.focus();
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(hasUnsavedDrafts()).toBe(false);
+  expect(unloadPrevented()).toBe(false);
+});
+
+it('records only bounded owner, role and lifecycle attribution for a generic draft', () => {
+  bind();
+  const checkbox = append('<input type="checkbox" data-draft-owner="reports" data-draft-lifecycle="review">');
+  checkbox.focus();
+  checkbox.checked = true;
+  checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+
+  expect(unloadPrevented()).toBe(true);
+  const raw = sessionStorage.getItem('gaia:last-unload-block');
+  expect(raw).toContain('"owner":"reports"');
+  expect(raw).toContain('"reason":"draft-present"');
+  expect(raw).toContain('"fieldRole":"checkbox"');
+  expect(raw).toContain('"lifecycle":"review"');
+  expect(raw).not.toContain('SUPER_SECRET_VALUE');
+});
+
 it('silently retains hidden and detached drafts without writes until the final explicit release', async () => {
   vi.useFakeTimers();
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);

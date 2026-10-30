@@ -9,7 +9,7 @@ import {
 } from './components.js';
 import { bindAppWhitespaceNormalization } from './app/core/form-validation.js';
 import { bindClockPreference, formatDisplayDateTime } from './app/core/clock-preference.js';
-import { bindIdleReturn } from './app/core/idle-return.js';
+import { bindIdleReturn, releaseFieldDrafts } from './app/core/idle-return.js';
 import { installUnloadGuard, showLastUnloadBlockDiagnostic } from './app/core/unload-guard.js';
 import { createReportRequests } from './app/core/report-requests.js';
 import { createOverviewReadingSettings } from './app/features/settings/overview-reading.js';
@@ -498,6 +498,7 @@ Object.assign(appContext.deps, {
     hasPendingSettingsWrite,
     updateBaselineFormSaveAvailability,
     markSettingsFormClean,
+    releaseFieldDrafts,
     captureSettingsContext,
     settingsContextIsCurrent,
     activateSettingsSubPage,

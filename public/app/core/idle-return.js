@@ -39,6 +39,8 @@ export function reloadBlocked(ctx, doc = document, win = window) {
 
 const originals = new Map();
 const drafts = new Map();
+const DRAFT_OWNERS = new Set(['settings', 'sensors', 'generic-field', 'weights', 'backup-restore', 'reports', 'residents', 'observations', 'timelapse']);
+const DRAFT_LIFECYCLES = new Set(['edit', 'review', 'loading', 'confirming', 'active', 'idle']);
 
 const value = el => ['checkbox', 'radio'].includes(el.type) ? el.checked : el.value;
 
@@ -66,6 +68,26 @@ export function hasUnsavedDrafts() {
   return pruneDrafts() > 0;
 }
 
+function fieldRole(el) {
+  const tag = el?.tagName?.toUpperCase();
+  const type = String(el?.type || '').toLowerCase();
+  if (tag === 'TEXTAREA' || el?.isContentEditable) return 'textarea';
+  if (tag === 'SELECT') return 'select';
+  if (['checkbox', 'radio'].includes(type)) return 'checkbox';
+  if (['number', 'range'].includes(type)) return 'number';
+  if (['date', 'datetime-local', 'month', 'time', 'week'].includes(type)) return 'schedule';
+  return ['text', 'search', 'url', 'tel', 'email', 'password'].includes(type) ? 'text' : 'unknown';
+}
+
+function draftDetails() {
+  pruneDrafts();
+  const el = [...drafts.keys()].find(field => originals.has(field) && comparable(field) !== originals.get(field));
+  if (!el) return null;
+  const owner = DRAFT_OWNERS.has(el.dataset?.draftOwner) ? el.dataset.draftOwner : 'generic-field';
+  const lifecycle = DRAFT_LIFECYCLES.has(el.dataset?.draftLifecycle) ? el.dataset.draftLifecycle : 'edit';
+  return { owner, reason: 'draft-present', fieldRole: fieldRole(el), lifecycle };
+}
+
 export function releaseFieldDrafts(container) {
   if (!container || typeof container.contains !== 'function') return;
   for (const el of [...drafts.keys()]) {
@@ -81,7 +103,7 @@ export function releaseFieldDrafts(container) {
   }
 }
 
-registerUnloadGuard('unsaved-field-draft', () => hasUnsavedDrafts());
+registerUnloadGuard('unsaved-field-draft', () => hasUnsavedDrafts(), draftDetails);
 
 export function bindIdleReturn(ctx, { doc = document, win = window, now = Date.now,
   reload = () => {
@@ -103,7 +125,7 @@ export function bindIdleReturn(ctx, { doc = document, win = window, now = Date.n
   drafts.clear();
   const field = el => el?.matches?.('input, textarea, select, [contenteditable="true"]')
     && !['date-select', 'terrarium-switcher'].includes(el.id)
-    && !el.closest('#baseline-form, #config-form, #terrarium-branding-form, #sensor-assignment-body, #caretaker-modal, #overview-reading-form, #legacy-profile-modal, #resident-weight-modal, #resident-notes-modal, #live-monitor-mode-form')
+    && !el.closest('#baseline-form, #config-form, #terrarium-branding-form, #sensor-assignment-body, #caretaker-modal, #overview-reading-form, #legacy-profile-modal, #resident-weight-modal, #resident-notes-modal, #live-monitor-mode-form, #live-camera-form')
     && el.dataset.dirtyIgnore !== 'true';
   // Attribute an event to the control it concerns. `closest` is deliberately not used: a <label>
   // that wraps a checkbox is the control's *ancestor*, so a label-mediated toggle would otherwise
@@ -167,7 +189,13 @@ export function bindIdleReturn(ctx, { doc = document, win = window, now = Date.n
     markAppActivity(lastInteraction);
   };
   const reset = event => {
-    for (const el of drafts.keys()) if (event.target.contains(el)) { drafts.delete(el); originals.delete(el); }
+    const container = event.target;
+    for (const el of [...originals.keys()]) {
+      if (container === el || container.contains?.(el)) {
+        drafts.delete(el);
+        originals.delete(el);
+      }
+    }
   };
   const interactions = ['pointerdown', 'pointermove', 'keydown', 'input', 'change', 'wheel'];
   for (const type of interactions) doc.addEventListener(type, interaction, { capture: true, passive: true });

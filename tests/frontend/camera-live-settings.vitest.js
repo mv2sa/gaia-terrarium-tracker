@@ -1,5 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { bindIdleReturn, hasUnsavedDrafts } from '../../public/app/core/idle-return.js';
+import { blockingReasons, installUnloadGuard, registerUnloadGuard } from '../../public/app/core/unload-guard.js';
+import {
+  anySettingsFormDirty,
+  confirmDiscardSettingsChanges,
+  dirtySettingsLabels,
+  getCleanSettingsSnapshot,
+  init as initSettingsState,
+  isSettingsFormDirty,
+  resetSettingsDirtyTrackers,
+  settingsBlockDetails
+} from '../../public/app/features/settings/state.js';
 import {
   init,
   loadCameraLiveConfig,
@@ -79,6 +91,8 @@ function jsonResponse(body, { ok = true, status = 200 } = {}) {
 }
 
 let ctx;
+let stopIdleReturn;
+let uninstallUnloadGuard;
 
 function boot({ role = 'owner', state = {}, fetchImpl } = {}) {
   document.body.innerHTML = SECTION_HTML;
@@ -93,6 +107,7 @@ function boot({ role = 'owner', state = {}, fetchImpl } = {}) {
       getTerrariumName: () => 'Custom enclosure'
     }
   };
+  initSettingsState(ctx);
   init(ctx);
   setupCameraLiveControls();
   return ctx;
@@ -107,6 +122,19 @@ const bodyOf = call => JSON.parse(call[1].body);
 beforeEach(() => {
   document.body.innerHTML = '';
   if (typeof localStorage !== 'undefined') localStorage.clear();
+  if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
+});
+
+afterEach(() => {
+  stopIdleReturn?.();
+  stopIdleReturn = null;
+  uninstallUnloadGuard?.();
+  uninstallUnloadGuard = null;
+  registerUnloadGuard('settings-unsaved', () => false);
+  registerUnloadGuard('unsaved-field-draft', () => false);
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 describe('live camera settings card — load and role gating', () => {
@@ -209,6 +237,32 @@ describe('live camera settings card — load and role gating', () => {
     expect($('live-camera-form').hidden).toBe(true);
   });
 
+  it('replaces the clean semantic baseline for each enclosure and unchanged padded values stay clean', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ ...CONFIGURED, host: '  camera-one.invalid  ' }))
+      .mockResolvedValueOnce(jsonResponse({ ...CONFIGURED, host: ' camera-two.invalid ', username: 'second keeper' }));
+    boot({ state: { activeTerrarium: 'first-enclosure' }, fetchImpl: fetchMock });
+
+    await loadCameraLiveConfig();
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+    expect(getCleanSettingsSnapshot('liveCamera')).toMatchObject({
+      host: 'camera-one.invalid', port: 443, username: 'keeper', password: '', quality: '720p'
+    });
+    $('live-camera-host').focus();
+    $('live-camera-host').blur();
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+
+    ctx.state.activeTerrarium = 'second-enclosure';
+    resetCameraLiveConfig();
+    resetSettingsDirtyTrackers(['liveCamera']);
+    await loadCameraLiveConfig();
+    expect($('live-camera-host').value).toBe(' camera-two.invalid ');
+    $('live-camera-host').focus();
+    $('live-camera-host').blur();
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+    expect(getCleanSettingsSnapshot('liveCamera')).toMatchObject({ host: 'camera-two.invalid', username: 'second keeper' });
+  });
+
   it('reset hides the card again', async () => {
     boot({ fetchImpl: vi.fn(async () => jsonResponse(CONFIGURED)) });
     await loadCameraLiveConfig();
@@ -220,6 +274,37 @@ describe('live camera settings card — load and role gating', () => {
 });
 
 describe('live camera settings card — write-only password', () => {
+  it('guards camera edits through Settings and native unload without recording a password value', async () => {
+    boot({ fetchImpl: vi.fn(async () => jsonResponse(CONFIGURED)) });
+    await loadCameraLiveConfig();
+    stopIdleReturn = bindIdleReturn(ctx, { reload: vi.fn() });
+    registerUnloadGuard('settings-unsaved', anySettingsFormDirty, settingsBlockDetails);
+    uninstallUnloadGuard = installUnloadGuard(window);
+
+    $('btn-live-camera-credentials-change').click();
+    $('live-camera-password').value = '  private-camera-password  ';
+    expect(isSettingsFormDirty('liveCamera')).toBe(true);
+    expect(anySettingsFormDirty()).toBe(true);
+    expect(dirtySettingsLabels()).toContain('Live camera');
+    expect(hasUnsavedDrafts()).toBe(false);
+    expect(blockingReasons()).toContain('settings-unsaved');
+
+    ctx.deps.showConfirmDialog = vi.fn(async () => false);
+    expect(await confirmDiscardSettingsChanges({ dirtyKeys: ['liveCamera'] })).toBe(false);
+    expect(isSettingsFormDirty('liveCamera')).toBe(true);
+
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    const diagnostic = sessionStorage.getItem('gaia:last-unload-block');
+    expect(diagnostic).toContain('liveCamera');
+    expect(diagnostic).not.toContain('private-camera-password');
+
+    ctx.deps.showConfirmDialog = vi.fn(async () => true);
+    expect(await confirmDiscardSettingsChanges({ dirtyKeys: ['liveCamera'] })).toBe(true);
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+  });
+
   it('shows the saved username and a masked password, and never renders the stored secret', async () => {
     boot({ fetchImpl: vi.fn(async () => jsonResponse(CONFIGURED)) });
     await loadCameraLiveConfig();
@@ -348,6 +433,43 @@ describe('live camera settings card — write-only password', () => {
     await vi.waitFor(() => expect($('live-camera-status').textContent).toContain('Live camera settings saved'));
     expect($('live-camera-status').textContent).not.toContain('Test connection');
     expect(ctx.deps.showToast).toHaveBeenCalledWith('Live camera settings saved.', 'success');
+  });
+
+  it('clears only the saved camera snapshot and disables editable fields until a save resolves', async () => {
+    let resolvePut;
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      if (options.method === 'PUT') return new Promise(resolve => { resolvePut = resolve; });
+      return jsonResponse(CONFIGURED);
+    });
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('live-camera-host').value = '192.168.1.99';
+    expect(isSettingsFormDirty('liveCamera')).toBe(true);
+
+    $('live-camera-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(resolvePut).toBeTypeOf('function'));
+    expect($('live-camera-host').disabled).toBe(true);
+    expect($('live-camera-quality').disabled).toBe(true);
+
+    resolvePut(jsonResponse({ ...CONFIGURED, host: '192.168.1.99' }));
+    await vi.waitFor(() => expect($('live-camera-status').textContent).toContain('saved'));
+    expect($('live-camera-host').disabled).toBe(false);
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+  });
+
+  it('keeps a failed camera save dirty and editable for retry', async () => {
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      if (options.method === 'PUT') return jsonResponse({ error: 'save unavailable' }, { ok: false, status: 503 });
+      return jsonResponse(CONFIGURED);
+    });
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('live-camera-host').value = '192.168.1.99';
+    $('live-camera-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect($('live-camera-status').textContent).toContain('unavailable'));
+    expect(isSettingsFormDirty('liveCamera')).toBe(true);
+    expect($('live-camera-host').disabled).toBe(false);
   });
 
   it('drops the pin when the camera address changes so TOFU can run again', async () => {
@@ -521,6 +643,107 @@ describe('live camera settings card — Test connection and TOFU approval', () =
     expect(body.password).toBeUndefined();
     // The credentials typed for the fresh save must not leak into the discovery probe either.
     expect(JSON.stringify(body)).not.toContain('secret');
+  });
+
+  it('acknowledges the complete camera form when first-use Test connection persists its config', async () => {
+    const saved = {
+      ...CONFIGURED,
+      host: '10.0.0.9',
+      username: 'keeper',
+      snapshotQuality: '1080p',
+      pinnedFingerprint: FINGERPRINT
+    };
+    let pinned = false;
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      if (options.method === 'PUT') {
+        pinned = true;
+        return jsonResponse(saved);
+      }
+      if (options.method === 'POST') {
+        return pinned
+          ? jsonResponse({ ok: true, fingerprint: FINGERPRINT })
+          : jsonResponse({ requiresPinApproval: true, fingerprint: FINGERPRINT });
+      }
+      return jsonResponse(UNCONFIGURED);
+    });
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+    $('live-camera-host').value = '10.0.0.9';
+    $('live-camera-username').value = 'keeper';
+    $('live-camera-password').value = ' exact secret ';
+    $('live-camera-quality').value = '1080p';
+
+    $('btn-live-camera-test').click();
+    await vi.waitFor(() => expect($('live-camera-status').textContent).toContain('Connected. Camera certificate pinned.'));
+
+    expect(bodyOf(putCalls(fetchMock)[0])).toMatchObject({
+      host: '10.0.0.9', username: 'keeper', password: ' exact secret ', snapshotQuality: '1080p'
+    });
+    expect($('live-camera-password').value).toBe('');
+    expect(isSettingsFormDirty('liveCamera')).toBe(false);
+    expect(hasUnsavedDrafts()).toBe(false);
+  });
+
+  it('does not pin or persist credentials when requiresPinApproval returns with missing username and password', async () => {
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      if (options.method === 'POST') {
+        return jsonResponse({ requiresPinApproval: true, fingerprint: FINGERPRINT });
+      }
+      return jsonResponse(UNCONFIGURED);
+    });
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+
+    $('live-camera-host').value = '10.0.0.9';
+    $('btn-live-camera-test').click();
+
+    await vi.waitFor(() => expect(postCalls(fetchMock)).toHaveLength(1));
+    await vi.waitFor(() => expect($('live-camera-status').textContent).toContain('Enter the camera username and password'));
+
+    // Assert the pinning PUT is never made
+    expect(putCalls(fetchMock)).toHaveLength(0);
+
+    // Assert credentials and fingerprint remain unpinned
+    expect($('live-camera-status').textContent).not.toMatch(/pinned|verified/i);
+    expect(ctx.deps.showToast).toHaveBeenCalledWith('Camera username is required.', 'error');
+    expect(ctx.deps.showToast).not.toHaveBeenCalledWith(expect.stringContaining('pinned'), 'success');
+
+    // Assert required inline validation appears
+    expect($('live-camera-username').getAttribute('aria-invalid')).toBe('true');
+    expect($('live-camera-password').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('live-camera-username-error')?.textContent).toBe('Camera username is required.');
+    expect(document.getElementById('live-camera-password-error')?.textContent).toBe('Camera password is required.');
+
+    // Assert focus appears on the first invalid field
+    expect(document.activeElement).toBe($('live-camera-username'));
+  });
+
+  it('does not pin or persist when requiresPinApproval returns with missing password', async () => {
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      if (options.method === 'POST') {
+        return jsonResponse({ requiresPinApproval: true, fingerprint: FINGERPRINT });
+      }
+      return jsonResponse(UNCONFIGURED);
+    });
+    boot({ fetchImpl: fetchMock });
+    await loadCameraLiveConfig();
+
+    $('live-camera-host').value = '10.0.0.9';
+    $('live-camera-username').value = 'keeper';
+    $('btn-live-camera-test').click();
+
+    await vi.waitFor(() => expect(postCalls(fetchMock)).toHaveLength(1));
+    await vi.waitFor(() => expect($('live-camera-status').textContent).toContain('Enter the camera username and password'));
+
+    expect(putCalls(fetchMock)).toHaveLength(0);
+    expect($('live-camera-status').textContent).not.toMatch(/pinned|verified/i);
+    expect(ctx.deps.showToast).toHaveBeenCalledWith('Camera password is required.', 'error');
+
+    expect($('live-camera-username').getAttribute('aria-invalid')).toBeNull();
+    expect($('live-camera-password').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('live-camera-password-error')?.textContent).toBe('Camera password is required.');
+
+    expect(document.activeElement).toBe($('live-camera-password'));
   });
 
   it('reports a verified connection when a pin is already trusted', async () => {

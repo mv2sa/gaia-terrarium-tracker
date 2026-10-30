@@ -1,12 +1,12 @@
 ---
 project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
-status: paused
+status: active
 availability: "current"
-availability_note: "Scoped dirty-state and genuine-draft navigation safeguards are implemented; physical Owner recurrence acceptance remains pending."
-current: "3.16.4 deployed and verified healthy; closeout gated merge/cleanup pending, then physical Owner recurrence verification."
-next: "Owner checks untouched Settings/navigation/reload and genuine edits on the affected device; report static diagnostic references only."
-updated: "2026-10-27"
+availability_note: "Earlier dirty-state safeguards remain deployed; the approved ownership repair and physical Owner recurrence acceptance are in progress."
+current: "Source PR #1012 is open; implementation, integrated gate evidence, and independent reviews are recorded."
+next: "Gate and merge PR #1012, then reserve and deploy a fresh image; keep #969 open for Firefox Android Owner verification."
+updated: "2026-10-29"
 ---
 
 # Ghost Edits — issue #969
@@ -279,3 +279,143 @@ never private field values, addresses, keys, records or screenshots containing t
 - Browser regressions cover trusted interaction ordering, internal navigation and reload with both
   no-edit and genuine-edit controls; synthetic mobile-sized tests are not physical-device acceptance.
 - No required lint, structure, size, coverage, browser, visual, protected or credible CI check is waived.
+
+## 2026-10-29 — approved ownership repair (active)
+
+The Owner authorized execution of the previously approved ownership-repair plan. Work is isolated
+on `fix/969-draft-ownership`, created from `14292fa75a8832994b0a03265480122d86519e51` with a clean
+baseline. Before edits, the focused idle-return, unload-guard and feedback-clock suites passed 30
+tests across three files.
+
+The shared reset/diagnostic changes pass 45 focused tests across four suites. Trends viewing controls
+are explicitly excluded from draft tracking; the writer's 31-test suite passed and was independently
+rerun by the integration owner. Explicit lifecycle-dialog dismissal now releases only its transient
+form draft; independent drafts remain protected, and an in-flight submission cannot be closed. The
+parent-added lifecycle regressions pass with the existing lifecycle and idle-draft tests (54 tests
+across two suites). Camera Settings now owns a semantic baseline in the existing Settings tracker,
+refreshes it after authoritative hydration and successful writes, keeps the password byte-exact and
+out of diagnostics, and disables fields while a write/test can publish a response. Camera, Settings
+dirty-state and draft suites pass 75 tests across three suites. The delegated camera writer stopped
+when its configured Antigravity account pool became unavailable; the parent inspected its partial
+changes, completed missing behavior/tests locally without changing model configuration, and reran
+the exact acceptance command. The residual generic-control source audit found no additional confirmed
+must-fix issue beyond onboarding/account dismissal; its confidence was moderate and it did not run
+tests. Confirmed onboarding close now releases only overlay-owned transient drafts, while declined
+discard and mandatory initial setup remain protected. Account promotion, owner-action and re-enable
+dialogs clear/release only their own transient fields; final mutations cannot be closed while the
+server outcome/reconciliation is in flight. Parent-added regressions verify unrelated drafts remain
+protected. The onboarding and account writers stopped on provider quota/cooldown; the parent
+inspected and reconciled their partial artifacts, corrected test setup, strengthened active-operation
+protection, and independently ran the exact focused acceptance commands. Account suites pass 108
+tests across four files; onboarding plus generic draft tests pass 22 across two files.
+
+The real-app browser lane passes four tests in desktop Chromium and Firefox. It exercises actual
+Trends comparison/overlay preference changes, draft/unload audits, cross-tab navigation, native
+reload, clean idle-return reload after advancing the clock past four hours, and positive controls
+proving genuine text drafts continue to block native and idle reloads. The parent independently
+reran the exact browser acceptance command successfully. No PR, commit, merge or new deployment has
+occurred in this milestone.
+
+Independent review requested changes to account confirmation locking/unload protection and first-use
+camera credential validation. The camera correction validates the captured draft despite temporary
+field disabling, restores editability before inline errors/focus, and prevents pinning without the
+required credentials; the parent independently reran its exact focused command (89 tests, four files).
+Account confirmations now reject re-entry and acquire both modal and native-unload protection before
+the first authority read; protection remains through response parsing and any reconciliation, even
+when no field draft exists. Parent independently reran the account acceptance command (128 tests,
+five files), including deferred duplicate-confirm, clean/passkey unload blocking, and release-after-
+reconciliation cases. The reviewer also noted a pre-existing deferred camera TOFU context race across
+terrarium switches; it is a separate follow-up and is not silently included in this repair. Controlled
+full-gate toolset preparation initially found stale readiness, then a missing trusted-path ShellCheck
+prerequisite. Both incomplete installations were retained; preparation succeeded using the verified
+pinned Node archive and retained, manifest-matched ShellCheck and Hadolint binaries. The parent
+independently resolved the prepared toolset successfully. Final integrated checks and re-review remain
+required before commit or PR creation.
+
+The exact staged full gate then stopped at test hygiene, which identified two fixed waits in the new
+real-app browser spec. The sleeps are replaced with bounded `dialog` event observations; the parent
+reran `npm run check:test-hygiene` successfully and the exact desktop Chromium/Firefox browser command
+passed all four tests. A second independent review found that promotion/re-enable success can leave the
+mounted Confirm button disabled for the next modal session because successful close invalidates the
+old session before its `finally` unlocks controls. Fresh-session initialization and Review-step paths
+now reset the promotion/re-enable Confirm state, while owner-action Review already re-derives the
+action label and self-ack state. Parent-added consecutive-success tests reuse the same mounted modal
+for all three flows. A dedicated passkey re-enable regression holds unload protection while the
+response body's `json()` remains deferred with zero generic drafts, then verifies reconciliation and
+release. Parent independently reran the account acceptance command (128 tests, five files). Final
+independent review approves with no must-fix findings; the cross-enclosure camera TOFU context race
+remains a separate follow-up. The next exact staged full gate passed its other checks but exposed a
+stale Gandalf browser inventory assertion (expected 33 active smoke specs, actual 34 including the
+new draft-ownership spec). The assertion now expects 34 after confirming the active spec inventory;
+the focused inventory test passes and `npm run check:test-hygiene` reports 1,214 files with zero
+violations. That rerun passed the inventory assertion but frontend coverage exposed that onboarding's
+new optional `releaseFieldDrafts` context lookup was not registered by the `public/app.js` composition
+root. The helper is now imported from its existing core module and registered in `appContext.deps`;
+the required seam, global-bridge, and fetch-scope suites pass (17 tests across three files). The exact
+integrated full gate must be rerun on this corrected candidate. No commit, PR, merge or new deployment
+has occurred.
+
+The latest full-gate run passed the seam registration correction and the broad Node suites, but an
+Evergreen browser journey failed reproducibly after creating a resident-less enclosure from Settings:
+the next Timeline navigation was blocked by a stale `Live camera` dirty indicator. The browser error
+context shows the active enclosure had changed while the camera form still belonged to its previous
+context. A focused rerun of `tests/evergreen-browser/evergreen-resident-context.spec.js` reproduced the
+failure. This is a real Settings context-transition integration gap, not a flaky tab assertion. A
+bounded correction is underway: confirm before discarding existing Settings drafts, invalidate old
+enclosure snapshots only after successful creation, and reload the camera form for the new enclosure.
+The exact full gate remains required after this correction; no commit, PR, merge or new deployment has
+occurred.
+
+The Settings/onboarding context-transition correction is now reconciled. Onboarding confirms before
+creating if Settings has dirty forms, retains those drafts if confirmation is declined or creation
+fails, and only after a successful create resets the old enclosure's Settings snapshots; when Settings
+is still active it reloads the camera configuration for the newly selected enclosure. The invalidation
+option preserves existing Overview Reading semantics for ordinary callers and resets that draft only
+for this confirmed context transition. Parent independently reran the exact focused Vitest command
+(77 tests across three files) and Evergreen browser command (5 Chromium tests); both pass, including the
+previously failing navigation after resident-less creation. The candidate still needs the exact full
+gate after these final changes. No commit, PR, merge or new deployment has occurred.
+
+Final integration inspection found that the new pre-create Settings confirmation awaited before
+disabling the Create button, leaving a duplicate-submit window. A synchronous in-flight guard now
+disables Create before confirmation and remains held through the POST; forced close/reopen attempts
+are ignored until the submit's `finally` releases it. Deferred-confirmation tests cover duplicate
+clicks, close/reopen, exactly one POST, decline recovery, and normal later close. Parent independently
+reran the focused Vitest command (78 tests across three files) and Evergreen browser command (5 tests);
+both pass. The candidate still requires final independent review and the exact full gate after these
+final changes.
+
+The final integrated `DESIGN_REVIEWED=1 npm run ci:all` run failed only in the mobile V9 controls-off
+case of `tests/smoke/sensor-assignment-runtime.spec.js` while Playwright closed its context: trace
+capture reported a missing CSS resource under `.playwright-artifacts-3` and an incomplete ZIP. The
+assertions in that case had completed; the failure occurred during cleanup. The parent independently
+reran the complete affected smoke spec (all eight desktop/mobile cases), and all eight passed. No
+source or test changes were made in response; the exact full gate must be rerun for valid integrated
+acceptance.
+
+The exact `DESIGN_REVIEWED=1 npm run ci:all` rerun passed on the immediately preceding
+tracker-bearing candidate, including the full smoke browser stage, Arcadia, Evergreen, Owner, and all
+blocking visual suites. The previously failing sensor-assignment mobile case passed in the integrated
+run as well as the independent eight-case focused rerun. This metadata refresh records that the next
+step is source delivery; the exact gate will run once more on the final candidate before commit. No
+source or test changes were made after the successful run.
+
+### Source PR #1012 — pre-merge record (2026-10-29)
+
+Source commit `66824210368fc1848fdd7efff99c3593e9a09038` has tree
+`2a78d687035870beca38a3749f253b3941adeec4`; the exact `DESIGN_REVIEWED=1 npm run ci:all` run passed
+on that tree, and the scoped OpenAI GPT-6.1 Sol Oracle review and prior independent implementation
+review found no must-fix findings. Outgoing design, project-doc and baseline checks passed, and the
+pre-push hook accepted the exact-tree receipt after the explicit design-guide review assertion was
+provided. PR #1012 is open; its body does not auto-close #969, which remains open for physical Firefox
+Android Owner verification. This tracker
+and generated-index update makes a distinct documentation-bearing candidate, so that final candidate
+must pass its own exact full gate before merge. Source merge, fresh release reservation/publication,
+app-only deployment and post-deploy verification remain pending.
+
+The existing deployment/rollback evidence above applies only to 3.16.4 and must not be reused for a
+new image.
+
+Physical Firefox Android recurrence acceptance remains an Owner check after the reviewed,
+gated deployment. Automated desktop Firefox and mobile-sized browser tests are supporting evidence,
+not substitutes for that device check.

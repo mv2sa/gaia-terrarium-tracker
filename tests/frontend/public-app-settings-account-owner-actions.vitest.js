@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
 
 let appState;
+let idleReturn;
+let stopDraftTracking;
+let unloadGuard;
+let uninstallUnloadGuard;
 
 // A trimmed but structurally faithful copy of the real modal markup in
 // public/html/14-tab-settings-data-protection-support-manage.html, plus the roster list container
@@ -74,10 +78,17 @@ let ownerActionsModule;
 
 async function boot(search = '') {
   const app = await loadApp(search);
+  idleReturn = await import('../../public/app/core/idle-return.js');
+  unloadGuard = await import('../../public/app/core/unload-guard.js');
   appState = (await import('../../public/app/app-state.js')).appState;
   document.body.innerHTML += MODAL_HTML;
   ownerActionsModule = await import('../../public/app/features/settings/account-owner-actions.js');
   return app;
+}
+
+function bindDraftTracker() {
+  stopDraftTracking?.();
+  stopDraftTracking = idleReturn.bindIdleReturn({}, { reload: vi.fn() });
 }
 
 function el(id) { return document.getElementById(id); }
@@ -118,6 +129,11 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
   });
 
   afterEach(() => {
+    uninstallUnloadGuard?.();
+    uninstallUnloadGuard = null;
+    stopDraftTracking?.();
+    stopDraftTracking = null;
+    idleReturn?.releaseFieldDrafts(document);
     global.showToast = originalToast;
     delete global.showToast;
     appState.auth = { enabled: false, authenticated: false, role: null, userId: null };
@@ -384,6 +400,52 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       expect(el('account-owner-action-modal').hidden).toBe(true);
     });
 
+    it('resets Confirm control state on a fresh modal session after a previous successful action in the same mounted modal', async () => {
+      await boot('?terrarium=gaia');
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-a' };
+      global.showToast = vi.fn();
+      const fetchMock = lastLoadedFetchMock;
+      const OWNER_C = { id: 'owner-c', username: 'ownercharlie', role: 'owner', disabled: false };
+
+      // First demote flow for OWNER_B
+      await advanceToReview(fetchMock, { account: OWNER_B, others: [OWNER_C] });
+      fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision
+      fetchMock.mockResolvedValueOnce({
+        ok: true, status: 200, json: () => Promise.resolve({ operation_id: 'op-1', phase: 'complete' })
+      });
+      fetchMock.mockResolvedValueOnce({
+        ok: true, json: () => Promise.resolve({ accounts: [OWNER_A, { ...OWNER_B, role: 'keeper' }, OWNER_C], authority_revision: 4 })
+      }); // post-success loadAccountRoster
+
+      el('btn-account-owner-action-confirm').click();
+      await vi.waitFor(() => expect(el('account-owner-action-modal').hidden).toBe(true));
+
+      // Re-use the SAME mounted modal for second eligible account OWNER_C
+      mockRosterFetch(fetchMock, [OWNER_A, OWNER_C], 4);
+      await ownerActionsModule.openOwnerActionModal({ account: OWNER_C, action: 'demote_owner' });
+      expect(el('account-owner-action-modal').hidden).toBe(false);
+
+      // Advance through step 1 (labels)
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      el('account-owner-action-actor-label').value = 'Household Owner';
+      el('account-owner-action-subject-label').value = 'Second Owner';
+      el('btn-account-owner-action-continue').click();
+      await vi.waitFor(() => expect(el('account-owner-action-step-reauth').hidden).toBe(false));
+
+      // Advance through step 2 (password re-auth)
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'g2', expires_at: '2026-01-01T00:05:00.000Z' }) });
+      el('account-owner-action-password').value = 'hunter2';
+      el('btn-account-owner-action-password').click();
+      await vi.waitFor(() => expect(el('account-owner-action-step-review').hidden).toBe(false));
+
+      // Confirm button must be enabled with normal text
+      const confirmBtn = el('btn-account-owner-action-confirm');
+      expect(confirmBtn.disabled).toBe(false);
+      expect(confirmBtn.textContent).toBe('Confirm demotion');
+    });
+
     it('a 202 pending response toasts the pending copy and still closes, remembering the operation id', async () => {
       await boot('?terrarium=gaia');
       global.showToast = vi.fn();
@@ -644,26 +706,163 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
   });
 
   describe('stale async operations cannot mutate a closed/reopened modal', () => {
-    it('a confirm response that resolves after Cancel never toasts or reopens the modal', async () => {
+    it('keeps the dialog open and drafts protected until the owner transition settles', async () => {
       await boot('?terrarium=gaia');
+      bindDraftTracker();
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
       await advanceToReview(fetchMock);
+
+      const actorInput = el('account-owner-action-actor-label');
+      actorInput.dispatchEvent(new window.Event('focusin', { bubbles: true }));
+      actorInput.value = 'Owner transition draft';
+      actorInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
+
       fetchMock.mockResolvedValueOnce({ ok: false });
       let resolveConfirm;
       fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveConfirm = resolve; }));
 
       el('btn-account-owner-action-confirm').click();
-      await vi.waitFor(() => expect(el('btn-account-owner-action-confirm').disabled).toBe(true));
+      await vi.waitFor(() => {
+        expect(el('btn-account-owner-action-confirm').disabled).toBe(true);
+        expect(resolveConfirm).toBeTypeOf('function');
+      });
+
+      expect(el('btn-account-owner-action-close').disabled).toBe(true);
+      expect(el('btn-account-owner-action-cancel').disabled).toBe(true);
+      el('btn-account-owner-action-cancel').click();
+      expect(el('account-owner-action-modal').hidden).toBe(false);
+      ownerActionsModule.closeOwnerActionModal();
+      expect(el('account-owner-action-modal').hidden).toBe(false);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
+
+      resolveConfirm({ ok: true, status: 200, json: () => Promise.resolve({ operation_id: 'op-1', phase: 'complete' }) });
+      await vi.waitFor(() => expect(el('account-owner-action-modal').hidden).toBe(true));
+
+      expect(global.showToast).toHaveBeenCalled();
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
+
+    it('rejects confirmation re-entry synchronously while authority read is deferred and blocks beforeunload through reconciliation', async () => {
+      await boot('?terrarium=gaia');
+      uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock);
+
+      let resolveSync;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveSync = resolve; }));
+
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      const confirmBtn = el('btn-account-owner-action-confirm');
+      confirmBtn.click();
+
+      // Synchronously disabled and unload guard acquired before first await
+      expect(confirmBtn.disabled).toBe(true);
+      expect(el('btn-account-owner-action-close').disabled).toBe(true);
+      expect(el('btn-account-owner-action-cancel').disabled).toBe(true);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent);
+      expect(blockedEvent.defaultPrevented).toBe(true);
+
+      const callsBefore = fetchMock.mock.calls.length;
+      confirmBtn.click();
+      ownerActionsModule.closeOwnerActionModal();
+      expect(fetchMock.mock.calls.length).toBe(callsBefore);
+      expect(el('account-owner-action-modal').hidden).toBe(false);
+
+      let resolveConfirm;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveConfirm = resolve; }));
+      resolveSync({ ok: true, json: () => Promise.resolve({ accounts: [OWNER_A, OWNER_B], authority_revision: 3 }) });
+
+      await vi.waitFor(() => expect(resolveConfirm).toBeTypeOf('function'));
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+
+      let resolveReconcile;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveReconcile = resolve; }));
+      resolveConfirm(Promise.reject(new Error('offline')));
+
+      await vi.waitFor(() => expect(resolveReconcile).toBeTypeOf('function'));
+      // Native unload guard held through deferred reconciliation
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent2 = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent2);
+      expect(blockedEvent2.defaultPrevented).toBe(true);
+
+      const updatedRoster = {
+        accounts: [OWNER_A, { ...OWNER_B, role: 'keeper' }],
+        authority_revision: 4
+      };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(updatedRoster) }); // post-success roster refresh
+      resolveReconcile({ ok: true, json: () => Promise.resolve(updatedRoster) });
+
+      await vi.waitFor(() => expect(el('account-owner-action-modal').hidden).toBe(true));
+      // Released once safe reconciliation completes
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      const cleanEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(cleanEvent);
+      expect(cleanEvent.defaultPrevented).toBe(false);
+    });
+
+    it('blocks native beforeunload through deferred transition with no field drafts present', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock);
+
+      idleReturn.releaseFieldDrafts(document);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+
+      fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision
+      let resolveConfirm;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveConfirm = resolve; }));
+
+      el('btn-account-owner-action-confirm').click();
+      await vi.waitFor(() => expect(resolveConfirm).toBeTypeOf('function'));
+
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent);
+      expect(blockedEvent.defaultPrevented).toBe(true);
+
+      // Settle confirm with retry outcome
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ accounts: [OWNER_A, OWNER_B], authority_revision: 3 }) });
+      resolveConfirm(Promise.reject(new Error('offline')));
+
+      await vi.waitFor(() => expect(el('account-owner-action-review-message').hidden).toBe(false));
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      expect(el('btn-account-owner-action-confirm').disabled).toBe(false);
+    });
+  });
+
+  describe('unreachable generic draft lifecycle on explicit dismissal (#969)', () => {
+    it('releases transient owner-action labels on close without weakening unrelated drafts', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      const outside = document.createElement('input');
+      document.body.appendChild(outside);
+      outside.focus();
+      outside.value = 'unrelated work';
+      outside.dispatchEvent(new window.Event('input', { bubbles: true }));
+
+      await openModalFor(fetchMock);
+      const actor = el('account-owner-action-actor-label');
+      actor.focus();
+      actor.value = 'temporary owner label';
+      actor.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
 
       el('btn-account-owner-action-cancel').click();
       expect(el('account-owner-action-modal').hidden).toBe(true);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
 
-      resolveConfirm({ ok: true, status: 200, json: () => Promise.resolve({ operation_id: 'op-1', phase: 'complete' }) });
-      await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
-
-      expect(global.showToast).not.toHaveBeenCalled();
-      expect(el('account-owner-action-modal').hidden).toBe(true);
+      idleReturn.releaseFieldDrafts(outside);
+      outside.remove();
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
     });
   });
 });

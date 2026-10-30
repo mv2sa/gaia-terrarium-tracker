@@ -28,6 +28,8 @@ import {
 } from '../../domain/account-promotion.js';
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
+import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { beginAccountOperation } from '../../core/unload-guard.js';
 import { accountDisplayName } from './account-management.js';
 // The shared appContext singleton (same registry public/app.js populates) rather than a `ctx`
 // parameter threaded in from account-management.js -- this module is a separate lazy chunk, so
@@ -266,13 +268,21 @@ export async function openAccountPromotionModal({ account } = {}) {
     subjectLabel: '',
     grant: null,
     expiresAt: null,
+    mutationInFlight: false,
     previousFocus
   });
   const { modal, identity, reauthTarget, passwordInput } = elements();
   if (!modal) return;
   resetLabelFields();
+  releaseFieldDrafts(modal);
+  setMutationPending(false);
   setReauthMessage('');
   setReviewMessage('');
+  const { confirmBtn } = elements();
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Confirm promotion';
+  }
   if (passwordInput) passwordInput.value = '';
   const label = accountDisplayName(fresh);
   if (identity) identity.textContent = `${label} \u2022 Keeper \u2192 Owner`;
@@ -291,17 +301,26 @@ export async function openAccountPromotionModal({ account } = {}) {
 // decide where focus goes -- callers own that, because it differs by outcome (see
 // closePromotionModal vs. closeModalAfterRosterOutcome below).
 function hideModalOnly() {
-  const { passwordInput } = elements();
+  const { modal, passwordInput } = elements();
+  resetLabelFields();
   if (passwordInput) passwordInput.value = '';
+  releaseFieldDrafts(modal);
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-promotion-modal');
   setModalState(null);
+}
+
+function setMutationPending(pending) {
+  const { modal, closeBtn, cancelBtn } = elements();
+  [closeBtn, cancelBtn].forEach(button => { if (button) button.disabled = pending; });
+  if (modal) modal.setAttribute('aria-busy', pending ? 'true' : 'false');
 }
 
 // Cancel/Close/Escape/backdrop: no server mutation was attempted (or none is trusted to have
 // happened), so the roster never needs refreshing and focus always returns to the exact live
 // control that opened the dialog.
 export function closePromotionModal() {
+  if (modalState?.mutationInFlight) return;
   const previousFocus = modalState?.previousFocus;
   hideModalOnly();
   if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
@@ -389,14 +408,17 @@ async function refreshPasskeyAvailability(session) {
 
 function enterReviewStep() {
   if (!modalState) return;
-  const { reviewIdentity, reviewActorLabel, reviewSubjectLabel } = elements();
+  const { reviewIdentity, reviewActorLabel, reviewSubjectLabel, confirmBtn } = elements();
   const label = accountDisplayName(modalState.account);
   if (reviewIdentity) reviewIdentity.textContent = label;
   if (reviewActorLabel) reviewActorLabel.textContent = modalState.actorLabel;
   if (reviewSubjectLabel) reviewSubjectLabel.textContent = modalState.subjectLabel;
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Confirm promotion';
+  }
   setReviewMessage('');
   showStep('review');
-  const { confirmBtn } = elements();
   setTimeout(() => confirmBtn?.focus(), 0);
 }
 
@@ -536,45 +558,59 @@ async function handleConfirmNetworkError({ targetId, subjectLabel, boundAuthorit
 
 async function handleConfirmPromotion() {
   const { confirmBtn } = elements();
-  if (!modalState) return;
+  if (!modalState || modalState.mutationInFlight) return;
   const session = modalSession;
-  const grantStillValid = await syncAuthorityRevision(session);
-  if (isStaleSession(session)) return;
-  if (!grantStillValid || !modalState.grant) {
-    await handlePromotionDenied({ message: 'Accounts changed. Confirm again.' }, session);
-    return;
-  }
+  modalState.mutationInFlight = true;
+  setMutationPending(true);
   const originalText = confirmBtn ? confirmBtn.textContent : '';
   if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Confirming\u2026'; }
-  const targetId = modalState.account.id;
-  const subjectLabel = modalState.subjectLabel;
-  const boundAuthorityRevision = modalState.authorityRevision;
-  const result = await confirmPromotion({
-    fetchImpl: fetch,
-    targetId,
-    grant: modalState.grant,
-    authorityRevision: boundAuthorityRevision,
-    actorLabel: modalState.actorLabel,
-    subjectLabel
-  });
-  if (isStaleSession(session)) return; // modal closed/reopened mid-request: never touch it
-  if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = originalText || 'Confirm promotion'; }
-  if (!result.ok) {
-    // A network error means the server's response was lost, not necessarily the request itself --
-    // reconcile against a fresh roster read rather than assuming failure. Every other denial means
-    // the grant is already dead either way (see confirmPromotion's own comment on the domain module).
-    if (result.code === 'NETWORK_ERROR') {
-      await handleConfirmNetworkError({ targetId, subjectLabel, boundAuthorityRevision, session });
+  const releaseOperation = beginAccountOperation();
+  try {
+    const grantStillValid = await syncAuthorityRevision(session);
+    if (isStaleSession(session)) return;
+    if (!grantStillValid || !modalState.grant) {
+      await handlePromotionDenied({ message: 'Accounts changed. Confirm again.' }, session);
+      return;
+    }
+    const targetId = modalState.account.id;
+    const subjectLabel = modalState.subjectLabel;
+    const boundAuthorityRevision = modalState.authorityRevision;
+    const result = await confirmPromotion({
+      fetchImpl: fetch,
+      targetId,
+      grant: modalState.grant,
+      authorityRevision: boundAuthorityRevision,
+      actorLabel: modalState.actorLabel,
+      subjectLabel
+    });
+    if (isStaleSession(session)) return; // modal was replaced; never touch its new state
+    if (!result.ok) {
+      // A network error means the server's response was lost, not necessarily the request itself --
+      // reconcile against a fresh roster read rather than assuming failure. Keep the modal protected
+      // until that reconciliation establishes a final/unknown outcome.
+      if (result.code === 'NETWORK_ERROR') {
+        await handleConfirmNetworkError({ targetId, subjectLabel, boundAuthorityRevision, session });
+        return;
+      }
+      modalState.grant = null;
+      modalState.expiresAt = null;
+      await handlePromotionDenied(result, session);
       return;
     }
     modalState.grant = null;
     modalState.expiresAt = null;
-    await handlePromotionDenied(result, session);
-    return;
+    await finishSuccessfulPromotion(accountDisplayName(modalState.account), targetId, session);
+  } finally {
+    try {
+      if (!isStaleSession(session) && modalState) {
+        modalState.mutationInFlight = false;
+        setMutationPending(false);
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = originalText || 'Confirm promotion'; }
+      }
+    } finally {
+      releaseOperation();
+    }
   }
-  modalState.grant = null;
-  modalState.expiresAt = null;
-  await finishSuccessfulPromotion(accountDisplayName(modalState.account), targetId, session);
 }
 
 function bindOnce() {

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appState } from '../../public/app/app-state.js';
 import { renderEmptyState, renderErrorState } from '../../public/components.js';
+import { bindIdleReturn, hasUnsavedDrafts } from '../../public/app/core/idle-return.js';
+import { blockingReasons } from '../../public/app/core/unload-guard.js';
 import { init as initResidents } from '../../public/app/features/residents/index.js';
 import {
   init as initSettingsState,
@@ -492,6 +494,66 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
       await openCreateResidentDialog();
       document.getElementById('resident-lifecycle-modal-close').click();
       expect(document.getElementById('resident-lifecycle-modal').hidden).toBe(true);
+    });
+
+    it('releases only an explicitly dismissed lifecycle draft and starts clean when reopened', async () => {
+      const stopIdleReturn = bindIdleReturn({ state: {}, deps: {} }, { reload: vi.fn() });
+      try {
+        appState.currentBaseline = { context_epoch: EPOCH, primary_resident_id: null, residents: [] };
+        setupResidentRosterControls();
+        const unrelated = document.createElement('input');
+        unrelated.value = 'saved outside dialog';
+        document.body.append(unrelated);
+
+        await openCreateResidentDialog();
+        const species = document.getElementById('lifecycle-create-species');
+        species.focus();
+        species.value = 'Unsubmitted lifecycle draft';
+        species.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(hasUnsavedDrafts()).toBe(true);
+        expect(blockingReasons()).toContain('unsaved-field-draft');
+
+        unrelated.focus();
+        unrelated.value = 'Independent unfinished work';
+        unrelated.dispatchEvent(new Event('input', { bubbles: true }));
+        closeLifecycleModal();
+
+        expect(document.getElementById('resident-lifecycle-modal').hidden).toBe(true);
+        expect(hasUnsavedDrafts()).toBe(true);
+        expect(blockingReasons()).toContain('unsaved-field-draft');
+
+        unrelated.value = 'saved outside dialog';
+        unrelated.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(hasUnsavedDrafts()).toBe(false);
+        expect(blockingReasons()).not.toContain('unsaved-field-draft');
+
+        await openCreateResidentDialog();
+        expect(document.getElementById('resident-lifecycle-modal').hidden).toBe(false);
+        expect(hasUnsavedDrafts()).toBe(false);
+      } finally {
+        stopIdleReturn();
+      }
+    });
+
+    it('keeps the lifecycle dialog open while a submission is in flight', async () => {
+      appState.currentBaseline = { context_epoch: EPOCH, primary_resident_id: null, residents: [] };
+      let resolveFetch;
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { resolveFetch = resolve; })));
+      await openCreateResidentDialog();
+      document.getElementById('lifecycle-create-species').value = 'Test species';
+      document.getElementById('resident-lifecycle-modal-submit').click();
+      await vi.waitFor(() => expect(resolveFetch).toBeTypeOf('function'));
+
+      const modal = document.getElementById('resident-lifecycle-modal');
+      expect(document.getElementById('resident-lifecycle-modal-close').disabled).toBe(true);
+      expect(document.getElementById('resident-lifecycle-modal-cancel').disabled).toBe(true);
+      closeLifecycleModal();
+      expect(modal.hidden).toBe(false);
+
+      resolveFetch(await jsonResponse(409, { code: 'LIFECYCLE_EPOCH_CONFLICT', error: 'stale' }));
+      await vi.waitFor(() => expect(document.getElementById('resident-lifecycle-modal-error').hidden).toBe(false));
+      expect(modal.hidden).toBe(false);
+      expect(document.getElementById('resident-lifecycle-modal-close').disabled).toBe(false);
     });
   });
 

@@ -13,6 +13,7 @@ const ALLOWED_LIFECYCLES = new Set(['edit', 'review', 'loading', 'confirming', '
 const KNOWN_GUARD_NAMES = new Set([
   'settings-unsaved',
   'unsaved-field-draft',
+  'account-operation',
   'timelapse-render',
   'resident-weights',
   'data-protection',
@@ -26,12 +27,32 @@ const KNOWN_GUARD_NAMES = new Set([
   'liveMonitorMode',
   'enclosureBaseline',
   'sensorAssignment',
-  'overviewReading'
+  'overviewReading',
+  'liveCamera'
 ]);
 
 // Registry of named unload blockers. Keys are strings, values are reason functions or null.
 const guards = new Map();
 const guardDetails = new Map();
+let accountOperationsInFlight = 0;
+
+registerUnloadGuard('account-operation', () => accountOperationsInFlight > 0);
+
+/**
+ * Keeps native unload blocked while an account mutation or its outcome reconciliation is active.
+ * The returned release function is idempotent so every async exit can safely use `finally`.
+ *
+ * @returns {() => void} Release this operation's unload protection.
+ */
+export function beginAccountOperation() {
+  accountOperationsInFlight += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    accountOperationsInFlight = Math.max(0, accountOperationsInFlight - 1);
+  };
+}
 
 /**
  * Register an unload blocker. Idempotent by name: subsequent registrations
@@ -133,7 +154,12 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
     let fieldRole = 'unknown';
     let lifecycle = 'active';
 
-    if (rawReasons.includes('timelapse-render')) {
+    if (rawReasons.includes('account-operation')) {
+      owner = 'settings';
+      reason = 'operation-in-flight';
+      fieldRole = 'dialog';
+      lifecycle = 'active';
+    } else if (rawReasons.includes('timelapse-render')) {
       owner = 'timelapse';
       reason = 'operation-in-flight';
       lifecycle = 'active';
@@ -153,8 +179,17 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
     } else if (rawReasons.includes('unsaved-field-draft')) {
       owner = 'generic-field';
       reason = 'draft-present';
-      fieldRole = 'text';
+      fieldRole = 'unknown';
       lifecycle = 'edit';
+      try {
+        const details = guardDetails.get('unsaved-field-draft')?.();
+        if (details) {
+          if (ALLOWED_OWNERS.has(details.owner)) owner = details.owner;
+          if (ALLOWED_REASONS.has(details.reason)) reason = details.reason;
+          if (ALLOWED_ROLES.has(details.fieldRole)) fieldRole = details.fieldRole;
+          if (ALLOWED_LIFECYCLES.has(details.lifecycle)) lifecycle = details.lifecycle;
+        }
+      } catch { /* Attribution failure must not weaken protection. */ }
     } else if (rawReasons.includes('resident-weights')) {
       owner = 'weights';
       reason = 'unsaved-changes';
@@ -263,7 +298,10 @@ export function showLastUnloadBlockDiagnostic(ctx, storage) {
     // Allow small clock skews (-30s) up to 10 minutes
     if (age < -30000 || age > TEN_MINUTES_MS) return;
 
-    const message = `Refresh was blocked by: ${record.names.join(', ')}`;
+    const surface = record.surface === 'internal-confirm' ? 'Navigation was interrupted by' : 'Refresh was blocked by';
+    const blockers = record.names.join(', ') || 'an unnamed blocker';
+    const attribution = [record.owner, record.reason, record.fieldRole, record.lifecycle].join('/');
+    const message = `${surface}: ${blockers} (${attribution})`;
     const showToast = ctx?.actions?.showToast || (typeof window !== 'undefined' ? window.showToast : null);
     if (typeof showToast === 'function') {
       showToast(message, 'warning');

@@ -4,7 +4,8 @@ export const SETTINGS_DIRTY_CONTAINER_IDS = {
   liveMonitorMode: 'live-monitor-mode-form',
   overviewReading: 'overview-reading-form',
   enclosureBaseline: 'baseline-form',
-  sensorAssignment: 'sensor-assignment-body'
+  sensorAssignment: 'sensor-assignment-body',
+  liveCamera: 'live-camera-form'
 };
 
 export const DEFAULT_SETTINGS_SUBPAGE_ID = 'setup-hardware';

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   registerUnloadGuard,
+  beginAccountOperation,
   blockingReasons,
   installUnloadGuard,
   consumeLastUnloadBlock,
@@ -47,6 +48,30 @@ describe('unload-guard', () => {
     registerUnloadGuard(null, () => true);
     expect(blockingReasons()).not.toContain('');
     expect(blockingReasons()).not.toContain('123');
+  });
+
+  it('reference-counts account operations and attributes unload protection without values', () => {
+    uninstall = installUnloadGuard(window);
+    const releaseFirst = beginAccountOperation();
+    const releaseSecond = beginAccountOperation();
+
+    expect(blockingReasons()).toContain('account-operation');
+    const blockedEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(blockedEvent);
+    expect(blockedEvent.defaultPrevented).toBe(true);
+    expect(consumeLastUnloadBlock()).toMatchObject({
+      names: ['account-operation'],
+      owner: 'settings',
+      reason: 'operation-in-flight',
+      fieldRole: 'dialog',
+      lifecycle: 'active'
+    });
+
+    releaseFirst();
+    releaseFirst(); // releasing one operation is idempotent and cannot clear the other
+    expect(blockingReasons()).toContain('account-operation');
+    releaseSecond();
+    expect(blockingReasons()).not.toContain('account-operation');
   });
 
   it('swallows a throwing reasonFn without breaking other guards', () => {
@@ -131,8 +156,36 @@ describe('unload-guard', () => {
     sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({ names: ['settings-unsaved', 'data-report'], at }));
 
     showLastUnloadBlockDiagnostic(ctx);
-    expect(showToast).toHaveBeenCalledWith('Refresh was blocked by: settings-unsaved, data-report', 'warning');
+    expect(showToast).toHaveBeenCalledWith('Refresh was blocked by: settings-unsaved, data-report (settings/unsaved-changes/unknown/active)', 'warning');
     expect(consumeLastUnloadBlock()).toBeNull();
+  });
+
+  it('shows the preceding generic draft owner, role and lifecycle without field values', () => {
+    const showToast = vi.fn();
+    const ctx = { actions: { showToast } };
+    sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({
+      surface: 'native-unload', owner: 'reports', reason: 'draft-present', fieldRole: 'checkbox', lifecycle: 'review',
+      names: ['unsaved-field-draft'], at: new Date().toISOString()
+    }));
+
+    showLastUnloadBlockDiagnostic(ctx);
+    expect(showToast).toHaveBeenCalledWith(
+      'Refresh was blocked by: unsaved-field-draft (reports/draft-present/checkbox/review)', 'warning'
+    );
+    expect(showToast.mock.calls[0][0]).not.toContain('field value');
+  });
+
+  it('describes an internal confirmation as navigation rather than a refresh', () => {
+    const showToast = vi.fn();
+    sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({
+      surface: 'internal-confirm', owner: 'settings', reason: 'unsaved-changes', fieldRole: 'settings-form', lifecycle: 'confirming',
+      names: ['settings-unsaved'], at: new Date().toISOString()
+    }));
+
+    showLastUnloadBlockDiagnostic({ actions: { showToast } });
+    expect(showToast).toHaveBeenCalledWith(
+      'Navigation was interrupted by: settings-unsaved (settings/unsaved-changes/settings-form/confirming)', 'warning'
+    );
   });
 
   it('ignores diagnostic marker if older than 10 minutes or corrupted', () => {

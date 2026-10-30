@@ -11,8 +11,10 @@ import {
 import { checklistStatusBadge } from './view-model.js';
 import { settleChecklist, evidenceLoading } from '../evidence/view-state.js';
 import { TERRARIUM_THEMES } from '../settings/constants.js';
+import { releaseFieldDrafts } from '../../core/idle-return.js';
 
 let activeCtx = null;
+let submitInFlight = false;
 const checklistControlContexts = new WeakMap();
 
 export function init(ctx) {
@@ -48,6 +50,9 @@ function fetchData(...args) { return call('fetchData', ...args); }
 function getActiveTabId(...args) { return call('getActiveTabId', ...args); }
 function loadBaseline(...args) { return call('loadBaseline', ...args); }
 function loadSensorAssignment(...args) { return call('loadSensorAssignment', ...args); }
+function loadCameraLiveConfig(...args) { return call('loadCameraLiveConfig', ...args); }
+function confirmDiscardSettingsChanges(...args) { return call('confirmDiscardSettingsChanges', ...args); }
+function invalidateSettingsForms(...args) { return call('invalidateSettingsForms', ...args); }
 function apiPathForTerrarium(...args) { return call('apiPathForTerrarium', ...args); }
 
 const ONBOARDING_LAST_STEP = onboarding.ONBOARDING_LAST_STEP;
@@ -65,6 +70,7 @@ function clearOnboardingError() {
 }
 
 function openOnboarding(initial = false) {
+  if (submitInFlight) return;
   appState.onboardingInitial = initial;
   appState.onboardingStep = 1;
   const overlay = document.getElementById('onboarding-overlay');
@@ -134,6 +140,7 @@ function isOnboardingDirty() {
 }
 
 async function closeOnboarding(force = false) {
+  if (submitInFlight) return;
   if (appState.onboardingInitial) return; // initial setup is mandatory
   if (force !== true && isOnboardingDirty()) {
     const discard = await showConfirmDialog({
@@ -150,7 +157,11 @@ async function closeOnboarding(force = false) {
   applyThemePreview(resetTheme);
   appState.onboardingPreviousTheme = null;
   const overlay = document.getElementById('onboarding-overlay');
-  if (overlay) overlay.hidden = true;
+  if (overlay) {
+    const release = dep('releaseFieldDrafts') || releaseFieldDrafts;
+    if (typeof release === 'function') release(overlay);
+    overlay.hidden = true;
+  }
   unlockBodyScroll('onboarding');
   // Restore focus to the control that opened the wizard.
   if (appState.onboardingPreviousFocus && typeof appState.onboardingPreviousFocus.focus === 'function') {
@@ -341,15 +352,23 @@ function buildOnboardingPayload() {
 }
 
 async function submitOnboarding() {
+  if (submitInFlight) return;
   if (!validateOnboardingStep(1, { navigate: true })) return;
   if (!validateOnboardingStep(2, { navigate: true })) return;
   const payload = buildOnboardingPayload();
 
+  submitInFlight = true;
   const createBtn = document.getElementById('onboarding-create');
   if (createBtn) { createBtn.disabled = true; createBtn.textContent = 'Creating...'; }
   clearOnboardingError();
 
   try {
+    const proceed = await confirmDiscardSettingsChanges({
+      reason: 'create a new enclosure',
+      resetOnConfirm: false
+    });
+    if (proceed !== true) return;
+
     const resp = await fetch('/api/terrariums', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -365,13 +384,18 @@ async function submitOnboarding() {
     appState.defaultTerrarium = data.default_terrarium || appState.defaultTerrarium;
     appState.activeTerrarium = data.created || appState.activeTerrarium;
     appState.onboardingPreviousTheme = null;
+    invalidateSettingsForms({ resetOverviewReading: true });
     call('syncStateToUrl', appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
     setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
 
     appState.onboardingInitial = false; // allow the modal to close now that a terrarium exists
     document.body.classList.remove('onboarding-initial');
     const overlay = document.getElementById('onboarding-overlay');
-    if (overlay) overlay.hidden = true;
+    if (overlay) {
+      const release = dep('releaseFieldDrafts') || releaseFieldDrafts;
+      if (typeof release === 'function') release(overlay);
+      overlay.hidden = true;
+    }
     unlockBodyScroll('onboarding');
     appState.onboardingPreviousFocus = null; // focus now moves into the freshly loaded dashboard
 
@@ -383,7 +407,10 @@ async function submitOnboarding() {
     // The "Enclosure changes" (vision review) panel ships as a static aria-busy spinner and is
     // otherwise only resolved by the deferred boot pass. Refresh it here so the first terrarium
     // created inside mandatory onboarding leaves the loading state without a manual page reload.
-    if (getActiveTabId() === 'tab-settings') loadBaseline();
+    if (getActiveTabId() === 'tab-settings') {
+      loadBaseline();
+      loadCameraLiveConfig();
+    }
     loadSensorAssignment();
     showToast(
       data.restoredData
@@ -394,6 +421,7 @@ async function submitOnboarding() {
   } catch (err) {
     setOnboardingError(err.message);
   } finally {
+    submitInFlight = false;
     if (createBtn) { createBtn.disabled = false; createBtn.textContent = 'Create Terrarium'; }
   }
 }

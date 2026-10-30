@@ -16,7 +16,14 @@
 //   - The Owner gate is defense in depth. Role-aware Settings navigation already hides Setup &
 //     Hardware from Keeper/Demo, but this module also never fetches or reveals the card for a
 //     non-Owner or in Demo scope.
-import { validateFieldGroup, bindLiveValidityClearing } from '../../core/form-validation.js';
+import {
+  validateFieldGroup,
+  applyFieldValidity,
+  clearFieldValidity,
+  bindLiveValidityClearing,
+  trimAsciiWhitespace
+} from '../../core/form-validation.js';
+import { markSettingsFormClean, registerDirtySnapshotProvider } from './state.js';
 
 let activeCtx = null;
 const OWNER_ROLES = new Set(['owner', 'admin']);
@@ -35,6 +42,7 @@ const SNAPSHOT_QUALITIES = new Set(['720p', '1080p', '4k']);
 // the current one.
 let panel = createPanelState();
 let loadGeneration = 0;
+let savedFieldDisabledState = null;
 
 function createPanelState() {
   return {
@@ -52,9 +60,29 @@ function createPanelState() {
   };
 }
 
+export function cameraDirtySnapshot() {
+  const el = elements();
+  if (!el.form) return undefined;
+  if (!ownerAllowed() || inDemoScope() || panel.terrarium !== state().activeTerrarium) return null;
+  const host = fieldValue('live-camera-host');
+  const port = fieldValue('live-camera-port');
+  const lockedCredentials = panel.hasPassword && !panel.credentialsEditing;
+  const username = lockedCredentials ? panel.username : fieldValue('live-camera-username');
+  const password = lockedCredentials ? '' : fieldValue('live-camera-password');
+  const quality = draftSnapshotQuality();
+  return {
+    host: trimAsciiWhitespace(host),
+    port: /^\d+$/.test(trimAsciiWhitespace(port)) ? Number(trimAsciiWhitespace(port)) : trimAsciiWhitespace(port),
+    username: trimAsciiWhitespace(username),
+    password,
+    quality
+  };
+}
+
 export function init(ctx) {
   activeCtx = ctx;
   panel = createPanelState();
+  registerDirtySnapshotProvider('liveCamera', cameraDirtySnapshot);
   return ctx;
 }
 
@@ -152,6 +180,16 @@ function setBusy(busy, activeAction = '') {
   const el = elements();
   [el.save, el.test, el.remove, el.credentialsChange, el.passwordClear, el.reapprove]
     .forEach(btn => { if (btn) btn.disabled = busy; });
+  if (busy && ['save', 'test', 'remove', 'reapprove'].includes(activeAction) && el.form && !savedFieldDisabledState) {
+    savedFieldDisabledState = [...el.form.querySelectorAll('input, select, textarea')]
+      .map(field => [field, field.disabled]);
+    savedFieldDisabledState.forEach(([field]) => { field.disabled = true; });
+  } else if (!busy && savedFieldDisabledState) {
+    savedFieldDisabledState.forEach(([field, wasDisabled]) => {
+      if (field.isConnected) field.disabled = wasDisabled;
+    });
+    savedFieldDisabledState = null;
+  }
   if (el.form) el.form.setAttribute('aria-busy', busy ? 'true' : 'false');
   if (el.save) el.save.textContent = busy && activeAction === 'save' ? 'Saving…' : 'Save camera';
   if (el.test) el.test.textContent = busy && activeAction === 'test' ? 'Testing…' : 'Test connection';
@@ -206,26 +244,30 @@ function cancelCredentialsEdit() {
 
 // ── Validation (mirrors the server rules in routes/camera-live.js) ─────────────────────
 
-function fieldMessage(field) {
+function fieldMessage(field, draft = null) {
   if (!field) return '';
   if (field.id === 'live-camera-host') {
-    const value = String(field.value || '').trim();
+    const raw = draft?.host !== undefined ? draft.host : field.value;
+    const value = String(raw || '').trim();
     if (!value) return 'Camera address is required.';
     if (/[\x00-\x1F\x7F]/.test(value)) return 'Remove control characters from the camera address.';
     return value.length > 256 ? 'Camera address is too long.' : '';
   }
   if (field.id === 'live-camera-port') {
-    const value = String(field.value || '').trim();
+    const raw = draft?.port !== undefined ? draft.port : field.value;
+    const value = String(raw || '').trim();
     const port = Number(value);
     return value && Number.isInteger(port) && port >= 1 && port <= 65535
       ? '' : 'Enter a port between 1 and 65535.';
   }
   if (field.id === 'live-camera-username') {
-    return String(field.value || '').trim() ? '' : 'Camera username is required.';
+    const raw = draft?.username !== undefined ? draft.username : field.value;
+    return String(raw || '').trim() ? '' : 'Camera username is required.';
   }
   if (field.id === 'live-camera-password') {
     if (panel.hasPassword) return '';
-    return field.value ? '' : 'Camera password is required.';
+    const raw = draft?.password !== undefined ? draft.password : field.value;
+    return raw ? '' : 'Camera password is required.';
   }
   return '';
 }
@@ -235,7 +277,44 @@ function cameraFields() {
   return CREDENTIAL_FIELD_IDS.map(id => documentRef.getElementById(id)).filter(Boolean);
 }
 
-function validateCameraForm({ includeCredentials = true } = {}) {
+function validateCameraDraft(draft, { includeCredentials = true } = {}) {
+  const fields = cameraFields();
+  const invalid = [];
+  for (const field of fields) {
+    if (!includeCredentials && (field.id === 'live-camera-username' || field.id === 'live-camera-password')) continue;
+    const message = fieldMessage(field, draft);
+    if (message) {
+      invalid.push({ field, message });
+    }
+  }
+  return {
+    ok: invalid.length === 0,
+    firstInvalid: invalid[0]?.field || null,
+    message: invalid[0]?.message || '',
+    invalid
+  };
+}
+
+function applyValidationResult(validation, { focus = true } = {}) {
+  const fields = cameraFields();
+  const invalidMap = new Map((validation.invalid || []).map(item => [item.field, item.message]));
+  for (const field of fields) {
+    const message = invalidMap.get(field);
+    if (message) {
+      applyFieldValidity(field, message);
+    } else {
+      clearFieldValidity(field);
+    }
+  }
+  if (focus && validation.firstInvalid) {
+    validation.firstInvalid.focus({ preventScroll: true });
+  }
+}
+
+function validateCameraForm({ includeCredentials = true, draft = null } = {}) {
+  if (draft || savedFieldDisabledState) {
+    return validateCameraDraft(draft || collectDraft(), { includeCredentials });
+  }
   return validateFieldGroup(cameraFields(), field => {
     if (!includeCredentials && (field.id === 'live-camera-username' || field.id === 'live-camera-password')) return '';
     return fieldMessage(field);
@@ -253,7 +332,7 @@ function bindValidation() {
 
 // ── Rendering ──────────────────────────────────────────────────────────────────────────
 
-function renderConfig(data) {
+function renderConfig(data, { markClean = false } = {}) {
   const el = elements();
   const config = data || {};
   panel.configured = config.configured === true;
@@ -281,6 +360,7 @@ function renderConfig(data) {
   if (el.error) el.error.hidden = true;
   if (el.form) el.form.hidden = false;
   bindValidation();
+  if (markClean) markSettingsFormClean('liveCamera');
 }
 
 // ── Draft / destination comparison ─────────────────────────────────────────────────────
@@ -291,7 +371,8 @@ function collectDraft() {
     port: Number(fieldValue('live-camera-port').trim()),
     username: fieldValue('live-camera-username').trim(),
     // Passwords are byte-exact: never trimmed, and only ever read straight from the input.
-    password: fieldValue('live-camera-password')
+    password: fieldValue('live-camera-password'),
+    quality: draftSnapshotQuality()
   };
 }
 
@@ -340,15 +421,15 @@ async function readJson(response) {
   return response.json().catch(() => ({}));
 }
 
-async function putConfig(body) {
-  const response = await call('fetch', `/api/cameras/${encodeURIComponent(state().activeTerrarium)}/config`, {
+async function putConfig(body, { terrarium = state().activeTerrarium, markClean = false, render = true } = {}) {
+  const response = await call('fetch', `/api/cameras/${encodeURIComponent(terrarium)}/config`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   });
   const data = await readJson(response);
   if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
-  renderConfig(data);
+  if (render) renderConfig(data, { markClean });
   return data;
 }
 
@@ -369,6 +450,9 @@ async function saveCameraConfig() {
     return;
   }
   const draft = collectDraft();
+  const terrarium = state().activeTerrarium;
+  const generation = loadGeneration;
+  const isCurrent = () => terrarium === state().activeTerrarium && generation === loadGeneration;
   const hostChanged = destinationChanged();
   const hadPin = Boolean(panel.pinnedFingerprint);
   const body = {
@@ -376,7 +460,7 @@ async function saveCameraConfig() {
     port: draft.port,
     channel: CAMERA_CHANNEL,
     username: draft.username,
-    snapshotQuality: draftSnapshotQuality(),
+    snapshotQuality: draft.quality,
     // Omitting the password keeps the stored one; a changed destination drops the host-scoped pin
     // so the next Test performs trust-on-first-use for the new camera.
     pinnedFingerprint: hostChanged ? '' : panel.pinnedFingerprint
@@ -385,7 +469,9 @@ async function saveCameraConfig() {
 
   setBusy(true, 'save');
   try {
-    await putConfig(body);
+    const data = await putConfig(body, { terrarium, render: false });
+    if (!isCurrent()) return;
+    renderConfig(data, { markClean: true });
     // A saved config with no approved fingerprint is not usable yet: live view fails closed with
     // CAMERA_PIN_NOT_CONFIGURED until the Owner runs Test connection, which pins the certificate
     // in the background.
@@ -399,8 +485,10 @@ async function saveCameraConfig() {
       showToast('Live camera settings saved.', 'success');
     }
   } catch (err) {
-    setStatus(`⚠️ ${err.message}`);
-    showToast(err.message, 'error');
+    if (isCurrent()) {
+      setStatus(`⚠️ ${err.message}`);
+      showToast(err.message, 'error');
+    }
   } finally {
     setBusy(false);
   }
@@ -416,10 +504,11 @@ async function persistPinnedFingerprint(fingerprint, draft) {
     port: draft.port,
     channel: CAMERA_CHANNEL,
     username: draft.username,
+    snapshotQuality: draft.quality,
     pinnedFingerprint: fingerprint
   };
   if (draft.password) body.password = draft.password;
-  const data = await putConfig(body);
+  const data = await putConfig(body, { markClean: true });
   const stored = typeof data?.pinnedFingerprint === 'string' ? data.pinnedFingerprint : '';
   return stored === fingerprint;
 }
@@ -478,8 +567,10 @@ async function testConnection() {
         showToast('The camera did not return a certificate to pin.', 'error');
         return;
       }
-      const credentialValidation = validateCameraForm({ includeCredentials: true });
+      const credentialValidation = validateCameraForm({ includeCredentials: true, draft });
       if (!credentialValidation.ok) {
+        setBusy(false);
+        applyValidationResult(credentialValidation);
         setStatus('⚠️ Enter the camera username and password, then Test connection again to pin the certificate.');
         showToast(credentialValidation.message, 'error');
         return;
@@ -531,10 +622,11 @@ async function reapproveCertificate() {
       port: draft.port,
       channel: CAMERA_CHANNEL,
       username: draft.username,
+      snapshotQuality: draft.quality,
       pinnedFingerprint: ''
     };
     if (draft.password) body.password = draft.password;
-    await putConfig(body);
+    await putConfig(body, { markClean: true });
     panel.pinnedFingerprint = '';
   } catch (err) {
     setStatus(`⚠️ ${err.message}`);
@@ -563,7 +655,7 @@ async function removeCameraConfig() {
     const response = await call('fetch', `/api/cameras/${encodeURIComponent(state().activeTerrarium)}/config`, { method: 'DELETE' });
     const data = await readJson(response);
     if (!response.ok) throw new Error(configWriteErrorMessage(response.status, data));
-    renderConfig({ configured: false, host: '', port: 443, username: '', hasPassword: false, pinnedFingerprint: '' });
+    renderConfig({ configured: false, host: '', port: 443, username: '', hasPassword: false, pinnedFingerprint: '' }, { markClean: true });
     setStatus('✅ Live camera configuration removed.');
     showToast('Live camera configuration removed.', 'success');
   } catch (err) {
@@ -622,7 +714,7 @@ export async function loadCameraLiveConfig() {
     if (!isCurrent()) return false;
     if (!response.ok) throw new Error(configLoadErrorMessage(response.status, data));
     panel.terrarium = terrarium;
-    renderConfig(data);
+    renderConfig(data, { markClean: true });
     return true;
   } catch (err) {
     if (!isCurrent()) return false;

@@ -754,7 +754,7 @@
             <div class="trends-toolbar" role="group" aria-label="Trend display controls">
               <label class="trend-overlay-toggle trend-comparison-control">
                 <span>Compare</span>
-                <select id="trend-comparison-select" class="custom-select compact-select" aria-label="Compare Trends with previous period">
+                <select id="trend-comparison-select" class="custom-select compact-select" data-dirty-ignore="true" aria-label="Compare Trends with previous period">
                   <option value="none" selected>None</option>
                   <option value="previous_day">Previous day</option>
                   <option value="previous_week">Previous week</option>
@@ -765,8 +765,8 @@
                   <option value="previous_2_years">2 years ago</option>
                 </select>
               </label>
-              <label class="trend-overlay-toggle"><input type="checkbox" id="trend-overlay-targets" class="switch-input" role="switch" checked><span>Target bands</span><span class="switch-state" aria-hidden="true"></span></label>
-              <label class="trend-overlay-toggle"><input type="checkbox" id="trend-overlay-schedules" class="switch-input" role="switch"><span>24h environmental events</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="trend-overlay-toggle"><input type="checkbox" id="trend-overlay-targets" class="switch-input" role="switch" checked data-dirty-ignore="true"><span>Target bands</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="trend-overlay-toggle"><input type="checkbox" id="trend-overlay-schedules" class="switch-input" role="switch" data-dirty-ignore="true"><span>24h environmental events</span><span class="switch-state" aria-hidden="true"></span></label>
             </div>
             <p id="trends-workspace-status" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-trends-workspace-status></p>
             <section class="glass-card sensor-trends-card" id="sensor-trends-card" data-domain="sensor" aria-busy="true" aria-labelledby="sensor-trends-heading">

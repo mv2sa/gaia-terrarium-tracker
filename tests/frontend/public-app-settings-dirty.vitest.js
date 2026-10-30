@@ -385,6 +385,25 @@ describe('Settings forms snapshot-based dirty tracking', () => {
     expect(isSettingsFormDirty('enclosureBaseline')).toBe(true);
   });
 
+  it('invalidateSettingsForms() preserves overviewReading by default but resets it when resetOverviewReading is true', async () => {
+    await boot();
+    const { invalidateSettingsForms } = await import('../../public/app/features/settings/state.js');
+    document.body.innerHTML += `
+      <form id="overview-reading-form">
+        <input id="overview-reading-mode" value="mean">
+      </form>
+    `;
+    markSettingsFormClean('overviewReading');
+    document.getElementById('overview-reading-mode').value = 'named';
+    expect(isSettingsFormDirty('overviewReading')).toBe(true);
+
+    invalidateSettingsForms();
+    expect(isSettingsFormDirty('overviewReading')).toBe(true);
+
+    invalidateSettingsForms({ resetOverviewReading: true });
+    expect(isSettingsFormDirty('overviewReading')).toBe(false);
+  });
+
   it('does not refresh baseline target fields after config save when the baseline form is dirty', async () => {
     const app = await boot();
     const args = {

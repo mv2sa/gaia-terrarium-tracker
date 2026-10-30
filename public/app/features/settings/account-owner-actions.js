@@ -45,6 +45,8 @@ import {
 } from './account-owner-roster.js';
 import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '../../domain/passkey-signin.js';
 import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from '../../core/form-validation.js';
+import { releaseFieldDrafts } from '../../core/idle-return.js';
+import { beginAccountOperation } from '../../core/unload-guard.js';
 import { accountDisplayName } from './account-management.js';
 import { currentUserId } from '../auth/role.js';
 // The shared appContext singleton (same registry public/app.js populates), matching
@@ -274,18 +276,23 @@ export async function openOwnerActionModal({ account, action: transitionAction }
     subjectLabel: '',
     grant: null,
     expiresAt: null,
+    mutationInFlight: false,
     previousFocus
   });
   const {
     modal, title, identity, selfWarning, reauthTarget, passwordInput,
-    selfAckRow, selfAck, reviewExplanation, reviewRoleChange
+    selfAckRow, selfAck, reviewExplanation, reviewRoleChange, confirmBtn, cancelBtn
   } = elements();
   if (!modal) return;
   resetLabelFields();
+  releaseFieldDrafts(modal);
+  setMutationPending(false);
   setReauthMessage('');
   setReviewMessage('');
   if (passwordInput) passwordInput.value = '';
   if (selfAck) selfAck.checked = false;
+  if (confirmBtn) confirmBtn.textContent = copy.confirmLabel;
+  if (cancelBtn) { cancelBtn.hidden = false; cancelBtn.disabled = false; }
   const label = accountDisplayName(fresh);
   if (title) title.textContent = copy.title;
   if (identity) identity.textContent = `${label} \u2022 ${copy.roleChange}`;
@@ -310,14 +317,24 @@ export async function openOwnerActionModal({ account, action: transitionAction }
 }
 
 function hideModalOnly() {
-  const { passwordInput } = elements();
+  const { modal, passwordInput, selfAck } = elements();
+  resetLabelFields();
   if (passwordInput) passwordInput.value = '';
+  if (selfAck) selfAck.checked = false;
+  releaseFieldDrafts(modal);
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-owner-action-modal');
   setModalState(null);
 }
 
+function setMutationPending(pending) {
+  const { modal, closeBtn, cancelBtn } = elements();
+  [closeBtn, cancelBtn].forEach(button => { if (button) button.disabled = pending; });
+  if (modal) modal.setAttribute('aria-busy', pending ? 'true' : 'false');
+}
+
 export function closeOwnerActionModal() {
+  if (modalState?.mutationInFlight) return;
   const previousFocus = modalState?.previousFocus;
   hideModalOnly();
   if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
@@ -366,6 +383,10 @@ export function __configureSelfRedirectForTests({ navigate, delayMs } = {}) {
 }
 
 function redirectAfterSelfChange({ pending, transitionAction }) {
+  const { modal, selfAck } = elements();
+  resetLabelFields();
+  if (selfAck) selfAck.checked = false;
+  releaseFieldDrafts(modal);
   const copy = ACTION_COPY[transitionAction];
   const message = `${pending ? copy.selfPending : copy.selfComplete} Signing you out\u2026`;
   setReviewMessage(message);
@@ -388,6 +409,10 @@ const SIGNED_OUT_STATUS_UNKNOWN_MESSAGE =
   'We couldn\u2019t confirm whether that went through, and you appear to be signed out. Sign in again to check the current status.';
 
 function redirectAfterSelfAuthLossUnknown() {
+  const { modal, selfAck } = elements();
+  resetLabelFields();
+  if (selfAck) selfAck.checked = false;
+  releaseFieldDrafts(modal);
   setReviewMessage(SIGNED_OUT_STATUS_UNKNOWN_MESSAGE);
   announce(SIGNED_OUT_STATUS_UNKNOWN_MESSAGE);
   const { confirmBtn, cancelBtn } = elements();
@@ -599,47 +624,62 @@ async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, tra
 
 async function handleConfirmOwnerAction() {
   const { confirmBtn } = elements();
-  if (!modalState) return;
+  if (!modalState || modalState.mutationInFlight) return;
   const session = modalSession;
-  const grantStillValid = await syncAuthorityRevision(session);
-  if (isStaleSession(session)) return;
-  if (!grantStillValid || !modalState.grant) {
-    await handleOwnerActionDenied({ message: 'Accounts changed. Confirm again.' }, session);
-    return;
-  }
+  modalState.mutationInFlight = true;
+  setMutationPending(true);
   const originalText = confirmBtn ? confirmBtn.textContent : '';
   if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Confirming\u2026'; }
-  const { account, transitionAction, isSelf, actorLabel, subjectLabel } = modalState;
-  const boundAuthorityRevision = modalState.authorityRevision;
-  const targetId = account.id;
-  const result = await requestOwnerTransition({
-    fetchImpl: fetch,
-    targetId,
-    action: transitionAction,
-    grant: modalState.grant,
-    authorityRevision: boundAuthorityRevision,
-    actorLabel,
-    subjectLabel
-  });
-  if (isStaleSession(session)) return;
-  if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = originalText; }
-  if (!result.ok) {
-    if (result.code === 'NETWORK_ERROR') {
-      await handleConfirmNetworkError({ targetId, boundAuthorityRevision, transitionAction, isSelf, session });
+  const releaseOperation = beginAccountOperation();
+  try {
+    const grantStillValid = await syncAuthorityRevision(session);
+    if (isStaleSession(session)) return;
+    if (!grantStillValid || !modalState.grant) {
+      await handleOwnerActionDenied({ message: 'Accounts changed. Confirm again.' }, session);
+      return;
+    }
+    const { account, transitionAction, isSelf, actorLabel, subjectLabel } = modalState;
+    const boundAuthorityRevision = modalState.authorityRevision;
+    const targetId = account.id;
+    const result = await requestOwnerTransition({
+      fetchImpl: fetch,
+      targetId,
+      action: transitionAction,
+      grant: modalState.grant,
+      authorityRevision: boundAuthorityRevision,
+      actorLabel,
+      subjectLabel
+    });
+    if (isStaleSession(session)) return;
+    if (!result.ok) {
+      if (result.code === 'NETWORK_ERROR') {
+        await handleConfirmNetworkError({ targetId, boundAuthorityRevision, transitionAction, isSelf, session });
+        return;
+      }
+      modalState.grant = null;
+      modalState.expiresAt = null;
+      await handleOwnerActionDenied(result, session);
       return;
     }
     modalState.grant = null;
     modalState.expiresAt = null;
-    await handleOwnerActionDenied(result, session);
-    return;
+    if (isSelf) {
+      redirectAfterSelfChange({ pending: result.pending, transitionAction });
+      return;
+    }
+    await finishNonSelfSuccess(result, session);
+  } finally {
+    try {
+      if (!isStaleSession(session) && modalState) {
+        modalState.mutationInFlight = false;
+        setMutationPending(false);
+        if (confirmBtn) { confirmBtn.textContent = originalText; }
+        updateConfirmEnabled();
+      }
+    } finally {
+      releaseOperation();
+    }
   }
-  modalState.grant = null;
-  modalState.expiresAt = null;
-  if (isSelf) {
-    redirectAfterSelfChange({ pending: result.pending, transitionAction });
-    return;
-  }
-  await finishNonSelfSuccess(result, session);
 }
 
 function bindOnce() {

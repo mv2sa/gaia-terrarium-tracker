@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
 
 let appState;
+let idleReturn;
+let stopDraftTracking;
+let unloadGuard;
+let uninstallUnloadGuard;
 
 // A trimmed but structurally faithful copy of the real modal markup in
 // public/html/14-tab-settings-data-protection-support-manage.html, plus the roster list container
@@ -54,10 +58,17 @@ let reenableModule;
 
 async function boot(search = '') {
   const app = await loadApp(search);
+  idleReturn = await import('../../public/app/core/idle-return.js');
+  unloadGuard = await import('../../public/app/core/unload-guard.js');
   appState = (await import('../../public/app/app-state.js')).appState;
   document.body.innerHTML += MODAL_HTML;
   reenableModule = await import('../../public/app/features/settings/account-reenable.js');
   return app;
+}
+
+function bindDraftTracker() {
+  stopDraftTracking?.();
+  stopDraftTracking = idleReturn.bindIdleReturn({}, { reload: vi.fn() });
 }
 
 function el(id) { return document.getElementById(id); }
@@ -88,6 +99,11 @@ describe('Evergreen EV-03B account restore-access modal', () => {
   });
 
   afterEach(() => {
+    uninstallUnloadGuard?.();
+    uninstallUnloadGuard = null;
+    stopDraftTracking?.();
+    stopDraftTracking = null;
+    idleReturn?.releaseFieldDrafts(document);
     global.showToast = originalToast;
     delete global.showToast;
     appState.auth = { enabled: false, authenticated: false, role: null, userId: null };
@@ -290,6 +306,43 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       expect(el('account-reenable-modal').hidden).toBe(true);
     });
 
+    it('resets Confirm control state on a fresh modal session after a previous successful restore in the same mounted modal', async () => {
+      await boot('?terrarium=gaia');
+      global.showToast = vi.fn();
+      const fetchMock = lastLoadedFetchMock;
+      const DISABLED_KEEPER_2 = { id: 'keeper-2', username: 'keepertwo', role: 'keeper', disabled: true, removed: false };
+
+      // First re-enable flow for DISABLED_KEEPER
+      await advanceToReview(fetchMock);
+      fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision
+      fetchMock.mockResolvedValueOnce({
+        ok: true, status: 200, json: () => Promise.resolve({ user: { id: 'keeper-1', role: 'keeper' }, authority_revision: 4 })
+      });
+      fetchMock.mockResolvedValueOnce({
+        ok: true, json: () => Promise.resolve({ accounts: [{ ...DISABLED_KEEPER, disabled: false }, DISABLED_KEEPER_2], authority_revision: 4 })
+      }); // post-success loadAccountRoster
+
+      el('btn-account-reenable-confirm').click();
+      await vi.waitFor(() => expect(el('account-reenable-modal').hidden).toBe(true));
+
+      // Re-use the SAME mounted modal for second eligible account DISABLED_KEEPER_2
+      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER_2], 4);
+      await reenableModule.openReenableModal({ account: DISABLED_KEEPER_2 });
+      expect(el('account-reenable-modal').hidden).toBe(false);
+
+      // Advance through re-auth step
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ grant: 'g2', expires_at: '2026-01-01T00:05:00.000Z' }) });
+      el('account-reenable-password').value = 'hunter2';
+      el('btn-account-reenable-password').click();
+      await vi.waitFor(() => expect(el('account-reenable-step-review').hidden).toBe(false));
+
+      // Confirm button must be enabled with normal text, never inheriting disabled Restoring...
+      const confirmBtn = el('btn-account-reenable-confirm');
+      expect(confirmBtn.disabled).toBe(false);
+      expect(confirmBtn.textContent).toBe('Restore access');
+    });
+
     it('on ACCOUNT_REENABLE_DENIED, reloads the roster and returns to re-auth', async () => {
       await boot('?terrarium=gaia');
       global.showToast = vi.fn();
@@ -404,8 +457,9 @@ describe('Evergreen EV-03B account restore-access modal', () => {
   });
 
   describe('stale async operations cannot mutate a closed/reopened modal', () => {
-    it('a confirm response that resolves after Cancel never toasts or reopens the modal', async () => {
+    it('keeps the restore dialog open until the re-enable mutation settles', async () => {
       await boot('?terrarium=gaia');
+      bindDraftTracker();
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
       await advanceToReview(fetchMock);
@@ -414,16 +468,302 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveConfirm = resolve; }));
 
       el('btn-account-reenable-confirm').click();
-      await vi.waitFor(() => expect(el('btn-account-reenable-confirm').disabled).toBe(true));
+      await vi.waitFor(() => {
+        expect(el('btn-account-reenable-confirm').disabled).toBe(true);
+        expect(resolveConfirm).toBeTypeOf('function');
+      });
+
+      expect(el('btn-account-reenable-close').disabled).toBe(true);
+      expect(el('btn-account-reenable-cancel').disabled).toBe(true);
+      el('btn-account-reenable-cancel').click();
+      expect(el('account-reenable-modal').hidden).toBe(false);
+      reenableModule.closeReenableModal();
+      expect(el('account-reenable-modal').hidden).toBe(false);
+
+      resolveConfirm({ ok: true, status: 200, json: () => Promise.resolve({ user: { id: 'keeper-1', role: 'keeper' }, authority_revision: 4 }) });
+      await vi.waitFor(() => expect(el('account-reenable-modal').hidden).toBe(true));
+
+      expect(global.showToast).toHaveBeenCalledWith('keeperkim’s access was restored.', 'success');
+    });
+
+    it('rejects confirmation re-entry synchronously while authority read is deferred and holds unload guard through reconciliation', async () => {
+      await boot('?terrarium=gaia');
+      uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock);
+
+      let resolveSync;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveSync = resolve; }));
+
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      const confirmBtn = el('btn-account-reenable-confirm');
+      confirmBtn.click();
+
+      // Synchronously disabled and unload guard acquired before first await
+      expect(confirmBtn.disabled).toBe(true);
+      expect(el('btn-account-reenable-close').disabled).toBe(true);
+      expect(el('btn-account-reenable-cancel').disabled).toBe(true);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent);
+      expect(blockedEvent.defaultPrevented).toBe(true);
+
+      const callsBefore = fetchMock.mock.calls.length;
+      confirmBtn.click();
+      reenableModule.closeReenableModal();
+      expect(fetchMock.mock.calls.length).toBe(callsBefore);
+      expect(el('account-reenable-modal').hidden).toBe(false);
+
+      let resolveConfirm;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveConfirm = resolve; }));
+      resolveSync({ ok: true, json: () => Promise.resolve({ accounts: [DISABLED_KEEPER], authority_revision: 3 }) });
+
+      await vi.waitFor(() => expect(resolveConfirm).toBeTypeOf('function'));
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+
+      let resolveReconcile;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveReconcile = resolve; }));
+      resolveConfirm(Promise.reject(new Error('offline')));
+
+      await vi.waitFor(() => expect(resolveReconcile).toBeTypeOf('function'));
+      // Native unload guard held through deferred reconciliation
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent2 = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent2);
+      expect(blockedEvent2.defaultPrevented).toBe(true);
+
+      const restoredRoster = {
+        accounts: [{ ...DISABLED_KEEPER, disabled: false }],
+        authority_revision: 4
+      };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(restoredRoster) }); // post-success roster refresh
+      resolveReconcile({ ok: true, json: () => Promise.resolve(restoredRoster) });
+
+      await vi.waitFor(() => expect(el('account-reenable-modal').hidden).toBe(true));
+      // Released once safe reconciliation completes
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      const cleanEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(cleanEvent);
+      expect(cleanEvent.defaultPrevented).toBe(false);
+    });
+
+    it('blocks native beforeunload through deferred mutation response and reconciliation with no field draft present in passkey re-enable', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
+      const fetchMock = lastLoadedFetchMock;
+
+      const originalIsSecureContext = window.isSecureContext;
+      Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+
+      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
+      });
+      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
+      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
+
+      const originalPublicKeyCredential = window.PublicKeyCredential;
+      window.PublicKeyCredential = class PublicKeyCredential {};
+      const originalCredentials = navigator.credentials;
+      Object.defineProperty(navigator, 'credentials', {
+        value: {
+          get: vi.fn().mockResolvedValue({
+            id: 'cred-1',
+            rawId: new Uint8Array([1, 2, 3]).buffer,
+            response: {
+              clientDataJSON: new Uint8Array([1]).buffer,
+              authenticatorData: new Uint8Array([2]).buffer,
+              signature: new Uint8Array([3]).buffer
+            },
+            type: 'public-key',
+            getClientExtensionResults: () => ({})
+          })
+        },
+        configurable: true
+      });
+
+      fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision on passkey submit
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ options: { challenge: 'Y2hhbGxlbmdl' }, ceremonyHandle: 'h1' })
+      }); // passkey options
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ grant: 'g-passkey', expires_at: '2026-01-01T00:05:00.000Z' })
+      }); // passkey verify
+
+      el('btn-account-reenable-passkey').click();
+      await vi.waitFor(() => expect(el('account-reenable-step-review').hidden).toBe(false));
+
+      // Crucial: no field draft exists in passkey re-enable flow
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+
+      fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision before confirm
+      let resolveConfirm;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveConfirm = resolve; }));
+
+      el('btn-account-reenable-confirm').click();
+      await vi.waitFor(() => expect(resolveConfirm).toBeTypeOf('function'));
+
+      // Active mutation blocks native unload with no draft present
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent1 = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent1);
+      expect(blockedEvent1.defaultPrevented).toBe(true);
+
+      // Mutation response fails with NETWORK_ERROR, deferring reconciliation
+      let resolveReconcile;
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveReconcile = resolve; }));
+      resolveConfirm(Promise.reject(new Error('offline')));
+
+      await vi.waitFor(() => expect(resolveReconcile).toBeTypeOf('function'));
+
+      // Reconciliation blocks native unload with no draft present
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent2 = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent2);
+      expect(blockedEvent2.defaultPrevented).toBe(true);
+
+      // Safe reconciliation completes
+      const restoredRoster = {
+        accounts: [{ ...DISABLED_KEEPER, disabled: false }],
+        authority_revision: 4
+      };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(restoredRoster) }); // loadAccountRoster refresh
+      resolveReconcile({ ok: true, json: () => Promise.resolve(restoredRoster) });
+
+      await vi.waitFor(() => expect(el('account-reenable-modal').hidden).toBe(true));
+
+      // Native unload guard is released once safe reconciliation completes
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      const cleanEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(cleanEvent);
+      expect(cleanEvent.defaultPrevented).toBe(false);
+
+      Object.defineProperty(window, 'isSecureContext', { value: originalIsSecureContext, configurable: true });
+      Object.defineProperty(navigator, 'credentials', { value: originalCredentials, configurable: true });
+      window.PublicKeyCredential = originalPublicKeyCredential;
+    });
+
+    it('holds native beforeunload protection across a deferred response body with zero drafts in passkey re-enable', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
+      const fetchMock = lastLoadedFetchMock;
+
+      const originalIsSecureContext = window.isSecureContext;
+      Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+
+      mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true })
+      });
+      await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
+      await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
+
+      const originalPublicKeyCredential = window.PublicKeyCredential;
+      window.PublicKeyCredential = class PublicKeyCredential {};
+      const originalCredentials = navigator.credentials;
+      Object.defineProperty(navigator, 'credentials', {
+        value: {
+          get: vi.fn().mockResolvedValue({
+            id: 'cred-1',
+            rawId: new Uint8Array([1, 2, 3]).buffer,
+            response: {
+              clientDataJSON: new Uint8Array([1]).buffer,
+              authenticatorData: new Uint8Array([2]).buffer,
+              signature: new Uint8Array([3]).buffer
+            },
+            type: 'public-key',
+            getClientExtensionResults: () => ({})
+          })
+        },
+        configurable: true
+      });
+
+      fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision on passkey submit
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ options: { challenge: 'Y2hhbGxlbmdl' }, ceremonyHandle: 'h1' })
+      }); // passkey options
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ grant: 'g-passkey', expires_at: '2026-01-01T00:05:00.000Z' })
+      }); // passkey verify
+
+      el('btn-account-reenable-passkey').click();
+      await vi.waitFor(() => expect(el('account-reenable-step-review').hidden).toBe(false));
+
+      // Zero generic drafts in this flow
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+
+      fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision before confirm
+
+      // Response body json() promise remains pending after fetch returns
+      let resolveBody;
+      const bodyPromise = new Promise(resolve => { resolveBody = resolve; });
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => bodyPromise
+      });
+
+      el('btn-account-reenable-confirm').click();
+
+      // Wait until the re-enable fetch is issued and waiting for its response body
+      await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/reenable'))).toBe(true));
+
+      // Body parsing is pending: draft guard is empty, but account-operation guard prevents unload
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      const blockedEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blockedEvent);
+      expect(blockedEvent.defaultPrevented).toBe(true);
+
+      // Settle response body and subsequent roster reconciliation
+      const restoredRoster = {
+        accounts: [{ ...DISABLED_KEEPER, disabled: false }],
+        authority_revision: 4
+      };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(restoredRoster) }); // loadAccountRoster refresh
+      resolveBody({ user: { id: 'keeper-1', role: 'keeper' }, authority_revision: 4 });
+
+      await vi.waitFor(() => expect(el('account-reenable-modal').hidden).toBe(true));
+
+      // Guard releases once safe reconciliation completes
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      const cleanEvent = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(cleanEvent);
+      expect(cleanEvent.defaultPrevented).toBe(false);
+
+      Object.defineProperty(window, 'isSecureContext', { value: originalIsSecureContext, configurable: true });
+      Object.defineProperty(navigator, 'credentials', { value: originalCredentials, configurable: true });
+      window.PublicKeyCredential = originalPublicKeyCredential;
+    });
+  });
+
+  describe('unreachable generic draft lifecycle on explicit dismissal (#969)', () => {
+    it('releases a transient re-auth password draft on cancel', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      await openModalFor(fetchMock);
+
+      const password = el('account-reenable-password');
+      password.focus();
+      password.value = 'temporary password';
+      password.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
 
       el('btn-account-reenable-cancel').click();
       expect(el('account-reenable-modal').hidden).toBe(true);
-
-      resolveConfirm({ ok: true, status: 200, json: () => Promise.resolve({ user: { id: 'keeper-1', role: 'keeper' }, authority_revision: 4 }) });
-      await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
-
-      expect(global.showToast).not.toHaveBeenCalled();
-      expect(el('account-reenable-modal').hidden).toBe(true);
+      expect(password.value).toBe('');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
     });
   });
 });

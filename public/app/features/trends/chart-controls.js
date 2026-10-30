@@ -148,7 +148,7 @@ function attachSeriesControls(ctx, chartKey, chart) {
     const label = doc(ctx).createElement('label');
     label.className = dataset.comparison ? 'chart-series-option is-comparison' : 'chart-series-option';
     label.setAttribute('for', id);
-    label.innerHTML = `<input type="checkbox" id="${id}" data-series-key="${dep(ctx, 'escapeAttr', String)(storageLabel)}" class="switch-input" role="switch" ${visible ? 'checked' : ''}> <span>${dep(ctx, 'escapeHtml', String)(seriesDisplayLabel(dataset, index))}</span>`;
+    label.innerHTML = `<input type="checkbox" id="${id}" data-series-key="${dep(ctx, 'escapeAttr', String)(storageLabel)}" data-dirty-ignore="true" class="switch-input" role="switch" ${visible ? 'checked' : ''}> <span>${dep(ctx, 'escapeHtml', String)(seriesDisplayLabel(dataset, index))}</span>`;
     const input = label.querySelector('input');
     input.addEventListener('change', () => {
       applyVisibility(index, input.checked);
@@ -230,6 +230,7 @@ function trendOverlayPrefs(ctx) {
 function setupTrendComparisonControl(ctx) {
   const select = doc(ctx)?.getElementById('trend-comparison-select');
   if (!select) return;
+  select.dataset.dirtyIgnore = 'true';
   select.value = ctx.state.activeTrendComparison;
   select.addEventListener('change', () => {
     const next = TREND_COMPARISON_OPTIONS[select.value] ? select.value : 'none';
@@ -260,8 +261,14 @@ function setupTrendOverlayControls(ctx) {
   const prefs = readTrendOverlayPrefs(ctx);
   const targets = doc(ctx)?.getElementById('trend-overlay-targets');
   const schedules = doc(ctx)?.getElementById('trend-overlay-schedules');
-  if (targets) targets.checked = prefs.targets !== false;
-  if (schedules) schedules.checked = prefs.schedules === true;
+  if (targets) {
+    targets.dataset.dirtyIgnore = 'true';
+    targets.checked = prefs.targets !== false;
+  }
+  if (schedules) {
+    schedules.dataset.dirtyIgnore = 'true';
+    schedules.checked = prefs.schedules === true;
+  }
   [targets, schedules].filter(Boolean).forEach(input => {
     input.addEventListener('change', () => {
       writeTrendOverlayPrefs(ctx, trendOverlayPrefs(ctx));

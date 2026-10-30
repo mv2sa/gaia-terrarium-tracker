@@ -132,7 +132,8 @@ export function dirtySettingsLabels(keys = Object.keys(SETTINGS_DIRTY_CONTAINER_
     systemEngine: 'Temperature unit',
     liveMonitorMode: 'Live monitor mode',
     enclosureBaseline: 'Enclosure Baseline Settings',
-    sensorAssignment: 'Sensor Assignment'
+    sensorAssignment: 'Sensor Assignment',
+    liveCamera: 'Live camera'
   };
   return keys.filter(key => labels[key] && isSettingsFormDirty(key)).map(key => labels[key]);
 }
@@ -274,16 +275,17 @@ export function setBaselineFormSaveReady(isReady, label = activeBaselineSaveLabe
   btn.innerHTML = `<span class="icon ph ph-floppy-disk" aria-hidden="true"></span> ${call('escapeHtml', cleanLabel) || cleanLabel}`;
 }
 
-export function invalidateSettingsForms() {
+export function invalidateSettingsForms(options = {}) {
+  const resetOverviewReading = options?.resetOverviewReading === true;
   call('resetArchive');
-  call('resetOverviewReading');
+  call('resetOverviewReading', { scopeChanged: resetOverviewReading });
   call('resetCameraLiveConfig');
   appState.settingsFormGeneration += 1;
   appState.currentConfigTerrarium = null;
   appState.currentConfig = null;
   appState.currentBaseline = null;
   appState.baselineFormTerrarium = null;
-  resetAllSettingsDirtyTrackers(isSettingsFormDirty('overviewReading') ? ['overviewReading'] : []);
+  resetAllSettingsDirtyTrackers((!resetOverviewReading && isSettingsFormDirty('overviewReading')) ? ['overviewReading'] : []);
   setConfigFormSaveReady(false);
   setBaselineFormSaveReady(false);
 }
