@@ -3,9 +3,9 @@ project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
 availability: "current"
-availability_note: "Ownership repair is deployed; physical Firefox Android recurrence acceptance remains pending."
-current: "3.16.13 app-only image is deployed and independently postchecked; awaiting physical Firefox Android Owner verification."
-next: "Owner verifies the native Firefox Android prompt followed by the toast; keep #969 open until accepted."
+availability_note: "The 3.16.13 ownership repair is deployed; bounded Trends recovery is full-gated in an isolated candidate; physical device acceptance is pending."
+current: "3.16.13 remains deployed; bounded Trends recovery passed all 42 full-gate commands on tree a408626; PR, rollout and device acceptance remain."
+next: "Submit the final gated PR, merge and deploy app-only; then verify warning attribution and Trends on physical Firefox Android."
 updated: "2026-10-30"
 ---
 
@@ -476,3 +476,35 @@ the independent postcheck evidence SHA-256 is
 
 Issue #969 remains open. Physical Firefox Android verification of the native prompt followed by
 the toast is still the Owner's acceptance step; desktop and browser automation are not substitutes.
+
+## 2026-10-30 — Trends loading recurrence and bounded recovery candidate
+
+The Owner reports that on physical Android Firefox they were viewing Trends and typed the destination
+in Firefox's address bar; after choosing Leave, the 3.16.13 shell appeared but Trends charts remained
+loading. The separate native warning was remembered as `unsaved-field-draft` / generic field. Exact
+Firefox version, elapsed chart-loading time and full static attribution are unknown. Sanitized issue
+notes omit the private installation address. Keep the warning and chart stall as separate symptoms:
+source traces show Trends controls are excluded from generic field tracking, while the global guard
+can legitimately protect a hidden/off-tab field from prior activity. No unload-guard behavior was
+weakened.
+
+The chart stall is independently actionable: a current config, authority, context or rendering promise
+can remain pending after shell readiness, with no bounded transition from spinner to error. The
+candidate adds a 30-second current-generation deadline across the authority-module import and transport
+load; on timeout it aborts/fences late work and uses the existing sensor error/Retry state. Normal
+completion and supersession cancel the timer. Fake-timer acceptance now passes 53 tests across six
+focused suites, including a new integration regression through the actual authority transport and
+sensor renderer: after timeout, late Chart.js paint callbacks cannot publish, draft charts are
+destroyed/released, and Retry/error state remains. Production build, bundle, architecture, docs-size
+and other focused structural checks pass. Independent lifecycle review found no material
+late-publication issue.
+
+The isolated, fully staged implementation candidate at tree `a4086266230b5932529dc64963e6e5b903e1b521`
+passed the exact `DESIGN_REVIEWED=1 npm run ci:all` gate with a private external scratch parent: all
+42 blocking commands passed; receipt `2287d09b-bedd-4a8f-95cf-df8c6f26800f` is stored privately. Two earlier
+attempts published no receipt (a one-time controlled Python cache mutation, then one transient
+dashboard smoke-server startup failure); the exact smoke case passed on isolated rerun. The receipt is
+bound to its recorded tree; this tracker/index metadata update therefore requires a fresh exact gate
+for the final PR candidate. The implementation is not yet merged or deployed. Issue #969 remains open
+for app-only delivery and the Owner's physical Firefox Android verification; browser automation is
+not a substitute.

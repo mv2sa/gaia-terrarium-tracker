@@ -1,4 +1,4 @@
-import { trendOverlayPrefs } from './chart-controls.js';
+import { trendOverlayPrefs, destroyTrendCharts } from './chart-controls.js';
 
 const SENSOR_CHART_KEYS = ['sensorTemp', 'sensorHumidity', 'sensorGradient', 'sensorDelta'];
 
@@ -61,6 +61,14 @@ function getChartCard(doc, chartKey) {
 function captureTrendRequestToken(ctx) {
   const generation = (ctx.state.trendsFetchGeneration || 0) + 1;
   ctx.state.trendsFetchGeneration = generation;
+
+  if (ctx.state._trendsLoadTimer) {
+    try {
+      const cancelTimer = ctx.deps?.clearTimeout ?? clearTimeout;
+      cancelTimer(ctx.state._trendsLoadTimer);
+    } catch (_) {}
+    ctx.state._trendsLoadTimer = null;
+  }
 
   if (ctx.state.trendsAbortController) {
     try { ctx.state.trendsAbortController.abort(); } catch (_) {}
@@ -449,6 +457,7 @@ function createSafeChartRunner(Chart) {
 }
 
 function showModuleLoadError(ctx, token, err) {
+  if (!isTokenCurrent(ctx, token)) return;
   setDomainError(ctx, token, 'sensor', {
     title: 'Sensor telemetry unavailable',
     detail: err?.message || 'Module failed to load.',
@@ -456,6 +465,30 @@ function showModuleLoadError(ctx, token, err) {
   });
   const doc = getDoc(ctx);
   announceWorkspaceStatus(doc, 'Application error loading trends modules. Please reload the app.');
+}
+
+function settleTrendsTimeout(ctx, token) {
+  if (!isTokenCurrent(ctx, token)) return;
+  const doc = getDoc(ctx);
+  const grid = doc?.getElementById('sensor-trends-grid');
+  if (grid) grid.hidden = false;
+  const meta = doc?.getElementById('sensor-trends-meta');
+  if (meta) meta.textContent = 'Unavailable';
+
+  if (ctx?.state?.trendCharts) {
+    destroyTrendCharts(ctx, SENSOR_CHART_KEYS);
+  }
+
+  const detail = ctx?.deps?.trendsTimeoutMessage || 'The request timed out. Please retry.';
+  setDomainError(ctx, token, 'sensor', {
+    title: 'Sensor telemetry unavailable',
+    detail,
+    action: 'retry'
+  });
+
+  try {
+    token.abortController?.abort();
+  } catch (_) {}
 }
 
 function isChartGeometryReady(chart) {
@@ -576,6 +609,7 @@ export {
   setCardNotes,
   createSafeChartRunner,
   showModuleLoadError,
+  settleTrendsTimeout,
   createChartReadinessPlugin,
   registerTrendDraftBatch,
   releaseTrendDraftBatch,
