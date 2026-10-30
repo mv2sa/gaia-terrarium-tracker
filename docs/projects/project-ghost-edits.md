@@ -3,9 +3,9 @@ project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
 availability: "current"
-availability_note: "Earlier dirty-state safeguards remain deployed; the approved ownership repair and physical Owner recurrence acceptance are in progress."
-current: "Source PR #1012 merged; reservation PR #1013 is open, with merge pending."
-next: "Merge PR #1013 after its exact gate/review, then fresh baseline and app-only rollout; keep #969 open for Owner acceptance."
+availability_note: "Ownership repair is deployed; physical Firefox Android recurrence acceptance remains pending."
+current: "3.16.13 app-only image is deployed and independently postchecked; awaiting physical Firefox Android Owner verification."
+next: "Owner verifies the native Firefox Android prompt followed by the toast; keep #969 open until accepted."
 updated: "2026-10-30"
 ---
 
@@ -443,3 +443,36 @@ the Owner's physical Firefox Android native-prompt-then-toast verification.
 Physical Firefox Android recurrence acceptance remains an Owner check after the reviewed,
 gated deployment. Automated desktop Firefox and mobile-sized browser tests are supporting evidence,
 not substitutes for that device check.
+
+## 2026-10-30 — fresh 3.16.13 app-only deployment (Owner acceptance pending)
+
+PR #1012 source `c3ee636db298e64fa89960df6b9fcfd3e558846e` and PR #1013 reservation
+`b2b54aa92686e1defafbdcd4499a01f3be0a88c4` are merged. The published multi-architecture image
+was independently verified in both registries: index `sha256:4df29cf4be19ca6243740aaa05869f8df142e4a70606852a7d531b36bd283e13`,
+amd64 `sha256:6aba4e6e74ab3a6611a19805685aa7f6de7330975e9271b84fc1d89d5b4034ad`, and arm64
+`sha256:caa20ab23124ffe183a719907ea006bd20c41da582834c8e437b5d996f6233da`. A fresh 3.16.12
+rollback baseline was captured and bound by SHA-256
+`436af552cdf9d3d08c379e8e9d146ac0ce01e912d1efd228af18ae8f28c45e57`; no 3.16.4 deployment,
+baseline, approval, or rollback evidence was reused.
+
+The exact merged reservation tree (`b2b54aa92686e1defafbdcd4499a01f3be0a88c4`, tree
+`0f6e6d6ace86f771ab7eb4217488f5877d9122f8`) passed `DESIGN_REVIEWED=1 npm run ci:all` with
+the documented umask and private scratch. The private rollout-mechanics suite passed 305/305;
+the final independent mechanics review found no material blockers and explicitly did not grant
+deployment authorization. Fresh target-bound review, identity, manifest, approval, and one-use
+seal were created; preparation verification and the read-only dry-run passed before the apply.
+
+The locked parent transaction applied only the app image using the exact two-file internal Compose
+profile. It reported the target healthy, evidence retained, and the outer lock released. The
+independent postcheck passed all 105 checks for 3.16.13/revision `c3ee636db298e64fa89960df6b9fcfd3e558846e`:
+the running app is healthy with zero restarts, runs as `10001:10001`, retains all nine mounts and
+the single network at MTU 1280, and all 14 checked shipped source files match the merged source
+commit. API/image identity, image-reference-only scope, and protected/network fingerprints matched.
+The transaction journal and mode-0600 rollback backup are retained privately; the backup was not
+read, so the postcheck intentionally makes no independent claim about byte-for-byte `.env` content.
+The deployment report SHA-256 is `d47ef46ada4dd55dafa5220d845de89c7a8ef1e52ccad936c8cc780d87e7339d`;
+the independent postcheck evidence SHA-256 is
+`20d5d20c4265cb0f9bd855194dbc0e7aab19a0d353734f0b8a314c5b5269fa3b`.
+
+Issue #969 remains open. Physical Firefox Android verification of the native prompt followed by
+the toast is still the Owner's acceptance step; desktop and browser automation are not substitutes.
