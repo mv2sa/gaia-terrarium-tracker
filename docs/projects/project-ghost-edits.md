@@ -4,9 +4,9 @@ description: "Resolve #969 false unsaved-change warnings while preserving genuin
 status: active
 availability: "current"
 availability_note: "Earlier dirty-state safeguards remain deployed; the approved ownership repair and physical Owner recurrence acceptance are in progress."
-current: "Source PR #1012 is open; implementation, integrated gate evidence, and independent reviews are recorded."
-next: "Gate and merge PR #1012, then reserve and deploy a fresh image; keep #969 open for Firefox Android Owner verification."
-updated: "2026-10-29"
+current: "Source PR #1012 merged; reservation PR #1013 is open, with merge pending."
+next: "Merge PR #1013 after its exact gate/review, then fresh baseline and app-only rollout; keep #969 open for Owner acceptance."
+updated: "2026-10-30"
 ---
 
 # Ghost Edits — issue #969
@@ -415,6 +415,30 @@ app-only deployment and post-deploy verification remain pending.
 
 The existing deployment/rollback evidence above applies only to 3.16.4 and must not be reused for a
 new image.
+
+## 2026-10-30 — source merge and fresh release reservation (active)
+
+Source PR #1012 merged as `c3ee636db298e64fa89960df6b9fcfd3e558846e`; its tree
+`bb5a9b100c0299cff296fc9769c8df7a5dcded61` exactly matches the final locally gated candidate. The
+project index and tracker now record the source merge. Issue #969 remains open; the PR body did not
+auto-close it.
+
+The official reservation CLI's non-mutating dry run checked the next identity, `3.16.13`, against
+both registry namespaces and origin tags and reported no collision. The explicit `--apply` then
+appended one JSONL record to `release-ledger.jsonl`, binding `3.16.13` to merged source
+`c3ee636db298e64fa89960df6b9fcfd3e558846e`. This is reservation only, not image publication. The
+candidate tree `30ea4a65d7e7aa7114310ecc84eb7368ec4999f4` passed
+`DESIGN_REVIEWED=1 npm run ci:all`; focused ledger tests passed 179/179, and project/docs/EV-04
+checks passed. Independent OpenAI GPT-6.1 Sol review approved the exact three-file staged diff with
+no must-fix findings. PR #1013 opened at commit `44c3b51a`; it must merge before the publisher runs.
+This tracker/index refresh records that PR milestone and is itself part of the exact candidate that
+must pass the full local gate and independent review before merge.
+
+After reservation merge, capture a new live baseline, publish both architectures/namespaces from the
+committed reserved source, and independently verify their immutable identity before creating fresh
+target-bound deployment review/seal material. No 3.16.4 baseline, image, approval, rollback or live
+deployment evidence is reusable. Only the authorized app-image apply is in scope; keep #969 open for
+the Owner's physical Firefox Android native-prompt-then-toast verification.
 
 Physical Firefox Android recurrence acceptance remains an Owner check after the reviewed,
 gated deployment. Automated desktop Firefox and mobile-sized browser tests are supporting evidence,
