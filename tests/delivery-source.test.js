@@ -6,6 +6,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { createSourceDelivery } = require('../scripts/delivery/source-operations');
 const { repository, reviewSatisfied, checksSatisfied } = require('../scripts/delivery/source-state');
+const { createSourceJournal } = require('../scripts/delivery/source-journal');
+const journalRoots = [];
+afterEach(() => { while (journalRoots.length) fs.rmSync(journalRoots.pop(), { recursive: true, force: true }); });
 
 const head = 'a'.repeat(40), tree = 'b'.repeat(40), base = 'c'.repeat(40), merged = 'd'.repeat(40);
 const other = 'e'.repeat(40);
@@ -53,6 +56,11 @@ function fixture() {
       state.merged = true;
       return { merged: true, sha: merged };
     }
+    if (endpoint === 'repos/owner/repo/pulls' && method === 'POST') {
+      state.body = fields.body; state.created = true;
+      if (state.prError) throw new Error(secret);
+      return pr();
+    }
     if (endpoint.endsWith('/pulls/4')) return pr();
     if (endpoint.includes('/git/commits/')) {
       if (state.postError) throw new Error(secret);
@@ -88,9 +96,14 @@ function fixture() {
     throw new Error('Unexpected fixture git');
   });
   const gateResult = { success: true, candidateTree: tree, fingerprint: 'fingerprint', runId: 'run' };
+  const commonDir = fs.mkdtempSync(path.join(os.tmpdir(), 'source-journal-fixture-')); journalRoots.push(commonDir);
   const deps = {
     resolveGithubCliImpl: () => ({ executable: '/usr/bin/gh', verify: () => '/usr/bin/gh' }),
     cwd: process.cwd(), remote, execFileSyncImpl: exec,
+    commandImpl: { git: async args => exec('/usr/bin/git', args, { shell: false }),
+      gh: async args => exec('/usr/bin/gh', args, { shell: false }) },
+    createSourceJournalImpl: options => createSourceJournal({ ...options, commonDir }),
+    onOperationBinding: jest.fn(async () => {}),
     captureCandidateImpl: jest.fn(() => ({ candidateTree: state.tree, fingerprint: 'fingerprint', comparisonBase: base })),
     receiptStoreImpl: () => ({ read: () => state.receipt ? { runId: 'run', comparisonBase: base } : null }),
     reusableReceiptImpl: jest.fn(receipt => Boolean(receipt)), bootIdImpl: () => 'boot', now: () => 100,
@@ -312,8 +325,8 @@ describe('source delivery bounded lifecycle', () => {
     expect(await f.api.push({ pin })).toMatchObject({ ok: true, pushed: true });
     expect(f.deps.runPrePushImpl).toHaveBeenCalledWith(expect.objectContaining({ cwd: process.cwd(),
       input: `refs/heads/topic ${head} refs/heads/topic ${'0'.repeat(40)}\n` }));
-    expect(f.exec).toHaveBeenCalledWith('/usr/bin/git', ['-c', 'remote.origin.mirror=false', '-c', 'push.followTags=false',
-      '-c', 'push.recurseSubmodules=no', 'push', '--porcelain', '--no-force', 'origin', `${head}:refs/heads/topic`], expect.any(Object));
+    expect(f.exec).toHaveBeenCalledWith('/usr/bin/git', ['push', '--porcelain', '--no-force', '--no-mirror', '--no-follow-tags',
+      '--recurse-submodules=no', 'origin', `${head}:refs/heads/topic`], expect.any(Object));
   });
   test('remote lookup failure is not mistaken for absent branch', async () => {
     const f = fixture(); f.state.lsError = true;
@@ -330,13 +343,13 @@ describe('source delivery bounded lifecycle', () => {
     f.deps.runPrePushImpl.mockImplementation(async () => { f.state.remoteHead = other; return { ok: true, tree }; });
     expect(await f.api.push({ pin })).toMatchObject({ ok: false, error: { category: 'concurrent' } });
   });
-  test.each([false, true])('PR body is private data and cleaned after failure=%s', async failed => {
+  test.each([false, true])('PR body uses POST fields without temporary files or command interpolation after failure=%s', async failed => {
     const f = fixture(); f.state.prError = failed;
     const body = '$(touch /NEVER)\n```\n--admin\nSECRET body';
     const result = await f.api.pr({ pin, title: 'Safe title', body });
     expect(result.ok).toBe(!failed);
     expect(f.state.body).toBe(body);
-    expect(fs.existsSync(f.state.bodyPath)).toBe(false);
+    expect(f.state.bodyPath).toBeUndefined();
     expect(f.exec.mock.calls.every(([, args]) => !args.includes(body))).toBe(true);
     expect(JSON.stringify(result)).not.toContain(secret);
   });
@@ -431,7 +444,8 @@ describe('source delivery bounded lifecycle', () => {
       }
       return JSON.stringify({ object: { sha: base } });
     };
-    const api = createSourceDelivery({ ...f.deps, remote: undefined, execFileSyncImpl: exec });
+    const api = createSourceDelivery({ ...f.deps, remote: undefined, execFileSyncImpl: exec,
+      commandImpl: { ...f.deps.commandImpl, gh: async args => exec('/usr/bin/gh', args, { shell: false, stdio: ['pipe', 'pipe', 'pipe'] }) } });
     const result = await api.inspect();
     expect(result).toMatchObject({ ok: true, protection: { state: 'unavailable-403' } });
     expect(JSON.stringify(result)).not.toContain('private arbitrary text');

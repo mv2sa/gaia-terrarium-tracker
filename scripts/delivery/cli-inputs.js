@@ -45,6 +45,18 @@ function readPrivate(file, json = true, io = fs) {
   } finally { io.closeSync(fd); }
 }
 function outputPath(file, io = fs) { privateParent(file, io); if (io.existsSync(file)) refuse(); return file; }
+function privateStateDir(value, io = fs) {
+  // Require existing storage: parsing must never create journal directories or locks.
+  if (!path.isAbsolute(value) || path.normalize(value) !== value) refuse();
+  root(value, io);
+  privateParent(path.join(value, '.delivery-path-check'), io);
+  if ((io.lstatSync(value).mode & 0o7777) !== 0o700) refuse();
+  return value;
+}
+function operationId(value) {
+  if (typeof value !== 'string' || value.length !== 32 || !/^[a-f0-9]{32}$/.test(value)) refuse();
+  return value;
+}
 function savePrivate(file, value, io = fs) {
   const fd = io.openSync(file, 'wx', 0o600);
   try { io.writeFileSync(fd, JSON.stringify(value)); io.fsyncSync(fd); } finally { io.closeSync(fd); }
@@ -167,5 +179,5 @@ function releaseRequest(value) {
       !['linux/amd64', 'linux/arm64'].includes(value.platform)) refuse();
   return value;
 }
-module.exports = { refuse, root, readPrivate, outputPath, savePrivate, pin, ref, sourceAck, localReview, bindLocalReview,
+module.exports = { refuse, root, readPrivate, outputPath, savePrivate, privateStateDir, operationId, pin, ref, sourceAck, localReview, bindLocalReview,
   binding, approval, deployAck, bindDeploymentReview, bindDeploymentAuthorization, request, releaseRequest };

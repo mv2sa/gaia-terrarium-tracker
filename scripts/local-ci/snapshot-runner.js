@@ -5,22 +5,26 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { STAGE_ORDER, ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 
 async function execute(mode) {
-  if (!['inspect', 'run'].includes(mode)) throw new Error('Invalid snapshot runner mode.');
+  if (!['inspect', 'run', 'delivery-preflight'].includes(mode)) throw new Error('Invalid snapshot runner mode.');
+  const { STAGE_ORDER, ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   if (mode === 'inspect') return { commands };
-  const { runLanes, laneTmpDir } = require('./lane-runner');
-  const { prepareScratch, cleanVisionBasetemp, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
-  const { runTier1Checks, describeTier1Failure } = require('./preflight');
-  const { browserEvidenceCapture } = require('./gate-evidence');
   const cwd = process.cwd(), scratchOpts = { root: cwd };
   const bindingPath = path.join(path.dirname(cwd), 'python-source.json');
   const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
   if (process.env.EX02_PYTHON_SNAPSHOT !== bindingPath || binding.root !== cwd || binding.version !== 1) {
     throw new Error('Missing coordinator Python source binding.');
   }
+  if (mode === 'delivery-preflight') {
+    const { executeDeliveryPreflight } = require('./delivery-preflight-profile');
+    return executeDeliveryPreflight({ cwd, baseEnv: { ...process.env } });
+  }
+  const { runLanes, laneTmpDir } = require('./lane-runner');
+  const { prepareScratch, cleanVisionBasetemp, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
+  const { runTier1Checks, describeTier1Failure } = require('./preflight');
+  const { browserEvidenceCapture } = require('./gate-evidence');
   prepareScratch({ opts: scratchOpts });
   fs.mkdirSync(process.env.HOME, { recursive: true, mode: 0o700 });
   const baseEnv = { ...process.env };
@@ -108,13 +112,21 @@ if (require.main === module) {
     // Detailed command output is already inherited; protocol diagnostics do not
     // serialize exception paths or arbitrary provider/environment content.
     process.exitCode = 1;
-    if (process.argv[2] === 'run') terminateGroup();
+    if (['run', 'delivery-preflight'].includes(process.argv[2])) terminateGroup();
   };
   process.stdout.on('error', fail);
   process.stderr.on('error', fail);
   Promise.resolve().then(() => {
     if (process.argv.length !== 3 || path.resolve(__dirname, '../..') !== process.cwd()) throw new Error('Invalid snapshot runner invocation.');
-    return execute(process.argv[2]);
+    // The coordinator admits this detached group before either inspection or stages.
+    // No capability enters the snapshot environment or candidate stage commands.
+    return new Promise((resolve, reject) => {
+      const startup = fs.createReadStream(null, { fd: 4, autoClose: true });
+      let admission = '';
+      startup.on('data', data => { admission += data; if (admission.length > 32) startup.destroy(new Error('Invalid admission.')); });
+      startup.on('error', reject);
+      startup.on('end', () => admission === 'admitted\n' ? resolve() : reject(new Error('Admission refused.')));
+    }).then(() => execute(process.argv[2]));
   }).then(result => fs.writeFileSync(3, JSON.stringify(result))).catch(fail);
 }
 

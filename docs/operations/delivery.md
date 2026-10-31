@@ -41,6 +41,17 @@ source delivery, and the selected executable is rechecked before launch.
 
 ## Final candidate and reusable acceptance
 
+For production-shaped diagnostics before the final gate, use:
+
+```sh
+npm run delivery -- preflight --scratch-parent /absolute/private/scratch
+```
+
+Preflight runs a fixed selected-test profile in a controlled candidate snapshot with expanded Babel
+instrumentation. It neither provisions tools nor publishes acceptance. Existing full-gate receipts,
+coverage reports and coverage locks are preserved on success, failure and cancellation. A successful
+diagnostic does not establish full-suite coverage or replace `validate`.
+
 Finish implementation, required tests, tracker/index metadata and generated artifacts before the
 full gate. Stage the complete intended candidate. Review the cumulative diff, then:
 
@@ -92,6 +103,45 @@ Merge uses expected-head matching and verifies the resulting commit/tree/base. W
 enforcement, concurrent base movement remains an operator boundary. If output includes
 `merged:true` and `releaseHandoffBlocked:true`, merge occurred but release handoff is refused. Do not
 retry merge; inspect the resulting commit and establish exact reviewed acceptance for that result.
+
+## Interrupted source operations
+
+Source mutations retain durable intent before a remote write. The private default store is under
+the repository's Git common directory, so records survive feature-worktree deletion. An explicit
+`--state-dir /absolute/private/state` selects external storage; common-directory coordination still
+prevents another worktree, operation ID or storage directory from bypassing unfinished intent.
+Retain external storage with the repository. Do not edit records, remove reservations or delete
+unknown operations to make a command proceed.
+
+```sh
+npm run delivery -- source status --cwd /absolute/path/main-checkout
+npm run delivery -- source reconcile --operation-id OPERATION_ID \
+  --cwd /absolute/path/main-checkout
+```
+
+Both commands are read-only: no journal initialization, observation persistence, lock repair,
+remote writes or receipt publication. They do not require the old feature checkout, pin file or
+unexpired receipt. Reconciliation distinguishes historical merge proof from matching desired state;
+a matching pushed ref or PR does not attribute that effect to an interrupted request. Missing refs,
+HTTP errors and lost responses are inconclusive, not proof that nothing happened. Historical records
+never grant fresh acceptance, mutation, release or deployment authority.
+
+Commands remain foreground and cancellable. Supervision covers admitted detached snapshot groups,
+including those launched through Git's pre-push hook. Cancellation stops owned local execution; it
+does not roll back a remote request. Missing termination evidence remains uncertain. Simultaneously
+killing every supervising process is not an orphan-free containment guarantee.
+Tiny ephemeral control sockets use a fresh private directory under validated root-owned `/tmp`
+because Unix socket names cannot accommodate arbitrarily long checkout-local paths. Snapshot data,
+test scratch and coverage remain in the controlled scratch directories; read-only commands create
+no control directory or socket.
+
+After an interrupted merge, a **new** authorized mutating command may explicitly name
+`--after-operation OPERATION_ID`. Admission requires fresh successor acceptance and applicable
+review/policy checks, fresh exact historical merge proof, and confirmed termination of the prior
+owner and its registered groups. An immutable handoff and atomic reservation transfer preserve the
+old unknown record unchanged. This is not retrying the old operation or unlocking from a saved
+reconciliation report. Ambiguous push/PR outcomes, stale authorization and unknown cleanup remain
+blocked; there is no force-clear or implicit replay.
 
 ## Internal image-only update
 

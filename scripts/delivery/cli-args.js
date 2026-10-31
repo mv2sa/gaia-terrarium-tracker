@@ -6,12 +6,15 @@ const input = require('./cli-inputs');
 
 const ACTIONS = Object.freeze({
   doctor: { optional: ['scratch-parent'] },
+  preflight: { optional: ['scratch-parent'] },
   setup: { required: ['node-distribution'], optional: ['shellcheck', 'hadolint'] },
   validate: { optional: ['force', 'scratch-parent'] },
   'source inspect': { optional: ['base', 'repo', 'output'] },
-  'source push': { required: ['pin'] },
-  'source pr': { required: ['pin', 'title-file', 'body-file'] },
-  'source merge': { required: ['pin', 'number'], optional: ['owner-ack', 'review-policy', 'local-review'] },
+  'source status': { optional: ['state-dir'] },
+  'source reconcile': { required: ['operation-id'], optional: ['state-dir'] },
+  'source push': { required: ['pin'], optional: ['state-dir', 'after-operation'] },
+  'source pr': { required: ['pin', 'title-file', 'body-file'], optional: ['state-dir', 'after-operation'] },
+  'source merge': { required: ['pin', 'number'], optional: ['owner-ack', 'review-policy', 'local-review', 'state-dir', 'after-operation'] },
   'release plan': { required: ['request'] },
   'deploy plan': { required: ['request'] },
   'deploy approve': { required: ['plan', 'owner-ack'] },
@@ -22,14 +25,19 @@ const ACTIONS = Object.freeze({
 const HELP = `Repository-owned delivery (JSON stdout; nonzero on refusal).
 Usage: node scripts/delivery.js COMMAND [FLAGS]
   doctor [--scratch-parent DIR]                 read-only readiness inspection
+  preflight [--scratch-parent DIR]              diagnostic; never grants acceptance
   setup --node-distribution FILE [--shellcheck FILE] [--hadolint FILE]
                                                 explicit isolated setup/downloads
   validate [--force] [--scratch-parent DIR]      await exact full-gate acceptance
   source inspect [--base REF] [--repo OWNER/REPO] [--output FILE]
-  source push --pin FILE
+  source status [--state-dir DIR]               read-only retained operation status
+  source reconcile --operation-id ID [--state-dir DIR]  read-only remote observation
+  source push --pin FILE [--state-dir DIR] [--after-operation ID]
   source pr --pin FILE --title-file FILE --body-file FILE
+            [--state-dir DIR] [--after-operation ID]
   source merge --pin FILE --number N [--owner-ack FILE]
-               [--review-policy local-independent-v1 --local-review FILE]
+                [--review-policy local-independent-v1 --local-review FILE]
+                [--state-dir DIR] [--after-operation ID]
   release plan --request FILE                  read-only published identity only
   deploy plan --request FILE
   deploy approve --plan FILE --owner-ack FILE
@@ -39,7 +47,12 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
                  [--approval FILE]
 All commands accept --cwd DIR. All file/directory paths must be absolute/canonical.
 Use --help alone or after a command; no operation executes for help.
-Source/deploy actions other than inspect/verify (and recover verify) have explicit effects.
+Source push/pr/merge and deploy actions other than verify (and recover verify) have effects.
+Source status/reconcile never write, replay, unlock or grant acceptance/authorization.
+Source IDs are exactly 32 lowercase hexadecimal characters. --after-operation requires
+fresh authorization and exact historical merge-only proof; it never replays or unlocks.
+--state-dir requires an existing canonical caller-owned mode-0700 directory;
+the journal independently validates storage safety. No directory is created by parsing.
 Rich JSON inputs and title/body text require caller-owned regular private files in
 caller-owned mode-0700 directories. Output must be a new file in such a directory.
 source inspect --output saves only the exact pin, never acceptance authority.
@@ -100,6 +113,7 @@ function parseDeliveryArgs(args) {
   if (action === 'deploy recover' && (!['verify', 'reconcile', 'rollback', 'resume-target', 'resume-source'].includes(flags.mode) ||
       ['rollback', 'resume-target', 'resume-source'].includes(flags.mode) !== Object.hasOwn(flags, 'approval'))) input.refuse();
   if (flags.number && (!/^[1-9]\d*$/.test(flags.number) || !Number.isSafeInteger(Number(flags.number)))) input.refuse();
+  for (const key of ['operation-id', 'after-operation']) if (flags[key]) input.operationId(flags[key]);
   if (flags.base) input.ref(flags.base);
   if (flags.repo && !/^[\w.-]+\/[\w.-]+$/.test(flags.repo)) input.refuse();
   return { action, flags };
@@ -111,6 +125,9 @@ function prepareInputs(parsed) {
   const cwd = input.root(flags.cwd || fs.realpathSync(process.cwd()));
   const options = { cwd };
   if (flags['scratch-parent']) options.scratchParent = input.root(flags['scratch-parent']);
+  if (flags['state-dir']) options.stateDir = input.privateStateDir(flags['state-dir']);
+  if (flags['operation-id']) options.operationId = input.operationId(flags['operation-id']);
+  if (flags['after-operation']) options.afterOperationId = input.operationId(flags['after-operation']);
   if (flags.force) options.force = true;
   if (flags.output) options.output = input.outputPath(flags.output);
   for (const key of ['base', 'repo', 'mode']) if (flags[key]) options[key] = flags[key];

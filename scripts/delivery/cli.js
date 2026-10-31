@@ -14,12 +14,15 @@ async function runDelivery(args, deps = {}) {
   try {
     let result;
     if (action === 'doctor') result = await (deps.inspectDoctor || require('../local-ci/doctor').inspectDoctor)(options);
-    else if (action === 'setup' || action === 'validate') result = await (deps[action] || require('./cli-process')[action])(options);
+    else if (action === 'setup' || action === 'validate' || action === 'preflight') result = await (deps[action] || require('./cli-process')[action])(options);
     else if (action.startsWith('source ')) {
-      const api = (deps.createSourceDelivery || require('./cli-process').sourceFactory)({ cwd: options.cwd });
+      const api = (deps.createSourceDelivery || require('./cli-process').sourceFactory)({ cwd: options.cwd,
+        ...(options.stateDir ? { stateDir: options.stateDir } : {}) });
       const method = action.split(' ')[1];
       const inputs = method === 'inspect' ? { ...(options.base ? { base: options.base } : {}), ...(options.repo ? { repo: options.repo } : {}) }
+        : method === 'status' ? {} : method === 'reconcile' ? { operationId: options.operationId }
         : { pin: options.pin, ...(options.number ? { number: options.number } : {}),
+          ...(options.afterOperationId ? { afterOperationId: options.afterOperationId } : {}),
           ...(options.title !== undefined ? { title: options.title, body: options.body } : {}),
           ...(options['owner-ack'] ? { operatorAcknowledgment: options['owner-ack'] } : {}),
           ...(options.reviewPolicy ? { reviewPolicy: options.reviewPolicy, localReview: options['local-review'] } : {}) };

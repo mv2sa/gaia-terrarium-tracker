@@ -24,7 +24,11 @@ const DELIVERY_EXECUTION_ALIASES = Object.freeze({
   'scripts/delivery/cli-process.js': ['spawnSync', 'fork'],
   'scripts/delivery/deploy-image.js': ['nativeExec', 'run'],
   'scripts/delivery/release-plan.js': ['exec'],
-  'scripts/delivery/source-operations.js': ['exec']
+  'scripts/delivery/source-operations.js': ['exec'],
+  'scripts/delivery/source-journal.js': ['execFileSync'],
+  'scripts/delivery/source-supervision-evidence.js': ['execFileSync'],
+  'scripts/delivery/source-command.js': ['spawnImpl', 'runImpl'],
+  'scripts/local-ci/delivery-preflight-profile.js': ['spawn']
 });
 
 function tempDir() {
@@ -209,6 +213,32 @@ describe('executable source ownership', () => {
     expect(APPROVED_PLATFORM_EXECUTABLES.has('flock')).toBe(true);
   });
 
+  test('delivery hardening inventories every new execution boundary without broad adapter exemptions', () => {
+    const entries = [
+      ['delivery-source-command-child', 'scripts/delivery/source-command.js', ['git', 'gh'], 'approved-platform-executable'],
+      ['delivery-source-command-git', 'scripts/delivery/source-command.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-command-gh', 'scripts/delivery/source-command.js', ['gh'], 'approved-platform-executable'],
+      ['delivery-source-journal-common-dir', 'scripts/delivery/source-journal.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-supervision-common-dir', 'scripts/delivery/source-supervision-evidence.js', ['git'], 'approved-platform-executable'],
+      ['local-ci-delivery-preflight-child', 'scripts/local-ci/delivery-preflight-profile.js', ['node'], 'repository-inline-source'],
+      ['local-ci-jest-instrumented-diagnostic', 'scripts/local-ci/node-tests.js', ['node'], 'approved-tool-dependency']
+    ];
+    for (const [id, callsite, approvedExecutables, classification] of entries) {
+      const items = EXECUTION_SOURCE_INVENTORY.filter(item => item.id === id);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ callsite, source: callsite, approvedExecutables, classification });
+      expect(REPOSITORY_OPERATIONAL_TARGETS).toContain(callsite);
+      expect(javascriptExecutionCalls(path.join(ROOT, callsite)).filter(call => call.startsWith(items[0].invocation))).toHaveLength(1);
+    }
+    expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/local-ci/delivery-preflight.js');
+    expect(EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'delivery-source-transport').approvedExecutables).toEqual(['git']);
+    const file = path.join(ROOT, 'scripts/local-ci/node-tests.js');
+    const extra = javascriptExecutionCalls(file, fs.readFileSync(file, 'utf8') +
+      '\nfunction unregisteredDiagnostic() { spawn(dynamicExecutable, dynamicArguments); }');
+    expect(extra.at(-1)).toBe('unregisteredDiagnostic: spawn(dynamicExecutable, dynamicArguments)');
+    expect(EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === 'scripts/local-ci/node-tests.js' && extra.at(-1).startsWith(item.invocation))).toEqual([]);
+  });
+
   test('rejects unapproved executables and repository sources outside ownership boundaries', () => {
     expect(() => assertRepositoryOwnedSource()).toThrow('required');
     expect(() => assertRepositoryOwnedSource('tool.js', { repositoryRoot: ROOT })).toThrow('required');
@@ -254,7 +284,7 @@ describe('executable source ownership', () => {
     const dependencies = EXECUTION_SOURCE_INVENTORY.filter(item => item.classification === 'approved-tool-dependency' &&
       item.callsite.startsWith('scripts/local-ci/'));
     expect(dependencies.map(item => item.id)).toEqual([
-      'local-ci-jest-focused', 'local-ci-jest-config', 'local-ci-jest-tests', 'local-ci-prepared-node-version', 'local-ci-prepare-venv',
+      'local-ci-jest-focused', 'local-ci-jest-instrumented-diagnostic', 'local-ci-jest-config', 'local-ci-jest-tests', 'local-ci-prepared-node-version', 'local-ci-prepare-venv',
       'local-ci-prepare-python-packages', 'local-ci-prepare-python-inventory',
       'local-ci-prepare-node-packages', 'local-ci-prepare-browser', 'local-ci-capture-node-version',
       'local-ci-playwright-install-plan', 'local-ci-pip-wheel-execution'
@@ -303,7 +333,8 @@ describe('executable source ownership', () => {
     const extra = javascriptExecutionCalls(file, source + '\nfreshPython(root, executable, ["unexpected"], options);');
     expect(extra).toHaveLength(calls.length + 1);
     expect(EXECUTION_SOURCE_INVENTORY.filter(item => extra.at(-1).startsWith(item.invocation))).toEqual([]);
-    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).filter(call => call.includes('spawn('))).toHaveLength(3);
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).filter(call => call.includes('spawn('))).toHaveLength(4);
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).some(call => call.startsWith('runInstrumentedDiagnostic: '))).toBe(true);
     expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).some(call => call.startsWith('runFocusedDiagnostic: '))).toBe(true);
     expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/node-tests.js')).some(call => call.startsWith('runNodeTests: '))).toBe(true);
     expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/local-ci/snapshot-process.js')).filter(call => call.startsWith('spawn('))).toHaveLength(1);

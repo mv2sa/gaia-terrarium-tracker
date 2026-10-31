@@ -1,8 +1,8 @@
 'use strict';
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { captureCandidate } = require('../local-ci/candidate-inputs');
 const { ensureFullGate } = require('../local-ci/full-gate');
@@ -14,12 +14,23 @@ const { fail, failure } = require('./source-errors');
 const { oid, slug, repository, ref, same, reviewSatisfied, changesRequested, checksSatisfied } = require('./source-state');
 const { POLICY, verifyLocalReview, localPolicyAllowed } = require('./source-local-review');
 const { resolveGithubCli } = require('./source-tools');
+const { createSourceCommand, sourceEnvironment } = require('./source-command');
+const { createSourceLifecycle } = require('./source-lifecycle');
+const { exactMergeIdentity } = require('./source-reconcile');
 
 /**
  * Async source-only workflow; never publishes releases or deploys.
  * Programmatic test seams: cwd, fsImpl, execFileSyncImpl, env, now, bootIdImpl,
  * captureCandidateImpl, ensureFullGateImpl, runPrePushImpl, receiptStoreImpl,
  * reusableReceiptImpl, resolveGithubCliImpl, remote({endpoint,method?,fields?})->parsed GitHub REST JSON.
+ * Network commands use commandImpl.git(argv) / gh(argv,{input?})->Promise<string>, otherwise createSourceCommand;
+ * execFileSyncImpl remains LOCAL-only. createSourceJournalImpl must honor its operationId option.
+ * stateDir/signal/control/requestId bind journaling and supervision. onOperationBinding receives
+ * {cwd,stateDir,operationId,owner,requestId,signal,control} before intent. Otherwise the current
+ * authenticated supervision context must acknowledge bindOperation(operationId) or effects refuse.
+ * afterOperationId invokes beginAfter; verifyTerminationImpl({cwd,stateDir,operation,signal}) must
+ * freshly return the journal's strict termination evidence (default: verifySourceTermination).
+ * status/reconcile are non-creating diagnostics, independent of candidate or current acceptance.
  * inspect({base='master',repo?}) is read-only: {ok,pin,acceptance,protection}.
  * validate({force=false,signal?}) awaits coordinator AND checks receipt; permits
  * staged uncommitted candidates: {ok,acceptance,reused}.
@@ -47,29 +58,28 @@ function createSourceDelivery(deps = {}) {
   const disk = deps.fsImpl || fs;
   const exec = deps.execFileSyncImpl || execFileSync;
   const inputEnv = deps.env || process.env;
-  const env = { PATH: '/usr/bin:/bin', HOME: inputEnv.HOME, LC_ALL: 'C',
-    GIT_OPTIONAL_LOCKS: '0', GH_PROMPT_DISABLED: '1', GH_PAGER: 'cat' };
-  const run = (binary, args) => String(exec(binary, args, { cwd, env, encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'], shell: false, maxBuffer: 16 * 1024 * 1024 })).trim();
+  const env = sourceEnvironment({ home: inputEnv.HOME, control: deps.control });
+  let signal = deps.signal;
+  const cancelled = () => { if (signal?.aborted) fail('local-state'); };
+  const run = (binary, args) => { cancelled(); return String(exec(binary, args, { cwd, env, encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'], shell: false, timeout: 30000, maxBuffer: 16 * 1024 * 1024 })).trim(); };
   const git = args => run('/usr/bin/git', args);
-  let githubTool;
-  const gh = args => {
-    try { githubTool ||= (deps.resolveGithubCliImpl || resolveGithubCli)({ fsImpl: disk }); }
-    catch (_) { fail('local-state'); }
-    let binary;
-    try { binary = githubTool.verify(); } catch (_) { fail('local-state'); }
-    return run(binary, args);
-  };
+  const command = () => deps.commandImpl || createSourceCommand({ cwd, home: inputEnv.HOME, signal,
+    control: deps.control, resolveGithubCliImpl: () => (deps.resolveGithubCliImpl || resolveGithubCli)({ fsImpl: disk }),
+    ...(deps.execFileSyncImpl ? { runImpl: async (binary, args) => run(binary, args) } : {}) });
+  const networkGit = async args => { cancelled(); return String(await command().git(args)).trim(); };
   const authorityExec = (command, args, options) => {
     const binary = command === 'git' ? '/usr/bin/git' : command === process.execPath ? process.execPath : null;
     if (!binary) fail('argument');
+    cancelled();
     return exec(binary, args, { ...options, shell: false, stdio: ['pipe', 'pipe', 'pipe'],
-      maxBuffer: 16 * 1024 * 1024 });
+      timeout: 30000, maxBuffer: 16 * 1024 * 1024 });
   };
-  const remote = deps.remote || (async ({ endpoint, method = 'GET', fields = {} }) => {
+  const productionRemote = async ({ endpoint, method = 'GET', fields = {} }) => {
     const args = ['api', '--hostname', 'github.com', '--method', method, endpoint];
-    for (const [key, value] of Object.entries(fields)) args.push('-f', `${key}=${value}`);
-    try { return JSON.parse(gh(args)); }
+    const input = method === 'GET' ? undefined : JSON.stringify(fields);
+    if (input !== undefined) args.push('--input', '-');
+    try { return JSON.parse(await command().gh(args, input === undefined ? undefined : { input })); }
     catch (error) {
       // gh writes GitHub's JSON error envelope to stdout. Read only its numeric
       // status; never match or return arbitrary human-readable error messages.
@@ -79,7 +89,13 @@ function createSourceDelivery(deps = {}) {
       if ([401, 403, 404, 409, 422].includes(status)) bounded.status = status;
       throw bounded;
     }
-  });
+  };
+  const remote = async request => { cancelled(); return (deps.remote || productionRemote)(request); };
+  const readRemote = request => {
+    if (request.method && request.method !== 'GET' || request.fields) fail('argument');
+    return remote({ endpoint: request.endpoint, method: 'GET' });
+  };
+  const lifecycle = createSourceLifecycle({ deps, cwd, disk, readRemote, signal: () => signal });
   const capture = () => (deps.captureCandidateImpl || captureCandidate)({ cwd });
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   const now = deps.now || Date.now;
@@ -116,6 +132,7 @@ function createSourceDelivery(deps = {}) {
     const accepted = acceptance();
     if (accepted.candidateTree !== pin.tree) fail('tree');
     if (accepted.comparisonBase !== pin.baseOid) fail('base');
+    return accepted;
   }
   async function protection(pin) {
     let rules, branchRules, state = 'unknown';
@@ -155,6 +172,8 @@ function createSourceDelivery(deps = {}) {
     return pr;
   }
   const api = {
+    status: options => lifecycle.status(options),
+    reconcile: options => lifecycle.reconcile(options),
     async inspect(options = {}) {
       const pin = await pinState(options);
       let accepted;
@@ -163,31 +182,42 @@ function createSourceDelivery(deps = {}) {
     },
     async validate(options = {}) {
       const result = await (deps.ensureFullGateImpl || ensureFullGate)({ cwd,
-        force: options.force === true, signal: options.signal });
+        force: options.force === true, signal });
+      cancelled();
       if (result?.success !== true) fail('receipt');
       const accepted = acceptance();
       if (accepted.candidateTree !== result.candidateTree || accepted.fingerprint !== result.fingerprint
         || accepted.runId !== result.runId) fail('receipt');
       return { ok: true, acceptance: accepted, reused: result.reused === true };
     },
-    async push({ pin } = {}) {
+    async push({ pin, afterOperationId } = {}) {
+      pin = Object.freeze({ ...pin });
       await assertPin(pin);
       const remoteRef = `refs/heads/${pin.branch}`;
-      const output = git(['ls-remote', '--refs', 'origin', remoteRef]);
+      const output = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
       const old = output ? output.split(/\s+/)[0] : '0'.repeat(pin.head.length);
       if (!oid(old)) fail('remote');
-      const result = await (deps.runPrePushImpl || runPrePush)({ cwd,
-        input: `${remoteRef} ${pin.head} ${remoteRef} ${old}\n`, execImpl: authorityExec,
-        contextChecksImpl: options => runCommitChecks({ ...options, execImpl: authorityExec }) });
-      if (result?.ok !== true || result.tree !== pin.tree) fail('push');
-      await assertPin(pin);
-      if (git(['ls-remote', '--refs', 'origin', remoteRef]) !== output) fail('concurrent');
-      git(['-c', 'remote.origin.mirror=false', '-c', 'push.followTags=false',
-        '-c', 'push.recurseSubmodules=no', 'push', '--porcelain', '--no-force', 'origin', `${pin.head}:${remoteRef}`]);
-      if (git(['ls-remote', '--refs', 'origin', remoteRef]).split(/\s+/)[0] !== pin.head) fail('head');
-      return { ok: true, pushed: true, pin };
+      const precheck = async () => {
+        await assertPin(pin); cancelled();
+        const result = await (deps.runPrePushImpl || runPrePush)({ cwd, signal,
+          input: `${remoteRef} ${pin.head} ${remoteRef} ${old}\n`, execImpl: authorityExec,
+          contextChecksImpl: options => runCommitChecks({ ...options, execImpl: authorityExec }) });
+        cancelled(); if (result?.ok !== true || result.tree !== pin.tree) fail('push');
+        const acceptanceIdentity = await assertPin(pin);
+        if (await networkGit(['ls-remote', '--refs', 'origin', remoteRef]) !== output) fail('concurrent');
+        return { acceptanceIdentity, reviewIdentity: {} };
+      };
+      return lifecycle.run({ kind: 'push', pin, method: 'PUSH', destination: `${pin.repo}:${remoteRef}`,
+        afterOperationId, checked: await precheck(), precheck,
+        effect: () => networkGit(['push', '--porcelain', '--no-force', '--no-mirror', '--no-follow-tags',
+          '--recurse-submodules=no', 'origin', `${pin.head}:${remoteRef}`]),
+        postcheck: async () => {
+          if ((await networkGit(['ls-remote', '--refs', 'origin', remoteRef])).split(/\s+/)[0] !== pin.head) fail('head');
+          return { verified: true, result: { ok: true, pushed: true, pin } };
+        } });
     },
-    async pr({ pin, title, body } = {}) {
+    async pr({ pin, title, body, afterOperationId } = {}) {
+      pin = Object.freeze({ ...pin });
       await assertPin(pin);
       if (typeof title !== 'string' || !title || title.length > 256
         || typeof body !== 'string' || Buffer.byteLength(body) > 1024 * 1024) fail('argument');
@@ -200,21 +230,28 @@ function createSourceDelivery(deps = {}) {
         await pull(pin, existing[0].number);
         return { ok: true, number: existing[0].number, created: false, pin };
       }
-      const dir = disk.mkdtempSync(path.join(os.tmpdir(), 'source-pr-'));
-      try {
-        disk.chmodSync(dir, 0o700);
-        const file = path.join(dir, 'body.md');
-        disk.writeFileSync(file, body, { mode: 0o600, flag: 'wx' });
-        await assertPin(pin);
-        gh(['pr', 'create', '--repo', pin.repo, '--head', pin.branch, '--base', pin.base,
-          '--title', title, '--body-file', file]);
-      } finally { disk.rmSync(dir, { recursive: true, force: true }); }
-      const created = await list(query);
-      if (created.length !== 1) fail('pr');
-      await pull(pin, created[0].number);
-      return { ok: true, number: created[0].number, created: true, pin };
+      const precheck = async () => {
+        const acceptanceIdentity = await assertPin(pin);
+        const currentHead = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.branch)}` });
+        if (currentHead.object?.sha !== pin.head) fail('head');
+        if ((await list(query)).length) fail('concurrent');
+        return { acceptanceIdentity, reviewIdentity: {} };
+      };
+      return lifecycle.run({ kind: 'pr', pin, title, body, method: 'POST', destination: `repos/${pin.repo}/pulls`,
+        afterOperationId, checked: await precheck(), precheck,
+        effect: () => remote({ endpoint: `repos/${pin.repo}/pulls`, method: 'POST',
+          fields: { title, body, head: pin.branch, base: pin.base } }),
+        responseMetadata: result => Number.isSafeInteger(result?.number) && result.number > 0 ? { number: result.number } : {},
+        postcheck: async result => {
+          if (!Number.isSafeInteger(result?.number) || result.number <= 0) fail('pr');
+          const created = await list(query);
+          if (created.length !== 1 || created[0].number !== result.number) fail('pr');
+          await pull(pin, result.number);
+          return { verified: true, evidence: { number: result.number },
+            result: { ok: true, number: result.number, created: true, pin } };
+        } });
     },
-    async merge({ pin, number, operatorAcknowledgment, reviewPolicy, localReview } = {}) {
+    async merge({ pin, number, operatorAcknowledgment, reviewPolicy, localReview, afterOperationId } = {}) {
       if (reviewPolicy !== undefined && reviewPolicy !== POLICY) fail('argument');
       const useLocal = reviewPolicy === POLICY;
       // Snapshot caller-owned bindings before any async remote boundary.
@@ -222,104 +259,119 @@ function createSourceDelivery(deps = {}) {
       operatorAcknowledgment = operatorAcknowledgment && Object.freeze({ ...operatorAcknowledgment,
         requiredChecks: operatorAcknowledgment.requiredChecks?.map(check => typeof check === 'object' ? { ...check } : check) });
       localReview = localReview && Object.freeze({ ...localReview });
-      await assertPin(pin);
-      const pr = await pull(pin, number);
-      const policy = await protection(pin);
-      let required;
-      let count = 1;
-      let enforcement = 'server';
-      if (policy.rules) {
-        count = Math.max(1, policy.rules.required_pull_request_reviews?.required_approving_review_count || 1);
-      }
-      if (!useLocal && policy.state === 'configured' && policy.rules.required_pull_request_reviews
-        && policy.rules.enforce_admins?.enabled === true) {
-        const checks = policy.rules.required_status_checks;
-        required = checks === null ? [] : checks?.checks || checks?.contexts;
-      } else {
-        const ack = operatorAcknowledgment;
-        if (!ack || ack.acknowledged !== true || !Array.isArray(ack.requiredChecks)) fail('protection');
-        for (const key of ['repo', 'head', 'tree', 'base', 'baseOid']) if (ack[key] !== pin[key]) fail('protection');
-        const user = await remote({ endpoint: 'user' });
-        const repo = await remote({ endpoint: `repos/${pin.repo}` });
-        if (ack.owner !== user.login || repo.owner?.login !== user.login || repo.permissions?.admin !== true) fail('protection');
-        required = ack.requiredChecks;
+      const precheck = async () => {
+        await assertPin(pin);
+        const pr = await pull(pin, number);
+        const policy = await protection(pin);
+        let required;
+        let count = 1;
+        let enforcement = 'server';
         if (policy.rules) {
-          const known = policy.rules.required_status_checks;
-          if (known !== null && !Array.isArray(known?.checks || known?.contexts)) fail('protection');
-          required = required.concat(known?.checks || known?.contexts || []);
-          // Operator assertion cannot manufacture CODEOWNERS/team approval evidence.
-          if (policy.rules.required_pull_request_reviews?.require_code_owner_reviews) fail('protection');
+          count = Math.max(1, policy.rules.required_pull_request_reviews?.required_approving_review_count || 1);
         }
-        enforcement = 'operator-only';
-      }
-      if (useLocal) localPolicyAllowed(policy, operatorAcknowledgment, now());
-      for (const rule of policy.branchRules || []) {
-        if (rule.type === 'required_status_checks') {
-          const contexts = rule.parameters?.required_status_checks;
-          if (!Array.isArray(contexts)) fail('protection');
-          required = required.concat(contexts.map(check => ({ context: check.context, app_id: check.integration_id })));
+        if (!useLocal && policy.state === 'configured' && policy.rules.required_pull_request_reviews
+          && policy.rules.enforce_admins?.enabled === true) {
+          const checks = policy.rules.required_status_checks;
+          required = checks === null ? [] : checks?.checks || checks?.contexts;
+        } else {
+          const ack = operatorAcknowledgment;
+          if (!ack || ack.acknowledged !== true || !Array.isArray(ack.requiredChecks)) fail('protection');
+          for (const key of ['repo', 'head', 'tree', 'base', 'baseOid']) if (ack[key] !== pin[key]) fail('protection');
+          const user = await remote({ endpoint: 'user' });
+          const repo = await remote({ endpoint: `repos/${pin.repo}` });
+          if (ack.owner !== user.login || repo.owner?.login !== user.login || repo.permissions?.admin !== true) fail('protection');
+          required = ack.requiredChecks;
+          if (policy.rules) {
+            const known = policy.rules.required_status_checks;
+            if (known !== null && !Array.isArray(known?.checks || known?.contexts)) fail('protection');
+            required = required.concat(known?.checks || known?.contexts || []);
+            // Operator assertion cannot manufacture CODEOWNERS/team approval evidence.
+            if (policy.rules.required_pull_request_reviews?.require_code_owner_reviews) fail('protection');
+          }
+          enforcement = 'operator-only';
         }
-        if (rule.type === 'pull_request') {
-          const minimum = rule.parameters?.required_approving_review_count;
-          if (!Number.isSafeInteger(minimum) || minimum < 0) fail('protection');
-          count = Math.max(count, minimum);
+        if (useLocal) localPolicyAllowed(policy, operatorAcknowledgment, now());
+        for (const rule of policy.branchRules || []) {
+          if (rule.type === 'required_status_checks') {
+            const contexts = rule.parameters?.required_status_checks;
+            if (!Array.isArray(contexts)) fail('protection');
+            required = required.concat(contexts.map(check => ({ context: check.context, app_id: check.integration_id })));
+          }
+          if (rule.type === 'pull_request') {
+            const minimum = rule.parameters?.required_approving_review_count;
+            if (!Number.isSafeInteger(minimum) || minimum < 0) fail('protection');
+            count = Math.max(count, minimum);
+          }
         }
-      }
-      const reviews = await list(`repos/${pin.repo}/pulls/${number}/reviews`);
-      if (changesRequested(reviews)) fail('review');
-      const eligible = [];
-      for (const login of useLocal ? [] : new Set(reviews.filter(review => review.user?.type === 'User').map(review => review.user.login))) {
-        const permission = await remote({ endpoint: `repos/${pin.repo}/collaborators/${encodeURIComponent(login)}/permission` });
-        if (['admin', 'write', 'maintain'].includes(permission.permission)) {
-          eligible.push(...reviews.filter(review => review.user.login === login));
+        const reviews = await list(`repos/${pin.repo}/pulls/${number}/reviews`);
+        if (changesRequested(reviews)) fail('review');
+        const eligible = [];
+        for (const login of useLocal ? [] : new Set(reviews.filter(review => review.user?.type === 'User').map(review => review.user.login))) {
+          const permission = await remote({ endpoint: `repos/${pin.repo}/collaborators/${encodeURIComponent(login)}/permission` });
+          if (['admin', 'write', 'maintain'].includes(permission.permission)) {
+            eligible.push(...reviews.filter(review => review.user.login === login));
+          }
         }
-      }
-      let artifactIdentity;
-      const verifyArtifact = () => verifyLocalReview({ disk, review: localReview, pin, accepted: acceptance(),
-        ack: operatorAcknowledgment, author: pr.user?.login, uid: (deps.getUidImpl || process.getuid)() });
-      if (useLocal) artifactIdentity = verifyArtifact();
-      else if (!reviewSatisfied(eligible, pin, pr.user?.login, count)) fail('review');
-      let runs, statuses;
-      try {
-        runs = await list(`repos/${pin.repo}/commits/${pin.head}/check-runs`);
-        statuses = await list(`repos/${pin.repo}/commits/${pin.head}/statuses`);
-      } catch (_) { fail('checks-unknown'); }
-      checksSatisfied(runs, statuses, required);
-      await assertPin(pin);
-      await pull(pin, number);
-      if (useLocal) {
-        const currentPolicy = await protection(pin);
-        localPolicyAllowed(currentPolicy, operatorAcknowledgment, now());
-        if (JSON.stringify(currentPolicy) !== JSON.stringify(policy)) fail('protection');
-        if (changesRequested(await list(`repos/${pin.repo}/pulls/${number}/reviews`))) fail('review');
-        const retained = verifyArtifact();
-        if (retained.dev !== artifactIdentity.dev || retained.ino !== artifactIdentity.ino
-          || retained.sha256 !== artifactIdentity.sha256) fail('review');
-      }
-      const result = await remote({ endpoint: `repos/${pin.repo}/pulls/${number}/merge`, method: 'PUT',
-        fields: { sha: pin.head, merge_method: 'squash' } });
-      if (result.merged !== true || !oid(result.sha)) fail('merge');
-      const reviewEvidence = useLocal ? { policy: POLICY, artifactSha256: localReview.artifactSha256,
-        reviewerIdentity: localReview.reviewerIdentity, reviewerSession: localReview.reviewerSession } : { policy: 'github-independent' };
-      try {
-        const merged = await remote({ endpoint: `repos/${pin.repo}/pulls/${number}` });
-        const commit = await remote({ endpoint: `repos/${pin.repo}/git/commits/${result.sha}` });
-        const base = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.base)}` });
-        const identity = merged.merged === true && merged.merge_commit_sha === result.sha && commit.sha === result.sha;
-        const baseMoved = commit.parents?.length !== 1 || commit.parents[0].sha !== pin.baseOid;
-        const blocked = !identity || baseMoved || commit.tree?.sha !== pin.tree || base.object?.sha !== result.sha;
-        return { ok: true, merged: true, mergedCommit: result.sha, mergedTree: oid(commit.tree?.sha) ? commit.tree.sha : null,
-          baseMoved, enforcement, reviewPolicy: reviewEvidence.policy, reviewEvidence,
-          remotePolicyState: policy.state, releaseHandoffBlocked: blocked };
-      } catch (_) {
-        return { ok: true, merged: true, mergedCommit: result.sha, enforcement, reviewEvidence,
-          remotePolicyState: policy.state, releaseHandoffBlocked: true };
-      }
+        let artifactIdentity;
+        const verifyArtifact = () => verifyLocalReview({ disk, review: localReview, pin, accepted: acceptance(),
+          ack: operatorAcknowledgment, author: pr.user?.login, uid: (deps.getUidImpl || process.getuid)() });
+        if (useLocal) artifactIdentity = verifyArtifact();
+        else if (!reviewSatisfied(eligible, pin, pr.user?.login, count)) fail('review');
+        let runs, statuses;
+        try {
+          runs = await list(`repos/${pin.repo}/commits/${pin.head}/check-runs`);
+          statuses = await list(`repos/${pin.repo}/commits/${pin.head}/statuses`);
+        } catch (_) { fail('checks-unknown'); }
+        checksSatisfied(runs, statuses, required);
+        await assertPin(pin);
+        await pull(pin, number);
+        if (useLocal) {
+          const currentPolicy = await protection(pin);
+          localPolicyAllowed(currentPolicy, operatorAcknowledgment, now());
+          if (JSON.stringify(currentPolicy) !== JSON.stringify(policy)) fail('protection');
+          if (changesRequested(await list(`repos/${pin.repo}/pulls/${number}/reviews`))) fail('review');
+          const retained = verifyArtifact();
+          if (retained.dev !== artifactIdentity.dev || retained.ino !== artifactIdentity.ino
+            || retained.sha256 !== artifactIdentity.sha256) fail('review');
+        }
+        const reviewEvidence = useLocal ? { policy: POLICY, artifactSha256: localReview.artifactSha256,
+          reviewerIdentity: localReview.reviewerIdentity, reviewerSession: localReview.reviewerSession } : { policy: 'github-independent' };
+        const reviewers = useLocal ? [reviewEvidence, artifactIdentity.dev, artifactIdentity.ino]
+          : eligible.map(review => [review.id, review.state, review.commit_id, review.user.login]).sort((a, b) => a[0] - b[0]);
+        const reviewId = crypto.createHash('sha256').update(JSON.stringify({ reviewers, policy, enforcement })).digest('hex');
+        return { acceptanceIdentity: acceptance(), reviewIdentity: { policy: reviewEvidence.policy, reviewId,
+          ...(useLocal ? { artifactDigest: artifactIdentity.sha256 } : {}) }, policy, enforcement, reviewEvidence };
+      };
+      const checked = await precheck();
+      const { policy, enforcement, reviewEvidence } = checked;
+      return lifecycle.run({ kind: 'merge', pin, number, method: 'PUT', destination: `repos/${pin.repo}/pulls/${number}/merge`,
+        afterOperationId, checked, precheck,
+        effect: () => remote({ endpoint: `repos/${pin.repo}/pulls/${number}/merge`, method: 'PUT',
+          fields: { sha: pin.head, merge_method: 'squash' } }),
+        responseMetadata: result => oid(result?.sha) ? { mergedCommit: result.sha } : {},
+        postcheck: async result => {
+          if (result?.merged !== true || !oid(result.sha)) fail('merge');
+          const summary = { ok: true, merged: true, mergedCommit: result.sha, enforcement, reviewEvidence,
+            reviewPolicy: reviewEvidence.policy, remotePolicyState: policy.state, releaseHandoffBlocked: true };
+          try {
+            const merged = await remote({ endpoint: `repos/${pin.repo}/pulls/${number}` });
+            const commit = await remote({ endpoint: `repos/${pin.repo}/git/commits/${result.sha}` });
+            const verified = merged.merge_commit_sha === result.sha && exactMergeIdentity(pin, merged, commit);
+            let currentBase;
+            try { currentBase = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.base)}` }); } catch (_) { /* historical merge may still be proven */ }
+            const evidence = verified ? { number, mergedCommit: result.sha, mergedTree: commit.tree.sha, parent: commit.parents[0].sha } : {};
+            return { verified, evidence, result: { ...summary,
+              mergedTree: oid(commit.tree?.sha) ? commit.tree.sha : null,
+              baseMoved: commit.parents?.length !== 1 || commit.parents[0].sha !== pin.baseOid,
+              releaseHandoffBlocked: !verified || currentBase?.object?.sha !== result.sha } };
+          } catch (_) { return { verified: false, result: summary }; }
+        } });
     }
   };
   return Object.fromEntries(Object.entries(api).map(([name, method]) => [name, async (...args) => {
     if (busy) return failure({ sourceCategory: 'concurrent' });
     busy = true;
+    signal = args[0]?.signal || deps.signal;
     try { return await method(...args); } catch (error) { return failure(error); }
     finally { busy = false; }
   }]));

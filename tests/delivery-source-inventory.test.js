@@ -21,7 +21,7 @@ describe('exact delivery execution source inventory', () => {
   });
   test('catalog registers only the closed delivery transport identities and repository modules', () => {
     const inventory = EXECUTION_SOURCE_INVENTORY.filter(item => item.id.startsWith('delivery-'));
-    expect(inventory).toHaveLength(8);
+    expect(inventory).toHaveLength(13);
     expect([...new Set(inventory.flatMap(item => item.approvedExecutables))].sort())
       .toEqual(['curl', 'docker', 'gh', 'git', 'node', 'sh', 'tar']);
     expect(inventory.filter(item => item.classification === 'repository-module').map(item => item.source))

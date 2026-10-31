@@ -4,6 +4,7 @@ const fs = require('fs');
 const { execFileSync } = require('child_process');
 const { runCommitChecks } = require('./commit-checks');
 const { hookEnvironment } = require('./hook-environment');
+const { connectSupervision, bridgeFromEnvironment } = require('./delivery-supervision');
 
 function parseUpdates(input) {
   const updates = input.split(/\r?\n/).filter(line => line.trim()).map(line => {
@@ -65,19 +66,25 @@ function defaultEnsureFullGate(options) {
 async function runPrePush({
   cwd = process.cwd(), input = fs.readFileSync(0, 'utf8'), execImpl = execFileSync,
   captureCandidateImpl = defaultCaptureCandidate, contextChecksImpl = runCommitChecks,
-  ensureFullGateImpl = defaultEnsureFullGate
+  ensureFullGateImpl = defaultEnsureFullGate, signal, supervision
 } = {}) {
+  if (supervision) return supervision.run(() => runPrePush({ cwd, input, execImpl, captureCandidateImpl,
+    contextChecksImpl, ensureFullGateImpl, signal: supervision.signal }));
+  if (signal?.aborted) throw new Error('Pre-push interrupted.');
   const safeExec = (command, args, opts) => execImpl(command, args, { ...opts, env: hookEnvironment() });
   const { tree, commits } = outgoingTree(parseUpdates(input), { cwd, execImpl: safeExec });
   if (!tree) return { ok: true, skipped: 'deletion-only' };
   const candidate = await captureCandidateImpl({ cwd });
+  if (signal?.aborted) throw new Error('Pre-push interrupted.');
   if (!candidate || candidate.candidateTree !== tree) {
     throw new Error('Outgoing tree does not match the index and working candidate; no stash or checkout is performed');
   }
   const contexts = pushContexts(commits, { cwd, execImpl: safeExec });
   const context = await contextChecksImpl({ cwd, contexts });
+  if (signal?.aborted) throw new Error('Pre-push interrupted.');
   if (!context || context.ok !== true) throw new Error('Fresh context checks did not pass');
-  const result = await ensureFullGateImpl({ cwd, force: false });
+  const result = await ensureFullGateImpl({ cwd, force: false, ...(signal ? { signal } : {}) });
+  if (signal?.aborted) throw new Error('Pre-push interrupted.');
   if (!result || result.success !== true || result.candidateTree !== tree) {
     throw new Error(`Full gate did not return verified success for the outgoing tree${result?.error ? `: ${result.error}` : ''}`);
   }
@@ -96,10 +103,18 @@ async function runPrePush({
 }
 
 if (require.main === module) {
-  runPrePush().catch(error => {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  process.on('SIGINT', abort); process.on('SIGTERM', abort);
+  let supervision;
+  Promise.resolve().then(async () => {
+    const control = bridgeFromEnvironment();
+    if (control) supervision = await connectSupervision(control, { signal: controller.signal });
+    return runPrePush({ signal: supervision?.signal || controller.signal, supervision });
+  }).catch(error => {
     console.error(`Pre-push gate failed: ${error.message}`);
     process.exitCode = 1;
-  });
+  }).finally(() => { supervision?.close(); process.removeListener('SIGINT', abort); process.removeListener('SIGTERM', abort); });
 }
 
 module.exports = { parseUpdates, runPrePush, defaultCaptureCandidate, defaultEnsureFullGate };

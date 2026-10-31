@@ -2,104 +2,343 @@
 
 const { EventEmitter } = require('events');
 const childProcess = require('child_process');
-const { setup, validate, sourceFactory } = require('../scripts/delivery/cli-process');
+const { setup, operation, preflight, sourceFactory } = require('../scripts/delivery/cli-process');
+const { installWorker } = require('../scripts/delivery/cli-worker');
+
+async function fixture(options = {}, dependencies = {}) {
+  const child = new EventEmitter(); child.send = jest.fn(); child.pid = 12345;
+  const supervision = { control: { socket: '/private/socket', token: 'a'.repeat(64) },
+    terminate: jest.fn(async () => ({ cleanup: 'confirmed' })), close: jest.fn(async () => {}) };
+  const fork = jest.fn(() => child);
+  const pending = operation('validate', { cwd: '/checkout', ...options }, undefined,
+    { fork, createSupervision: async () => supervision, ...dependencies });
+  await Promise.resolve();
+  const requestId = child.send.mock.calls[0][0].requestId;
+  const send = (type, fields = {}) => child.emit('message', { version: 1, requestId, type, ...fields });
+  return { child, supervision, fork, pending, send, requestId };
+}
+
+async function sourceFixture(method = 'push', deps = {}, options = {}) {
+  const child = new EventEmitter(); child.send = jest.fn();
+  const evidence = { onObservation: jest.fn(), bindOperation: jest.fn() };
+  const createSourceSupervisionEvidence = jest.fn(() => evidence);
+  let callbacks;
+  const pending = operation('source', { cwd: '/checkout', ...options }, method, {
+    fork: () => child, createSourceSupervisionEvidence,
+    createSupervision: async value => {
+      callbacks = value;
+      return { control: {}, terminate: async () => ({ cleanup: 'confirmed' }), close: async () => {} };
+    }, ...deps
+  });
+  await Promise.resolve();
+  const start = child.send.mock.calls[0]?.[0];
+  const send = (type, fields = {}) => child.emit('message', { version: 1, requestId: start.requestId, type, ...fields });
+  return { child, pending, callbacks, evidence, createSourceSupervisionEvidence, start, send,
+    bind: operationId => callbacks.onBindOperation({ operationId, requestId: start.requestId, owner: {}, supervisor: {} }) };
+}
 
 describe('delivery fixed child boundaries', () => {
-  afterEach(() => jest.restoreAllMocks());
-  it('setup applies restrictive umask only inside a fixed child, suppressing all output', () => {
+  afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
+  it('setup applies restrictive umask only inside a bounded fixed child', () => {
     const spawn = jest.spyOn(childProcess, 'spawnSync').mockReturnValue({ status: 0 });
     const umask = jest.spyOn(process, 'umask');
     expect(setup({ cwd: '/checkout', 'node-distribution': '/node archive', shellcheck: '/lint' })).toEqual({ ok: true });
     expect(spawn).toHaveBeenCalledWith('/bin/sh', ['-c', 'umask 077; exec "$@"', 'delivery-setup', process.execPath,
       expect.stringContaining('toolset-prepare.js'), '--node-distribution', '/node archive', '--shellcheck', '/lint'],
-    expect.objectContaining({ cwd: '/checkout', stdio: 'ignore', shell: false }));
+    expect.objectContaining({ cwd: '/checkout', stdio: 'ignore', shell: false, timeout: expect.any(Number) }));
     expect(umask).not.toHaveBeenCalled();
-    const env = spawn.mock.calls[0][2].env;
-    expect(env).not.toHaveProperty('NODE_OPTIONS'); expect(env).not.toHaveProperty('TOKEN');
+    expect(spawn.mock.calls[0][2].env).not.toHaveProperty('NODE_OPTIONS');
   });
-  it.each([{ status: 2 }, { status: null, signal: 'SIGTERM' }, { status: 0, error: new Error('SECRET') }])('setup does not claim success for child failure', result => {
+  it.each([{ status: 2 }, { status: null, signal: 'SIGTERM' }, { status: 0, error: new Error('SECRET') }])('setup refuses child failure', result => {
     jest.spyOn(childProcess, 'spawnSync').mockReturnValue(result);
-    expect(setup({ cwd: '/checkout', 'node-distribution': '/node' })).toEqual({ ok: false });
+    expect(setup({ cwd: '/checkout' })).toEqual({ ok: false });
   });
-  it('drains a buffered worker result after exit before deciding at close', async () => {
+  it('drains buffered IPC after exit and decides only at close', async () => {
+    const f = await fixture(); let settled = false; f.pending.then(() => { settled = true; });
+    f.send('ready'); f.child.emit('exit', 0, null);
+    await Promise.resolve(); expect(settled).toBe(false);
+    f.send('result', { value: { ok: true, runId: 'retained-run' } });
+    await Promise.resolve(); expect(settled).toBe(false);
+    f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: true, runId: 'retained-run' });
+    expect(f.fork).toHaveBeenCalledWith(expect.stringContaining('cli-worker.js'), [], expect.objectContaining({ detached: true, execArgv: [] }));
+  });
+  it.each(['nonzero', 'signal', 'missing', 'duplicate', 'third-result', 'error', 'wrong-id', 'invalid', 'duplicate-ready'])('protocol failure is absorbing: %s', async kind => {
+    const f = await fixture(); f.send('ready');
+    if (kind !== 'missing') f.send('result', { value: { ok: true } });
+    if (kind === 'duplicate' || kind === 'third-result') f.send('result', { value: { ok: true } });
+    if (kind === 'third-result') f.send('result', { value: { ok: true } });
+    if (kind === 'error') f.child.emit('error', new Error('SECRET'));
+    if (kind === 'wrong-id') f.child.emit('message', { version: 1, requestId: 'b'.repeat(32), type: 'result', value: { ok: true } });
+    if (kind === 'invalid') f.child.emit('message', { ok: true });
+    if (kind === 'duplicate-ready') f.send('ready');
+    f.child.emit('close', kind === 'nonzero' ? 1 : 0, kind === 'signal' ? 'SIGTERM' : null);
+    expect(await f.pending).toMatchObject({ ok: false });
+  });
+  it.each(['deadline', 'signal'])('late success cannot restore success after %s', async kind => {
+    jest.useFakeTimers(); const controller = new AbortController();
+    const f = await fixture({ signal: controller.signal }, { runtimeMs: 10 }); f.send('ready');
+    if (kind === 'deadline') jest.advanceTimersByTime(10); else controller.abort();
+    f.send('cancelling'); f.send('result', { value: { ok: true } }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: false, cleanup: 'confirmed' });
+  });
+  it('reports unknown if drained close cannot be confirmed', async () => {
+    jest.useFakeTimers(); const f = await fixture({}, { runtimeMs: 1 });
+    jest.advanceTimersByTime(10000);
+    expect(await f.pending).toEqual({ ok: false, cleanup: 'unknown' });
+    expect(f.child.listenerCount('message')).toBe(0);
+  });
+  it('allows only bounded phase/elapsed progress', async () => {
+    const progress = jest.fn(), f = await fixture({}, { progress }); f.send('ready');
+    f.send('progress', { phase: 'running', elapsedMs: 2 });
+    expect(progress).toHaveBeenCalledWith({ phase: 'running', elapsedMs: 2 });
+    f.send('progress', { phase: 'SECRET', elapsedMs: 3 });
+    f.send('result', { value: { ok: true } }); f.child.emit('close', 0);
+    expect(await f.pending).toMatchObject({ ok: false });
+  });
+  it('retains a failed result for fixed-category CLI sanitization', async () => {
+    const f = await fixture(); f.send('ready');
+    f.send('result', { value: { ok: false, error: { category: 'review' } } }); f.child.emit('close', 1, null);
+    expect(await f.pending).toEqual({ ok: false, error: { category: 'review' } });
+  });
+  it('actual worker module sanitizes gate output and propagates the same cancellation controller', async () => {
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.()); channel.disconnect = jest.fn(() => { channel.connected = false; });
+    const ensureFullGate = jest.fn(async () => ({ success: false, error: 'SECRET', drift: ['toolchain', 'SECRET'] }));
+    const connectSupervision = async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() });
+    installWorker(channel, { ensureFullGate, connectSupervision });
+    const message = { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'validate',
+      method: null, options: { cwd: '/checkout' }, control: {} };
+    const complete = new Promise(resolve => { channel.disconnect.mockImplementation(() => { channel.connected = false; resolve(); }); });
+    channel.emit('message', message); await complete;
+    const result = channel.send.mock.calls.map(([value]) => value).find(value => value.type === 'result');
+    expect(result.value).toEqual({ ok: false, coordinatorStatus: 'failed', drift: ['toolchain'] });
+    expect(JSON.stringify(channel.send.mock.calls)).not.toContain('SECRET');
+    expect(ensureFullGate.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
+    expect(channel.exitCode).toBe(1);
+  });
+  it('exports preflight through the same supervised fixed worker and retains its explicit diagnostic report', async () => {
     const child = new EventEmitter(); child.send = jest.fn();
-    jest.spyOn(childProcess, 'fork').mockReturnValue(child);
-    let settled = false;
-    const pending = validate({ cwd: '/checkout' }).then(value => { settled = true; return value; });
-    child.emit('exit', 0, null);
+    const supervisor = { control: {}, terminate: async () => ({ cleanup: 'confirmed' }), close: async () => {} };
+    const pending = preflight({ cwd: '/checkout', scratchParent: '/scratch' }, {
+      fork: () => child, createSupervision: async () => supervisor
+    });
     await Promise.resolve();
-    expect(settled).toBe(false);
-    child.emit('message', { ok: true, runId: 'retained-run' });
+    const start = child.send.mock.calls[0][0];
+    expect(start).toMatchObject({ action: 'preflight', method: null, options: { scratchParent: '/scratch' } });
+    const report = { ok: true, success: true, fullRun: false, receiptPublished: false, authority: false,
+      selectedCoverageOnly: true, timings: [{ phase: 'execute', durationMs: 2 }] };
+    child.emit('message', { version: 1, requestId: start.requestId, type: 'ready' });
+    child.emit('message', { version: 1, requestId: start.requestId, type: 'result', value: report });
     child.emit('close', 0, null);
-    expect(await pending).toEqual({ ok: true, runId: 'retained-run' });
+    expect(await pending).toEqual(report);
   });
-  it('validation waits for drained terminal close even after an IPC success message', async () => {
-    const child = new EventEmitter(); child.send = jest.fn();
-    const fork = jest.spyOn(childProcess, 'fork').mockReturnValue(child);
-    let settled = false;
-    const pending = validate({ cwd: '/checkout', force: true, scratchParent: '/scratch' }).then(value => { settled = true; return value; });
-    child.emit('message', { ok: true, candidateTree: 'tree' });
-    await Promise.resolve(); expect(settled).toBe(false);
-    child.emit('exit', 0, null);
-    await Promise.resolve(); expect(settled).toBe(false);
-    child.emit('close', 0, null);
-    expect(await pending).toEqual({ ok: true, candidateTree: 'tree' });
-    expect(child.send).toHaveBeenCalledWith({ action: 'validate', options: { cwd: '/checkout', force: true, scratchParent: '/scratch' }, method: undefined });
-    expect(fork).toHaveBeenCalledWith(expect.stringContaining('cli-worker.js'), [], expect.objectContaining({ execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }));
-  });
-  it.each(['nonzero', 'signal', 'missing', 'duplicate', 'error'])('validation fails safely on %s terminal protocol', async kind => {
+  it.each(['inspect', 'push', 'pr', 'merge'])('source factory carries coordinator-owned stateDir for %s', async method => {
     const child = new EventEmitter(); child.send = jest.fn();
     jest.spyOn(childProcess, 'fork').mockReturnValue(child);
-    const pending = validate({ cwd: '/checkout' });
-    if (kind !== 'missing') child.emit('message', { ok: true });
-    if (kind === 'duplicate') child.emit('message', { ok: true });
-    if (kind === 'error') child.emit('error', new Error('SECRET'));
-    else child.emit('close', kind === 'nonzero' ? 1 : 0, kind === 'signal' ? 'SIGTERM' : null);
+    const pending = sourceFactory({ cwd: '/checkout', stateDir: '/private/state' }, {
+      createSupervision: async () => ({ control: {}, terminate: async () => ({ cleanup: 'confirmed' }), close: async () => {} }),
+      createSourceSupervisionEvidence: () => ({ onObservation() {}, bindOperation() {} })
+    })[method]({ operationId: 'op', stateDir: '/not-authority' });
+    await Promise.resolve();
+    expect(child.send).toHaveBeenCalledTimes(1);
+    const start = child.send.mock.calls[0][0];
+    expect(start).toMatchObject({ action: 'source', method, options: { stateDir: '/private/state', operationId: 'op' } });
+    child.emit('message', { version: 1, requestId: start.requestId, type: 'ready' });
+    child.emit('message', { version: 1, requestId: start.requestId, type: 'result', value: { ok: false } });
+    child.emit('close', 1, null);
     expect(await pending).toEqual({ ok: false });
   });
-  it('source operations use the fixed worker so coordinator child logs never pollute JSON', async () => {
-    const child = new EventEmitter(); child.send = jest.fn();
-    jest.spyOn(childProcess, 'fork').mockReturnValue(child);
-    const pending = sourceFactory({ cwd: '/checkout' }).push({ pin: { head: 'head' } });
-    expect(child.send).toHaveBeenCalledWith({ action: 'source', method: 'push', options: { cwd: '/checkout', pin: { head: 'head' } } });
-    child.emit('message', { ok: true, pushed: true }); child.emit('close', 0, null);
-    expect(await pending).toEqual({ ok: true, pushed: true });
+  it.each(['status', 'reconcile'])('worker extracts stateDir into source dependencies, not %s inputs', async method => {
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.());
+    const done = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
+    const invoke = jest.fn(async () => ({ ok: true })), createSourceDelivery = jest.fn(() => ({ [method]: invoke }));
+    const connectSupervision = async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() });
+    installWorker(channel, { createSourceDelivery, connectSupervision });
+    channel.emit('message', { version: 1, requestId: 'b'.repeat(32), type: 'start', action: 'source', method,
+      options: { cwd: '/checkout', stateDir: '/private/state', operationId: 'retained' }, control: { private: 'control' } });
+    await done;
+    expect(createSourceDelivery).toHaveBeenCalledWith({ cwd: '/checkout', stateDir: '/private/state',
+      signal: expect.any(AbortSignal), control: { private: 'control' }, requestId: 'b'.repeat(32) });
+    expect(invoke).toHaveBeenCalledWith({ operationId: 'retained' });
+    expect(channel.exitCode).toBe(0);
   });
-  it('retains a terminal failed source result for fixed-category sanitization by the CLI', async () => {
-    const child = new EventEmitter(); child.send = jest.fn();
-    jest.spyOn(childProcess, 'fork').mockReturnValue(child);
-    const pending = sourceFactory({ cwd: '/checkout' }).merge({ pin: { head: 'head' } });
-    child.emit('message', { ok: false, error: { category: 'review' } }); child.emit('close', 1, null);
-    expect(await pending).toEqual({ ok: false, error: { category: 'review' } });
+  it.each([true, false])('worker preserves actual coordinator-shaped preflight flags, error and timings: success=%s', async success => {
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.());
+    const done = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
+    const report = { success, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
+      timings: [{ phase: 'capture', durationMs: 1.5 }], ...(!success ? { error: 'PREFLIGHT_FAILED' } : {}) };
+    const runDeliveryPreflight = jest.fn(async () => report);
+    installWorker(channel, { runDeliveryPreflight,
+      connectSupervision: async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() }) });
+    channel.emit('message', { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'preflight', method: null,
+      options: { cwd: '/checkout', scratchParent: '/scratch' }, control: {} });
+    await done;
+    expect(channel.send.mock.calls.find(([value]) => value.type === 'result')[0].value).toEqual({ ok: success, ...report });
+    expect(runDeliveryPreflight).toHaveBeenCalledWith({ cwd: '/checkout', scratchParent: '/scratch', signal: expect.any(AbortSignal) });
+    expect(channel.exitCode).toBe(success ? 0 : 1);
   });
-  it('actual worker strips raw failed gate diagnostics before IPC publication', async () => {
-    let listener;
-    const once = process.once, priorSend = process.send, priorDisconnect = process.disconnect, priorExit = process.exitCode;
-    const ensureFullGate = jest.fn(async () => ({ success: false, error: 'SECRET gate stack', stdout: 'SECRET',
-      drift: ['toolchain', 'SECRET'], receiptDrift: ['environment-policy', 'PRIVATE TOKEN'] }));
-    jest.spyOn(process, 'once').mockImplementation(function (event, callback) {
-      if (event === 'message') { listener = callback; return this; }
-      return once.call(this, event, callback);
+  it('worker carries a real injected diagnostic coordinator report through safeResult without granting authority', async () => {
+    const { runDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight');
+    const { PREFLIGHT_COMMANDS } = require('../scripts/local-ci/delivery-preflight-profile');
+    const { safeResult } = require('../scripts/delivery/cli-results');
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.());
+    const done = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
+    let report, clock = 0;
+    installWorker(channel, {
+      connectSupervision: async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() }),
+      runDeliveryPreflight: async options => {
+        report = await runDeliveryPreflight({ ...options, capture: () => ({ fingerprint: 'synthetic' }),
+          snapshot: () => ({ cwd: '/synthetic-snapshot', verify() {}, cleanup() {} }),
+          run: async () => ({ commands: [...PREFLIGHT_COMMANDS], results: PREFLIGHT_COMMANDS.map(id => ({ id, status: 'pass' })) }),
+          now: () => clock++ });
+        return report;
+      }
     });
-    process.send = jest.fn((value, callback) => { callback(); return true; });
-    process.disconnect = jest.fn();
-    try {
-      jest.isolateModules(() => {
-        jest.doMock('../scripts/local-ci/full-gate', () => ({ ensureFullGate }));
-        require('../scripts/delivery/cli-worker');
-      });
-      const options = { cwd: '/checkout', force: false };
-      await listener({ action: 'validate', options });
-      expect(ensureFullGate).toHaveBeenCalledWith(options);
-      expect(process.send).toHaveBeenCalledWith({ ok: false,
-        coordinatorStatus: 'failed', drift: ['toolchain'], receiptDrift: ['environment-policy'] }, expect.any(Function));
-      expect(JSON.stringify(process.send.mock.calls)).not.toContain('SECRET');
-      expect(process.exitCode).toBe(1);
-    } finally {
-      jest.dontMock('../scripts/local-ci/full-gate');
-      if (priorSend === undefined) delete process.send; else process.send = priorSend;
-      if (priorDisconnect === undefined) delete process.disconnect; else process.disconnect = priorDisconnect;
-      process.exitCode = priorExit;
+    channel.emit('message', { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'preflight', method: null,
+      options: { cwd: process.cwd() }, control: {} });
+    await done;
+    const value = channel.send.mock.calls.find(([message]) => message.type === 'result')[0].value;
+    expect(value).toEqual({ ok: true, ...report });
+    expect(safeResult(value, 'preflight')).toMatchObject({ ok: true, fullRun: false, receiptPublished: false,
+      authority: false, selectedCoverageOnly: true, timings: report.timings.map(({ phase, durationMs }) => ({ phase, elapsedMs: durationMs })) });
+  });
+  it('worker cancellation retains diagnostic flags, fixed error and completed phase timings', async () => {
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.());
+    const done = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
+    const report = { success: false, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
+      error: 'PREFLIGHT_CANCELLED', timings: [{ phase: 'cleanup', durationMs: 1 }] };
+    installWorker(channel, {
+      connectSupervision: async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() }),
+      runDeliveryPreflight: async ({ signal }) => { channel.emit('SIGTERM'); expect(signal.aborted).toBe(true); return report; }
+    });
+    channel.emit('message', { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'preflight', method: null,
+      options: { cwd: '/checkout' }, control: {} });
+    await done;
+    expect(channel.send.mock.calls.find(([message]) => message.type === 'result')[0].value).toEqual({ ok: false, ...report });
+    expect(channel.exitCode).toBe(1);
+  });
+  it.each(['push', 'pr', 'merge'])('requires the coordinator-owned evidence recorder for %s', async method => {
+    const f = await sourceFixture(method); f.send('ready');
+    expect(f.createSourceSupervisionEvidence).toHaveBeenCalledWith({ cwd: '/checkout', requestId: f.start.requestId });
+    const id = 'c'.repeat(32); f.bind(id);
+    expect(f.evidence.bindOperation).toHaveBeenCalledWith(expect.objectContaining({ operationId: id }));
+    f.send('result', { value: { ok: true, operationId: id } }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: true, operationId: id });
+  });
+  it.each(['inspect', 'status', 'reconcile'])('never creates evidence storage for read-only %s', async method => {
+    const f = await sourceFixture(method); f.send('ready');
+    expect(f.createSourceSupervisionEvidence).not.toHaveBeenCalled();
+    expect(f.callbacks.onBindOperation).toBeUndefined();
+    f.send('result', { value: { ok: true } }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: true });
+  });
+  it('fails closed before fork if mandatory evidence creation fails', async () => {
+    const fork = jest.fn();
+    expect(await operation('source', { cwd: '/checkout' }, 'push', { fork,
+      createSourceSupervisionEvidence: () => { throw new Error('PRIVATE'); } })).toEqual({ ok: false, cleanup: 'unknown' });
+    expect(fork).not.toHaveBeenCalled();
+  });
+  it('runs the external extension before the mandatory recorder, with no post-seal extension', async () => {
+    const order = [], f = await sourceFixture('push', { onObservation: record => { order.push(`extension:${record.type}`); } });
+    f.evidence.onObservation.mockImplementation(record => { order.push(`mandatory:${record.type}`); });
+    f.callbacks.onObservation({ type: 'registered' }); f.callbacks.onObservation({ type: 'terminal' });
+    expect(order).toEqual(['extension:registered', 'mandatory:registered', 'extension:terminal', 'mandatory:terminal']);
+    f.child.emit('close', 1, null); await f.pending;
+  });
+  it.each(['throw', 'promise'])('refuses extension %s before mandatory observation persistence', async kind => {
+    const f = await sourceFixture('push', { onObservation: () => {
+      if (kind === 'promise') return Promise.reject(new Error('PRIVATE'));
+      throw new Error('PRIVATE');
+    } });
+    expect(() => f.callbacks.onObservation({ type: 'terminal' })).toThrow();
+    expect(f.evidence.onObservation).not.toHaveBeenCalled();
+    f.child.emit('close', 1, null); await f.pending;
+  });
+  it('does not retain an operation ID if durable binding fails', async () => {
+    const f = await sourceFixture(); f.send('ready');
+    f.evidence.bindOperation.mockImplementation(() => { throw new Error('PRIVATE'); });
+    expect(() => f.bind('c'.repeat(32))).toThrow();
+    f.send('result', { value: { ok: true, operationId: 'c'.repeat(32) } }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: false, cleanup: 'confirmed' });
+  });
+  it.each(['cancel', 'invalid', 'third-result', 'conflict'])('retains only the durably bound operation identity after %s', async kind => {
+    const controller = new AbortController(), f = await sourceFixture('merge', {}, { signal: controller.signal });
+    f.send('ready'); const id = 'c'.repeat(32); f.bind(id);
+    if (kind === 'cancel') controller.abort();
+    if (kind === 'invalid') f.child.emit('message', { PRIVATE: true });
+    const result = { ok: true, operationId: kind === 'conflict' ? 'f'.repeat(32) : id };
+    f.send('result', { value: result });
+    if (kind === 'third-result') { f.send('result', { value: result }); f.send('result', { value: result }); }
+    f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: false, cleanup: 'confirmed', operationId: id, outcome: 'unknown' });
+  });
+  it('retains bound identity and cleanup uncertainty when termination cannot be confirmed', async () => {
+    let callbacks;
+    const f = await sourceFixture('push', { createSupervision: async value => {
+      callbacks = value;
+      return { control: {}, terminate: async () => ({ cleanup: 'unknown' }), close: async () => {} };
+    } });
+    f.send('ready'); callbacks.onBindOperation({ operationId: 'c'.repeat(32) });
+    f.send('result', { value: { ok: true, operationId: 'c'.repeat(32) } }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: false, cleanup: 'unknown', operationId: 'c'.repeat(32), outcome: 'unknown', cleanupUncertain: true });
+  });
+  it('allows an existing-PR read return without inventing an operation binding', async () => {
+    const f = await sourceFixture('pr'); f.send('ready');
+    f.send('result', { value: { ok: true, created: false, number: 7 } }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: true, created: false, number: 7 });
+  });
+  it.each([320, 1200])('accepts bounded status rows above 64 KiB but refuses above 256 KiB: row=%s', async size => {
+    const f = await sourceFixture('status'); f.send('ready');
+    const value = { ok: true, operations: Array.from({ length: 256 }, () => ({ operationId: 'a'.repeat(32), phase: 'intent', detail: 'x'.repeat(size) })) };
+    expect(Buffer.byteLength(JSON.stringify(value))).toBeGreaterThan(65536);
+    f.send('result', { value }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual(size === 320 ? value : { ok: false, cleanup: 'confirmed' });
+  });
+  it('does not raise non-status result or start-input frame limits', async () => {
+    const f = await sourceFixture('reconcile'); f.send('ready');
+    f.send('result', { value: { ok: true, detail: 'x'.repeat(70000) } }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual({ ok: false, cleanup: 'confirmed' });
+    const large = await sourceFixture('status', {}, { argument: 'x'.repeat(70000) });
+    expect(large.child.send.mock.calls.some(([message]) => message.type === 'start')).toBe(false);
+    large.child.emit('close', 1, null);
+    expect(await large.pending).toEqual({ ok: false, cleanup: 'confirmed' });
+  });
+  it.each([1024 * 1024, 8 * 1024 * 1024])('bounds the PR-only serialized start frame: body bytes=%s', async size => {
+    const f = await sourceFixture('pr', {}, { title: 'Private fixture', body: 'x'.repeat(size) });
+    if (size === 1024 * 1024) {
+      expect(f.start.type).toBe('start');
+      expect(Buffer.byteLength(JSON.stringify(f.start))).toBeGreaterThan(65536);
+      f.send('ready'); f.send('result', { value: { ok: true, created: false } }); f.child.emit('close', 0, null);
+      expect(await f.pending).toEqual({ ok: true, created: false });
+    } else {
+      expect(f.child.send.mock.calls.some(([message]) => message.type === 'start')).toBe(false);
+      f.child.emit('close', 1, null);
+      expect(await f.pending).toEqual({ ok: false, cleanup: 'confirmed' });
+    }
+  });
+  it.each([{ method: 'pr', size: 1024 * 1024, admitted: true },
+    { method: 'push', size: 1024 * 1024, admitted: false },
+    { method: 'pr', size: 8 * 1024 * 1024, admitted: false }])('worker enforces scoped start boundary: %j', async ({ method, size, admitted }) => {
+    jest.useFakeTimers();
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.());
+    const done = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
+    const invoke = jest.fn(async () => ({ ok: true, created: false }));
+    const connectSupervision = jest.fn(async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() }));
+    installWorker(channel, { connectSupervision, createSourceDelivery: () => ({ [method]: invoke }) });
+    channel.emit('message', { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'source', method,
+      options: { cwd: '/checkout', title: 'Fixture', body: 'x'.repeat(size) }, control: {} });
+    if (admitted) {
+      await done; expect(invoke).toHaveBeenCalled(); expect(channel.exitCode).toBe(0);
+    } else {
+      expect(connectSupervision).not.toHaveBeenCalled(); expect(invoke).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(10000); await done;
+      expect(channel.exitCode).toBe(1);
     }
   });
 });

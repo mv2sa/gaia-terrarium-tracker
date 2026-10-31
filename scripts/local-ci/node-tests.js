@@ -14,6 +14,73 @@ const { parseTestReport } = require('../detect-flaky-tests');
 const JEST_MAX_WORKERS = 4;
 const NATIVE_SEED = 42;
 
+// Shared executable instrumentation policy. Diagnostics change selection/reporting only.
+function instrumentedArguments(jestBin, args, runDir) {
+  return [jestBin, ...args, `--maxWorkers=${JEST_MAX_WORKERS}`, '--coverage', '--coverageProvider=babel',
+    `--collectCoverageFrom=${JSON.stringify(EXPANDED_COVERAGE_GLOBS)}`, '--coverageThreshold={}',
+    `--coverageDirectory=${runDir}`, '--coverageReporters=json', '--coverageReporters=text',
+    '--coverageReporters=lcov', '--coverageReporters=clover', '--json',
+    `--outputFile=${path.join(runDir, 'native-jest-report.json')}`, `--seed=${NATIVE_SEED}`, '--showSeed'];
+}
+
+// Internal API only: no wrapper CLI selector enables instrumented partial assurance.
+// Output lives in a unique private directory, never conventional reports or receipts.
+async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process.env,
+  spawn = require('child_process').spawn, jestBin = require.resolve('jest/bin/jest'),
+  inspect = () => {} } = {}) {
+  const root = fs.realpathSync(rootDir);
+  if (!Array.isArray(files) || !files.length || files.some(file => typeof file !== 'string' ||
+    !/^[a-zA-Z0-9_./-]+\.test\.js$/.test(file) || path.isAbsolute(file) || file.split('/').includes('..'))) {
+    throw new Error('INVALID_DIAGNOSTIC_FILES');
+  }
+  const scratch = safeDirectory(root, '.local-ci-tmp', fs);
+  const runDir = fs.mkdtempSync(path.join(scratch, 'instrumented-diagnostic-'));
+  fs.chmodSync(runDir, 0o700);
+  const identity = fs.lstatSync(runDir);
+  const checkAbort = () => { if (signal?.aborted) throw new Error('DIAGNOSTIC_CANCELLED'); };
+  const execute = (args, showConfig = false) => new Promise((resolve, reject) => {
+    checkAbort();
+    const child = spawn(process.execPath, args, { cwd: root, env, signal, stdio: ['ignore', showConfig ? 'pipe' : 'ignore', 'ignore'] });
+    let output = '', failure;
+    child.on('error', () => { failure = new Error('DIAGNOSTIC_CHILD_FAILED'); });
+    if (showConfig) child.stdout.on('data', data => {
+      output += data;
+      if (output.length > 4 * 1024 * 1024) { failure = new Error('DIAGNOSTIC_CONFIG_LIMIT'); child.kill(); }
+    });
+    child.on('close', (code, childSignal) => {
+      if (failure || code !== 0 || childSignal) reject(failure || new Error('DIAGNOSTIC_CHILD_FAILED'));
+      else resolve(output);
+    });
+  });
+  try {
+    checkAbort();
+    const command = instrumentedArguments(jestBin, ['--runTestsByPath', ...files], runDir);
+    const normalized = JSON.parse(await execute([...command, '--showConfig'], true));
+    const expectedFiles = coverageInventory(root, fs, normalized, jestBin);
+    fs.writeFileSync(path.join(runDir, 'jest-config.json'), JSON.stringify(normalized), { mode: 0o600 });
+    fs.writeFileSync(path.join(runDir, 'eligible-sources.json'), JSON.stringify(expectedFiles), { mode: 0o600 });
+    await execute(command);
+    checkAbort();
+    if (JSON.stringify(expectedFiles) !== JSON.stringify(coverageInventory(root, fs, normalized, jestBin))) {
+      throw new Error('DIAGNOSTIC_SOURCE_DRIFT');
+    }
+    const mapPath = path.join(runDir, 'coverage-final.json');
+    if (!fs.lstatSync(mapPath).isFile() || fs.realpathSync(mapPath) !== mapPath) throw new Error('DIAGNOSTIC_MAP_INVALID');
+    const coverageMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+    if (!Object.keys(coverageMap).length) throw new Error('DIAGNOSTIC_MAP_EMPTY');
+    // A private inspection callback supports isolated producer proofs, not acceptance.
+    await inspect({ normalized, expectedFiles, coverageMap });
+    checkAbort();
+    return { exitCode: 0, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true };
+  } finally {
+    const current = fs.lstatSync(runDir);
+    if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== identity.dev || current.ino !== identity.ino) {
+      throw new Error('DIAGNOSTIC_CLEANUP_OWNERSHIP_LOST');
+    }
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+}
+
 // Keep only bounded, pseudonymous outcomes. Raw Jest JSON can contain failure
 // messages, source excerpts and fixture data and must never be published/retained.
 function captureNativeReport({ root, runDir, result, io, logger }) {
@@ -180,11 +247,7 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
     // entries (rather than copying over them) also avoids following stale report symlinks.
     for (const name of fsImpl.readdirSync(reportDir)) fsImpl.rmSync(path.join(reportDir, name), { recursive: true, force: true });
 
-    const command = [jestBin, ...args, `--maxWorkers=${JEST_MAX_WORKERS}`, '--coverage', '--coverageProvider=babel',
-      `--collectCoverageFrom=${JSON.stringify(EXPANDED_COVERAGE_GLOBS)}`, '--coverageThreshold={}',
-      `--coverageDirectory=${runDir}`, '--coverageReporters=json', '--coverageReporters=text',
-      '--coverageReporters=lcov', '--coverageReporters=clover', '--json',
-      `--outputFile=${path.join(runDir, 'native-jest-report.json')}`, `--seed=${NATIVE_SEED}`, '--showSeed'];
+    const command = instrumentedArguments(jestBin, args, runDir);
     const shown = spawn(process.execPath, [...command, '--showConfig'], { cwd: root, stdio: 'pipe', encoding: 'utf8', env: process.env });
     if (shown.error || shown.signal || shown.status !== 0) throw new Error('JEST_CONFIG_FAILED');
     const normalized = JSON.parse(shown.stdout);
@@ -236,4 +299,4 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
 }
 
 if (require.main === module) process.exitCode = runNodeTests({ args: process.argv.slice(2) }).exitCode;
-module.exports = { runNodeTests };
+module.exports = { runNodeTests, runInstrumentedDiagnostic };

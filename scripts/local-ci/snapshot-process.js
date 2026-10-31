@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { sourceIdentity } = require('./candidate-inputs');
+const { currentSupervision } = require('./delivery-supervision');
 
 function inside(parent, child) { return child === parent || child.startsWith(parent + path.sep); }
 
@@ -36,7 +37,8 @@ function snapshotEnvironment(candidate, origin, cwd) {
   // option as boolean (path strings become true), so disable only the disk cache.
   // Config execution/module caching remain enabled; no inherited JITI switches survive.
   // This fixed policy is bound by the candidate's scripts/source policy digest.
-  const controlled = Object.fromEntries(Object.entries(environment).filter(([key]) => !key.startsWith('JITI_')));
+  const controlled = Object.fromEntries(Object.entries(environment)
+    .filter(([key]) => !key.startsWith('JITI_') && !key.startsWith('DELIVERY_CONTROL_')));
   return { ...controlled, CI: '1', PATH: dirs.join(path.delimiter), HOME: home,
     JITI_FS_CACHE: 'false',
     XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CACHE_HOME: path.join(home, 'cache'), XDG_DATA_HOME: path.join(home, 'data'),
@@ -46,10 +48,11 @@ function snapshotEnvironment(candidate, origin, cwd) {
 }
 
 function runSnapshotProcess({ cwd, origin, candidate, signal, mode }) {
+  if (!['inspect', 'run', 'delivery-preflight'].includes(mode)) throw new Error('Invalid snapshot runner mode.');
   const env = snapshotEnvironment(candidate, origin, cwd);
   // This control value is coordinator-owned, never inherited from user environment.
   delete env.EX02_PYTHON_SNAPSHOT;
-  if (mode === 'run') {
+  if (['run', 'delivery-preflight'].includes(mode)) {
     const bindingPath = path.join(path.dirname(cwd), 'python-source.json');
     const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
     const source = sourceIdentity(cwd);
@@ -63,9 +66,9 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode }) {
   if (signal.aborted) throw new Error('Snapshot run interrupted.');
   return new Promise((resolve, reject) => {
     const child = spawn(node, [path.join(cwd, 'scripts/local-ci/snapshot-runner.js'), mode], {
-      cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'pipe']
+      cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'pipe']
     });
-    let output = '', failure = null;
+    let output = '', failure = null, release;
     const stop = () => {
       failure = new Error('Snapshot run interrupted or invalid output.');
       try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') child.kill('SIGKILL'); }
@@ -78,6 +81,7 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode }) {
     child.stdio[3].on('error', stop);
     child.on('error', () => { failure = new Error('Snapshot runner could not start.'); });
     child.on('close', code => {
+      release?.();
       signal.removeEventListener('abort', stop);
       if (failure || code !== 0 || signal.aborted) return reject(failure || new Error('Snapshot runner failed.'));
       try {
@@ -87,6 +91,13 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode }) {
         resolve(result);
       } catch (_) { reject(new Error('Invalid snapshot runner result.')); }
     });
+    const supervision = currentSupervision();
+    Promise.resolve().then(async () => {
+      if (supervision) release = await supervision.registerGroup(child.pid);
+      if (signal.aborted || supervision?.signal.aborted) return stop();
+      child.stdio[4].end('admitted\n');
+    }).catch(stop);
+    child.stdio[4].on('error', stop);
     if (signal.aborted) stop();
   });
 }

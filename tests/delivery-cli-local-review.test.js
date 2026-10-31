@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { runDelivery } = require('../scripts/delivery/cli');
 const { createSourceDelivery } = require('../scripts/delivery/source-operations');
+const { createSourceJournal } = require('../scripts/delivery/source-journal');
 
 describe('CLI retained independent review contract', () => {
   let dir, pin, ack, review, artifact, files, factory, merge, remote, didMerge;
@@ -56,6 +57,8 @@ describe('CLI retained independent review contract', () => {
     });
     factory = jest.fn(({ cwd }) => {
       const api = createSourceDelivery({ cwd, remote, now: () => 1000,
+        createSourceJournalImpl: options => createSourceJournal({ ...options, commonDir: dir }),
+        onOperationBinding: async () => {},
         execFileSyncImpl: (_binary, argv) => {
           if (argv[0] === 'symbolic-ref') return pin.branch;
           if (argv[0] === 'check-ref-format') return '';

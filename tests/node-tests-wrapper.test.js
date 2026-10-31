@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
-const { runNodeTests } = require('../scripts/local-ci/node-tests');
+const { runNodeTests, runInstrumentedDiagnostic } = require('../scripts/local-ci/node-tests');
 let root;
 const logger = { log: jest.fn(), error: jest.fn() };
 beforeEach(() => {
@@ -279,3 +279,52 @@ test('lost lock ownership cannot clean up another run reports or lock', () => {
   expect(fs.readFileSync(path.join(root, 'coverage/node-policy.json'), 'utf8')).toBe('other run');
   expect(JSON.parse(fs.readFileSync(path.join(root, '.node-coverage.lock/owner.json'))).token).toBe('different-owner');
 });
+
+test('internal tiny diagnostic uses pristine Babel producer and expanded instrumentation, never full acceptance', async () => {
+  realFixture('backend');
+  // An ordinary pristine source producer, not Function.toString() of an instrumented function.
+  fs.writeFileSync(path.join(root, 'lib/a.js'), 'module.exports = x => x ? 1 : 2;');
+  fs.writeFileSync(path.join(root, 'sample.test.js'), "test('tiny', () => expect(require('./lib/a')(true)).toBe(1));");
+  fs.mkdirSync(path.join(root, 'coverage'));
+  fs.writeFileSync(path.join(root, 'coverage/node-policy.json'), 'existing full receipt');
+  fs.mkdirSync(path.join(root, '.node-coverage.lock'));
+  fs.writeFileSync(path.join(root, '.node-coverage.lock/owner.json'), 'existing owner');
+  const inspect = jest.fn(({ normalized, expectedFiles, coverageMap }) => {
+    expect(normalized.globalConfig.coverageProvider).toBe('babel');
+    expect(normalized.globalConfig.collectCoverageFrom).toEqual(['server.js', 'lib/**/*.js', 'routes/**/*.js', 'scripts/**/*.js']);
+    expect(expectedFiles).toEqual(['lib/a.js', 'scripts/extra.js', 'server.js']);
+    expect(Object.values(coverageMap[path.join(root, 'lib/a.js')].b)).toEqual([[1, 0]]);
+    expect(Object.values(coverageMap[path.join(root, 'scripts/extra.js')].f)).toEqual(Array(20).fill(0));
+    expect(fs.readFileSync(path.join(root, 'lib/a.js'), 'utf8')).toBe('module.exports = x => x ? 1 : 2;');
+  });
+  const result = await runInstrumentedDiagnostic({ rootDir: root, files: ['sample.test.js'], inspect });
+  expect(result).toEqual({ exitCode: 0, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true });
+  expect(inspect).toHaveBeenCalledTimes(1);
+  expect(fs.readFileSync(path.join(root, 'coverage/node-policy.json'), 'utf8')).toBe('existing full receipt');
+  expect(fs.readFileSync(path.join(root, '.node-coverage.lock/owner.json'), 'utf8')).toBe('existing owner');
+  expect(fs.readdirSync(path.join(root, '.local-ci-tmp'))).toEqual([]);
+}, 40000);
+
+test.each(['failure', 'cancel', 'running-cancel'])('instrumented diagnostic preserves reports and lock on %s and removes private output', async kind => {
+  realFixture('backend');
+  fs.mkdirSync(path.join(root, 'coverage'));
+  fs.writeFileSync(path.join(root, 'coverage/node-policy.json'), 'prior');
+  fs.mkdirSync(path.join(root, '.node-coverage.lock'));
+  fs.writeFileSync(path.join(root, '.node-coverage.lock/owner.json'), 'prior owner');
+  fs.writeFileSync(path.join(root, 'sample.test.js'), "test('fails', () => expect(1).toBe(2));");
+  const controller = new AbortController();
+  if (kind === 'cancel') controller.abort();
+  const spawn = jest.fn((node, args, options) => {
+    const child = require('child_process').spawn(node, args, options);
+    if (kind === 'running-cancel' && !args.includes('--showConfig')) child.once('spawn', () => controller.abort());
+    return child;
+  });
+  await expect(runInstrumentedDiagnostic({ rootDir: root, files: ['sample.test.js'], signal: controller.signal, spawn })).rejects.toThrow();
+  if (kind === 'running-cancel') {
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(controller.signal.aborted).toBe(true);
+  }
+  expect(fs.readFileSync(path.join(root, 'coverage/node-policy.json'), 'utf8')).toBe('prior');
+  expect(fs.readFileSync(path.join(root, '.node-coverage.lock/owner.json'), 'utf8')).toBe('prior owner');
+  expect(fs.readdirSync(path.join(root, '.local-ci-tmp'))).toEqual([]);
+}, 40000);
