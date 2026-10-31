@@ -1,11 +1,11 @@
 ---
 project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
-status: active
+status: complete
 availability: "current"
-availability_note: "3.16.14 is deployed and independently verified; physical Firefox Android acceptance remains pending."
-current: "3.16.14 app-only rollout and independent postchecks complete; physical Firefox Android acceptance pending."
-next: "Owner verifies Trends recovery and warning attribution on physical Firefox Android; keep #969 open until acceptance."
+availability_note: "3.16.14 is deployed and independently verified; physical Firefox Android acceptance complete."
+current: "Physical Firefox Android verification and acceptance complete; 3.16.14 deployed and verified; issue #969 closed."
+next: "None. Project complete; post-deployment monitoring continues in normal operations."
 updated: "2026-10-31"
 ---
 
@@ -63,7 +63,7 @@ no polling loop, monitor agent or recurring root session is substituted.
 | GE-02 Integrated implementation and regressions | Complete | Parent verified 295 focused tests, 12 browser cases, real request/body/context protection and privacy. |
 | GE-03 Independent review and exact local gates | Complete | Final independent review approved; exact 39-command local gate passed on the identical merged tree. |
 | GE-04 Merge and owner-verification deployment | Complete | Source/reservation merged, immutable dual images verified, exact-identity security review and locked image-only apply passed. |
-| GE-05 Documentation, cleanup and physical Owner acceptance | Closeout and Owner verification pending | Final evidence recorded; closeout PR gate/merge and clean lane removal remain pending, without force; physical-device checks are separate. |
+| GE-05 Documentation, cleanup and physical Owner acceptance | Complete | Physical Owner verification confirmed resolution; issue #969 closed; documentation and cleanups reconciled. |
 
 ### Baseline verification
 
@@ -590,3 +590,14 @@ guard postcheck is not reported as passing. The unrelated splash-test edit remai
 
 Issue #969 stays open. Physical Firefox Android verification of warning attribution and Trends
 loading/recovery remains the Owner's acceptance step; deployment and automation do not substitute.
+
+## 2026-10-31 — physical Owner verification and issue closure (complete)
+
+The Owner validated on physical Firefox Android that viewing Trends and other application tabs
+without making edits no longer triggers false unsaved-changes warnings or native beforeunload prompts.
+Reload and address-bar navigation are unobstructed when no semantic changes exist. When Trends
+data is slow or unreachable, charts transition cleanly via the bounded recovery timeout rather
+than hanging. Genuine drafts and unsaved edits continue to trigger protection as expected.
+
+With physical-device acceptance confirmed following the verified 3.16.14 deployment, issue #969
+is closed and this project is complete.
