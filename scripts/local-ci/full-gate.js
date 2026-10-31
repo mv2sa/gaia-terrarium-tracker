@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const crypto = require('crypto');
-const { captureCandidate, compareCandidate } = require('./candidate-inputs');
+const { captureCandidate, compareCandidate, candidateDrift } = require('./candidate-inputs');
 const { createCandidateSnapshot, createCandidateInspector } = require('./candidate-snapshot');
 const { receiptStore, reusableReceipt, bootId } = require('./gate-receipt');
 const { runSnapshotProcess } = require('./snapshot-process');
@@ -21,7 +21,7 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   run = runFullCandidate, now = Date.now, getBootId = bootId,
   commands, inspector = createCandidateInspector, scratchParent, evidenceFactory = gateEvidence, signal: externalSignal } = {}) {
   let store, unlock, disposable, candidate, evidence, evidencePath, results = [], executionStarted = false;
-  let nativeIdentityComplete = false;
+  let nativeIdentityComplete = false, drift = [], receiptDrift = [];
   const runId = crypto.randomUUID();
   const controller = new AbortController();
   const interrupt = () => { controller.abort(); if (store) store.invalidate(); };
@@ -51,11 +51,15 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     const previous = store.read();
     if (!force && reusableReceipt(previous, candidate, { now: startedAt, boot, commands })) {
       const verified = capture({ cwd, env });
-      if (!compareCandidate(candidate, verified)) throw new Error('Candidate changed during receipt verification.');
+      if (!compareCandidate(candidate, verified)) {
+        drift = candidateDrift(candidate, verified);
+        throw new Error(`Candidate changed during receipt verification. Changed components: ${drift.join(', ')}.`);
+      }
       if (disposable) { disposable.cleanup(); disposable = null; }
       return { success: true, reused: true, candidateTree: candidate.candidateTree, fingerprint: candidate.fingerprint,
         sourceDigest: candidate.sourceDigest, runId: previous.runId, verifiedCandidate: verified };
     }
+    if (previous) receiptDrift = candidateDrift(previous, candidate);
     store.invalidate();
     evidence = evidenceFactory(cwd);
     if (!disposable) disposable = snapshot({ cwd, candidate, scratchParent });
@@ -82,13 +86,16 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
     evidencePath = evidence.preserve({ snapshot: disposable.cwd, runId, candidate, startedAt, endedAt: now(), status: 'passed', results, nativeIdentityComplete });
     disposable.cleanup(); disposable = null;
     const verified = capture({ cwd, env });
-    if (!compareCandidate(candidate, verified)) throw new Error('Candidate inputs changed during the full gate.');
+    if (!compareCandidate(candidate, verified)) {
+      drift = candidateDrift(candidate, verified);
+      throw new Error(`Candidate inputs changed during the full gate. Changed components: ${drift.join(', ')}.`);
+    }
     const endedAt = now();
     if (controller.signal.aborted || endedAt < startedAt || endedAt - startedAt > 86400000) throw new Error('Full gate interrupted or clock changed.');
     const { fingerprint, candidateTree, sourceDigest, policyDigest, dependencyDigest, toolchainDigest, environmentDigest, comparisonBase } = candidate;
     store.publish({ version: 1, status: 'passed', runId, fingerprint, candidateTree, sourceDigest, policyDigest,
       dependencyDigest, toolchainDigest, environmentDigest, comparisonBase, startedAt, endedAt, bootId: boot, commands: passList });
-    return { success: true, reused: false, candidateTree, fingerprint, sourceDigest, runId, evidencePath, verifiedCandidate: verified };
+    return { success: true, reused: false, candidateTree, fingerprint, sourceDigest, runId, evidencePath, verifiedCandidate: verified, receiptDrift };
   } catch (error) {
     if (store && unlock) store.invalidate();
     if (evidence) {
@@ -106,7 +113,7 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
       }
       disposable = null;
     }
-    return { success: false, reused: false, error: error.message, ...(evidencePath ? { runId, evidencePath } : {}) };
+    return { success: false, reused: false, error: error.message, drift, receiptDrift, ...(evidencePath ? { runId, evidencePath } : {}) };
   } finally {
     try { if (disposable) disposable.cleanup(); } finally {
       process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', interrupt);

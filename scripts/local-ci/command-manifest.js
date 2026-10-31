@@ -203,6 +203,13 @@ const ALL_STAGE_COMMANDS = STAGE_ORDER.flatMap(stage => STAGE_COMMANDS[stage]);
 // exhaustive over the workflow file, not just the seven stages).
 const ALL_MANIFEST_COMMANDS = [...ALL_STAGE_COMMANDS, ...PREFLIGHT_BOOTSTRAP_COMMANDS, ...CI_ONLY_COMMANDS];
 
+// Receipt tokens bind executable policy, not just human-readable command labels.
+function commandIdentity(command) {
+  return JSON.stringify({ id: command.id, stage: command.stage, run: command.run,
+    blocking: command.blocking !== false, needsPythonPath: command.needsPythonPath === true,
+    needsSensorsEnv: command.needsSensorsEnv === true });
+}
+
 function commandsForStage(stage) {
   if (!Object.prototype.hasOwnProperty.call(STAGE_COMMANDS, stage)) {
     throw new Error(`Unknown stage: ${stage}`);
@@ -240,5 +247,6 @@ module.exports = {
   commandsForStage,
   blockingCommandsForStage,
   isBlocking,
+  commandIdentity,
   manifestCommandLines
 };

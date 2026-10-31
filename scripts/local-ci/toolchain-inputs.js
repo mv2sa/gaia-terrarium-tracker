@@ -81,20 +81,20 @@ function inspectPythonStartup(prefix, probe, io, options) {
   return { known, aliases };
 }
 
-function pythonInputs(root, { fsImpl: io = fs, run = execute, env }) {
+function pythonInputs(root, { fsImpl: io = fs, run = execute, env, readOnly = false }) {
   const executable = path.join(root, 'venv/bin/python');
   const cfg = io.readFileSync(path.join(root, 'venv/pyvenv.cfg'), 'utf8');
   if (!/^include-system-site-packages\s*=\s*false\s*$/m.test(cfg)) throw new Error('Python venv must exclude system site packages');
   // -I alone still executes .pth and sitecustomize. Discover safe base paths with -S,
   // inspect startup declarations first, and only then query the actual site-enabled runtime.
-  const invoke = args => freshPython(root, executable, args, { run, env, fsImpl: io });
+  const invoke = args => freshPython(root, executable, args, { run, env, fsImpl: io, readOnly });
   const probe = JSON.parse(invoke(['-I', '-S', '-c',
     'import json,sys; print(json.dumps(dict(version="%d.%d" % sys.version_info[:2],paths=sys.path)))']));
   if (probe.paths?.some(file => !/^\/usr\/(?:local\/)?lib\/python3(?:\.\d+(?:\/lib-dynload)?|\d+\.zip)$/.test(file))) {
     throw new Error('Unsupported Python no-site search path');
   }
-  const { known: knownPaths, aliases } = inspectPythonStartup(path.join(root, 'venv'), probe, io, { executable, run, env });
-  verifyInstalledPython(root, executable, knownPaths.filter(file => file.endsWith('/site-packages')), { run, env, fsImpl: io });
+  const { known: knownPaths, aliases } = inspectPythonStartup(path.join(root, 'venv'), probe, io, { executable, run, env, readOnly });
+  verifyInstalledPython(root, executable, knownPaths.filter(file => file.endsWith('/site-packages')), { run, env, fsImpl: io, readOnly });
   const info = JSON.parse(invoke(['-I', '-c',
     'import json,sys,sysconfig; print(json.dumps(dict(prefix=sys.prefix,base=sys.base_prefix,executable=sys.executable,stdlib=sysconfig.get_path("stdlib"),platstdlib=sysconfig.get_path("platstdlib"),purelib=sysconfig.get_path("purelib"),platlib=sysconfig.get_path("platlib"),paths=sys.path)))']));
   if (info.prefix !== path.join(root, 'venv') || info.prefix === info.base) throw new Error('Unexpected Python prefix');
@@ -143,7 +143,7 @@ function runtimeInputs(io = fs) {
   return inputs;
 }
 
-function discoverInputs({ root, fsImpl = fs, run = execute }) {
+function discoverInputs({ root, fsImpl = fs, run = execute, readOnly = false }) {
   const systems = resolveToolPaths(root, fsImpl);
   const execution = executionPaths(root, systems), env = controlledEnvironment({ root });
   // A private HOME is not permission to add an untracked user configuration surface.
@@ -179,7 +179,7 @@ function discoverInputs({ root, fsImpl = fs, run = execute }) {
   { id: 'npm-global-config', kind: 'file', path: path.join(root, 'npm-global.npmrc') },
   { id: 'private-tool-declarations', kind: 'file', path: path.join(root, 'tools.json') },
   { id: 'libc-selector-ldd', kind: 'file', path: ldd },
-  ...pythonInputs(root, { fsImpl, run, env }), ...browserInputs(root, fsImpl, { run, node: execution.node }), ...runtimeInputs(fsImpl),
+   ...pythonInputs(root, { fsImpl, run, env, readOnly }), ...browserInputs(root, fsImpl, { run, node: execution.node }), ...runtimeInputs(fsImpl),
   ...Object.entries(systems).map(([name, file]) => ({ id: `system-${name}`, kind: 'file', path: file }))];
   for (const [name, file] of Object.entries(execution)) {
     if (name.endsWith('Root') || name === 'launcherDir') continue;
@@ -189,8 +189,8 @@ function discoverInputs({ root, fsImpl = fs, run = execute }) {
 }
 
 function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,
-  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds }) {
-  const { execution, inputs, env, glibc = false } = discover({ root, fsImpl: io, run });
+  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, readOnly = false }) {
+  const { execution, inputs, env, glibc = false } = discover({ root, fsImpl: io, run, readOnly });
   const dependencyRoot = path.join(root, 'dependencies/node_modules');
   const dependencies = [{ id: 'node-dependencies', kind: 'tree', path: dependencyRoot }];
   // Canonical directory roots only; only declared trees/files are traversed. Native discovery
@@ -228,7 +228,7 @@ function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl 
 }
 
 function resolveGateToolset({ cwd, toolRoot, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,
-  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, platform = process.platform, arch = process.arch } = {}) {
+  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, platform = process.platform, arch = process.arch, readOnly = false } = {}) {
   assertLinuxProfile(platform, arch);
   cwd = io.realpathSync(cwd);
   const root = toolRoot || defaultToolRoot(cwd, run);
@@ -239,7 +239,7 @@ function resolveGateToolset({ cwd, toolRoot, fsImpl: io = fs, run = execute, fin
   if (JSON.stringify(preparedTools(root, io)) !== JSON.stringify(status.tools || {})) throw new Error('Tool declarations differ from prepared status');
   const source = fingerprintImpl({ inputs: sourceInputs(cwd), allowedRoots: [cwd], limits: LIMITS, fsImpl: io });
   if (source.digest !== status.sourceDigest) throw new Error('Toolset manifests changed; prepare explicitly');
-  const result = captureToolset({ root, fsImpl: io, run, fingerprintImpl, discover, native, seeds });
+  const result = captureToolset({ root, fsImpl: io, run, fingerprintImpl, discover, native, seeds, readOnly });
   if (io.existsSync(path.join(root, 'prepare.lock')) || io.readFileSync(path.join(root, 'ready.json'), 'utf8') !== JSON.stringify(status)) {
     throw new Error('Toolset publication changed during capture');
   }

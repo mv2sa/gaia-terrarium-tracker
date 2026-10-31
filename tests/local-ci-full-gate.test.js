@@ -261,11 +261,13 @@ function installSnapshotRunnerFixture(commandOrCommands) {
 function writeFixtureManifest(commandOrCommands) {
   const commands = Array.isArray(commandOrCommands) ? commandOrCommands : [commandOrCommands];
   const stageOrder = [...new Set(commands.map(command => command.stage))];
-  fs.writeFileSync(path.join(root, 'scripts/local-ci/command-manifest.js'), `
-const ALL_STAGE_COMMANDS = ${JSON.stringify(commands)};
-const STAGE_ORDER = ${JSON.stringify(stageOrder)};
-module.exports = { STAGE_ORDER, ALL_STAGE_COMMANDS,
-commandsForStage: stage => ALL_STAGE_COMMANDS.filter(command => command.stage === stage), isBlocking: () => true };
+  // Runtime function strings may contain coverage instrumentation and its private
+  // closures. Copy pristine repository source, then select only the tiny fixture.
+  const source = fs.readFileSync(path.join(__dirname, '../scripts/local-ci/command-manifest.js'), 'utf8');
+  fs.writeFileSync(path.join(root, 'scripts/local-ci/command-manifest.js'), source + `
+const fixtureCommands = ${JSON.stringify(commands)};
+module.exports = { ...module.exports, STAGE_ORDER: ${JSON.stringify(stageOrder)}, ALL_STAGE_COMMANDS: fixtureCommands,
+commandsForStage: stage => fixtureCommands.filter(command => command.stage === stage), isBlocking: () => true };
 `);
 }
 
@@ -346,12 +348,12 @@ test('origin dependency changes are irrelevant; controlled tool bytes miss and t
   fs.writeFileSync(path.join(root, 'node_modules/module'), 'origin changed');
   expect(await ensureFullGate(deps)).toMatchObject({ success: true, reused: true });
   fs.appendFileSync(path.join(toolRoot, 'bin/node'), '# changed\n');
-  expect(await ensureFullGate(deps)).toMatchObject({ success: true, reused: false });
+  expect(await ensureFullGate(deps)).toMatchObject({ success: true, reused: false, receiptDrift: ['toolchain'] });
   deps.run.mockImplementation(async () => {
     fs.appendFileSync(path.join(toolRoot, 'bin/node'), '# during run\n');
     return [{ id: 'test', status: 'pass' }, { id: 'visual', status: 'pass' }];
   });
-  expect(await ensureFullGate({ ...deps, force: true })).toMatchObject({ success: false });
+  expect(await ensureFullGate({ ...deps, force: true })).toMatchObject({ success: false, drift: ['toolchain'], error: expect.stringContaining('Changed components: toolchain') });
   expect(receiptStore(root).read()).toBeNull();
 });
 
@@ -464,7 +466,7 @@ test('same visual stage preserves failed A artifacts before passing B replaces s
     'const fs=require("fs");fs.mkdirSync("test-results/a",{recursive:true});fs.writeFileSync("test-results/a/test-failed-1.png","A screenshot");fs.writeFileSync("test-results/a/trace.zip","A trace");process.exit(1);'] } });
   fs.appendFileSync(path.join(root, '.gitignore'), 'test-results/\n');
   fs.appendFileSync(path.join(root, 'scripts/local-ci/command-manifest.js'), `
-ALL_STAGE_COMMANDS.push({id:'visual-b',stage:'visual',run:{cmd:'node',args:['-e',
+module.exports.ALL_STAGE_COMMANDS.push({id:'visual-b',stage:'visual',run:{cmd:'node',args:['-e',
 'const fs=require("fs");fs.rmSync("test-results",{recursive:true});fs.mkdirSync("test-results/b",{recursive:true});fs.writeFileSync("test-results/b/trace.zip","B trace");']}});
 `);
   git('add', '.');
@@ -488,7 +490,7 @@ test('real runner retains Node map before later coverage overwrite and reports m
   installSnapshotRunnerFixture({ id: 'test', stage: 'fixture', run: { cmd: 'node', args: ['-e',
     'const fs=require("fs");fs.mkdirSync("coverage");fs.writeFileSync("coverage/coverage-final.json",JSON.stringify({node:true}));fs.writeFileSync("coverage/node-policy.json",JSON.stringify({pass:true}));'] } });
   const manifest = path.join(root, 'scripts/local-ci/command-manifest.js');
-  fs.appendFileSync(manifest, '\nALL_STAGE_COMMANDS.push({id:"frontend",stage:"fixture",run:{cmd:"node",args:["-e",\'require("fs").writeFileSync("coverage/coverage-final.json", JSON.stringify({frontend:true}))\']}});');
+  fs.appendFileSync(manifest, '\nmodule.exports.ALL_STAGE_COMMANDS.push({id:"frontend",stage:"fixture",run:{cmd:"node",args:["-e",\'require("fs").writeFileSync("coverage/coverage-final.json", JSON.stringify({frontend:true}))\']}});');
   git('add', '.');
   const result = await ensureFullGate({ cwd: root, capture });
   expect(result.success).toBe(true);

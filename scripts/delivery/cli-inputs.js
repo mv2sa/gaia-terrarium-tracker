@@ -1,0 +1,171 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+function refuse() { throw new Error('DELIVERY_INPUT'); }
+function keys(value, required, optional = []) {
+  if (!value || Array.isArray(value) || typeof value !== 'object' ||
+      required.some(key => !Object.hasOwn(value, key)) ||
+      Object.keys(value).some(key => !required.includes(key) && !optional.includes(key))) refuse();
+  return value;
+}
+function text(value) { if (typeof value !== 'string' || !value || value.includes('\0')) refuse(); return value; }
+function root(value, io = fs) {
+  if (!path.isAbsolute(value) || io.realpathSync(value) !== value || !io.lstatSync(value).isDirectory()) refuse();
+  return value;
+}
+function privateParent(file, io = fs) {
+  if (!path.isAbsolute(file) || path.normalize(file) !== file) refuse();
+  const parent = path.dirname(file); root(parent, io);
+  const stat = io.lstatSync(parent);
+  if (stat.uid !== process.getuid() || (stat.mode & 0o077)) refuse();
+  for (let directory = parent; ; directory = path.dirname(directory)) {
+    const entry = io.lstatSync(directory);
+    if (!entry.isDirectory() || (entry.uid !== 0 && entry.uid !== process.getuid()) || ((entry.mode & 0o022) && !(entry.mode & 0o1000))) refuse();
+    if (directory === path.dirname(directory)) break;
+  }
+}
+function readPrivate(file, json = true, io = fs) {
+  privateParent(file, io);
+  const before = io.lstatSync(file);
+  if (!before.isFile() || before.uid !== process.getuid() || (before.mode & 0o077) || before.size > 1024 * 1024 || io.realpathSync(file) !== file) refuse();
+  const fd = io.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const stat = io.fstatSync(fd);
+    if (stat.dev !== before.dev || stat.ino !== before.ino || !stat.isFile() || stat.uid !== process.getuid() ||
+        (stat.mode & 0o077) || stat.size > 1024 * 1024) refuse();
+    const bytes = Buffer.alloc(1024 * 1024 + 1); let size = 0, count;
+    while (size < bytes.length && (count = io.readSync(fd, bytes, size, bytes.length - size, null))) size += count;
+    const after = io.fstatSync(fd);
+    if (size > 1024 * 1024 || after.size !== stat.size || after.mode !== stat.mode || after.uid !== stat.uid ||
+        after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) refuse();
+    const value = bytes.subarray(0, size).toString('utf8');
+    if (!Buffer.from(value).equals(bytes.subarray(0, size)) || value.includes('\0')) refuse();
+    return json ? JSON.parse(value) : value;
+  } finally { io.closeSync(fd); }
+}
+function outputPath(file, io = fs) { privateParent(file, io); if (io.existsSync(file)) refuse(); return file; }
+function savePrivate(file, value, io = fs) {
+  const fd = io.openSync(file, 'wx', 0o600);
+  try { io.writeFileSync(fd, JSON.stringify(value)); io.fsyncSync(fd); } finally { io.closeSync(fd); }
+}
+const oid = value => { if (typeof value !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)) refuse(); };
+const hash = value => { if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) refuse(); };
+function pin(value) {
+  keys(value, ['repo', 'head', 'tree', 'branch', 'base', 'baseOid']);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(text(value.repo))) refuse();
+  for (const key of ['head', 'tree', 'baseOid']) oid(value[key]);
+  for (const key of ['base', 'branch']) ref(value[key]);
+  return value;
+}
+function ref(value) { if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,200}$/.test(text(value)) || value.includes('..') || value.includes('//')) refuse(); return value; }
+function sourceAck(value) {
+  keys(value, ['repo', 'head', 'tree', 'base', 'baseOid', 'owner', 'acknowledged', 'requiredChecks'],
+    ['session', 'authorSession', 'remotePolicyAssurance', 'policyObservedAt']);
+  pin(Object.fromEntries(['repo', 'head', 'tree', 'base', 'baseOid'].map(key => [key, value[key]]).concat([['branch', value.base]])));
+  if (value.acknowledged !== true || !/^[\w-]{1,100}$/.test(text(value.owner)) || !Array.isArray(value.requiredChecks) || value.requiredChecks.length > 100) refuse();
+  for (const check of value.requiredChecks) {
+    if (typeof check === 'string') text(check);
+    else { keys(check, ['context', 'app_id']); text(check.context); if (check.app_id !== null && !Number.isSafeInteger(check.app_id)) refuse(); }
+  }
+  if (Object.hasOwn(value, 'session') || Object.hasOwn(value, 'authorSession')) {
+    identity(value.session); identity(value.authorSession);
+  }
+  if (Object.hasOwn(value, 'remotePolicyAssurance') || Object.hasOwn(value, 'policyObservedAt')) {
+    if (value.remotePolicyAssurance !== 'no-required-github-approvals-or-codeowners' ||
+        !Number.isSafeInteger(value.policyObservedAt) || value.policyObservedAt < 0) refuse();
+  }
+  return value;
+}
+function identity(value) { if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,199}$/.test(value)) refuse(); }
+function localReview(value) {
+  keys(value, ['artifactPath', 'artifactSha256', 'reviewerIdentity', 'reviewerSession', 'operatorSession', 'authorSession']);
+  hash(value.artifactSha256);
+  for (const key of ['reviewerIdentity', 'reviewerSession', 'operatorSession', 'authorSession']) identity(value[key]);
+  const raw = readPrivate(value.artifactPath, false);
+  const stat = fs.lstatSync(value.artifactPath);
+  if (stat.nlink !== 1 || Buffer.byteLength(raw) > 65536 ||
+      require('crypto').createHash('sha256').update(raw).digest('hex') !== value.artifactSha256) refuse();
+  const artifact = JSON.parse(raw);
+  keys(artifact, ['version', 'policy', 'status', 'disposition', 'report', 'repo', 'head', 'tree', 'baseOid', 'fingerprint', 'runId',
+    'reviewerIdentity', 'reviewerSession', 'operatorIdentity', 'operatorSession', 'authorIdentity', 'authorSession']);
+  if (JSON.stringify(artifact) !== raw.trim() || artifact.version !== 1 || artifact.policy !== 'local-independent-v1' ||
+      artifact.status !== 'terminal' || artifact.disposition !== 'approve' || !text(artifact.report).trim()) refuse();
+  pin({ repo: artifact.repo, head: artifact.head, tree: artifact.tree, baseOid: artifact.baseOid, base: 'master', branch: 'review' });
+  hash(artifact.fingerprint); identity(artifact.runId);
+  for (const key of ['reviewerIdentity', 'reviewerSession', 'operatorIdentity', 'operatorSession', 'authorIdentity', 'authorSession']) identity(artifact[key]);
+  for (const key of ['reviewerIdentity', 'reviewerSession', 'operatorSession', 'authorSession']) if (artifact[key] !== value[key]) refuse();
+  if ([artifact.operatorIdentity, artifact.authorIdentity].some(name => name.toLowerCase() === value.reviewerIdentity.toLowerCase()) ||
+      [value.operatorSession, value.authorSession].some(session => session.toLowerCase() === value.reviewerSession.toLowerCase())) refuse();
+  return value;
+}
+function bindLocalReview(review, ack, pinned) {
+  if (!ack || !ack.session || !ack.authorSession || review.operatorSession !== ack.session || review.authorSession !== ack.authorSession ||
+      review.reviewerIdentity.toLowerCase() === ack.owner.toLowerCase()) refuse();
+  const artifact = readPrivate(review.artifactPath);
+  if (artifact.operatorIdentity !== ack.owner) refuse();
+  for (const key of ['repo', 'head', 'tree', 'baseOid']) if (artifact[key] !== pinned[key]) refuse();
+}
+function binding(value) { keys(value, ['stateDir', 'planHash']); root(value.stateDir); hash(value.planHash); return value; }
+function approval(value) { keys(value, ['approvalId']); hash(value.approvalId); return value; }
+function deployAck(value) {
+  keys(value, ['scope', 'owner', 'reviewer', 'review']);
+  if (!['image-only-app', 'image-rollback-app', 'image-resume-target', 'image-resume-source'].includes(value.scope)) refuse();
+  for (const key of ['owner', 'reviewer']) {
+    keys(value[key], ['name', 'sessionId', 'attested']); deployPerson(value[key]);
+    if (value[key].attested !== true) refuse();
+  }
+  keys(value.review, ['path', 'sha256']); hash(value.review.sha256);
+  if (value.owner.name === value.reviewer.name || value.owner.sessionId === value.reviewer.sessionId) refuse(); return value;
+}
+function deployPerson(value) {
+  if (!/^[a-zA-Z0-9_.@-]{1,100}$/.test(text(value.name)) || !/^[a-zA-Z0-9_.-]{1,150}$/.test(text(value.sessionId))) refuse();
+}
+function bindDeploymentReview(ack, bound) {
+  const raw = readPrivate(ack.review.path, false);
+  if (fs.lstatSync(ack.review.path).nlink !== 1 || require('crypto').createHash('sha256').update(raw).digest('hex') !== ack.review.sha256) refuse();
+  const report = JSON.parse(raw);
+  keys(report, ['schemaVersion', 'kind', 'status', 'verdict', 'provenance', 'planHash', 'implementationHash', 'scope',
+    'operator', 'reviewer', 'report', 'findings', 'completedAt']);
+  if (report.schemaVersion !== 1 || report.kind !== 'deployment-review' || report.status !== 'completed' || report.verdict !== 'approve' ||
+      report.provenance !== 'operator-attested-independent-session' || report.scope !== ack.scope || report.planHash !== bound.planHash ||
+      typeof report.report !== 'string' || report.report.trim().length < 20 || report.report.length > 100000 ||
+      !Array.isArray(report.findings) || report.findings.length || typeof report.completedAt !== 'string' || !Number.isFinite(Date.parse(report.completedAt))) refuse();
+  hash(report.implementationHash);
+  for (const [field, person] of [['operator', ack.owner], ['reviewer', ack.reviewer]]) {
+    keys(report[field], ['name', 'sessionId'], ['attested']); deployPerson(report[field]);
+    if (report[field].name !== person.name || report[field].sessionId !== person.sessionId ||
+        (Object.hasOwn(report[field], 'attested') && report[field].attested !== true)) refuse();
+  }
+  const saved = readPrivate(path.join(bound.stateDir, 'deployment-plan.json'));
+  if (saved.planHash !== bound.planHash || saved.plan?.implementationHash !== report.implementationHash) refuse();
+}
+function bindDeploymentAuthorization(token, bound, scope) {
+  const file = scope === 'image-only-app' ? 'deployment-approval.json' : `authorization-${token.approvalId}.json`;
+  const saved = readPrivate(path.join(bound.stateDir, file));
+  if (saved.approvalId !== token.approvalId || saved.planHash !== bound.planHash || saved.scope !== scope) refuse();
+}
+function request(value) {
+  keys(value, ['installation', 'stateDir', 'context', 'projectName', 'composeFiles', 'healthUrl', 'target']);
+  root(value.installation); root(value.stateDir);
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(text(value.context)) || !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(text(value.projectName))) refuse();
+  const files = ['docker-compose.yml', 'docker-compose.internal.yml', 'docker-compose.sensor-recovery.yml'];
+  if (!Array.isArray(value.composeFiles) || ![2, 3].includes(value.composeFiles.length) || value.composeFiles.some((file, i) => file !== files[i])) refuse();
+  const url = new URL(text(value.healthUrl));
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/api/version') refuse();
+  keys(value.target, ['ref', 'platform', 'version', 'revision', 'dataFormat']);
+  if (!/^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$/.test(text(value.target.ref)) || !['linux/amd64', 'linux/arm64'].includes(value.target.platform) ||
+      !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(text(value.target.version)) || value.target.dataFormat !== 2) refuse();
+  if (!/^[a-f0-9]{40}$/.test(text(value.target.revision))) refuse(); return value;
+}
+function releaseRequest(value) {
+  keys(value, ['version', 'expectedDigest', 'revision', 'platform']);
+  if (typeof value.version !== 'string' || value.version.length > 128 ||
+      !require('../../lib/services/release-ledger').isStrictSemver(value.version) ||
+      typeof value.expectedDigest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(value.expectedDigest) ||
+      typeof value.revision !== 'string' || !/^[a-f0-9]{40}$/.test(value.revision) ||
+      !['linux/amd64', 'linux/arm64'].includes(value.platform)) refuse();
+  return value;
+}
+module.exports = { refuse, root, readPrivate, outputPath, savePrivate, pin, ref, sourceAck, localReview, bindLocalReview,
+  binding, approval, deployAck, bindDeploymentReview, bindDeploymentAuthorization, request, releaseRequest };

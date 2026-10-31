@@ -51,7 +51,8 @@ function openPublisher(dbPath, lineage, sequence) {
     if (message?.type === 'committed') committed = true;
   });
   child.on('error', error => { readyReject(error); exitReject(error); clearTimeout(timer); });
-  child.on('exit', (code, signal) => {
+  // Exit can precede buffered committed IPC and stderr; close is the drained boundary.
+  child.on('close', (code, signal) => {
     clearTimeout(timer);
     if (code !== 0 || !admitted || !committed) {
       const error = new Error(`Native publisher failed (${code ?? signal}): ${diagnostic}`);

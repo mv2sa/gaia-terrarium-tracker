@@ -66,6 +66,13 @@ describe('local-ci command-manifest', () => {
     });
   });
 
+  it('serializes exact executable policy with stable field order and explicit defaults', () => {
+    const command = { id: 'fixture', stage: 'node', run: { cmd: 'node', args: ['--version'] } };
+    expect(manifest.commandIdentity(command)).toBe('{"id":"fixture","stage":"node","run":{"cmd":"node","args":["--version"]},"blocking":true,"needsPythonPath":false,"needsSensorsEnv":false}');
+    expect(JSON.parse(manifest.commandIdentity({ ...command, blocking: false, needsPythonPath: true, needsSensorsEnv: true })))
+      .toEqual({ ...command, blocking: false, needsPythonPath: true, needsSensorsEnv: true });
+  });
+
   describe('every stage/preflight command has a run spawn shape or is ci-only', () => {
     it('gives every stage command a {cmd, args} run descriptor', () => {
       for (const command of manifest.ALL_STAGE_COMMANDS) {

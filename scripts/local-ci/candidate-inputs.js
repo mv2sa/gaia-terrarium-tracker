@@ -121,4 +121,14 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
 
 function compareCandidate(first, second) { return Boolean(first && second && first.fingerprint === second.fingerprint); }
 
-module.exports = { captureCandidate, compareCandidate, sourceIdentity, gateEnvironment, git, digest };
+// Fixed labels only: never include paths, environment values, or raw fingerprint input.
+function candidateDrift(first, second) {
+  const fields = { candidateTree: 'source-tree', sourceDigest: 'source-bytes', policyDigest: 'gate-policy',
+    dependencyDigest: 'dependencies', toolchainDigest: 'toolchain', environmentDigest: 'environment-policy', comparisonBase: 'comparison-base' };
+  if (!first || !second) return ['missing-identity'];
+  const changed = Object.entries(fields).filter(([key]) => first[key] !== second[key]).map(([, label]) => label);
+  if (!changed.length && first.fingerprint !== second.fingerprint) changed.push('aggregate-identity');
+  return changed;
+}
+
+module.exports = { captureCandidate, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest };

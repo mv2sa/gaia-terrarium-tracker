@@ -1,0 +1,143 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const input = require('./cli-inputs');
+
+const ACTIONS = Object.freeze({
+  doctor: { optional: ['scratch-parent'] },
+  setup: { required: ['node-distribution'], optional: ['shellcheck', 'hadolint'] },
+  validate: { optional: ['force', 'scratch-parent'] },
+  'source inspect': { optional: ['base', 'repo', 'output'] },
+  'source push': { required: ['pin'] },
+  'source pr': { required: ['pin', 'title-file', 'body-file'] },
+  'source merge': { required: ['pin', 'number'], optional: ['owner-ack', 'review-policy', 'local-review'] },
+  'release plan': { required: ['request'] },
+  'deploy plan': { required: ['request'] },
+  'deploy approve': { required: ['plan', 'owner-ack'] },
+  'deploy apply': { required: ['plan', 'approval'] },
+  'deploy verify': { required: ['plan'] },
+  'deploy recover': { required: ['plan', 'mode'], optional: ['approval'] }
+});
+const HELP = `Repository-owned delivery (JSON stdout; nonzero on refusal).
+Usage: node scripts/delivery.js COMMAND [FLAGS]
+  doctor [--scratch-parent DIR]                 read-only readiness inspection
+  setup --node-distribution FILE [--shellcheck FILE] [--hadolint FILE]
+                                                explicit isolated setup/downloads
+  validate [--force] [--scratch-parent DIR]      await exact full-gate acceptance
+  source inspect [--base REF] [--repo OWNER/REPO] [--output FILE]
+  source push --pin FILE
+  source pr --pin FILE --title-file FILE --body-file FILE
+  source merge --pin FILE --number N [--owner-ack FILE]
+               [--review-policy local-independent-v1 --local-review FILE]
+  release plan --request FILE                  read-only published identity only
+  deploy plan --request FILE
+  deploy approve --plan FILE --owner-ack FILE
+  deploy apply --plan FILE --approval FILE
+  deploy verify --plan FILE
+  deploy recover --plan FILE --mode verify|reconcile|rollback|resume-target|resume-source
+                 [--approval FILE]
+All commands accept --cwd DIR. All file/directory paths must be absolute/canonical.
+Use --help alone or after a command; no operation executes for help.
+Source/deploy actions other than inspect/verify (and recover verify) have explicit effects.
+Rich JSON inputs and title/body text require caller-owned regular private files in
+caller-owned mode-0700 directories. Output must be a new file in such a directory.
+source inspect --output saves only the exact pin, never acceptance authority.
+Deploy --plan schema: {stateDir,planHash}; --approval: {approvalId}.
+Deploy --request: {installation,stateDir,context,projectName,composeFiles,healthUrl,
+target:{ref,platform,version,revision,dataFormat}}. Existing image policy still applies.
+Deploy approve combines --plan {stateDir,planHash} with --owner-ack:
+{scope,owner:{name,sessionId,attested:true},reviewer:{name,sessionId,attested:true},
+review:{path:absolutePrivateCanonicalFile,sha256}}. Names and sessions must differ.
+Retained report exact fields: schemaVersion:1,kind:deployment-review,status:completed,
+verdict:approve,provenance:operator-attested-independent-session,planHash,
+implementationHash,scope,operator:{name,sessionId,attested?:true},
+reviewer:{name,sessionId,attested?:true},report,findings:[],completedAt.
+Report binds the exact stored plan/implementation; at least 20 nonblank report characters.
+This is operator-attested provenance, NOT cryptographic reviewer authentication.
+Scopes: image-only-app for apply; image-rollback-app for recover rollback;
+image-resume-target for recover resume-target; image-resume-source for recover resume-source.
+Mutating runtime recovery requires --approval. verify is read-only; reconcile only
+updates state after verification. Approval tokens must match the retained authorization scope.
+Source --owner-ack: {repo,head,tree,base,baseOid,owner,acknowledged:true,requiredChecks}.
+Optional source acknowledgment fields: session/authorSession (paired),
+remotePolicyAssurance/policyObservedAt (paired; assurance must be
+no-required-github-approvals-or-codeowners, timestamp is epoch milliseconds).
+Remote GitHub review remains the default. Local review requires an owner acknowledgment
+with session/authorSession and a retained private actual terminal review artifact.
+--local-review schema: {artifactPath,artifactSha256,reviewerIdentity,reviewerSession,
+operatorSession,authorSession}. Artifact fields: version:1,policy:local-independent-v1,
+status:terminal,disposition:approve,report,repo,head,tree,baseOid,fingerprint,runId,
+reviewerIdentity,reviewerSession,operatorIdentity,operatorSession,authorIdentity,authorSession.
+No arbitrary JSON keys, shell commands, implicit provisioning or policy bypasses.
+Release --request: {version,expectedDigest,revision,platform}; verifies published
+identity only, with publicationAuthorization:false and deploymentAuthorization:false.
+Existing reservation/publication remain explicit separately authorized tooling.
+Setup uses umask 077 only in its isolated child; it never changes global configuration.`;
+
+function parseDeliveryArgs(args) {
+  if (args.length === 1 && args[0] === '--help') return { help: true };
+  const tokens = [...args];
+  const first = tokens.shift();
+  const action = ['source', 'release', 'deploy'].includes(first) ? `${first} ${tokens.shift()}` : first;
+  const spec = ACTIONS[action];
+  if (!spec) input.refuse();
+  if (tokens.length === 1 && tokens[0] === '--help') return { help: true };
+  const flags = {};
+  const allowed = [...(spec.required || []), ...(spec.optional || []), 'cwd'];
+  while (tokens.length) {
+    const name = tokens.shift();
+    if (!name?.startsWith('--') || !allowed.includes(name.slice(2)) || Object.hasOwn(flags, name.slice(2))) input.refuse();
+    const key = name.slice(2);
+    if (key === 'force') flags[key] = true;
+    else { const value = tokens.shift(); if (!value || value.startsWith('--') || value.includes('\0')) input.refuse(); flags[key] = value; }
+  }
+  if ((spec.required || []).some(key => !Object.hasOwn(flags, key))) input.refuse();
+  if (action === 'source merge') {
+    if (Object.hasOwn(flags, 'review-policy') !== Object.hasOwn(flags, 'local-review') ||
+        (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' || !flags['owner-ack']))) input.refuse();
+  }
+  if (action === 'deploy recover' && (!['verify', 'reconcile', 'rollback', 'resume-target', 'resume-source'].includes(flags.mode) ||
+      ['rollback', 'resume-target', 'resume-source'].includes(flags.mode) !== Object.hasOwn(flags, 'approval'))) input.refuse();
+  if (flags.number && (!/^[1-9]\d*$/.test(flags.number) || !Number.isSafeInteger(Number(flags.number)))) input.refuse();
+  if (flags.base) input.ref(flags.base);
+  if (flags.repo && !/^[\w.-]+\/[\w.-]+$/.test(flags.repo)) input.refuse();
+  return { action, flags };
+}
+
+function prepareInputs(parsed) {
+  if (parsed.help) return parsed;
+  const { action, flags } = parsed;
+  const cwd = input.root(flags.cwd || fs.realpathSync(process.cwd()));
+  const options = { cwd };
+  if (flags['scratch-parent']) options.scratchParent = input.root(flags['scratch-parent']);
+  if (flags.force) options.force = true;
+  if (flags.output) options.output = input.outputPath(flags.output);
+  for (const key of ['base', 'repo', 'mode']) if (flags[key]) options[key] = flags[key];
+  if (flags.number) options.number = Number(flags.number);
+  const schemas = { pin: input.pin, plan: input.binding, approval: input.approval,
+    request: action === 'release plan' ? input.releaseRequest : input.request,
+    'owner-ack': action.startsWith('source ') ? input.sourceAck : input.deployAck, 'local-review': input.localReview };
+  for (const [key, schema] of Object.entries(schemas)) if (flags[key]) options[key] = schema(input.readPrivate(flags[key]));
+  if (action === 'deploy approve') input.bindDeploymentReview(options['owner-ack'], options.plan);
+  if (action === 'deploy apply' || (action === 'deploy recover' && options.approval)) {
+    const scope = action === 'deploy apply' ? 'image-only-app' : options.mode === 'rollback' ? 'image-rollback-app' : `image-${options.mode}`;
+    input.bindDeploymentAuthorization(options.approval, options.plan, scope);
+  }
+  if (flags['review-policy']) {
+    input.bindLocalReview(options['local-review'], options['owner-ack'], options.pin);
+    options.reviewPolicy = flags['review-policy'];
+  }
+  for (const [flag, key] of [['title-file', 'title'], ['body-file', 'body']]) if (flags[flag]) options[key] = input.readPrivate(flags[flag], false);
+  if (options.title && (options.title.length > 256 || /[\r\n]/.test(options.title))) input.refuse();
+  if (flags['title-file'] && !options.title) input.refuse();
+  for (const flag of ['node-distribution', 'shellcheck', 'hadolint']) {
+    if (!flags[flag]) continue;
+    const file = flags[flag];
+    if (!path.isAbsolute(file) || fs.realpathSync(file) !== file || !fs.lstatSync(file).isFile()) input.refuse();
+    options[flag] = file;
+  }
+  return { action, options };
+}
+
+module.exports = { HELP, parseDeliveryArgs, prepareInputs };

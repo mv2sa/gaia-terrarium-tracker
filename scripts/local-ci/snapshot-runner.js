@@ -5,13 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
-const { STAGE_ORDER, ALL_STAGE_COMMANDS } = require('./command-manifest');
-
-function commandIdentity(command) {
-  return JSON.stringify({ id: command.id, stage: command.stage, run: command.run,
-    blocking: command.blocking !== false, needsPythonPath: command.needsPythonPath === true,
-    needsSensorsEnv: command.needsSensorsEnv === true });
-}
+const { STAGE_ORDER, ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 
 async function execute(mode) {
   if (!['inspect', 'run'].includes(mode)) throw new Error('Invalid snapshot runner mode.');

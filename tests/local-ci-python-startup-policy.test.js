@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { APPORT_HOOK, SETUPTOOLS_PTH, admitApportHook, assertApportAbsent, admitSetuptools,
-  freshPython, preparePythonWheels, bootstrapPip, WHEELS, BOOTSTRAP_PIP, canonicalPythonSites, COVERAGE_PTH, admitCoverage, assertCoveragePlatform } = require('../scripts/local-ci/python-startup-policy');
+  freshPython, preparePythonWheels, bootstrapPip, WHEELS, BOOTSTRAP_PIP, canonicalPythonSites, COVERAGE_PTH, admitCoverage, assertCoveragePlatform, preparePythonBytecode } = require('../scripts/local-ci/python-startup-policy');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
 const { controlledEnvironment } = require('../scripts/local-ci/toolset-profile');
 
@@ -17,6 +17,42 @@ describe('bounded reviewed Python startup policy', () => {
     env = controlledEnvironment({ root });
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  it('reproduces isolated sys.executable child bypass and prepares stable startup bytes without importing hooks', () => {
+    const venv = path.join(root, 'venv');
+    run('/usr/bin/python3', ['-I', '-S', '-m', 'venv', '--without-pip', '--copies', venv], { env });
+    const executable = path.join(venv, 'bin/python');
+    const site = run(executable, ['-I', '-S', '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'], { env }).trim();
+    const marker = path.join(root, 'hook-ran');
+    fs.mkdirSync(path.join(site, '_distutils_hack'));
+    fs.writeFileSync(path.join(site, '_distutils_hack/__init__.py'), `def add_shim():\n open(${JSON.stringify(marker)}, 'w').write('startup')\n`);
+    fs.writeFileSync(path.join(site, 'distutils-precedence.pth'), SETUPTOOLS_PTH);
+    const capture = () => fingerprintInputs({ inputs: [{ id: 'venv', kind: 'tree', path: venv }], allowedRoots: [root] }).digest;
+    const before = capture();
+    // The parent has -B and an isolated cache, but neither is inherited by -I children.
+    freshPython(root, executable, ['-I', '-S', '-c',
+      'import subprocess,sys; subprocess.run([sys.executable,"-I","-c","pass"],check=True)'], { run, env });
+    expect(capture()).not.toBe(before);
+    fs.unlinkSync(marker);
+    fs.rmSync(path.join(site, '_distutils_hack/__pycache__'), { recursive: true });
+    expect(capture()).toBe(before);
+    preparePythonBytecode(root, executable, { run, env });
+    expect(fs.existsSync(marker)).toBe(false); // compile-only; no startup execution.
+    const prepared = capture();
+    for (const flags of [[], ['-O'], ['-OO']]) {
+      run(executable, ['-I', ...flags, '-c', 'pass'], { env });
+      expect(capture()).toBe(prepared);
+    }
+    preparePythonBytecode(root, executable, { run, env });
+    expect(capture()).toBe(prepared);
+    fs.appendFileSync(path.join(site, '_distutils_hack/__init__.py'), '# mutation\n');
+    expect(capture()).not.toBe(prepared); // bytecode remains fully fingerprinted.
+  });
+  it('read-only probes create no cache directories and retain explicit no-write flags', () => {
+    const before = fs.readdirSync(root);
+    const output = freshPython(root, '/usr/bin/python3', ['-I', '-S', '-c', 'import sys; print(sys.dont_write_bytecode)'], { run, env, readOnly: true });
+    expect(output.trim()).toBe('True');
+    expect(fs.readdirSync(root)).toEqual(before);
+  });
   it('admits only exact reviewed root-owned regular hook bytes', () => {
     const file = path.join(stdlib, 'sitecustomize.py'); fs.writeFileSync(file, APPORT_HOOK, { mode: 0o644 });
     const io = Object.create(fs);

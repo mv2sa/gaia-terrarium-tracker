@@ -25,8 +25,12 @@ describe('Timelapse stabilization backend integration', () => {
       terrarium: { camera_prefix: 'CamX' }
     };
 
+    // Wiring tests must not depend on the host's fluctuating storage reserve.
+    // Real filesystem operations remain intact; capacity is a controlled input.
+    const fixtureFs = Object.create(fs);
+    fixtureFs.statfsSync = jest.fn(() => ({ blocks: 16 * 1024 ** 2, bsize: 4096, bavail: 12 * 1024 ** 2 }));
     baseDeps = {
-      fs,
+      fs: fixtureFs,
       path,
       timelapseDir,
       legacyTimelapseDirs: [],
@@ -112,6 +116,15 @@ describe('Timelapse stabilization backend integration', () => {
       expect(prepared.encodingPhotos[0]).toContain('-aligned.jpg');
 
       await prepared.cleanup();
+    });
+
+    test('still rejects staging when the injected capacity is below the reserve', async () => {
+      createMockFrames(2);
+      baseDeps.fs.statfsSync.mockReturnValue({ blocks: 16 * 1024 ** 2, bsize: 4096, bavail: 0 });
+      const group = createTimelapseServiceGroup({ ...baseDeps, spawn: jest.fn(), rootDir: root });
+      await expect(group.prepareRenderFrames(tPaths, {
+        stabilize: false, darkEnabled: false, blurEnabled: false, fogEnabled: false
+      })).rejects.toMatchObject({ code: 'TIMELAPSE_STAGING_SPACE' });
     });
 
     test('uses existing stabilizeStagedFrames when passed directly in deps', () => {

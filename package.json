@@ -74,6 +74,7 @@
     "test:vision": "rm -rf .local-ci-tmp/vision-pytest; mkdir -p .local-ci-tmp; python3 -m pytest vision/tests --basetemp=.local-ci-tmp/vision-pytest --cov=vision --cov-branch --cov-report=term-missing --cov-fail-under=100; status=$?; rm -rf .local-ci-tmp/vision-pytest; if [ \"$status\" -ne 0 ]; then exit \"$status\"; fi; jest --coverage=false tests/vision-contract.test.js",
     "test:visual": "playwright test --config=playwright.config.js",
     "test:smoke": "playwright test --config=playwright.smoke.config.js",
+    "delivery": "node scripts/delivery.js",
     "ci": "node scripts/local-ci.js",
     "ci:structure": "node scripts/local-ci.js structure",
     "ci:lint": "node scripts/local-ci.js lint",

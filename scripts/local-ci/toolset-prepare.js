@@ -7,7 +7,7 @@ const https = require('https');
 const { NODE_VERSION, LIMITS, MANIFESTS, REQUIREMENTS, controlledEnvironment, execute, defaultToolRoot,
   assertPrivateRoot, assertLinuxProfile, systemTool, sourceInputs, fingerprint, assertToolElf, resolveToolPaths, preparedTools } = require('./toolset-profile');
 const { captureToolset, pythonInputs } = require('./toolchain-inputs');
-const { preparePythonWheels, freshPython, bootstrapPip, WHEELS, assertCoveragePlatform } = require('./python-startup-policy');
+const { preparePythonWheels, freshPython, bootstrapPip, WHEELS, assertCoveragePlatform, preparePythonBytecode } = require('./python-startup-policy');
 const TOOLSET_CONSTRAINTS = Object.freeze([
   ...WHEELS.map(wheel => `${wheel.name}==${wheel.version}`),
   'Adafruit-Blinka==9.2.0'
@@ -216,7 +216,7 @@ async function verifyDistribution(file, { stagingDir, fsImpl: io = fs, fetchImpl
 }
 
 async function provision({ cwd, root, archive, fsImpl: io = fs, run = execute, inspectPython = pythonInputs,
-  prepareWheels = preparePythonWheels, bootstrap = bootstrapPip, checkPlatform = assertCoveragePlatform }) {
+  prepareWheels = preparePythonWheels, bootstrap = bootstrapPip, checkPlatform = assertCoveragePlatform, prepareBytecode = preparePythonBytecode }) {
   const env = controlledEnvironment({ root });
   for (const dir of ['home', 'home/config', 'home/cache', 'home/data', 'launchers', 'browsers', 'dependencies', 'node']) {
     io.mkdirSync(path.join(root, dir), { recursive: true, mode: 0o700 });
@@ -258,6 +258,7 @@ async function provision({ cwd, root, archive, fsImpl: io = fs, run = execute, i
   const inventory = freshPython(root, privatePython, ['-I', '-m', 'pip', 'list', '--format=json'], { run, env, fsImpl: io });
   JSON.parse(inventory);
   io.writeFileSync(path.join(root, 'python-inventory.json'), inventory, { flag: 'wx', mode: 0o600 });
+  prepareBytecode(root, privatePython, { run, env, fsImpl: io });
   // Only manifests/requirements and the exact Husky installer are copied, never origin .npmrc
   // or node_modules. Native addon lifecycle runs; the existing installer honors HUSKY=0.
   const npm = path.join(root, 'node/lib/node_modules/npm/bin/npm-cli.js');
@@ -301,7 +302,11 @@ async function prepareToolset({ cwd = process.cwd(), toolRoot, nodeDistribution,
       throw new Error('Verification did not return an owned private archive');
     }
     await install({ cwd, root, archive: verifiedPath, fsImpl: io, run });
-    await validate({ root, fsImpl: io, run, fingerprintImpl });
+    const firstCapture = await validate({ root, fsImpl: io, run, fingerprintImpl });
+    const secondCapture = await validate({ root, fsImpl: io, run, fingerprintImpl });
+    if (firstCapture?.toolchainDigest !== secondCapture?.toolchainDigest || firstCapture?.dependencyDigest !== secondCapture?.dependencyDigest) {
+      throw new Error('Toolset inputs changed before readiness publication');
+    }
     const after = fingerprintImpl({ inputs: sourceInputs(cwd), allowedRoots: [cwd], limits: LIMITS, fsImpl: io });
     if (after.digest !== source.digest) throw new Error('Source manifests changed during preparation');
     if (JSON.stringify(preparedTools(root, io)) !== JSON.stringify(tools)) throw new Error('Prepared tool declarations changed');
@@ -317,6 +322,7 @@ async function prepareToolset({ cwd = process.cwd(), toolRoot, nodeDistribution,
 }
 
 function parsePrepareArgs(args) {
+  if (args.length === 1 && args[0] === '--help') return { help: true };
   if (args.length === 1 && args[0] === '--retire') return { retire: true };
   const names = { '--node-distribution': 'nodeDistribution', '--shellcheck': 'shellcheck', '--hadolint': 'hadolint' }, options = {};
   for (let index = 0; index < args.length; index += 2) {
@@ -329,8 +335,10 @@ function parsePrepareArgs(args) {
 }
 
 if (require.main === module) {
-  Promise.resolve().then(() => { const options = parsePrepareArgs(process.argv.slice(2)); return options.retire ? retireToolset() : prepareToolset(options); })
-    .then(result => console.log(result.retired ? `Retained retired toolset: ${result.retired}` : `Prepared private toolset: ${result.toolRoot}`))
+  Promise.resolve().then(() => { const options = parsePrepareArgs(process.argv.slice(2));
+    if (options.help) { console.log(`Explicit isolated setup (downloads pinned tools and dependencies; Linux x64 glibc, CPython 3.14):\nnode scripts/local-ci/toolset-prepare.js --node-distribution /absolute/path/${ARCHIVE} [--shellcheck /absolute/path/binary] [--hadolint /absolute/path/binary]\nOptional binaries are admitted only when trusted system tools are absent. No global configuration changes.\n--retire retains the existing worktree-private toolset before explicit replacement; never repairs it in place.`); return { help: true }; }
+    return options.retire ? retireToolset() : prepareToolset(options); })
+    .then(result => { if (!result.help) console.log(result.retired ? `Retained retired toolset: ${result.retired}` : `Prepared private toolset: ${result.toolRoot}`); })
     .catch(error => { console.error(`Toolset preparation failed: ${error.message}`); process.exitCode = 1; });
 }
 

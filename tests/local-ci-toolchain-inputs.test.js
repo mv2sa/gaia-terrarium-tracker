@@ -435,6 +435,17 @@ describe('private controlled gate toolset inputs', () => {
       fs.writeFileSync(path.join(root, 'venv/lib64', path.relative(path.join(root, 'venv/lib'), site), 'sitecustomize.py'), 'raise RuntimeError("shadow")\n');
       expect(() => pythonInputs(root, { env })).toThrow(/startup\/import hook/);
     });
+    it('read-only resolver Python inspection never creates probe scratch or bytecode', () => {
+      const before = fs.readdirSync(root);
+      const calls = [];
+      const run = (command, args, opts) => {
+        calls.push(args);
+        return execFileSync(command, args, { ...opts, encoding: 'utf8' });
+      };
+      expect(pythonInputs(root, { env, run, readOnly: true }).some(input => input.id === 'python-venv')).toBe(true);
+      expect(calls.every(args => args.includes('-B'))).toBe(true);
+      expect(fs.readdirSync(root)).toEqual(before);
+    });
     it.each(['import sys; sys.path.append("/tmp/external")', 'import\tos'])('rejects executable .pth without running it: %s', hook => {
       const marker = path.join(dir, 'executed');
       write(path.join(site, 'startup.pth'), `${hook}; open(${JSON.stringify(marker)}, "w").write("executed")\n`);

@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { captureCandidate, compareCandidate, gateEnvironment, digest } = require('../scripts/local-ci/candidate-inputs');
+const { captureCandidate, compareCandidate, candidateDrift, gateEnvironment, digest } = require('../scripts/local-ci/candidate-inputs');
 const { createCandidateSnapshot: createSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 let root, toolRoot, dependencyRoot, scratch;
@@ -111,6 +111,15 @@ test('persistent source mutation during copy rejects a matching pre-mutation cop
   });
   try { expect(() => createCandidateSnapshot({ cwd: root, candidate })).toThrow('Prepared dependencies changed during copy'); }
   finally { spy.mockRestore(); }
+});
+
+test('component drift diagnostics contain only fixed labels, never input values', () => {
+  const first = capture();
+  const changed = { ...first, environmentDigest: 'SECRET VALUE', comparisonBase: 'PRIVATE REF', fingerprint: 'changed' };
+  expect(candidateDrift(first, changed)).toEqual(['environment-policy', 'comparison-base']);
+  expect(candidateDrift(first, { ...first, head: 'changed-head' })).toEqual([]);
+  expect(candidateDrift(null, changed)).toEqual(['missing-identity']);
+  expect(candidateDrift(first, { ...first, fingerprint: 'only-aggregate' })).toEqual(['aggregate-identity']);
 });
 
 test('staged tree, not HEAD, identifies exact source and isolated snapshot bytes', () => {

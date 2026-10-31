@@ -1,0 +1,202 @@
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { runDelivery } = require('../scripts/delivery/cli');
+const { parseDeliveryArgs } = require('../scripts/delivery/cli-args');
+
+describe('strict delivery command boundary', () => {
+  let dir, deps, pin, file;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-cli-'));
+    fs.chmodSync(dir, 0o700);
+    pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'feature/example', base: 'master', baseOid: 'c'.repeat(40) };
+    file = (name, value, raw = false) => {
+      const target = path.join(dir, name);
+      fs.writeFileSync(target, raw ? value : JSON.stringify(value), { mode: 0o600 }); return target;
+    };
+    deps = { inspectDoctor: jest.fn(() => ({ success: true, readOnly: true, checks: [] })),
+      setup: jest.fn(() => ({ ok: true })), validate: jest.fn(async () => ({ ok: true })),
+      createSourceDelivery: jest.fn(() => ({ inspect: jest.fn(async () => ({ ok: true, pin })) })),
+      createImageDeployment: jest.fn(() => ({ verify: jest.fn(async () => ({ ok: true, verified: true })) })) };
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const untouched = deps => { for (const fn of Object.values(deps)) expect(fn).not.toHaveBeenCalled(); };
+  it.each([['--help'], ['source', 'merge', '--help'], ['deploy', 'apply', '--help']])('help performs no operational imports or calls: %j', async (...args) => {
+    const result = await runDelivery(args, deps);
+    expect(result).toMatchObject({ exitCode: 0, result: { ok: true, help: expect.stringContaining('umask 077 only') } });
+    untouched(deps);
+  });
+  it.each([
+    [], ['nope'], ['source'], ['deploy', 'explode'], ['doctor', '--force'], ['validate', '--force', 'true'],
+    ['validate', '--cwd', '/a', '--cwd', '/b'], ['setup'], ['source', 'push'], ['source', 'merge', '--number', '1'],
+    ['doctor', '--exec', 'sh'], ['doctor', '--cwd=/tmp'], ['doctor', '--help', '--cwd', '/tmp'],
+    ['deploy', 'recover', '--plan', '/not-read', '--mode', 'retry'],
+    ['deploy', 'recover', '--plan', '/not-read', '--mode', 'rollback'],
+    ['deploy', 'recover', '--plan', '/not-read', '--mode', 'verify', '--approval', '/not-read'],
+    ['source', 'inspect', '--base', '--evil'], ['source', 'inspect', '--repo', 'owner/repo;evil']
+  ])('invalid syntax fails before operations: %j', async (...args) => {
+    expect((await runDelivery(args, deps)).exitCode).toBe(2); untouched(deps);
+  });
+  it('accepts explicit canonical cwd/scratch, passes only action-specific options', async () => {
+    const result = await runDelivery(['doctor', '--cwd', dir, '--scratch-parent', dir], deps);
+    expect(result.exitCode).toBe(0);
+    expect(deps.inspectDoctor).toHaveBeenCalledWith({ cwd: dir, scratchParent: dir });
+  });
+  it('awaits terminal validation and never substitutes launch or factory success', async () => {
+    let finish;
+    deps.validate.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    let settled = false;
+    const pending = runDelivery(['validate', '--cwd', dir, '--scratch-parent', dir, '--force'], deps).then(value => { settled = true; return value; });
+    await Promise.resolve(); expect(settled).toBe(false);
+    expect(deps.validate).toHaveBeenCalledWith({ cwd: dir, scratchParent: dir, force: true });
+    finish({ ok: false, error: 'SECRET VALIDATION', stdout: 'SECRET CHILD' });
+    const result = await pending;
+    expect(result.exitCode).toBe(1); expect(JSON.stringify(result)).not.toContain('SECRET');
+  });
+  it('maps only explicit setup inputs and never accepts a launch-only success shape', async () => {
+    const archive = file('node.tar.xz', 'archive-fixture', true), shellcheck = file('shellcheck', 'binary-fixture', true);
+    deps.setup.mockReturnValue({ success: true, pid: 123 });
+    const result = await runDelivery(['setup', '--cwd', dir, '--node-distribution', archive, '--shellcheck', shellcheck], deps);
+    expect(deps.setup).toHaveBeenCalledWith({ cwd: dir, 'node-distribution': archive, shellcheck });
+    expect(result.exitCode).toBe(1);
+  });
+  it('writes only the exact inspect pin to a new private explicit artifact', async () => {
+    const output = path.join(dir, 'pin.json');
+    const inspect = jest.fn(async () => ({ ok: true, pin, acceptance: { runId: 'not-in-pin' } }));
+    deps.createSourceDelivery.mockReturnValue({ inspect });
+    expect((await runDelivery(['source', 'inspect', '--cwd', dir, '--base', 'master', '--repo', 'owner/repo', '--output', output], deps)).exitCode).toBe(0);
+    expect(inspect).toHaveBeenCalledWith({ base: 'master', repo: 'owner/repo' });
+    expect(JSON.parse(fs.readFileSync(output))).toEqual(pin);
+    expect(fs.statSync(output).mode & 0o777).toBe(0o600);
+    deps.createSourceDelivery.mockClear();
+    expect((await runDelivery(['source', 'inspect', '--output', output], deps)).exitCode).toBe(2);
+    expect(deps.createSourceDelivery).not.toHaveBeenCalled();
+  });
+  it('maps exact pin, title and body files into PR creation without executable strings', async () => {
+    const pr = jest.fn(async () => ({ ok: true, number: 42, created: true, pin }));
+    deps.createSourceDelivery.mockReturnValue({ pr });
+    const args = ['source', 'pr', '--cwd', dir, '--pin', file('pin', pin), '--title-file', file('title', 'A title', true), '--body-file', file('body', 'Literal $(do-not-run)\nbody', true)];
+    expect((await runDelivery(args, deps)).exitCode).toBe(0);
+    expect(pr).toHaveBeenCalledWith({ pin, title: 'A title', body: 'Literal $(do-not-run)\nbody' });
+  });
+  it('reports merged=true but nonzero when release handoff is blocked', async () => {
+    const merge = jest.fn(async () => ({ ok: true, merged: true, mergedCommit: 'd'.repeat(40), releaseHandoffBlocked: true }));
+    deps.createSourceDelivery.mockReturnValue({ merge });
+    const ack = { repo: pin.repo, head: pin.head, tree: pin.tree, base: pin.base, baseOid: pin.baseOid, owner: 'owner', acknowledged: true, requiredChecks: [] };
+    const result = await runDelivery(['source', 'merge', '--pin', file('pin', pin), '--number', '42', '--owner-ack', file('ack', ack)], deps);
+    expect(result).toMatchObject({ exitCode: 1, result: { ok: false, merged: true, releaseHandoffBlocked: true } });
+    expect(merge).toHaveBeenCalledWith({ pin, number: 42, operatorAcknowledgment: ack });
+  });
+  it.each(['symlink', 'public-file', 'public-parent', 'too-large', 'unknown-key', 'malformed', 'relative', 'wrong-owner'])('rejects unsafe private input: %s', async kind => {
+    let target = file('pin', pin), spy;
+    if (kind === 'symlink') { const link = path.join(dir, 'alias'); fs.symlinkSync(target, link); target = link; }
+    if (kind === 'public-file') fs.chmodSync(target, 0o644);
+    if (kind === 'public-parent') fs.chmodSync(dir, 0o755);
+    if (kind === 'too-large') fs.writeFileSync(target, 'x'.repeat(1024 * 1024 + 1));
+    if (kind === 'unknown-key') fs.writeFileSync(target, JSON.stringify({ ...pin, exec: 'SECRET' }));
+    if (kind === 'malformed') fs.writeFileSync(target, 'SECRET invalid json');
+    if (kind === 'relative') target = 'relative-pin';
+    if (kind === 'wrong-owner') {
+      const original = fs.lstatSync;
+      spy = jest.spyOn(fs, 'lstatSync').mockImplementation(name => {
+        const stat = original(name); if (name === target) stat.uid = process.getuid() + 1; return stat;
+      });
+    }
+    try {
+      const result = await runDelivery(['source', 'push', '--pin', target], deps);
+      expect(result.exitCode).toBe(2); expect(JSON.stringify(result)).not.toContain('SECRET'); untouched(deps);
+    } finally { spy?.mockRestore(); }
+  });
+  it('suppresses thrown operation messages, environment and child output', async () => {
+    deps.inspectDoctor.mockImplementation(() => { throw Object.assign(new Error('SECRET MESSAGE'), { stdout: 'SECRET STDOUT', env: { TOKEN: 'SECRET' } }); });
+    const result = await runDelivery(['doctor'], deps);
+    expect(result.exitCode).toBe(1); expect(JSON.stringify(result)).not.toContain('SECRET');
+  });
+  it('does not return unrecognized stdout or environment fields on successful operations', async () => {
+    deps.validate.mockResolvedValue({ ok: true, reused: true, stdout: 'SECRET', environment: { TOKEN: 'SECRET' } });
+    expect(await runDelivery(['validate'], deps)).toEqual({ exitCode: 0, result: { ok: true, reused: true } });
+  });
+  it('returns fixed failed coordinator status and drift labels without input values or stacks', async () => {
+    deps.validate.mockResolvedValue({ ok: false, coordinatorStatus: 'failed',
+      drift: ['toolchain', 'SECRET_ENV=value', 'toolchain', 'comparison-base', { secret: 'SECRET' }],
+      receiptDrift: ['dependencies', 'SECRET'], error: 'SECRET STACK', stdout: 'SECRET STDOUT' });
+    expect(await runDelivery(['validate'], deps)).toEqual({ exitCode: 1, result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED',
+      coordinatorStatus: 'failed', drift: ['toolchain', 'comparison-base'], receiptDrift: ['dependencies'] } });
+    deps.validate.mockResolvedValue({ ok: false, coordinatorStatus: 'SECRET' });
+    expect(JSON.stringify(await runDelivery(['validate'], deps))).not.toContain('SECRET');
+  });
+  it.each(['review', 'checks-unknown', 'receipt', 'protection'])('preserves recognized source refusal category %s only', async category => {
+    deps.createSourceDelivery.mockReturnValue({ push: async () => ({ ok: false, error: { category, message: 'SECRET' }, stdout: 'SECRET' }) });
+    expect(await runDelivery(['source', 'push', '--pin', file('pin', pin)], deps)).toEqual({ exitCode: 1,
+      result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED', error: { category } } });
+  });
+  it('drops arbitrary source categories rather than echoing exception content', async () => {
+    deps.createSourceDelivery.mockReturnValue({ push: async () => ({ ok: false, error: { category: 'SECRET', message: 'SECRET' } }) });
+    const result = await runDelivery(['source', 'push', '--pin', file('pin', pin)], deps);
+    expect(result.exitCode).toBe(1); expect(JSON.stringify(result)).not.toContain('SECRET');
+  });
+  it('preserves recognized deployment codes and drops arbitrary DEPLOY-prefixed values', async () => {
+    const plan = file('plan', { stateDir: dir, planHash: 'a'.repeat(64) });
+    for (const [code, expected] of [['DEPLOY_IMAGE', 'DEPLOY_IMAGE'], ['DEPLOY_RECOVERY_STATE', 'DEPLOY_RECOVERY_STATE'],
+      ['DEPLOY_REVIEW', 'DEPLOY_REVIEW'], ['DEPLOY_RECOVERY_RUNTIME', 'DEPLOY_RECOVERY_RUNTIME'],
+      ['DEPLOY_RECOVERY_DRIFT', 'DEPLOY_RECOVERY_DRIFT'], ['DEPLOY_TOOLING', 'DEPLOY_TOOLING'], ['DEPLOY_SECRET', 'DELIVERY_OPERATION_REFUSED']]) {
+      deps.createImageDeployment.mockReturnValue({ verify: async () => ({ ok: false, code, message: 'SECRET', stderr: 'SECRET' }) });
+      expect(await runDelivery(['deploy', 'verify', '--plan', plan], deps)).toEqual({ exitCode: 1, result: { ok: false, code: expected } });
+    }
+  });
+  it('does not claim doctor readiness when structured checks are blocked', async () => {
+    deps.inspectDoctor.mockReturnValue({ success: false, readOnly: true, checks: [{ id: 'hooks', status: 'blocked', action: 'Install explicitly.' }] });
+    expect(await runDelivery(['doctor'], deps)).toMatchObject({ exitCode: 1, result: { ok: false, readOnly: true, checks: [{ id: 'hooks' }] } });
+  });
+  it.each(['0', '-1', '1.5', '9007199254740992', '1;evil'])('rejects unsafe merge number %s before reading files', number => {
+    expect(() => parseDeliveryArgs(['source', 'merge', '--pin', '/unused', '--number', number])).toThrow();
+  });
+  it('maps deployment binding, approval, acknowledgments and explicit recovery without extras', async () => {
+    const binding = { stateDir: dir, planHash: 'a'.repeat(64) }, approval = { approvalId: 'b'.repeat(64) };
+    const owner = { name: 'owner', sessionId: 'owner-session', attested: true }, reviewer = { name: 'reviewer', sessionId: 'reviewer-session', attested: true };
+    const report = { schemaVersion: 1, kind: 'deployment-review', status: 'completed', verdict: 'approve',
+      provenance: 'operator-attested-independent-session', planHash: binding.planHash, implementationHash: 'c'.repeat(64), scope: 'image-only-app',
+      operator: owner, reviewer, report: 'Independent review of bound deployment, approved.', findings: [], completedAt: '2026-10-31T00:00:00Z' };
+    const reviewPath = file('report.json', report);
+    file('deployment-plan.json', { planHash: binding.planHash, plan: { implementationHash: report.implementationHash } });
+    const ack = { scope: 'image-only-app', owner, reviewer,
+      review: { path: reviewPath, sha256: require('crypto').createHash('sha256').update(fs.readFileSync(reviewPath)).digest('hex') } };
+    const planFile = file('plan', binding), approvalFile = file('approval', approval), ackFile = file('ack', ack);
+    const api = Object.fromEntries(['approve', 'apply', 'verify', 'recover'].map(name => [name, jest.fn(async () => ({ ok: true, phase: 'verified' }))]));
+    deps.createImageDeployment.mockReturnValue(api);
+    for (const [action, flags, expected] of [
+      ['approve', ['--owner-ack', ackFile], { ...binding, ...ack }],
+      ['apply', ['--approval', approvalFile], { ...binding, ...approval }],
+      ['verify', [], binding],
+      ['recover', ['--mode', 'rollback', '--approval', approvalFile], { ...binding, ...approval, mode: 'rollback' }]
+    ]) {
+      if (action === 'apply') file('deployment-approval.json', { ...approval, planHash: binding.planHash, scope: 'image-only-app' });
+      if (action === 'recover') file(`authorization-${approval.approvalId}.json`, { ...approval, planHash: binding.planHash, scope: 'image-rollback-app' });
+      expect((await runDelivery(['deploy', action, '--plan', planFile, ...flags], deps)).exitCode).toBe(0);
+      expect(api[action]).toHaveBeenCalledWith(expected);
+    }
+  });
+  it('validates the complete deploy request before importing the deployment factory', async () => {
+    const request = { installation: dir, stateDir: dir, context: 'default', projectName: 'terrarium',
+      composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'], healthUrl: 'http://127.0.0.1/api/version',
+      target: { ref: `ghcr.io/owner/repo@sha256:${'a'.repeat(64)}`, platform: 'linux/amd64', version: '1.2.3', revision: 'b'.repeat(40), dataFormat: 2 } };
+    const plan = jest.fn(async () => ({ ok: true, planHash: 'c'.repeat(64) })); deps.createImageDeployment.mockReturnValue({ plan });
+    const target = file('request', request);
+    expect((await runDelivery(['deploy', 'plan', '--request', target], deps)).exitCode).toBe(0);
+    expect(plan).toHaveBeenCalledWith(request);
+    deps.createImageDeployment.mockClear();
+    fs.writeFileSync(target, JSON.stringify({ ...request, target: { ...request.target, executable: 'SECRET' } }));
+    expect((await runDelivery(['deploy', 'plan', '--request', target], deps)).exitCode).toBe(2);
+    expect(deps.createImageDeployment).not.toHaveBeenCalled();
+  });
+  it('rejects extra nested acknowledgment and approval keys before factory execution', async () => {
+    const plan = file('plan', { stateDir: dir, planHash: 'a'.repeat(64) });
+    const approval = file('approval', { approvalId: 'b'.repeat(64), command: 'SECRET' });
+    expect((await runDelivery(['deploy', 'apply', '--plan', plan, '--approval', approval], deps)).exitCode).toBe(2);
+    const ack = file('ack', { scope: 'image-only-app', owner: { name: 'owner', attested: true, exec: 'SECRET' }, reviewer: { name: 'reviewer', attested: true } });
+    expect((await runDelivery(['deploy', 'approve', '--plan', plan, '--owner-ack', ack], deps)).exitCode).toBe(2);
+    expect(deps.createImageDeployment).not.toHaveBeenCalled();
+  });
+});

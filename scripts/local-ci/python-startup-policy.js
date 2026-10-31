@@ -58,11 +58,21 @@ async function preparePythonWheels(root, { fsImpl: io = fs, fetchImpl = fetchWhe
   }
 }
 
-function freshPython(root, executable, args, { run, env, fsImpl: io = fs }) {
+function freshPython(root, executable, args, { run, env, fsImpl: io = fs, readOnly = false }) {
+  if (readOnly) return run(executable, ['-B', ...args], { env });
   const parent = path.join(root, 'home/cache'); io.mkdirSync(parent, { recursive: true, mode: 0o700 });
   const cache = io.mkdtempSync(path.join(parent, 'python-probe-'));
   try { return run(executable, ['-B', '-X', `pycache_prefix=${cache}`, ...args], { env }); }
   finally { io.rmSync(cache, { recursive: true }); }
+}
+
+// Compile, never import, installed source. Isolated sys.executable children ignore
+// PYTHON* environment variables (including the launcher's no-write/cache policy).
+// Prepare all optimization variants before publication rather than warming executable hooks.
+function preparePythonBytecode(root, executable, { run, env }) {
+  return run(executable, ['-I', '-S', '-B', '-c',
+    'import compileall,os,sys; os.umask(0o077); ok=compileall.compile_dir(sys.argv[1],quiet=2,optimize=[0,1,2]); sys.exit(0 if ok else 1)',
+    path.join(root, 'venv')], { env });
 }
 
 function admitApportHook(file, { stdlibs, io = fs }) {
@@ -142,7 +152,7 @@ function canonicalPythonSites(prefix, sites, io = fs) {
   return { sites: [...new Set(aliases.values())], aliases };
 }
 
-function admitSetuptools(root, site, { executable, run, env, startupRoots = [site], fsImpl: io = fs, verifyWheel = checkedWheel }) {
+function admitSetuptools(root, site, { executable, run, env, startupRoots = [site], fsImpl: io = fs, verifyWheel = checkedWheel, readOnly = false }) {
   const pth = path.join(site, 'distutils-precedence.pth');
   const stat = io.lstatSync(pth);
   if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o022) || io.readFileSync(pth, 'utf8') !== SETUPTOOLS_PTH ||
@@ -157,11 +167,11 @@ function admitSetuptools(root, site, { executable, run, env, startupRoots = [sit
   const archive = verifyWheel(root, wheelFor('setuptools'), io);
   const origins = JSON.parse(freshPython(root, executable, ['-I', '-S', '-c',
     'import json,sys; from importlib.machinery import PathFinder; roots=json.loads(sys.argv[1]); print(json.dumps([getattr(PathFinder.find_spec(n,roots),"origin",None) for n in ["_distutils_hack","setuptools"]]))',
-    JSON.stringify(startupRoots)], { run, env, fsImpl: io }));
+    JSON.stringify(startupRoots)], { run, env, fsImpl: io, readOnly }));
   if (JSON.stringify(origins) !== JSON.stringify(['_distutils_hack', 'setuptools'].map(name => path.join(site, name, '__init__.py')))) {
     throw new Error('Setuptools startup import shadow is unsupported');
   }
-  freshPython(root, executable, ['-I', '-S', '-c', VERIFY_INSTALLED, site, archive], { run, env, fsImpl: io });
+  freshPython(root, executable, ['-I', '-S', '-c', VERIFY_INSTALLED, site, archive], { run, env, fsImpl: io, readOnly });
 }
 
 function bootstrapPip(root, executable, site, { run, env, fsImpl: io = fs }) {
@@ -191,17 +201,17 @@ function assertCoveragePlatform(root, executable, options) {
   }
 }
 
-function admitCoverage(root, site, { executable, run, env, startupRoots, fsImpl: io = fs, verifyWheel = checkedWheel }) {
+function admitCoverage(root, site, { executable, run, env, startupRoots, fsImpl: io = fs, verifyWheel = checkedWheel, readOnly = false }) {
   const file = path.join(site, 'a1_coverage.pth'), stat = io.lstatSync(file);
   if (!stat.isFile() || io.realpathSync(file) !== file || stat.uid !== process.getuid() || (stat.mode & 0o022) ||
       io.readFileSync(file, 'utf8') !== COVERAGE_PTH) throw new Error('Unsupported coverage .pth startup hook');
   const archive = verifyWheel(root, wheelFor('coverage'), io);
   const origin = freshPython(root, executable, ['-I', '-S', '-c',
     'import sys,json; from importlib.machinery import PathFinder; print(json.dumps(getattr(PathFinder.find_spec("coverage",json.loads(sys.argv[1])),"origin",None)))',
-    JSON.stringify(startupRoots)], { run, env, fsImpl: io }).trim();
+    JSON.stringify(startupRoots)], { run, env, fsImpl: io, readOnly }).trim();
   if (origin !== JSON.stringify(path.join(site, 'coverage/__init__.py'))) throw new Error('Coverage startup module shadow');
-  freshPython(root, executable, ['-I', '-S', '-c', VERIFY_INSTALLED, site, archive], { run, env, fsImpl: io });
+  freshPython(root, executable, ['-I', '-S', '-c', VERIFY_INSTALLED, site, archive], { run, env, fsImpl: io, readOnly });
 }
 
-module.exports = { WHEELS, APPORT_HOOK, SETUPTOOLS_PTH, COVERAGE_PTH, BOOTSTRAP_PIP, preparePythonWheels, checkedWheel, freshPython,
+module.exports = { WHEELS, APPORT_HOOK, SETUPTOOLS_PTH, COVERAGE_PTH, BOOTSTRAP_PIP, preparePythonWheels, checkedWheel, freshPython, preparePythonBytecode,
   admitApportHook, assertApportAbsent, admitSetuptools, bootstrapPip, verifyInstalledPython, canonicalPythonSites, assertCoveragePlatform, admitCoverage };

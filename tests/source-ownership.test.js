@@ -18,6 +18,14 @@ const { pythonExecutionCalls, pythonExecutionCallsBatch } = require('./source-ow
 
 const ROOT = path.resolve(__dirname, '..');
 const tempRoots = [];
+const DELIVERY_EXECUTION_ALIASES = Object.freeze({
+  'scripts/delivery.js': [],
+  'scripts/delivery-rehearsal.js': ['execute'],
+  'scripts/delivery/cli-process.js': ['spawnSync', 'fork'],
+  'scripts/delivery/deploy-image.js': ['nativeExec', 'run'],
+  'scripts/delivery/release-plan.js': ['exec'],
+  'scripts/delivery/source-operations.js': ['exec']
+});
 
 function tempDir() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'source-ownership-'));
@@ -43,6 +51,8 @@ function javascriptExecutionCalls(filePath, source = fs.readFileSync(filePath, '
     'spawnFunc',
     'spawnSyncImpl'
   ]);
+  const relative = path.relative(ROOT, filePath).split(path.sep).join('/');
+  for (const name of DELIVERY_EXECUTION_ALIASES[relative] || []) names.add(name);
   // Retain the existing live-call scan and extend local-CI coverage to synchronous
   // adapters. run is an execution alias only in modules importing execute from
   // toolset-profile; full-gate's run callback is orchestration, not a subprocess.
@@ -162,6 +172,32 @@ describe('executable source ownership', () => {
       path
     })).toBe(true);
   });
+  test('delivery entrypoint delegates without launching a direct child', () => {
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/delivery.js'))).toEqual([]);
+    expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/delivery.js');
+  });
+  test.each(Object.entries(DELIVERY_EXECUTION_ALIASES).flatMap(([file, aliases]) =>
+    (aliases.length ? aliases : ['execFile']).map(alias => [file, alias])))
+  ('detects additional uninventoried %s transport calls through %s', (file, alias) => {
+    const absolute = path.join(ROOT, file);
+    const source = fs.readFileSync(absolute, 'utf8');
+    const baseline = javascriptExecutionCalls(absolute, source);
+    const injected = `${alias}(unregisteredExecutable, unregisteredArguments)`;
+    const discovered = javascriptExecutionCalls(absolute, `${source}\n${injected};\n`);
+    expect(discovered).toHaveLength(baseline.length + 1);
+    expect(discovered.at(-1)).toBe(injected);
+    expect(EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === file && injected.startsWith(item.invocation))).toEqual([]);
+  });
+  test.each(Object.keys(DELIVERY_EXECUTION_ALIASES).filter(file => file !== 'scripts/delivery.js'))
+  ('detects a duplicated existing transport in %s rather than accepting its shared prefix', file => {
+    const absolute = path.join(ROOT, file);
+    const source = fs.readFileSync(absolute, 'utf8');
+    const original = javascriptExecutionCalls(absolute, source)[0];
+    const entry = EXECUTION_SOURCE_INVENTORY.find(item => item.callsite === file && original.startsWith(item.invocation));
+    expect(entry).toBeDefined();
+    const discovered = javascriptExecutionCalls(absolute, `${source}\n${original};\n`);
+    expect(discovered.filter(call => call.startsWith(entry.invocation))).toHaveLength(2);
+  });
 
   test('source-session and historical marker names are metadata exclusions, never executable-source authority', () => {
     expect(operationalDataPathReason('N/.gaia-managed-source.json')).toBe('managed-source-profile');
@@ -191,7 +227,7 @@ describe('executable source ownership', () => {
     expect(() => assertExecutionSourceInventory({
       repositoryRoot: ROOT,
       path,
-      inventory: [{ id: 'bad', executable: 'curl', source: 'server.js' }]
+      inventory: [{ id: 'bad', executable: 'wget', source: 'server.js' }]
     })).toThrow('Unapproved');
     expect(APPROVED_PLATFORM_EXECUTABLES.has('python3')).toBe(true);
   });

@@ -51,7 +51,7 @@ project codenames, decisions, and delivery history belong in [project trackers](
 
 ## Operators
 
-- Start or move an installation: [`install.md`](install.md).
+- Start/move an installation: [`install.md`](install.md); validate, deliver or update: [`operations/delivery.md`](operations/delivery.md).
 - Choose or deploy hardware: [`hardware/README.md`](hardware/README.md).
 - Diagnose an installation: [`troubleshooting/README.md`](troubleshooting/README.md).
 - Understand feature-specific UI behavior: [`features/`](features/).

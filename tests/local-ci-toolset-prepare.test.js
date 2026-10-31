@@ -26,6 +26,20 @@ describe('explicit private toolset preparation', () => {
       }), install: jest.fn(), validate: jest.fn() };
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  it('refuses readiness if repeated captures drift, without publishing or repairing', async () => {
+    options.validate.mockResolvedValueOnce({ toolchainDigest: 'first', dependencyDigest: 'same' })
+      .mockResolvedValueOnce({ toolchainDigest: 'second', dependencyDigest: 'same' });
+    await expect(prepareToolset(options)).rejects.toThrow('changed before readiness');
+    expect(fs.existsSync(path.join(root, 'ready.json'))).toBe(false);
+    expect(options.validate).toHaveBeenCalledTimes(2);
+  });
+  it('offers truthful setup help without preparing anything', () => {
+    expect(parsePrepareArgs(['--help'])).toEqual({ help: true });
+    const result = execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/local-ci/toolset-prepare.js'), '--help'], { cwd, encoding: 'utf8' });
+    expect(result).toContain('downloads pinned tools');
+    expect(result).not.toContain('Prepared private toolset');
+    expect(fs.existsSync(root)).toBe(false);
+  });
   it('real CLI retires changed-manifest ready tools and permits ordinary preparation again', async () => {
     execFileSync('/usr/bin/git', ['init', '-q', cwd]);
     root = path.join(cwd, '.git/ex02-toolset'); options.toolRoot = undefined;
@@ -183,7 +197,7 @@ print(json.dumps([vision.VALUE,sys.pycache_prefix]))`;
     expect(JSON.parse(fs.readFileSync(path.join(root, 'ready.json'), 'utf8')).sourceDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(fs.statSync(root).mode & 0o777).toBe(0o700);
     expect(fs.existsSync(path.join(root, 'prepare.lock'))).toBe(false);
-    expect(options.validate).toHaveBeenCalledTimes(1);
+    expect(options.validate).toHaveBeenCalledTimes(2);
   });
   it.each(['verify', 'install', 'validate'])('does not publish ready when %s fails', async step => {
     options[step].mockRejectedValue(new Error('fixture failure'));

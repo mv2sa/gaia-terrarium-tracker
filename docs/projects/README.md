@@ -61,6 +61,7 @@ tracker for the relevant project.
 | Timelapse Stabilization | Default-on selective render-stage 2D stabilization for timelapses using existing frame selections. | Current | Default-on selective render-stage stabilization exists with explicit opt-out/fallback; it is not retired automated CV analysis. | 2026-10-27 | [Project Timelapse Stabilization](project-timelapse-stabilization.md) |
 | Timelapse Visual Polish | Consistent Timelapse action links and compact, balanced collapsed date-range controls. | Current | Timelapse action links and compact custom-range disclosure styling remain implemented. | 2026-10-27 | [Project Timelapse Visual Polish](project-timelapse-visual-polish.md) |
 | Trends Theme Accents | Resolve #970 empty trends pill and align #971 timeline theme accents and heading tokens. | Current | Current Trends controls and Timeline theme-accent styling include the delivered corrections. | 2026-10-27 | [Project Trends Theme Accents](project-trends-theme-accents.md) |
+| Turnkey Delivery | Reliable, efficient repository-owned validation, source delivery and image-only rollout tooling. | Current | Repository-owned setup, receipt-aware source delivery, release identity planning and image-only deployment commands are implemented. | 2026-10-31 | [Project Turnkey Delivery](project-turnkey-delivery.md) |
 <!-- project-index:end -->
 
 ## Maintenance contract
