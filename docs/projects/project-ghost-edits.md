@@ -3,10 +3,10 @@ project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
 availability: "current"
-availability_note: "3.16.13 remains deployed; the 3.16.14 recovery image is published but not deployed; device acceptance is pending."
-current: "3.16.14 dual-architecture image published and verified; app-only rollout awaits authorized guarded tooling."
-next: "Obtain guarded rollout tools; capture a fresh target baseline, deploy app-only, then request physical Firefox Android acceptance."
-updated: "2026-10-30"
+availability_note: "3.16.14 is deployed and independently verified; physical Firefox Android acceptance remains pending."
+current: "3.16.14 app-only rollout and independent postchecks complete; physical Firefox Android acceptance pending."
+next: "Owner verifies Trends recovery and warning attribution on physical Firefox Android; keep #969 open until acceptance."
+updated: "2026-10-31"
 ---
 
 # Ghost Edits — issue #969
@@ -552,3 +552,41 @@ identity, seal or rollback evidence was reused. Obtain the currently authorized 
 tooling before capturing a fresh live baseline and creating new target/digest-bound review, approval
 and one-use seal. Until then, do not run the generic build-and-deploy command or change the live
 installation. Issue #969 remains open for the Owner's physical Firefox Android acceptance.
+
+## 2026-10-31 — 3.16.14 app-only rollout and independent verification
+
+Publication closeout PR #1017 merged as `ee0afa20c051802f1c1d50dc0c88b77918f5ef4e`.
+Fresh private rollout tooling was built for the published 3.16.14 target; no prior deployment
+helper, approval, seal, baseline or rollback evidence was reused. Independent security review
+required and then approved corrections for complete writes, curl configuration isolation and
+candidate rendering of both Compose interpolation and service `env_file`. Parent verification
+passed all 30 guard tests and the production read-only dry-run. The exact reviewed guard hash was
+`97fedb0ed551c60687eb65181d64779886456e5381ba1295ae444a165ed16bd6`; the fresh baseline hash was
+`ccb1d8c9ff8d5f34fafc3a34c5b358379518232aa496fbf41f4d4f8e0917b7a3`.
+The corrected candidate render binding was
+`1a7f7c4f87d41875e96c054d5374abd8362f0df79f932a4ad28e1d8e25903756`; the baseline's older
+preview field was unused historical metadata, not current acceptance evidence.
+
+After fresh explicit Owner approval of that exact guard, baseline, image and app-only scope,
+new target-bound approval/review records and a one-use seal were created. The seal was consumed
+and the app-only apply executed once. Only `TERRARIUM_IMAGE_REF` changed in the private `.env`;
+the rollback copy and every unrelated configuration byte were independently verified. No generic
+build/deploy command, data/schema rewrite, sensor/hardware/provider change or other held operation ran.
+
+The guard's postcheck timed out because it assumed container `Image` would be the child config
+digest. This Docker image store instead reports the index digest there. The transaction journal
+remains **FAILED** and was not rewritten or retried. Independent read-only verification used the
+running container's `ImageManifestDescriptor` to bind its actual selected linux/amd64 manifest to
+the approved index and config. Registry index and child-manifest byte hashes were recomputed;
+the chain exactly matches the published identities above.
+
+At `2026-10-31T01:05:11.162Z`, independent checks confirmed API version **3.16.14**, source
+`2e9551280a1d572057e1552cab89bb70181c12f3`, format **2**, running/healthy, **zero restarts**,
+user `10001:10001`, **nine mounts**, unchanged mount/port/network fingerprints and MTU **1280**.
+Private independent-postcheck evidence SHA-256:
+`b43c75b1ff497e8b79715dd0502daa8881df8859ce2ae05b631ef9c6dc65b659`.
+The failed journal and separate successful verification remain retained together; the original
+guard postcheck is not reported as passing. The unrelated splash-test edit remains preserved.
+
+Issue #969 stays open. Physical Firefox Android verification of warning attribution and Trends
+loading/recovery remains the Owner's acceptance step; deployment and automation do not substitute.
