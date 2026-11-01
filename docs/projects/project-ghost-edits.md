@@ -4,9 +4,9 @@ description: "Resolve #969 false unsaved-change warnings while preserving genuin
 status: active
 availability: "current"
 availability_note: "3.16.14 is deployed; false draft warnings recurred on Firefox Android 159.0 after background/resume."
-current: "Independent review and 24 browser cases pass; exact full gate retry follows a corrected attribute-order-sensitive form assertion."
-next: "Merge reviewed gated source, reserve/publish and deploy app-only; retain repeated physical Firefox Android Owner acceptance."
-updated: "2026-10-31"
+current: "PR #1023 merged after independent review and 42/42 local gates; 3.16.15 reserved for app-only delivery."
+next: "Gate and merge the reservation, publish immutable dual images, deploy app-only and retain repeated physical Android acceptance."
+updated: "2026-11-01"
 ---
 
 # Ghost Edits — issue #969
@@ -639,8 +639,8 @@ diagnosis only; exact full acceptance still requires the repository-controlled t
 | Milestone | State | Evidence / next action |
 | --- | --- | --- |
 | GE-R1 Ownership correction and regressions | Complete | Source, review corrections and all 24 parent Chromium/Firefox/mobile-sized Firefox cases verified. |
-| GE-R2 Independent review and exact integrated gate | In progress | Final independent review approves unchanged production; exact full gate retry remains owed. |
-| GE-R3 Merge and app-only milestone delivery | Pending | Fresh release/identity/rollout evidence; retain rollback and unchanged operational holds. |
+| GE-R2 Independent review and exact integrated gate | Complete | Final independent review approves; exact candidate passes all 42 blocking local commands and all visual stages. |
+| GE-R3 Merge and app-only milestone delivery | In progress | Source PR #1023 merged; 3.16.15 reserved. Reservation gates, publication and fresh image-only rollout remain owed. |
 | GE-R4 Repeated physical Owner acceptance | Pending | Firefox Android 159.0 with built-in autofill, two fresh untouched browse/resume/reload lifecycles and genuine-draft control. |
 
 Completion hooks are supported, but this runtime exposes no guaranteed five-minute scheduled status
@@ -730,3 +730,38 @@ without the new policy attributes. The same `novalidate` contract is now asserte
 DOM, without dropping validation or changing production. No full receipt was published, and browser/
 visual stages skipped by the failing gate are not claimed as passing. Final exact acceptance remains
 required on this test/documentation-bearing candidate before source delivery.
+
+## 2026-11-01 — gated correction merge and 3.16.15 reservation
+
+The exact final source tree `cee2ad6c991cbeeae9aad21b65bc9cf0548c0a29` passed all **42 blocking
+commands** in 39.43 minutes, including frontend coverage, the full Node corpus, Python, browser
+journeys and every blocking visual suite. Receipt run `30460d5b-3944-4ca3-8d3e-276521396675` is
+retained privately; receipt SHA-256 `ac14c9f06f8b1f0ad838dee7fdd5a967bde4708b6b17daf7a53ae4cc1e88be5e`
+and log SHA-256 `2f908afbf66d06b9c09f4341380148f56cb720042f2394278f9cbc22b938590d` bind the evidence.
+Final independent Opus review approved the unchanged production bytes with no remaining P1/P2
+finding; its terminal report is retained with exact-head local provenance, not a GitHub approval.
+
+[PR #1023](https://github.com/mv2sa/terrarium-tracker/pull/1023) merged as
+`c893ee22567fe54ef8a0819f4aa5738eef70ab6c`; its tree exactly equals the accepted source tree.
+The merge used the required command-scoped author/committer identity and ordinary pre-push hooks.
+GitHub returned no check-runs/status contexts; its private-repository plan exposes neither classic
+protection nor rulesets. This is explicit operator-attested local assurance, not a hosted or
+protected-check pass. The repository delivery worker strips the design-review assertion and could
+not reuse this valid receipt, so standard Git/GitHub handoff retained the same hooks, review and
+acceptance rather than altering tooling, policy or configuration.
+
+The primary checkout was fast-forwarded with its unrelated splash-test bytes unchanged. Both
+provably merged source/integration branches were deleted without force; the clean external
+checkout continues on the release-reservation branch. The official release CLI checked 3.16.15
+unused in both namespaces, then appended exactly one reservation for the merged source above.
+All earlier ledger bytes are preserved. This is reservation only: no new image is published or
+running. The reservation/documentation candidate needs its own exact local gate and independent
+metadata review before merge, followed by immutable dual-image publication and fresh app-only
+deployment review/verification. Existing operational holds remain unchanged; #969 stays open for
+repeated physical Firefox Android 159.0 acceptance with built-in autofill enabled.
+
+The first reservation gate stopped in structure at the rename inventory: the new corrective PR
+link raised this tracker's retained internal GitHub URL occurrences from two to three. The exact
+manifest count/rationale now includes #1023; no link/history, classification boundary or operational
+hold was removed. Parent checks pass the rename inventory and 147 focused release-policy tests.
+The four-file reservation candidate requires refreshed metadata review and the exact full gate.
