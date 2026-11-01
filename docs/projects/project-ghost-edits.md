@@ -3,9 +3,9 @@ project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
 availability: "current"
-availability_note: "Corrected 3.16.15 images are published; 3.16.14 remains deployed pending a reviewed mutable-mount guard correction."
-current: "3.16.15 published; mount guard passes focused/engine evidence and independent security review; exact local gate pending."
-next: "Gate and merge mount-identity support, deploy the pinned app-only image with fresh approval, then verify and retain physical acceptance."
+availability_note: "Corrected 3.16.15 is deployed and independently verified; repeated physical Firefox Android acceptance remains pending."
+current: "3.16.15 app-only rollout verified healthy with retained rollback evidence; physical Owner acceptance remains pending."
+next: "Repeat fresh Firefox Android untouched browse/resume/reload and genuine edit/revert checks across two page lifecycles; keep #969 open."
 updated: "2026-11-01"
 ---
 
@@ -640,7 +640,7 @@ diagnosis only; exact full acceptance still requires the repository-controlled t
 | --- | --- | --- |
 | GE-R1 Ownership correction and regressions | Complete | Source, review corrections and all 24 parent Chromium/Firefox/mobile-sized Firefox cases verified. |
 | GE-R2 Independent review and exact integrated gate | Complete | Final independent review approves; exact candidate passes all 42 blocking local commands and all visual stages. |
-| GE-R3 Merge and app-only milestone delivery | In progress | Source/reservation merged and 3.16.15 published; mutable-mount guard correction precedes fresh app-only rollout. |
+| GE-R3 Merge and app-only milestone delivery | Complete | Reviewed/gated source, reservation and guard merged; pinned 3.16.15 deployed once and independently verified with rollback evidence. |
 | GE-R4 Repeated physical Owner acceptance | Pending | Firefox Android 159.0 with built-in autofill, two fresh untouched browse/resume/reload lifecycles and genuine-draft control. |
 
 Completion hooks are supported, but this runtime exposes no guaranteed five-minute scheduled status
@@ -871,3 +871,106 @@ tuples accepted and all five prior tuples refused with `SOURCE_CONTRACT_MISMATCH
 closure, canary and ownership checks pass 229 tests across ten suites. No evidence citation, feature
 flag, enrollment record or operational hold changed. The failed gate produced no receipt; the
 complete reviewed candidate still needs fresh exact full acceptance before merge and live rollout.
+
+## 2026-11-01 — guard merge and fresh rollout admission
+
+The exact integrated guard tree `d7b13c012f03a927487a320a467551e328d72f28` passed all 42 blocking
+commands in 37.93 minutes, including browser and visual gates. Receipt run
+`8fbe03c2-2f66-40a4-946a-169de4786c35` SHA-256
+`fee484b96aa7da02dc0edc36edf321441ddd3d52f5f67e2e1accecc76a5c2435` and log SHA-256
+`cdba54e16744110ee70c652d6d8132dbf01b82211276577430f5792869d911f7` are retained with the actual
+security, inventory/documentation and catalog-only binding reviews. PR #1025 merged as
+`71fb704086af3771f7d6786e303013ab5fde9a89`, exactly matching that accepted tree. Both command-scoped
+commit identities are correct; standard hooks and the local gate receipt were preserved. The primary
+checkout advanced without changing the unrelated splash-test bytes, and provably merged guard
+branches were removed without force. This tooling merge leaves the published application unchanged.
+
+Fresh planning then refused a group-writable user-installed Buildx binary. The Owner explicitly
+authorized only its group-write removal (`775` to `755`); the parent verified unchanged executable
+bytes, with no Docker configuration/data/ACL/service changes. Strict tooling checks remain intact.
+The next plan reached runtime-envelope verification and refused before retaining a plan or consuming
+authority. Read-only diagnosis is isolating that mismatch; no application activation or environment
+replacement occurred. A fresh independent target-bound review/approval and runtime verification
+remain required, and repeated physical Android acceptance is still separate.
+
+The exact runtime mismatch was only `TZ`: configured `America/Los_Angeles`, running `Etc/UTC`.
+The Owner chose to retain Los Angeles and explicitly authorized a narrow same-image baseline
+restart, rather than changing `.env` or relaxing drift verification. Independent operational review
+approved its pinned current-image/config/environment manifest. Immediate prechecks matched the
+manifest, and the fixed Compose command recreated only `app` with `--no-build --no-deps --pull never`.
+Parent postchecks confirm healthy 3.16.14, the unchanged source/image/format, zero restarts, non-root,
+MTU 1280, only TZ changed in the container environment, unchanged `.env` bytes, and all nine host/
+actual-container mount identities and ACLs unchanged. This is timezone reconciliation, not 3.16.15
+deployment, and grants no unrelated schedule/hardware/data operation.
+
+The read-only compatibility probe also refuses four historical backup directories beside the
+active format marker. The Owner authorized inspection and a narrowly reviewed archive move only
+if complete and unreferenced, with no deletion, care rewrite, ACL change or weakened probe. Read-only
+inspection and parent hashes classify their 9/12/6/6 files as superseded release/report/telemetry/
+browser-test backup and rollback artifacts; no symlinks, special files or pending writes were found.
+The active format marker is unchanged. Known repository, environment, service/schedule and mount
+references do not use these directories; broader privileged-host reference assumptions remain
+explicit. A bounded dry-run/default, same-filesystem rename artifact and synthetic tests are being
+prepared for independent review before moving anything. Historical archive bytes and metadata must
+remain intact. Fresh 3.16.15 plan/review/one-use approval remains required afterward.
+
+The archive mover passed 23 synthetic tests, then parent review removed its root execution branch.
+Independent operational review approved a two-stage operation: initialize only the newly created
+empty archive root using a CHOWN-only, read-only-root/networkless helper, then run the fixed mover
+as `10001:10001` with all capabilities dropped. A read-only capability check corrected the review's
+root-listing assumption; parent-owned emptiness prechecks and non-root postchecks preserve the
+invariant without adding DAC capabilities. A shared parent bind keeps renames on one mount.
+
+The full dry-run verified four eligible directories without moving them. The explicit apply then
+renamed those directories to sibling `data/evergreen-installation-history`, preserving all 33
+file hashes/inodes, ownership and modes. Independent read-only post-verification confirms all
+four archived directories match their exact preflight manifests, the active marker is unchanged,
+and the original nine mount-root/ancestry metadata and `.env` bytes are unchanged. The first wrapper
+attempt had a syntax error before executing any operation; the corrected wrapper performed one
+actual apply. No deletion, care record rewrite, existing ACL change or automatic recovery occurred.
+
+Fresh repository-owned planning now passes for 3.16.14 to immutable 3.16.15, format 2. Both positive
+read-only compatibility state hashes agree, all nine mutable mount boundaries are bound, and the
+configured health deadline is 170 seconds. The exact plan and implementation hashes, independent
+target-bound review and one-use approval remain private. Deployment is not yet claimed while that
+review is pending; original source/image, environment-byte preservation and operational holds remain.
+
+## 2026-11-01 — reviewed 3.16.15 rollout verified; physical acceptance remains open
+
+Independent security review approved the fresh exact plan and implementation under `image-only-app`.
+The retained operator-attested terminal report is bound to that plan; no GitHub or cryptographic
+review claim is implied. The repository CLI approved once and applied once, preserving the original
+environment preimage and spent authorization. Apply reached terminal `verified`, and a separate
+read-only CLI verification plus parent checks confirm:
+
+- **Version/revision:** 3.16.15 / `c893ee22567fe54ef8a0819f4aa5738eef70ab6c`, format 2.
+- **Runtime:** healthy, non-root `10001:10001`, zero restarts, original nine bind mounts and MTU 1280.
+- **Identity:** the immutable index and selected amd64 manifest match the published proof. This
+  engine reports the index in `container.Image`; the selected platform descriptor/config is
+  independently verified, not confused with that index. An initial parent check assumed a config
+  digest there and was corrected to the existing reviewed containerd identity contract.
+- **Configuration:** all non-image `.env` bytes and Compose bytes preserved. The separate earlier
+  Owner-approved timezone reconciliation is retained; this image-only update keeps Los Angeles.
+- **Recovery:** prior immutable 3.16.14 image, exact environment preimage, reviewed plan/report,
+  consumed one-use approval and verified durable journal remain privately retained. No production
+  rollback, migration, care rewrite, provider/hardware activation or unrelated held operation ran.
+
+Deployment evidence and hashes remain in the private operation record, outside the cleaned source
+worktree. Source/release/guard reviews and exact-gate receipts remain valid for their respective
+candidates; final delivery documentation has its own review/gate/merge. Unknown-ownership rehearsal
+resources and the unrelated primary splash-test edit are preserved, never force-cleaned.
+
+### Required repeated physical acceptance
+
+Issue #969 stays open. On the physical Firefox Android device, retain built-in autofill and first
+load a fresh page showing **3.16.15**. Without opening editors, browse Overview, Timeline, Trends
+and Settings; background/resume the app, then address-bar reload Overview and Trends. Repeat this
+untouched sequence across **two fresh page lifecycles**, confirming no native leave prompt or
+unsaved-draft diagnostic. Pair it with a genuine visible edit: verify reload/navigation protection,
+then revert/discard that edit and verify clean reload. Report any recurrence's exact finite toast,
+view and lifecycle steps, without credentials, care records or private screenshots.
+
+The parent verified 24 Chromium/desktop Firefox/mobile-sized Firefox browser cases, including
+synthetic hidden events/resume, real native navigation, trusted label/keyboard changes and genuine
+hidden/detached draft retention. This is not Android GeckoView/password-manager event acceptance;
+the original physical input/event source remains a hypothesis until repeated Owner testing.
