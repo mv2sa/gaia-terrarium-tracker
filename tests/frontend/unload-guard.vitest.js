@@ -4,6 +4,7 @@ import {
   beginAccountOperation,
   blockingReasons,
   installUnloadGuard,
+  recordLastBlock,
   consumeLastUnloadBlock,
   showLastUnloadBlockDiagnostic
 } from '../../public/app/core/unload-guard.js';
@@ -203,5 +204,86 @@ describe('unload-guard', () => {
     expect(showToast).not.toHaveBeenCalled();
 
     expect(() => showLastUnloadBlockDiagnostic(null)).not.toThrow();
+  });
+
+  it('persists and consumes allowlisted diagnostic fields including surface, source, connected, and visible', () => {
+    recordLastBlock({
+      surface: 'native-unload',
+      draftSurface: 'account',
+      owner: 'settings',
+      reason: 'draft-present',
+      fieldRole: 'password',
+      lifecycle: 'edit',
+      source: 'pointer',
+      connected: false,
+      visible: false,
+      names: ['unsaved-field-draft']
+    });
+
+    const record = consumeLastUnloadBlock();
+    expect(record).toMatchObject({
+      surface: 'native-unload',
+      draftSurface: 'account',
+      owner: 'settings',
+      reason: 'draft-present',
+      fieldRole: 'password',
+      lifecycle: 'edit',
+      source: 'pointer',
+      connected: false,
+      visible: false,
+      names: ['unsaved-field-draft']
+    });
+
+    // Verify diagnostic toast shows extended diagnostic when known fields exist
+    sessionStorage.setItem('gaia:last-unload-block', JSON.stringify({
+      surface: 'native-unload',
+      draftSurface: 'account',
+      owner: 'settings',
+      reason: 'draft-present',
+      fieldRole: 'password',
+      lifecycle: 'edit',
+      source: 'pointer',
+      connected: false,
+      visible: false,
+      names: ['unsaved-field-draft'],
+      at: new Date().toISOString()
+    }));
+    const showToast = vi.fn();
+    showLastUnloadBlockDiagnostic({ actions: { showToast } });
+    expect(showToast).toHaveBeenCalledWith(
+      'Refresh was blocked by: unsaved-field-draft (settings/draft-present/password/edit) [account/pointer/hidden/detached]',
+      'warning'
+    );
+
+    // Verify storage sanitizes unknown fields and redacts secrets
+    recordLastBlock({
+      surface: 'unknown-surface-fallback',
+      draftSurface: 'totally-invalid-surface',
+      owner: 'unknown-owner-fallback',
+      reason: 'unknown-reason-fallback',
+      fieldRole: 'unknown-role-fallback',
+      lifecycle: 'unknown-lifecycle-fallback',
+      source: 'unknown-source-fallback',
+      connected: 'not-a-bool',
+      visible: 'not-a-bool',
+      names: ['invalid-guard-name', 'unsaved-field-draft'],
+      secretKey: 'SUPER_SECRET_VALUE'
+    });
+
+    const sanitized = consumeLastUnloadBlock();
+    expect(sanitized).toMatchObject({
+      surface: 'native-unload',
+      draftSurface: 'unknown',
+      owner: 'settings',
+      reason: 'unsaved-changes',
+      fieldRole: 'unknown',
+      lifecycle: 'active',
+      source: 'unknown',
+      connected: true,
+      visible: true,
+      names: ['unsaved-field-draft']
+    });
+    expect(sanitized).not.toHaveProperty('secretKey');
+    expect(JSON.stringify(sanitized)).not.toContain('SUPER_SECRET_VALUE');
   });
 });

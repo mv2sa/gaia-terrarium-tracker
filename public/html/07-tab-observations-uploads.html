@@ -4,7 +4,7 @@
           </header>
           <div class="timeline-toolbar" role="group" aria-label="Timeline tools">
             <div class="timeline-toolbar-actions">
-              <input type="file" id="file-input" name="photo" accept="image/jpeg" multiple hidden>
+              <input type="file" id="file-input" name="photo" accept="image/jpeg" multiple hidden data-draft-policy="fields" data-draft-owner="observations" data-draft-surface="uploads">
               <button id="btn-caretaker-toggle" class="btn secondary small" type="button" aria-haspopup="dialog" aria-controls="caretaker-modal">
                 <span class="icon ph ph-notepad" aria-hidden="true"></span> Caretaker Log
               </button>
@@ -23,7 +23,7 @@
           <p id="timeline-status" class="visually-hidden" role="status" aria-live="polite"></p>
           <div class="timeline-refresh-controls"><button type="button" class="btn secondary" data-timeline-refresh hidden>Retry</button></div>
           <div class="caretaker-note-status" data-caretaker-note-status hidden></div>
-          <div id="caretaker-modal" class="caretaker-modal" role="dialog" aria-modal="true" aria-labelledby="caretaker-modal-title" hidden>
+          <div id="caretaker-modal" class="caretaker-modal" role="dialog" aria-modal="true" aria-labelledby="caretaker-modal-title" data-draft-policy="semantic" data-draft-owner="observations" data-draft-surface="observations" hidden>
             <div class="glass-card caretaker-modal-card">
               <div class="caretaker-modal-header">
                 <h3 id="caretaker-modal-title" class="caretaker-modal-title" tabindex="-1">

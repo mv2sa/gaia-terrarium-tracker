@@ -1,6 +1,7 @@
 import { appState as defaultAppState } from '../../app-state.js';
 import { requirePorts } from '../../core/ports.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { bindTimelapseStabilizationPreference, syncTimelapseStabilizationPreference } from './timelapse-stabilization-controls.js';
 import { setTimelapsePlayerVisible } from './timelapse-player.js';
 
@@ -169,6 +170,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
       }
       const currentActiveTerrarium = ctx?.state?.activeTerrarium;
       const request = ++renderRequest;
+      const commitDraft = prepareFieldDraftCommit(document.getElementById('timelapse-controls-container'), { owner: 'timelapse' });
       if (ctx?.state) ctx.state.timelapseRenderRevision = (ctx.state.timelapseRenderRevision || 0) + 1;
       try {
         btnGenerateTimelapse.disabled = true;
@@ -199,6 +201,7 @@ export function bindTimelapseControls(ctx, ports, { signal } = {}) {
           setTimelapsePlayerVisible(false);
           const videoSelect = document.getElementById('timelapse-video-select');
           if (videoSelect) videoSelect.value = '';
+          commitDraft();
           services.showToast('Timelapse generation started!', 'info');
           services.checkRenderStatus();
         } else {

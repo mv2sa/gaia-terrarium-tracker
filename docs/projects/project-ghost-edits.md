@@ -1,11 +1,11 @@
 ---
 project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
-status: complete
+status: active
 availability: "current"
-availability_note: "3.16.14 is deployed and independently verified; physical Firefox Android acceptance complete."
-current: "Physical Firefox Android verification and acceptance complete; 3.16.14 deployed and verified; issue #969 closed."
-next: "None. Project complete; post-deployment monitoring continues in normal operations."
+availability_note: "3.16.14 is deployed; false draft warnings recurred on Firefox Android 159.0 after background/resume."
+current: "Independent review and 24 browser cases pass; exact full gate retry follows a corrected attribute-order-sensitive form assertion."
+next: "Merge reviewed gated source, reserve/publish and deploy app-only; retain repeated physical Firefox Android Owner acceptance."
 updated: "2026-10-31"
 ---
 
@@ -601,3 +601,132 @@ than hanging. Genuine drafts and unsaved edits continue to trigger protection as
 
 With physical-device acceptance confirmed following the verified 3.16.14 deployment, issue #969
 is closed and this project is complete.
+
+## 2026-10-31 — recurrence reopens physical acceptance
+
+The Owner withdrew the earlier successful acceptance as intermittent luck: **3.16.14** still
+prompts on **Firefox Android 159.0**, with Firefox built-in password autofill enabled. The reported
+sequence is untouched browsing across views, background/resume, then reload from Overview and
+Trends. The native confirmation is followed by the exact static diagnostic
+`unsaved-field-draft (generic-field/draft-present/text/edit)`. Issue #969 is reopened. Prior evidence
+and the historical acceptance record above are retained; neither proves this recurrence resolved.
+
+The diagnostic proves a text-like input in the global generic field guard, not a Trends control.
+Source inventory narrows initially hidden candidates to seven account fields (including three
+current-password controls) and four onboarding text fields; four resident-lifecycle inputs exist
+dynamically but were not opened in the reported sequence. Browser autofill/form restoration during
+resume is the leading hypothesis, not an observed device event trace. Independent Opus and Argon
+investigations agree that the opt-out document-wide heuristic and invisible lifecycle ownership are
+the structural issue. Their confident summaries do not substitute for executable or physical evidence.
+
+The Owner approved implementation, focused/full verification, independent review, necessary PRs and
+merges, documentation, app-only milestone deployment and safe cleanup. Existing operational holds
+remain unchanged. One clean external integration branch preserves the unrelated primary splash-test
+edit. The baseline passes 39 tests across four focused suites using borrowed dependencies for
+diagnosis only; exact full acceptance still requires the repository-controlled toolset.
+
+### Recurrence correction contract and milestones
+
+- Explicit inherited `fields`, `semantic` or `ignore` policies classify every shipped control.
+- Hidden/non-interactive controls cannot establish a new field draft; visible-created genuine drafts
+  remain protected after hiding/detachment until owner-scoped commit, discard or semantic reversion.
+- Ephemeral current-password fields exist only during visible reauthentication and do not represent
+  persisted-content drafts; independent account operations remain protected through reconciliation.
+- Finite source/lifecycle diagnostics contain no values, identities, URLs, credentials or care records.
+- Tests must cover ownership inventory, hidden browser-like events, background/resume and positive
+  genuine-draft controls. Desktop/mobile-sized automation does not replace Android acceptance.
+
+| Milestone | State | Evidence / next action |
+| --- | --- | --- |
+| GE-R1 Ownership correction and regressions | Complete | Source, review corrections and all 24 parent Chromium/Firefox/mobile-sized Firefox cases verified. |
+| GE-R2 Independent review and exact integrated gate | In progress | Final independent review approves unchanged production; exact full gate retry remains owed. |
+| GE-R3 Merge and app-only milestone delivery | Pending | Fresh release/identity/rollout evidence; retain rollback and unchanged operational holds. |
+| GE-R4 Repeated physical Owner acceptance | Pending | Firefox Android 159.0 with built-in autofill, two fresh untouched browse/resume/reload lifecycles and genuine-draft control. |
+
+Completion hooks are supported, but this runtime exposes no guaranteed five-minute scheduled status
+coverage without polling; no monitor subagent, recurring prompts or polling loop substitutes for it.
+
+Read-only delivery preflight initially found the running 3.16.14 container unhealthy and its version
+endpoint unresponsive within ten seconds. It recovered naturally during bounded diagnosis; parent
+checks confirmed healthy/failing-streak zero, zero restarts, and the expected 3.16.14 source/format
+identity. No restart, live data operation or configuration edit ran. Synchronous CPU saturation was
+observed during the stall, but its triggering workload is unconfirmed and is not silently included
+in this frontend correction. A fresh healthy baseline remains required before delivery.
+
+### Integrated source reconciliation
+
+The parent inspected and independently verified each completed source lane: 96 core tests across
+seven suites, 117 account tests across three suites, and 139 policy/dynamic/lifecycle tests across
+six suites. The inventory now uses the actual runtime resolver, scans all 120 shell controls
+unconditionally with source/generated parity, and exercises dynamic notes, measurements, lifecycle
+and Overview cohort renderers through mocked real feature controllers. Credentials are inert
+templates until visible reauthentication, preserve exact bytes, and are wiped/unmounted on step
+changes; account operations remain protected independently.
+
+The first core delivery retained legacy ID exclusions and a jsdom-specific bypass; the parent
+rejected both despite passing tests. Corrections removed them, added real render-geometry admission,
+and exposed finite source/visibility/connected attribution. A later duplication trim removed
+accidental bundle growth without changing budgets or required behavior.
+
+Residual asynchronous save callbacks initially rebaselined whole current sections and could erase
+newer edits. The parent replaced those callbacks with captured owner/session/value-bound commits:
+diagnostics cleans only submitted feedback, timelapse only the submitted control panel after its
+current-context response, and restore only its file/mode controls. Seven new regressions include
+actual deferred diagnostics decoding and same-count replacement File identity; the associated
+four-suite path passes 72 tests. These paths run against synthetic data only, never live restore.
+
+The integrated build passes at **637,475/637,952 bytes JS** and **168,174/171,008 bytes CSS**;
+dead-code, architecture, complexity, HTML lint, documentation and test-hygiene checks pass. The
+qualified worktree-private toolset and repository hooks are ready, with source manifests unchanged.
+Parent browser verification passes all **18 cases** in 2.1 minutes across Chromium, desktop Firefox
+and mobile-sized Firefox. They cover synthetic hidden-field/resume events, actual native navigation,
+genuine hidden draft retention/reversion and actual lazy credential controller mounting/reopening.
+Their synthetic events are not a reproduced GeckoView autofill trace. Independent review, the exact
+full local gate, merge and new deployment remain owed at this record.
+
+### Independent review corrections
+
+The first integrated independent review requested four P2 corrections: completion was wired only
+to legacy restore rather than the live staged/protected flow; same-target interactions without blur
+could retain stale clean baselines; async success retained newer text but failed to advance its
+committed baseline; and pending-account/export/lifecycle dynamic inventory states were incomplete.
+No P1 or new credential/diagnostic privacy finding was reported. Approval is not yet granted.
+
+Parent regressions first failed for the same-target pointer case and actual diagnostics A/B/C
+baseline sequence; an additional no-blur focus case also failed before its correction. New
+pointer/focus boundaries recapture only clean state, and successful current-session commits advance
+the submitted baseline while keeping differing newer values dirty. The corresponding seven-suite
+path now passes 175 tests. The pending-operation selector is intentionally ignored as navigation
+context, not persisted content. A bounded live restore/inventory lane and trusted browser gesture
+regressions remain underway; no full gate or delivery is claimed for this intermediate state.
+
+The live restore correction now captures the exact file/mode fields on admitted staged/protected
+apply and abort, committing only authoritative success and retaining interrupted or pending
+completion. The parent verified 273 tests across the associated 12 suites, then added protected
+job/context fencing and an actual deferred-context regression; its final five-suite path passes
+103 tests. Backup export choices are explicitly ignored as action selection, not content drafts,
+without changing their independent active-operation protection. Dynamic inventory now includes
+pending account controls, backup choices and lifecycle bodies mounted under shipped fragment roots.
+The rebuilt integrated JS is **627,830/637,952 bytes**, with CSS unchanged. Re-review of these four
+corrections is underway; exact full acceptance and physical Android validation remain distinct.
+
+The second review confirmed those corrections but reproduced a remaining async-baseline variant:
+reverting/refocusing cleanly during response decoding replaced the gesture metadata token and
+incorrectly invalidated an otherwise current save. The parent first reproduced the failure, then
+separated owner/lifetime tokens from gesture attribution. Ordinary refocus retains the lifetime;
+explicit release/reset/teardown and policy/owner/root replacement invalidate it. The final six-suite
+path passes 82 tests, including explicit-release fencing and actual diagnostics refocus-before-body
+completion. The prior controlled full gate was deliberately interrupted on this source correction
+and produced no receipt; two legacy idle-positive fixture failures observed before interruption
+were corrected with explicit field policies/rendered injection, without changing their assertions.
+The rebuilt JS is **628,201/637,952 bytes**. Final risk-scoped re-review and fresh exact gate remain owed.
+
+The final independent risk-scoped review approved the unchanged production bytes with no remaining
+P1/P2 finding; the parent verified its core hash and reused still-valid focused evidence. Parent
+browser revalidation passes all 24 cases on the lifetime-corrected source. The fresh full gate then
+passed Node coverage (980 suites, 18,190 tests; existing skips retained), but one of 196 frontend
+suites failed because an old test required the exact `<form id="baseline-form" novalidate>` tag
+without the new policy attributes. The same `novalidate` contract is now asserted through the parsed
+DOM, without dropping validation or changing production. No full receipt was published, and browser/
+visual stages skipped by the failing gate are not claimed as passing. Final exact acceptance remains
+required on this test/documentation-bearing candidate before source delivery.

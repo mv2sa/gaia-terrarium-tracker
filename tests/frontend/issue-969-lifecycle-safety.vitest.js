@@ -15,7 +15,7 @@ let stop;
 let confirm;
 
 beforeEach(() => {
-  document.body.innerHTML = '<div id="sensor-assignment-section"><div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"><button id="btn-save-sensor-map">Save</button></div></div>';
+  document.body.innerHTML = '<div id="sensor-assignment-section" data-draft-policy="semantic" data-draft-owner="sensors" data-draft-surface="sensors"><div id="sensor-assignment-body"></div><div id="sensor-assignment-actions"><button id="btn-save-sensor-map">Save</button></div></div>';
   appState.demoModeActive = false;
   appState.activeTerrarium = 'synthetic';
   appState.terrariumsRegistry = [{ id: 'synthetic', name: 'Synthetic', role: 'enclosure' }];
@@ -109,7 +109,7 @@ it('does not invent dirty state after a clean sensor reload fails', async () => 
 });
 
 it('native Settings attribution identifies the actual static dirty form owner', () => {
-  document.body.innerHTML += '<form id="baseline-form"><input id="schedule-input" value="08:00"></form>';
+  document.body.innerHTML += '<form id="baseline-form" data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings"><input id="schedule-input" value="08:00"></form>';
   markSettingsFormClean('enclosureBaseline');
   document.getElementById('schedule-input').value = '09:00';
   registerUnloadGuard('settings-unsaved', () => isSettingsFormDirty('enclosureBaseline'), settingsBlockDetails);

@@ -232,7 +232,21 @@ async function setupGhostEditsFixture(page, options = {}) {
     });
 
     if (url.pathname === '/api/auth/status') {
-      return fulfillJson({ enabled: false, role: 'owner' });
+      return fulfillJson(options.authStatus || { enabled: false, role: 'owner' });
+    }
+
+    if (url.pathname === '/api/auth/accounts') {
+      return fulfillJson(options.accountRoster || {
+        authority_revision: 1,
+        accounts: [
+          { id: 'owner-01', username: 'active-owner', role: 'owner', disabled: false, removed: false, revocation_pending: false },
+          { id: 'keeper-01', username: 'eligible-keeper', role: 'keeper', disabled: false, removed: false, revocation_pending: false }
+        ]
+      });
+    }
+
+    if (url.pathname === '/api/auth/reauth/password') {
+      return fulfillJson({ ok: true, grant: 'test-grant-123', expires_at: new Date(Date.now() + 60000).toISOString() });
     }
 
     if (url.pathname === '/api/terrariums') {
@@ -401,40 +415,36 @@ async function tryNavigateTab(page, tabId, { expectBlocked = false, fromTab = 't
 }
 
 async function tryReloadWithDialogCheck(page, { expectBlocked = false, timeout = 10000 } = {}) {
-  // Ensure document has trusted user activation
+  // Ensure document has trusted user activation before native reload
   await page.locator('body').click({ position: { x: 10, y: 10 } });
 
-  let dialogFired = false;
-  let dialogType = null;
-  let dialogMessage = null;
-
   if (expectBlocked) {
-    let dialogResolve;
-    const dialogReceived = new Promise(resolve => { dialogResolve = resolve; });
+    // Install dialog listener BEFORE triggering navigation/reload
+    const dialogPromise = page.waitForEvent('dialog', { timeout });
 
-    const dialogHandler = async dialog => {
-      dialogFired = true;
-      dialogType = dialog.type();
-      dialogMessage = dialog.message();
-      // Dismiss dialog to abort reload and preserve DOM state
-      await dialog.dismiss().catch(() => {});
-      dialogResolve();
-    };
+    // Use native location reload/assign so Firefox does not bypass beforeunload
+    const reloadPromise = page.evaluate(() => {
+      window.location.assign(window.location.href);
+    }).catch(err => {
+      if (err && /execution context was destroyed|target closed|navigating frame was detached/i.test(err.message)) {
+        return null;
+      }
+      throw err;
+    });
 
-    page.once('dialog', dialogHandler);
+    const dialog = await dialogPromise;
+    const dialogType = dialog.type();
+    const dialogMessage = dialog.message();
 
-    // Starting reload will trigger beforeunload
-    const reloadPromise = page.reload({ timeout }).catch(err => err);
-
-    // Explicit bounded event synchronization
-    await Promise.race([
-      dialogReceived,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out waiting for expected beforeunload dialog')), timeout))
-    ]);
-
+    // Dismiss dialog to abort reload and preserve DOM state
+    await dialog.dismiss().catch(err => {
+      if (err && /target closed|dialog was already dismissed/i.test(err.message)) {
+        return;
+      }
+      throw err;
+    });
     await reloadPromise;
 
-    expect(dialogFired).toBe(true);
     expect(dialogType).toBe('beforeunload');
     return { blocked: true, dialogType, dialogMessage };
   }
@@ -442,12 +452,27 @@ async function tryReloadWithDialogCheck(page, { expectBlocked = false, timeout =
   let unexpectedDialog = null;
   const unexpectedHandler = async dialog => {
     unexpectedDialog = dialog.type();
-    await dialog.dismiss().catch(() => {});
+    await dialog.dismiss().catch(err => {
+      if (err && /target closed|dialog was already dismissed/i.test(err.message)) {
+        return;
+      }
+      throw err;
+    });
   };
-  page.once('dialog', unexpectedHandler);
+  page.on('dialog', unexpectedHandler);
 
   try {
-    await page.reload({ timeout });
+    // Install navigation listener BEFORE triggering reload
+    const navPromise = page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout });
+    const reloadEval = page.evaluate(() => {
+      window.location.assign(window.location.href);
+    }).catch(err => {
+      if (err && /execution context was destroyed|target closed|navigating frame was detached/i.test(err.message)) {
+        return null;
+      }
+      throw err;
+    });
+    await Promise.all([navPromise, reloadEval]);
     expect(unexpectedDialog).toBeNull();
     await expect(page.locator('#app-loading-splash')).toBeHidden();
     return { blocked: false, dialogType: null };
@@ -468,6 +493,48 @@ async function ensureSectionExpanded(page, sectionId) {
   }
 }
 
+async function simulateTabBackground(page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('blur'));
+  });
+}
+
+async function simulateTabResume(page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    const pageshowEvt = typeof PageTransitionEvent === 'function'
+      ? new PageTransitionEvent('pageshow', { persisted: true })
+      : new Event('pageshow');
+    window.dispatchEvent(pageshowEvt);
+  });
+}
+
+async function auditDraftPolicy(page, selector, modulePath = '/app/core/field-drafts.js') {
+  return page.evaluate(async ({ targetSelector, moduleUrl }) => {
+    const { resolveDraftPolicy } = await import(new URL(moduleUrl, location.href).href);
+    const el = document.querySelector(targetSelector);
+    if (!el) return null;
+    return resolveDraftPolicy(el);
+  }, { targetSelector: selector, moduleUrl: modulePath });
+}
+
+async function auditTemplateDraftPolicy(page, templateId, selector, modulePath = '/app/core/field-drafts.js') {
+  return page.evaluate(async ({ targetTemplateId, targetSelector, moduleUrl }) => {
+    const { resolveDraftPolicy } = await import(new URL(moduleUrl, location.href).href);
+    const template = document.getElementById(targetTemplateId);
+    if (!template || !template.content) return null;
+    const el = template.content.querySelector(targetSelector);
+    if (!el) return null;
+    return resolveDraftPolicy(el);
+  }, { targetTemplateId: templateId, targetSelector: selector, moduleUrl: modulePath });
+}
+
 module.exports = {
   expect,
   test,
@@ -477,5 +544,9 @@ module.exports = {
   tryReloadWithDialogCheck,
   syntheticV8MapPadded,
   ensureSectionExpanded,
-  createDeferredQueue
+  createDeferredQueue,
+  simulateTabBackground,
+  simulateTabResume,
+  auditDraftPolicy,
+  auditTemplateDraftPolicy
 };

@@ -4,10 +4,29 @@
 const STORAGE_KEY = 'gaia:last-unload-block';
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 
-const ALLOWED_SURFACES = new Set(['native-unload', 'internal-confirm']);
+const ALLOWED_DRAFT_SURFACES = new Set([
+  'settings',
+  'sensors',
+  'overview',
+  'trends',
+  'observations',
+  'residents',
+  'weights',
+  'account',
+  'onboarding',
+  'lifecycle',
+  'reports',
+  'timelapse',
+  'backup-restore',
+  'diagnostics',
+  'uploads',
+  'unknown'
+]);
+const ALLOWED_SURFACES = new Set(['native-unload', 'internal-confirm', ...ALLOWED_DRAFT_SURFACES]);
+const ALLOWED_SOURCES = new Set(['focus', 'pointer', 'key', 'beforeinput', 'input', 'unknown']);
 const ALLOWED_OWNERS = new Set(['settings', 'sensors', 'generic-field', 'weights', 'backup-restore', 'reports', 'residents', 'observations', 'timelapse']);
 const ALLOWED_REASONS = new Set(['unsaved-changes', 'operation-in-flight', 'draft-present', 'navigation-blocked']);
-const ALLOWED_ROLES = new Set(['text', 'number', 'checkbox', 'select', 'textarea', 'schedule', 'settings-form', 'probe', 'dialog', 'unknown']);
+const ALLOWED_ROLES = new Set(['text', 'number', 'checkbox', 'select', 'textarea', 'schedule', 'settings-form', 'probe', 'dialog', 'password', 'unknown']);
 const ALLOWED_LIFECYCLES = new Set(['edit', 'review', 'loading', 'confirming', 'active', 'idle']);
 
 const KNOWN_GUARD_NAMES = new Set([
@@ -99,10 +118,14 @@ export function blockingReasons() {
  */
 export function recordLastBlock({
   surface = 'native-unload',
+  draftSurface = 'unknown',
   owner = 'settings',
   reason = 'unsaved-changes',
   fieldRole = 'unknown',
   lifecycle = 'active',
+  source = 'unknown',
+  connected = true,
+  visible = true,
   names = []
 } = {}, win = (typeof window !== 'undefined' ? window : null)) {
   try {
@@ -110,20 +133,30 @@ export function recordLastBlock({
     if (!storage || typeof storage.setItem !== 'function') return;
 
     const safeSurface = ALLOWED_SURFACES.has(surface) ? surface : 'native-unload';
+    const safeDraftSurface = ALLOWED_DRAFT_SURFACES.has(draftSurface)
+      ? draftSurface
+      : (ALLOWED_DRAFT_SURFACES.has(surface) ? surface : 'unknown');
     const safeOwner = ALLOWED_OWNERS.has(owner) ? owner : 'settings';
     const safeReason = ALLOWED_REASONS.has(reason) ? reason : 'unsaved-changes';
     const safeRole = ALLOWED_ROLES.has(fieldRole) ? fieldRole : 'unknown';
     const safeLifecycle = ALLOWED_LIFECYCLES.has(lifecycle) ? lifecycle : 'active';
+    const safeSource = ALLOWED_SOURCES.has(source) ? source : 'unknown';
+    const safeConnected = typeof connected === 'boolean' ? connected : true;
+    const safeVisible = typeof visible === 'boolean' ? visible : true;
     const safeNames = Array.isArray(names)
       ? names.filter(n => typeof n === 'string' && KNOWN_GUARD_NAMES.has(n)).slice(0, 10)
       : [];
 
     const record = {
       surface: safeSurface,
+      draftSurface: safeDraftSurface,
       owner: safeOwner,
       reason: safeReason,
       fieldRole: safeRole,
       lifecycle: safeLifecycle,
+      source: safeSource,
+      connected: safeConnected,
+      visible: safeVisible,
       names: safeNames,
       at: new Date().toISOString()
     };
@@ -153,6 +186,11 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
     let reason = 'unsaved-changes';
     let fieldRole = 'unknown';
     let lifecycle = 'active';
+
+    let draftSurface = 'unknown';
+    let source = 'unknown';
+    let connected = true;
+    let visible = true;
 
     if (rawReasons.includes('account-operation')) {
       owner = 'settings';
@@ -188,6 +226,10 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
           if (ALLOWED_REASONS.has(details.reason)) reason = details.reason;
           if (ALLOWED_ROLES.has(details.fieldRole)) fieldRole = details.fieldRole;
           if (ALLOWED_LIFECYCLES.has(details.lifecycle)) lifecycle = details.lifecycle;
+          if (ALLOWED_DRAFT_SURFACES.has(details.surface)) draftSurface = details.surface;
+          if (ALLOWED_SOURCES.has(details.source)) source = details.source;
+          if (typeof details.connected === 'boolean') connected = details.connected;
+          if (typeof details.visible === 'boolean') visible = details.visible;
         }
       } catch { /* Attribution failure must not weaken protection. */ }
     } else if (rawReasons.includes('resident-weights')) {
@@ -227,10 +269,14 @@ export function installUnloadGuard(win = (typeof window !== 'undefined' ? window
     }
     recordLastBlock({
       surface: 'native-unload',
+      draftSurface,
       owner,
       reason,
       fieldRole,
       lifecycle,
+      source,
+      connected,
+      visible,
       names: reasons
     }, win);
     event.preventDefault();
@@ -268,10 +314,16 @@ export function consumeLastUnloadBlock(storage) {
         names: safeNames,
         at: parsed.at,
         surface: ALLOWED_SURFACES.has(parsed.surface) ? parsed.surface : 'native-unload',
+        draftSurface: ALLOWED_DRAFT_SURFACES.has(parsed.draftSurface)
+          ? parsed.draftSurface
+          : (ALLOWED_DRAFT_SURFACES.has(parsed.surface) ? parsed.surface : 'unknown'),
         owner: ALLOWED_OWNERS.has(parsed.owner) ? parsed.owner : 'settings',
         reason: ALLOWED_REASONS.has(parsed.reason) ? parsed.reason : 'unsaved-changes',
         fieldRole: ALLOWED_ROLES.has(parsed.fieldRole) ? parsed.fieldRole : 'unknown',
-        lifecycle: ALLOWED_LIFECYCLES.has(parsed.lifecycle) ? parsed.lifecycle : 'active'
+        lifecycle: ALLOWED_LIFECYCLES.has(parsed.lifecycle) ? parsed.lifecycle : 'active',
+        source: ALLOWED_SOURCES.has(parsed.source) ? parsed.source : 'unknown',
+        connected: typeof parsed.connected === 'boolean' ? parsed.connected : true,
+        visible: typeof parsed.visible === 'boolean' ? parsed.visible : true
       };
     }
     return null;
@@ -301,7 +353,12 @@ export function showLastUnloadBlockDiagnostic(ctx, storage) {
     const surface = record.surface === 'internal-confirm' ? 'Navigation was interrupted by' : 'Refresh was blocked by';
     const blockers = record.names.join(', ') || 'an unnamed blocker';
     const attribution = [record.owner, record.reason, record.fieldRole, record.lifecycle].join('/');
-    const message = `${surface}: ${blockers} (${attribution})`;
+    const hasExtended = (record.draftSurface && record.draftSurface !== 'unknown')
+      || (record.source && record.source !== 'unknown');
+    const extra = hasExtended
+      ? ` [${record.draftSurface || 'unknown'}/${record.source || 'unknown'}/${record.visible ? 'visible' : 'hidden'}/${record.connected ? 'connected' : 'detached'}]`
+      : '';
+    const message = `${surface}: ${blockers} (${attribution})${extra}`;
     const showToast = ctx?.actions?.showToast || (typeof window !== 'undefined' ? window.showToast : null);
     if (typeof showToast === 'function') {
       showToast(message, 'warning');

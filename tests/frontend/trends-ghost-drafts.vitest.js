@@ -71,7 +71,7 @@ describe('Trends view controls ghost drafts regression (#969)', () => {
           </section>
         </div>
       </div>
-      <form id="unrelated-form">
+      <form id="unrelated-form" data-draft-policy="fields">
         <label for="positive-control-note">Keeper note</label>
         <input id="positive-control-note" type="text" value="Original note text">
       </form>
@@ -91,7 +91,7 @@ describe('Trends view controls ghost drafts regression (#969)', () => {
     ctx = createCtx();
     reloadSpy = vi.fn();
     uninstallGuard = installUnloadGuard(window);
-    cleanupIdle = bindIdleReturn(ctx, { reload: reloadSpy });
+    cleanupIdle = bindIdleReturn(ctx, { reload: reloadSpy, rendered: () => true });
     bind(ctx);
   });
 
@@ -209,7 +209,7 @@ describe('Trends view controls ghost drafts regression (#969)', () => {
     // 1. Re-bind idle return under fake timers
     cleanupIdle?.();
     reloadSpy.mockClear();
-    cleanupIdle = bindIdleReturn(ctx, { reload: reloadSpy });
+    cleanupIdle = bindIdleReturn(ctx, { reload: reloadSpy, rendered: () => true });
 
     // 2. Interact with viewing preferences (comparison, overlay, dynamic series)
     const select = document.getElementById('trend-comparison-select');
@@ -256,7 +256,7 @@ describe('Trends view controls ghost drafts regression (#969)', () => {
     reloadSpy.mockClear();
     // Reset idle timer in bindIdleReturn by re-binding
     cleanupIdle();
-    cleanupIdle = bindIdleReturn(ctx, { reload: reloadSpy });
+    cleanupIdle = bindIdleReturn(ctx, { reload: reloadSpy, rendered: () => true });
 
     const noteInput = document.getElementById('positive-control-note');
     expect(noteInput.dataset.dirtyIgnore).toBeUndefined();

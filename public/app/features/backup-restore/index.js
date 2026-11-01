@@ -7,6 +7,7 @@ import {
 import { currentRole } from '../auth/role.js';
 import { clearCarePreview, requestRestoreArchive } from './care-preview.js';
 import { registerUnloadGuard } from '../../core/unload-guard.js';
+import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { createSelectiveExportController } from './selective-export.js';
 import { createStagedRestoreController } from './staged-restore.js';
 let activeCtx = null;
@@ -608,6 +609,8 @@ export async function applyRestoreArchive() {
     if (!discard) return;
   }
   const btn = doc().getElementById('btn-restore-apply');
+  const commitFile = prepareFieldDraftCommit(doc().getElementById('restore-archive-file'), { owner: 'backup-restore' });
+  const commitMode = prepareFieldDraftCommit(doc().getElementById('restore-mode'), { owner: 'backup-restore' });
   const originalText = btn?.textContent;
   setDataProtectionBusy(true);
   if (btn) {
@@ -623,6 +626,8 @@ export async function applyRestoreArchive() {
     setRestorePreviewOutput(`${formatRestorePreviewSummary(previewWithAudit)}\n\nApplied restore: ${data.files_written?.length || 0} file(s) written.`);
     showRestoreAuditActions(data.restore_audit);
     showToast(`Restore applied: ${data.files_written?.length || 0} file(s) written.`, 'success');
+    commitFile();
+    commitMode();
     await fetchTerrariums();
     setSelectedDateAndSync(new Date().toLocaleDateString('en-CA'));
     applyTerrariumSettings();

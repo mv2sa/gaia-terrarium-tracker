@@ -23,7 +23,7 @@ const EPOCH = 'a'.repeat(64);
 
 function fixtureHtml() {
   document.body.innerHTML = `
-    <form id="baseline-form">
+    <form id="baseline-form" data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
       <div class="resident-roster-header">
         <button type="button" id="btn-start-succession" hidden>Start Succession</button>
         <button type="button" id="btn-add-resident">Add Resident</button>
@@ -39,10 +39,10 @@ function fixtureHtml() {
            tracker as the resident roster above, per finding 7. -->
       <input id="unrelated-baseline-field" type="text" value="">
     </form>
-    <form id="terrarium-branding-form">
+    <form id="terrarium-branding-form" data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
       <input id="unrelated-branding-field" type="text" value="">
     </form>
-    <div id="resident-lifecycle-modal" hidden>
+    <div id="resident-lifecycle-modal" data-draft-policy="fields" data-draft-owner="residents" data-draft-surface="lifecycle" hidden>
       <div class="lifecycle-modal-card">
         <h3 id="resident-lifecycle-modal-title"></h3>
         <button type="button" id="resident-lifecycle-modal-close">Close</button>
@@ -497,12 +497,18 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
     });
 
     it('releases only an explicitly dismissed lifecycle draft and starts clean when reopened', async () => {
-      const stopIdleReturn = bindIdleReturn({ state: {}, deps: {} }, { reload: vi.fn() });
+      const stopIdleReturn = bindIdleReturn({ state: {}, deps: {} }, {
+        reload: vi.fn(),
+        rendered: field => !field.closest('[hidden]')
+      });
       try {
         appState.currentBaseline = { context_epoch: EPOCH, primary_resident_id: null, residents: [] };
         setupResidentRosterControls();
         const unrelated = document.createElement('input');
         unrelated.value = 'saved outside dialog';
+        unrelated.dataset.draftPolicy = 'fields';
+        unrelated.dataset.draftOwner = 'settings';
+        unrelated.dataset.draftSurface = 'settings';
         document.body.append(unrelated);
 
         await openCreateResidentDialog();
@@ -529,6 +535,37 @@ describe('resident lifecycle dialogs and archived roster (Evergreen EV-01B)', ()
 
         await openCreateResidentDialog();
         expect(document.getElementById('resident-lifecycle-modal').hidden).toBe(false);
+        expect(hasUnsavedDrafts()).toBe(false);
+      } finally {
+        stopIdleReturn();
+      }
+    });
+
+    it('retains genuine lifecycle dirty drafts when hidden and releases on admitted clean open', async () => {
+      const stopIdleReturn = bindIdleReturn({ state: {}, deps: {} }, {
+        reload: vi.fn(),
+        rendered: field => !field.closest('[hidden]')
+      });
+      try {
+        appState.currentBaseline = { context_epoch: EPOCH, primary_resident_id: null, residents: [] };
+        setupResidentRosterControls();
+
+        await openCreateResidentDialog();
+        const species = document.getElementById('lifecycle-create-species');
+        species.focus();
+        species.value = 'Genuine New Species';
+        species.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(hasUnsavedDrafts()).toBe(true);
+
+        // Hiding without admitted release retains genuine draft
+        const modal = document.getElementById('resident-lifecycle-modal');
+        modal.hidden = true;
+        expect(hasUnsavedDrafts()).toBe(true);
+        expect(blockingReasons()).toContain('unsaved-field-draft');
+
+        // Admitted clean reopening explicitly releases the baseline for residents
+        await openCreateResidentDialog();
+        expect(modal.hidden).toBe(false);
         expect(hasUnsavedDrafts()).toBe(false);
       } finally {
         stopIdleReturn();

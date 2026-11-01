@@ -17,8 +17,26 @@ agree about draft ownership without treating the currently visible tab as the on
   Disabling a dirty field does not make it clean, and re-enabling a clean field does not dirty it.
 - Adding or removing a meaningful repeater row remains a change even before its fields are filled.
 - A view/filter/player selection is not automatically a persisted draft. The saved-timelapse
-  selector changes only which existing video is displayed. Excluding it must not exclude genuine
-  render choices, unrelated editors or active rendering.
+selector changes only which existing video is displayed. Excluding it must not exclude genuine
+render choices, unrelated editors or active rendering.
+
+## Explicit field ownership
+
+Every shipped control has an inherited `data-draft-policy`: `fields` explicitly opts into field
+tracking, `semantic` defers to its feature's named guard, and `ignore` denotes non-draft controls.
+Field and semantic policies declare finite owners and surfaces; an inventory regression rejects
+unclassified controls. Browser event trust alone is not evidence of keeper intent.
+
+Only connected, rendered, visible, enabled editable fields may create a new field baseline or draft.
+Hidden/autofill/restoration events cannot invent a draft. Genuine drafts created while visible retain
+their captured ownership after hiding or detachment. A stale clean hidden baseline is invalidated
+before a new visible interaction, not promoted to unsaved work. IME input and meaningful non-ASCII
+whitespace remain protected. Current-password reauthentication fields exist only in their visible
+step, are wiped/unmounted afterward, and are not content drafts; account operations remain guarded.
+
+Successful owner-current saves/hydration may rebaseline only that owner's affected fields, without
+erasing newer edits. Explicit discard/reset releases only its admitted container; navigating or
+backgrounding never commits, discards or automatically saves a draft.
 
 ## Sensor Assignment
 
@@ -55,6 +73,8 @@ inference from the visible page or an empty dirty banner. Attribution uses one b
 record with finite static surface, owner, reason, field-role and lifecycle identifiers. It contains
 no field values, passwords, labels, enclosure IDs, row keys, URLs, snapshots or arbitrary errors.
 Storage failures must not alter navigation protection, and idle retries produce no diagnostic spam.
+Field attribution additionally distinguishes finite source/capture categories and connected/visible
+state. It must describe the captured owner, not infer ownership from the currently visible tab.
 
 ## Evidence and Owner verification
 
@@ -66,6 +86,11 @@ the captured-baseline interaction sequence that reproduced the saved-video warni
 
 Synthetic desktop/mobile-sized browser success does not establish physical-device acceptance or
 attribute the Owner's intermittent recurrence. After deployment, the Owner should:
+
+For the 3.16.14 recurrence, repeat untouched browse/background/resume/address-bar reload on Overview
+and Trends in Firefox Android 159.0 with built-in autofill, across two fresh page lifecycles. Pair it
+with a genuine visible draft and verify protection/release. Earlier successful acceptance was
+withdrawn after recurrence and must not be reused as proof.
 
 1. Browse Settings and leave an unchanged schedule field, then navigate and reload without a warning.
 2. Open an unchanged sensor Rename/Purpose editor and navigate without a phantom draft warning.

@@ -77,7 +77,7 @@ describe('Issue #969 correction pass 1 regressions', () => {
 
   beforeEach(() => {
     document.body.innerHTML = `
-      <div id="sensor-assignment-section">
+      <div id="sensor-assignment-section" data-draft-policy="semantic" data-draft-owner="sensors" data-draft-surface="sensors">
         <div id="sensor-assignment-body"></div>
         <div id="sensor-assignment-actions">
           <button id="btn-save-sensor-map">Save</button>
@@ -371,7 +371,7 @@ describe('Issue #969 correction pass 1 regressions', () => {
 
     it('confirmDiscardSettingsChanges attributes exact static form keys and roles', async () => {
       document.body.innerHTML += `
-        <form id="baseline-form">
+        <form id="baseline-form" data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
           <input id="res-name" value="Original Resident">
         </form>
       `;

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
+
+vi.mock('../../public/vendor/simplewebauthn-browser/index.js', () => ({
+  startAuthentication: vi.fn(async () => ({ id: 'test-credential', type: 'public-key' }))
+}));
 
 let appState;
 let stopDraftTracking;
@@ -12,7 +17,7 @@ let uninstallUnloadGuard;
 // enhanceRoster() decorates.
 const MODAL_HTML = `
   <div id="account-management-list" class="setup-check-list"></div>
-  <div class="benchmark-modal account-promotion-modal" id="account-promotion-modal" hidden>
+  <div class="benchmark-modal account-promotion-modal" id="account-promotion-modal" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="account" hidden>
     <div class="benchmark-modal-card glass-card" id="account-promotion-card" role="dialog" aria-modal="true" aria-labelledby="account-promotion-title" tabindex="-1">
       <div class="benchmark-modal-header">
         <div>
@@ -37,10 +42,12 @@ const MODAL_HTML = `
         <div id="account-promotion-step-reauth" hidden>
           <p class="section-desc">Confirm it's really you before promoting <strong id="account-promotion-reauth-target"></strong> to Owner.</p>
           <p id="account-promotion-reauth-message" class="account-promotion-message" role="alert" hidden></p>
-          <div class="form-group">
-            <label for="account-promotion-password" class="form-label">Password</label>
-            <input type="password" id="account-promotion-password" class="form-control" autocomplete="current-password">
-          </div>
+          <template id="account-promotion-password-template">
+            <div class="form-group">
+              <label for="account-promotion-password" class="form-label">Password</label>
+              <input type="password" id="account-promotion-password" class="form-control" autocomplete="current-password" data-draft-policy="ignore">
+            </div>
+          </template>
           <div class="account-promotion-reauth-actions">
             <button type="button" id="btn-account-promotion-password" class="btn secondary">Confirm with password</button>
             <button type="button" id="btn-account-promotion-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
@@ -80,7 +87,9 @@ async function boot(search = '') {
 
 function bindDraftTracker() {
   stopDraftTracking?.();
-  stopDraftTracking = idleReturn.bindIdleReturn({}, { reload: vi.fn() });
+  stopDraftTracking = idleReturn.bindIdleReturn({ state: appState, deps: {} }, {
+    reload: vi.fn(), rendered: field => !field.closest('[hidden]')
+  });
 }
 
 function el(id) { return document.getElementById(id); }
@@ -94,17 +103,20 @@ async function openModalFor(fetchMock, account = KEEPER, authorityRevision = 3) 
   await promotionModule.openAccountPromotionModal({ account });
 }
 
-async function advanceToReauth(fetchMock) {
+async function advanceToReauth(fetchMock, { draftLabels = false, passkeyAvailable = false } = {}) {
   await openModalFor(fetchMock);
   fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision + passkey capability (both fall through harmlessly)
+  if (passkeyAvailable) fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true }) });
+  if (draftLabels) el('account-promotion-actor-label').dispatchEvent(new window.Event('focusin', { bubbles: true }));
   el('account-promotion-actor-label').value = 'Primary keeper';
+  if (draftLabels) el('account-promotion-actor-label').dispatchEvent(new window.Event('input', { bubbles: true }));
   el('account-promotion-subject-label').value = 'Second keeper';
   el('btn-account-promotion-continue').click();
   await vi.waitFor(() => expect(el('account-promotion-step-reauth').hidden).toBe(false));
 }
 
-async function advanceToReview(fetchMock) {
-  await advanceToReauth(fetchMock);
+async function advanceToReview(fetchMock, opts) {
+  await advanceToReauth(fetchMock, opts);
   fetchMock.mockResolvedValueOnce({ ok: false });
   fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'g1', expires_at: '2026-01-01T00:05:00.000Z' }) });
   el('account-promotion-password').value = 'hunter2';
@@ -128,6 +140,162 @@ describe('Evergreen EV-03A account promotion modal', () => {
     global.showToast = originalToast;
     delete global.showToast;
     appState.auth = { enabled: false, authenticated: false, role: null };
+  });
+
+  describe('explicit credential lifecycle (#969)', () => {
+    it('ships zero live password controls and explicit policies for every control in HTML14', async () => {
+      await boot('?terrarium=gaia');
+      const fragment = document.createElement('div');
+      fragment.innerHTML = readFileSync('public/html/14-tab-settings-data-protection-support-manage.html', 'utf8');
+      expect(fragment.querySelectorAll('input[type="password"], input[autocomplete="current-password"]')).toHaveLength(0);
+      const templates = fragment.querySelectorAll('template');
+      expect(templates).toHaveLength(3);
+      for (const template of templates) {
+        const password = template.content.querySelector('input');
+        expect(password.type).toBe('password');
+        expect(password.autocomplete).toBe('current-password');
+        expect(password.dataset.draftPolicy).toBe('ignore');
+        expect(template.content.querySelector('label').htmlFor).toBe(password.id);
+      }
+      for (const control of fragment.querySelectorAll('input, select, textarea')) {
+        const policy = idleReturn.resolveDraftPolicy(control);
+        expect(policy.policy).toMatch(/^(fields|semantic|ignore)$/);
+        expect(policy.owner).not.toBe('generic-field');
+        expect(policy.surface).not.toBe('unknown');
+      }
+    });
+
+    it('mounts the same labeled password group only in re-auth, ignores autofill, and recreates blank usable fields', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      expect(el('account-promotion-password')).toBeNull();
+      await openModalFor(fetchMock);
+      expect(el('account-promotion-password')).toBeNull();
+      await advanceToReauth(fetchMock);
+      const first = el('account-promotion-password');
+      expect(first.parentElement.outerHTML).toBe(el('account-promotion-password-template').content.querySelector('.form-group').outerHTML);
+      expect(first.labels[0].textContent).toBe('Password');
+      expect(el('account-promotion-card').getAttribute('aria-labelledby')).toBe('account-promotion-title');
+      first.focus();
+      first.value = '  autofilled password\t ';
+      first.dispatchEvent(new window.Event('input', { bubbles: true }));
+      first.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
+      expect(first.value).toBe('  autofilled password\t ');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      promotionModule.closePromotionModal();
+      expect(first.value).toBe('');
+      expect(first.isConnected).toBe(false);
+      expect(el('account-promotion-password')).toBeNull();
+
+      const closedLabel = el('account-promotion-actor-label');
+      closedLabel.dispatchEvent(new window.Event('focusin', { bubbles: true }));
+      closedLabel.value = 'closed control cannot start a draft';
+      closedLabel.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      await advanceToReauth(fetchMock);
+      const second = el('account-promotion-password');
+      expect(second).not.toBe(first);
+      expect(second.value).toBe('');
+      await vi.waitFor(() => expect(document.activeElement).toBe(second));
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'fresh-grant', expires_at: '2026-01-01T00:05:00.000Z' }) });
+      second.value = ' \tbyte-exact password\t ';
+      second.dispatchEvent(new window.Event('input', { bubbles: true }));
+      second.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      expect(second.value).toBe('');
+      await vi.waitFor(() => expect(el('account-promotion-step-review').hidden).toBe(false));
+      expect(second.isConnected).toBe(false);
+      expect(el('account-promotion-password')).toBeNull();
+      const request = fetchMock.mock.calls.find(([url]) => String(url).includes('/reauth/password'));
+      expect(JSON.parse(request[1].body).password).toBe(' \tbyte-exact password\t ');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
+
+    it('recovers an expired grant with a fresh blank focused password field without losing continuity labels', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock, { draftLabels: true });
+      expect(el('account-promotion-password')).toBeNull();
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
+      expect(idleReturn.draftDetails()).toMatchObject({ owner: 'settings', surface: 'account', fieldRole: 'text' });
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve({ code: 'GRANT_EXPIRED' }) });
+      mockRosterFetch(fetchMock, [KEEPER]);
+      el('btn-account-promotion-confirm').click();
+      await vi.waitFor(() => expect(el('account-promotion-step-reauth').hidden).toBe(false));
+      const password = el('account-promotion-password');
+      expect(password.value).toBe('');
+      await vi.waitFor(() => expect(document.activeElement).toBe(password));
+      expect(el('account-promotion-actor-label').value).toBe('Primary keeper');
+      expect(el('account-promotion-subject-label').value).toBe('Second keeper');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
+      promotionModule.closePromotionModal();
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
+
+    it('wipes/removes an unused autofilled password when passkey confirmation advances to review', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      const secure = window.isSecureContext;
+      Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+      try {
+        await advanceToReauth(fetchMock, { passkeyAvailable: true });
+        await vi.waitFor(() => expect(el('btn-account-promotion-passkey').hidden).toBe(false));
+        const password = el('account-promotion-password');
+        password.focus();
+        password.value = 'unused autofill';
+        password.dispatchEvent(new window.Event('input', { bubbles: true }));
+        fetchMock.mockResolvedValueOnce({ ok: false });
+        fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ options: { challenge: 'test' }, ceremonyHandle: 'h1' }) });
+        fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'passkey-grant', expires_at: '2026-01-01T00:05:00.000Z' }) });
+        el('btn-account-promotion-passkey').click();
+        await vi.waitFor(() => expect(el('account-promotion-step-review').hidden).toBe(false));
+        expect(password.value).toBe('');
+        expect(password.isConnected).toBe(false);
+        expect(el('account-promotion-password')).toBeNull();
+        expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/reauth/password'))).toBe(false);
+      } finally {
+        Object.defineProperty(window, 'isSecureContext', { value: secure, configurable: true });
+      }
+    });
+
+    it('holds the independent account guard through deferred response body and roster reconciliation with zero field drafts', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock);
+      idleReturn.releaseFieldDrafts(document);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      let resolveBody;
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => new Promise(resolve => { resolveBody = resolve; }) });
+      el('btn-account-promotion-confirm').click();
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      await vi.waitFor(() => expect(resolveBody).toBeTypeOf('function'));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      const blocked = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blocked);
+      expect(blocked.defaultPrevented).toBe(true);
+      let resolveRoster;
+      appState.auth = { enabled: true, authenticated: true, role: 'owner' };
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveRoster = resolve; }));
+      resolveBody({ user: { ...KEEPER, role: 'owner' }, authority_revision: 4 });
+      await vi.waitFor(() => expect(resolveRoster).toBeTypeOf('function'));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      expect(el('btn-account-promotion-close').disabled).toBe(true);
+      promotionModule.closePromotionModal();
+      expect(el('account-promotion-modal').hidden).toBe(false);
+      resolveRoster({ ok: true, json: () => Promise.resolve({ accounts: [{ ...KEEPER, role: 'owner' }], authority_revision: 4 }) });
+      await vi.waitFor(() => expect(el('account-promotion-modal').hidden).toBe(true));
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
   });
 
   describe('opening', () => {
@@ -303,11 +471,14 @@ describe('Evergreen EV-03A account promotion modal', () => {
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision's own fresh-read call
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'super-secret-grant', expires_at: '2026-01-01T00:05:00.000Z' }) });
 
-      el('account-promotion-password').value = 'hunter2';
+      const passwordInput = el('account-promotion-password');
+      passwordInput.value = 'hunter2';
       el('btn-account-promotion-password').click();
+      expect(passwordInput.value).toBe('');
       await vi.waitFor(() => expect(el('account-promotion-step-review').hidden).toBe(false));
 
-      expect(el('account-promotion-password').value).toBe('');
+      expect(el('account-promotion-password')).toBeNull();
+      expect(passwordInput.isConnected).toBe(false);
       const promoteCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/api/auth/reauth/password'));
       expect(JSON.parse(promoteCall[1].body)).toEqual({
         password: 'hunter2', target_id: 'keeper-1', action: 'promote_owner', final_role: 'owner', authority_revision: 3
@@ -663,12 +834,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       bindDraftTracker();
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
-      await advanceToReview(fetchMock);
-
-      const actorInput = el('account-promotion-actor-label');
-      actorInput.dispatchEvent(new window.Event('focusin', { bubbles: true }));
-      actorInput.value = 'Confirmed Owner draft';
-      actorInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await advanceToReview(fetchMock, { draftLabels: true });
       expect(idleReturn.hasUnsavedDrafts()).toBe(true);
 
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision fresh-read before confirm
@@ -701,12 +867,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       bindDraftTracker();
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
-      await advanceToReview(fetchMock);
-
-      const actorInput = el('account-promotion-actor-label');
-      actorInput.dispatchEvent(new window.Event('focusin', { bubbles: true }));
-      actorInput.value = 'Promotion reconciliation draft';
-      actorInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await advanceToReview(fetchMock, { draftLabels: true });
       expect(idleReturn.hasUnsavedDrafts()).toBe(true);
 
       fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision fresh-read before confirm
@@ -738,9 +899,12 @@ describe('Evergreen EV-03A account promotion modal', () => {
 
     it('rejects confirmation re-entry synchronously while initial authority read is deferred and holds native unload guard', async () => {
       await boot('?terrarium=gaia');
+      bindDraftTracker();
       uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
       const fetchMock = lastLoadedFetchMock;
       await advanceToReview(fetchMock);
+      idleReturn.releaseFieldDrafts(document);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
 
       let resolveSync;
       fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveSync = resolve; }));
@@ -778,6 +942,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       await vi.waitFor(() => expect(resolveReconcile).toBeTypeOf('function'));
       // Native unload guard held through deferred reconciliation
       expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
       const blockedEvent2 = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(blockedEvent2);
       expect(blockedEvent2.defaultPrevented).toBe(true);
@@ -839,13 +1004,15 @@ describe('Evergreen EV-03A account promotion modal', () => {
       document.body.appendChild(trigger);
       trigger.focus();
       const fetchMock = lastLoadedFetchMock;
-      await openModalFor(fetchMock);
+      await advanceToReauth(fetchMock);
 
-      el('account-promotion-password').value = 'leftover';
+      const password = el('account-promotion-password');
+      password.value = 'leftover';
       el('btn-account-promotion-cancel').click();
 
       expect(el('account-promotion-modal').hidden).toBe(true);
-      expect(el('account-promotion-password').value).toBe('');
+      expect(password.value).toBe('');
+      expect(el('account-promotion-password')).toBeNull();
       expect(document.activeElement).toBe(trigger);
     });
 
@@ -955,6 +1122,9 @@ describe('Evergreen EV-03A account promotion modal', () => {
 
       const outsideInput = document.createElement('input');
       outsideInput.id = 'unrelated-outside-field';
+      outsideInput.dataset.draftPolicy = 'fields';
+      outsideInput.dataset.draftOwner = 'backup-restore';
+      outsideInput.dataset.draftSurface = 'backup-restore';
       document.body.appendChild(outsideInput);
       outsideInput.focus();
       outsideInput.value = 'Unrelated draft work';
@@ -984,18 +1154,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       await boot('?terrarium=gaia');
       bindDraftTracker();
       const fetchMock = lastLoadedFetchMock;
-      await openModalFor(fetchMock);
-
-      const actorInput = el('account-promotion-actor-label');
-      actorInput.focus();
-      actorInput.value = 'Confirmed Owner';
-      actorInput.dispatchEvent(new window.Event('input', { bubbles: true }));
-
-      await advanceToReview(fetchMock);
-
-      actorInput.focus();
-      actorInput.value = 'Confirmed Owner draft';
-      actorInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await advanceToReview(fetchMock, { draftLabels: true });
       expect(idleReturn.hasUnsavedDrafts()).toBe(true);
 
       let resolveConfirm;
@@ -1015,7 +1174,7 @@ describe('Evergreen EV-03A account promotion modal', () => {
       el('btn-account-promotion-close').click();
       expect(el('account-promotion-modal').hidden).toBe(false);
 
-      resolveConfirm(new Response(JSON.stringify({ ok: true, authority_revision: 5 }), { status: 200 }));
+      resolveConfirm(new Response(JSON.stringify({ user: { ...KEEPER, role: 'owner' }, authority_revision: 5 }), { status: 200 }));
       await vi.waitFor(() => expect(el('account-promotion-modal').hidden).toBe(true));
 
       // After successful completion and close, drafts are released

@@ -17,7 +17,7 @@ function unloadPrevented() {
 // (Step 2 + Step 3), enough to exercise the real switch/fields-visibility wiring end to end.
 function mountOnboardingWizardFixture() {
   document.body.innerHTML += `
-    <div class="onboarding-overlay" id="onboarding-overlay" hidden>
+    <div class="onboarding-overlay" id="onboarding-overlay" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="onboarding" hidden>
       <div class="onboarding-modal glass-card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
         <div class="onboarding-header">
           <h2 id="onboarding-title">🌱 New Terrarium Setup</h2>
@@ -234,7 +234,7 @@ describe('Onboarding wizard resident-less switch (EV-01A2)', () => {
       const { bindIdleReturn, hasUnsavedDrafts } = await import('../../public/app/core/idle-return.js');
       const { installUnloadGuard, blockingReasons } = await import('../../public/app/core/unload-guard.js');
       uninstallGuard = installUnloadGuard(window);
-      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn() });
+      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn(), rendered: field => !field.closest('[hidden]') });
       mountOnboardingWizardFixture();
       setup();
       const confirmSpy = vi.fn().mockResolvedValue(false);
@@ -273,11 +273,14 @@ describe('Onboarding wizard resident-less switch (EV-01A2)', () => {
       const { bindIdleReturn, hasUnsavedDrafts } = await import('../../public/app/core/idle-return.js');
       const { installUnloadGuard, blockingReasons } = await import('../../public/app/core/unload-guard.js');
       uninstallGuard = installUnloadGuard(window);
-      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn() });
+      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn(), rendered: field => !field.closest('[hidden]') });
       mountOnboardingWizardFixture();
       const unrelated = document.createElement('input');
       unrelated.id = 'unrelated-field';
       unrelated.value = 'clean-baseline';
+      unrelated.dataset.draftPolicy = 'fields';
+      unrelated.dataset.draftOwner = 'settings';
+      unrelated.dataset.draftSurface = 'settings';
       document.body.appendChild(unrelated);
       setup();
 
@@ -323,7 +326,7 @@ describe('Onboarding wizard resident-less switch (EV-01A2)', () => {
       const { bindIdleReturn, hasUnsavedDrafts } = await import('../../public/app/core/idle-return.js');
       const { installUnloadGuard, blockingReasons } = await import('../../public/app/core/unload-guard.js');
       uninstallGuard = installUnloadGuard(window);
-      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn() });
+      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn(), rendered: field => !field.closest('[hidden]') });
       mountOnboardingWizardFixture();
       setup();
       const confirmSpy = vi.fn().mockResolvedValue(true);
@@ -358,7 +361,7 @@ describe('Onboarding wizard resident-less switch (EV-01A2)', () => {
       const { bindIdleReturn, hasUnsavedDrafts } = await import('../../public/app/core/idle-return.js');
       const { installUnloadGuard, blockingReasons } = await import('../../public/app/core/unload-guard.js');
       uninstallGuard = installUnloadGuard(window);
-      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn() });
+      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn(), rendered: field => !field.closest('[hidden]') });
       mountOnboardingWizardFixture();
       setup();
       const confirmSpy = vi.fn().mockResolvedValue(true);
@@ -379,6 +382,73 @@ describe('Onboarding wizard resident-less switch (EV-01A2)', () => {
       expect(document.getElementById('onboarding-overlay').hidden).toBe(false);
       expect(hasUnsavedDrafts()).toBe(true);
       expect(blockingReasons()).toContain('unsaved-field-draft');
+    });
+
+    it('retains genuine onboarding drafts when hidden without release and does not discard on reentry', async () => {
+      await loadApp();
+      const {
+        openOnboarding: open,
+        setupOnboardingWizard: setup
+      } = await import('../../public/app/features/onboarding/index.js');
+      const { bindIdleReturn, hasUnsavedDrafts } = await import('../../public/app/core/idle-return.js');
+      const { installUnloadGuard, blockingReasons } = await import('../../public/app/core/unload-guard.js');
+      uninstallGuard = installUnloadGuard(window);
+      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn(), rendered: field => !field.closest('[hidden]') });
+      mountOnboardingWizardFixture();
+      setup();
+
+      open(false);
+      const nameInput = document.getElementById('ob-name');
+      nameInput.focus();
+      nameInput.value = 'Draft In Progress';
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+      expect(hasUnsavedDrafts()).toBe(true);
+
+      // Programmatic/external hiding without admitted release retains genuine draft
+      const overlay = document.getElementById('onboarding-overlay');
+      overlay.hidden = true;
+      expect(hasUnsavedDrafts()).toBe(true);
+      expect(blockingReasons()).toContain('unsaved-field-draft');
+      expect(unloadPrevented()).toBe(true);
+
+      // Re-entry while open and dirty does not silently discard
+      overlay.hidden = false;
+      open(false);
+      expect(nameInput.value).toBe('Draft In Progress');
+      expect(hasUnsavedDrafts()).toBe(true);
+    });
+
+    it('releases stale drafts on clean open before focusing fields', async () => {
+      await loadApp();
+      const {
+        closeOnboarding: close,
+        openOnboarding: open,
+        setupOnboardingWizard: setup
+      } = await import('../../public/app/features/onboarding/index.js');
+      const { bindIdleReturn, hasUnsavedDrafts } = await import('../../public/app/core/idle-return.js');
+      const { installUnloadGuard } = await import('../../public/app/core/unload-guard.js');
+      uninstallGuard = installUnloadGuard(window);
+      stopIdleReturn = bindIdleReturn(appContext, { reload: vi.fn(), rendered: field => !field.closest('[hidden]') });
+      mountOnboardingWizardFixture();
+      setup();
+      const confirmSpy = vi.fn().mockResolvedValue(true);
+      appContext.deps.showConfirmDialog = confirmSpy;
+
+      open(false);
+      const nameInput = document.getElementById('ob-name');
+      nameInput.focus();
+      nameInput.value = 'Discarded Terrarium';
+      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(hasUnsavedDrafts()).toBe(true);
+
+      await close();
+      expect(hasUnsavedDrafts()).toBe(false);
+
+      // Reopening starts completely clean and releases baseline
+      open(false);
+      expect(nameInput.value).toBe('');
+      expect(hasUnsavedDrafts()).toBe(false);
     });
   });
 

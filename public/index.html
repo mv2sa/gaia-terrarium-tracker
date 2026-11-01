@@ -538,7 +538,7 @@
             <button type="button" id="terrarium-picker-trigger" class="terrarium-picker-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="terrarium-picker-list" aria-labelledby="terrarium-switcher-label terrarium-logo-name">
               <span class="terrarium-picker-chevron icon ph ph-caret-down" aria-hidden="true"></span>
             </button>
-            <select id="terrarium-switcher" class="terrarium-select-switcher" aria-hidden="true" tabindex="-1"></select>
+            <select id="terrarium-switcher" class="terrarium-select-switcher" aria-hidden="true" tabindex="-1" data-draft-policy="ignore"></select>
             <div id="terrarium-picker-panel" class="terrarium-picker-panel glass-card" hidden>
               <div id="terrarium-picker-list" class="terrarium-picker-list" role="listbox" aria-label="Choose enclosure"></div>
             </div>
@@ -553,7 +553,7 @@
         <span class="status-label">Server Connected</span>
       </div>
       <div class="date-picker-container" hidden>
-        <input type="date" id="date-select" class="custom-date-input" aria-label="Select date" autocomplete="off">
+        <input type="date" id="date-select" class="custom-date-input" aria-label="Select date" autocomplete="off" data-draft-policy="ignore">
       </div>
     </div>
   </header>
@@ -609,7 +609,7 @@
           <header class="evidence-view-heading">
             <div><p class="evidence-eyebrow">Recorded evidence</p><h2 id="tab-reports-heading" tabindex="-1">Reports</h2><p>Review the latest saved report or generate a new one for this enclosure.</p></div>
           </header>
-          <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate>
+          <form id="reports-form" class="glass-card reports-form" aria-busy="false" novalidate data-draft-policy="ignore">
             <h3>Choose your report</h3>
             <p class="evidence-meta">Reports use retained records. The complete report is available as a Markdown download.</p>
             <div class="reports-control-grid">
@@ -663,7 +663,7 @@
             <div id="reports-metadata" class="glass-card reports-metadata"></div>
             <div id="reports-summary" class="reports-summary"></div>
           </section>
-          <section id="keeper-review" class="glass-card keeper-review" aria-labelledby="keeper-review-heading">
+          <section id="keeper-review" class="glass-card keeper-review" aria-labelledby="keeper-review-heading" data-draft-policy="ignore">
             <header class="keeper-heading"><div><p class="evidence-eyebrow">A closer look</p><h2 id="keeper-review-heading" tabindex="-1"><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI</h2></div><span class="keeper-label">Optional AI review</span></header>
             <p class="keeper-description">Find connections, question gaps, and decide what to check next.</p>
             <p id="keeper-availability" class="keeper-notice" role="status" aria-live="polite">Open a saved report to prepare an AI review.</p>
@@ -695,7 +695,7 @@
           </header>
           <div class="timeline-toolbar" role="group" aria-label="Timeline tools">
             <div class="timeline-toolbar-actions">
-              <input type="file" id="file-input" name="photo" accept="image/jpeg" multiple hidden>
+              <input type="file" id="file-input" name="photo" accept="image/jpeg" multiple hidden data-draft-policy="fields" data-draft-owner="observations" data-draft-surface="uploads">
               <button id="btn-caretaker-toggle" class="btn secondary small" type="button" aria-haspopup="dialog" aria-controls="caretaker-modal">
                 <span class="icon ph ph-notepad" aria-hidden="true"></span> Caretaker Log
               </button>
@@ -714,7 +714,7 @@
           <p id="timeline-status" class="visually-hidden" role="status" aria-live="polite"></p>
           <div class="timeline-refresh-controls"><button type="button" class="btn secondary" data-timeline-refresh hidden>Retry</button></div>
           <div class="caretaker-note-status" data-caretaker-note-status hidden></div>
-          <div id="caretaker-modal" class="caretaker-modal" role="dialog" aria-modal="true" aria-labelledby="caretaker-modal-title" hidden>
+          <div id="caretaker-modal" class="caretaker-modal" role="dialog" aria-modal="true" aria-labelledby="caretaker-modal-title" data-draft-policy="semantic" data-draft-owner="observations" data-draft-surface="observations" hidden>
             <div class="glass-card caretaker-modal-card">
               <div class="caretaker-modal-header">
                 <h3 id="caretaker-modal-title" class="caretaker-modal-title" tabindex="-1">
@@ -751,7 +751,7 @@
               <button type="button" class="chart-range-chip" data-trend-range="1y" aria-pressed="false">1y</button>
               <button type="button" class="chart-range-chip" data-trend-range="2y" aria-pressed="false">2y</button>
             </div>
-            <div class="trends-toolbar" role="group" aria-label="Trend display controls">
+            <div class="trends-toolbar" role="group" aria-label="Trend display controls" data-draft-policy="ignore">
               <label class="trend-overlay-toggle trend-comparison-control">
                 <span>Compare</span>
                 <select id="trend-comparison-select" class="custom-select compact-select" data-dirty-ignore="true" aria-label="Compare Trends with previous period">
@@ -864,7 +864,7 @@
             <div class="settings-section glass-card" id="dashboard-config-section">
               <h3><span class="icon ph ph-gear-six" aria-hidden="true"></span> Dashboard Configuration</h3>
               <div class="dashboard-settings-pane">
-                <form id="terrarium-branding-form" class="config-form branding-config-form" novalidate>
+                <form id="terrarium-branding-form" class="config-form branding-config-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <div class="form-field-sm">
                     <label for="terrarium-display-name" class="form-label">Terrarium Name:</label>
                     <input type="text" id="terrarium-display-name" class="form-control" required maxlength="80" placeholder="e.g. Tropical display enclosure">
@@ -894,7 +894,7 @@
                   </div>
                   <button type="submit" class="btn secondary full-width">Save Dashboard Configuration</button>
                 </form>
-                <form id="config-form" class="config-form branding-config-form">
+                <form id="config-form" class="config-form branding-config-form" data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <div class="display-preference-grid">
                   <div class="form-field-sm">
                     <label for="temperature-unit" class="form-label">Temperature unit</label>
@@ -915,14 +915,14 @@
                   <p id="config-form-status" class="section-desc" role="status" hidden></p>
                   <button type="submit" class="btn secondary full-width">Save Temperature Unit</button>
                 </form>
-                <form id="live-monitor-mode-form" class="config-form branding-config-form" novalidate hidden>
+                <form id="live-monitor-mode-form" class="config-form branding-config-form" novalidate hidden data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <h4>Live monitor mode</h4>
                   <p class="section-desc">When on, the Overview auto starts live view for every configured camera</p>
                   <label class="form-check"><input type="checkbox" id="live-monitor-mode-toggle" class="switch-input" role="switch" aria-describedby="live-monitor-mode-status"> Live monitor mode <span class="switch-state" aria-hidden="true"></span></label>
                   <p id="live-monitor-mode-status" class="section-desc" role="status" aria-live="polite"></p>
                   <button type="submit" class="btn secondary full-width">Save monitor mode</button>
                 </form>
-                <form id="overview-reading-form" class="config-form branding-config-form" novalidate>
+                <form id="overview-reading-form" class="config-form branding-config-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="overview">
                   <h4>Overview sensors</h4>
                   <p class="section-desc">Shared enclosure setting. Choose the named probe or the comparable probes shown as a mean on Overview. Sensor assignments and history stay unchanged.</p>
                   <fieldset class="reading-display-fields" disabled>
@@ -951,7 +951,7 @@
                   <span id="live-camera-error-detail"></span>
                   <button type="button" id="btn-live-camera-retry" class="btn secondary small">Retry</button>
                 </div>
-                <form id="live-camera-form" class="config-form" novalidate hidden>
+                <form id="live-camera-form" class="config-form" novalidate hidden data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <div class="form-grid">
                     <div class="form-group">
                       <label for="live-camera-host">Host / address</label>
@@ -1001,7 +1001,7 @@
                 </form>
               </div>
             </div>
-            <section class="settings-section glass-card" id="keeper-ai-settings-section">
+            <section class="settings-section glass-card" id="keeper-ai-settings-section" data-draft-policy="ignore">
               <h3><!-- keeper-ai-icon:start --><span class="icon icon-custom icon-keeper-ai" data-icon="keeper-ai" aria-hidden="true"><svg class="icon-svg" viewBox="0 0 256 256" aria-hidden="true" focusable="false"><g transform="scale(8)" stroke-width="2"><path d="M16 12C10 13 6 10 5 5c6-1 10 2 11 7Zm0 0c0-5 4-8 11-8-1 6-5 9-11 8Z"/><path d="M16 12v3"/><path d="M6.5 22c0-4.4 3.7-7 9.5-7s9.5 2.6 9.5 7-3.7 7-9.5 7-9.5-2.6-9.5-7Z"/><circle cx="12" cy="21.5" r="1" fill="currentColor" stroke="none"/><circle cx="20" cy="21.5" r="1" fill="currentColor" stroke="none"/><path d="M13.5 24c1.2 1.4 3.8 1.4 5 0"/></g></svg></span><!-- keeper-ai-icon:end --> Keeper AI</h3>
               <p class="section-desc">Owner setup · Optional report reviews through Google Gemini. Saving a key does not enable AI.</p>
               <p id="keeper-settings-status" class="keeper-notice" role="status" aria-live="polite" aria-atomic="true">Open Keeper AI settings to load configuration.</p>
@@ -1061,7 +1061,7 @@
               <button type="button" id="keeper-settings-retry" class="btn secondary">Reload AI settings</button>
             </section>
             <!-- Sensor Assignment -->
-            <div class="settings-section glass-card" id="sensor-assignment-section">
+            <div class="settings-section glass-card" id="sensor-assignment-section" data-draft-policy="semantic" data-draft-owner="sensors" data-draft-surface="sensors">
               <h3><span class="icon ph ph-circuitry" aria-hidden="true"></span> Sensor Assignment</h3>
               <p class="section-desc section-desc-spaced">Scan assigned series at a glance, then use Manage for identity, connection, or removal. Assign sensor and Refresh detection stay at card level.</p>
               <div id="sensor-assignment-body">
@@ -1073,7 +1073,7 @@
               </div>
             </div>
             <!-- Timelapse Configuration -->
-            <div class="settings-section glass-card" id="timelapse-settings-section" data-default-expanded="true">
+            <div class="settings-section glass-card" id="timelapse-settings-section" data-default-expanded="true" data-draft-policy="fields" data-draft-owner="timelapse" data-draft-surface="timelapse">
               <h3><span class="icon ph ph-film-slate" aria-hidden="true"></span> Timelapse Configuration</h3>
               <div id="timelapse-controls-container" class="timelapse-controls-panel">
                 <div>
@@ -1122,7 +1122,7 @@
                       <small id="timelapse-stabilize-help">Align small framing shifts. Uses original framing when alignment is unavailable.</small>
                     </span>
                     <span class="switch-control">
-                      <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-help">
+                      <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" data-draft-policy="ignore" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-help">
                       <span class="switch-state" aria-hidden="true"></span>
                     </span>
                   </label>
@@ -1212,7 +1212,7 @@
                       <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row">
                         <label for="timelapse-video-select" class="form-label">Saved Videos:</label>
                         <div class="timelapse-video-select-group">
-                          <select id="timelapse-video-select" class="custom-select form-full-width" data-dirty-ignore="true">
+                          <select id="timelapse-video-select" class="custom-select form-full-width" data-dirty-ignore="true" data-draft-policy="ignore">
                             <option value="">Latest timelapse</option>
                           </select>
                           <button type="button" id="btn-delete-timelapse" class="btn danger"><span class="icon ph ph-trash" aria-hidden="true"></span> Delete<span class="visually-hidden"> selected video</span></button>
@@ -1233,7 +1233,7 @@
                 </div>
               </div>
             </div>
-            <form id="baseline-form" novalidate>
+            <form id="baseline-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
               <div class="settings-header">
                 <h2 id="baseline-settings-title"><span class="icon ph ph-gear-six" aria-hidden="true"></span> Enclosure Care &amp; Setup</h2>
                 <p id="baseline-settings-description">Keep the resident, enclosure, environment, camera, plants, and care notes up to date. Save when you're done.</p>
@@ -1552,7 +1552,7 @@
               </nav>
             </section>
             <!-- Data Protection -->
-            <div class="settings-section glass-card" id="data-protection-section">
+            <div class="settings-section glass-card" id="data-protection-section" data-draft-policy="fields" data-draft-owner="backup-restore" data-draft-surface="backup-restore">
               <h3><span class="icon ph ph-database" aria-hidden="true"></span> Backup &amp; Restore</h3>
               <p class="section-desc section-desc-spaced">Take your retained records with you. Choose enclosures and optional history, then download a portable ZIP. Preview any restore before writing.</p>
               <div id="data-protection-demo-unavailable" class="settings-capability-empty" hidden>
@@ -1561,7 +1561,7 @@
               </div>
               <div id="data-protection-live-controls">
                 <div class="setup-check-list">
-                  <div id="backup-selective" class="backup-selective" aria-busy="false">
+                  <div id="backup-selective" class="backup-selective" data-draft-policy="ignore" aria-busy="false">
                     <div class="backup-selection-heading"><h4>Choose your backup</h4><span class="backup-choice-tag">Portable · format 2</span></div>
                     <p id="backup-options-status" class="section-desc" role="status" aria-live="polite">Loading backup choices…</p>
                     <button type="button" id="backup-options-retry" class="btn secondary small" hidden>Retry backup choices</button>
@@ -1621,7 +1621,7 @@
               </div>
             </div>
             <!-- Support & Diagnostics -->
-            <div class="settings-section glass-card" id="support-diagnostics-section">
+            <div class="settings-section glass-card" id="support-diagnostics-section" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="diagnostics">
               <h3><span class="icon ph ph-lifebuoy" aria-hidden="true"></span> Support &amp; Diagnostics</h3>
               <p class="section-desc section-desc-spaced">Download a local, redacted diagnostics bundle for troubleshooting. Nothing is uploaded automatically.</p>
               <div id="support-diagnostics-demo-unavailable" class="settings-capability-empty" hidden>
@@ -1663,7 +1663,7 @@
                  dialog (continuity labels -> password/passkey re-auth -> review & confirm),
                  lazy-loaded by public/app/features/settings/account-promotion.js only when an
                  Owner clicks a roster row's Promote to Owner button above. -->
-            <div class="benchmark-modal account-promotion-modal" id="account-promotion-modal" hidden>
+            <div class="benchmark-modal account-promotion-modal" id="account-promotion-modal" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="account" hidden>
               <div class="benchmark-modal-card glass-card" id="account-promotion-card" role="dialog" aria-modal="true" aria-labelledby="account-promotion-title" tabindex="-1">
                 <div class="benchmark-modal-header">
                   <div>
@@ -1693,10 +1693,12 @@
                   <div id="account-promotion-step-reauth" hidden>
                     <p class="section-desc">Confirm it's really you before promoting <strong id="account-promotion-reauth-target"></strong> to Owner.</p>
                     <p id="account-promotion-reauth-message" class="account-promotion-message" role="alert" hidden></p>
-                    <div class="form-group">
-                      <label for="account-promotion-password" class="form-label">Password</label>
-                      <input type="password" id="account-promotion-password" class="form-control" autocomplete="current-password">
-                    </div>
+                    <template id="account-promotion-password-template">
+                      <div class="form-group">
+                        <label for="account-promotion-password" class="form-label">Password</label>
+                        <input type="password" id="account-promotion-password" class="form-control" autocomplete="current-password" data-draft-policy="ignore">
+                      </div>
+                    </template>
                     <div class="account-promotion-reauth-actions">
                       <button type="button" id="btn-account-promotion-password" class="btn secondary">Confirm with password</button>
                       <button type="button" id="btn-account-promotion-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
@@ -1728,7 +1730,7 @@
                  which action is active so account-owner-actions.js can swap copy without two
                  near-identical dialogs. Lazy-loaded only when an Owner clicks a roster row's
                  Demote/Remove button. -->
-            <div class="benchmark-modal account-owner-action-modal" id="account-owner-action-modal" hidden>
+            <div class="benchmark-modal account-owner-action-modal" id="account-owner-action-modal" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="account" hidden>
               <div class="benchmark-modal-card glass-card" id="account-owner-action-card" role="dialog" aria-modal="true" aria-labelledby="account-owner-action-title" aria-describedby="account-owner-action-target-identity" tabindex="-1">
                 <div class="benchmark-modal-header">
                   <div>
@@ -1759,10 +1761,12 @@
                   <div id="account-owner-action-step-reauth" hidden>
                     <p id="account-owner-action-reauth-intro" class="section-desc">Confirm it's really you before changing <strong id="account-owner-action-reauth-target"></strong>'s access.</p>
                     <p id="account-owner-action-reauth-message" class="account-promotion-message" role="alert" hidden></p>
-                    <div class="form-group">
-                      <label for="account-owner-action-password" class="form-label">Password</label>
-                      <input type="password" id="account-owner-action-password" class="form-control" autocomplete="current-password">
-                    </div>
+                    <template id="account-owner-action-password-template">
+                      <div class="form-group">
+                        <label for="account-owner-action-password" class="form-label">Password</label>
+                        <input type="password" id="account-owner-action-password" class="form-control" autocomplete="current-password" data-draft-policy="ignore">
+                      </div>
+                    </template>
                     <div class="account-promotion-reauth-actions">
                       <button type="button" id="btn-account-owner-action-password" class="btn secondary">Confirm with password</button>
                       <button type="button" id="btn-account-owner-action-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
@@ -1778,7 +1782,7 @@
                     </dl>
                     <p id="account-owner-action-review-explanation" class="section-desc"></p>
                     <div class="account-owner-action-self-ack-row" id="account-owner-action-self-ack-row" hidden>
-                      <label class="form-check"><input type="checkbox" id="account-owner-action-self-ack">I understand this ends my own Owner access and signs me out.</label>
+                      <label class="form-check"><input type="checkbox" id="account-owner-action-self-ack" data-draft-policy="ignore">I understand this ends my own Owner access and signs me out.</label>
                     </div>
                     <p id="account-owner-action-review-message" class="account-promotion-message" role="alert" hidden></p>
                   </div>
@@ -1794,7 +1798,7 @@
             <!-- Evergreen EV-03B: Restore access for a disabled or removed-tombstone Keeper is a
                  two-step dialog (password/passkey re-auth -> review & confirm) -- no continuity
                  labels step, mirroring reenableKeeper()'s simpler direct-transition body. -->
-            <div class="benchmark-modal account-reenable-modal" id="account-reenable-modal" hidden>
+            <div class="benchmark-modal account-reenable-modal" id="account-reenable-modal" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="account" hidden>
               <div class="benchmark-modal-card glass-card" id="account-reenable-card" role="dialog" aria-modal="true" aria-labelledby="account-reenable-title" aria-describedby="account-reenable-target-identity" tabindex="-1">
                 <div class="benchmark-modal-header">
                   <div>
@@ -1810,10 +1814,12 @@
                   <div id="account-reenable-step-reauth">
                     <p class="section-desc">Confirm it's really you before restoring <strong id="account-reenable-reauth-target"></strong>'s access.</p>
                     <p id="account-reenable-reauth-message" class="account-promotion-message" role="alert" hidden></p>
-                    <div class="form-group">
-                      <label for="account-reenable-password" class="form-label">Password</label>
-                      <input type="password" id="account-reenable-password" class="form-control" autocomplete="current-password">
-                    </div>
+                    <template id="account-reenable-password-template">
+                      <div class="form-group">
+                        <label for="account-reenable-password" class="form-label">Password</label>
+                        <input type="password" id="account-reenable-password" class="form-control" autocomplete="current-password" data-draft-policy="ignore">
+                      </div>
+                    </template>
                     <div class="account-promotion-reauth-actions">
                       <button type="button" id="btn-account-reenable-password" class="btn secondary">Confirm with password</button>
                       <button type="button" id="btn-account-reenable-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
@@ -1874,7 +1880,7 @@
                   <h4><span class="icon ph ph-trash" aria-hidden="true"></span> Remove Terrarium</h4>
                   <p class="section-desc section-desc-spaced">Remove this terrarium from the switcher. Keep data checked to preserve notes, photos, reports, and settings on disk.</p>
                   <label class="form-check section-desc-spaced">
-                    <input type="checkbox" id="preserve-terrarium-data" checked>
+                    <input type="checkbox" id="preserve-terrarium-data" data-draft-policy="ignore" data-draft-owner="settings" data-draft-surface="lifecycle" checked>
                     Preserve terrarium data
                   </label>
                   <button type="button" id="btn-remove-terrarium" class="btn danger full-width">Remove Current Terrarium</button>
@@ -1904,7 +1910,7 @@
   <!-- Notification Toast -->
   <div class="toast-container" id="toast-container"></div>
   <!-- Resident Lifecycle Modal (Evergreen EV-01B: archive / reactivate / create / succession) -->
-  <div id="resident-lifecycle-modal" class="lifecycle-modal" role="dialog" aria-modal="true" aria-labelledby="resident-lifecycle-modal-title" hidden>
+  <div id="resident-lifecycle-modal" class="lifecycle-modal" role="dialog" aria-modal="true" aria-labelledby="resident-lifecycle-modal-title" data-draft-policy="fields" data-draft-owner="residents" data-draft-surface="lifecycle" hidden>
     <div class="glass-card lifecycle-modal-card">
       <div class="lifecycle-modal-header">
         <h3 id="resident-lifecycle-modal-title" class="lifecycle-modal-title">Resident action</h3>
@@ -1921,7 +1927,7 @@
   <!-- Legacy Profile Modal (Evergreen EV-02: archived-resident optional story/highlights, media
        selection, and protected export). Separate from #resident-lifecycle-modal because this
        modal is a persistent editor + multi-step export flow, not a single confirm/submit step. -->
-  <div id="legacy-profile-modal" class="legacy-profile-modal" role="dialog" aria-modal="true" aria-labelledby="legacy-profile-modal-title" hidden>
+  <div id="legacy-profile-modal" class="legacy-profile-modal" role="dialog" aria-modal="true" aria-labelledby="legacy-profile-modal-title" data-draft-policy="semantic" data-draft-owner="residents" data-draft-surface="residents" hidden>
     <div class="glass-card legacy-profile-modal-card">
       <div class="legacy-profile-modal-header">
         <h3 id="legacy-profile-modal-title" class="legacy-profile-modal-title">Legacy profile</h3>
@@ -1975,7 +1981,7 @@
     </div>
   </div>
   <!-- Onboarding Wizard Modal -->
-  <div class="onboarding-overlay" id="onboarding-overlay" hidden>
+  <div class="onboarding-overlay" id="onboarding-overlay" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="onboarding" hidden>
     <div class="onboarding-modal glass-card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
       <div class="onboarding-header">
         <h2 id="onboarding-title"><span class="icon ph ph-plant" aria-hidden="true"></span> New Terrarium Setup</h2>

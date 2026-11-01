@@ -112,6 +112,7 @@ function buildPendingPanel(account, { call }) {
   manualRow.className = 'account-management-pending-manual';
   const input = document.createElement('input');
   input.type = 'text';
+  input.dataset.draftPolicy = 'ignore';
   input.className = 'form-control-sm account-management-pending-op-input';
   input.placeholder = 'Operation ID';
   input.setAttribute('aria-label', `Pending operation ID for ${accountDisplayName(account)}`);

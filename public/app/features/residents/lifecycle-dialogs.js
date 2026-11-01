@@ -193,7 +193,7 @@ export function closeLifecycleModal() {
   if (isSubmitting) return;
   const m = modal();
   if (!m || m.hidden) return;
-  releaseFieldDrafts(bodyEl());
+  releaseFieldDrafts(bodyEl(), { owner: 'residents' });
   m.hidden = true;
   document.removeEventListener('keydown', onLifecycleModalKeydown, true);
   unlockBodyScroll('resident-lifecycle');
@@ -212,7 +212,7 @@ function openLifecycleModal({ title, bodyHtml, submitLabel, onSubmit }) {
   if (isSubmitting) return;
   const m = modal();
   if (!m) return;
-  releaseFieldDrafts(bodyEl());
+  releaseFieldDrafts(bodyEl(), { owner: 'residents' });
   previousFocus = document.activeElement;
   if (titleEl()) titleEl().textContent = title;
   if (bodyEl()) bodyEl().innerHTML = bodyHtml;
