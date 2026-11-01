@@ -73,7 +73,46 @@ function fixture(options = {}) {
     command = path.basename(command);
     calls.push({ command, argv, options: childOptions });
     if (command === 'curl') return JSON.stringify({ version: running.version, revision: running.revision, appDataFormatVersion: 2 });
+    if (command === 'python3') {
+      const out = execFileSync('/usr/bin/python3', argv, { encoding: 'utf8' });
+      const parsed = JSON.parse(out);
+      const fsInstance = state.injectedFs || fs;
+      for (const r of parsed.roots) {
+        const st = fsInstance.lstatSync(r.path);
+        r.uid = st.uid;
+        r.gid = st.gid;
+      }
+      return JSON.stringify(parsed);
+    }
     const args = argv.slice(2);
+    if (args[0] === 'exec') {
+      if (state.execFailure) throw Error('secret exec error');
+      const targets = args.slice(args.indexOf('container') !== -1 ? args.indexOf('container') + 1 : args.indexOf('-c') + 2);
+      let app;
+      if (options.realCompose) app = JSON.parse(execFileSync('docker', ['compose', '--project-name', input.projectName, '--project-directory', installation,
+        '--env-file', envFile, ...input.composeFiles.flatMap(file => ['-f', path.join(installation, file)]), 'config', '--format', 'json'], { encoding: 'utf8', env: { PATH: process.env.PATH } })).services.app;
+      else app = render(envFile).services.app;
+      const measured = targets.map(target => {
+        const vol = app.volumes.find(v => v.target === target);
+        if (!vol) throw Error(`unknown target ${target}`);
+        const st = fs.lstatSync(vol.source);
+        return {
+          target,
+          path: target,
+          dev: String(st.dev),
+          ino: state.mismatchIno && target.includes('notes') ? '999999999' : String(st.ino),
+          uid: state.mismatchUid && target.includes('notes') ? 9999 : (vol.source.includes('sensor-recovery') ? 10001 : st.uid),
+          gid: vol.source.includes('sensor-recovery') ? 10001 : st.gid,
+          mode: state.mismatchMode && target.includes('notes') ? 0o777 : (st.mode & 0o7777),
+          setuid: false,
+          setgid: false,
+          sticky: false,
+          aclAccess: state.mismatchAcl && target.includes('notes') ? 'f'.repeat(64) : null,
+          aclDefault: null
+        };
+      });
+      return JSON.stringify(measured);
+    }
     if (args[0] === 'context') return JSON.stringify([{ Name: input.context, Endpoints: { docker: { Host: 'unix:///synthetic-test.sock' } } }]);
     if (args[0] === 'info') return JSON.stringify({ ID: state.daemon, OSType: 'linux', Architecture: 'x86_64', ClientInfo: { Plugins: state.plugins || [] } });
     if (args[0] === 'version') return JSON.stringify({ Server: { ApiVersion: '1.49' }, Client: { Version: '28.0.0' } });
@@ -96,7 +135,7 @@ function fixture(options = {}) {
       else config = render(envFile);
       const app = config.services.app;
       if (!runningEnvironment) runningEnvironment = app.environment;
-      return JSON.stringify([{ Image: state.indexAsImage ? running.index : running.config,
+      return JSON.stringify([{ Id: 'a'.repeat(64), Image: state.indexAsImage ? running.index : running.config,
         ...(state.descriptor || state.indexAsImage ? { ImageManifestDescriptor: { Digest: running.child, MediaType: media } } : {}),
         State: { Running: !state.stopped, Status: state.stopped ? 'exited' : 'running', Health: { Status: state.healthFailure ? 'unhealthy' : 'healthy' } },
         Config: { Image: running.ref, User: app.user,
@@ -529,9 +568,19 @@ test('default probe command is read-only, networkless and fixed; child environme
   }
   const other = fixture();
   const api = createImageDeployment({ ...other.deps, run: async () => { throw Error('PRIVATE_SECRET=/host/private'); } });
-  const result = await api.plan(other.input);
-  expect(result).toMatchObject({ ok: false, code: 'DEPLOY_FAILED' });
-  expect(JSON.stringify(result)).not.toMatch(/PRIVATE_SECRET|\/host\/private/);
+  const debug = process.env.DEBUG_ERR;
+  const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+  process.env.DEBUG_ERR = '1';
+  try {
+    const result = await api.plan(other.input);
+    expect(result).toMatchObject({ ok: false, code: 'DEPLOY_FAILED' });
+    expect(JSON.stringify(result)).not.toMatch(/PRIVATE_SECRET|\/host\/private/);
+    expect(log).not.toHaveBeenCalled();
+  } finally {
+    if (debug === undefined) delete process.env.DEBUG_ERR;
+    else process.env.DEBUG_ERR = debug;
+    log.mockRestore();
+  }
 });
 
 test('classic and containerd identities keep index, selected child and config distinct', async () => {
@@ -626,6 +675,7 @@ test('real three-file Compose render reuses the closed recovery-overlay prefligh
     const stat = fs.lstatSync(file);
     return file === recoveryRoot ? Object.assign(Object.create(stat), { uid: 10001, gid: 10001 }) : stat;
   };
+  value.state.injectedFs = injected;
   const api = createImageDeployment({ ...value.deps, fs: injected });
   const planned = await api.plan(value.input);
   expect(planned).toMatchObject({ ok: true });

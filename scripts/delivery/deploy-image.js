@@ -10,12 +10,16 @@ const { createImages } = require('./deploy-images');
 const { createCompose } = require('./deploy-compose');
 const { createProbe } = require('./deploy-probe');
 const { createRuntime } = require('./deploy-runtime');
+const { createMountBoundary } = require('./deploy-mounts');
 const policy = require('./deploy-policy');
 const { validateJournal } = require('./deploy-journal');
 const { validateReview } = require('./deploy-review');
 
 const POLICY = 'internal-image-only-v2';
 const SAFE_ERROR = 'Image deployment refused; inspect bound state and prerequisites before explicit recovery.';
+const IMPLEMENTATION_FILES = ['deploy-image.js', 'deploy-policy.js', 'deploy-storage.js', 'deploy-compose.js', 'deploy-probe.js', 'deploy-images.js', 'deploy-runtime.js', 'deploy-review.js', 'deploy-journal.js', 'deploy-mounts.js', 'deploy-mount-metadata.py',
+  '../check-compose-env.js', '../compose-sensor-recovery-profile.js', '../release-ci/verify-dual-image.js', '../release-ci/release-source.js',
+  '../../lib/atomic-write.js', '../../lib/app-data-format-marker-core.js'];
 
 function createImageDeployment(deps = {}) {
   const fs = deps.fs || fsDefault;
@@ -47,8 +51,16 @@ function createImageDeployment(deps = {}) {
     const fetchVersion = deps.fetchVersion || (async url => JSON.parse(await command('curl', [
       '--disable', '--fail', '--silent', '--show-error', '--max-time', '5', '--proto', '=http,https', '--', url
     ], request.installation)));
+    const mountBoundary = createMountBoundary({
+      fs,
+      command,
+      run,
+      collectMetadata: deps.collectMetadata,
+      measureContainer: deps.measureContainer
+    });
     return { docker, compose, probe, images: createImages(docker),
-      runtime: createRuntime({ docker, compose, fetchVersion, now, sleep }) };
+      mountBoundary,
+      runtime: createRuntime({ docker, compose, fetchVersion, now, sleep, mountBoundary, measureContainer: deps.measureContainer }) };
   }
   async function daemon(request, docker) {
     const contexts = JSON.parse(await docker(['context', 'inspect', request.context]));
@@ -65,12 +77,28 @@ function createImageDeployment(deps = {}) {
     };
     const plugins = (info.ClientInfo?.Plugins || []).filter(item => ['compose', 'buildx'].includes(item.Name)).map(item => ({ name: item.Name, ...executable(item.Path) })).sort((a, b) => a.name.localeCompare(b.name));
     const configPath = path.join(childEnv.HOME, '.docker', 'config.json');
-    const tooling = { docker: executable('/usr/bin/docker'), curl: executable('/usr/bin/curl'), plugins,
+    const tooling = { docker: executable('/usr/bin/docker'), curl: executable('/usr/bin/curl'), python3: executable('/usr/bin/python3'), plugins,
       configHash: fs.existsSync(configPath) ? policy.hash(fs.readFileSync(configPath)) : null,
       home: fs.realpathSync(childEnv.HOME), path: childEnv.PATH,
       trust: 'Trusted host account, root, Docker engine and credential helpers; selected executable/plugin/config bytes are drift-bound, not a hostile-host sandbox.' };
     return { contextHash: policy.hash(contexts), id: info.ID, os: info.OSType, architecture: info.Architecture, tooling,
       apiVersion: version.Server.ApiVersion, clientVersion: version.Client.Version, composeVersion };
+  }
+  function getProtectedPaths(request, additionalFiles = []) {
+    const toolingPaths = ['/usr/bin/docker', '/usr/bin/curl', '/usr/bin/python3'].map(p => {
+      try { return fs.realpathSync(p); } catch (_) { return p; }
+    });
+    return {
+      installation: request.installation,
+      stateDir: request.stateDir,
+      files: [
+        path.join(request.installation, '.env'),
+        ...request.composeFiles.map(file => path.join(request.installation, file)),
+        ...IMPLEMENTATION_FILES.map(file => fs.realpathSync(path.join(__dirname, file))),
+        ...additionalFiles
+      ],
+      tooling: toolingPaths
+    };
   }
   function installation(request) {
     storage.root(request.installation);
@@ -85,26 +113,21 @@ function createImageDeployment(deps = {}) {
     const saved = storage.json(paths(input.stateDir).plan);
     const request = policy.request(saved.plan.request);
     if (request.stateDir !== input.stateDir || saved.planHash !== input.planHash ||
-        policy.hash(saved.plan) !== saved.planHash || saved.plan.policy !== POLICY) policy.fail('DEPLOY_PLAN');
+        policy.hash(saved.plan) !== saved.planHash || saved.plan.policy !== POLICY ||
+        !saved.plan.mounts || saved.plan.mounts.schemaVersion !== 1) policy.fail('DEPLOY_PLAN');
     installation(request);
     return { ...saved, request, svc: services(request), files: paths(input.stateDir) };
   }
   function profileHashes(request) { return request.composeFiles.map(file => ({ file, hash: storage.fileHash(path.join(request.installation, file)) })); }
   function implementationHash() {
-    const names = ['deploy-image.js', 'deploy-policy.js', 'deploy-storage.js', 'deploy-compose.js', 'deploy-probe.js', 'deploy-images.js', 'deploy-runtime.js', 'deploy-review.js', 'deploy-journal.js',
-      '../check-compose-env.js', '../compose-sensor-recovery-profile.js', '../release-ci/verify-dual-image.js', '../release-ci/release-source.js',
-      '../../lib/atomic-write.js', '../../lib/app-data-format-marker-core.js'];
-    return policy.hash(names.map(name => ({ name, hash: policy.hash(fs.readFileSync(path.join(__dirname, name))) })));
+    return policy.hash(IMPLEMENTATION_FILES.map(name => ({ name, hash: policy.hash(fs.readFileSync(path.join(__dirname, name))) })));
   }
   async function guardState(request, svc) {
     const bytes = storage.read(path.join(request.installation, '.env'), true);
     const actual = await svc.compose.render(request, bytes, false);
-    const roots = actual.rendered.services.app.volumes.map(item => item.source);
-    storage.outside(request.stateDir, roots);
-    for (const care of roots) {
-      const relative = path.relative(care, request.installation);
-      if (!relative || (!relative.startsWith(`..${path.sep}`) && relative !== '..')) policy.fail('DEPLOY_STATE_LOCATION');
-    }
+    const descriptors = svc.mountBoundary.describe(actual.rendered);
+    const protectedPaths = getProtectedPaths(request);
+    await svc.mountBoundary.capture({ descriptors, protectedPaths });
   }
   function installationLock(request, action) {
     return storage.lock(request.installation, () => storage.lock(request.stateDir, action),
@@ -122,14 +145,19 @@ function createImageDeployment(deps = {}) {
         storage.fileHash(path.join(request.installation, '.env')) !== envHash) policy.fail('DEPLOY_DRIFT');
     const bytes = storage.read(path.join(request.installation, '.env'), true);
     const actual = await svc.compose.render(request, bytes, false);
-    storage.outside(request.stateDir, actual.rendered.services.app.volumes.map(item => item.source));
+    const descriptors = svc.mountBoundary.describe(actual.rendered);
+    const protectedPaths = getProtectedPaths(request);
+    await svc.mountBoundary.assertCurrent({ expected: plan.mounts, descriptors, protectedPaths });
     if (actual.hash !== renderHash || policy.envelope(actual.rendered) !== plan.envelope) policy.fail('DEPLOY_DRIFT');
     const found = await svc.images.inspect(image);
     if (policy.hash(found) !== policy.hash(image)) policy.fail('DEPLOY_IMAGE');
+    await svc.mountBoundary.assertCurrent({ expected: plan.mounts, descriptors, protectedPaths });
     return actual;
   }
-  function attest(input, bound) {
+  async function attest(input, bound) {
     const assertions = validateReview({ input, bound, storage });
+    await bound.svc.mountBoundary.assertCurrent({ expected: bound.plan.mounts, descriptors: bound.plan.mounts.descriptors,
+      protectedPaths: getProtectedPaths(bound.request, [input.review.path]) });
     const retained = path.join(bound.request.stateDir, `review-${assertions.reviewSha256}.json`);
     const bytes = storage.read(input.review.path, true);
     if (policy.hash(bytes) !== assertions.reviewSha256) policy.fail('DEPLOY_REVIEW');
@@ -189,7 +217,14 @@ function createImageDeployment(deps = {}) {
     for (const name of ['source', 'target']) {
       const expected = await svc.compose.render(request, policy.replaceImage(bytes, data[name].ref));
       if (expected.hash !== data.render[name === 'source' ? 'before' : 'after']) policy.fail('DEPLOY_DRIFT');
-      try { const observed = await svc.runtime.observe(request, expected.rendered, data[name]); runtime = name; running = observed.running; break; } catch (_) { /* Unknown runtime is never restarted. */ }
+      try {
+        const observed = await svc.runtime.observe(request, expected.rendered, data[name], { expectedMounts: data.mounts, mountBoundary: svc.mountBoundary });
+        runtime = name; running = observed.running; break;
+      } catch (err) {
+        const nonRetryable = ['DEPLOY_RUNTIME_ENVELOPE', 'DEPLOY_DRIFT', 'DEPLOY_PATH', 'DEPLOY_STATE_LOCATION', 'DEPLOY_PLAN'];
+        if (nonRetryable.includes(err?.deployCode)) throw err;
+        /* Unknown runtime is never restarted. */
+      }
     }
     if (!runtime) policy.fail('DEPLOY_RECOVERY_RUNTIME');
     const container = await svc.compose.container(request, { all: true });
@@ -199,6 +234,7 @@ function createImageDeployment(deps = {}) {
       proofs.target = await svc.probe(request, actual.rendered, data.target);
       if (proofs.source.stateHash !== proofs.target.stateHash) policy.fail('DEPLOY_COMPATIBILITY');
     } else proofs.source = await svc.probe(request, actual.rendered, data.source);
+    await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
     return { existing, journalHash: fs.existsSync(files.journal) ? policy.hash(storage.read(files.journal, true)) : null,
       envHash, runtime, running, runtimeHash: policy.hash({ id: container.Id || null, image: container.Image, config: container.Config,
         state: { running: container.State?.Running, startedAt: container.State?.StartedAt || null,
@@ -215,18 +251,23 @@ function createImageDeployment(deps = {}) {
       const daemonIdentity = await daemon(request, svc.docker);
       const before = storage.read(path.join(request.installation, '.env'), true);
       const baseline = await svc.compose.render(request, before, false);
-      storage.outside(request.stateDir, baseline.rendered.services.app.volumes.map(item => item.source));
+      const descriptors = svc.mountBoundary.describe(baseline.rendered);
+      const protectedPaths = getProtectedPaths(request);
+      const mounts = await svc.mountBoundary.capture({ descriptors, protectedPaths });
       const candidate = policy.replaceImage(before, request.target.ref);
       const preview = await svc.compose.render(request, candidate);
+      const previewDescriptors = svc.mountBoundary.describe(preview.rendered);
+      if (policy.hash(descriptors) !== policy.hash(previewDescriptors)) policy.fail('DEPLOY_DRIFT');
       if (policy.envelope(baseline.rendered) !== policy.envelope(preview.rendered)) policy.fail('DEPLOY_ENVELOPE');
       const target = await svc.images.inspect(request.target);
       const source = await svc.images.inspect({ ref: baseline.rendered.services.app.image, platform: request.target.platform });
       if (source.ref === target.ref) policy.fail('DEPLOY_NO_CHANGE');
-      await svc.runtime.inspect(request, baseline.rendered, source);
+      await svc.runtime.inspect(request, baseline.rendered, source, { expectedMounts: mounts, mountBoundary: svc.mountBoundary });
       const sourceProof = await svc.probe(request, baseline.rendered, source);
       const targetProof = await svc.probe(request, preview.rendered, target);
       if (sourceProof.stateHash !== targetProof.stateHash) policy.fail('DEPLOY_COMPATIBILITY');
-      const data = { policy: POLICY, implementationHash: implementationHash(), request, daemon: daemonIdentity, profile: profileHashes(request), source, target,
+      await svc.mountBoundary.assertCurrent({ expected: mounts, descriptors, protectedPaths });
+      const data = { policy: POLICY, implementationHash: implementationHash(), request, daemon: daemonIdentity, profile: profileHashes(request), mounts, source, target,
         environment: { before: policy.hash(before), after: policy.hash(candidate) },
         render: { before: baseline.hash, after: preview.hash }, envelope: policy.envelope(baseline.rendered),
         compatibility: { source: sourceProof, target: targetProof }, healthDeadlineMs: policy.healthDeadline(preview.rendered) };
@@ -239,7 +280,7 @@ function createImageDeployment(deps = {}) {
     return boundLock(input, async () => {
       const bound = load(input), rollback = input.scope === 'image-rollback-app';
       if (!['image-only-app', 'image-rollback-app', 'image-resume-source', 'image-resume-target'].includes(input.scope)) policy.fail('DEPLOY_APPROVAL');
-      const assertions = attest(input, bound);
+      const assertions = await attest(input, bound);
       let backward = null, observation = null;
       if (input.scope.startsWith('image-resume-')) observation = await observeRecovery(bound, input.scope);
       else if (rollback) {
@@ -247,6 +288,11 @@ function createImageDeployment(deps = {}) {
         if (!['start-intent', 'started', 'verified'].includes(existing.phase)) policy.fail('DEPLOY_RECOVERY_STATE');
         const actual = await current(bound, bound.plan.target, bound.plan.environment.after, bound.plan.render.after);
         backward = await bound.svc.probe(bound.request, actual.rendered, bound.plan.source);
+        await bound.svc.mountBoundary.assertCurrent({
+          expected: bound.plan.mounts,
+          descriptors: bound.svc.mountBoundary.describe(actual.rendered),
+          protectedPaths: getProtectedPaths(bound.request)
+        });
       } else {
         if (fs.existsSync(bound.files.journal)) policy.fail('DEPLOY_EXISTING_STATE');
         await current(bound, bound.plan.source, bound.plan.environment.before, bound.plan.render.before);
@@ -265,10 +311,11 @@ function createImageDeployment(deps = {}) {
       const bound = load(input), { request, plan: data, svc, files } = bound;
       if (fs.existsSync(files.journal)) policy.fail('DEPLOY_EXISTING_STATE');
       const baseline = await current(bound, data.source, data.environment.before, data.render.before);
-      await svc.runtime.inspect(request, baseline.rendered, data.source);
+      await svc.runtime.inspect(request, baseline.rendered, data.source, { expectedMounts: data.mounts, mountBoundary: svc.mountBoundary });
       const sourceProof = await svc.probe(request, baseline.rendered, data.source);
       const targetProof = await svc.probe(request, baseline.rendered, data.target);
       if (policy.hash(sourceProof) !== policy.hash(data.compatibility.source) || policy.hash(targetProof) !== policy.hash(data.compatibility.target)) policy.fail('DEPLOY_COMPATIBILITY');
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(baseline.rendered), protectedPaths: getProtectedPaths(request) });
       const before = storage.read(path.join(request.installation, '.env'), true);
       const candidate = policy.replaceImage(before, data.target.ref);
       if (policy.hash(candidate) !== data.environment.after) policy.fail('DEPLOY_DRIFT');
@@ -278,12 +325,15 @@ function createImageDeployment(deps = {}) {
       const journal = phase => storage.save(files.journal, { schemaVersion: 1, planHash: bound.planHash, phase, approvalId: input.approvalId });
       journal('environment-intent');
       if (storage.fileHash(path.join(request.installation, '.env')) !== data.environment.before) policy.fail('DEPLOY_DRIFT');
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(baseline.rendered), protectedPaths: getProtectedPaths(request) });
       storage.write(path.join(request.installation, '.env'), candidate);
       const actual = await current(bound, data.target, data.environment.after, data.render.after);
       journal('start-intent');
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
       await svc.compose.start(request);
       journal('started');
-      const result = await svc.runtime.wait(request, actual.rendered, data.target, data.healthDeadlineMs);
+      const result = await svc.runtime.wait(request, actual.rendered, data.target, data.healthDeadlineMs, { expectedMounts: data.mounts, mountBoundary: svc.mountBoundary });
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
       journal('verified');
       return { planHash: bound.planHash, phase: 'verified', ...result };
     });
@@ -297,7 +347,7 @@ function createImageDeployment(deps = {}) {
     const actual = await current(bound, image, rollback ? bound.plan.environment.before : bound.plan.environment.after,
       rollback ? bound.plan.render.before : bound.plan.render.after);
     return { planHash: bound.planHash, phase: rollback ? 'rolled-back' : 'verified',
-      ...await bound.svc.runtime.inspect(bound.request, actual.rendered, image) };
+      ...await bound.svc.runtime.inspect(bound.request, actual.rendered, image, { expectedMounts: bound.plan.mounts, mountBoundary: bound.svc.mountBoundary }) };
   }
   async function recover(input) {
     if (input.mode === 'verify') return verify(input);
@@ -308,6 +358,10 @@ function createImageDeployment(deps = {}) {
         const observed = await observeRecovery(bound, scope);
         const approval = storage.json(authorizationPath(bound, scope, input.approvalId));
         if (policy.hash(observed) !== policy.hash(approval.observation)) policy.fail('DEPLOY_RECOVERY_DRIFT');
+        const observedSide = observed.envHash === data.environment.before ? 'before' : 'after';
+        const observedImage = observedSide === 'before' ? data.source : data.target;
+        const renderedPre = await current(bound, observedImage, observed.envHash, data.render[observedSide]);
+        await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(renderedPre.rendered), protectedPaths: getProtectedPaths(request) });
         consume(bound, input, scope);
         const next = { ...observed.existing, phase: `${input.mode}-intent`, recoveryApprovalId: input.approvalId, recoveryScope: scope };
         storage.save(files.journal, next);
@@ -318,12 +372,20 @@ function createImageDeployment(deps = {}) {
         const desired = input.mode === 'resume-source' ? 'source' : 'target';
         const bytes = desired === 'source' ? before : policy.replaceImage(before, data.target.ref);
         if (storage.fileHash(path.join(request.installation, '.env')) !== observed.envHash) policy.fail('DEPLOY_RECOVERY_DRIFT');
-        if (policy.hash(bytes) !== observed.envHash) storage.write(path.join(request.installation, '.env'), bytes);
+        if (policy.hash(bytes) !== observed.envHash) {
+          const expectedRender = await svc.compose.render(request, bytes);
+          await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(expectedRender.rendered), protectedPaths: getProtectedPaths(request) });
+          storage.write(path.join(request.installation, '.env'), bytes);
+        }
         const side = desired === 'source' ? 'before' : 'after';
         const rendered = await current(bound, data[desired], data.environment[side], data.render[side]);
         const runtimeStarted = observed.runtime !== desired || !observed.running;
-        if (runtimeStarted) await svc.compose.start(request);
-        await svc.runtime.wait(request, rendered.rendered, data[desired], data.healthDeadlineMs);
+        if (runtimeStarted) {
+          await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(rendered.rendered), protectedPaths: getProtectedPaths(request) });
+          await svc.compose.start(request);
+        }
+        await svc.runtime.wait(request, rendered.rendered, data[desired], data.healthDeadlineMs, { expectedMounts: data.mounts, mountBoundary: svc.mountBoundary });
+        await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(rendered.rendered), protectedPaths: getProtectedPaths(request) });
         const phase = desired === 'source' ? 'rolled-back' : 'verified';
         storage.save(files.journal, { ...next, phase });
         return { planHash: bound.planHash, phase, verified: true, runtimeStarted };
@@ -339,21 +401,27 @@ function createImageDeployment(deps = {}) {
       const backward = await svc.probe(request, actual.rendered, data.source);
       const approval = storage.json(authorizationPath(bound, 'image-rollback-app', input.approvalId));
       if (policy.hash(backward) !== policy.hash(approval.backward)) policy.fail('DEPLOY_COMPATIBILITY');
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
       const backup = storage.read(files.backup, true);
       if (policy.hash(backup) !== data.environment.before || !policy.replaceImage(backup, data.target.ref).equals(storage.read(path.join(request.installation, '.env'), true))) policy.fail('DEPLOY_DRIFT');
       consume(bound, input, 'image-rollback-app');
       storage.save(files.journal, { ...existing, phase: 'rollback-intent', rollbackApprovalId: input.approvalId });
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
       storage.write(path.join(request.installation, '.env'), backup);
       const restored = await current(bound, data.source, data.environment.before, data.render.before);
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(restored.rendered), protectedPaths: getProtectedPaths(request) });
       await svc.compose.start(request);
-      await svc.runtime.wait(request, restored.rendered, data.source, data.healthDeadlineMs);
+      await svc.runtime.wait(request, restored.rendered, data.source, data.healthDeadlineMs, { expectedMounts: data.mounts, mountBoundary: svc.mountBoundary });
+      await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(restored.rendered), protectedPaths: getProtectedPaths(request) });
       storage.save(files.journal, { ...existing, phase: 'rolled-back', rollbackApprovalId: input.approvalId });
       return { planHash: bound.planHash, phase: 'rolled-back', verified: true };
     });
   }
   const wrap = fn => async input => {
     try { return { ok: true, ...await fn(input) }; }
-    catch (error) { return { ok: false, code: /^DEPLOY_[A-Z_]+$/.test(error.deployCode) ? error.deployCode : 'DEPLOY_FAILED', message: SAFE_ERROR }; }
+    catch (error) {
+      return { ok: false, code: /^DEPLOY_[A-Z_]+$/.test(error.deployCode) ? error.deployCode : 'DEPLOY_FAILED', message: SAFE_ERROR };
+    }
   };
   return { plan: wrap(plan), approve: wrap(approve), apply: wrap(apply), verify: wrap(verify), recover: wrap(recover) };
 }

@@ -295,21 +295,21 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b8049459bf6e45f56146e3e8f90fb27bf912f1e1b4ea9f16af78afeb55b6c723',
-    careContractDigest: '143cc201a0f8506b815274a6abd84e9cbd85977dce1d0688763ef48d0432e246' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
+    careContractDigest: '9ca10b9eff2718b5dd6e65896a1e1d8666a2eb6a0181e1fcaca2db062322ec36' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
   },
   v8: {
     contractVersion: 8,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b8049459bf6e45f56146e3e8f90fb27bf912f1e1b4ea9f16af78afeb55b6c723',
-    careContractDigest: '5ba7e5f3411b506bc8cfb0740568685f7ae408a9a0edebe95c1be6da0dc6a6c1' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
+    careContractDigest: 'a9e4f3dbba5f4e296cf240d91454f5d9809082212127f712974a0f6f0c67d3de' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
   },
   v9: {
     contractVersion: 9,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b8049459bf6e45f56146e3e8f90fb27bf912f1e1b4ea9f16af78afeb55b6c723',
-    careContractDigest: '3aa0bfce029a47034574d6c7e3d94cee9a90db3b05d7115726e955585fa135e2' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
+    careContractDigest: '6e08d06d8334c84c60920c1881d14c84a14b7b8ba85b12e7b042c95aa992aaeb' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
   },
   v10: {
     contractVersion: 10,
@@ -317,14 +317,14 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b8049459bf6e45f56146e3e8f90fb27bf912f1e1b4ea9f16af78afeb55b6c723',
     continuityContractDigest: 'b7f5c4042eca2a95967a44100b18f58b8f4d3699636feb502b5af7f910dbee47',
-    careContractDigest: '8a21dcdbd2aefba19b87b3dbe028c3b0ecaaec9409b99ac66b4086a5f06a9baa' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
+    careContractDigest: '066f1a873cde6c5eaa36a8b1ab8d82d0c089955340b2096ab44645fbfffed3bd' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
   },
   v11_weight_preference: {
     contractVersion: 11,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: 'b8049459bf6e45f56146e3e8f90fb27bf912f1e1b4ea9f16af78afeb55b6c723',
-    careContractDigest: 'a182a0a32b0142b31c9a36179f1a71b5f50773441c5436f180d99c4d8fd37477' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
+    careContractDigest: '91d9ffb221446e7e22c62e0f0547672fe9ba82968f7ba6c46d9f97839a1e352a' // Reviewed delivery-hardening execution inventory, bound through source-ownership.js
   }
 });
 

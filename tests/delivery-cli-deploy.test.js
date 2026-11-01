@@ -49,7 +49,34 @@ function fixture() {
     marker: 'compatible', baseline: 'compatible', database: 'compatible', dataFormat: 2, stateHash: 'a'.repeat(64) });
   const run = jest.fn(async (command, argv) => {
     if (path.basename(command) === 'curl') return JSON.stringify({ version: running.version, revision: running.revision, appDataFormatVersion: 2 });
+    if (path.basename(command) === 'python3') {
+      const { execFileSync } = require('child_process');
+      return execFileSync('/usr/bin/python3', argv, { encoding: 'utf8' });
+    }
     const args = argv.slice(2);
+    if (args[0] === 'exec') {
+      const targets = args.slice(args.indexOf('container') !== -1 ? args.indexOf('container') + 1 : args.indexOf('-c') + 2);
+      const app = render(envFile).services.app;
+      const measured = targets.map(target => {
+        const vol = app.volumes.find(v => v.target === target);
+        const st = fs.lstatSync(vol.source);
+        return {
+          target,
+          path: target,
+          dev: String(st.dev),
+          ino: String(st.ino),
+          uid: st.uid,
+          gid: st.gid,
+          mode: st.mode & 0o7777,
+          setuid: false,
+          setgid: false,
+          sticky: false,
+          aclAccess: null,
+          aclDefault: null
+        };
+      });
+      return JSON.stringify(measured);
+    }
     if (args[0] === 'context') return JSON.stringify([{ Name: request.context, Endpoints: { docker: { Host: 'unix:///synthetic.sock' } } }]);
     if (args[0] === 'info') return JSON.stringify({ ID: 'synthetic-daemon', OSType: 'linux', Architecture: 'x86_64', ClientInfo: { Plugins: [] } });
     if (args[0] === 'version') return JSON.stringify({ Server: { ApiVersion: '1.49' }, Client: { Version: '28.0.0' } });
@@ -62,7 +89,7 @@ function fixture() {
     if (args[0] === 'network') return JSON.stringify([{ Driver: 'bridge', Options: { 'com.docker.network.driver.mtu': '1280' } }]);
     if (args[0] === 'container') {
       const app = render(envFile).services.app; if (!runningEnvironment) runningEnvironment = app.environment;
-      return JSON.stringify([{ Image: running.config, State: { Running: true, Status: 'running', Health: { Status: 'healthy' } },
+      return JSON.stringify([{ Id: 'a'.repeat(64), Image: running.config, State: { Running: true, Status: 'running', Health: { Status: 'healthy' } },
         Config: { Image: running.ref, User: app.user, Env: Object.entries({ ...runningEnvironment, IMAGE_VERSION: running.version, IMAGE_REVISION: running.revision, APP_DATA_FORMAT_VERSION: '2' }).map(([key, value]) => `${key}=${value}`),
           Labels: { 'com.docker.compose.project': request.projectName, 'com.docker.compose.service': 'app', 'com.docker.compose.project.working_dir': installation } },
         HostConfig: { PortBindings: { '3197/tcp': [{ HostIp: '', HostPort: '3197' }] } },

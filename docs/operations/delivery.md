@@ -182,6 +182,35 @@ Unknown, migration-required, incompatible or pending installation state refuses 
 operation. Compatibility probes mount keeper data read-only with no network, no capabilities and
 no writable root filesystem. Matching data-format labels alone is not proof of compatibility.
 
+### Mutable data mounts and protected paths
+
+Shared app/media data may use group/world-write modes or POSIX ACLs for real writers. This does not
+weaken installation, code/config, private-state, review or rollback guards, and never authorizes
+chmod/chown of live data. The typed boundary derives only from the validated closed Compose bind
+set and existing optional recovery policy. It binds canonical roots and every ancestor, lossless
+decimal device/inode identity, UID/GID, mode/special bits, and separate access/default ACL state.
+Only verified `ENODATA` is absence; unsupported/denied or incomplete capture fails closed. Child
+contents, names, sizes and volatile timestamps are not evidence inputs.
+
+A fixed, isolated stdlib Python collector uses no-follow directory FDs and its own pinned proc-fd
+alias. Running-container root objects must agree with host evidence; path strings alone are
+insufficient. Helper execution clears inherited loader/configuration environment without altering
+the app's declared environment. Data cannot contain or physically alias protected paths; private
+state stays outside data in both directions. Legitimate data subdirectories under installation are
+not broadly rejected.
+
+The original expected boundary is checked at plan retention, approval, after long compatibility
+work before consuming authority, immediately before environment replacement/start, and before
+terminal journal success. Verification and authorized rollback/resume never rebaseline changed
+ACLs or directories. Metadata/separation errors are non-retryable. Known-stopped recovery observes
+identity without claiming mounted-root verification; an authorized restart must measure roots
+before success. Legacy plans acquire no permissive defaults; failed journals/spent approvals remain.
+
+Snapshots stay private; CLI summaries expose finite roles/count/hash. ACL hashes are drift evidence,
+not anonymization. Checks assume a trusted host account, root, engine and writers; they do not make
+Docker pathname resolution atomic or defeat ABA/inode reuse/privileged interference. Disposable
+engine acceptance uses synthetic resources only, never production data.
+
 Candidate bytes feed both Compose interpolation and service `env_file`; the actual activated render
 must match before start. Apply changes only the image reference, preserves all other environment
 bytes and executes only the selected app with `--no-build --no-deps`. A consumed approval and durable
