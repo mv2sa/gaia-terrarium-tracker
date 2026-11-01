@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lastLoadedFetchMock, loadApp } from './helpers/load-app.js';
 
+vi.mock('../../public/vendor/simplewebauthn-browser/index.js', () => ({
+  startAuthentication: vi.fn(async () => ({ id: 'test-credential', type: 'public-key' }))
+}));
+
 let appState;
 let idleReturn;
 let stopDraftTracking;
@@ -13,8 +17,8 @@ let uninstallUnloadGuard;
 const MODAL_HTML = `
   <div id="account-management-section"><h3>Account Management</h3></div>
   <div id="account-management-list" class="setup-check-list"></div>
-  <div class="benchmark-modal account-owner-action-modal" id="account-owner-action-modal" hidden>
-    <div class="benchmark-modal-card glass-card" id="account-owner-action-card" role="dialog" aria-modal="true" aria-labelledby="account-owner-action-title" tabindex="-1">
+  <div class="benchmark-modal account-owner-action-modal" id="account-owner-action-modal" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="account" hidden>
+    <div class="benchmark-modal-card glass-card" id="account-owner-action-card" role="dialog" aria-modal="true" aria-labelledby="account-owner-action-title" aria-describedby="account-owner-action-target-identity" tabindex="-1">
       <div class="benchmark-modal-header">
         <div>
           <h3 id="account-owner-action-title">Demote to Keeper</h3>
@@ -39,10 +43,12 @@ const MODAL_HTML = `
         <div id="account-owner-action-step-reauth" hidden>
           <p id="account-owner-action-reauth-intro" class="section-desc">Confirm it's really you before changing <strong id="account-owner-action-reauth-target"></strong>'s access.</p>
           <p id="account-owner-action-reauth-message" class="account-promotion-message" role="alert" hidden></p>
-          <div class="form-group">
-            <label for="account-owner-action-password" class="form-label">Password</label>
-            <input type="password" id="account-owner-action-password" class="form-control" autocomplete="current-password">
-          </div>
+          <template id="account-owner-action-password-template">
+            <div class="form-group">
+              <label for="account-owner-action-password" class="form-label">Password</label>
+              <input type="password" id="account-owner-action-password" class="form-control" autocomplete="current-password" data-draft-policy="ignore">
+            </div>
+          </template>
           <div class="account-promotion-reauth-actions">
             <button type="button" id="btn-account-owner-action-password" class="btn secondary">Confirm with password</button>
             <button type="button" id="btn-account-owner-action-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
@@ -57,7 +63,7 @@ const MODAL_HTML = `
           </dl>
           <p id="account-owner-action-review-explanation" class="section-desc"></p>
           <div id="account-owner-action-self-ack-row" hidden>
-            <label class="form-check"><input type="checkbox" id="account-owner-action-self-ack">I understand this ends my own Owner access and signs me out.</label>
+            <label class="form-check"><input type="checkbox" id="account-owner-action-self-ack" data-draft-policy="ignore">I understand this ends my own Owner access and signs me out.</label>
           </div>
           <p id="account-owner-action-review-message" class="account-promotion-message" role="alert" hidden></p>
         </div>
@@ -88,7 +94,9 @@ async function boot(search = '') {
 
 function bindDraftTracker() {
   stopDraftTracking?.();
-  stopDraftTracking = idleReturn.bindIdleReturn({}, { reload: vi.fn() });
+  stopDraftTracking = idleReturn.bindIdleReturn({ state: appState, deps: {} }, {
+    reload: vi.fn(), rendered: field => !field.closest('[hidden]')
+  });
 }
 
 function el(id) { return document.getElementById(id); }
@@ -105,7 +113,10 @@ async function openModalFor(fetchMock, { account = OWNER_B, others = [OWNER_A], 
 async function advanceToReauth(fetchMock, opts) {
   await openModalFor(fetchMock, opts);
   fetchMock.mockResolvedValueOnce({ ok: false }); // syncAuthorityRevision + passkey capability
+  if (opts?.passkeyAvailable) fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ secureContextEligible: true, signinEnabled: true }) });
+  if (opts?.draftLabels) el('account-owner-action-actor-label').dispatchEvent(new window.Event('focusin', { bubbles: true }));
   el('account-owner-action-actor-label').value = 'Household Owner';
+  if (opts?.draftLabels) el('account-owner-action-actor-label').dispatchEvent(new window.Event('input', { bubbles: true }));
   el('account-owner-action-subject-label').value = 'Second Owner';
   el('btn-account-owner-action-continue').click();
   await vi.waitFor(() => expect(el('account-owner-action-step-reauth').hidden).toBe(false));
@@ -138,6 +149,138 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
     delete global.showToast;
     appState.auth = { enabled: false, authenticated: false, role: null, userId: null };
     window.sessionStorage?.clear();
+  });
+
+  describe('explicit credential lifecycle (#969)', () => {
+    it('mounts the same accessible password group only in re-auth and recreates a blank Enter-enabled field', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      expect(el('account-owner-action-password')).toBeNull();
+      await openModalFor(fetchMock);
+      expect(el('account-owner-action-password')).toBeNull();
+      await advanceToReauth(fetchMock);
+      const first = el('account-owner-action-password');
+      expect(first.parentElement.outerHTML).toBe(el('account-owner-action-password-template').content.querySelector('.form-group').outerHTML);
+      expect(first.labels[0].textContent).toBe('Password');
+      expect(el('account-owner-action-card').getAttribute('aria-describedby')).toBe('account-owner-action-target-identity');
+      first.focus();
+      first.value = '  autofilled password\t ';
+      first.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      ownerActionsModule.closeOwnerActionModal();
+      expect(first.value).toBe('');
+      expect(first.isConnected).toBe(false);
+      expect(el('account-owner-action-password')).toBeNull();
+      const closedLabel = el('account-owner-action-actor-label');
+      closedLabel.dispatchEvent(new window.Event('focusin', { bubbles: true }));
+      closedLabel.value = 'closed control cannot start a draft';
+      closedLabel.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+
+      await advanceToReauth(fetchMock);
+      const second = el('account-owner-action-password');
+      expect(second).not.toBe(first);
+      expect(second.value).toBe('');
+      await vi.waitFor(() => expect(document.activeElement).toBe(second));
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'fresh-grant', expires_at: '2026-01-01T00:05:00.000Z' }) });
+      second.value = ' \tbyte-exact password\t ';
+      second.dispatchEvent(new window.Event('input', { bubbles: true }));
+      second.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      expect(second.value).toBe('');
+      await vi.waitFor(() => expect(el('account-owner-action-step-review').hidden).toBe(false));
+      expect(second.isConnected).toBe(false);
+      expect(el('account-owner-action-password')).toBeNull();
+      const request = fetchMock.mock.calls.find(([url]) => String(url).includes('/reauth/password'));
+      expect(JSON.parse(request[1].body).password).toBe(' \tbyte-exact password\t ');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
+
+    it('recovers an expired grant with fresh blank re-auth while keeping genuine continuity label drafts protected', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock, { draftLabels: true });
+      expect(el('account-owner-action-password')).toBeNull();
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
+      expect(idleReturn.draftDetails()).toMatchObject({ owner: 'settings', surface: 'account', fieldRole: 'text' });
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve({ code: 'GRANT_EXPIRED' }) });
+      mockRosterFetch(fetchMock, [OWNER_A, OWNER_B]);
+      el('btn-account-owner-action-confirm').click();
+      await vi.waitFor(() => expect(el('account-owner-action-step-reauth').hidden).toBe(false));
+      const password = el('account-owner-action-password');
+      expect(password.value).toBe('');
+      await vi.waitFor(() => expect(document.activeElement).toBe(password));
+      expect(el('account-owner-action-actor-label').value).toBe('Household Owner');
+      expect(el('account-owner-action-subject-label').value).toBe('Second Owner');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
+      ownerActionsModule.closeOwnerActionModal();
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
+
+    it('wipes/removes an unused autofilled password when passkey confirmation advances to review', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      const secure = window.isSecureContext;
+      Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+      try {
+        await advanceToReauth(fetchMock, { passkeyAvailable: true });
+        await vi.waitFor(() => expect(el('btn-account-owner-action-passkey').hidden).toBe(false));
+        const password = el('account-owner-action-password');
+        password.focus();
+        password.value = 'unused autofill';
+        password.dispatchEvent(new window.Event('input', { bubbles: true }));
+        fetchMock.mockResolvedValueOnce({ ok: false });
+        fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ options: { challenge: 'test' }, ceremonyHandle: 'h1' }) });
+        fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'passkey-grant', expires_at: '2026-01-01T00:05:00.000Z' }) });
+        el('btn-account-owner-action-passkey').click();
+        await vi.waitFor(() => expect(el('account-owner-action-step-review').hidden).toBe(false));
+        expect(password.value).toBe('');
+        expect(password.isConnected).toBe(false);
+        expect(el('account-owner-action-password')).toBeNull();
+        expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/reauth/password'))).toBe(false);
+      } finally {
+        Object.defineProperty(window, 'isSecureContext', { value: secure, configurable: true });
+      }
+    });
+
+    it('holds the independent account guard through deferred response body and roster reconciliation with zero field drafts', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock);
+      idleReturn.releaseFieldDrafts(document);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      let resolveBody;
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => new Promise(resolve => { resolveBody = resolve; }) });
+      el('btn-account-owner-action-confirm').click();
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      await vi.waitFor(() => expect(resolveBody).toBeTypeOf('function'));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      const blocked = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(blocked);
+      expect(blocked.defaultPrevented).toBe(true);
+      let resolveRoster;
+      appState.auth = { enabled: true, authenticated: true, role: 'owner', userId: 'owner-a' };
+      fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveRoster = resolve; }));
+      resolveBody({ operation_id: 'op-body', phase: 'complete' });
+      await vi.waitFor(() => expect(resolveRoster).toBeTypeOf('function'));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      expect(el('btn-account-owner-action-close').disabled).toBe(true);
+      ownerActionsModule.closeOwnerActionModal();
+      expect(el('account-owner-action-modal').hidden).toBe(false);
+      resolveRoster({ ok: true, json: () => Promise.resolve({ accounts: [OWNER_A, { ...OWNER_B, role: 'keeper' }], authority_revision: 4 }) });
+      await vi.waitFor(() => expect(el('account-owner-action-modal').hidden).toBe(true));
+      expect(unloadGuard.blockingReasons()).not.toContain('account-operation');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
   });
 
   describe('opening', () => {
@@ -342,11 +485,14 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       fetchMock.mockResolvedValueOnce({ ok: false });
       fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'g1', expires_at: '2026-01-01T00:05:00.000Z' }) });
 
-      el('account-owner-action-password').value = 'hunter2';
+      const passwordInput = el('account-owner-action-password');
+      passwordInput.value = 'hunter2';
       el('btn-account-owner-action-password').click();
+      expect(passwordInput.value).toBe('');
       await vi.waitFor(() => expect(el('account-owner-action-step-review').hidden).toBe(false));
 
-      expect(el('account-owner-action-password').value).toBe('');
+      expect(el('account-owner-action-password')).toBeNull();
+      expect(passwordInput.isConnected).toBe(false);
       const call = fetchMock.mock.calls.find(([url]) => String(url).includes('/api/auth/reauth/password'));
       expect(JSON.parse(call[1].body)).toEqual({
         password: 'hunter2', target_id: 'owner-b', action: 'demote_owner', final_role: 'keeper', authority_revision: 3
@@ -685,13 +831,15 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       document.body.appendChild(trigger);
       trigger.focus();
       const fetchMock = lastLoadedFetchMock;
-      await openModalFor(fetchMock);
+      await advanceToReauth(fetchMock);
 
-      el('account-owner-action-password').value = 'leftover';
+      const password = el('account-owner-action-password');
+      password.value = 'leftover';
       el('btn-account-owner-action-cancel').click();
 
       expect(el('account-owner-action-modal').hidden).toBe(true);
-      expect(el('account-owner-action-password').value).toBe('');
+      expect(password.value).toBe('');
+      expect(el('account-owner-action-password')).toBeNull();
       expect(document.activeElement).toBe(trigger);
     });
 
@@ -711,12 +859,7 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       bindDraftTracker();
       global.showToast = vi.fn();
       const fetchMock = lastLoadedFetchMock;
-      await advanceToReview(fetchMock);
-
-      const actorInput = el('account-owner-action-actor-label');
-      actorInput.dispatchEvent(new window.Event('focusin', { bubbles: true }));
-      actorInput.value = 'Owner transition draft';
-      actorInput.dispatchEvent(new window.Event('input', { bubbles: true }));
+      await advanceToReview(fetchMock, { draftLabels: true });
       expect(idleReturn.hasUnsavedDrafts()).toBe(true);
 
       fetchMock.mockResolvedValueOnce({ ok: false });
@@ -746,9 +889,12 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
 
     it('rejects confirmation re-entry synchronously while authority read is deferred and blocks beforeunload through reconciliation', async () => {
       await boot('?terrarium=gaia');
+      bindDraftTracker();
       uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
       const fetchMock = lastLoadedFetchMock;
       await advanceToReview(fetchMock);
+      idleReturn.releaseFieldDrafts(document);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
 
       let resolveSync;
       fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveSync = resolve; }));
@@ -786,6 +932,7 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       await vi.waitFor(() => expect(resolveReconcile).toBeTypeOf('function'));
       // Native unload guard held through deferred reconciliation
       expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
       const blockedEvent2 = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(blockedEvent2);
       expect(blockedEvent2.defaultPrevented).toBe(true);
@@ -844,6 +991,9 @@ describe('Evergreen EV-03B account owner-action (Demote/Remove access) modal', (
       bindDraftTracker();
       const fetchMock = lastLoadedFetchMock;
       const outside = document.createElement('input');
+      outside.dataset.draftPolicy = 'fields';
+      outside.dataset.draftOwner = 'backup-restore';
+      outside.dataset.draftSurface = 'backup-restore';
       document.body.appendChild(outside);
       outside.focus();
       outside.value = 'unrelated work';

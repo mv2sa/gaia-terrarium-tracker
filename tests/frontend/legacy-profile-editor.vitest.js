@@ -11,7 +11,7 @@ const PROFILE_FORMAT = 'terrarium-tracker-resident-profile';
 
 function fixtureHtml() {
   document.body.innerHTML = `
-    <form id="baseline-form">
+    <form id="baseline-form" data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
       <div class="resident-roster-header">
         <button type="button" id="btn-start-succession" hidden>Start Succession</button>
         <button type="button" id="btn-add-resident">Add Resident</button>
@@ -33,7 +33,7 @@ function fixtureHtml() {
         <button type="button" id="resident-lifecycle-modal-submit">Continue</button>
       </div>
     </div>
-    <div id="legacy-profile-modal" hidden>
+    <div id="legacy-profile-modal" data-draft-policy="semantic" data-draft-owner="residents" data-draft-surface="residents" hidden>
       <div class="legacy-profile-modal-card">
         <h3 id="legacy-profile-modal-title"></h3>
         <button type="button" id="legacy-profile-modal-close">Close</button>
@@ -134,8 +134,8 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     vi.useFakeTimers();
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const reload = vi.fn();
-    stopIdle = bindIdleReturn({ state: {}, deps: {} }, { reload });
-    document.body.insertAdjacentHTML('beforeend', '<form id="other-draft"><textarea>Original</textarea></form>');
+    stopIdle = bindIdleReturn({ state: {}, deps: {} }, { reload, rendered: () => true });
+    document.body.insertAdjacentHTML('beforeend', '<form id="other-draft" data-draft-policy="fields" data-draft-owner="observations" data-draft-surface="observations"><textarea>Original</textarea></form>');
     const other = document.querySelector('#other-draft textarea'); other.focus(); other.value = 'Unfinished'; other.dispatchEvent(new Event('input', { bubbles: true }));
     await openLegacyProfileModal('fern');
     const story = document.getElementById('legacy-profile-story'); story.focus(); story.value = 'Saved story'; story.dispatchEvent(new Event('input', { bubbles: true }));

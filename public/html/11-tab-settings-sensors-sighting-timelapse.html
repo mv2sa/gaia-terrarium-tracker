@@ -1,5 +1,5 @@
             <!-- Sensor Assignment -->
-            <div class="settings-section glass-card" id="sensor-assignment-section">
+            <div class="settings-section glass-card" id="sensor-assignment-section" data-draft-policy="semantic" data-draft-owner="sensors" data-draft-surface="sensors">
               <h3><span class="icon ph ph-circuitry" aria-hidden="true"></span> Sensor Assignment</h3>
               <p class="section-desc section-desc-spaced">Scan assigned series at a glance, then use Manage for identity, connection, or removal. Assign sensor and Refresh detection stay at card level.</p>
               <div id="sensor-assignment-body">
@@ -11,7 +11,7 @@
               </div>
             </div>
             <!-- Timelapse Configuration -->
-            <div class="settings-section glass-card" id="timelapse-settings-section" data-default-expanded="true">
+            <div class="settings-section glass-card" id="timelapse-settings-section" data-default-expanded="true" data-draft-policy="fields" data-draft-owner="timelapse" data-draft-surface="timelapse">
               <h3><span class="icon ph ph-film-slate" aria-hidden="true"></span> Timelapse Configuration</h3>
               <div id="timelapse-controls-container" class="timelapse-controls-panel">
                 <div>
@@ -60,7 +60,7 @@
                       <small id="timelapse-stabilize-help">Align small framing shifts. Uses original framing when alignment is unavailable.</small>
                     </span>
                     <span class="switch-control">
-                      <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-help">
+                      <input type="checkbox" id="timelapse-stabilize" class="switch-input" role="switch" checked data-dirty-ignore="true" data-draft-policy="ignore" aria-labelledby="timelapse-stabilize-label" aria-describedby="timelapse-stabilize-help">
                       <span class="switch-state" aria-hidden="true"></span>
                     </span>
                   </label>
@@ -150,7 +150,7 @@
                       <div class="timelapse-saved-videos-row" id="timelapse-saved-videos-row">
                         <label for="timelapse-video-select" class="form-label">Saved Videos:</label>
                         <div class="timelapse-video-select-group">
-                          <select id="timelapse-video-select" class="custom-select form-full-width" data-dirty-ignore="true">
+                          <select id="timelapse-video-select" class="custom-select form-full-width" data-dirty-ignore="true" data-draft-policy="ignore">
                             <option value="">Latest timelapse</option>
                           </select>
                           <button type="button" id="btn-delete-timelapse" class="btn danger"><span class="icon ph ph-trash" aria-hidden="true"></span> Delete<span class="visually-hidden"> selected video</span></button>

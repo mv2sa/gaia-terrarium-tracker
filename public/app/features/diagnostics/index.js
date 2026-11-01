@@ -1,3 +1,5 @@
+import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
+
 let ctx;
 
 export function init(context) { ctx = context; }
@@ -15,6 +17,9 @@ function downloadBlob(blob, filename) {
 
 async function downloadDiagnosticsBundle() {
   const button = document.getElementById('btn-download-diagnostics');
+  const context = ctx;
+  const field = document.getElementById('diagnostics-feedback-note');
+  const commitDraft = prepareFieldDraftCommit(field, { owner: 'settings' });
   button.disabled = true;
   try {
     const feedbackNote = document.getElementById('diagnostics-feedback-note')?.value || '';
@@ -23,6 +28,7 @@ async function downloadDiagnosticsBundle() {
     });
     if (!response.ok) throw new Error('Failed to create diagnostics bundle.');
     downloadBlob(await response.blob(), 'terrarium-tracker-diagnostics.zip');
+    if (ctx === context && field?.isConnected) commitDraft();
     ctx.actions.showToast('Diagnostics bundle downloaded. Nothing was uploaded automatically.', 'success');
   } catch (error) {
     ctx.actions.showToast(error.message, 'error');

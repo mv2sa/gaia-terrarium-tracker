@@ -17,14 +17,16 @@ afterEach(() => {
   uninstallGuard?.();
   uninstallGuard = null;
   document.body.innerHTML = '';
+  document.body.removeAttribute('data-draft-policy');
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-function bind({ reload = vi.fn() } = {}) {
+function bind({ reload = vi.fn(), rendered = () => true } = {}) {
   document.body.innerHTML = '';
+  document.body.setAttribute('data-draft-policy', 'fields');
   uninstallGuard = installUnloadGuard(window);
-  stop = bindIdleReturn({ state: {}, deps: {} }, { reload });
+  stop = bindIdleReturn({ state: {}, deps: {} }, { reload, rendered });
 }
 
 function unloadPrevented() {
@@ -197,23 +199,43 @@ it('protects a label-mediated checkbox toggle before its change event', () => {
   expect(unloadPrevented()).toBe(true);
 });
 
-it('ignores excluded containers and dirty-ignored controls', () => {
+it('ignores semantic containers and dirty-ignored controls, while tracking former excluded containers with explicit fields policy', () => {
   bind();
-  append('<form id="terrarium-branding-form"><input id="branding-name"></form>');
-  append('<form id="live-monitor-mode-form"><input type="checkbox" id="live-monitor-mode-toggle"></form>');
+  append('<form id="terrarium-branding-form" data-draft-policy="semantic"><input id="branding-name"></form>');
+  append('<form id="live-monitor-mode-form" data-draft-policy="semantic"><input type="checkbox" id="live-monitor-mode-toggle"></form>');
   append('<select id="clock-format" data-dirty-ignore="true"><option value="12" selected>12</option><option value="24">24</option></select>');
+  append('<form id="baseline-form" data-draft-policy="fields"><input id="baseline-tracked" value="orig"></form>');
+
   const branding = document.getElementById('branding-name');
   branding.focus();
   branding.value = 'Edited but owned by the settings form';
   branding.dispatchEvent(new Event('input', { bubbles: true }));
+
   const monitor = document.getElementById('live-monitor-mode-toggle');
   monitor.focus();
   monitor.checked = true;
   monitor.dispatchEvent(new Event('change', { bubbles: true }));
+
   const clock = document.getElementById('clock-format');
   clock.focus();
   clock.value = '24';
   clock.dispatchEvent(new Event('change', { bubbles: true }));
+
+  // Semantic policy and dirty-ignored controls do not create core field drafts
+  expect(hasUnsavedDrafts()).toBe(false);
+  expect(unloadPrevented()).toBe(false);
+
+  // But an explicit fields policy on a former excluded container ID is tracked
+  const baseline = document.getElementById('baseline-tracked');
+  baseline.focus();
+  baseline.value = 'edited';
+  baseline.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(hasUnsavedDrafts()).toBe(true);
+  expect(unloadPrevented()).toBe(true);
+
+  baseline.value = 'orig';
+  baseline.dispatchEvent(new Event('input', { bubbles: true }));
+  expect(hasUnsavedDrafts()).toBe(false);
   expect(unloadPrevented()).toBe(false);
 });
 

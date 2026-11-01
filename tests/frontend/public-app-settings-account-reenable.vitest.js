@@ -13,8 +13,8 @@ let uninstallUnloadGuard;
 const MODAL_HTML = `
   <div id="account-management-section"><h3>Account Management</h3></div>
   <div id="account-management-list" class="setup-check-list"></div>
-  <div class="benchmark-modal account-reenable-modal" id="account-reenable-modal" hidden>
-    <div class="benchmark-modal-card glass-card" id="account-reenable-card" role="dialog" aria-modal="true" aria-labelledby="account-reenable-title" tabindex="-1">
+  <div class="benchmark-modal account-reenable-modal" id="account-reenable-modal" data-draft-policy="fields" data-draft-owner="settings" data-draft-surface="account" hidden>
+    <div class="benchmark-modal-card glass-card" id="account-reenable-card" role="dialog" aria-modal="true" aria-labelledby="account-reenable-title" aria-describedby="account-reenable-target-identity" tabindex="-1">
       <div class="benchmark-modal-header">
         <div>
           <h3 id="account-reenable-title">Restore access</h3>
@@ -28,10 +28,12 @@ const MODAL_HTML = `
         <div id="account-reenable-step-reauth">
           <p class="section-desc">Confirm it's really you before restoring <strong id="account-reenable-reauth-target"></strong>'s access.</p>
           <p id="account-reenable-reauth-message" class="account-promotion-message" role="alert" hidden></p>
-          <div class="form-group">
-            <label for="account-reenable-password" class="form-label">Password</label>
-            <input type="password" id="account-reenable-password" class="form-control" autocomplete="current-password">
-          </div>
+          <template id="account-reenable-password-template">
+            <div class="form-group">
+              <label for="account-reenable-password" class="form-label">Password</label>
+              <input type="password" id="account-reenable-password" class="form-control" autocomplete="current-password" data-draft-policy="ignore">
+            </div>
+          </template>
           <div class="account-promotion-reauth-actions">
             <button type="button" id="btn-account-reenable-password" class="btn secondary">Confirm with password</button>
             <button type="button" id="btn-account-reenable-passkey" class="btn secondary" hidden>Confirm with a passkey</button>
@@ -68,7 +70,9 @@ async function boot(search = '') {
 
 function bindDraftTracker() {
   stopDraftTracking?.();
-  stopDraftTracking = idleReturn.bindIdleReturn({}, { reload: vi.fn() });
+  stopDraftTracking = idleReturn.bindIdleReturn({ state: appState, deps: {} }, {
+    reload: vi.fn(), rendered: field => !field.closest('[hidden]')
+  });
 }
 
 function el(id) { return document.getElementById(id); }
@@ -107,6 +111,70 @@ describe('Evergreen EV-03B account restore-access modal', () => {
     global.showToast = originalToast;
     delete global.showToast;
     appState.auth = { enabled: false, authenticated: false, role: null, userId: null };
+  });
+
+  describe('explicit credential lifecycle (#969)', () => {
+    it('mounts the same accessible password group only while open, ignores autofill and recreates blank Enter-enabled fields', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      expect(el('account-reenable-password')).toBeNull();
+      await openModalFor(fetchMock);
+      const first = el('account-reenable-password');
+      expect(first.parentElement.outerHTML).toBe(el('account-reenable-password-template').content.querySelector('.form-group').outerHTML);
+      expect(first.labels[0].textContent).toBe('Password');
+      expect(el('account-reenable-card').getAttribute('aria-describedby')).toBe('account-reenable-target-identity');
+      first.focus();
+      first.value = '  autofilled password\t ';
+      first.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      reenableModule.closeReenableModal();
+      expect(first.value).toBe('');
+      expect(first.isConnected).toBe(false);
+      expect(el('account-reenable-password')).toBeNull();
+      first.value = 'detached password cannot start a draft';
+      first.dispatchEvent(new window.Event('focusin', { bubbles: true }));
+      first.dispatchEvent(new window.Event('input', { bubbles: true }));
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+
+      await openModalFor(fetchMock);
+      const second = el('account-reenable-password');
+      expect(second).not.toBe(first);
+      expect(second.value).toBe('');
+      await vi.waitFor(() => expect(document.activeElement).toBe(second));
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ grant: 'fresh-grant', expires_at: '2026-01-01T00:05:00.000Z' }) });
+      second.value = ' \tbyte-exact password\t ';
+      second.dispatchEvent(new window.Event('input', { bubbles: true }));
+      second.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      expect(second.value).toBe('');
+      await vi.waitFor(() => expect(el('account-reenable-step-review').hidden).toBe(false));
+      expect(second.isConnected).toBe(false);
+      expect(el('account-reenable-password')).toBeNull();
+      const request = fetchMock.mock.calls.find(([url]) => String(url).includes('/reauth/password'));
+      expect(JSON.parse(request[1].body).password).toBe(' \tbyte-exact password\t ');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+    });
+
+    it('recovers an expired grant with a fresh blank focused password field and no field drafts', async () => {
+      await boot('?terrarium=gaia');
+      bindDraftTracker();
+      const fetchMock = lastLoadedFetchMock;
+      await advanceToReview(fetchMock);
+      expect(el('account-reenable-password')).toBeNull();
+      fetchMock.mockResolvedValueOnce({ ok: false });
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve({ code: 'GRANT_EXPIRED' }) });
+      mockRosterFetch(fetchMock, [DISABLED_KEEPER]);
+      el('btn-account-reenable-confirm').click();
+      await vi.waitFor(() => expect(el('account-reenable-step-reauth').hidden).toBe(false));
+      const password = el('account-reenable-password');
+      expect(password.value).toBe('');
+      await vi.waitFor(() => expect(document.activeElement).toBe(password));
+      expect(password.labels[0].textContent).toBe('Password');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
+      reenableModule.closeReenableModal();
+      expect(el('account-reenable-password')).toBeNull();
+    });
   });
 
   describe('opening', () => {
@@ -232,11 +300,14 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       fetchMock.mockResolvedValueOnce({ ok: false });
       fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve({ grant: 'g1', expires_at: '2026-01-01T00:05:00.000Z' }) });
 
-      el('account-reenable-password').value = 'hunter2';
+      const passwordInput = el('account-reenable-password');
+      passwordInput.value = 'hunter2';
       el('btn-account-reenable-password').click();
+      expect(passwordInput.value).toBe('');
       await vi.waitFor(() => expect(el('account-reenable-step-review').hidden).toBe(false));
 
-      expect(el('account-reenable-password').value).toBe('');
+      expect(el('account-reenable-password')).toBeNull();
+      expect(passwordInput.isConnected).toBe(false);
       const call = fetchMock.mock.calls.find(([url]) => String(url).includes('/api/auth/reauth/password'));
       expect(JSON.parse(call[1].body)).toEqual({
         password: 'hunter2', target_id: 'keeper-1', action: 'reenable_keeper', final_role: 'keeper', authority_revision: 3
@@ -429,11 +500,13 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       const fetchMock = lastLoadedFetchMock;
       await openModalFor(fetchMock);
 
-      el('account-reenable-password').value = 'leftover';
+      const password = el('account-reenable-password');
+      password.value = 'leftover';
       el('btn-account-reenable-cancel').click();
 
       expect(el('account-reenable-modal').hidden).toBe(true);
-      expect(el('account-reenable-password').value).toBe('');
+      expect(password.value).toBe('');
+      expect(el('account-reenable-password')).toBeNull();
       expect(document.activeElement).toBe(trigger);
     });
 
@@ -488,9 +561,12 @@ describe('Evergreen EV-03B account restore-access modal', () => {
 
     it('rejects confirmation re-entry synchronously while authority read is deferred and holds unload guard through reconciliation', async () => {
       await boot('?terrarium=gaia');
+      bindDraftTracker();
       uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
       const fetchMock = lastLoadedFetchMock;
       await advanceToReview(fetchMock);
+      idleReturn.releaseFieldDrafts(document);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
 
       let resolveSync;
       fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveSync = resolve; }));
@@ -528,6 +604,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       await vi.waitFor(() => expect(resolveReconcile).toBeTypeOf('function'));
       // Native unload guard held through deferred reconciliation
       expect(unloadGuard.blockingReasons()).toContain('account-operation');
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
       const blockedEvent2 = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(blockedEvent2);
       expect(blockedEvent2.defaultPrevented).toBe(true);
@@ -748,7 +825,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
   });
 
   describe('unreachable generic draft lifecycle on explicit dismissal (#969)', () => {
-    it('releases a transient re-auth password draft on cancel', async () => {
+    it('never creates a password draft and wipes/removes the field on cancel', async () => {
       await boot('?terrarium=gaia');
       bindDraftTracker();
       const fetchMock = lastLoadedFetchMock;
@@ -758,11 +835,12 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       password.focus();
       password.value = 'temporary password';
       password.dispatchEvent(new window.Event('input', { bubbles: true }));
-      expect(idleReturn.hasUnsavedDrafts()).toBe(true);
+      expect(idleReturn.hasUnsavedDrafts()).toBe(false);
 
       el('btn-account-reenable-cancel').click();
       expect(el('account-reenable-modal').hidden).toBe(true);
       expect(password.value).toBe('');
+      expect(password.isConnected).toBe(false);
       expect(idleReturn.hasUnsavedDrafts()).toBe(false);
     });
   });

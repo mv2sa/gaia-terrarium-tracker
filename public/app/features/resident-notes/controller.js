@@ -11,7 +11,9 @@ export function openResidentNotes(ctx, scope) {
   scope = { ...scope };
   const doc = ctx.deps.document;
   const modal = doc.createElement('div'), listeners = new AbortController();
-  modal.id = 'resident-notes-modal'; modal.className = 'weight-modal'; modal.hidden = true; doc.body.append(modal);
+  modal.id = 'resident-notes-modal'; modal.className = 'weight-modal'; modal.hidden = true;
+  modal.dataset.draftPolicy = 'semantic'; modal.dataset.draftOwner = 'residents'; modal.dataset.draftSurface = 'residents';
+  doc.body.append(modal);
   modal.innerHTML = notesDialogMarkup();
   const el = id => doc.getElementById(id);
   const form = el('notes-editor'), date = el('notes-date'), input = el('notes-text');

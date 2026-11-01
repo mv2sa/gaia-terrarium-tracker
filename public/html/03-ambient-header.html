@@ -20,7 +20,7 @@
             <button type="button" id="terrarium-picker-trigger" class="terrarium-picker-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="terrarium-picker-list" aria-labelledby="terrarium-switcher-label terrarium-logo-name">
               <span class="terrarium-picker-chevron icon ph ph-caret-down" aria-hidden="true"></span>
             </button>
-            <select id="terrarium-switcher" class="terrarium-select-switcher" aria-hidden="true" tabindex="-1"></select>
+            <select id="terrarium-switcher" class="terrarium-select-switcher" aria-hidden="true" tabindex="-1" data-draft-policy="ignore"></select>
             <div id="terrarium-picker-panel" class="terrarium-picker-panel glass-card" hidden>
               <div id="terrarium-picker-list" class="terrarium-picker-list" role="listbox" aria-label="Choose enclosure"></div>
             </div>
@@ -35,7 +35,7 @@
         <span class="status-label">Server Connected</span>
       </div>
       <div class="date-picker-container" hidden>
-        <input type="date" id="date-select" class="custom-date-input" aria-label="Select date" autocomplete="off">
+        <input type="date" id="date-select" class="custom-date-input" aria-label="Select date" autocomplete="off" data-draft-policy="ignore">
       </div>
     </div>
   </header>

@@ -8,6 +8,7 @@ export function openMeasurements(ctx, scope) {
   const doc = ctx.deps.document;
   doc.getElementById('resident-weight-modal')?.remove();
   const modal = doc.createElement('div'); modal.id = 'resident-weight-modal'; modal.className = 'weight-modal'; modal.hidden = true;
+  modal.dataset.draftPolicy = 'semantic'; modal.dataset.draftOwner = 'weights'; modal.dataset.draftSurface = 'weights';
   modal.innerHTML = measurementDialogMarkup(); doc.body.append(modal);
   const el = id => modal.querySelector(`#${id}`);
   const epoch = ctx.state.evidenceEpoch || 0;

@@ -71,10 +71,11 @@ function clearOnboardingError() {
 
 function openOnboarding(initial = false) {
   if (submitInFlight) return;
-  appState.onboardingInitial = initial;
-  appState.onboardingStep = 1;
   const overlay = document.getElementById('onboarding-overlay');
   if (!overlay) return;
+  if (!overlay.hidden && isOnboardingDirty()) return;
+  appState.onboardingInitial = initial;
+  appState.onboardingStep = 1;
 
   // Remember what had focus so we can restore it when the wizard closes (a11y).
   appState.onboardingPreviousFocus = document.activeElement;
@@ -112,6 +113,9 @@ function openOnboarding(initial = false) {
     const el = document.getElementById(id);
     if (el) clearFieldValidity(el);
   });
+
+  const release = dep('releaseFieldDrafts') || releaseFieldDrafts;
+  if (typeof release === 'function') release(overlay, { owner: 'settings' });
 
   document.body.classList.toggle('onboarding-initial', initial);
   const title = document.getElementById('onboarding-title');
@@ -159,7 +163,7 @@ async function closeOnboarding(force = false) {
   const overlay = document.getElementById('onboarding-overlay');
   if (overlay) {
     const release = dep('releaseFieldDrafts') || releaseFieldDrafts;
-    if (typeof release === 'function') release(overlay);
+    if (typeof release === 'function') release(overlay, { owner: 'settings' });
     overlay.hidden = true;
   }
   unlockBodyScroll('onboarding');
@@ -393,7 +397,7 @@ async function submitOnboarding() {
     const overlay = document.getElementById('onboarding-overlay');
     if (overlay) {
       const release = dep('releaseFieldDrafts') || releaseFieldDrafts;
-      if (typeof release === 'function') release(overlay);
+      if (typeof release === 'function') release(overlay, { owner: 'settings' });
       overlay.hidden = true;
     }
     unlockBodyScroll('onboarding');

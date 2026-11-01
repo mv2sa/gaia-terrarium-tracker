@@ -26,7 +26,9 @@ describe('Enclosure Settings save validation', () => {
 
   it('uses app validation so invalid fields cannot silently suppress the submit handler', () => {
     const html = fs.readFileSync(path.join(process.cwd(), 'public', 'index.html'), 'utf8');
-    expect(html).toMatch(/<form id="baseline-form" novalidate>/);
+    const form = new DOMParser().parseFromString(html, 'text/html').querySelector('form#baseline-form');
+    expect(form).not.toBeNull();
+    expect(form.hasAttribute('novalidate')).toBe(true);
   });
 
   it('opens and focuses the invalid section with an actionable message', () => {

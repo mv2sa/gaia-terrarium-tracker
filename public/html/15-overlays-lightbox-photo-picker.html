@@ -19,7 +19,7 @@
   <!-- Notification Toast -->
   <div class="toast-container" id="toast-container"></div>
   <!-- Resident Lifecycle Modal (Evergreen EV-01B: archive / reactivate / create / succession) -->
-  <div id="resident-lifecycle-modal" class="lifecycle-modal" role="dialog" aria-modal="true" aria-labelledby="resident-lifecycle-modal-title" hidden>
+  <div id="resident-lifecycle-modal" class="lifecycle-modal" role="dialog" aria-modal="true" aria-labelledby="resident-lifecycle-modal-title" data-draft-policy="fields" data-draft-owner="residents" data-draft-surface="lifecycle" hidden>
     <div class="glass-card lifecycle-modal-card">
       <div class="lifecycle-modal-header">
         <h3 id="resident-lifecycle-modal-title" class="lifecycle-modal-title">Resident action</h3>
@@ -36,7 +36,7 @@
   <!-- Legacy Profile Modal (Evergreen EV-02: archived-resident optional story/highlights, media
        selection, and protected export). Separate from #resident-lifecycle-modal because this
        modal is a persistent editor + multi-step export flow, not a single confirm/submit step. -->
-  <div id="legacy-profile-modal" class="legacy-profile-modal" role="dialog" aria-modal="true" aria-labelledby="legacy-profile-modal-title" hidden>
+  <div id="legacy-profile-modal" class="legacy-profile-modal" role="dialog" aria-modal="true" aria-labelledby="legacy-profile-modal-title" data-draft-policy="semantic" data-draft-owner="residents" data-draft-surface="residents" hidden>
     <div class="glass-card legacy-profile-modal-card">
       <div class="legacy-profile-modal-header">
         <h3 id="legacy-profile-modal-title" class="legacy-profile-modal-title">Legacy profile</h3>

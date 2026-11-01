@@ -8,6 +8,7 @@ import {
   formatProtectedRestorePreviewSummary,
   protectedRestoreCheckpointPhaseLabel
 } from '../data-protection.js';
+import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 
 let activeCtx = null;
 
@@ -376,8 +377,23 @@ async function resumeProtectedRestore() {
   await performProtectedApply();
 }
 
+function prepareProtectedDraftCommit() {
+  const context = activeCtx;
+  const epoch = ctxState().evidenceEpoch;
+  const jobId = state.jobId;
+  const sha256 = state.sha256;
+  const commitFile = prepareFieldDraftCommit(doc()?.getElementById('restore-archive-file'), { owner: 'backup-restore' });
+  const commitMode = prepareFieldDraftCommit(doc()?.getElementById('restore-mode'), { owner: 'backup-restore' });
+  return () => {
+    if (activeCtx !== context || ctxState().evidenceEpoch !== epoch || state.jobId !== jobId || state.sha256 !== sha256) return;
+    commitFile();
+    commitMode();
+  };
+}
+
 async function performProtectedApply() {
   const btn = state.status === 'interrupted' ? resumeBtn() : applyBtn();
+  const commitDraft = prepareProtectedDraftCommit();
   const originalText = btn?.textContent;
   if (btn) {
     btn.disabled = true;
@@ -398,6 +414,7 @@ async function performProtectedApply() {
       return;
     }
     state.status = 'applied';
+    commitDraft();
     // Applied is terminal -- clear the reload-recovery record now, same as an aborted job.
     clearPersistedProtectedRestoreJob();
     const restored = data.restored || {};
@@ -431,6 +448,7 @@ async function abortProtectedRestore() {
     if (!discard) return;
   }
   const btn = abortBtn();
+  const commitDraft = prepareProtectedDraftCommit();
   const originalText = btn?.textContent;
   if (btn) {
     btn.disabled = true;
@@ -446,6 +464,7 @@ async function abortProtectedRestore() {
       return;
     }
     showToast('Protected restore rolled back.', 'info');
+    commitDraft();
     resetProtectedRestoreState();
   } catch (err) {
     showToast(err.message, 'error');

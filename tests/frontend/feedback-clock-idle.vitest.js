@@ -64,13 +64,13 @@ it('removes only date, retaining query spelling, repeats and hash', () => {
   expect(withoutDate('/?%=keep&date=x')).toBe('/?%=keep');
 });
 
-function idleFixture() {
+function idleFixture({ rendered = () => true } = {}) {
   vi.useFakeTimers();
   document.body.innerHTML = '';
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   const ctx = { state: {}, deps: {} };
   const reload = vi.fn();
-  cleanup = bindIdleReturn(ctx, { reload });
+  cleanup = bindIdleReturn(ctx, { reload, rendered });
   return { ctx, reload };
 }
 
@@ -130,7 +130,7 @@ it('silently defers independent drafts, dialogs and writes, suspends hidden chec
 
 it('protects untracked text drafts and existing feature unload guards, including failed saves', async () => {
   const { ctx, reload } = idleFixture();
-  document.body.insertAdjacentHTML('beforeend', '<form><textarea>Saved</textarea></form>');
+  document.body.insertAdjacentHTML('beforeend', '<form data-draft-policy="fields"><textarea>Saved</textarea></form>');
   const input = document.querySelector('textarea');
   input.focus(); input.value = 'Draft'; input.dispatchEvent(new Event('input', { bubbles: true }));
   await vi.advanceTimersByTimeAsync(14400001);
@@ -147,7 +147,7 @@ it('protects untracked text drafts and existing feature unload guards, including
 
 it('protects settings live monitor mode via settings-unsaved and maintains operation guard even when modal closed', async () => {
   const { ctx, reload } = idleFixture();
-  document.body.insertAdjacentHTML('beforeend', '<form id="live-monitor-mode-form"><input type="checkbox" id="live-monitor-mode-toggle"></form><div id="overview-data-report-modal"><select id="timeframe"><option value="30">30</option><option value="7">7</option></select></div>');
+  document.body.insertAdjacentHTML('beforeend', '<form id="live-monitor-mode-form" data-draft-policy="semantic"><input type="checkbox" id="live-monitor-mode-toggle"></form><div id="overview-data-report-modal"><select id="timeframe"><option value="30">30</option><option value="7">7</option></select></div>');
 
   const toggle = document.getElementById('live-monitor-mode-toggle');
   toggle.focus();

@@ -23,6 +23,7 @@ import { fetchPasskeySigninCapability, shouldRevealPasskeySigninButton } from '.
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
 import { accountDisplayName } from './account-management.js';
+import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { appContext } from '../../runtime-context.js';
 
 const importVendorWebAuthn = () => import('../../../vendor/simplewebauthn-browser/index.js');
@@ -169,9 +170,10 @@ const STEP_LABELS = {
 };
 
 function showStep(name) {
-  const { stepReauth, stepReview, stepIndicator, confirmBtn } = elements();
+  const { modal, stepReauth, stepReview, stepIndicator, confirmBtn } = elements();
   if (stepReauth) stepReauth.hidden = name !== 'reauth';
   if (stepReview) stepReview.hidden = name !== 'review';
+  syncAccountPasswordField(modal, stepReauth, 'account-reenable-password', name === 'reauth');
   if (confirmBtn) confirmBtn.hidden = name !== 'review';
   if (stepIndicator) stepIndicator.textContent = STEP_LABELS[name] || '';
   announce(STEP_LABELS[name] || '');
@@ -211,7 +213,7 @@ export async function openReenableModal({ account } = {}) {
     mutationInFlight: false,
     previousFocus
   });
-  const { modal, identity, reauthTarget, passwordInput, passkeyBtn, confirmBtn } = elements();
+  const { modal, identity, reauthTarget, stepReauth, passkeyBtn, confirmBtn } = elements();
   if (!modal) return;
   setReauthMessage('');
   setReviewMessage('');
@@ -219,27 +221,26 @@ export async function openReenableModal({ account } = {}) {
     confirmBtn.disabled = false;
     confirmBtn.textContent = 'Restore access';
   }
-  if (passwordInput) passwordInput.value = '';
-  releaseFieldDrafts(modal);
+  syncAccountPasswordField(modal, stepReauth, 'account-reenable-password', false);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
   if (passkeyBtn) passkeyBtn.hidden = true;
   const label = accountDisplayName(fresh);
   if (identity) identity.textContent = `${label} \u2022 Restore access`;
   if (reauthTarget) reauthTarget.textContent = label;
-  showStep('reauth');
   bindOnce();
   openModalUi('account-reenable-modal');
+  showStep('reauth');
   document.addEventListener('keydown', onKeydown, true);
   const session = modalSession;
   refreshPasskeyAvailability(session);
-  const { passwordInput: focusTarget } = elements();
-  setTimeout(() => focusTarget?.focus(), 0);
+  focusAccountPasswordField('account-reenable-password', () => !isStaleSession(session));
 }
 
 function hideModalOnly() {
-  const { modal, passwordInput } = elements();
-  if (passwordInput) passwordInput.value = '';
-  releaseFieldDrafts(modal);
+  const { modal, stepReauth } = elements();
+  syncAccountPasswordField(modal, stepReauth, 'account-reenable-password', false);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-reenable-modal');
   setModalState(null);
@@ -408,8 +409,7 @@ async function handleReenableDenied(result, session, prefetchedRoster) {
   modalState.authorityRevision = roster.authorityRevision;
   showStep('reauth');
   setReauthMessage(result.message || 'Accounts changed. Confirm again.');
-  const { passwordInput } = elements();
-  setTimeout(() => passwordInput?.focus(), 0);
+  focusAccountPasswordField('account-reenable-password', () => !isStaleSession(session));
 }
 
 async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, session }) {
@@ -492,7 +492,7 @@ async function handleConfirmReenable() {
 }
 
 function bindOnce() {
-  const { modal, closeBtn, cancelBtn, passwordBtn, passkeyBtn, confirmBtn, passwordInput } = elements();
+  const { modal, closeBtn, cancelBtn, passwordBtn, passkeyBtn, confirmBtn } = elements();
   if (!modal || modal.dataset.accountReenableReady === 'true') return;
   modal.dataset.accountReenableReady = 'true';
   closeBtn?.addEventListener('click', () => closeReenableModal());
@@ -500,8 +500,11 @@ function bindOnce() {
   passwordBtn?.addEventListener('click', handlePasswordSubmit);
   passkeyBtn?.addEventListener('click', handlePasskeySubmit);
   confirmBtn?.addEventListener('click', handleConfirmReenable);
-  passwordInput?.addEventListener('keydown', event => {
-    if (event.key === 'Enter') { event.preventDefault(); handlePasswordSubmit(); }
+  modal.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target === elements().passwordInput) {
+      event.preventDefault();
+      handlePasswordSubmit();
+    }
   });
   modal.addEventListener('click', event => { if (event.target === modal) closeReenableModal(); });
 }

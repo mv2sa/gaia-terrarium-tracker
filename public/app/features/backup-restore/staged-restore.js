@@ -1,4 +1,5 @@
 import { requirePorts } from '../../core/ports.js';
+import { prepareFieldDraftCommit } from '../../core/field-drafts.js';
 import { stagedRestoreSummary, validateStagedPreview } from './selective-view.js';
 import { DORMANT_NOTICE } from './sensor-authority-view.js';
 
@@ -169,6 +170,8 @@ export function createStagedRestoreController(ctx, capabilities) {
     if (ports.anySettingsFormDirty() && !await ports.confirmDiscardSettingsChanges({ reason: 'apply this staged restore' })) return;
     if (!current(generation) || model.job !== job || el.mode.value !== mode || ctx.state.dataProtectionBusy) return;
     model.job = { ...job, mode }; persist();
+    const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
+    const commitMode = prepareFieldDraftCommit(el.mode, { owner: 'backup-restore' });
     busy(true); el.output.textContent = pending ? 'Recording completion for this same staged archive… Keep this page open.' : 'Applying the reviewed staged archive… Keep this page open.';
     try {
       const result = await request(url('/apply'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sha256: job.sha256, mode }) });
@@ -180,6 +183,8 @@ export function createStagedRestoreController(ctx, capabilities) {
         return;
       }
       model.job = { ...job, mode, status: 'applied', completion_pending: false }; model.preview = null; persist();
+      commitFile();
+      commitMode();
       el.output.textContent = result.archive_scope === 'keeper_continuity'
         ? `Keeper continuity restored: ${result.additions} additions; ${result.no_ops} already present. Accounts and access stay unchanged.`
         : `Restore applied: ${result.files_written?.length || 0} file(s) written.\n${result.preview ? stagedRestoreSummary(result.preview) : ''}`;
@@ -201,12 +206,16 @@ export function createStagedRestoreController(ctx, capabilities) {
     const job = model.job;
     const confirmed = await ports.showConfirmDialog({ title: 'Cancel this staged restore?', message: 'This stops the staged restore and releases its recovery lock. Files already restored are not rolled back.', confirmLabel: 'Cancel restore', cancelLabel: 'Keep staged restore', variant: 'danger' });
     if (!confirmed || !current(generation) || model.job !== job || ctx.state.dataProtectionBusy) return;
+    const commitFile = prepareFieldDraftCommit(el.file, { owner: 'backup-restore' });
+    const commitMode = prepareFieldDraftCommit(el.mode, { owner: 'backup-restore' });
     busy(true);
     try {
       const result = await request(url('/abort'), { method: 'POST' });
       if (!current(generation)) return;
       if (result.status !== 'aborted') throw new Error('Cancellation is not complete. Refresh status.');
       model.job = null; model.preview = null; persist();
+      commitFile();
+      commitMode();
       el.output.textContent = 'Staged restore cancelled. Already-restored files remain in place.';
     } catch (error) { if (current(generation)) el.output.textContent = `Restore could not be cancelled. ${error.message}`; }
     finally { if (generation === model.generation) busy(false); }

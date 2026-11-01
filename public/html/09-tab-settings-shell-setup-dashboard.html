@@ -21,7 +21,7 @@
             <div class="settings-section glass-card" id="dashboard-config-section">
               <h3><span class="icon ph ph-gear-six" aria-hidden="true"></span> Dashboard Configuration</h3>
               <div class="dashboard-settings-pane">
-                <form id="terrarium-branding-form" class="config-form branding-config-form" novalidate>
+                <form id="terrarium-branding-form" class="config-form branding-config-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <div class="form-field-sm">
                     <label for="terrarium-display-name" class="form-label">Terrarium Name:</label>
                     <input type="text" id="terrarium-display-name" class="form-control" required maxlength="80" placeholder="e.g. Tropical display enclosure">
@@ -51,7 +51,7 @@
                   </div>
                   <button type="submit" class="btn secondary full-width">Save Dashboard Configuration</button>
                 </form>
-                <form id="config-form" class="config-form branding-config-form">
+                <form id="config-form" class="config-form branding-config-form" data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <div class="display-preference-grid">
                   <div class="form-field-sm">
                     <label for="temperature-unit" class="form-label">Temperature unit</label>
@@ -72,14 +72,14 @@
                   <p id="config-form-status" class="section-desc" role="status" hidden></p>
                   <button type="submit" class="btn secondary full-width">Save Temperature Unit</button>
                 </form>
-                <form id="live-monitor-mode-form" class="config-form branding-config-form" novalidate hidden>
+                <form id="live-monitor-mode-form" class="config-form branding-config-form" novalidate hidden data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <h4>Live monitor mode</h4>
                   <p class="section-desc">When on, the Overview auto starts live view for every configured camera</p>
                   <label class="form-check"><input type="checkbox" id="live-monitor-mode-toggle" class="switch-input" role="switch" aria-describedby="live-monitor-mode-status"> Live monitor mode <span class="switch-state" aria-hidden="true"></span></label>
                   <p id="live-monitor-mode-status" class="section-desc" role="status" aria-live="polite"></p>
                   <button type="submit" class="btn secondary full-width">Save monitor mode</button>
                 </form>
-                <form id="overview-reading-form" class="config-form branding-config-form" novalidate>
+                <form id="overview-reading-form" class="config-form branding-config-form" novalidate data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="overview">
                   <h4>Overview sensors</h4>
                   <p class="section-desc">Shared enclosure setting. Choose the named probe or the comparable probes shown as a mean on Overview. Sensor assignments and history stay unchanged.</p>
                   <fieldset class="reading-display-fields" disabled>
@@ -108,7 +108,7 @@
                   <span id="live-camera-error-detail"></span>
                   <button type="button" id="btn-live-camera-retry" class="btn secondary small">Retry</button>
                 </div>
-                <form id="live-camera-form" class="config-form" novalidate hidden>
+                <form id="live-camera-form" class="config-form" novalidate hidden data-draft-policy="semantic" data-draft-owner="settings" data-draft-surface="settings">
                   <div class="form-grid">
                     <div class="form-group">
                       <label for="live-camera-host">Host / address</label>

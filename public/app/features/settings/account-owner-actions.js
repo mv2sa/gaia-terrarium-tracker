@@ -48,6 +48,7 @@ import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
 import { accountDisplayName } from './account-management.js';
+import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 import { currentUserId } from '../auth/role.js';
 // The shared appContext singleton (same registry public/app.js populates), matching
 // account-promotion.js's own convention for a separate lazy chunk.
@@ -213,10 +214,11 @@ const STEP_LABELS = {
 };
 
 function showStep(name) {
-  const { stepLabels, stepReauth, stepReview, stepIndicator, continueBtn, confirmBtn } = elements();
+  const { modal, stepLabels, stepReauth, stepReview, stepIndicator, continueBtn, confirmBtn } = elements();
   if (stepLabels) stepLabels.hidden = name !== 'labels';
   if (stepReauth) stepReauth.hidden = name !== 'reauth';
   if (stepReview) stepReview.hidden = name !== 'review';
+  syncAccountPasswordField(modal, stepReauth, 'account-owner-action-password', name === 'reauth');
   if (continueBtn) continueBtn.hidden = name !== 'labels';
   if (confirmBtn) confirmBtn.hidden = name !== 'review';
   if (stepIndicator) stepIndicator.textContent = STEP_LABELS[name] || '';
@@ -280,16 +282,15 @@ export async function openOwnerActionModal({ account, action: transitionAction }
     previousFocus
   });
   const {
-    modal, title, identity, selfWarning, reauthTarget, passwordInput,
+    modal, title, identity, selfWarning, reauthTarget,
     selfAckRow, selfAck, reviewExplanation, reviewRoleChange, confirmBtn, cancelBtn
   } = elements();
   if (!modal) return;
   resetLabelFields();
-  releaseFieldDrafts(modal);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
   setReauthMessage('');
   setReviewMessage('');
-  if (passwordInput) passwordInput.value = '';
   if (selfAck) selfAck.checked = false;
   if (confirmBtn) confirmBtn.textContent = copy.confirmLabel;
   if (cancelBtn) { cancelBtn.hidden = false; cancelBtn.disabled = false; }
@@ -317,11 +318,11 @@ export async function openOwnerActionModal({ account, action: transitionAction }
 }
 
 function hideModalOnly() {
-  const { modal, passwordInput, selfAck } = elements();
+  const { modal, stepReauth, selfAck } = elements();
   resetLabelFields();
-  if (passwordInput) passwordInput.value = '';
+  syncAccountPasswordField(modal, stepReauth, 'account-owner-action-password', false);
   if (selfAck) selfAck.checked = false;
-  releaseFieldDrafts(modal);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-owner-action-modal');
   setModalState(null);
@@ -386,7 +387,7 @@ function redirectAfterSelfChange({ pending, transitionAction }) {
   const { modal, selfAck } = elements();
   resetLabelFields();
   if (selfAck) selfAck.checked = false;
-  releaseFieldDrafts(modal);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   const copy = ACTION_COPY[transitionAction];
   const message = `${pending ? copy.selfPending : copy.selfComplete} Signing you out\u2026`;
   setReviewMessage(message);
@@ -412,7 +413,7 @@ function redirectAfterSelfAuthLossUnknown() {
   const { modal, selfAck } = elements();
   resetLabelFields();
   if (selfAck) selfAck.checked = false;
-  releaseFieldDrafts(modal);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   setReviewMessage(SIGNED_OUT_STATUS_UNKNOWN_MESSAGE);
   announce(SIGNED_OUT_STATUS_UNKNOWN_MESSAGE);
   const { confirmBtn, cancelBtn } = elements();
@@ -431,7 +432,7 @@ async function finishNonSelfSuccess(result, session) {
 }
 
 async function handleContinueFromLabels() {
-  const { actorLabelInput, subjectLabelInput, passwordInput } = elements();
+  const { actorLabelInput, subjectLabelInput } = elements();
   if (!modalState) return;
   const session = modalSession;
   const result = validateFieldGroup(
@@ -447,7 +448,7 @@ async function handleContinueFromLabels() {
   setReauthMessage('');
   await refreshPasskeyAvailability(session);
   if (isStaleSession(session)) return;
-  if (passwordInput) setTimeout(() => passwordInput.focus(), 0);
+  focusAccountPasswordField('account-owner-action-password', () => !isStaleSession(session));
 }
 
 async function refreshPasskeyAvailability(session) {
@@ -572,8 +573,7 @@ async function handleOwnerActionDenied(result, session, prefetchedRoster) {
   modalState.authorityRevision = roster.authorityRevision;
   showStep('reauth');
   setReauthMessage(result.message || 'Accounts changed. Confirm again.');
-  const { passwordInput } = elements();
-  setTimeout(() => passwordInput?.focus(), 0);
+  focusAccountPasswordField('account-owner-action-password', () => !isStaleSession(session));
 }
 
 async function handleConfirmNetworkError({ targetId, boundAuthorityRevision, transitionAction, isSelf, session }) {
@@ -685,7 +685,7 @@ async function handleConfirmOwnerAction() {
 function bindOnce() {
   const {
     modal, closeBtn, cancelBtn, continueBtn, passwordBtn, passkeyBtn, confirmBtn,
-    passwordInput, actorLabelInput, subjectLabelInput, selfAck
+    actorLabelInput, subjectLabelInput, selfAck
   } = elements();
   if (!modal || modal.dataset.accountOwnerActionReady === 'true') return;
   modal.dataset.accountOwnerActionReady = 'true';
@@ -696,8 +696,11 @@ function bindOnce() {
   passkeyBtn?.addEventListener('click', handlePasskeySubmit);
   confirmBtn?.addEventListener('click', handleConfirmOwnerAction);
   selfAck?.addEventListener('change', updateConfirmEnabled);
-  passwordInput?.addEventListener('keydown', event => {
-    if (event.key === 'Enter') { event.preventDefault(); handlePasswordSubmit(); }
+  modal.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target === elements().passwordInput) {
+      event.preventDefault();
+      handlePasswordSubmit();
+    }
   });
   [actorLabelInput, subjectLabelInput].forEach(field => {
     field?.addEventListener('keydown', event => {

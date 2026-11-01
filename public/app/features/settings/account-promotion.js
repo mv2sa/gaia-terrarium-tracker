@@ -31,6 +31,7 @@ import { validateFieldGroup, clearFieldValidity, bindLiveValidityClearing } from
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 import { beginAccountOperation } from '../../core/unload-guard.js';
 import { accountDisplayName } from './account-management.js';
+import { syncAccountPasswordField, focusAccountPasswordField } from './account-password-field.js';
 // The shared appContext singleton (same registry public/app.js populates) rather than a `ctx`
 // parameter threaded in from account-management.js -- this module is a separate lazy chunk, so
 // importing the singleton directly here costs nothing in the main bundle chunk and keeps the
@@ -207,10 +208,11 @@ const STEP_LABELS = {
 };
 
 function showStep(name) {
-  const { stepLabels, stepReauth, stepReview, stepIndicator, continueBtn, confirmBtn } = elements();
+  const { modal, stepLabels, stepReauth, stepReview, stepIndicator, continueBtn, confirmBtn } = elements();
   if (stepLabels) stepLabels.hidden = name !== 'labels';
   if (stepReauth) stepReauth.hidden = name !== 'reauth';
   if (stepReview) stepReview.hidden = name !== 'review';
+  syncAccountPasswordField(modal, stepReauth, 'account-promotion-password', name === 'reauth');
   // One primary CTA per dialog state: Continue only exists in step 1, Confirm only in step 3.
   // Step 2 intentionally has no primary button -- password/passkey are equally-weighted secondary
   // choices with no preselected default.
@@ -271,10 +273,10 @@ export async function openAccountPromotionModal({ account } = {}) {
     mutationInFlight: false,
     previousFocus
   });
-  const { modal, identity, reauthTarget, passwordInput } = elements();
+  const { modal, identity, reauthTarget } = elements();
   if (!modal) return;
   resetLabelFields();
-  releaseFieldDrafts(modal);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   setMutationPending(false);
   setReauthMessage('');
   setReviewMessage('');
@@ -283,7 +285,6 @@ export async function openAccountPromotionModal({ account } = {}) {
     confirmBtn.disabled = false;
     confirmBtn.textContent = 'Confirm promotion';
   }
-  if (passwordInput) passwordInput.value = '';
   const label = accountDisplayName(fresh);
   if (identity) identity.textContent = `${label} \u2022 Keeper \u2192 Owner`;
   if (reauthTarget) reauthTarget.textContent = label;
@@ -301,10 +302,10 @@ export async function openAccountPromotionModal({ account } = {}) {
 // decide where focus goes -- callers own that, because it differs by outcome (see
 // closePromotionModal vs. closeModalAfterRosterOutcome below).
 function hideModalOnly() {
-  const { modal, passwordInput } = elements();
+  const { modal, stepReauth } = elements();
   resetLabelFields();
-  if (passwordInput) passwordInput.value = '';
-  releaseFieldDrafts(modal);
+  syncAccountPasswordField(modal, stepReauth, 'account-promotion-password', false);
+  releaseFieldDrafts(modal, { owner: 'settings' });
   document.removeEventListener('keydown', onKeydown, true);
   closeModalUi('account-promotion-modal');
   setModalState(null);
@@ -373,7 +374,7 @@ async function finishSuccessfulPromotion(accountLabel, accountId, session) {
 }
 
 async function handleContinueFromLabels() {
-  const { actorLabelInput, subjectLabelInput, passwordInput } = elements();
+  const { actorLabelInput, subjectLabelInput } = elements();
   if (!modalState) return;
   const session = modalSession;
   const result = validateFieldGroup(
@@ -389,7 +390,7 @@ async function handleContinueFromLabels() {
   setReauthMessage('');
   await refreshPasskeyAvailability(session);
   if (isStaleSession(session)) return;
-  if (passwordInput) setTimeout(() => passwordInput.focus(), 0);
+  focusAccountPasswordField('account-promotion-password', () => !isStaleSession(session));
 }
 
 async function refreshPasskeyAvailability(session) {
@@ -516,8 +517,7 @@ async function handlePromotionDenied(result, session, prefetchedRoster) {
   modalState.authorityRevision = roster.authorityRevision;
   showStep('reauth');
   setReauthMessage(result.message || 'Accounts changed. Confirm again.');
-  const { passwordInput } = elements();
-  setTimeout(() => passwordInput?.focus(), 0);
+  focusAccountPasswordField('account-promotion-password', () => !isStaleSession(session));
 }
 
 // A confirm request's own fetch can fail (NETWORK_ERROR) after the server already committed the
@@ -616,7 +616,7 @@ async function handleConfirmPromotion() {
 function bindOnce() {
   const {
     modal, closeBtn, cancelBtn, continueBtn, passwordBtn, passkeyBtn, confirmBtn,
-    passwordInput, actorLabelInput, subjectLabelInput
+    actorLabelInput, subjectLabelInput
   } = elements();
   if (!modal || modal.dataset.accountPromotionReady === 'true') return;
   modal.dataset.accountPromotionReady = 'true';
@@ -626,8 +626,11 @@ function bindOnce() {
   passwordBtn?.addEventListener('click', handlePasswordSubmit);
   passkeyBtn?.addEventListener('click', handlePasskeySubmit);
   confirmBtn?.addEventListener('click', handleConfirmPromotion);
-  passwordInput?.addEventListener('keydown', event => {
-    if (event.key === 'Enter') { event.preventDefault(); handlePasswordSubmit(); }
+  modal.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target === elements().passwordInput) {
+      event.preventDefault();
+      handlePasswordSubmit();
+    }
   });
   [actorLabelInput, subjectLabelInput].forEach(field => {
     field?.addEventListener('keydown', event => {
