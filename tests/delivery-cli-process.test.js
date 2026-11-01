@@ -42,12 +42,47 @@ describe('delivery fixed child boundaries', () => {
   it('setup applies restrictive umask only inside a bounded fixed child', () => {
     const spawn = jest.spyOn(childProcess, 'spawnSync').mockReturnValue({ status: 0 });
     const umask = jest.spyOn(process, 'umask');
-    expect(setup({ cwd: '/checkout', 'node-distribution': '/node archive', shellcheck: '/lint' })).toEqual({ ok: true });
+    expect(setup({ cwd: '/checkout', 'node-distribution': '/node archive', shellcheck: '/lint' })).toEqual({
+      ok: true,
+      provisioned: true,
+      hooksReady: 'blocked',
+      doctorReady: 'blocked',
+      nextAction: expect.stringContaining('Inspect doctor checks')
+    });
     expect(spawn).toHaveBeenCalledWith('/bin/sh', ['-c', 'umask 077; exec "$@"', 'delivery-setup', process.execPath,
       expect.stringContaining('toolset-prepare.js'), '--node-distribution', '/node archive', '--shellcheck', '/lint'],
     expect.objectContaining({ cwd: '/checkout', stdio: 'ignore', shell: false, timeout: expect.any(Number) }));
     expect(umask).not.toHaveBeenCalled();
     expect(spawn.mock.calls[0][2].env).not.toHaveProperty('NODE_OPTIONS');
+  });
+  it('setup reports blocked doctor and hooks when inspection evaluates failing checks', () => {
+    jest.spyOn(childProcess, 'spawnSync').mockReturnValue({ status: 0 });
+    const inspectDoctor = jest.fn(() => ({
+      success: false,
+      checks: [{ id: 'hooks', status: 'blocked', action: 'Install explicitly.' }]
+    }));
+    const outcome = setup({ cwd: '/checkout', 'node-distribution': '/node archive' }, { inspectDoctor });
+    expect(outcome).toEqual({
+      ok: true,
+      provisioned: true,
+      hooksReady: 'blocked',
+      doctorReady: 'blocked',
+      nextAction: expect.stringContaining('Inspect doctor checks')
+    });
+  });
+  it('setup reports ready doctor and hooks when checks actually pass', () => {
+    jest.spyOn(childProcess, 'spawnSync').mockReturnValue({ status: 0 });
+    const inspectDoctor = jest.fn(() => ({
+      success: true,
+      checks: [{ id: 'hooks', status: 'ready' }]
+    }));
+    const outcome = setup({ cwd: '/checkout', 'node-distribution': '/node archive' }, { inspectDoctor });
+    expect(outcome).toEqual({
+      ok: true,
+      provisioned: true,
+      hooksReady: 'ready',
+      doctorReady: 'ready'
+    });
   });
   it.each([{ status: 2 }, { status: null, signal: 'SIGTERM' }, { status: 0, error: new Error('SECRET') }])('setup refuses child failure', result => {
     jest.spyOn(childProcess, 'spawnSync').mockReturnValue(result);

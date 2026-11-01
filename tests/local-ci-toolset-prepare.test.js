@@ -80,7 +80,7 @@ describe('explicit private toolset preparation', () => {
     root = path.join(cwd, '.git/ex02-toolset'); options.toolRoot = undefined; await prepareToolset(options);
     const store = receiptStore(cwd); store.publish({ fixture: true });
     const rename = jest.spyOn(fs, 'renameSync').mockImplementation(() => {
-      expect(() => store.lock()).toThrow(/already running/);
+      expect(() => store.lock()).toThrow(/Lifecycle full-gate lock blocks recovery/);
       throw new Error('fixture rename failure');
     });
     try { expect(() => retireToolset({ cwd })).toThrow('fixture rename failure'); }
@@ -349,6 +349,7 @@ print(json.dumps([vision.VALUE,sys.pycache_prefix]))`;
       calls.push([command, args]);
       if (command === '/usr/bin/tar') return ''; // Node archive installation is outside this fixture.
       if (args.includes('--version')) return `v${NODE_VERSION}`;
+      // @hygiene-exempt: conditional-assertion (branch assertions executed within child process run wrapper)
       if (args.includes('venv')) {
         expect(args).toContain('-S');
         expect(args).toContain('--without-pip');

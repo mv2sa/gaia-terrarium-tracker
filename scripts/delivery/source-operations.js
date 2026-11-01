@@ -6,8 +6,6 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { captureCandidate } = require('../local-ci/candidate-inputs');
 const { ensureFullGate } = require('../local-ci/full-gate');
-const { runPrePush } = require('../local-ci/pre-push');
-const { runCommitChecks } = require('../local-ci/commit-checks');
 const { receiptStore, reusableReceipt, bootId } = require('../local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-manifest');
 const { fail, failure } = require('./source-errors');
@@ -17,6 +15,12 @@ const { resolveGithubCli } = require('./source-tools');
 const { createSourceCommand, sourceEnvironment } = require('./source-command');
 const { createSourceLifecycle } = require('./source-lifecycle');
 const { exactMergeIdentity } = require('./source-reconcile');
+const {
+  verifyInstalledRepositoryHook,
+  preparePrivateHook,
+  verifyHookWitness
+} = require('./source-hook');
+const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
 
 /**
  * Async source-only workflow; never publishes releases or deploys.
@@ -58,31 +62,36 @@ function createSourceDelivery(deps = {}) {
   const disk = deps.fsImpl || fs;
   const exec = deps.execFileSyncImpl || execFileSync;
   const inputEnv = deps.env || process.env;
-  const env = sourceEnvironment({ home: inputEnv.HOME, control: deps.control });
+  let assertions;
+  try {
+    const rawAssertions = deps.reviewAssertions !== undefined
+      ? deps.reviewAssertions
+      : (deps.designReviewed !== undefined || deps.designAssertion !== undefined
+        ? { designReviewed: deps.designAssertion ?? deps.designReviewed }
+        : undefined);
+    assertions = normalizeReviewAssertions(rawAssertions, inputEnv);
+  } catch (err) {
+    err.sourceCategory = 'argument';
+    throw err;
+  }
+  const captureEnv = reviewAssertionsToEnv(assertions);
+  const designReviewed = assertions?.designReviewed === true;
+  const env = sourceEnvironment({ home: inputEnv.HOME, control: deps.control, designReviewed });
   let signal = deps.signal;
   const cancelled = () => { if (signal?.aborted) fail('local-state'); };
   const run = (binary, args) => { cancelled(); return String(exec(binary, args, { cwd, env, encoding: 'utf8',
     stdio: ['pipe', 'pipe', 'pipe'], shell: false, timeout: 30000, maxBuffer: 16 * 1024 * 1024 })).trim(); };
   const git = args => run('/usr/bin/git', args);
   const command = () => deps.commandImpl || createSourceCommand({ cwd, home: inputEnv.HOME, signal,
-    control: deps.control, resolveGithubCliImpl: () => (deps.resolveGithubCliImpl || resolveGithubCli)({ fsImpl: disk }),
+    control: deps.control, designReviewed, resolveGithubCliImpl: () => (deps.resolveGithubCliImpl || resolveGithubCli)({ fsImpl: disk }),
     ...(deps.execFileSyncImpl ? { runImpl: async (binary, args) => run(binary, args) } : {}) });
   const networkGit = async args => { cancelled(); return String(await command().git(args)).trim(); };
-  const authorityExec = (command, args, options) => {
-    const binary = command === 'git' ? '/usr/bin/git' : command === process.execPath ? process.execPath : null;
-    if (!binary) fail('argument');
-    cancelled();
-    return exec(binary, args, { ...options, shell: false, stdio: ['pipe', 'pipe', 'pipe'],
-      timeout: 30000, maxBuffer: 16 * 1024 * 1024 });
-  };
   const productionRemote = async ({ endpoint, method = 'GET', fields = {} }) => {
     const args = ['api', '--hostname', 'github.com', '--method', method, endpoint];
     const input = method === 'GET' ? undefined : JSON.stringify(fields);
     if (input !== undefined) args.push('--input', '-');
     try { return JSON.parse(await command().gh(args, input === undefined ? undefined : { input })); }
     catch (error) {
-      // gh writes GitHub's JSON error envelope to stdout. Read only its numeric
-      // status; never match or return arbitrary human-readable error messages.
       let status;
       try { status = Number(JSON.parse(String(error.stdout)).status); } catch (_) { /* unknown */ }
       const bounded = new Error('Remote unavailable.');
@@ -96,11 +105,12 @@ function createSourceDelivery(deps = {}) {
     return remote({ endpoint: request.endpoint, method: 'GET' });
   };
   const lifecycle = createSourceLifecycle({ deps, cwd, disk, readRemote, signal: () => signal });
-  const capture = () => (deps.captureCandidateImpl || captureCandidate)({ cwd });
+  const capture = () => (deps.captureCandidateImpl || captureCandidate)({ cwd, ...(designReviewed ? { env: captureEnv } : {}) });
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   const now = deps.now || Date.now;
   let busy = false;
-  function acceptance(candidate = capture()) {
+  function acceptance(candidate) {
+    if (!candidate) candidate = capture();
     const receipt = (deps.receiptStoreImpl || receiptStore)(cwd).read();
     if (!(deps.reusableReceiptImpl || reusableReceipt)(receipt, candidate,
       { now: now(), boot: (deps.bootIdImpl || bootId)(), commands })) fail('receipt');
@@ -115,7 +125,6 @@ function createSourceDelivery(deps = {}) {
     git(['check-ref-format', '--branch', base]);
     git(['check-ref-format', '--branch', branch]);
     const repo = repository(git(['remote', 'get-url', 'origin']));
-    // A pushurl may differ from the fetch URL, including multiple destinations.
     const pushUrls = git(['remote', 'get-url', '--push', '--all', 'origin']).split('\n');
     if (pushUrls.length !== 1 || repository(pushUrls[0]) !== repo) fail('argument');
     if (options.repo && options.repo !== repo || !slug(repo)) fail('argument');
@@ -126,13 +135,24 @@ function createSourceDelivery(deps = {}) {
     if (![head, tree, baseOid].every(oid)) fail('local-state');
     return { repo, head, tree, branch, base, baseOid };
   }
-  async function assertPin(pin) {
+  function assertPin(pin, candidate, observedPin) {
     if (!pin || !slug(pin.repo) || ![pin.head, pin.tree, pin.baseOid].every(oid)) fail('argument');
-    same(pin, await pinState(pin));
-    const accepted = acceptance();
+    if (!candidate || !observedPin) fail('argument');
+    same(pin, observedPin);
+    if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== pin.head || git(['symbolic-ref', '--short', 'HEAD']) !== pin.branch) fail('head');
+    if (candidate.head !== undefined && candidate.head !== pin.head) fail('head');
+    const accepted = acceptance(candidate);
     if (accepted.candidateTree !== pin.tree) fail('tree');
     if (accepted.comparisonBase !== pin.baseOid) fail('base');
     return accepted;
+  }
+  async function observeAcceptedPin(pin) {
+    const observed = await pinState(pin);
+    same(pin, observed); cancelled();
+    const candidate = capture();
+    // No remote await follows this complete observation. Local identity and
+    // receipt verification remain synchronous at the final authorization fence.
+    return { candidate, accepted: assertPin(pin, candidate, observed) };
   }
   async function protection(pin) {
     let rules, branchRules, state = 'unknown';
@@ -191,54 +211,95 @@ function createSourceDelivery(deps = {}) {
       return { ok: true, acceptance: accepted, reused: result.reused === true };
     },
     async push({ pin, afterOperationId } = {}) {
+      if (ref(pin?.base || 'master') !== 'master') fail('base');
       pin = Object.freeze({ ...pin });
-      await assertPin(pin);
+      const { candidate: admissionCandidate, accepted: admissionAcceptance } = await observeAcceptedPin(pin);
       const remoteRef = `refs/heads/${pin.branch}`;
       const output = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
       const old = output ? output.split(/\s+/)[0] : '0'.repeat(pin.head.length);
       if (!oid(old)) fail('remote');
+      if (old === pin.head) {
+        if (afterOperationId !== undefined) fail('push');
+        (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({ cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv });
+        return { ok: true, pushed: false, upToDate: true, mutated: false, pin };
+      }
+      (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({ cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv });
+
       const precheck = async () => {
-        await assertPin(pin); cancelled();
-        const result = await (deps.runPrePushImpl || runPrePush)({ cwd, signal,
-          input: `${remoteRef} ${pin.head} ${remoteRef} ${old}\n`, execImpl: authorityExec,
-          contextChecksImpl: options => runCommitChecks({ ...options, execImpl: authorityExec }) });
-        cancelled(); if (result?.ok !== true || result.tree !== pin.tree) fail('push');
-        const acceptanceIdentity = await assertPin(pin);
-        if (await networkGit(['ls-remote', '--refs', 'origin', remoteRef]) !== output) fail('concurrent');
+        cancelled();
+        const currentOutput = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
+        if (currentOutput !== output) fail('concurrent');
+        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin);
         return { acceptanceIdentity, reviewIdentity: {} };
       };
+      let hookSetup;
       return lifecycle.run({ kind: 'push', pin, method: 'PUSH', destination: `${pin.repo}:${remoteRef}`,
-        afterOperationId, checked: await precheck(), precheck,
-        effect: () => networkGit(['push', '--porcelain', '--no-force', '--no-mirror', '--no-follow-tags',
-          '--recurse-submodules=no', 'origin', `${pin.head}:${remoteRef}`]),
+        afterOperationId, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} }, precheck,
+        beforeIntent: ({ operationId, requestIdentity }) => {
+          hookSetup = (deps.preparePrivateHookImpl || preparePrivateHook)({
+            cwd, stateDir: deps.stateDir, pin, acceptanceIdentity: admissionAcceptance,
+            operationId, requestIdentity, expectedRemoteOid: old, designReviewed, fsImpl: disk, execFileSyncImpl: exec,
+            nodePath: admissionCandidate.execution?.node
+          });
+        },
+        effect: async () => {
+          try {
+            return await networkGit(['-c', `core.hooksPath=${hookSetup.hooksPath}`, 'push', '--porcelain',
+              '--no-force', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${pin.head}:${remoteRef}`]);
+          } catch (error) {
+            if (hookSetup) hookSetup.cleanup();
+            throw error;
+          }
+        },
         postcheck: async () => {
-          if ((await networkGit(['ls-remote', '--refs', 'origin', remoteRef])).split(/\s+/)[0] !== pin.head) fail('head');
-          return { verified: true, result: { ok: true, pushed: true, pin } };
+          let verified = false;
+          try {
+            (deps.verifyHookWitnessImpl || verifyHookWitness)({
+              witnessPath: hookSetup.witnessPath,
+              operationId: hookSetup.descriptor.operationId,
+              requestIdentity: hookSetup.descriptor.requestIdentity,
+              pin,
+              acceptanceIdentity: admissionAcceptance,
+              fsImpl: disk
+            });
+            verified = true;
+          } finally {
+            if (hookSetup) hookSetup.cleanup();
+          }
+          if (!verified) fail('push');
+          const postOutput = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
+          if (postOutput.split(/\s+/)[0] !== pin.head) fail('head');
+          return { verified: true, result: { ok: true, pushed: true, upToDate: false, mutated: true, pin } };
         } });
     },
     async pr({ pin, title, body, afterOperationId } = {}) {
+      if (ref(pin?.base || 'master') !== 'master') fail('base');
       pin = Object.freeze({ ...pin });
-      await assertPin(pin);
       if (typeof title !== 'string' || !title || title.length > 256
         || typeof body !== 'string' || Buffer.byteLength(body) > 1024 * 1024) fail('argument');
+      same(pin, await pinState(pin));
       const remoteHead = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.branch)}` });
       if (remoteHead.object?.sha !== pin.head) fail('head');
       const query = `repos/${pin.repo}/pulls?state=open&head=${encodeURIComponent(pin.repo.split('/')[0] + ':' + pin.branch)}&base=${encodeURIComponent(pin.base)}`;
       const existing = await list(query);
       if (existing.length > 1) fail('pr');
       if (existing.length) {
+        if (afterOperationId !== undefined) fail('pr');
         await pull(pin, existing[0].number);
         return { ok: true, number: existing[0].number, created: false, pin };
       }
+      const { accepted: admissionAcceptance } = await observeAcceptedPin(pin);
+
       const precheck = async () => {
-        const acceptanceIdentity = await assertPin(pin);
+        cancelled();
         const currentHead = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.branch)}` });
         if (currentHead.object?.sha !== pin.head) fail('head');
         if ((await list(query)).length) fail('concurrent');
+        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin);
         return { acceptanceIdentity, reviewIdentity: {} };
       };
       return lifecycle.run({ kind: 'pr', pin, title, body, method: 'POST', destination: `repos/${pin.repo}/pulls`,
-        afterOperationId, checked: await precheck(), precheck,
+        afterOperationId, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} }, precheck,
         effect: () => remote({ endpoint: `repos/${pin.repo}/pulls`, method: 'POST',
           fields: { title, body, head: pin.branch, base: pin.base } }),
         responseMetadata: result => Number.isSafeInteger(result?.number) && result.number > 0 ? { number: result.number } : {},
@@ -253,15 +314,17 @@ function createSourceDelivery(deps = {}) {
     },
     async merge({ pin, number, operatorAcknowledgment, reviewPolicy, localReview, afterOperationId } = {}) {
       if (reviewPolicy !== undefined && reviewPolicy !== POLICY) fail('argument');
+      if (ref(pin?.base || 'master') !== 'master') fail('base');
       const useLocal = reviewPolicy === POLICY;
       // Snapshot caller-owned bindings before any async remote boundary.
       pin = Object.freeze({ ...pin });
+      same(pin, await pinState(pin));
       operatorAcknowledgment = operatorAcknowledgment && Object.freeze({ ...operatorAcknowledgment,
         requiredChecks: operatorAcknowledgment.requiredChecks?.map(check => typeof check === 'object' ? { ...check } : check) });
       localReview = localReview && Object.freeze({ ...localReview });
-      const precheck = async () => {
-        await assertPin(pin);
-        const pr = await pull(pin, number);
+
+      async function collectMergePolicy(targetNumber) {
+        const pr = await pull(pin, targetNumber);
         const policy = await protection(pin);
         let required;
         let count = 1;
@@ -303,7 +366,7 @@ function createSourceDelivery(deps = {}) {
             count = Math.max(count, minimum);
           }
         }
-        const reviews = await list(`repos/${pin.repo}/pulls/${number}/reviews`);
+        const reviews = await list(`repos/${pin.repo}/pulls/${targetNumber}/reviews`);
         if (changesRequested(reviews)) fail('review');
         const eligible = [];
         for (const login of useLocal ? [] : new Set(reviews.filter(review => review.user?.type === 'User').map(review => review.user.login))) {
@@ -312,38 +375,59 @@ function createSourceDelivery(deps = {}) {
             eligible.push(...reviews.filter(review => review.user.login === login));
           }
         }
-        let artifactIdentity;
-        const verifyArtifact = () => verifyLocalReview({ disk, review: localReview, pin, accepted: acceptance(),
-          ack: operatorAcknowledgment, author: pr.user?.login, uid: (deps.getUidImpl || process.getuid)() });
-        if (useLocal) artifactIdentity = verifyArtifact();
-        else if (!reviewSatisfied(eligible, pin, pr.user?.login, count)) fail('review');
+        if (!useLocal && !reviewSatisfied(eligible, pin, pr.user?.login, count)) fail('review');
         let runs, statuses;
         try {
           runs = await list(`repos/${pin.repo}/commits/${pin.head}/check-runs`);
           statuses = await list(`repos/${pin.repo}/commits/${pin.head}/statuses`);
         } catch (_) { fail('checks-unknown'); }
         checksSatisfied(runs, statuses, required);
-        await assertPin(pin);
-        await pull(pin, number);
+        return { pr, policy, required, count, enforcement, reviews, eligible };
+      }
+
+      const initialPolicy = await collectMergePolicy(number);
+      const { policy, enforcement, eligible } = initialPolicy;
+      const { accepted: admissionAcceptance } = await observeAcceptedPin(pin);
+
+      if (useLocal) localPolicyAllowed(policy, operatorAcknowledgment, now());
+
+      const verifyArtifact = accepted => verifyLocalReview({ disk, review: localReview, pin, accepted,
+        ack: operatorAcknowledgment, author: initialPolicy.pr.user?.login, uid: (deps.getUidImpl || process.getuid)() });
+
+      let artifactIdentity;
+      if (useLocal) artifactIdentity = verifyArtifact(admissionAcceptance);
+      const reviewEvidence = useLocal ? { policy: POLICY, artifactSha256: localReview.artifactSha256,
+        reviewerIdentity: localReview.reviewerIdentity, reviewerSession: localReview.reviewerSession } : { policy: 'github-independent' };
+      const reviewers = useLocal ? [reviewEvidence, artifactIdentity.dev, artifactIdentity.ino]
+        : eligible.map(review => [review.id, review.state, review.commit_id, review.user.login]).sort((a, b) => a[0] - b[0]);
+      const reviewId = crypto.createHash('sha256').update(JSON.stringify({ reviewers, policy, enforcement })).digest('hex');
+      const admissionReviewIdentity = { policy: reviewEvidence.policy, reviewId,
+        ...(useLocal ? { artifactDigest: artifactIdentity.sha256 } : {}) };
+
+      const precheck = async () => {
+        cancelled();
+        const freshPolicy = await collectMergePolicy(number);
         if (useLocal) {
-          const currentPolicy = await protection(pin);
-          localPolicyAllowed(currentPolicy, operatorAcknowledgment, now());
-          if (JSON.stringify(currentPolicy) !== JSON.stringify(policy)) fail('protection');
-          if (changesRequested(await list(`repos/${pin.repo}/pulls/${number}/reviews`))) fail('review');
-          const retained = verifyArtifact();
+          if (JSON.stringify(freshPolicy.policy) !== JSON.stringify(policy)) fail('protection');
+        }
+        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin);
+
+        let freshReviewIdentity;
+        if (useLocal) {
+          localPolicyAllowed(freshPolicy.policy, operatorAcknowledgment, now());
+          const retained = verifyArtifact(acceptanceIdentity);
           if (retained.dev !== artifactIdentity.dev || retained.ino !== artifactIdentity.ino
             || retained.sha256 !== artifactIdentity.sha256) fail('review');
+          freshReviewIdentity = admissionReviewIdentity;
+        } else {
+          const freshReviewers = freshPolicy.eligible.map(review => [review.id, review.state, review.commit_id, review.user.login]).sort((a, b) => a[0] - b[0]);
+          const freshReviewId = crypto.createHash('sha256').update(JSON.stringify({ reviewers: freshReviewers, policy: freshPolicy.policy, enforcement: freshPolicy.enforcement })).digest('hex');
+          freshReviewIdentity = { policy: reviewEvidence.policy, reviewId: freshReviewId };
         }
-        const reviewEvidence = useLocal ? { policy: POLICY, artifactSha256: localReview.artifactSha256,
-          reviewerIdentity: localReview.reviewerIdentity, reviewerSession: localReview.reviewerSession } : { policy: 'github-independent' };
-        const reviewers = useLocal ? [reviewEvidence, artifactIdentity.dev, artifactIdentity.ino]
-          : eligible.map(review => [review.id, review.state, review.commit_id, review.user.login]).sort((a, b) => a[0] - b[0]);
-        const reviewId = crypto.createHash('sha256').update(JSON.stringify({ reviewers, policy, enforcement })).digest('hex');
-        return { acceptanceIdentity: acceptance(), reviewIdentity: { policy: reviewEvidence.policy, reviewId,
-          ...(useLocal ? { artifactDigest: artifactIdentity.sha256 } : {}) }, policy, enforcement, reviewEvidence };
+        return { acceptanceIdentity, reviewIdentity: freshReviewIdentity, policy: freshPolicy.policy, enforcement: freshPolicy.enforcement, reviewEvidence };
       };
-      const checked = await precheck();
-      const { policy, enforcement, reviewEvidence } = checked;
+
+      const checked = { acceptanceIdentity: admissionAcceptance, reviewIdentity: admissionReviewIdentity, policy, enforcement, reviewEvidence };
       return lifecycle.run({ kind: 'merge', pin, number, method: 'PUT', destination: `repos/${pin.repo}/pulls/${number}/merge`,
         afterOperationId, checked, precheck,
         effect: () => remote({ endpoint: `repos/${pin.repo}/pulls/${number}/merge`, method: 'PUT',

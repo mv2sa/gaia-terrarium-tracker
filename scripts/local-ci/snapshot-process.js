@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { sourceIdentity } = require('./candidate-inputs');
-const { currentSupervision } = require('./delivery-supervision');
+const { currentSupervision, groupAlive, identity, POLICY } = require('./delivery-supervision');
 
 function inside(parent, child) { return child === parent || child.startsWith(parent + path.sep); }
 
@@ -47,7 +47,7 @@ function snapshotEnvironment(candidate, origin, cwd) {
     PLAYWRIGHT_BROWSERS_PATH: execution.browserRoot };
 }
 
-function runSnapshotProcess({ cwd, origin, candidate, signal, mode }) {
+function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer }) {
   if (!['inspect', 'run', 'delivery-preflight'].includes(mode)) throw new Error('Invalid snapshot runner mode.');
   const env = snapshotEnvironment(candidate, origin, cwd);
   // This control value is coordinator-owned, never inherited from user environment.
@@ -68,35 +68,74 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode }) {
     const child = spawn(node, [path.join(cwd, 'scripts/local-ci/snapshot-runner.js'), mode], {
       cwd, env, detached: true, stdio: ['ignore', 'inherit', 'inherit', 'pipe', 'pipe']
     });
-    let output = '', failure = null, release;
-    const stop = () => {
-      failure = new Error('Snapshot run interrupted or invalid output.');
-      try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') child.kill('SIGKILL'); }
+    let output = '', failure = null, release, consumerRelease, closed = false, settled = false;
+    let expectedStart;
+    const retainFailure = error => { failure ||= error instanceof Error ? error : new Error('Snapshot run interrupted or invalid output.'); };
+    const signalOwnedGroup = () => {
+      try {
+        const found = identity(child.pid);
+        if (expectedStart && found.start !== expectedStart) throw new Error('Snapshot process identity changed.');
+      } catch (error) {
+        if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error;
+      }
+      try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
     };
-    signal.addEventListener('abort', stop, { once: true });
+    const stop = error => {
+      if (settled) return;
+      retainFailure(error);
+      try { signalOwnedGroup(); } catch (cleanupError) { retainFailure(cleanupError); failure.cleanupUnknown = true; }
+    };
+    const abort = () => stop();
+    signal.addEventListener('abort', abort, { once: true });
     child.stdio[3].on('data', data => {
       if (output.length + data.length > 1024 * 1024) stop();
       else output += data.toString('utf8');
     });
     child.stdio[3].on('error', stop);
     child.on('error', () => { failure = new Error('Snapshot runner could not start.'); });
+    const supervision = currentSupervision();
+    const admission = Promise.resolve().then(async () => {
+      expectedStart = identity(child.pid).start;
+      if (registerConsumer) consumerRelease = await registerConsumer({ pid: child.pid });
+      if (supervision) release = await supervision.registerGroup(child.pid);
+      if (closed || signal.aborted || supervision?.signal.aborted) return stop();
+      child.stdio[4].end('admitted\n');
+    }).catch(error => stop(error));
     child.on('close', code => {
-      release?.();
-      signal.removeEventListener('abort', stop);
-      if (failure || code !== 0 || signal.aborted) return reject(failure || new Error('Snapshot runner failed.'));
-      try {
+      closed = true;
+      let cleanupConfirmed = false;
+      const finalize = async () => {
+        await admission;
+        if (groupAlive(child.pid)) {
+          retainFailure(new Error('Snapshot consumer group outlived its runner.'));
+          signalOwnedGroup();
+          const deadline = Date.now() + POLICY.killMs;
+          while (groupAlive(child.pid) && Date.now() < deadline) {
+            await new Promise(done => setTimeout(done, POLICY.pollMs));
+          }
+          if (groupAlive(child.pid)) throw new Error('Snapshot group cleanup unconfirmed.');
+        }
+        // Registration is released only after positive group termination, and
+        // persistence/transport failures settle the promise as uncertain cleanup.
+        consumerRelease?.();
+        release?.();
+        cleanupConfirmed = true;
+        if (failure || code !== 0 || signal.aborted) throw failure || new Error('Snapshot runner failed.');
         const result = JSON.parse(output);
         if (!Array.isArray(result.commands) || !result.commands.length || result.commands.some(id => typeof id !== 'string') ||
             new Set(result.commands).size !== result.commands.length) throw new Error('Invalid snapshot command manifest.');
-        resolve(result);
-      } catch (_) { reject(new Error('Invalid snapshot runner result.')); }
+        return result;
+      };
+      finalize().then(result => {
+        settled = true; signal.removeEventListener('abort', abort); resolve(result);
+      }, error => {
+        // Retain ownership if release/group observation failed. Never lose the
+        // original admission error, but expose cleanup uncertainty independently.
+        error.cleanupUnknown = !cleanupConfirmed;
+        settled = true; signal.removeEventListener('abort', abort);
+        reject(error);
+      });
     });
-    const supervision = currentSupervision();
-    Promise.resolve().then(async () => {
-      if (supervision) release = await supervision.registerGroup(child.pid);
-      if (signal.aborted || supervision?.signal.aborted) return stop();
-      child.stdio[4].end('admitted\n');
-    }).catch(stop);
     child.stdio[4].on('error', stop);
     if (signal.aborted) stop();
   });

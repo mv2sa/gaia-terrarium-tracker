@@ -73,6 +73,51 @@ function options(extra = {}) {
     run: jest.fn(async () => [{ id: 'test', status: 'pass' }, { id: 'visual', status: 'pass' }]), ...extra };
 }
 
+test('review: unchanged candidate context refusal preserves historical receipt without acceptance', async () => {
+  const deps = options();
+  expect((await ensureFullGate(deps)).success).toBe(true);
+  const before = receiptStore(root).read();
+  const result = await ensureFullGate({ ...deps, validateCandidate: async () => {
+    throw new Error('outgoing context refused');
+  } });
+  expect(result.success).toBe(false);
+  expect(receiptStore(root).read()).toEqual(before);
+});
+
+test('review: receipt expiry during complete reverification never grants acceptance', async () => {
+  const deps = options();
+  expect((await ensureFullGate(deps)).success).toBe(true);
+  const before = receiptStore(root).read();
+  let time = before.startedAt + 86400000 - 1000;
+  let captures = 0;
+  const result = await ensureFullGate({ ...deps, now: () => time, capture: opts => {
+    const candidate = deps.capture(opts);
+    if (++captures === 2) time += 2000;
+    return candidate;
+  } });
+  expect(result.success).toBe(false);
+  expect(result.error).toContain('expired');
+  expect(receiptStore(root).read()).toEqual(before);
+});
+
+test('review: directly killed inspect child preserves historical receipt and failed cleanup stays unknown', async () => {
+  const deps = options();
+  expect((await ensureFullGate(deps)).success).toBe(true);
+  const before = receiptStore(root).read();
+  const inspectRoot = path.join(scratch.directory, 'killed-inspector');
+  fs.mkdirSync(path.join(inspectRoot, 'scripts/local-ci'), { recursive: true });
+  fs.writeFileSync(path.join(inspectRoot, 'scripts/local-ci/snapshot-runner.js'),
+    "require('fs').readFileSync(4,'utf8');process.kill(process.pid,'SIGKILL');");
+  const { commands: ignored, ...withoutCommands } = deps;
+  expect(ignored).toEqual(['test', 'visual']);
+  const result = await ensureFullGate({ ...withoutCommands, inspector: () => ({
+    cwd: inspectRoot, verify() {}, cleanup() { throw new Error('cleanup unavailable'); }
+  }) });
+  expect(result.success).toBe(false);
+  expect(receiptStore(root).read()).toEqual(before);
+  expect(receiptStore(root).readRun().cleanupState).toBe('unknown');
+});
+
 test('host npm selection validates npm/npx identity without project package resolution', () => {
   const packageRoot = path.join(toolRoot, 'host/lib/node_modules/npm');
   fs.mkdirSync(path.join(packageRoot, 'bin'), { recursive: true });
@@ -154,10 +199,13 @@ test('dependency changes and changed comparison base invalidate reuse', async ()
   expect(await ensureFullGate(deps)).toMatchObject({ success: true, reused: false });
 });
 
-test('cleanup failure and reversed clock refuse receipts', async () => {
+test('cleanup failure refuses receipts and retains uncertain ownership', async () => {
   const deps = options({ snapshot: () => ({ cwd: root, verify: () => {}, cleanup: () => { throw new Error('cleanup failed'); } }) });
   expect(await ensureFullGate(deps)).toMatchObject({ success: false, error: expect.stringContaining('cleanup failed') });
   expect(receiptStore(root).read()).toBeNull();
+});
+
+test('reversed clock independently refuses receipts', async () => {
   let calls = 0;
   expect(await ensureFullGate(options({ now: () => ++calls === 1 ? 1000 : 999 }))).toMatchObject({ success: false });
 });
@@ -700,5 +748,190 @@ process.exit(0);
       try { process.kill(pid, 'SIGKILL'); } catch (_) {}
     }
     fs.rmSync(handshakeDir, { recursive: true, force: true });
+  }
+});
+
+test('real SIGKILL reuse-verification child preserves existing receipt bytes and returns failure', async () => {
+  const deps = options();
+  const first = await ensureFullGate(deps);
+  expect(first).toMatchObject({ success: true, reused: false });
+  const publishedReceipt = receiptStore(root).read();
+  expect(publishedReceipt).not.toBeNull();
+
+  const { spawn } = require('child_process');
+  let killed = false;
+  let verificationChild;
+  const abortController = new AbortController();
+
+  const customCapture = jest.fn(opts => {
+    const candidate = capture(opts);
+    if (customCapture.mock.calls.length === 2) {
+      // During reuse candidate verification, spawn a real child and SIGKILL it
+      verificationChild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000);'], { stdio: 'ignore' });
+      verificationChild.kill('SIGKILL');
+      killed = true;
+      abortController.abort();
+    }
+    return candidate;
+  });
+
+  const second = await ensureFullGate({
+    ...deps,
+    capture: customCapture,
+    signal: abortController.signal
+  });
+
+  expect(killed).toBe(true);
+  expect(second.success).toBe(false);
+  // Interrupted verification preserves current receipt bytes
+  expect(receiptStore(root).read()).toEqual(publishedReceipt);
+  if (verificationChild) {
+    try { verificationChild.kill('SIGKILL'); } catch (_) {}
+  }
+});
+
+test('abort signal received right before return refuses acceptance and preserves receipt bytes', async () => {
+  const deps = options();
+  const first = await ensureFullGate(deps);
+  expect(first).toMatchObject({ success: true, reused: false });
+  const publishedReceipt = receiptStore(root).read();
+  expect(publishedReceipt).not.toBeNull();
+
+  const abortController = new AbortController();
+  const customCapture = jest.fn(opts => {
+    const candidate = capture(opts);
+    if (customCapture.mock.calls.length === 2) {
+      // Abort right during reverification before return
+      abortController.abort();
+    }
+    return candidate;
+  });
+
+  const second = await ensureFullGate({
+    ...deps,
+    capture: customCapture,
+    signal: abortController.signal
+  });
+
+  expect(second.success).toBe(false);
+  expect(receiptStore(root).read()).toEqual(publishedReceipt);
+});
+
+test('validateCandidate callback is invoked after initial capture and callback failure refuses full gate', async () => {
+  const deps = options();
+  let callbackCandidate = null;
+  const validateCandidate = jest.fn(async candidate => {
+    callbackCandidate = candidate;
+    throw new Error('validateCandidate refused candidate');
+  });
+
+  const result = await ensureFullGate({
+    ...deps,
+    validateCandidate
+  });
+
+  expect(validateCandidate).toHaveBeenCalledTimes(1);
+  expect(callbackCandidate).not.toBeNull();
+  expect(result.success).toBe(false);
+  expect(result.error).toContain('validateCandidate refused candidate');
+  expect(deps.run).not.toHaveBeenCalled();
+});
+
+test('force revokes receipt under lock and new-run failure never restores receipt', async () => {
+  const deps = options();
+  const first = await ensureFullGate(deps);
+  expect(first.success).toBe(true);
+  expect(receiptStore(root).read()).not.toBeNull();
+
+  deps.run.mockImplementationOnce(async () => {
+    // Under lock, prior receipt was already revoked before run
+    expect(receiptStore(root).read()).toBeNull();
+    throw new Error('command failed');
+  });
+
+  const second = await ensureFullGate({ ...deps, force: true });
+  expect(second.success).toBe(false);
+  // New-run failure never restores previous receipt
+  expect(receiptStore(root).read()).toBeNull();
+});
+
+test('SAMEBOOT SIGKILL on verifying owner reclaims and reuses receipt without fresh full run', async () => {
+  const deps = options();
+  const first = await ensureFullGate(deps);
+  expect(first).toMatchObject({ success: true, reused: false });
+  const publishedReceipt = receiptStore(root).read();
+  expect(publishedReceipt).not.toBeNull();
+  expect(deps.run).toHaveBeenCalledTimes(1);
+
+  // Spawn a real child that locks in phase verifying on same boot, then kill with SIGKILL
+  const { spawn } = require('child_process');
+  const script = `
+    const { receiptStore } = require(${JSON.stringify(path.resolve(__dirname, '../scripts/local-ci/gate-receipt'))});
+    const store = receiptStore(${JSON.stringify(root)});
+    const unlock = store.lock();
+    process.stdout.write('locked\\n');
+    setInterval(() => {}, 1000);
+  `;
+  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let output = '';
+  await new Promise(resolve => {
+    child.stdout.on('data', chunk => {
+      output += chunk.toString('utf8');
+      if (output.includes('locked\n')) resolve();
+    });
+  });
+
+  const exitPromise = new Promise(resolve => child.once('exit', resolve));
+  child.kill('SIGKILL');
+  await exitPromise;
+
+  // New ensureFullGate call should reclaim dead verifying lock and reuse receipt without full run
+  const third = await ensureFullGate(deps);
+  expect(third).toMatchObject({ success: true, reused: true });
+  expect(deps.run).toHaveBeenCalledTimes(1); // No second full run executed
+  expect(receiptStore(root).read()).toEqual(publishedReceipt);
+});
+
+test('non-owner failure during lock collision does not mutate receipt or run record', async () => {
+  const store = receiptStore(root);
+  const unlock = store.lock();
+  store.setPhase('running');
+  const originalRun = {
+    version: 1,
+    runId: 'c8b4f2c0-1234-4567-89ab-cdef01234567',
+    phase: 'running',
+    status: 'running',
+    startedAt: 1000,
+    endedAt: null,
+    terminal: false,
+    cleanupState: 'running'
+  };
+  store.recordRun(originalRun, unlock.token);
+  store.publish({
+    version: 1,
+    status: 'passed',
+    runId: 'c8b4f2c0-1234-4567-89ab-cdef01234567',
+    startedAt: 1000,
+    endedAt: 2000,
+    bootId: require('../scripts/local-ci/gate-receipt').bootId(),
+    commands: [{ id: 'test', status: 'pass' }]
+  });
+
+  try {
+    // Concurrent non-owner call fails to acquire lock
+    const failed = await ensureFullGate(options());
+    expect(failed.success).toBe(false);
+    expect(failed.error).toContain('already running');
+
+    // Store receipt and run records remain completely unmodified
+    expect(store.readRun()).toMatchObject({
+      runId: 'c8b4f2c0-1234-4567-89ab-cdef01234567',
+      phase: 'running',
+      status: 'running',
+      terminal: false
+    });
+    expect(store.read()).not.toBeNull();
+  } finally {
+    unlock();
   }
 });

@@ -9,6 +9,10 @@ const ACTIONS = Object.freeze({
   preflight: { optional: ['scratch-parent'] },
   setup: { required: ['node-distribution'], optional: ['shellcheck', 'hadolint'] },
   validate: { optional: ['force', 'scratch-parent'] },
+  'gate status': {},
+  'deploy readiness': { required: ['request'] },
+  'change impact': { required: ['base', 'commit'] },
+  'artifact scaffold': { required: ['workspace'], optional: ['request', 'plan'] },
   'source inspect': { optional: ['base', 'repo', 'output'] },
   'source status': { optional: ['state-dir'] },
   'source reconcile': { required: ['operation-id'], optional: ['state-dir'] },
@@ -29,6 +33,11 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
   setup --node-distribution FILE [--shellcheck FILE] [--hadolint FILE]
                                                 explicit isolated setup/downloads
   validate [--force] [--scratch-parent DIR]      await exact full-gate acceptance
+  gate status                                   read-only gate execution and receipt status
+  deploy readiness --request FILE               passive deployment prerequisite inspection
+  change impact --base REF --commit REF         repository contract and care change impact
+  artifact scaffold --workspace DIR [--request FILE] [--plan FILE]
+                                                scaffold inert deployment artifacts
   source inspect [--base REF] [--repo OWNER/REPO] [--output FILE]
   source status [--state-dir DIR]               read-only retained operation status
   source reconcile --operation-id ID [--state-dir DIR]  read-only remote observation
@@ -92,36 +101,38 @@ function parseDeliveryArgs(args) {
   if (args.length === 1 && args[0] === '--help') return { help: true };
   const tokens = [...args];
   const first = tokens.shift();
-  const action = ['source', 'release', 'deploy'].includes(first) ? `${first} ${tokens.shift()}` : first;
+  const action = ['source', 'release', 'deploy', 'gate', 'change', 'artifact'].includes(first) ? `${first} ${tokens.shift()}` : first;
   const spec = ACTIONS[action];
-  if (!spec) input.refuse();
+  if (!spec) input.refuse('action');
   if (tokens.length === 1 && tokens[0] === '--help') return { help: true };
   const flags = {};
   const allowed = [...(spec.required || []), ...(spec.optional || []), 'cwd'];
   while (tokens.length) {
     const name = tokens.shift();
-    if (!name?.startsWith('--') || !allowed.includes(name.slice(2)) || Object.hasOwn(flags, name.slice(2))) input.refuse();
+    if (!name?.startsWith('--') || !allowed.includes(name.slice(2)) || Object.hasOwn(flags, name.slice(2))) input.refuse('flag');
     const key = name.slice(2);
     if (key === 'force') flags[key] = true;
-    else { const value = tokens.shift(); if (!value || value.startsWith('--') || value.includes('\0')) input.refuse(); flags[key] = value; }
+    else { const value = tokens.shift(); if (!value || value.startsWith('--') || value.includes('\0')) input.refuse('argument'); flags[key] = value; }
   }
-  if ((spec.required || []).some(key => !Object.hasOwn(flags, key))) input.refuse();
+  if ((spec.required || []).some(key => !Object.hasOwn(flags, key))) input.refuse('flag');
   if (action === 'source merge') {
     if (Object.hasOwn(flags, 'review-policy') !== Object.hasOwn(flags, 'local-review') ||
-        (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' || !flags['owner-ack']))) input.refuse();
+        (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' || !flags['owner-ack']))) input.refuse('flag');
   }
   if (action === 'deploy recover' && (!['verify', 'reconcile', 'rollback', 'resume-target', 'resume-source'].includes(flags.mode) ||
-      ['rollback', 'resume-target', 'resume-source'].includes(flags.mode) !== Object.hasOwn(flags, 'approval'))) input.refuse();
-  if (flags.number && (!/^[1-9]\d*$/.test(flags.number) || !Number.isSafeInteger(Number(flags.number)))) input.refuse();
+      ['rollback', 'resume-target', 'resume-source'].includes(flags.mode) !== Object.hasOwn(flags, 'approval'))) input.refuse('argument');
+  if (flags.number && (!/^[1-9]\d*$/.test(flags.number) || !Number.isSafeInteger(Number(flags.number)))) input.refuse('argument');
   for (const key of ['operation-id', 'after-operation']) if (flags[key]) input.operationId(flags[key]);
   if (flags.base) input.ref(flags.base);
-  if (flags.repo && !/^[\w.-]+\/[\w.-]+$/.test(flags.repo)) input.refuse();
+  if (flags.commit) input.ref(flags.commit);
+  if (flags.repo && !/^[\w.-]+\/[\w.-]+$/.test(flags.repo)) input.refuse('argument');
   return { action, flags };
 }
 
-function prepareInputs(parsed) {
+function prepareInputs(parsed, deps = {}) {
   if (parsed.help) return parsed;
   const { action, flags } = parsed;
+  if (action === 'source push' && (deps.env || process.env).HUSKY === '0') input.refuse('hooks');
   const cwd = input.root(flags.cwd || fs.realpathSync(process.cwd()));
   const options = { cwd };
   if (flags['scratch-parent']) options.scratchParent = input.root(flags['scratch-parent']);
@@ -130,6 +141,8 @@ function prepareInputs(parsed) {
   if (flags['after-operation']) options.afterOperationId = input.operationId(flags['after-operation']);
   if (flags.force) options.force = true;
   if (flags.output) options.output = input.outputPath(flags.output);
+  if (flags.workspace) options.workspace = input.workspacePath(flags.workspace);
+  if (flags.commit) options.commit = flags.commit;
   for (const key of ['base', 'repo', 'mode']) if (flags[key]) options[key] = flags[key];
   if (flags.number) options.number = Number(flags.number);
   const schemas = { pin: input.pin, plan: input.binding, approval: input.approval,
@@ -146,15 +159,30 @@ function prepareInputs(parsed) {
     options.reviewPolicy = flags['review-policy'];
   }
   for (const [flag, key] of [['title-file', 'title'], ['body-file', 'body']]) if (flags[flag]) options[key] = input.readPrivate(flags[flag], false);
-  if (options.title && (options.title.length > 256 || /[\r\n]/.test(options.title))) input.refuse();
-  if (flags['title-file'] && !options.title) input.refuse();
+  if (options.title && (options.title.length > 256 || /[\r\n]/.test(options.title))) input.refuse('argument');
+  if (flags['title-file'] && !options.title) input.refuse('argument');
   for (const flag of ['node-distribution', 'shellcheck', 'hadolint']) {
     if (!flags[flag]) continue;
     const file = flags[flag];
-    if (!path.isAbsolute(file) || fs.realpathSync(file) !== file || !fs.lstatSync(file).isFile()) input.refuse();
+    if (!path.isAbsolute(file) || fs.realpathSync(file) !== file) input.refuse('path');
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || (stat.mode & 0o002) !== 0) input.refuse('file');
+    let cur = path.dirname(file);
+    while (true) {
+      const aStat = fs.lstatSync(cur);
+      if (aStat.isSymbolicLink() || !aStat.isDirectory()) input.refuse('path');
+      if (aStat.uid !== 0 && aStat.uid !== process.getuid()) input.refuse('file');
+      if ((aStat.mode & 0o022) && !(aStat.mode & 0o1000)) input.refuse('file');
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
     options[flag] = file;
   }
+  const { normalizeReviewAssertions } = require('./review-assertions');
+  const reviewAssertions = normalizeReviewAssertions(deps?.reviewAssertions, deps?.env || process.env);
+  if (reviewAssertions) options.reviewAssertions = reviewAssertions;
   return { action, options };
 }
 
-module.exports = { HELP, parseDeliveryArgs, prepareInputs };
+module.exports = { ACTIONS, HELP, parseDeliveryArgs, prepareInputs };

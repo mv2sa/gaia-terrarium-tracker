@@ -7,31 +7,36 @@ const crypto = require('crypto');
 const { git, sourceIdentity, digest } = require('./candidate-inputs');
 const { fingerprintInputs } = require('./input-fingerprint');
 
-function privateDirectory(cwd, candidate, parent = os.tmpdir(), requiredBytes = 0) {
+function validateScratchParent(parent = os.tmpdir(), { cwd = process.cwd(), candidate = null, requiredBytes = 0, io = fs } = {}) {
   // npm prepends ancestor .bin directories. Never nest beneath the origin or
   // any installed dependencies, even when that nested directory is ignored.
-  if (!path.isAbsolute(parent) || fs.realpathSync(parent) !== parent || !fs.lstatSync(parent).isDirectory() ||
+  if (!path.isAbsolute(parent) || io.realpathSync(parent) !== parent || !io.lstatSync(parent).isDirectory() ||
       parent.split(path.sep).includes('.slim') || parent === cwd || parent.startsWith(cwd + path.sep)) {
     throw new Error('Unsafe candidate scratch root.');
   }
-  if (candidate.dependencyRoot) {
+  if (candidate?.dependencyRoot) {
     const toolRoot = path.dirname(path.dirname(candidate.dependencyRoot));
     if (parent === toolRoot || parent.startsWith(toolRoot + path.sep)) throw new Error('Scratch must be outside the prepared toolset.');
   }
   let ancestor = parent;
   while (true) {
-    const stat = fs.lstatSync(ancestor);
+    const stat = io.lstatSync(ancestor);
     if ((stat.mode & 0o022) && !(stat.mode & 0o1000)) throw new Error('Snapshot parent ancestry must not be writable by other users without the sticky bit.');
     try {
-      fs.lstatSync(path.join(ancestor, 'node_modules'));
+      io.lstatSync(path.join(ancestor, 'node_modules'));
       throw new Error('Snapshot ancestor contains installed dependencies.');
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const next = path.dirname(ancestor); if (next === ancestor) break; ancestor = next;
   }
-  const space = fs.statfsSync(parent);
+  const space = io.statfsSync(parent);
   if (space.bavail * space.bsize < requiredBytes + 512 * 1024 ** 2) {
     throw new Error('Insufficient snapshot disk space; use --scratch-parent /absolute/private/disk-backed-directory outside the checkout and npm ancestors. No shared data was removed.');
   }
+  return parent;
+}
+
+function privateDirectory(cwd, candidate, parent = os.tmpdir(), requiredBytes = 0) {
+  validateScratchParent(parent, { cwd, candidate, requiredBytes, io: fs });
   const directory = fs.mkdtempSync(path.join(parent, 'candidate-'));
   fs.chmodSync(directory, 0o700);
   return directory;
@@ -215,4 +220,4 @@ function createCandidateInspector({ cwd, candidate, scratchParent }) {
   } catch (error) { cleanup(); throw error; }
 }
 
-module.exports = { createCandidateSnapshot, createCandidateInspector, dependencyFingerprint };
+module.exports = { createCandidateSnapshot, createCandidateInspector, dependencyFingerprint, validateScratchParent };

@@ -45,16 +45,29 @@ describe('bounded async source transport', () => {
   it('uses fixed verified tools and separate push/runtime budgets, never arbitrary environment', async () => {
     const runImpl = jest.fn(async () => 'ok'), verify = jest.fn(() => '/trusted/gh');
     const control = { socket: '/private/control.sock', token: 'a'.repeat(64) };
-    const adapter = createSourceCommand({ cwd: '/repo', home: '/home', control, runImpl, resolveGithubCliImpl: () => ({ verify }) });
+    const adapter = createSourceCommand({ cwd: '/repo', home: '/home', control, designReviewed: '1', runImpl, resolveGithubCliImpl: () => ({ verify }) });
     await adapter.git(['push', 'origin']); await adapter.git(['ls-remote', 'origin']); await adapter.gh(['api', '/endpoint']);
     expect(runImpl.mock.calls[0]).toEqual(['/usr/bin/git', ['push', 'origin'], expect.objectContaining({ timeoutMs: POLICY.pushMs,
-      env: expect.objectContaining({ DELIVERY_CONTROL_TOKEN: control.token }) })]);
+      env: expect.objectContaining({ DELIVERY_CONTROL_TOKEN: control.token, DESIGN_REVIEWED: '1' }) })]);
     expect(runImpl.mock.calls[1][2].timeoutMs).toBe(POLICY.networkMs);
     expect(runImpl.mock.calls[2][0]).toBe('/trusted/gh');
     expect(runImpl.mock.calls[2][2].env).not.toHaveProperty('DELIVERY_CONTROL_TOKEN');
     expect(sourceEnvironment()).not.toHaveProperty('NODE_OPTIONS');
+    expect(sourceEnvironment({ designReviewed: true })).toMatchObject({ DESIGN_REVIEWED: '1' });
+    expect(sourceEnvironment()).not.toHaveProperty('DESIGN_REVIEWED');
     await expect(adapter.git(['config', '--global'])).rejects.toThrow();
     expect(POLICY.validateMs).toBeGreaterThan(50 * 60000);
+  });
+  it('accepts command-scoped core.hooksPath only for push, rejecting other options or commands', async () => {
+    const runImpl = jest.fn(async () => 'ok');
+    const adapter = createSourceCommand({ cwd: '/repo', home: '/home', runImpl });
+    await expect(adapter.git(['-c', 'core.hooksPath=/private/hooks', 'push', 'origin', 'HEAD:refs/heads/topic'])).resolves.toBe('ok');
+    expect(runImpl).toHaveBeenCalledWith('/usr/bin/git', ['-c', 'core.hooksPath=/private/hooks', 'push', 'origin', 'HEAD:refs/heads/topic'],
+      expect.objectContaining({ timeoutMs: POLICY.pushMs }));
+    await expect(adapter.git(['-c', 'core.hooksPath=/private/hooks', 'checkout', 'master'])).rejects.toThrow();
+    await expect(adapter.git(['-c', 'user.name=evil', 'push', 'origin'])).rejects.toThrow();
+    await expect(adapter.git(['-c', 'core.hooksPath=', 'push', 'origin'])).rejects.toThrow();
+    await expect(adapter.git(['-c', 'core.hooksPath=/private\0/hooks', 'push', 'origin'])).rejects.toThrow();
   });
   it('does not invoke a command for an already aborted signal', async () => {
     const controller = new AbortController(); controller.abort(); const spawnImpl = jest.fn();

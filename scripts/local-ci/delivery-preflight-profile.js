@@ -9,10 +9,16 @@ const { spawnCommand, laneTmpDir, validResult } = require('./lane-runner');
 const { prepareScratch, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
 
 const PREFLIGHT_TEST_FILES = Object.freeze([
-  'tests/delivery-cli.test.js', 'tests/delivery-cli-process.test.js', 'tests/delivery-source.test.js',
+  'tests/delivery-cli.test.js', 'tests/delivery-cli-process.test.js', 'tests/delivery-lifecycle-args.test.js',
+  'tests/delivery-lifecycle-dispatch.test.js', 'tests/delivery-source.test.js',
   'tests/local-ci-doctor.test.js', 'tests/local-ci-full-gate.test.js', 'tests/local-ci-pre-push.test.js',
   'tests/local-ci-command-manifest.test.js', 'tests/local-ci-candidate-inputs.test.js',
-  'tests/local-ci-scratch-env.test.js', 'tests/node-tests-wrapper.test.js', 'tests/node-coverage-policy.test.js'
+  'tests/local-ci-scratch-env.test.js', 'tests/node-tests-wrapper.test.js', 'tests/node-coverage-policy.test.js',
+  'tests/delivery-public-pipeline.test.js', 'tests/delivery-readiness.test.js',
+  'tests/delivery-artifact-scaffold.test.js', 'tests/delivery-change-impact.test.js',
+  'tests/local-ci-gate-status.test.js', 'tests/local-ci-receipt-review-regressions.test.js',
+  'tests/delivery-source-hook.test.js', 'tests/delivery-source-hook-native.test.js',
+  'tests/delivery-readiness-docker.test.js', 'tests/delivery-public-noop.test.js'
 ]);
 const ENTRY = "require('./scripts/local-ci/node-tests').runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
   JSON.stringify(PREFLIGHT_TEST_FILES) + "}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=1})";

@@ -293,7 +293,7 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
       expect(forgedGate).toHaveBeenCalledTimes(1);
     });
 
-    it('builtin defaultEnsureFullGate path reuses in-process verified candidate reducing pre-push capture count to 1', async () => {
+    it('builtin defaultEnsureFullGate path uses validateCandidate callback and reuses in-process verified candidate with two total captures', async () => {
       const fullGate = require('../scripts/local-ci/full-gate');
       const candidateInputs = require('../scripts/local-ci/candidate-inputs');
       let captureCount = 0;
@@ -307,12 +307,14 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
         });
       });
       const gateSpy = jest.spyOn(fullGate, 'ensureFullGate').mockImplementation(async opts => {
-        const c = capture({ cwd: opts.cwd });
+        const initial = candidateInputs.captureCandidate({ cwd: opts.cwd });
+        if (opts.validateCandidate) await opts.validateCandidate(initial);
+        const verified = candidateInputs.captureCandidate({ cwd: opts.cwd });
         return {
           success: true,
           candidateTree: tree,
-          fingerprint: c.fingerprint,
-          verifiedCandidate: c
+          fingerprint: verified.fingerprint,
+          verifiedCandidate: verified
         };
       });
       try {
@@ -323,9 +325,13 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
           // omit captureCandidateImpl and ensureFullGateImpl to exercise the builtin default path
         });
         expect(result.ok).toBe(true);
-        expect(gateSpy).toHaveBeenCalledTimes(1);
-        // Only 1 capture in pre-push before; post-gate reuses verifiedCandidate from builtin gate
-        expect(captureCount).toBe(1);
+        expect(gateSpy).toHaveBeenCalledWith(expect.objectContaining({
+          cwd,
+          force: false,
+          validateCandidate: expect.any(Function)
+        }));
+        // Two captures total in builtin flow (initial before validateCandidate, verifiedCandidate before return)
+        expect(captureCount).toBe(2);
       } finally {
         captureSpy.mockRestore();
         gateSpy.mockRestore();

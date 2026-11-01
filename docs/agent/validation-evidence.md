@@ -258,8 +258,10 @@ most 24 hours. Reuse binds actual tracked bytes, modes and symlink identity, ins
 content, toolchain, controlled environment, gate policy and comparison base—not only HEAD,
 timestamps, version labels or a reported coverage percentage. No per-stage cache, arbitrary
 receipt override, or environment authorization bypass is part of this policy. Missing, stale or
-unverifiable evidence requires fresh validation; failures, interruption and changed inputs cannot
-leave prior acceptance valid. Unsafe or unverifiable candidates may be refused before execution.
+unverifiable evidence requires fresh validation. Interrupted verification grants no acceptance but
+preserves historical receipt bytes for fresh rechecking; drift, forced replacement and new-run
+preparation revoke acceptance before execution, and failure cannot restore it. See the
+[delivery diagnostics contract](../features/delivery-diagnostics.md). Unsafe candidates may be refused.
 Committing an identical staged tree does not invalidate reuse merely by changing HEAD metadata;
 changing the pinned `origin/master` comparison base does. Fresh outgoing context checks still run.
 

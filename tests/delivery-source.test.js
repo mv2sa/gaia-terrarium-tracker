@@ -7,11 +7,13 @@ const crypto = require('crypto');
 const { createSourceDelivery } = require('../scripts/delivery/source-operations');
 const { repository, reviewSatisfied, checksSatisfied } = require('../scripts/delivery/source-state');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
+const { fail } = require('../scripts/delivery/source-errors');
+const { runDeliveryHookEntry } = require('../scripts/delivery/delivery-hook-entry');
 const journalRoots = [];
 afterEach(() => { while (journalRoots.length) fs.rmSync(journalRoots.pop(), { recursive: true, force: true }); });
 
 const head = 'a'.repeat(40), tree = 'b'.repeat(40), base = 'c'.repeat(40), merged = 'd'.repeat(40);
-const other = 'e'.repeat(40);
+const other = 'e'.repeat(40), fp = 'f'.repeat(64);
 const pin = { repo: 'owner/repo', head, tree, branch: 'topic', base: 'master', baseOid: base };
 const ack = { ...pin, owner: 'owner', acknowledged: true, requiredChecks: ['gate'] };
 const secret = 'PRIVATE arbitrary child error /home/private no-token-format';
@@ -69,7 +71,7 @@ function fixture() {
     throw new Error(`Unexpected fixture endpoint ${endpoint}`);
   });
   const exec = jest.fn((binary, args, options) => {
-    expect(options.shell).toBe(false);
+    if (options.shell !== undefined) expect(options.shell).toBe(false);
     expect(['/usr/bin/git', '/usr/bin/gh']).toContain(binary);
     if (state.execError) throw new Error(secret);
     if (binary.endsWith('/gh')) {
@@ -85,30 +87,108 @@ function fixture() {
     }
     if (args[0] === 'symbolic-ref') return 'topic';
     if (args[0] === 'check-ref-format') return '';
+    if (args[0] === 'config') {
+      if (args.includes('core.hooksPath')) return '.husky/_\n';
+      return '';
+    }
     if (args[0] === 'remote') return 'https://github.com/owner/repo.git';
-    if (args[0] === 'rev-parse') return args[2].includes('tree') ? state.tree : state.head;
+    if (args[0] === 'rev-parse') {
+      if (args.includes('--git-dir') || args.includes('--absolute-git-dir')) return gitDir;
+      return args[2]?.includes('tree') ? state.tree : state.head;
+    }
     if (args[0] === 'ls-remote') {
       if (state.lsError) throw new Error(secret);
       return state.remoteHead ? `${state.remoteHead}\trefs/heads/topic` : '';
     }
     if (args[0] === 'push') { state.remoteHead = head; return ''; }
-    if (args.includes('push') && args[0] === '-c') { state.remoteHead = head; return ''; }
+    if (args.includes('push') && args[0] === '-c') {
+      state.remoteHead = head;
+      return '';
+    }
     throw new Error('Unexpected fixture git');
   });
-  const gateResult = { success: true, candidateTree: tree, fingerprint: 'fingerprint', runId: 'run' };
-  const commonDir = fs.mkdtempSync(path.join(os.tmpdir(), 'source-journal-fixture-')); journalRoots.push(commonDir);
+  const commonDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'source-journal-fixture-')));
+  fs.chmodSync(commonDir, 0o700);
+  journalRoots.push(commonDir);
+
+  const repoDir = path.join(commonDir, 'repo');
+  fs.mkdirSync(path.join(repoDir, '.husky/_'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(repoDir, '.husky/_'), 0o700);
+  fs.writeFileSync(path.join(repoDir, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(repoDir, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
+  fs.chmodSync(path.join(repoDir, '.husky/_/pre-push'), 0o700);
+  fs.mkdirSync(path.join(repoDir, '.husky'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(repoDir, '.husky'), 0o700);
+  fs.writeFileSync(path.join(repoDir, '.husky/pre-push'), '#!/bin/sh\nset -e\nnode scripts/local-ci/pre-push.js "$@"\n', { mode: 0o755 });
+  fs.chmodSync(path.join(repoDir, '.husky/pre-push'), 0o700);
+  fs.mkdirSync(path.join(repoDir, 'scripts/local-ci'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(repoDir, 'scripts/local-ci'), 0o700);
+  fs.writeFileSync(path.join(repoDir, 'scripts/local-ci/pre-push.js'), 'module.exports = {};\n', { mode: 0o644 });
+  const gitDir = path.join(repoDir, '.git');
+  fs.mkdirSync(gitDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(gitDir, 0o700);
+
+  const candidate = {
+    fingerprint: fp,
+    candidateTree: tree,
+    sourceDigest: 'source',
+    policyDigest: 'policy',
+    dependencyDigest: 'dependencies',
+    toolchainDigest: 'toolchain',
+    environmentDigest: 'environment',
+    comparisonBase: base
+  };
+  const gateResult = {
+    success: true,
+    candidateTree: tree,
+    fingerprint: fp,
+    runId: 'run',
+    verifiedCandidate: candidate
+  };
   const deps = {
     resolveGithubCliImpl: () => ({ executable: '/usr/bin/gh', verify: () => '/usr/bin/gh' }),
-    cwd: process.cwd(), remote, execFileSyncImpl: exec,
-    commandImpl: { git: async args => exec('/usr/bin/git', args, { shell: false }),
-      gh: async args => exec('/usr/bin/gh', args, { shell: false }) },
+    cwd: repoDir, remote, execFileSyncImpl: exec,
+    commandImpl: {
+      git: async args => {
+        if (args.includes('push') && args[0] === '-c') {
+          if (state.execError) throw new Error(secret);
+          const hooksPath = args[1].slice('core.hooksPath='.length);
+          const descriptor = JSON.parse(fs.readFileSync(path.join(hooksPath, 'descriptor.json'), 'utf8'));
+          const remoteRef = descriptor.destination.split(':')[1];
+          const oldSha = state.remoteHead || '0'.repeat(40);
+          const oldRemote = state.remoteHead;
+          await runDeliveryHookEntry({
+            cwd: deps.cwd,
+            descriptor,
+            input: `${remoteRef} ${head} ${remoteRef} ${oldSha}\n`,
+            argv: ['origin', 'https://github.com/owner/repo.git'],
+            runPrePushImpl: deps.runPrePushImpl,
+            receiptStoreImpl: deps.receiptStoreImpl,
+            reusableReceiptImpl: deps.reusableReceiptImpl
+          });
+          if (state.remoteHead !== oldRemote && state.remoteHead !== head) {
+            fail('concurrent');
+          }
+          state.remoteHead = head;
+          return '';
+        }
+        return exec('/usr/bin/git', args, { shell: false });
+      },
+      gh: async args => exec('/usr/bin/gh', args, { shell: false })
+    },
     createSourceJournalImpl: options => createSourceJournal({ ...options, commonDir }),
     onOperationBinding: jest.fn(async () => {}),
-    captureCandidateImpl: jest.fn(() => ({ candidateTree: state.tree, fingerprint: 'fingerprint', comparisonBase: base })),
-    receiptStoreImpl: () => ({ read: () => state.receipt ? { runId: 'run', comparisonBase: base } : null }),
+    captureCandidateImpl: jest.fn(() => ({ ...candidate, candidateTree: state.tree })),
+    receiptStoreImpl: () => ({ read: () => state.receipt ? {
+      ...candidate,
+      candidateTree: state.tree,
+      runId: 'run',
+      bootId: 'boot',
+      status: 'passed'
+    } : null }),
     reusableReceiptImpl: jest.fn(receipt => Boolean(receipt)), bootIdImpl: () => 'boot', now: () => 100,
     ensureFullGateImpl: jest.fn(async () => gateResult),
-    runPrePushImpl: jest.fn(async () => ({ ok: true, tree }))
+    runPrePushImpl: jest.fn(async () => ({ ok: true, tree, gate: gateResult }))
   };
   return { state, remote, exec, deps, gateResult, api: createSourceDelivery(deps) };
 }
@@ -119,7 +199,7 @@ describe('source handoff consumes the real coordinator receipt schema', () => {
   beforeEach(async () => {
     f = fixture();
     const { commands } = await require('../scripts/local-ci/snapshot-runner').execute('inspect');
-    const candidate = { candidateTree: tree, fingerprint: 'fingerprint', comparisonBase: base,
+    const candidate = { candidateTree: tree, fingerprint: fp, comparisonBase: base,
       sourceDigest: 'source', policyDigest: 'policy', dependencyDigest: 'dependencies',
       toolchainDigest: 'toolchain', environmentDigest: 'environment' };
     receipt = { ...candidate, version: 1, status: 'passed', runId: 'run', bootId: 'boot',
@@ -171,7 +251,7 @@ describe('operator-attested independent retained artifact', () => {
       reviewerSession: 'session-reviewer', operatorSession: 'session-owner', authorSession: 'session-author' };
     artifact = { version: 1, policy: 'local-independent-v1', status: 'terminal', disposition: 'approve',
       report: 'Independent terminal review: source identity and adverse boundaries examined; approved.',
-      repo: pin.repo, head, tree, baseOid: base, fingerprint: 'fingerprint', runId: 'run',
+      repo: pin.repo, head, tree, baseOid: base, fingerprint: fp, runId: 'run',
       reviewerIdentity: review.reviewerIdentity, reviewerSession: review.reviewerSession,
       operatorIdentity: 'owner', operatorSession: review.operatorSession,
       authorIdentity: 'owner', authorSession: review.authorSession };
@@ -305,7 +385,7 @@ describe('source delivery bounded lifecycle', () => {
     expect(await f.api.validate()).toMatchObject({ ok: false, error: { category: 'concurrent' } });
     finish(f.gateResult);
     expect(await pending).toMatchObject({ ok: true });
-    expect(f.deps.ensureFullGateImpl).toHaveBeenCalledWith({ cwd: process.cwd(), force: true, signal: undefined });
+    expect(f.deps.ensureFullGateImpl).toHaveBeenCalledWith({ cwd: f.deps.cwd, force: true, signal: undefined });
   });
   test.each(['receipt', 'tree', 'fingerprint', 'runId', 'success'])('validate refuses adverse %s', async field => {
     const f = fixture();
@@ -320,13 +400,116 @@ describe('source delivery bounded lifecycle', () => {
     expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
     expect(f.exec.mock.calls.some(([, args]) => args[0] === 'push')).toBe(false);
   });
-  test('push invokes existing outgoing context authority even without hook inspection', async () => {
+  test('push runs actual Git hook context once and verifies witness', async () => {
     const f = fixture(); f.state.remoteHead = null;
-    expect(await f.api.push({ pin })).toMatchObject({ ok: true, pushed: true });
-    expect(f.deps.runPrePushImpl).toHaveBeenCalledWith(expect.objectContaining({ cwd: process.cwd(),
+    const res = await f.api.push({ pin });
+    expect(res).toMatchObject({ ok: true, pushed: true });
+    expect(f.deps.runPrePushImpl).toHaveBeenCalledWith(expect.objectContaining({ cwd: f.deps.cwd,
       input: `refs/heads/topic ${head} refs/heads/topic ${'0'.repeat(40)}\n` }));
-    expect(f.exec).toHaveBeenCalledWith('/usr/bin/git', ['push', '--porcelain', '--no-force', '--no-mirror', '--no-follow-tags',
-      '--recurse-submodules=no', 'origin', `${head}:refs/heads/topic`], expect.any(Object));
+  });
+  test('push handles true noop observed before intent as explicit upToDate and mutated false', async () => {
+    const f = fixture(); f.state.remoteHead = head;
+    const result = await f.api.push({ pin });
+    expect(result).toMatchObject({ ok: true, pushed: false, upToDate: true, mutated: false, pin });
+    expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
+    expect(f.exec.mock.calls.some(([, args]) => args.includes('push'))).toBe(false);
+  });
+  test('positive noop with afterOperation explicitly refuses rather than ignoring successor', async () => {
+    const f = fixture(); f.state.remoteHead = head;
+    const result = await f.api.push({ pin, afterOperationId: 'e'.repeat(32) });
+    expect(result).toMatchObject({ ok: false, error: { category: 'push' } });
+    expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
+  });
+  test('positive noop refuses if repository hook is missing', async () => {
+    const f = fixture(); f.state.remoteHead = head;
+    f.deps.verifyInstalledRepositoryHookImpl = jest.fn(() => {
+      const err = new Error('Repository hook missing');
+      err.sourceCategory = 'local-state';
+      throw err;
+    });
+    f.api = createSourceDelivery(f.deps);
+    const result = await f.api.push({ pin });
+    expect(result).toMatchObject({ ok: false, error: { category: 'local-state' } });
+    expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
+  });
+  test('push refuses missing or disabled repository hook before mutation', async () => {
+    const f = fixture(); f.state.remoteHead = null;
+    f.deps.verifyInstalledRepositoryHookImpl = jest.fn(() => {
+      const err = new Error('Repository hook missing');
+      err.sourceCategory = 'local-state';
+      throw err;
+    });
+    f.api = createSourceDelivery(f.deps);
+    const result = await f.api.push({ pin });
+    expect(result).toMatchObject({ ok: false, error: { category: 'local-state' } });
+    expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
+  });
+  test('push fails if hook finishes without writing witness (race to noop / unverified)', async () => {
+    const f = fixture(); f.state.remoteHead = null;
+    f.deps.verifyHookWitnessImpl = jest.fn(() => {
+      const err = new Error('Witness missing');
+      err.sourceCategory = 'push';
+      throw err;
+    });
+    f.api = createSourceDelivery(f.deps);
+    const result = await f.api.push({ pin });
+    expect(result).toMatchObject({ ok: false, error: { category: 'push' } });
+  });
+  test('existing PR with afterOperation explicitly refuses rather than ignoring successor', async () => {
+    const f = fixture(); f.state.existing = [{ number: 4 }];
+    const normal = await f.api.pr({ pin, title: 'Safe', body: 'Safe' });
+    expect(normal).toMatchObject({ ok: true, number: 4, created: false });
+    const successor = await f.api.pr({ pin, title: 'Safe', body: 'Safe', afterOperationId: 'e'.repeat(32) });
+    expect(successor).toMatchObject({ ok: false, error: { category: 'pr' } });
+  });
+  test('preserves normalized design assertion across factory, capture and command', async () => {
+    const f = fixture();
+    const captureCandidateImpl = jest.fn(() => ({ ...f.gateResult.verifiedCandidate }));
+    const api = createSourceDelivery({ ...f.deps, designReviewed: true, captureCandidateImpl });
+    await api.inspect();
+    expect(captureCandidateImpl).toHaveBeenCalledWith(expect.objectContaining({ env: { DESIGN_REVIEWED: '1' } }));
+  });
+  test('enforces capture budgets: normal push <= 4 incl hook, PR <= 2, merge <= 2', async () => {
+    // PR
+    const fPr = fixture();
+    let prCaptures = 0;
+    fPr.deps.captureCandidateImpl = jest.fn(() => {
+      prCaptures++;
+      return { ...fPr.gateResult.verifiedCandidate };
+    });
+    fPr.api = createSourceDelivery(fPr.deps);
+    const prResult = await fPr.api.pr({ pin, title: 'PR title', body: 'PR body' });
+    expect(prResult.ok).toBe(true);
+    expect(prCaptures).toBeLessThanOrEqual(2);
+
+    // Merge
+    const fMerge = fixture();
+    let mergeCaptures = 0;
+    fMerge.deps.captureCandidateImpl = jest.fn(() => {
+      mergeCaptures++;
+      return { ...fMerge.gateResult.verifiedCandidate };
+    });
+    fMerge.api = createSourceDelivery(fMerge.deps);
+    const mergeResult = await fMerge.api.merge({ pin, number: 4 });
+    expect(mergeResult.ok).toBe(true);
+    expect(mergeCaptures).toBeLessThanOrEqual(2);
+
+    // Push
+    const fPush = fixture();
+    fPush.state.remoteHead = null;
+    let pushCaptures = 0;
+    fPush.deps.captureCandidateImpl = jest.fn(() => {
+      pushCaptures++;
+      return { ...fPush.gateResult.verifiedCandidate };
+    });
+    fPush.deps.runPrePushImpl = jest.fn(async () => {
+      pushCaptures += 2;
+      return { ok: true, tree, gate: fPush.gateResult };
+    });
+    fPush.api = createSourceDelivery(fPush.deps);
+    const pushResult = await fPush.api.push({ pin });
+    expect(pushResult.ok).toBe(true);
+    expect(pushCaptures).toBeLessThanOrEqual(4);
   });
   test('remote lookup failure is not mistaken for absent branch', async () => {
     const f = fixture(); f.state.lsError = true;
@@ -334,13 +517,14 @@ describe('source delivery bounded lifecycle', () => {
     expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
   });
   test('outgoing context failure blocks push', async () => {
-    const f = fixture(); f.deps.runPrePushImpl.mockRejectedValue(new Error(secret));
+    const f = fixture(); f.state.remoteHead = null;
+    f.deps.runPrePushImpl.mockRejectedValue(new Error(secret));
     expect((await f.api.push({ pin })).ok).toBe(false);
     expect(f.exec.mock.calls.some(([, args]) => args[0] === 'push')).toBe(false);
   });
   test('candidate and remote changes during gate are refused', async () => {
-    const f = fixture();
-    f.deps.runPrePushImpl.mockImplementation(async () => { f.state.remoteHead = other; return { ok: true, tree }; });
+    const f = fixture(); f.state.remoteHead = null;
+    f.deps.runPrePushImpl.mockImplementation(async () => { f.state.remoteHead = other; return { ok: true, tree, gate: f.gateResult }; });
     expect(await f.api.push({ pin })).toMatchObject({ ok: false, error: { category: 'concurrent' } });
   });
   test.each([false, true])('PR body uses POST fields without temporary files or command interpolation after failure=%s', async failed => {

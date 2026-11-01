@@ -41,6 +41,10 @@ source delivery, and the selected executable is rechecked before launch.
 
 ## Final candidate and reusable acceptance
 
+The [diagnostic and source-handoff contract](../features/delivery-diagnostics.md) specifies admitted
+review assertions, verification-only interruption, read-only gate/readiness/impact reports and private
+artifact scaffolding. These tools never grant repair, recovery or deployment authority.
+
 For production-shaped diagnostics before the final gate, use:
 
 ```sh

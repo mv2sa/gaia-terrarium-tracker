@@ -29,7 +29,11 @@ const DELIVERY_EXECUTION_ALIASES = Object.freeze({
   'scripts/delivery/source-journal.js': ['execFileSync'],
   'scripts/delivery/source-supervision-evidence.js': ['execFileSync'],
   'scripts/delivery/source-command.js': ['spawnImpl', 'runImpl'],
-  'scripts/local-ci/delivery-preflight-profile.js': ['spawn']
+  'scripts/local-ci/delivery-preflight-profile.js': ['spawn'],
+  'scripts/delivery/source-hook.js': ['exec'],
+  'scripts/delivery/change-impact.js': ['execFileSync'],
+  'scripts/delivery/delivery-hook-entry.js': [],
+  'scripts/delivery/deploy-readiness-docker.js': ['execFilePromisified']
 });
 
 function tempDir() {
@@ -73,6 +77,9 @@ function javascriptExecutionCalls(filePath, source = fs.readFileSync(filePath, '
   if (['schema-import-parser.js', 'schema-version-policy.js'].includes(path.basename(filePath))) {
     names.add('spawnSync');
   }
+  if (/\b(?:util\.)?promisify\((?:childProcess\.)?execFile\)\b/.test(source)) {
+    names.add('execFilePromisified');
+  }
   const ast = acorn.parse(source, {
     ecmaVersion: 'latest',
     sourceType: 'script'
@@ -81,7 +88,12 @@ function javascriptExecutionCalls(filePath, source = fs.readFileSync(filePath, '
   function visit(node, scope = '') {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'FunctionDeclaration') scope = node.id.name;
-    if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && names.has(node.callee.name)) {
+    const calleeName = node.callee?.type === 'Identifier'
+      ? node.callee.name
+      : (node.callee?.type === 'LogicalExpression' && node.callee.right?.type === 'Identifier')
+        ? node.callee.right.name
+        : null;
+    if (node.type === 'CallExpression' && calleeName && names.has(calleeName)) {
       // Identical wheel-verification calls in different policy functions are distinct
       // inventory entries. Scope every call in this module, not just known duplicates.
       const prefix = ['python-startup-policy.js', 'node-tests.js'].includes(path.basename(filePath)) ? `${scope}: ` : '';
@@ -181,6 +193,10 @@ describe('executable source ownership', () => {
     expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/delivery.js'))).toEqual([]);
     expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/delivery.js');
   });
+  test('delivery hook entry delegates without launching a direct child', () => {
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/delivery/delivery-hook-entry.js'))).toEqual([]);
+    expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/delivery/delivery-hook-entry.js');
+  });
   test.each(Object.entries(DELIVERY_EXECUTION_ALIASES).flatMap(([file, aliases]) =>
     (aliases.length ? aliases : ['execFile']).map(alias => [file, alias])))
   ('detects additional uninventoried %s transport calls through %s', (file, alias) => {
@@ -193,7 +209,7 @@ describe('executable source ownership', () => {
     expect(discovered.at(-1)).toBe(injected);
     expect(EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === file && injected.startsWith(item.invocation))).toEqual([]);
   });
-  test.each(Object.keys(DELIVERY_EXECUTION_ALIASES).filter(file => file !== 'scripts/delivery.js'))
+  test.each(Object.keys(DELIVERY_EXECUTION_ALIASES).filter(file => !['scripts/delivery.js', 'scripts/delivery/delivery-hook-entry.js'].includes(file)))
   ('detects a duplicated existing transport in %s rather than accepting its shared prefix', file => {
     const absolute = path.join(ROOT, file);
     const source = fs.readFileSync(absolute, 'utf8');
@@ -221,6 +237,9 @@ describe('executable source ownership', () => {
       ['delivery-source-command-gh', 'scripts/delivery/source-command.js', ['gh'], 'approved-platform-executable'],
       ['delivery-source-journal-common-dir', 'scripts/delivery/source-journal.js', ['git'], 'approved-platform-executable'],
       ['delivery-source-supervision-common-dir', 'scripts/delivery/source-supervision-evidence.js', ['git'], 'approved-platform-executable'],
+      ['delivery-source-hook-git', 'scripts/delivery/source-hook.js', ['git'], 'approved-platform-executable'],
+      ['delivery-change-impact-git', 'scripts/delivery/change-impact.js', ['git'], 'approved-platform-executable'],
+      ['delivery-deploy-readiness-docker', 'scripts/delivery/deploy-readiness-docker.js', ['docker'], 'approved-platform-executable'],
       ['local-ci-delivery-preflight-child', 'scripts/local-ci/delivery-preflight-profile.js', ['node'], 'repository-inline-source'],
       ['local-ci-jest-instrumented-diagnostic', 'scripts/local-ci/node-tests.js', ['node'], 'approved-tool-dependency']
     ];

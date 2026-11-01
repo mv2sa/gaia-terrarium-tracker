@@ -8,7 +8,9 @@ const { HELP, parseDeliveryArgs, prepareInputs } = require('../scripts/delivery/
 const input = require('../scripts/delivery/cli-inputs');
 
 const id = '0123456789abcdef'.repeat(2);
-const parse = args => prepareInputs(parseDeliveryArgs(args));
+// Ordinary argument-routing fixtures are isolated from the outer gate's design
+// assertion; assertion-specific tests provide their explicit environment below.
+const parse = (args, deps = {}) => prepareInputs(parseDeliveryArgs(args), { env: {}, ...deps });
 
 describe('delivery lifecycle argument boundary', () => {
   let dir, pin, pinFile, titleFile, bodyFile;
@@ -88,11 +90,56 @@ describe('delivery lifecycle argument boundary', () => {
     expect(() => parseDeliveryArgs(args)).toThrow('DELIVERY_INPUT');
   });
 
-  it.each(['source inspect', 'validate', 'deploy plan', 'deploy approve', 'deploy apply', 'deploy verify', 'deploy recover'])
+  it.each(['source inspect', 'validate', 'deploy plan', 'deploy approve', 'deploy apply', 'deploy verify', 'deploy recover', 'gate status', 'deploy readiness', 'change impact', 'artifact scaffold'])
   ('rejects lifecycle flags on %s', action => {
     for (const flag of ['--state-dir', '--operation-id', '--after-operation']) {
       expect(() => parseDeliveryArgs([...action.split(' '), flag, id])).toThrow('DELIVERY_INPUT');
     }
+  });
+
+  it('prepares gate status arguments', () => {
+    expect(parse(['gate', 'status', '--cwd', dir])).toEqual({
+      action: 'gate status',
+      options: { cwd: dir }
+    });
+  });
+
+  it('prepares deploy readiness arguments with private request file', () => {
+    const reqFile = file(dir, 'request.json', {
+      installation: dir,
+      stateDir: dir,
+      context: 'default',
+      projectName: 'terrarium',
+      composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'],
+      healthUrl: 'http://127.0.0.1/api/version',
+      target: {
+        ref: 'ghcr.io/owner/repo@sha256:' + 'a'.repeat(64),
+        platform: 'linux/amd64',
+        version: '1.0.0',
+        revision: 'b'.repeat(40),
+        dataFormat: 2
+      }
+    });
+    const parsed = parse(['deploy', 'readiness', '--request', reqFile, '--cwd', dir]);
+    expect(parsed.action).toBe('deploy readiness');
+    expect(parsed.options.request.installation).toBe(dir);
+  });
+
+  it('prepares change impact arguments with base and commit refs', () => {
+    const parsed = parse(['change', 'impact', '--base', 'master', '--commit', 'feature', '--cwd', dir]);
+    expect(parsed).toEqual({
+      action: 'change impact',
+      options: { cwd: dir, base: 'master', commit: 'feature' }
+    });
+  });
+
+  it('prepares artifact scaffold arguments with valid workspace directory', () => {
+    const wsDir = path.join(dir, 'workspace');
+    const parsed = parse(['artifact', 'scaffold', '--workspace', wsDir, '--cwd', dir]);
+    expect(parsed).toEqual({
+      action: 'artifact scaffold',
+      options: { cwd: dir, workspace: wsDir }
+    });
   });
 
   it.each(['', 'A'.repeat(32), 'a'.repeat(31), 'a'.repeat(33), 'g'.repeat(32), ` ${id}`, `${id}\n`, '../operation', '0'.repeat(40), 'a\0b'])
@@ -182,5 +229,43 @@ describe('delivery lifecycle argument boundary', () => {
     ['--owner-ack', '/unused', '--review-policy', 'bypass', '--local-review', '/unused']
   ])('preserves local-review pairing/acknowledgment requirements: %j', (...extra) => {
     expect(() => parseDeliveryArgs(['source', 'merge', '--pin', '/unused', '--number', '1', '--after-operation', id, ...extra])).toThrow();
+  });
+
+  describe('review assertion normalization (F01)', () => {
+    it('normalizes EXACT caller DESIGN_REVIEWED=1 into typed review assertion', () => {
+      const parsed = prepareInputs(parseDeliveryArgs(['preflight', '--cwd', dir]), { env: { DESIGN_REVIEWED: '1' } });
+      expect(parsed.options.reviewAssertions).toEqual({ designReviewed: true });
+    });
+
+    it.each(['0', 'true', 'yes', '', '2', 'DESIGN_REVIEWED'])(
+      'grants NO authority for absent or non-exact value %j',
+      val => {
+        const parsed = prepareInputs(parseDeliveryArgs(['preflight', '--cwd', dir]), { env: { DESIGN_REVIEWED: val } });
+        expect(parsed.options.reviewAssertions).toBeUndefined();
+      }
+    );
+
+    it('accepts explicitly provided valid typed review assertion object', () => {
+      const parsed = prepareInputs(parseDeliveryArgs(['preflight', '--cwd', dir]), {
+        reviewAssertions: { designReviewed: true }
+      });
+      expect(parsed.options.reviewAssertions).toEqual({ designReviewed: true });
+    });
+
+    it.each([
+      { designReviewed: '1' },
+      { designReviewed: 'true' },
+      { designReviewed: 1 },
+      { otherKey: true },
+      { designReviewed: true, extra: false },
+      'invalid',
+      [true]
+    ])('refuses bad typed review assertion payload %j', invalidPayload => {
+      expect(() =>
+        prepareInputs(parseDeliveryArgs(['preflight', '--cwd', dir]), {
+          reviewAssertions: invalidPayload
+        })
+      ).toThrow();
+    });
   });
 });

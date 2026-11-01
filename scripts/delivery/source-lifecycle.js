@@ -32,7 +32,7 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
     }
   };
   async function run({ kind, pin, number = null, title, body, method, destination, checked, precheck,
-    afterOperationId, effect, responseMetadata = () => ({}), postcheck }) {
+    afterOperationId, beforeIntent = () => {}, effect, responseMetadata = () => ({}), postcheck }) {
     cancelled();
     const operationId = crypto.randomBytes(16).toString('hex');
     let journal;
@@ -88,10 +88,11 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
       }
       cancelled();
       if (afterOperationId === undefined) await fresh();
+      await beforeIntent({ operationId, requestIdentity }); cancelled();
       intentAttempted = true; await handle.intent(); cancelled();
-      const response = await effect();
+      const response = await effect({ operationId, requestIdentity });
       handle.response(responseMetadata(response));
-      const observed = await postcheck(response);
+      const observed = await postcheck(response, { operationId, requestIdentity });
       if (observed.verified) handle.verification(observed.evidence || {});
       outcome = observed.verified ? 'verified' : 'unknown'; handle.finish(outcome, observed.evidence || {});
       close();

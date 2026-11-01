@@ -4,20 +4,53 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { POLICY, createSupervision } = require('../local-ci/delivery-supervision');
-function childEnvironment() { return { PATH: '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' }; }
-function setup(options) {
+function childEnvironment(options = {}) {
+  const env = { PATH: '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' };
+  if (options?.reviewAssertions?.designReviewed === true) {
+    env.DESIGN_REVIEWED = '1';
+  }
+  return env;
+}
+function setup(options, deps = {}) {
   const { spawnSync } = require('child_process');
   const args = ['-c', 'umask 077; exec "$@"', 'delivery-setup', process.execPath,
     path.resolve(__dirname, '../local-ci/toolset-prepare.js')];
   for (const flag of ['node-distribution', 'shellcheck', 'hadolint']) if (options[flag]) args.push(`--${flag}`, options[flag]);
-  const result = spawnSync('/bin/sh', args, { cwd: options.cwd, env: childEnvironment(), stdio: 'ignore', shell: false,
+  const result = (deps.spawnSync || spawnSync)('/bin/sh', args, { cwd: options.cwd, env: childEnvironment(options), stdio: 'ignore', shell: false,
     timeout: POLICY.sourceMs, killSignal: 'SIGKILL' });
-  return { ok: result.status === 0 && !result.signal && !result.error };
+  const ok = result.status === 0 && !result.signal && !result.error;
+  if (!ok) return { ok: false };
+  let hooksReady = 'not-checked';
+  let doctorReady = 'not-checked';
+  let nextAction;
+  try {
+    const inspectDoctor = deps.inspectDoctor || require('../local-ci/doctor').inspectDoctor;
+    const doctor = inspectDoctor({ cwd: options.cwd });
+    if (doctor && typeof doctor === 'object') {
+      doctorReady = doctor.success ? 'ready' : 'blocked';
+      const hooksCheck = doctor.checks?.find(c => c.id === 'hooks');
+      hooksReady = hooksCheck ? (hooksCheck.status === 'ready' ? 'ready' : 'blocked') : 'not-checked';
+      if (doctorReady === 'blocked' || hooksReady === 'blocked') {
+        nextAction = 'Inspect doctor checks (node scripts/delivery.js doctor) and prepare toolset (npm run prepare).';
+      }
+    }
+  } catch (_) {
+    // leave not-checked
+  }
+  return { ok: true, provisioned: true, hooksReady, doctorReady, ...(nextAction ? { nextAction } : {}) };
 }
 async function operation(action, options, method, deps = {}) {
   const fork = deps.fork || require('child_process').fork;
   const requestId = crypto.randomBytes(16).toString('hex');
   const { signal, ...inputs } = options;
+  if (inputs.reviewAssertions !== undefined) {
+    try {
+      const { normalizeReviewAssertions } = require('./review-assertions');
+      normalizeReviewAssertions(inputs.reviewAssertions);
+    } catch (_) {
+      return { ok: false, cleanup: 'unstarted' };
+    }
+  }
   const mutation = action === 'source' && ['push', 'pr', 'merge'].includes(method);
   let child, supervision, boundOperationId;
   try {
@@ -101,8 +134,9 @@ async function operation(action, options, method, deps = {}) {
       if (value.type === 'cancelling' && keys === 'requestId,type,version' && cancelled && !cancellingSeen) { cancellingSeen = true; return; }
       if (value.type === 'result' && keys === 'requestId,type,value,version' && !result
           && value.value && typeof value.value === 'object' && typeof value.value.ok === 'boolean') {
+        const observedNoop = method === 'push' && value.value.pushed === false && value.value.upToDate === true && value.value.mutated === false;
         if (mutation && ((value.value.operationId !== undefined && value.value.operationId !== boundOperationId)
-            || (value.value.ok && !boundOperationId && !(method === 'pr' && value.value.created === false)))) return invalid();
+            || (value.value.ok && !boundOperationId && !(method === 'pr' && value.value.created === false) && !observedNoop))) return invalid();
         result = value.value; return;
       }
       invalid();
@@ -112,7 +146,7 @@ async function operation(action, options, method, deps = {}) {
     signal?.addEventListener('abort', cancel, { once: true });
     process.on('SIGINT', cancel); process.on('SIGTERM', cancel);
     try {
-      child = fork(path.join(__dirname, 'cli-worker.js'), [], { cwd: inputs.cwd, env: childEnvironment(),
+      child = fork(path.join(__dirname, 'cli-worker.js'), [], { cwd: inputs.cwd, env: childEnvironment(inputs),
         execArgv: [], detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
       child.on('message', message); child.on('error', invalid); child.on('close', finish);
       child.on('disconnect', disconnected);
@@ -124,19 +158,31 @@ async function operation(action, options, method, deps = {}) {
     } catch (_) { poisoned = true; cancel(); if (!child) finish(null, null, true); }
   });
 }
-function validate(options, deps) { return operation('validate', options, undefined, deps); }
-function preflight(options, deps) { return operation('preflight', options, undefined, deps); }
-function sourceFactory({ cwd, signal, onObservation, stateDir }, deps = {}) {
+function validate(options, deps) {
+  if (options?.scratchParent && !deps?.fork) {
+    const { validateScratchParent } = require('../local-ci/candidate-snapshot');
+    validateScratchParent(options.scratchParent, { cwd: options.cwd, requiredBytes: 0 });
+  }
+  return operation('validate', options, undefined, deps);
+}
+function preflight(options, deps) {
+  if (options?.scratchParent && !deps?.fork) {
+    const { validateScratchParent } = require('../local-ci/candidate-snapshot');
+    validateScratchParent(options.scratchParent, { cwd: options.cwd, requiredBytes: 0 });
+  }
+  return operation('preflight', options, undefined, deps);
+}
+function sourceFactory({ cwd, signal, onObservation, stateDir, reviewAssertions }, deps = {}) {
   return Object.fromEntries(['inspect', 'push', 'pr', 'merge', 'status', 'reconcile'].map(method => [method, async options => {
     if (['status', 'reconcile'].includes(method)) {
       // Observation must not allocate even ephemeral socket directories. The
       // source implementation retains its bounded async GET-only transport.
       const { createSourceDelivery } = require('./source-operations');
-      const result = await createSourceDelivery({ ...deps.sourceDeps, cwd, stateDir, signal })[method](options || {});
+      const result = await createSourceDelivery({ ...deps.sourceDeps, cwd, stateDir, signal, reviewAssertions })[method](options || {});
       if (Buffer.byteLength(JSON.stringify(result)) > (method === 'status' ? 256 * 1024 : 65536)) throw new Error('Observation response exceeds limit.');
       return result;
     }
-    return operation('source', { cwd, signal, ...options, stateDir }, method,
+    return operation('source', { cwd, signal, ...options, stateDir, reviewAssertions }, method,
       { ...deps, onObservation: onObservation || deps.onObservation });
   }]));
 }

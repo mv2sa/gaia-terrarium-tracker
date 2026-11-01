@@ -19,7 +19,7 @@ describe('care transactions immediately before actual lock acquisition', () => {
     fs.chmodSync(root, 0o700);
     fixture = await createEnrolledCareFixture({ scratchRoot: root, terrariumId: 'acquisition-1' });
   });
-  afterEach(() => { jest.restoreAllMocks(); fixture?.cleanup(); });
+  afterEach(() => { onMkdirAttempt = null; jest.restoreAllMocks(); fixture?.cleanup(); });
 
   function args(output) {
     return {
@@ -30,14 +30,27 @@ describe('care transactions immediately before actual lock acquisition', () => {
   function baseline() {
     return path.join(fixture.fileFixture.roots.N, fixture.terrariumId, 'enclosure_baseline.json.mutation-lock');
   }
+  let onMkdirAttempt = null;
   function monitorAcquisition() {
     const nativeMkdir = fs.mkdirSync;
     const attemptedDuringTransaction = [];
     jest.spyOn(fs, 'mkdirSync').mockImplementation((target, ...options) => {
-      if (fixture.dbFixture.db.inTransaction) attemptedDuringTransaction.push(String(target));
+      const pathStr = String(target);
+      if (fixture.dbFixture.db.inTransaction) attemptedDuringTransaction.push(pathStr);
+      if (onMkdirAttempt) onMkdirAttempt(pathStr);
       return nativeMkdir(target, ...options);
     });
     return attemptedDuringTransaction;
+  }
+  function waitForAttempt(targetSubstring) {
+    return new Promise(resolve => {
+      onMkdirAttempt = pathStr => {
+        if (!targetSubstring || pathStr.includes(targetSubstring)) {
+          onMkdirAttempt = null;
+          setImmediate(resolve);
+        }
+      };
+    });
   }
   function takeSnapshot() {
     const cohort = fixture.source.fileCohort;
@@ -85,8 +98,9 @@ describe('care transactions immediately before actual lock acquisition', () => {
     const before = takeSnapshot();
     const counters = structuredClone(fixture.source.fileCohort.costs.careCustody.lockEvents);
     const attempted = monitorAcquisition();
+    const barrier = waitForAttempt(baseline());
     const operation = fixture.source.fileCohort.stageCareDelta(args(output));
-    await new Promise(resolve => setTimeout(resolve, 75));
+    await barrier;
     fixture.dbFixture.db.exec('BEGIN IMMEDIATE');
     try {
       await expect(operation).rejects.toMatchObject({ code: 'SOURCE_TRANSACTION_ACTIVE' });
@@ -114,8 +128,9 @@ describe('care transactions immediately before actual lock acquisition', () => {
     const owner = fs.readFileSync(ownerFile);
     const before = takeSnapshot();
     const attempted = monitorAcquisition();
+    const barrier = waitForAttempt(name);
     const operation = fixture.source.fileCohort.stageCareDelta(args(output));
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await barrier;
     expect(fs.existsSync(baseline())).toBe(true);
     const counters = structuredClone(fixture.source.fileCohort.costs.careCustody.lockEvents);
     fixture.dbFixture.db.exec('BEGIN IMMEDIATE');
@@ -190,14 +205,18 @@ describe('care transactions immediately before actual lock acquisition', () => {
     const counters = structuredClone(files.cohort.costs.careCustody.lockEvents);
     const nativeMkdir = fs.mkdirSync;
     const attempts = [];
+    let notifyAttempt;
+    const retryBarrier = new Promise(resolve => { notifyAttempt = resolve; });
     const spy = jest.spyOn(fs, 'mkdirSync').mockImplementation((target, ...options) => {
-      if (dbFixture.db.inTransaction) attempts.push(String(target));
+      const pathStr = String(target);
+      if (dbFixture.db.inTransaction) attempts.push(pathStr);
+      if (pathStr === lock) setImmediate(notifyAttempt);
       return nativeMkdir(target, ...options);
     });
     const operation = kind === 'seed'
       ? files.cohort.captureCareSeed({ db: dbFixture.db, dbContext, fileContext, source, stagingRoot: output })
       : files.cohort.enrollCareSources({ authority, dbContext, fileContext, source, seedRef });
-    await new Promise(resolve => setTimeout(resolve, 75));
+    await retryBarrier;
     dbFixture.db.exec('BEGIN IMMEDIATE');
     try {
       await expect(operation).rejects.toMatchObject({ code: 'SOURCE_TRANSACTION_ACTIVE' });
@@ -234,6 +253,16 @@ describe('care transactions immediately before actual lock acquisition', () => {
     const owner = fs.readFileSync(ownerPath);
     let rejectRetry = false;
     const original = api.assertCareAuthorityTransactionClear;
+    let notifyAttempt;
+    const retryBarrier = new Promise(resolve => { notifyAttempt = resolve; });
+    const nativeMkdir = fs.mkdirSync;
+    const mkdirSpy = jest.spyOn(fs, 'mkdirSync').mockImplementation((target, ...options) => {
+      if (String(target) === baseline()) {
+        rejectRetry = true;
+        setImmediate(notifyAttempt);
+      }
+      return nativeMkdir(target, ...options);
+    });
     const spy = jest.spyOn(api, 'assertCareAuthorityTransactionClear').mockImplementation(input => {
       if (rejectRetry) throw Object.assign(new Error('Injected authority transaction admission refusal'),
         { code: 'AUTHORITY_TRANSACTION_ACTIVE' });
@@ -241,12 +270,11 @@ describe('care transactions immediately before actual lock acquisition', () => {
     });
     const operation = api.bootstrapCareComponent({ authorityRoot: fixture.authorityRoot,
       trustedPin: fixture.trustedPin, expectedTerrariumId: fixture.terrariumId });
-    await new Promise(resolve => setTimeout(resolve, 75));
-    rejectRetry = true;
+    await retryBarrier;
     try {
       await expect(operation).rejects.toMatchObject({ code: 'AUTHORITY_TRANSACTION_ACTIVE' });
       expect(fs.readFileSync(ownerPath)).toEqual(owner);
       expect(fs.existsSync(path.join(fixture.fileFixture.journalRoot, '.publisher.lock'))).toBe(false);
-    } finally { spy.mockRestore(); release(); await holder; }
+    } finally { mkdirSpy.mockRestore(); spy.mockRestore(); release(); await holder; }
   });
 });

@@ -346,8 +346,20 @@ function createImageDeployment(deps = {}) {
     const image = rollback ? bound.plan.source : bound.plan.target;
     const actual = await current(bound, image, rollback ? bound.plan.environment.before : bound.plan.environment.after,
       rollback ? bound.plan.render.before : bound.plan.render.after);
-    return { planHash: bound.planHash, phase: rollback ? 'rolled-back' : 'verified',
-      ...await bound.svc.runtime.inspect(bound.request, actual.rendered, image, { expectedMounts: bound.plan.mounts, mountBoundary: bound.svc.mountBoundary }) };
+    const inspected = await bound.svc.runtime.inspect(bound.request, actual.rendered, image, { expectedMounts: bound.plan.mounts, mountBoundary: bound.svc.mountBoundary });
+    return {
+      planHash: bound.planHash,
+      phase: rollback ? 'rolled-back' : 'verified',
+      ...inspected,
+      index: image.index,
+      child: image.child,
+      config: image.config,
+      platform: image.platform,
+      ref: image.ref,
+      version: image.version,
+      revision: image.revision,
+      format: image.dataFormat
+    };
   }
   async function recover(input) {
     if (input.mode === 'verify') return verify(input);

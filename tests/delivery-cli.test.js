@@ -3,7 +3,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { runDelivery } = require('../scripts/delivery/cli');
+const { runDelivery: runPublicDelivery } = require('../scripts/delivery/cli');
+// Ordinary argument-routing fixtures are isolated from the outer gate's design
+// assertion; assertion-specific tests provide their explicit environment below.
+const runDelivery = (args, deps = {}) => runPublicDelivery(args, { env: {}, ...deps });
 const { parseDeliveryArgs } = require('../scripts/delivery/cli-args');
 
 describe('strict delivery command boundary', () => {
@@ -198,5 +201,281 @@ describe('strict delivery command boundary', () => {
     const ack = file('ack', { scope: 'image-only-app', owner: { name: 'owner', attested: true, exec: 'SECRET' }, reviewer: { name: 'reviewer', attested: true } });
     expect((await runDelivery(['deploy', 'approve', '--plan', plan, '--owner-ack', ack], deps)).exitCode).toBe(2);
     expect(deps.createImageDeployment).not.toHaveBeenCalled();
+  });
+
+  it('early diagnostics emit fixed action and inputIssue enums without leaking paths or modes', async () => {
+    // Missing required flag
+    const resFlag = await runDelivery(['setup', '--cwd', dir], deps);
+    expect(resFlag).toMatchObject({
+      exitCode: 2,
+      result: { ok: false, code: 'DELIVERY_INVALID_INPUT', action: 'setup', inputIssue: 'flag' }
+    });
+    expect(JSON.stringify(resFlag)).not.toContain(dir);
+
+    // Unsafe permissions on private input
+    const badPin = file('bad-pin', pin);
+    fs.chmodSync(badPin, 0o666);
+    const resFile = await runDelivery(['source', 'push', '--pin', badPin], deps);
+    expect(resFile).toMatchObject({
+      exitCode: 2,
+      result: { ok: false, code: 'DELIVERY_INVALID_INPUT', action: 'source push', inputIssue: 'file' }
+    });
+    expect(JSON.stringify(resFile)).not.toContain(badPin);
+    expect(JSON.stringify(resFile)).not.toContain('0666');
+
+    // Unknown command
+    const resUnknown = await runDelivery(['nonexistent-command'], deps);
+    expect(resUnknown).toMatchObject({
+      exitCode: 2,
+      result: { ok: false, code: 'DELIVERY_INVALID_INPUT', action: 'unknown', inputIssue: 'action' }
+    });
+  });
+
+  it('setup projects truthful provisioning outcome, hooksReady and doctorReady', async () => {
+    deps.setup.mockReturnValue({
+      ok: true,
+      provisioned: true,
+      hooksReady: 'ready',
+      doctorReady: 'ready'
+    });
+    const archive = file('node.tar.xz', 'archive-fixture', true);
+    const result = await runDelivery(['setup', '--cwd', dir, '--node-distribution', archive], deps);
+    expect(result).toEqual({
+      exitCode: 0,
+      result: {
+        ok: true,
+        provisioned: true,
+        hooksReady: 'ready',
+        doctorReady: 'ready'
+      }
+    });
+  });
+
+  it('normalizes EXACT DESIGN_REVIEWED=1 into reviewAssertions carried into source factory', async () => {
+    const ack = { repo: pin.repo, head: pin.head, tree: pin.tree, base: pin.base, baseOid: pin.baseOid, owner: 'owner', acknowledged: true, requiredChecks: [] };
+    const push = jest.fn(async () => ({ ok: true, pushed: true }));
+    deps.createSourceDelivery.mockReturnValue({ push });
+    const result = await runDelivery(['source', 'push', '--pin', file('pin', pin)], {
+      ...deps,
+      env: { DESIGN_REVIEWED: '1' }
+    });
+    expect(result.exitCode).toBe(0);
+    expect(deps.createSourceDelivery).toHaveBeenCalledWith(expect.objectContaining({
+      reviewAssertions: { designReviewed: true }
+    }));
+  });
+
+  it('dispatches gate status and maps safe result', async () => {
+    deps.gateStatus = jest.fn(async () => ({
+      run: { runId: 'run-1', phase: 'terminal', status: 'passed' },
+      lastPhase: 'terminal',
+      terminal: true,
+      ownerLiveness: 'alive',
+      cleanupUnknown: false
+    }));
+    const res = await runDelivery(['gate', 'status', '--cwd', dir], deps);
+    expect(res.exitCode).toBe(0);
+    expect(res.result).toMatchObject({
+      ok: true,
+      authority: false,
+      readOnly: true,
+      lastPhase: 'terminal',
+      terminal: true
+    });
+    expect(deps.gateStatus).toHaveBeenCalledWith({ cwd: dir });
+  });
+
+  it('dispatches deploy readiness and exits 0 when no blockers, 1 when blockers exist', async () => {
+    const req = {
+      installation: dir,
+      stateDir: dir,
+      context: 'default',
+      projectName: 'terrarium',
+      composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'],
+      healthUrl: 'http://127.0.0.1/api/version',
+      target: {
+        ref: 'ghcr.io/owner/repo@sha256:' + 'a'.repeat(64),
+        platform: 'linux/amd64',
+        version: '1.0.0',
+        revision: 'b'.repeat(40),
+        dataFormat: 2
+      }
+    };
+    const reqFile = file('request.json', req);
+    deps.checkDeployReadiness = jest.fn(async () => ({
+      ready: false,
+      blockers: [],
+      unknown: [],
+      components: {},
+      limitations: []
+    }));
+    const resClear = await runDelivery(['deploy', 'readiness', '--request', reqFile, '--cwd', dir], deps);
+    expect(resClear.exitCode).toBe(0);
+    expect(resClear.result).toMatchObject({ ok: true, assessmentComplete: true, ready: false, blockerCount: 0 });
+
+    deps.checkDeployReadiness.mockResolvedValueOnce({
+      ready: false,
+      blockers: [{ component: 'files', reason: 'ENV_MISSING', action: 'PROVIDE_REGULAR_ENV_FILE' }],
+      unknown: [],
+      components: {},
+      limitations: []
+    });
+    const resBlocked = await runDelivery(['deploy', 'readiness', '--request', reqFile, '--cwd', dir], deps);
+    expect(resBlocked.exitCode).toBe(1);
+    expect(resBlocked.result).toMatchObject({ ok: true, assessmentComplete: true, blockerCount: 1 });
+  });
+
+  it('injects safe collector via deps and carries observations to checkDeployReadiness', async () => {
+    const req = {
+      installation: dir,
+      stateDir: dir,
+      context: 'custom-ctx',
+      projectName: 'custom-proj',
+      composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'],
+      healthUrl: 'http://127.0.0.1/api/version',
+      target: {
+        ref: 'ghcr.io/owner/repo@sha256:' + 'a'.repeat(64),
+        platform: 'linux/amd64',
+        version: '1.0.0',
+        revision: 'b'.repeat(40),
+        dataFormat: 2
+      }
+    };
+    const reqFile = file('request-custom.json', req);
+    const mockObservations = {
+      observedTz: 'UTC',
+      composePluginPath: '/usr/libexec/docker/cli-plugins/docker-compose',
+      buildxPluginPath: null,
+      limitations: ['test-limitation']
+    };
+    deps.collectDeployReadinessObservations = jest.fn(async () => mockObservations);
+    deps.checkDeployReadiness = jest.fn(async () => ({
+      ready: false,
+      blockers: [],
+      unknown: [],
+      components: {},
+      limitations: []
+    }));
+
+    const res = await runDelivery(['deploy', 'readiness', '--request', reqFile, '--cwd', dir], deps);
+    expect(res.exitCode).toBe(0);
+    expect(deps.collectDeployReadinessObservations).toHaveBeenCalledWith({
+      request: expect.objectContaining({
+        context: 'custom-ctx',
+        projectName: 'custom-proj',
+        installation: dir,
+        stateDir: dir
+      }),
+      home: deps.home,
+      fsImpl: deps.fs,
+      runImpl: deps.run
+    });
+    expect(deps.checkDeployReadiness).toHaveBeenCalledWith({
+      installation: dir,
+      stateDir: dir,
+      composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'],
+      runtimeObservations: mockObservations
+    });
+  });
+
+  it('stdoutsecretfailure sanitized publicCLI: output never leaks raw stderr, private paths, or secrets', async () => {
+    const req = {
+      installation: dir,
+      stateDir: dir,
+      context: 'default',
+      projectName: 'terrarium',
+      composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'],
+      healthUrl: 'http://127.0.0.1/api/version',
+      target: {
+        ref: 'ghcr.io/owner/repo@sha256:' + 'a'.repeat(64),
+        platform: 'linux/amd64',
+        version: '1.0.0',
+        revision: 'b'.repeat(40),
+        dataFormat: 2
+      }
+    };
+    const reqFile = file('request-secret.json', req);
+    const secretToken = 'ghp_SUPER_SECRET_TOKEN_DO_NOT_LEAK_99999';
+    const privateSecretPath = '/home/supersecret/user/.docker/config.json';
+    const secretStderr = 'fatal error: failed with ' + secretToken + ' at ' + privateSecretPath;
+
+    // Simulate collector failure where internal error had secret data
+    deps.collectDeployReadinessObservations = jest.fn(async () => {
+      // Internal failure caught and returning unknown/clean observations
+      return {
+        observedTz: null,
+        composePluginPath: null,
+        buildxPluginPath: null,
+        limitations: ['closed-read-only-docker-command-allowlist']
+      };
+    });
+
+    deps.checkDeployReadiness = jest.fn(async () => ({
+      ready: false,
+      authority: false,
+      readOnly: true,
+      blockers: [{
+        component: 'files',
+        reason: 'ENV_FILE_MISSING',
+        action: 'PROVIDE_REGULAR_ENV_FILE'
+      }],
+      unknown: [{
+        component: 'runtimeTzEnvelope',
+        reason: 'TZ_OBSERVATION_MISSING'
+      }],
+      components: {
+        files: { status: 'blocked' },
+        runtimeTzEnvelope: { status: 'unknown' }
+      },
+      limitations: ['closed-read-only-docker-command-allowlist']
+    }));
+
+    const res = await runDelivery(['deploy', 'readiness', '--request', reqFile, '--cwd', dir], deps);
+    expect(res.exitCode).toBe(1);
+    const serialized = JSON.stringify(res.result);
+    expect(serialized).not.toContain(secretToken);
+    expect(serialized).not.toContain(privateSecretPath);
+    expect(serialized).not.toContain(secretStderr);
+    expect(res.result.stderr).toBeUndefined();
+    expect(res.result.rawStderr).toBeUndefined();
+    expect(res.result.runtimeObservations).toBeUndefined();
+  });
+
+  it('dispatches change impact with base and commit refs', async () => {
+    deps.analyzeChangeImpact = jest.fn(async () => ({
+      base: 'a'.repeat(40),
+      commit: 'b'.repeat(40),
+      changedFiles: [],
+      impactedCategories: [],
+      requiresFullGate: true,
+      waivesFullGate: false,
+      needsReview: false
+    }));
+    const res = await runDelivery(['change', 'impact', '--base', 'master', '--commit', 'feature', '--cwd', dir], deps);
+    expect(res.exitCode).toBe(0);
+    expect(res.result).toMatchObject({ ok: true, authority: false, readOnly: true, base: 'a'.repeat(40) });
+    expect(deps.analyzeChangeImpact).toHaveBeenCalledWith({ cwd: dir, base: 'master', commit: 'feature' });
+  });
+
+  it('dispatches artifact scaffold with workspace path', async () => {
+    const ws = path.join(dir, 'scaffold-ws');
+    deps.scaffoldWorkspaceArtifacts = jest.fn(async () => ({
+      workspaceDir: ws,
+      files: [path.join(ws, 'deploy-request.template.json')],
+      preserved: []
+    }));
+    const res = await runDelivery(['artifact', 'scaffold', '--workspace', ws, '--cwd', dir], deps);
+    expect(res.exitCode).toBe(0);
+    expect(res.result).toMatchObject({
+      ok: true,
+      status: 'completed',
+      counts: { written: 1, preserved: 0, total: 1 },
+      artifacts: ['deploy-request.template.json']
+    });
+    expect(deps.scaffoldWorkspaceArtifacts).toHaveBeenCalledWith({
+      workspaceDir: ws,
+      deployRequest: null,
+      deployBinding: null
+    });
   });
 });

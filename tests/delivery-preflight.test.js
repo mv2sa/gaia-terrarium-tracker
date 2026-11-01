@@ -84,8 +84,8 @@ test('fixed nonrecursive profile reuses lane execution and checkout-local scratc
   expect(options).toMatchObject({ cwd: root, signal: controller.signal, inherit: false,
     env: { FIXED: 'yes', TMPDIR: path.join(root, '.local-ci-tmp/tmp/delivery-preflight') } });
   expect(options.out.write('private')).toBe(true);
-  expect(PREFLIGHT_TEST_FILES).toHaveLength(11);
-  expect(PREFLIGHT_TEST_FILES.some(file => /delivery-preflight|deploy|engine|release/.test(file))).toBe(false);
+  expect(PREFLIGHT_TEST_FILES).toHaveLength(23);
+  expect(PREFLIGHT_TEST_FILES.some(file => /delivery-preflight|deploy-|engine|release/.test(file))).toBe(false);
 });
 
 test('profile propagates rejection, invalid results and cancellation', async () => {

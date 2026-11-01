@@ -1,5 +1,7 @@
 'use strict';
 
+const path = require('path');
+
 const SOURCE_CATEGORIES = new Set(['argument', 'local-state', 'remote', 'receipt', 'head', 'base', 'tree', 'review',
   'checks-unknown', 'checks-pending', 'checks-failed', 'protection', 'push', 'pr', 'merge', 'concurrent']);
 const DEPLOY_CODES = new Set(['DEPLOY_UNSAFE', 'DEPLOY_FAILED', 'DEPLOY_PROCESS', 'DEPLOY_DAEMON', 'DEPLOY_PATH',
@@ -110,8 +112,180 @@ function coordinatorDiagnostics(result) {
   }
   return safe;
 }
+function gateStatusResult(result) {
+  const flags = { authority: false, readOnly: true };
+  if (!result || typeof result !== 'object' || result.status === 'refused') {
+    return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', ...flags, status: 'refused', run: null, lastPhase: 'unknown', terminal: false, ownerLiveness: 'unknown', cleanupUnknown: true };
+  }
+  const safe = {
+    ok: true,
+    ...flags,
+    lastPhase: typeof result.lastPhase === 'string' ? result.lastPhase : 'unknown',
+    terminal: Boolean(result.terminal),
+    ownerLiveness: typeof result.ownerLiveness === 'string' ? result.ownerLiveness : 'none',
+    cleanupUnknown: Boolean(result.cleanupUnknown)
+  };
+  if (result.run && typeof result.run === 'object') {
+    safe.run = {
+      runId: result.run.runId,
+      phase: result.run.phase,
+      status: result.run.status,
+      startedAt: result.run.startedAt ?? null,
+      endedAt: result.run.endedAt ?? null,
+      terminal: Boolean(result.run.terminal)
+    };
+  } else {
+    safe.run = null;
+  }
+  if (result.receipt && typeof result.receipt === 'object') {
+    safe.receipt = {
+      runId: result.receipt.runId,
+      status: result.receipt.status,
+      startedAt: result.receipt.startedAt,
+      endedAt: result.receipt.endedAt
+    };
+  }
+  return safe;
+}
+
+function deployReadinessResult(result) {
+  const flags = { authority: false, readOnly: true };
+  if (!result || typeof result !== 'object') {
+    return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', assessmentComplete: false, ready: false, ...flags };
+  }
+  const blockerCount = Array.isArray(result.blockers) ? result.blockers.length : 0;
+  const unknownCount = Array.isArray(result.unknown) ? result.unknown.length : 0;
+  return {
+    ok: true,
+    assessmentComplete: true,
+    ready: false,
+    ...flags,
+    blockerCount,
+    unknownCount,
+    blockers: (result.blockers || []).map(b => {
+      const code = typeof b.code === 'string' ? b.code : (typeof b.reason === 'string' ? b.reason : 'UNKNOWN_BLOCKER');
+      return {
+        component: b.component,
+        code,
+        reason: code,
+        action: b.action
+      };
+    }),
+    unknown: (result.unknown || []).map(u => {
+      const code = typeof u.code === 'string' ? u.code : (typeof u.reason === 'string' ? u.reason : 'UNKNOWN_UNASSESSED');
+      return {
+        component: u.component,
+        code,
+        reason: code
+      };
+    }),
+    components: result.components || {},
+    limitations: Array.isArray(result.limitations) ? [...result.limitations] : []
+  };
+}
+
+function isSafeRelativeRepoPath(p) {
+  if (typeof p !== 'string' || !p || p.includes('\0') || path.isAbsolute(p)) return false;
+  const normalized = path.normalize(p);
+  if (normalized.startsWith('..') || path.isAbsolute(normalized)) return false;
+  return true;
+}
+
+function sanitizePreimageAvailability(proofs, comparisonRequired) {
+  const entries = [];
+  let verified = 0;
+  let unavailable = 0;
+
+  if (Array.isArray(proofs)) {
+    for (const proof of proofs) {
+      if (!proof || typeof proof !== 'object') continue;
+      const rawPath = proof.path || proof.relativeRepoPath;
+      if (!isSafeRelativeRepoPath(rawPath)) continue;
+      const relativeRepoPath = path.normalize(rawPath).replace(/\\/g, '/');
+      const availability = (proof.priorPreimageProof === 'verified' || proof.availability === 'verified' || proof.priorPreimageAvailable === true)
+        ? 'verified'
+        : 'unavailable';
+      if (availability === 'verified') {
+        verified++;
+      } else {
+        unavailable++;
+      }
+      entries.push({
+        relativeRepoPath,
+        availability,
+        canProposeBinding: false,
+        needsReview: true
+      });
+    }
+  }
+
+  return {
+    comparisonRequired: Boolean(comparisonRequired),
+    counts: {
+      verified,
+      unavailable,
+      total: entries.length
+    },
+    entries
+  };
+}
+
+function changeImpactResult(result) {
+  const flags = { authority: false, readOnly: true };
+  if (!result || typeof result !== 'object') {
+    return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', ...flags };
+  }
+  const preimageAvailability = sanitizePreimageAvailability(
+    result.preimageProofs,
+    result.priorPreimageComparisonRequired
+  );
+  return {
+    ok: true,
+    ...flags,
+    base: result.base,
+    commit: result.commit,
+    changedFilesCount: Array.isArray(result.changedFiles) ? result.changedFiles.length : 0,
+    impactedCategories: Array.isArray(result.impactedCategories) ? [...result.impactedCategories] : [],
+    requiresFullGate: true,
+    waivesFullGate: false,
+    needsReview: Boolean(result.needsReview),
+    priorPreimageComparisonRequired: Boolean(result.priorPreimageComparisonRequired),
+    preimageAvailability,
+    aggregateRequiredChecks: Array.isArray(result.aggregateRequiredChecks) ? [...result.aggregateRequiredChecks] : [],
+    affectedCareSelections: result.affectedCareSelections || {},
+    bindingRefreshRequired: Boolean(result.bindingRefreshRequired),
+    hasUnassessedImpact: Boolean(result.hasUnassessedImpact)
+  };
+}
+
+function artifactScaffoldResult(result) {
+  const flags = { authority: false, readOnly: false };
+  if (!result || typeof result !== 'object') {
+    return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', ...flags };
+  }
+  const files = Array.isArray(result.files) ? result.files : [];
+  const preserved = Array.isArray(result.preserved) ? result.preserved : [];
+  const path = require('path');
+  return {
+    ok: true,
+    status: 'completed',
+    ...flags,
+    counts: {
+      written: files.length,
+      preserved: preserved.length,
+      total: files.length + preserved.length
+    },
+    artifacts: files.map(p => path.basename(p)),
+    preserved: preserved.map(p => path.basename(p))
+  };
+}
+
 function safeResult(result, action) {
   if (action === 'preflight') return preflightResult(result);
+  if (action === 'gate status') return gateStatusResult(result);
+  if (action === 'deploy readiness') return deployReadinessResult(result);
+  if (action === 'change impact') return changeImpactResult(result);
+  if (action === 'artifact scaffold') return artifactScaffoldResult(result);
   if (action === 'source status' || action === 'source reconcile') return observationalResult(result, action);
   if (!result || (action === 'doctor' ? result.success !== true : result.ok !== true)) {
     const safe = { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
@@ -125,11 +299,12 @@ function safeResult(result, action) {
     return { ...safe, ...sourceLifecycle(result, action) };
   }
   const fields = action === 'doctor' ? ['version', 'readOnly', 'success', 'checks'] : action === 'validate'
-    ? ['reused', 'candidateTree', 'fingerprint', 'runId'] : action === 'setup' ? []
+    ? ['reused', 'candidateTree', 'fingerprint', 'runId'] : action === 'setup' ? ['provisioned', 'hooksReady', 'doctorReady', 'nextAction']
       : action === 'release plan' ? ['version', 'revision', 'indexDigest', 'platform', 'manifestDigest', 'imageRef', 'verified']
       : action.startsWith('source ') ? ['pin', 'acceptance', 'protection', 'pushed', 'number', 'created', 'merged', 'mergedCommit', 'mergedTree',
         'baseMoved', 'enforcement', 'reviewPolicy', 'reviewEvidence', 'remotePolicyState', 'releaseHandoffBlocked']
         : ['planHash', 'plan', 'approvalId', 'scope', 'attestationOnly', 'phase', 'verified', 'config', 'child', 'index',
+          'platform', 'ref', 'version', 'revision', 'format',
           'runtimeStarted', 'reviewSha256', 'reviewerSession', 'ownerSession', 'trust'];
   const safe = { ok: result.releaseHandoffBlocked !== true,
     ...Object.fromEntries(fields.filter(key => Object.hasOwn(result, key)).map(key => [key, result[key]])) };
@@ -144,6 +319,9 @@ function safeResult(result, action) {
     }
   }
   if (action === 'validate') Object.assign(safe, coordinatorDiagnostics(result));
+  if (action === 'source push') for (const key of ['upToDate', 'mutated']) {
+    if (typeof result[key] === 'boolean') safe[key] = result[key];
+  }
   if (action === 'release plan') { safe.publicationAuthorization = false; safe.deploymentAuthorization = false; }
   return { ...safe, ...sourceLifecycle(result, action) };
 }

@@ -202,7 +202,19 @@ test('one-use image-only lifecycle preserves unrelated bytes; repeated verify is
   expect(fs.readFileSync(path.join(value.stateDir, 'environment.preimage'))).toEqual(value.before);
   const snapshot = fs.readFileSync(path.join(value.stateDir, 'deployment-journal.json'));
   const offset = value.calls.length;
-  expect(await value.api.verify(input)).toMatchObject({ ok: true, verified: true });
+  const verifiedResult = await value.api.verify(input);
+  expect(verifiedResult).toMatchObject({
+    ok: true,
+    verified: true,
+    index: value.target.ref.split('@')[1],
+    child: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+    config: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+    platform: value.target.platform,
+    ref: value.target.ref,
+    version: value.target.version,
+    revision: value.target.revision,
+    format: value.target.dataFormat
+  });
   expect(await value.api.verify(input)).toMatchObject({ ok: true, verified: true });
   expect(value.calls.slice(offset).some(call => call.argv.includes('up') || call.argv[2] === 'run')).toBe(false);
   expect(fs.readFileSync(path.join(value.stateDir, 'deployment-journal.json'))).toEqual(snapshot);

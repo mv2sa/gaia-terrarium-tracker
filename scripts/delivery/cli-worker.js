@@ -53,6 +53,15 @@ function installWorker(channel = process, dependencies = {}) {
         || !['validate', 'preflight', 'source'].includes(message.action) || !message.options || typeof message.options !== 'object'
         || (['validate', 'preflight'].includes(message.action) && message.method !== null)
         || (message.action === 'source' && !['inspect', 'push', 'pr', 'merge', 'status', 'reconcile'].includes(message.method))) return fail();
+    let validAssertions;
+    if (Object.hasOwn(message.options, 'reviewAssertions')) {
+      try {
+        const { normalizeReviewAssertions } = require('./review-assertions');
+        validAssertions = normalizeReviewAssertions(message.options.reviewAssertions);
+      } catch (_) {
+        return fail();
+      }
+    }
     started = true; requestId = message.requestId;
     clearTimeout(startup);
     try {
@@ -61,9 +70,15 @@ function installWorker(channel = process, dependencies = {}) {
       const began = performance.now();
       send('progress', { phase: 'running', elapsedMs: 0 });
       const value = await supervision.run(async () => {
+        if (validAssertions?.designReviewed === true) {
+          process.env.DESIGN_REVIEWED = '1';
+        } else {
+          delete process.env.DESIGN_REVIEWED;
+        }
         if (message.action === 'preflight') {
           const runDeliveryPreflight = dependencies.runDeliveryPreflight || require('../local-ci/delivery-preflight').runDeliveryPreflight;
-          const result = await runDeliveryPreflight({ ...message.options, signal: supervision.signal });
+          const { reviewAssertions: _, ...preflightOptions } = message.options;
+          const result = await runDeliveryPreflight({ ...preflightOptions, signal: supervision.signal });
           return { ok: result.success === true, success: result.success, fullRun: result.fullRun,
             receiptPublished: result.receiptPublished, authority: result.authority,
             selectedCoverageOnly: result.selectedCoverageOnly, timings: result.timings,
@@ -71,16 +86,18 @@ function installWorker(channel = process, dependencies = {}) {
         }
         if (message.action === 'validate') {
           const ensureFullGate = dependencies.ensureFullGate || require('../local-ci/full-gate').ensureFullGate;
-          const result = await ensureFullGate({ ...message.options, signal: supervision.signal });
+          const { reviewAssertions: _, ...validateOptions } = message.options;
+          const result = await ensureFullGate({ ...validateOptions, signal: supervision.signal });
           const diagnostics = require('./cli-results').coordinatorDiagnostics({ ...result,
             coordinatorStatus: result.success === true ? 'passed' : 'failed' });
           return result.success === true ? { ok: true, reused: result.reused === true,
             candidateTree: result.candidateTree, fingerprint: result.fingerprint, runId: result.runId, ...diagnostics }
             : { ok: false, ...diagnostics };
         }
-        const { cwd, stateDir, ...inputs } = message.options;
+        const { cwd, stateDir, reviewAssertions: _, ...inputs } = message.options;
         const factory = dependencies.createSourceDelivery || require('./source-operations').createSourceDelivery;
-        return factory({ cwd, stateDir, signal: supervision.signal, control: message.control, requestId })[message.method](inputs);
+        return factory({ cwd, stateDir, signal: supervision.signal, control: message.control, requestId,
+          ...(validAssertions ? { reviewAssertions: validAssertions } : {}) })[message.method](inputs);
       });
       if (!controller.signal.aborted) send('progress', { phase: 'finalizing', elapsedMs: Math.floor(performance.now() - began) });
       finish(value, message.action === 'preflight');

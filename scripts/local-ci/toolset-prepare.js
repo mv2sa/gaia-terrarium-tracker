@@ -27,8 +27,16 @@ function lifecycleLock(cwd) {
   try { fs.mkdirSync(lock, { mode: 0o700 }); }
   catch (error) { if (error.code === 'EEXIST') throw new Error('Existing full-gate lock blocks toolset lifecycle'); throw error; }
   const raw = fs.readFileSync(`/proc/${process.pid}/stat`, 'utf8');
-  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ pid: process.pid,
-    startTicks: raw.slice(raw.lastIndexOf(')') + 2).split(' ')[19], bootId: bootId(), token }), { flag: 'wx', mode: 0o600 });
+  fs.writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({
+    version: 1,
+    role: 'lifecycle',
+    kind: 'lifecycle',
+    phase: 'retiring',
+    pid: process.pid,
+    startTicks: raw.slice(raw.lastIndexOf(')') + 2).split(' ')[19],
+    bootId: bootId(),
+    token
+  }), { flag: 'wx', mode: 0o600 });
   return { store: receiptStore(cwd), release() {
     if (JSON.parse(fs.readFileSync(path.join(lock, 'owner.json'), 'utf8')).token !== token) throw new Error('Lifecycle lock ownership lost');
     fs.unlinkSync(path.join(lock, 'owner.json')); fs.rmdirSync(lock);

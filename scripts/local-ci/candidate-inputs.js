@@ -58,11 +58,11 @@ function sourceIdentity(cwd) {
     }
     const blob = crypto.createHash(oid.length === 40 ? 'sha1' : 'sha256')
       .update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-    if (actualMode !== mode || blob !== oid) throw new Error('Index and working bytes/modes differ; stage the complete candidate.');
+    if (actualMode !== mode || blob !== oid) throw Object.assign(new Error('Index and working bytes/modes differ; stage the complete candidate.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
     return { path: name, mode, oid, sha256: digest(bytes) };
   });
-  if (git(cwd, ['diff', '--name-only', '--ita-visible-in-index']).trim()) throw new Error('Partial staging or intent-to-add is not allowed.');
-  if (git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) throw new Error('Untracked candidate inputs must be staged or explicitly ignored.');
+  if (git(cwd, ['diff', '--name-only', '--ita-visible-in-index']).trim()) throw Object.assign(new Error('Partial staging or intent-to-add is not allowed.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
+  if (git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])) throw Object.assign(new Error('Untracked candidate inputs must be staged or explicitly ignored.'), { code: 'CANDIDATE_SOURCE_DRIFT' });
   const candidateTree = git(cwd, ['write-tree']).trim();
   return { candidateTree, sourceDigest: digest(JSON.stringify(entries)), entries };
 }

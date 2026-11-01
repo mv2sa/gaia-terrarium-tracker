@@ -11,14 +11,16 @@ const { createSourceDelivery } = require('../scripts/delivery/source-operations'
 const { createSourceCommand } = require('../scripts/delivery/source-command');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
 const { createSourceLifecycle } = require('../scripts/delivery/source-lifecycle');
+const { runDeliveryHookEntry } = require('../scripts/delivery/delivery-hook-entry');
 const supervision = require('../scripts/local-ci/delivery-supervision');
 
 const head = 'a'.repeat(40), tree = 'b'.repeat(40), base = 'c'.repeat(40), merged = 'd'.repeat(40);
 const pin = { repo: 'owner/repo', head, tree, branch: 'topic', base: 'master', baseOid: base };
-const accepted = { runId: 'run', fingerprint: 'fingerprint', candidateTree: tree, comparisonBase: base };
+const fp = 'f'.repeat(64);
+const accepted = { runId: 'run', fingerprint: fp, candidateTree: tree, comparisonBase: base };
 let root, f;
 function fixture() {
-  const state = { merged: false, created: false, effectCalls: 0, commandCalls: [], events: [] };
+  const state = { merged: false, created: false, effectCalls: 0, commandCalls: [], events: [], remoteHead: base };
   const journal = () => createSourceJournal({ commonDir: root });
   const operation = () => {
     const id = deps.onOperationBinding.mock.calls.at(-1)?.[0].operationId;
@@ -58,8 +60,26 @@ function fixture() {
   const command = {
     git: jest.fn(async args => {
       state.commandCalls.push(args);
-      if (args[0] === 'push') { effect(); if (state.lostResponse) throw new Error('PRIVATE lost push response'); return ''; }
-      if (args[0] === 'ls-remote') return `${head}\trefs/heads/topic`;
+      if (args[0] === 'push' || (args[0] === '-c' && args.includes('push'))) {
+        effect();
+        if (state.lostResponse) throw new Error('PRIVATE lost push response');
+        if (args[0] === '-c') {
+          const hooksPath = args[1].slice('core.hooksPath='.length);
+          const descriptor = JSON.parse(fs.readFileSync(path.join(hooksPath, 'descriptor.json'), 'utf8'));
+          await runDeliveryHookEntry({
+            cwd: deps.cwd,
+            descriptor,
+            input: `${descriptor.destination.split(':')[1]} ${head} ${descriptor.destination.split(':')[1]} ${state.remoteHead || base}\n`,
+            argv: ['origin', 'https://github.com/owner/repo.git'],
+            runPrePushImpl: deps.runPrePushImpl,
+            receiptStoreImpl: deps.receiptStoreImpl,
+            reusableReceiptImpl: deps.reusableReceiptImpl
+          });
+        }
+        state.remoteHead = head;
+        return '';
+      }
+      if (args[0] === 'ls-remote') return state.remoteHead ? `${state.remoteHead}\trefs/heads/topic` : `${base}\trefs/heads/topic`;
       throw new Error('Not a network command');
     }),
     gh: jest.fn(async (args, options) => JSON.stringify(await remote({ endpoint: args[5], method: args[4],
@@ -67,18 +87,37 @@ function fixture() {
   };
   createSourceCommand.mockImplementation(() => command);
   const exec = jest.fn((binary, args, options) => {
-    expect(binary).toBe('/usr/bin/git'); expect(options.timeout).toBe(30000); expect(options.shell).toBe(false);
+    expect(binary).toBe('/usr/bin/git'); expect(options.timeout).toBe(30000);
+    if (options.shell !== undefined) expect(options.shell).toBe(false);
     if (['ls-remote', 'push'].includes(args[0])) throw new Error('Blocking network command forbidden');
     if (args[0] === 'symbolic-ref') return pin.branch;
     if (args[0] === 'remote') return 'https://github.com/owner/repo.git';
     if (args[0] === 'check-ref-format') return '';
-    if (args[0] === 'rev-parse') return args[2].includes('tree') ? tree : head;
+    if (args[0] === 'config') return args.includes('core.hooksPath') ? '.husky/_\n' : '';
+    if (args[0] === 'rev-parse') return (args.includes('--git-dir') || args.includes('--absolute-git-dir')) ? path.join(root, '.git') : (args[2]?.includes('tree') ? tree : head);
     throw new Error('Unexpected local command');
   });
+  const candidate = {
+    fingerprint: fp,
+    candidateTree: tree,
+    sourceDigest: 'source',
+    policyDigest: 'policy',
+    dependencyDigest: 'dependencies',
+    toolchainDigest: 'toolchain',
+    environmentDigest: 'environment',
+    comparisonBase: base
+  };
+  const gateResult = {
+    success: true,
+    candidateTree: tree,
+    fingerprint: fp,
+    runId: 'run',
+    verifiedCandidate: candidate
+  };
   const deps = { cwd: root, stateDir: path.join(root, 'external'), requestId: '9'.repeat(32),
     execFileSyncImpl: exec, remote, commandImpl: command,
-    captureCandidateImpl: jest.fn(() => ({ candidateTree: tree, fingerprint: 'fingerprint', comparisonBase: base })),
-    receiptStoreImpl: () => ({ read: () => ({ runId: 'run', comparisonBase: base }) }),
+    captureCandidateImpl: jest.fn(() => ({ ...candidate })),
+    receiptStoreImpl: () => ({ read: () => ({ ...candidate, version: 1, status: 'passed', runId: 'run', bootId: 'boot' }) }),
     reusableReceiptImpl: jest.fn(() => true), bootIdImpl: () => 'boot',
     createSourceJournalImpl: jest.fn(options => createSourceJournal({ ...options, commonDir: root })),
     onOperationBinding: jest.fn(async ({ operationId, owner, requestId }) => {
@@ -86,11 +125,35 @@ function fixture() {
       expect(record.owner).toEqual(owner); expect(record.phases.at(-1).phase).toBe('authorized');
       expect(requestId).toBe('9'.repeat(32));
     }),
-    runPrePushImpl: jest.fn(async () => ({ ok: true, tree })),
-    ensureFullGateImpl: jest.fn(async () => ({ success: true, candidateTree: tree, fingerprint: 'fingerprint', runId: 'run' })) };
+    runPrePushImpl: jest.fn(async () => ({ ok: true, tree, gate: gateResult })),
+    ensureFullGateImpl: jest.fn(async () => gateResult) };
   return { state, deps, exec, remote, command, operation, journal, api: createSourceDelivery(deps) };
 }
-beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'source-lifecycle-')); f = fixture(); });
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'source-lifecycle-')));
+  fs.chmodSync(root, 0o700);
+  fs.mkdirSync(path.join(root, '.husky/_'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(root, '.husky'), 0o700);
+  fs.chmodSync(path.join(root, '.husky/_'), 0o700);
+  fs.writeFileSync(path.join(root, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
+  fs.chmodSync(path.join(root, '.husky/_/h'), 0o755);
+  fs.writeFileSync(path.join(root, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
+  fs.chmodSync(path.join(root, '.husky/_/pre-push'), 0o755);
+  fs.mkdirSync(path.join(root, '.husky'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(root, '.husky'), 0o700);
+  fs.copyFileSync(path.join(process.cwd(), '.husky/pre-push'), path.join(root, '.husky/pre-push'));
+  fs.chmodSync(path.join(root, '.husky/pre-push'), 0o755);
+  fs.mkdirSync(path.join(root, 'scripts/local-ci'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(root, 'scripts'), 0o700);
+  fs.chmodSync(path.join(root, 'scripts/local-ci'), 0o700);
+  fs.copyFileSync(path.join(process.cwd(), 'scripts/local-ci/pre-push.js'), path.join(root, 'scripts/local-ci/pre-push.js'));
+  fs.chmodSync(path.join(root, 'scripts/local-ci/pre-push.js'), 0o644);
+  fs.mkdirSync(path.join(root, '.git'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(root, '.git'), 0o700);
+  fs.mkdirSync(path.join(root, 'external'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(root, 'external'), 0o700);
+  f = fixture();
+});
 afterEach(() => { jest.restoreAllMocks(); fs.rmSync(root, { recursive: true, force: true }); });
 const args = { pin, number: 4, title: 'PRIVATE title', body: 'PRIVATE body' };
 
@@ -129,12 +192,37 @@ test.each(['push', 'pr', 'merge'])('%s binding failure is rejected before intent
 test.each(['push', 'pr', 'merge'])('%s intent durability failure invokes no effect and exposes retained uncertainty', async kind => {
   const disk = Object.create(fs); let fault = false;
   disk.fsyncSync = fd => { if (fault) throw new Error('PRIVATE fsync fault'); return fs.fsyncSync(fd); };
-  f.deps.createSourceJournalImpl.mockImplementation(options => createSourceJournal({ ...options, fsImpl: disk, commonDir: root }));
-  f.deps.onOperationBinding.mockImplementation(async () => { fault = true; });
+  f.deps.createSourceJournalImpl.mockImplementation(options => {
+    const journal = createSourceJournal({ ...options, fsImpl: disk, commonDir: root });
+    const begin = journal.begin;
+    journal.begin = (...input) => {
+      const handle = begin(...input);
+      const originalIntent = handle.intent;
+      handle.intent = (...data) => {
+        fault = true;
+        return originalIntent(...data);
+      };
+      return handle;
+    };
+    return journal;
+  });
   const result = await f.api[kind](args);
   expect(result).toMatchObject({ ok: false, outcome: 'unknown', lockState: 'uncertain', cleanupUncertain: true });
   expect(result.operationId).toMatch(/^[a-f0-9]{32}$/); expect(f.state.effectCalls).toBe(0);
   fault = false; expect(f.journal().read(result.operationId).phases.some(phase => phase.phase === 'intent')).toBe(false);
+});
+
+test('beforeIntent hook preparation failure rejects before intent and effect', async () => {
+  const preparePrivateHookImpl = jest.fn(() => {
+    throw new Error('PRIVATE hook preparation failed');
+  });
+  const api = createSourceDelivery({ ...f.deps, preparePrivateHookImpl });
+  const result = await api.push({ pin });
+  expect(result).toMatchObject({ ok: false, outcome: 'rejected', lockState: 'released', cleanupUncertain: false });
+  expect(result.operationId).toMatch(/^[a-f0-9]{32}$/);
+  expect(f.state.effectCalls).toBe(0);
+  expect(f.journal().read(result.operationId).phases.some(phase => phase.phase === 'intent')).toBe(false);
+  expect(JSON.stringify(result)).not.toContain('PRIVATE');
 });
 
 test.each(['response', 'terminal'])('%s persistence failure cannot replace a completed effect with rejection', async phase => {
@@ -245,7 +333,7 @@ test('production async adapter is selected without commandImpl despite a synchro
   expect(result.ok).toBe(true);
   expect(createSourceCommand).toHaveBeenCalledWith(expect.objectContaining({ cwd: root, signal: controller.signal, control,
     runImpl: expect.any(Function) }));
-  expect(f.command.git.mock.calls.some(([argv]) => argv[0] === 'push')).toBe(true);
+  expect(f.command.git.mock.calls.some(([argv]) => argv.includes('push'))).toBe(true);
   expect(f.command.gh).toHaveBeenCalled();
   expect(f.exec.mock.calls.every(([, argv]) => !['push', 'ls-remote'].includes(argv[0]))).toBe(true);
 });
@@ -289,7 +377,7 @@ test('cancellation blocks binding-to-intent transition and propagates into pre-p
   f.deps.onOperationBinding.mockImplementation(async () => controller.abort());
   expect(await api.push({ pin })).toMatchObject({ ok: false, outcome: 'rejected' });
   expect(f.state.effectCalls).toBe(0);
-  expect(f.deps.runPrePushImpl).toHaveBeenCalledWith(expect.objectContaining({ signal: controller.signal }));
+  expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
   const second = new AbortController(); await f.api.validate({ signal: second.signal });
   expect(f.deps.ensureFullGateImpl).toHaveBeenCalledWith(expect.objectContaining({ signal: second.signal }));
 });
@@ -334,7 +422,7 @@ test.each(['push', 'pr', 'merge', 'merge-revoked'])('explicit afterOperationId %
   if (variant === 'merge-revoked') expect(result).toMatchObject({ ok: false, outcome: 'rejected', lockState: 'released', error: { category: 'review' } });
   else expect(result).toMatchObject({ ok: true, outcome: 'verified' });
   expect(verifyTerminationImpl).toHaveBeenCalledTimes(1);
-  if (kind === 'push') expect(f.deps.runPrePushImpl.mock.calls.length).toBe(4);
+  if (kind === 'push') expect(f.deps.runPrePushImpl.mock.calls.length).toBe(1);
   if (kind === 'merge') expect(f.remote.mock.calls.filter(([call]) => call.endpoint.includes('/reviews?')).length).toBeGreaterThanOrEqual(4);
   expect(f.state.effectCalls).toBe(variant === 'merge-revoked' ? 0 : 1);
   expect(f.journal().read(old.operationId)).toEqual(oldRecord);

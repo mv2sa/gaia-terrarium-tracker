@@ -72,8 +72,37 @@ async function runPrePush({
     contextChecksImpl, ensureFullGateImpl, signal: supervision.signal }));
   if (signal?.aborted) throw new Error('Pre-push interrupted.');
   const safeExec = (command, args, opts) => execImpl(command, args, { ...opts, env: hookEnvironment() });
-  const { tree, commits } = outgoingTree(parseUpdates(input), { cwd, execImpl: safeExec });
+  const updates = parseUpdates(input);
+  const { tree, commits } = outgoingTree(updates, { cwd, execImpl: safeExec });
   if (!tree) return { ok: true, skipped: 'deletion-only' };
+
+  const isBuiltin = ensureFullGateImpl === defaultEnsureFullGate && captureCandidateImpl === defaultCaptureCandidate;
+
+  if (isBuiltin) {
+    let capturedCandidate = null;
+    const validateCandidate = async candidate => {
+      if (signal?.aborted) throw new Error('Pre-push interrupted.');
+      if (!candidate || candidate.candidateTree !== tree) {
+        throw new Error('Outgoing tree does not match the index and working candidate; no stash or checkout is performed');
+      }
+      const contexts = pushContexts(commits, { cwd, execImpl: safeExec });
+      const context = await contextChecksImpl({ cwd, contexts });
+      if (signal?.aborted) throw new Error('Pre-push interrupted.');
+      if (!context || context.ok !== true) throw new Error('Fresh context checks did not pass');
+      capturedCandidate = candidate;
+    };
+    const result = await ensureFullGateImpl({ cwd, force: false, validateCandidate, ...(signal ? { signal } : {}) });
+    if (signal?.aborted) throw new Error('Pre-push interrupted.');
+    if (!result || result.success !== true || result.candidateTree !== tree) {
+      throw new Error(`Full gate did not return verified success for the outgoing tree${result?.error ? `: ${result.error}` : ''}`);
+    }
+    const after = result?.verifiedCandidate || await captureCandidateImpl({ cwd });
+    if (!capturedCandidate || !after || after.candidateTree !== tree || after.fingerprint !== capturedCandidate.fingerprint) {
+      throw new Error('Candidate changed during pre-push validation');
+    }
+    return { ok: true, tree, gate: result };
+  }
+
   const candidate = await captureCandidateImpl({ cwd });
   if (signal?.aborted) throw new Error('Pre-push interrupted.');
   if (!candidate || candidate.candidateTree !== tree) {
@@ -88,14 +117,7 @@ async function runPrePush({
   if (!result || result.success !== true || result.candidateTree !== tree) {
     throw new Error(`Full gate did not return verified success for the outgoing tree${result?.error ? `: ${result.error}` : ''}`);
   }
-  // Check again after the gate: a gate must never validate a different tree due to an edit race.
-  // Reuse is restricted strictly to the builtin defaultEnsureFullGate boundary with the default
-  // capture context; injected custom gates (even if providing verifiedCandidate) must always
-  // trigger a fresh capture to detect mutations.
-  const canReuse = ensureFullGateImpl === defaultEnsureFullGate
-    && captureCandidateImpl === defaultCaptureCandidate
-    && Boolean(result?.verifiedCandidate);
-  const after = canReuse ? result.verifiedCandidate : await captureCandidateImpl({ cwd });
+  const after = await captureCandidateImpl({ cwd });
   if (!after || after.candidateTree !== tree || after.fingerprint !== candidate.fingerprint) {
     throw new Error('Candidate changed during pre-push validation');
   }

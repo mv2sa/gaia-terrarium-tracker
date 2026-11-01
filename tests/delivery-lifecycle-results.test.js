@@ -73,6 +73,38 @@ describe('delivery lifecycle result boundary', () => {
   it.each(['source inspect', 'setup', 'validate'])('does not introduce lifecycle schema on %s', action => {
     expect(safeResult({ ok: true, operationId: id, cleanupUncertain: true, outcome: 'verified', lockState: 'released' }, action)).toEqual({ ok: true });
   });
+  it('projects truthful setup provisioning and readiness fields', () => {
+    const raw = { ok: true, provisioned: true, hooksReady: 'ready', doctorReady: 'not-checked', secret: 'SECRET' };
+    expect(safeResult(raw, 'setup')).toEqual({ ok: true, provisioned: true, hooksReady: 'ready', doctorReady: 'not-checked' });
+    expect(JSON.stringify(safeResult(raw, 'setup'))).not.toContain('SECRET');
+  });
+  it('projects canonical deployment identity fields on deploy verify', () => {
+    const identity = {
+      ok: true, verified: true, phase: 'verified',
+      index: 'sha256:' + '1'.repeat(64),
+      child: 'sha256:' + '2'.repeat(64),
+      config: 'sha256:' + '3'.repeat(64),
+      platform: 'linux/amd64',
+      ref: 'ghcr.io/owner/repo@sha256:' + '1'.repeat(64),
+      version: '1.2.3',
+      revision: '4'.repeat(40),
+      format: 2,
+      secret: 'SECRET'
+    };
+    const result = safeResult(identity, 'deploy verify');
+    expect(result).toMatchObject({
+      ok: true, verified: true, phase: 'verified',
+      index: 'sha256:' + '1'.repeat(64),
+      child: 'sha256:' + '2'.repeat(64),
+      config: 'sha256:' + '3'.repeat(64),
+      platform: 'linux/amd64',
+      ref: 'ghcr.io/owner/repo@sha256:' + '1'.repeat(64),
+      version: '1.2.3',
+      revision: '4'.repeat(40),
+      format: 2
+    });
+    expect(JSON.stringify(result)).not.toContain('SECRET');
+  });
 });
 
 describe('read-only source result boundary', () => {
@@ -145,5 +177,228 @@ describe('read-only source result boundary', () => {
       .toEqual({ ...refused, error: { category: 'remote' } });
     expect(safeResult({ ok: false, error: { category: 'SECRET' } }, action)).toEqual(refused);
     expect(safeResult(null, action)).toEqual(refused);
+  });
+});
+
+describe('new commands safe result boundaries', () => {
+  it('gate status emits safe projection and suppresses ownerToken and private tokens', () => {
+    const raw = {
+      run: {
+        runId: 'run-123',
+        phase: 'terminal',
+        status: 'passed',
+        startedAt: 1000,
+        endedAt: 2000,
+        terminal: true,
+        ownerToken: 'SECRET_TOKEN_DO_NOT_LEAK'
+      },
+      lastPhase: 'terminal',
+      terminal: true,
+      ownerLiveness: 'alive',
+      cleanupUnknown: false,
+      receipt: {
+        runId: 'run-123',
+        status: 'passed',
+        startedAt: 1000,
+        endedAt: 2000
+      },
+      ownerToken: 'SECRET_TOKEN_DO_NOT_LEAK',
+      privatePath: '/home/keeper/private'
+    };
+    const res = safeResult(raw, 'gate status');
+    expect(res).toEqual({
+      ok: true,
+      authority: false,
+      readOnly: true,
+      lastPhase: 'terminal',
+      terminal: true,
+      ownerLiveness: 'alive',
+      cleanupUnknown: false,
+      run: {
+        runId: 'run-123',
+        phase: 'terminal',
+        status: 'passed',
+        startedAt: 1000,
+        endedAt: 2000,
+        terminal: true
+      },
+      receipt: {
+        runId: 'run-123',
+        status: 'passed',
+        startedAt: 1000,
+        endedAt: 2000
+      }
+    });
+    const serialized = JSON.stringify(res);
+    expect(serialized).not.toContain('SECRET_TOKEN_DO_NOT_LEAK');
+    expect(serialized).not.toContain('/home/keeper/private');
+  });
+
+  it('gate status returns safe refusal when status is refused or null', () => {
+    const refused = safeResult({ status: 'refused' }, 'gate status');
+    expect(refused).toEqual({
+      ok: false,
+      code: 'DELIVERY_OPERATION_REFUSED',
+      authority: false,
+      readOnly: true,
+      status: 'refused',
+      run: null,
+      lastPhase: 'unknown',
+      terminal: false,
+      ownerLiveness: 'unknown',
+      cleanupUnknown: true
+    });
+    expect(safeResult(null, 'gate status')).toMatchObject({ ok: false, code: 'DELIVERY_OPERATION_REFUSED' });
+  });
+
+  it('deploy readiness projects passive assessment with ready:false and blocker codes mapped', () => {
+    const raw = {
+      ready: true, // Attempted ready override in passive tier
+      authority: true,
+      blockers: [{ component: 'runtimeTzEnvelope', code: 'TZ_MISMATCH', action: 'SYNCHRONIZE_TIMEZONE_ENVELOPE', path: '/secret/path' }],
+      unknown: [
+        { component: 'mutableRoots', code: 'CONTAINER_ROOTS_UNASSESSED', detail: 'Secret details /private/container' },
+        { component: 'selectedPluginMode', code: 'PLUGIN_METADATA_UNASSESSED', detail: 'Secret plugin info' }
+      ],
+      components: { runtimeTzEnvelope: { status: 'blocked' } },
+      limitations: ['passive-tier-only'],
+      secretData: 'DO_NOT_LEAK'
+    };
+    const res = safeResult(raw, 'deploy readiness');
+    expect(res).toEqual({
+      ok: true,
+      assessmentComplete: true,
+      ready: false, // strictly false
+      authority: false,
+      readOnly: true,
+      blockerCount: 1,
+      unknownCount: 2,
+      blockers: [{ component: 'runtimeTzEnvelope', code: 'TZ_MISMATCH', reason: 'TZ_MISMATCH', action: 'SYNCHRONIZE_TIMEZONE_ENVELOPE' }],
+      unknown: [
+        { component: 'mutableRoots', code: 'CONTAINER_ROOTS_UNASSESSED', reason: 'CONTAINER_ROOTS_UNASSESSED' },
+        { component: 'selectedPluginMode', code: 'PLUGIN_METADATA_UNASSESSED', reason: 'PLUGIN_METADATA_UNASSESSED' }
+      ],
+      components: { runtimeTzEnvelope: { status: 'blocked' } },
+      limitations: ['passive-tier-only']
+    });
+    const serialized = JSON.stringify(res);
+    expect(serialized).not.toContain('/secret/path');
+    expect(serialized).not.toContain('/private/container');
+    expect(serialized).not.toContain('DO_NOT_LEAK');
+  });
+
+  it('change impact projects commit OIDs, gate requirement flags, and sanitized preimage availability summary', () => {
+    const raw = {
+      base: 'a'.repeat(40),
+      commit: 'b'.repeat(40),
+      changedFiles: ['lib/resident-weight-ledger.js', 'new-care-file.js'],
+      impactedCategories: ['care', 'contract'],
+      requiresFullGate: true,
+      waivesFullGate: false,
+      needsReview: true,
+      aggregateRequiredChecks: ['check-a', 'check-b'],
+      affectedCareSelections: { weights: ['lib/resident-weight-ledger.js'] },
+      bindingRefreshRequired: true,
+      hasUnassessedImpact: false,
+      priorPreimageComparisonRequired: true,
+      preimageProofs: [
+        {
+          path: 'lib/resident-weight-ledger.js',
+          priorPreimageAvailable: true,
+          priorPreimageProof: 'verified',
+          canProposeBinding: false,
+          fileDigest: { algorithm: 'sha256', oldDigest: 'digest-old-value', newDigest: 'digest-new-value' },
+          needsReview: true,
+          requiredChecks: ['check-a']
+        },
+        {
+          path: 'new-care-file.js',
+          priorPreimageAvailable: false,
+          priorPreimageProof: 'unavailable',
+          canProposeBinding: false,
+          fileDigest: { algorithm: 'sha256', oldDigest: null, newDigest: 'digest-new-value-2' },
+          needsReview: true,
+          requiredChecks: ['check-b']
+        },
+        {
+          path: '../traversal-attack',
+          priorPreimageAvailable: true,
+          priorPreimageProof: 'verified'
+        }
+      ],
+      secretPaths: ['/secret/internal/path'],
+      privateContent: 'DO_NOT_LEAK'
+    };
+    const res = safeResult(raw, 'change impact');
+    expect(res).toEqual({
+      ok: true,
+      authority: false,
+      readOnly: true,
+      base: 'a'.repeat(40),
+      commit: 'b'.repeat(40),
+      changedFilesCount: 2,
+      impactedCategories: ['care', 'contract'],
+      requiresFullGate: true,
+      waivesFullGate: false,
+      needsReview: true,
+      priorPreimageComparisonRequired: true,
+      preimageAvailability: {
+        comparisonRequired: true,
+        counts: {
+          verified: 1,
+          unavailable: 1,
+          total: 2
+        },
+        entries: [
+          {
+            relativeRepoPath: 'lib/resident-weight-ledger.js',
+            availability: 'verified',
+            canProposeBinding: false,
+            needsReview: true
+          },
+          {
+            relativeRepoPath: 'new-care-file.js',
+            availability: 'unavailable',
+            canProposeBinding: false,
+            needsReview: true
+          }
+        ]
+      },
+      aggregateRequiredChecks: ['check-a', 'check-b'],
+      affectedCareSelections: { weights: ['lib/resident-weight-ledger.js'] },
+      bindingRefreshRequired: true,
+      hasUnassessedImpact: false
+    });
+    const str = JSON.stringify(res);
+    expect(str).not.toContain('/secret/internal/path');
+    expect(str).not.toContain('DO_NOT_LEAK');
+    expect(str).not.toContain('traversal-attack');
+    expect(str).not.toContain('digest-old-value');
+    expect(str).not.toContain('digest-new-value');
+  });
+
+  it('artifact scaffold translates paths to basename allowlist and suppresses workspace path', () => {
+    const raw = {
+      workspaceDir: '/home/keeper/private/scaffold',
+      files: ['/home/keeper/private/scaffold/deploy-request.json', '/home/keeper/private/scaffold/deploy-binding.json'],
+      preserved: ['/home/keeper/private/scaffold/existing.json'],
+      authority: true,
+      readOnly: true
+    };
+    const res = safeResult(raw, 'artifact scaffold');
+    expect(res).toEqual({
+      ok: true,
+      status: 'completed',
+      authority: false,
+      readOnly: false,
+      counts: {
+        written: 2,
+        preserved: 1,
+        total: 3
+      },
+      artifacts: ['deploy-request.json', 'deploy-binding.json'],
+      preserved: ['existing.json']
+    });
+    expect(JSON.stringify(res)).not.toContain('/home/keeper/private/scaffold');
   });
 });

@@ -1,0 +1,65 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { parseUpdates, runPrePush } = require('../local-ci/pre-push');
+const { receiptStore, reusableReceipt, bootId } = require('../local-ci/gate-receipt');
+const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-manifest');
+const { bridgeFromEnvironment, connectSupervision } = require('../local-ci/delivery-supervision');
+const { writeHookWitness, validateDescriptor, readPrivate } = require('./source-hook');
+const { repository } = require('./source-state');
+
+async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descriptor: supplied, input = '', argv = [],
+  runPrePushImpl = runPrePush, fsImpl = fs, receiptStoreImpl = receiptStore, reusableReceiptImpl = reusableReceipt,
+  repositoryImpl = repository, signal } = {}) {
+  const descriptor = validateDescriptor(supplied || readPrivate(descriptorPath, fsImpl));
+  if (descriptorPath && path.dirname(descriptorPath) !== path.dirname(descriptor.witnessPath)) throw new Error('Hook artifact scope mismatch.');
+  if (!Array.isArray(argv) || argv.length !== 2 || argv[0] !== 'origin') throw new Error('Git remote arguments missing or invalid.');
+  if (repositoryImpl(argv[1]) !== descriptor.destination.split(':')[0]) throw new Error('Git remote URL mismatch.');
+  const updates = parseUpdates(input);
+  if (updates.length !== 1) throw new Error('Expected exactly one Git pre-push ref update.');
+  const update = updates[0];
+  const remoteRef = `refs/heads/${descriptor.branch}`;
+  if (update.remoteRef !== remoteRef || ![descriptor.head, remoteRef, 'HEAD'].includes(update.localRef)) throw new Error('Scope mismatch.');
+  if (update.localOid !== descriptor.head) throw new Error('Outgoing head mismatch.');
+  if (update.remoteOid !== descriptor.expectedRemoteOid) throw new Error('Remote old OID mismatch.');
+  const control = bridgeFromEnvironment();
+  const supervision = control ? await connectSupervision(control, { signal }) : undefined;
+  const original = process.env.DESIGN_REVIEWED;
+  try {
+    if (descriptor.designReviewed) process.env.DESIGN_REVIEWED = '1'; else delete process.env.DESIGN_REVIEWED;
+    const run = () => runPrePushImpl({ cwd, input, signal: supervision?.signal || signal });
+    const result = supervision ? await supervision.run(run) : await run();
+    if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
+    const gate = result?.gate;
+    if (result?.ok !== true || result.tree !== descriptor.tree || gate?.success !== true || gate.candidateTree !== descriptor.tree ||
+        gate.runId !== descriptor.runId || gate.fingerprint !== descriptor.fingerprint || !gate.verifiedCandidate) throw new Error('Pre-push gate result verification failed.');
+    const receipt = receiptStoreImpl(cwd).read();
+    if (receipt?.runId !== descriptor.runId || receipt.fingerprint !== descriptor.fingerprint || receipt.candidateTree !== descriptor.tree ||
+        receipt.comparisonBase !== descriptor.baseOid || !reusableReceiptImpl(receipt, gate.verifiedCandidate,
+          { now: Date.now(), boot: bootId(), commands: ALL_STAGE_COMMANDS.map(commandIdentity) })) throw new Error('Gate receipt is not reusable under current policy.');
+    if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
+    writeHookWitness(descriptor.witnessPath, { operationId: descriptor.operationId, requestIdentity: descriptor.requestIdentity,
+      destination: descriptor.destination, head: descriptor.head, tree: descriptor.tree, baseOid: descriptor.baseOid,
+      runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt: Date.now() }, fsImpl);
+    return { ok: true };
+  } finally {
+    if (original === undefined) delete process.env.DESIGN_REVIEWED; else process.env.DESIGN_REVIEWED = original;
+    await supervision?.close();
+  }
+}
+
+if (require.main === module) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  process.on('SIGINT', abort); process.on('SIGTERM', abort);
+  Promise.resolve().then(async () => {
+    const args = process.argv.slice(2);
+    if (args.length !== 4 || args[0] !== '--descriptor') throw new Error('Invalid hook arguments.');
+    return runDeliveryHookEntry({ cwd: process.cwd(), descriptorPath: args[1], argv: args.slice(2),
+      input: fs.readFileSync(0, 'utf8'), signal: controller.signal });
+  }).then(() => { process.exitCode = 0; }, () => { console.error('Delivery hook refused.'); process.exitCode = 1; })
+    .finally(() => { process.removeListener('SIGINT', abort); process.removeListener('SIGTERM', abort); });
+}
+
+module.exports = { runDeliveryHookEntry };

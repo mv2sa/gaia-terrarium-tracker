@@ -3,7 +3,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { runDelivery } = require('../scripts/delivery/cli');
+const { runDelivery: runPublicDelivery } = require('../scripts/delivery/cli');
+// Ordinary dispatch-routing fixtures are isolated from the outer gate's design
+// assertion; assertion-specific tests provide their explicit environment below.
+const runDelivery = (args, deps = {}) => runPublicDelivery(args, { env: {}, ...deps });
 
 const operationId = '0123456789abcdef'.repeat(2);
 const preflightReport = { success: true, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true, timings: [] };

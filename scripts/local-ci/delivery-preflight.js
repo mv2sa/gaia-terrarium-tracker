@@ -3,7 +3,7 @@
 const fs = require('fs');
 const { performance } = require('perf_hooks');
 const { captureCandidate, compareCandidate } = require('./candidate-inputs');
-const { createCandidateSnapshot } = require('./candidate-snapshot');
+const { createCandidateSnapshot, validateScratchParent } = require('./candidate-snapshot');
 const { runSnapshotProcess } = require('./snapshot-process');
 const { PREFLIGHT_COMMANDS } = require('./delivery-preflight-profile');
 
@@ -29,6 +29,7 @@ async function runDeliveryPreflight({ cwd = process.cwd(), env = process.env, sc
   try {
     check();
     cwd = fs.realpathSync(cwd);
+    if (scratchParent) validateScratchParent(scratchParent, { cwd, requiredBytes: 0 });
     candidate = await phase('capture', () => capture({ cwd, env }));
     check();
     disposable = await phase('snapshot', () => snapshot({ cwd, candidate, scratchParent }));

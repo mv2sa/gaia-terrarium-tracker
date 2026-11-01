@@ -285,7 +285,7 @@ async function connectSupervision(control, { signal } = {}) {
     close() { signal?.removeEventListener('abort', abort); release(); for (const socket of connections) socket.destroy(); connections.clear(); } };
 }
 
-module.exports = { POLICY, identity, createSupervision, connectSupervision, bridgeEnvironment, bridgeFromEnvironment, validateControlParent,
+module.exports = { POLICY, identity, groupAlive, createSupervision, connectSupervision, bridgeEnvironment, bridgeFromEnvironment, validateControlParent,
   isSupervisionObservation: value => trustedObservations.has(value),
   isConfirmedTerminationObservation: value => trustedObservations.has(value) && value.type === 'terminal'
     && value.status === 'terminal-confirmed' && value.registrationSealed === true,

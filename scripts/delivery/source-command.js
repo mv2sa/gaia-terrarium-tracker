@@ -17,9 +17,10 @@ function validInput(input) {
   } catch (_) { return false; }
 }
 
-function sourceEnvironment({ home = os.homedir(), control } = {}) {
+function sourceEnvironment({ home = os.homedir(), control, designReviewed } = {}) {
   return { PATH: '/usr/bin:/bin', HOME: home, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
     GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DISABLED: '1', GH_PAGER: 'cat',
+    ...(designReviewed === true || designReviewed === '1' ? { DESIGN_REVIEWED: '1' } : {}),
     ...(control ? bridgeEnvironment(control) : {}) };
 }
 
@@ -90,13 +91,18 @@ function boundedCommand(binary, args, { cwd, env, signal, timeoutMs = POLICY.net
   });
 }
 
-function createSourceCommand({ cwd, home, signal, control, resolveGithubCliImpl = resolveGithubCli,
+function createSourceCommand({ cwd, home, signal, control, designReviewed, resolveGithubCliImpl = resolveGithubCli,
   runImpl = boundedCommand } = {}) {
   return {
     git(args) {
-      if (!['ls-remote', 'push'].includes(args?.[0])) return Promise.reject(new Error('Unsupported network Git command.'));
-      return runImpl('/usr/bin/git', args, { cwd, env: sourceEnvironment({ home, control: args[0] === 'push' ? control : undefined }),
-        signal, timeoutMs: args[0] === 'push' ? POLICY.pushMs : POLICY.networkMs });
+      if (!Array.isArray(args)) return Promise.reject(new Error('Unsupported network Git command.'));
+      const isConfigPush = args[0] === '-c' && typeof args[1] === 'string' && args[1].startsWith('core.hooksPath=')
+        && args[1].length > 'core.hooksPath='.length && !args[1].includes('\0') && args[2] === 'push';
+      const isPush = args[0] === 'push' || isConfigPush;
+      const isLsRemote = args[0] === 'ls-remote';
+      if (!isPush && !isLsRemote) return Promise.reject(new Error('Unsupported network Git command.'));
+      return runImpl('/usr/bin/git', args, { cwd, env: sourceEnvironment({ home, control: isPush ? control : undefined, designReviewed }),
+        signal, timeoutMs: isPush ? POLICY.pushMs : POLICY.networkMs });
     },
     gh(args, { input } = {}) {
       if (!Array.isArray(args) || args[0] !== 'api' || args.some(arg => typeof arg !== 'string'))
