@@ -23,6 +23,7 @@ const DELIVERY_EXECUTION_ALIASES = Object.freeze({
   'scripts/delivery-rehearsal.js': ['execute'],
   'scripts/delivery/cli-process.js': ['spawnSync', 'fork'],
   'scripts/delivery/deploy-image.js': ['nativeExec', 'run'],
+  'scripts/delivery/deploy-mounts.js': ['nativeExec'],
   'scripts/delivery/release-plan.js': ['exec'],
   'scripts/delivery/source-operations.js': ['exec'],
   'scripts/delivery/source-journal.js': ['execFileSync'],
@@ -232,6 +233,16 @@ describe('executable source ownership', () => {
     }
     expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/local-ci/delivery-preflight.js');
     expect(EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'delivery-source-transport').approvedExecutables).toEqual(['git']);
+    const mountEntry = EXECUTION_SOURCE_INVENTORY.find(item => item.id === 'delivery-deploy-mounts-native');
+    expect(mountEntry).toMatchObject({
+      callsite: 'scripts/delivery/deploy-mounts.js',
+      source: 'scripts/delivery/deploy-mount-metadata.py',
+      approvedExecutables: ['python3'],
+      classification: 'repository-module'
+    });
+    expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/delivery/deploy-mounts.js');
+    expect(REPOSITORY_OPERATIONAL_TARGETS).toContain('scripts/delivery/deploy-mount-metadata.py');
+    expect(javascriptExecutionCalls(path.join(ROOT, 'scripts/delivery/deploy-mounts.js')).filter(call => call.startsWith(mountEntry.invocation))).toHaveLength(1);
     const file = path.join(ROOT, 'scripts/local-ci/node-tests.js');
     const extra = javascriptExecutionCalls(file, fs.readFileSync(file, 'utf8') +
       '\nfunction unregisteredDiagnostic() { spawn(dynamicExecutable, dynamicArguments); }');

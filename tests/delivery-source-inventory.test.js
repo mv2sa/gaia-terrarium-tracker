@@ -21,11 +21,12 @@ describe('exact delivery execution source inventory', () => {
   });
   test('catalog registers only the closed delivery transport identities and repository modules', () => {
     const inventory = EXECUTION_SOURCE_INVENTORY.filter(item => item.id.startsWith('delivery-'));
-    expect(inventory).toHaveLength(13);
+    expect(inventory).toHaveLength(14);
     expect([...new Set(inventory.flatMap(item => item.approvedExecutables))].sort())
-      .toEqual(['curl', 'docker', 'gh', 'git', 'node', 'sh', 'tar']);
+      .toEqual(['curl', 'docker', 'gh', 'git', 'node', 'python3', 'sh', 'tar']);
     expect(inventory.filter(item => item.classification === 'repository-module').map(item => item.source))
-      .toEqual(['scripts/local-ci/toolset-prepare.js', 'scripts/delivery/cli-worker.js', 'scripts/local-ci/commit-checks.js']);
+      .toEqual(['scripts/local-ci/toolset-prepare.js', 'scripts/delivery/cli-worker.js',
+        'scripts/delivery/deploy-mount-metadata.py', 'scripts/local-ci/commit-checks.js']);
     expect(assertExecutionSourceInventory({ repositoryRoot: root, path, inventory })).toBe(true);
     expect(() => assertExecutionSourceInventory({ repositoryRoot: root, path, inventory,
       dataRoots: [path.join(root, 'scripts')], operationalTargets: [] })).toThrow('data root');

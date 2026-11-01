@@ -3,9 +3,9 @@ project: "Ghost Edits"
 description: "Resolve #969 false unsaved-change warnings while preserving genuine drafts and active work."
 status: active
 availability: "current"
-availability_note: "3.16.14 is deployed; false draft warnings recurred on Firefox Android 159.0 after background/resume."
-current: "PR #1023 merged after independent review and 42/42 local gates; 3.16.15 reserved for app-only delivery."
-next: "Gate and merge the reservation, publish immutable dual images, deploy app-only and retain repeated physical Android acceptance."
+availability_note: "Corrected 3.16.15 images are published; 3.16.14 remains deployed pending a reviewed mutable-mount guard correction."
+current: "3.16.15 published; mount guard passes focused/engine evidence and independent security review; exact local gate pending."
+next: "Gate and merge mount-identity support, deploy the pinned app-only image with fresh approval, then verify and retain physical acceptance."
 updated: "2026-11-01"
 ---
 
@@ -640,7 +640,7 @@ diagnosis only; exact full acceptance still requires the repository-controlled t
 | --- | --- | --- |
 | GE-R1 Ownership correction and regressions | Complete | Source, review corrections and all 24 parent Chromium/Firefox/mobile-sized Firefox cases verified. |
 | GE-R2 Independent review and exact integrated gate | Complete | Final independent review approves; exact candidate passes all 42 blocking local commands and all visual stages. |
-| GE-R3 Merge and app-only milestone delivery | In progress | Source PR #1023 merged; 3.16.15 reserved. Reservation gates, publication and fresh image-only rollout remain owed. |
+| GE-R3 Merge and app-only milestone delivery | In progress | Source/reservation merged and 3.16.15 published; mutable-mount guard correction precedes fresh app-only rollout. |
 | GE-R4 Repeated physical Owner acceptance | Pending | Firefox Android 159.0 with built-in autofill, two fresh untouched browse/resume/reload lifecycles and genuine-draft control. |
 
 Completion hooks are supported, but this runtime exposes no guaranteed five-minute scheduled status
@@ -765,3 +765,109 @@ link raised this tracker's retained internal GitHub URL occurrences from two to 
 manifest count/rationale now includes #1023; no link/history, classification boundary or operational
 hold was removed. Parent checks pass the rename inventory and 147 focused release-policy tests.
 The four-file reservation candidate requires refreshed metadata review and the exact full gate.
+
+## 2026-11-01 — immutable publication and authorized mount-boundary correction
+
+[PR #1024](https://github.com/mv2sa/terrarium-tracker/pull/1024) merged as
+`1b0581c9126ad36934d9280268431633dce7bac4`, exactly matching its gated tree
+`4866b5fefb1616e742781a29b3113145d1befafb`. The reservation candidate passed all 42 blocking
+commands in 36.80 minutes; receipt run `63b9005a-adb9-4050-9a24-21feb5b2b5c2` SHA-256
+`90e216cd9ed7c44612338060fa16e4d7fbb89b5388cbe21b8c20c1ab617b366e`, log SHA-256
+`726810a5320f71003b45be85f14ef3472855bde79a3572666ba3934870b3153e`, and independent four-file
+metadata approval are retained privately. Reservation/integration branches were removed only after
+ancestor proof, and the primary checkout advanced with unrelated splash-test bytes unchanged.
+
+The official dual publisher built only merged source `c893ee22567fe54ef8a0819f4aa5738eef70ab6c`.
+Parent registry and embedded-metadata verification confirms **3.16.15**, format **2**, in both namespaces:
+
+- Index: `sha256:58b3f3ed4c3f45ae7e96e05895e697b03d9527c1eaa759b5f32113a9a21c8d02`.
+- linux/amd64: `sha256:04645ed8fce24ed9b39028364f576c97e9d4da10d76b85ffd0f17ec5ffe66bcd`.
+- linux/arm64: `sha256:afe14a437adc4fbe781c3f0abf20b8e6b85d297b8da9d044986b4a52e912255b`.
+
+Publication is not deployment. Fresh read-only checks still show healthy **3.16.14**, source
+`2e9551280a1d572057e1552cab89bb70181c12f3`, non-root operation and zero restarts. The new immutable
+image is explicitly pulled, but the deployment planner refused before mutation at its path boundary.
+The Owner separately authorized removing only group-write permission from the two Compose files
+(`664` to `644`); hashes confirm their contents unchanged. No environment bytes, data permissions,
+ACLs, mounts, network or services changed by that permission step.
+
+The remaining refusal applies code/state-directory immutability rules to existing mutable app/media
+mount roots. These use ACLs and group/world-write modes for real writers. Removing those permissions
+would risk ingestion and record writes, so no data/ACL permission change was attempted. The Owner
+explicitly authorized a **bounded repository deployment-tool compatibility correction**: preserve strict
+code/config/private-state checks, bind and recheck canonical mount identity, permissions and ACLs,
+retain protected-path separation and read-only compatibility probes, and obtain focused/full gates
+plus independent security review and merge before the same pinned 3.16.15 app-only rollout. No
+OpenCode/OpenChamber/OMOS or other host/client configuration changes are authorized or performed.
+
+The published application source/image stays unchanged. Architecture review and native read-only
+ACL-capture preflight precede implementation; fresh target-bound deployment approval and rollback
+evidence remain owed. All operational holds remain unchanged, and #969 stays open for repeated
+physical Firefox Android acceptance after rollout.
+
+Native parent preflight confirms unprivileged metadata reads across all nine mount roots, including
+five foreign-owned private roots and four ACL-backed shared roots. Only verified `ENODATA` is ACL
+absence; the collector-owned proc-fd alias requires following that kernel-owned link to obtain the
+pinned inode's ACL, while no-follow reads return unsupported-operation errors. No live metadata
+was changed. Architecture review approved a separate typed data-boundary validator, unchanged
+strict code/config/state primitives, private root/ancestry fingerprints, actual container-root
+measurement and non-retryable drift checks at plan/admission/mutation/recovery boundaries.
+
+The first bounded guard delivery passed 119 focused tests but did not yet meet that contract:
+parent inspection found fail-open protected-path handling, a fabricated ACL fallback, incomplete
+ancestry/schema acceptance, omitted device comparison, duplicate collector behavior and vacuous
+phase-injection assertions. The same writer is correcting these before independent security review;
+a disjoint disposable-engine lane supplies real mount-object evidence. No guard PR/gate/deployment
+acceptance is claimed for this intermediate candidate.
+
+The disposable-engine specialist stopped at `OMOS_INFERENCE_SAFETY_PAUSE`. Native task/session
+status confirmed stopped/idle execution; its partial harness changes are preserved. No configured
+model chain, retry budget, variant or configuration was reset. Engine acceptance remains owed,
+and parent verification resumes only against reconciled production artifacts; the stopped summary
+does not establish a real-engine pass or discharge the review requirement.
+
+Parent reconciled corrected guard code and completed bounded retained harness work without
+restarting the paused child. Focused deployment suites pass 124 tests; native host/current-container
+metadata agrees on all nine roots and four ACL-backed roots. Seven disposable real-engine cases
+pass in 135.05 seconds using cached application images and synthetic mounts: mutable ACL activation,
+ACL-only drift rejection, retained bind-inode disagreement, original interruption/recovery behavior
+and post-start host replacement refusing terminal journal success. No live data, ACL or service
+changed. Labeled rehearsal resources under other cache roots were retained without ownership proof.
+
+Independent security review found a leftover raw-error debug hook. It is removed, and the existing
+secret-sentinel test checks that setting that flag produces no raw output. Host checks now run after
+runtime readiness before terminal success, and review-path separation precedes review retention.
+Independent security re-review approves the unchanged guard bytes with no remaining material
+findings. Its report and exact code hashes are retained privately. The integrated tool/documentation
+candidate still requires its exact full gate and merge before fresh target-bound live deployment.
+
+The first exact guard gate failed only the execution-ownership census: the rehearsal's newly
+approved Python transport changed its literal dispatch prefix, and the fixed mount collector's
+new module/helper calls were not yet registered. The census is being updated to describe exact
+repository-owned invocations and targets; no catch-all prefix, source exclusion or executable
+allowance is added. No valid guard receipt was produced. Reviewed guard bytes and native/engine
+evidence remain unchanged; focused census checks and a fresh exact integrated gate precede merge.
+
+The next exact gate passed the corrected census but exposed a separate closed delivery-catalog
+assertion (13 entries versus the new 14) and three historical care-audit failures. The catalog
+assertion now names the exact 14 entries, Python executable and fixed helper. The care authority
+transitively byte-binds `lib/source-ownership.js`; no care logic/schema/source membership changed.
+Parent recomputation through the unchanged authority with the prior catalog preimage reproduces
+all five old care digests and every non-care field unchanged. Independent security review approved
+only the five `careContractDigest` literals and five matching static canary expectations, following
+the existing Turnkey Delivery/Delivery Lifecycle Hardening precedent. The reviewed current catalog
+SHA-256 is `e5961c0084d25fd42a8c740c3c5b87601cb8e02f107252c953fe06996ef71cc6`.
+
+| Selection | Prior care binding | Reviewed catalog-only binding |
+| --- | --- | --- |
+| v7 | `143cc201a0f8506b815274a6abd84e9cbd85977dce1d0688763ef48d0432e246` | `9ca10b9eff2718b5dd6e65896a1e1d8666a2eb6a0181e1fcaca2db062322ec36` |
+| v8 | `5ba7e5f3411b506bc8cfb0740568685f7ae408a9a0edebe95c1be6da0dc6a6c1` | `a9e4f3dbba5f4e296cf240d91454f5d9809082212127f712974a0f6f0c67d3de` |
+| v9 | `3aa0bfce029a47034574d6c7e3d94cee9a90db3b05d7115726e955585fa135e2` | `6e08d06d8334c84c60920c1881d14c84a14b7b8ba85b12e7b042c95aa992aaeb` |
+| v10 | `8a21dcdbd2aefba19b87b3dbe028c3b0ecaaec9409b99ac66b4086a5f06a9baa` | `066f1a873cde6c5eaa36a8b1ab8d82d0c089955340b2096ab44645fbfffed3bd` |
+| v11_weight_preference | `a182a0a32b0142b31c9a36179f1a71b5f50773441c5436f180d99c4d8fd37477` | `91d9ffb221446e7e22c62e0f0547672fe9ba82968f7ba6c46d9f97839a1e352a` |
+
+Parent checks confirm exactly ten literal substitutions across the two approved files, five current
+tuples accepted and all five prior tuples refused with `SOURCE_CONTRACT_MISMATCH`. Focused care,
+closure, canary and ownership checks pass 229 tests across ten suites. No evidence citation, feature
+flag, enrollment record or operational hold changed. The failed gate produced no receipt; the
+complete reviewed candidate still needs fresh exact full acceptance before merge and live rollout.

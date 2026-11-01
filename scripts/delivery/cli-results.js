@@ -133,6 +133,16 @@ function safeResult(result, action) {
           'runtimeStarted', 'reviewSha256', 'reviewerSession', 'ownerSession', 'trust'];
   const safe = { ok: result.releaseHandoffBlocked !== true,
     ...Object.fromEntries(fields.filter(key => Object.hasOwn(result, key)).map(key => [key, result[key]])) };
+  if (safe.plan && typeof safe.plan === 'object') {
+    safe.plan = { ...safe.plan };
+    if (safe.plan.mounts && typeof safe.plan.mounts === 'object') {
+      safe.plan.mounts = {
+        count: Array.isArray(safe.plan.mounts.descriptors) ? safe.plan.mounts.descriptors.length : 0,
+        snapshotHash: safe.plan.mounts.snapshotHash,
+        roles: (safe.plan.mounts.descriptors || []).map(d => d.role)
+      };
+    }
+  }
   if (action === 'validate') Object.assign(safe, coordinatorDiagnostics(result));
   if (action === 'release plan') { safe.publicationAuthorization = false; safe.deploymentAuthorization = false; }
   return { ...safe, ...sourceLifecycle(result, action) };

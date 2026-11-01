@@ -45,7 +45,7 @@ async function createEngineRehearsal() {
   const environment = { PATH: '/usr/bin:/bin', HOME: home, DOCKER_CONFIG: path.join(home, '.docker'), LANG: 'C.UTF-8' };
   async function command(binary, args, options = {}) {
     try {
-      return (await execute(['docker', 'curl'].includes(binary) ? `/usr/bin/${binary}` : binary, args, { cwd: root, env: environment, encoding: 'utf8',
+      return (await execute(['docker', 'curl', 'python3'].includes(binary) ? `/usr/bin/${binary}` : binary, args, { cwd: root, env: environment, encoding: 'utf8',
         timeout: 120000, maxBuffer: 8 * 1024 * 1024, shell: false, ...options })).stdout;
     } catch (error) { throw Object.assign(new Error('Disposable rehearsal command failed (raw output suppressed).'), { safeExit: Number.isInteger(error.code) ? error.code : null }); }
   }
@@ -167,17 +167,58 @@ async function createEngineRehearsal() {
     }
     item.helper = helper;
     await helper(10001, 10001);
+    item.prepareMutableData = async () => {
+      own(path.dirname(directory) === root && path.dirname(data) === directory, 'Unsafe synthetic ACL root.');
+      const script = [
+        'import os,struct',
+        'def acl(other):',
+        ' return struct.pack("<I",2)+b"".join(struct.pack("<HHI",tag,perm,uid) for tag,perm,uid in [(1,7,4294967295),(2,7,10001),(4,7,4294967295),(16,7,4294967295),(32,other,4294967295)])',
+        'for name in ("notes","demo-notes","generated-timelapse","timelapse"):',
+        ' p="/fixture/"+name; raw=name=="timelapse"',
+        ' os.chown(p,997 if raw else 1000,973 if raw else 1000)',
+        ' os.chmod(p,0o777 if raw else 0o775)',
+        ' for key in ("system.posix_acl_access","system.posix_acl_default"): os.setxattr(p,key,acl(7 if raw else 5),follow_symlinks=False)',
+      ].join('\n');
+      await docker(['run', '--rm', '--pull', 'never', '--network', 'none', '--read-only', '--label', `${LABEL}=${token}`,
+        '--name', `${project}-acl`, '--user', '0:0', '--mount', `type=bind,src=${data},dst=/fixture`, '--entrypoint', '/usr/bin/python3', images.source.ref, '-I', '-S', '-B', '-c', script]);
+    };
+    item.replaceNotesRoot = async () => {
+      const original = path.join(data, 'notes'), retained = path.join(data, 'notes-original');
+      own(path.dirname(directory) === root && path.dirname(original) === data && !fs.existsSync(retained), 'Unsafe synthetic replacement.');
+      const mode = fs.lstatSync(original).mode & 0o7777;
+      fs.renameSync(original, retained); fs.mkdirSync(original, { mode }); fs.chmodSync(original, mode);
+      const script = 'import os,sys,errno\nfor key in ("system.posix_acl_access","system.posix_acl_default"):\n try: value=os.getxattr(sys.argv[1],key,follow_symlinks=False)\n except OSError as e:\n  if e.errno==errno.ENODATA: continue\n  raise\n os.setxattr(sys.argv[2],key,value,follow_symlinks=False)';
+      await command('/usr/bin/python3', ['-I', '-S', '-B', '-c', script, retained, original]);
+    };
+    item.setNotesNamedAccess = async permission => {
+      own(Number.isInteger(permission) && permission >= 0 && permission <= 7 && path.dirname(directory) === root, 'Unsafe synthetic ACL request.');
+      const script = 'import os,sys,struct\np=sys.argv[1];value=bytearray(os.getxattr(p,"system.posix_acl_access",follow_symlinks=False))\nfor offset in range(4,len(value),8):\n tag,perm,uid=struct.unpack_from("<HHI",value,offset)\n if tag==2 and uid==10001: struct.pack_into("<H",value,offset+2,int(sys.argv[2]))\nos.setxattr(p,"system.posix_acl_access",bytes(value),follow_symlinks=False)';
+      await command('/usr/bin/python3', ['-I', '-S', '-B', '-c', script, path.join(data, 'notes'), String(permission)]);
+    };
     const run = async (binary, argv, options) => {
-      item.lastBoundary = binary.endsWith('/curl') ? 'curl-version' : `docker-${argv[2] || 'unknown'}`;
-      own(binary === '/usr/bin/docker' || binary === '/usr/bin/curl', 'Unpinned executable refused.');
+      own(binary === '/usr/bin/docker' || binary === '/usr/bin/curl' || binary === '/usr/bin/python3', 'Unpinned executable refused.');
+      own((options.cwd === directory || options.cwd === '/' || options.cwd === root) && options.env.HOME === home, 'Process escaped the private synthetic envelope.');
+      if (binary === '/usr/bin/python3') {
+        item.lastBoundary = 'python3-metadata';
+        own(argv[0] === '-I' && argv[1] === '-S' && argv[2] === '-B', 'Unexpected Python invocation flags.');
+        own(argv[3] === path.join(__dirname, 'delivery', 'deploy-mount-metadata.py'), 'Unexpected Python script.');
+        own(argv[4] === 'host', 'Unexpected metadata collector mode.');
+        for (const p of argv.slice(5)) {
+          const relative = path.relative(root, p);
+          own(path.isAbsolute(p) && path.resolve(p) === p && (relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))), 'Path escaped the rehearsal scratch root.');
+        }
+        try { return await command('python3', argv, { cwd: options.cwd || directory }); }
+        catch (error) { item.boundaryExit = error.safeExit; throw error; }
+      }
       binary = path.basename(binary);
-      own(options.cwd === directory && options.env.HOME === home, 'Process escaped the private synthetic envelope.');
       if (binary === 'curl') {
+        item.lastBoundary = 'curl-version';
         own(argv[0] === '--disable' && argv.at(-1) === request.healthUrl, 'Nonfixture HTTP request refused.');
         try { return await command(binary, argv, { cwd: directory }); }
         catch (error) { item.boundaryExit = error.safeExit; throw error; }
       }
       own(binary === 'docker' && argv[0] === '--context' && argv[1] === 'default', 'Unexpected tool/context refused.');
+      item.lastBoundary = `docker-${argv[2] || 'unknown'}`;
       let args = argv.slice(2);
       if (args[0] === 'buildx') return localTransport(args);
       if (args[0] === 'run') {
@@ -218,14 +259,34 @@ async function createEngineRehearsal() {
         own(args[1] === 'inspect' && args.length === 3 && args[2] === `${project}_default`, 'Nonfixture network operation refused.');
       } else if (args[0] === 'context') own(args.join(' ') === 'context inspect default', 'Unexpected context operation.');
       else if (args[0] === 'info' || args[0] === 'version') own(args.slice(1).join(' ') === '--format {{json .}}', 'Unexpected daemon operation.');
-      else own(args[0] === 'run', 'Unexpected Docker operation.');
+      else if (args[0] === 'exec') {
+        item.lastBoundary = 'docker-exec';
+        own(args.includes('-u') && (args[args.indexOf('-u') + 1] === '10001:10001' || args[args.indexOf('-u') + 1] === '10001'), 'Container execution must run as reviewed app UID 10001.');
+        const containerId = args[args.indexOf('-u') + 2];
+        own(/^[a-f0-9]{12,64}$/.test(containerId) || containerId === `${project}-app` || containerId === 'app', 'Unexpected container ID for exec.');
+        const label = (await docker(['container', 'inspect', '--format', `{{index .Config.Labels "${LABEL}"}}`, containerId])).trim();
+        own(label === token, 'Nonfixture container execution refused.');
+        const pyIndex = args.findIndex(arg => arg === '/usr/bin/python3' || arg === 'python3');
+        own(pyIndex !== -1, 'Executable inside container must be python3.');
+        own(args[pyIndex + 1] === '-I' && args[pyIndex + 2] === '-S' && args[pyIndex + 3] === '-B', 'Unexpected container Python flags.');
+        own(args[pyIndex + 4] === '-c', 'Unexpected container Python invocation.');
+      } else own(args[0] === 'run', 'Unexpected Docker operation.');
       let output;
       try { output = await command('docker', ['--context', 'default', ...args], { cwd: directory }); }
       catch (error) { item.boundaryFailed = true; throw error; }
       if (item.interrupt && args.includes('up')) throw new Error('Synthetic interruption after real app activation.');
+      if (args[0] === 'exec' && item.afterMeasuredRoots) await item.afterMeasuredRoots();
       return output;
     };
-    item.createApi = overrides => createImageDeployment({ run, home, ...overrides });
+    item.createApi = overrides => createImageDeployment({
+      run,
+      home,
+      collectMetadata: overrides?.collectMetadata || (async ({ paths }) => {
+        const raw = await run('/usr/bin/python3', ['-I', '-S', '-B', path.join(__dirname, 'delivery', 'deploy-mount-metadata.py'), 'host', ...paths], { cwd: '/', env: { HOME: home } });
+        return JSON.parse(raw);
+      }),
+      ...overrides
+    });
     item.api = item.createApi();
     item.key = planHash => ({ stateDir, planHash });
     item.approval = (planned, scope = 'image-only-app') => {
