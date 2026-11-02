@@ -109,6 +109,15 @@ async function openStableStyleGuide(page, viewportSize, captureHeight) {
   expect(measurement.afterHeight).toBe(measurement.beforeHeight);
   expect(measurement.afterY % 1).toBe(baselinePhase);
   await test.info().attach('chart-clip-origin', { body: JSON.stringify(measurement), contentType: 'application/json' });
+  const overviewLink = page.getByRole('link', { name: 'Gaia — Overview', exact: true });
+  const headerTarget = await overviewLink.boundingBox();
+  expect(headerTarget.width, 'Header sample uses the larger responsive target').toBeGreaterThan(48);
+  expect(headerTarget.width).toBeLessThan(viewportSize.width / 2);
+  expect(headerTarget.height).toBeCloseTo(headerTarget.width, 2);
+  const intrinsicWidth = await overviewLink.locator('img').getAttribute('width');
+  expect(Number(intrinsicWidth)).toBeGreaterThan(48);
+  await expect(overviewLink.locator('img')).toHaveAttribute('height', intrinsicWidth);
+  await expect(overviewLink.locator('img')).toHaveCSS('width', `${headerTarget.width}px`);
 }
 
 async function expectSelectiveBackupGuide(page, name) {
@@ -360,7 +369,6 @@ test('style guide desktop baseline', async ({ page }) => {
     ['.style-guide-identity-sample-full .style-guide-identity-stage > img', '/assets/brand/gaia-full.svg', 192],
     ['.style-guide-identity-sample-compact .style-guide-identity-stage > img', '/assets/brand/gaia-compact.svg', 160],
     ['.style-guide-identity-sizes span:nth-child(1) img', '/assets/brand/gaia-compact.svg', 64],
-    ['.style-guide-identity-sizes span:nth-child(2) img', '/assets/brand/gaia-compact.svg', 48],
     ['.style-guide-identity-sizes span:nth-child(3) img', '/assets/brand/gaia-micro.svg', 16]
   ];
   for (const [selector, src, size] of identityImages) {

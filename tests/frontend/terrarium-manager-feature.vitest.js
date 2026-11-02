@@ -3,6 +3,7 @@ import { appState, createAppContext, createInitialAppState } from '../../public/
 import {
   CONFIG_CACHE_TTL_MS,
   cachedConfigForTerrarium,
+  bindTerrariumManagerControls,
   fetchConfig,
   fetchTerrariums,
   init,
@@ -22,10 +23,10 @@ describe('terrarium manager feature', () => {
       <div class="terrarium-switcher-shell">
         <button id="terrarium-picker-trigger" type="button" aria-expanded="false"></button>
         <select id="terrarium-switcher"></select>
+      </div>
         <div id="terrarium-picker-panel" hidden>
           <div id="terrarium-picker-list"></div>
         </div>
-      </div>
       <span class="terrarium-switcher-label"></span>
       <span id="terrarium-logo-name"></span>
       <span class="logo-emoji"></span>
@@ -144,6 +145,45 @@ describe('terrarium manager feature', () => {
     expect(appState.terrariumsRegistry).toBe(previousRegistry);
     expect(appState.defaultTerrarium).toBe('gaia');
     expect(document.getElementById('terrarium-switcher').options).toHaveLength(0);
+  });
+
+  it('keeps sibling-panel listbox traversal, selection and cancellation inside feature ownership', async () => {
+    const controller = new AbortController();
+    appState.activeTerrarium = 'first-arbitrary';
+    appState.terrariumsRegistry = [
+      { id: 'first-arbitrary', name: 'Fern' }, { id: 'second-arbitrary', name: 'Woodland' },
+      { id: 'third-arbitrary', name: 'Cloud forest' }
+    ];
+    const confirmDiscardSettingsChanges = vi.fn().mockResolvedValue(false);
+    const ctx = createAppContext({ state: appState, deps: { document, confirmDiscardSettingsChanges } });
+    bindTerrariumManagerControls(ctx, {}, { signal: controller.signal });
+    populateSwitcher(appState.activeTerrarium);
+    const trigger = document.getElementById('terrarium-picker-trigger');
+    const panel = document.getElementById('terrarium-picker-panel');
+    const options = [...panel.querySelectorAll('[role="option"]')];
+    expect(panel.closest('.terrarium-switcher-shell')).toBeNull();
+    try {
+      trigger.click();
+      expect(document.activeElement).toBe(options[0]);
+      options[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(options[2]);
+      options[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(options[0]);
+      options[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(options[2]);
+      options[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+      expect(document.activeElement).toBe(options[0]);
+      options[0].click();
+      expect(panel.hidden).toBe(true);
+      expect(document.activeElement).toBe(trigger);
+      trigger.click();
+      options[1].click();
+      await vi.waitFor(() => expect(panel.hidden).toBe(true));
+      expect(confirmDiscardSettingsChanges).toHaveBeenCalledWith({ reason: 'switch terrariums' });
+      expect(appState.activeTerrarium).toBe('first-arbitrary');
+      expect(options[0].getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(trigger);
+    } finally { controller.abort(); }
   });
 
   it('rejects malformed successful registry payloads without clearing state', async () => {

@@ -29,16 +29,92 @@ async function revealCoverageForScreenshot(panel) {
   });
 }
 
+async function measureControlChrome(control) {
+  return control.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const chrome = [...document.querySelectorAll('.app-header, .control-panel')]
+      .filter(item => getComputedStyle(item).position === 'sticky')
+      .map(item => item.getBoundingClientRect().toJSON());
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const hit = document.elementFromPoint(point.x, point.y);
+    return { box: box.toJSON(), chrome, stickyBottom: Math.max(0, ...chrome.map(item => item.bottom)),
+      point, receivesEvents: el.contains(hit), hit: hit?.id || hit?.tagName, viewport: innerHeight, scroll: scrollY,
+      scrollPaddingTop: getComputedStyle(document.documentElement).scrollPaddingTop };
+  });
+}
+
+async function assertControlClearOfStickyChrome(control) {
+  const evidence = await measureControlChrome(control);
+  expect(evidence.box.top, JSON.stringify(evidence)).toBeGreaterThanOrEqual(evidence.stickyBottom);
+  expect(evidence.box.bottom).toBeLessThanOrEqual(evidence.viewport);
+  expect(evidence.receivesEvents, JSON.stringify(evidence)).toBe(true);
+  return evidence;
+}
+
+async function occludeControlBehindStickyChrome(control, previous) {
+  await previous.evaluate(el => el.focus({ preventScroll: true }));
+  await expect(previous).toBeFocused();
+  await control.evaluate(el => {
+    const stickyBottom = [...document.querySelectorAll('.app-header, .control-panel')]
+      .filter(item => getComputedStyle(item).position === 'sticky')
+      .reduce((bottom, item) => Math.max(bottom, item.getBoundingClientRect().bottom), 0);
+    const box = el.getBoundingClientRect();
+    window.scrollBy({ top: box.top - (stickyBottom - box.height), behavior: 'instant' });
+  });
+  const before = await measureControlChrome(control);
+  expect(before.stickyBottom).toBeGreaterThan(0);
+  expect(before.box.top, JSON.stringify(before)).toBeLessThan(before.stickyBottom);
+  expect(before.point.y, 'The activation point starts underneath sticky chrome').toBeLessThan(before.stickyBottom);
+  expect(before.receivesEvents, JSON.stringify(before)).toBe(false);
+  return before;
+}
+
+async function exerciseOccludedNativeFocus(page, summary, stabilize, name) {
+  const focusedBefore = await occludeControlBehindStickyChrome(summary, page.locator('#timelapse-mode'));
+  await summary.focus();
+  await expect(summary).toBeFocused();
+  console.info('TIMELAPSE_NATIVE_FOCUS', JSON.stringify({ name, before: focusedBefore, after: await measureControlChrome(summary) }));
+  const focusedScroll = await assertControlClearOfStickyChrome(summary);
+  expect(focusedScroll.scroll, 'Native focus scrolls backward out of sticky occlusion').toBeLessThan(focusedBefore.scroll);
+  const keyboardBefore = await occludeControlBehindStickyChrome(summary, stabilize);
+  await page.keyboard.press('Tab');
+  await expect(summary).toBeFocused();
+  console.info('TIMELAPSE_NATIVE_TAB', JSON.stringify({ name, before: keyboardBefore, after: await measureControlChrome(summary) }));
+  const keyboardScroll = await assertControlClearOfStickyChrome(summary);
+  expect(keyboardScroll.scroll, 'Native Tab scrolls backward out of sticky occlusion').toBeLessThan(keyboardBefore.scroll);
+  expect(await summary.evaluate(el => el.matches(':focus-visible') && parseFloat(getComputedStyle(el).outlineWidth) > 0)).toBe(true);
+  return { focusedBefore, focusedScroll, keyboardBefore, keyboardScroll };
+}
+
 // Measured from origin/master ab377aac with the unchanged goldens and prepared Chromium 1228.
 // Reports above this example changed its document origin, not Timelapse content or styles.
 const guideCapturePhases = { 320: 9 / 64, 390: 30 / 64, 412: 15 / 64, 1440: 22 / 64 };
+// b55a0f2e, prepared Chromium 1228: standard computed styles, DOM, dimensions and
+// child-relative rectangles match candidate 756923aa exactly. Only document Y changed
+// (+41.40625px desktop, +52px mobile). Preserve the unchanged goldens' measured phase.
+const appCapturePhases = {
+  coverage: { desktop: 33 / 64, mobile: 63 / 64 },
+  inventory: { desktop: 60 / 64, mobile: 53 / 64 },
+  range: { desktop: 31 / 64, mobile: 45 / 64 }
+};
 
 async function stabilizeGuideCapture(guide, width) {
   const phase = guideCapturePhases[width];
+  return stabilizeCaptureOrigin(guide, phase, true);
+}
+
+async function stabilizeCaptureOrigin(subject, phase, guideOnly = false) {
   expect(phase, 'The reviewed baseline origin is required for this viewport').toBeDefined();
-  const evidence = await guide.evaluate(async (root, phase) => {
-    if (!document.body.classList.contains('style-guide-page')) throw new Error('Guide capture positioning is style-guide only.');
-    const preceding = root.previousElementSibling;
+  const evidence = await subject.evaluate(async (root, { phase, guideOnly }) => {
+    if (guideOnly && !document.body.classList.contains('style-guide-page')) throw new Error('Guide capture positioning is style-guide only.');
+    if (!guideOnly && !root.closest('#timelapse-settings-section')) throw new Error('App capture positioning is Timelapse only.');
+    let preceding = root.previousElementSibling;
+    let siblingSteps = 1;
+    while (preceding && !preceding.getClientRects().length) {
+      preceding = preceding.previousElementSibling;
+      siblingSteps++;
+    }
+    if (!preceding) throw new Error('Capture positioning requires a visible preceding sibling.');
     const originalStyle = preceding.getAttribute('style');
     const measure = () => {
       const bounds = root.getBoundingClientRect();
@@ -49,29 +125,52 @@ async function stabilizeGuideCapture(guide, width) {
         children: [...root.querySelectorAll('*')].map(element => { const r = element.getBoundingClientRect();
           return { x: r.width ? r.x - bounds.x : 0, y: r.height ? r.y - bounds.y : 0, width: r.width, height: r.height }; }) };
     };
-    const before = measure();
-    const offset = phase - (before.y % 1);
-    if (Math.abs(offset) >= 1) throw new Error('Capture positioning must stay below one pixel.');
-    // Shift normal flow through the preceding sibling. Never transform, restyle, hide or reparent
-    // the screenshot subject: text must be laid out at its reviewed fractional pixel origin.
-    preceding.style.marginBottom = `${parseFloat(getComputedStyle(preceding).marginBottom) + offset}px`;
+    const restore = () => {
+      if (originalStyle === null) preceding.removeAttribute('style');
+      else preceding.setAttribute('style', originalStyle);
+    };
+    try {
+      const before = measure();
+      const offset = phase - (before.y % 1);
+      if (Math.abs(offset) >= 1) throw new Error('Capture positioning must stay below one pixel.');
+      // Shift normal flow through a visible preceding sibling, never the screenshot subject.
+      preceding.style.marginBottom = `${parseFloat(getComputedStyle(preceding).marginBottom) + offset}px`;
+      await Promise.all(preceding.getAnimations().filter(animation => animation instanceof CSSTransition)
+        .map(animation => animation.finished.catch(() => {})));
+      const after = measure();
+      if (before.x !== after.x || before.width !== after.width || before.height !== after.height
+        || before.html !== after.html || JSON.stringify(before.styles) !== JSON.stringify(after.styles)
+        || JSON.stringify(before.children) !== JSON.stringify(after.children)) throw new Error('Capture positioning altered the Timelapse subject.');
+      if (Math.abs(after.y - before.y - offset) > 1 / 64 || Math.abs((after.y % 1) - phase) > 1 / 64) {
+        throw new Error('Capture positioning did not preserve the reviewed pixel phase.');
+      }
+      return { phase, offset, originalStyle, siblingSteps, beforeY: before.y, afterY: after.y, x: after.x,
+        width: after.width, height: after.height, contentStylesAndRelativeGeometryUnchanged: true };
+    } catch (error) {
+      restore();
+      throw error;
+    }
+  }, { phase, guideOnly });
+  return { evidence, restore: () => subject.evaluate(async (root, state) => {
+    let preceding = root;
+    for (let step = 0; step < state.siblingSteps; step++) preceding = preceding.previousElementSibling;
+    if (state.originalStyle === null) preceding.removeAttribute('style');
+    else preceding.setAttribute('style', state.originalStyle);
     await Promise.all(preceding.getAnimations().filter(animation => animation instanceof CSSTransition)
       .map(animation => animation.finished.catch(() => {})));
-    const after = measure();
-    if (before.x !== after.x || before.width !== after.width || before.height !== after.height
-      || before.html !== after.html || JSON.stringify(before.styles) !== JSON.stringify(after.styles)
-      || JSON.stringify(before.children) !== JSON.stringify(after.children)) throw new Error('Capture positioning altered the Timelapse subject.');
-    if (Math.abs(after.y - before.y - offset) > 1 / 64 || Math.abs((after.y % 1) - phase) > 1 / 64) {
-      throw new Error('Capture positioning did not preserve the reviewed pixel phase.');
-    }
-    return { phase, offset, originalStyle, beforeY: before.y, afterY: after.y, x: after.x,
-      width: after.width, height: after.height, contentStylesAndRelativeGeometryUnchanged: true };
-  }, phase);
-  return { evidence, restore: () => guide.evaluate((root, original) => {
-    const preceding = root.previousElementSibling;
-    if (original === null) preceding.removeAttribute('style');
-    else preceding.setAttribute('style', original);
-  }, evidence.originalStyle) };
+    const box = root.getBoundingClientRect();
+    if (preceding.getAttribute('style') !== state.originalStyle || box.width !== state.width || box.height !== state.height
+      || Math.abs(box.y + scrollY - state.beforeY) > 1 / 64) throw new Error('Capture positioning did not restore the original flow.');
+  }, evidence) };
+}
+
+async function expectAppCapture(subject, snapshot, phase, info, screenshot) {
+  const capture = await stabilizeCaptureOrigin(subject, phase);
+  try {
+    await info.attach(`${snapshot}-origin`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
+    await screenshot();
+  } finally { await capture.restore(); }
+  console.info('TIMELAPSE_CAPTURE_ORIGIN', JSON.stringify({ snapshot, ...capture.evidence, restored: true }));
 }
 
 async function measureRange(range) {
@@ -314,7 +413,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(panel).toContainText('later arrivals need another render');
       await expect(panel.locator('details')).toHaveJSProperty('open', false);
       await revealCoverageForScreenshot(panel);
-      await expect(panel).toHaveScreenshot(`timelapse-coverage-${name}.png`, { animations: 'disabled' });
+      await expectAppCapture(panel, `timelapse-coverage-${name}.png`, appCapturePhases.coverage[name], info,
+        () => expect(panel).toHaveScreenshot(`timelapse-coverage-${name}.png`, { animations: 'disabled' }));
       const disclosure = panel.locator('summary');
       await disclosure.focus();
       await disclosure.press('Space');
@@ -325,7 +425,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(panel).toContainText('08:00–20:00 each day · inclusive');
       await page.locator('#timelapse-mode').focus();
       await revealCoverageForScreenshot(panel);
-      await expect(panel).toHaveScreenshot(`timelapse-coverage-details-${name}.png`, { animations: 'disabled' });
+      await expectAppCapture(panel, `timelapse-coverage-details-${name}.png`, appCapturePhases.coverage[name], info,
+        () => expect(panel).toHaveScreenshot(`timelapse-coverage-details-${name}.png`, { animations: 'disabled' }));
       await page.locator('.timelapse-range summary').click();
       for (const [id, value] of Object.entries(customRangeValues)) await page.locator(`#${id}`).fill(value);
       await page.locator('.timelapse-range summary').click();
@@ -355,7 +456,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(panel.locator('details')).toHaveJSProperty('open', false);
       await expect(page.locator('#toast-container .toast')).toHaveCount(0);
       await revealCoverageForScreenshot(panel);
-      await expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-${name}.png`, { animations: 'disabled' });
+      await expectAppCapture(panel, `timelapse-coverage-inventory-unavailable-${name}.png`, appCapturePhases.inventory[name], info,
+        () => expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-${name}.png`, { animations: 'disabled' }));
       await panel.locator('summary').click();
       await expect(panel.locator('details')).toHaveJSProperty('open', true);
       const accounting = await panel.locator('.timelapse-coverage-details dl > div').evaluateAll(rows =>
@@ -366,7 +468,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
         'Available photos with unknown timestamps': 'Unavailable', 'Selected photos with unknown timestamps': '0' });
       await page.locator('#timelapse-mode').focus();
       await revealCoverageForScreenshot(panel);
-      await expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-details-${name}.png`, { animations: 'disabled' });
+      await expectAppCapture(panel, `timelapse-coverage-inventory-unavailable-details-${name}.png`, appCapturePhases.inventory[name], info,
+        () => expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-details-${name}.png`, { animations: 'disabled' }));
       await page.locator('#timelapse-video-select').selectOption('timelapse_older.mp4');
       await expect(panel).toContainText('Source coverage unavailable for this video');
       await expect(panel.locator('.timelapse-coverage-metrics')).toHaveCount(0);
@@ -374,7 +477,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(page.locator('#timelapse-player-meta')).not.toContainText('Generated');
       await expect(page.locator('#toast-container .toast')).toHaveCount(0);
       await revealCoverageForScreenshot(panel);
-      await expect(panel).toHaveScreenshot(`timelapse-coverage-unknown-${name}.png`, { animations: 'disabled' });
+      await expectAppCapture(panel, `timelapse-coverage-unknown-${name}.png`, appCapturePhases.inventory[name], info,
+        () => expect(panel).toHaveScreenshot(`timelapse-coverage-unknown-${name}.png`, { animations: 'disabled' }));
       const metrics = await panel.evaluate(el => ({ width: el.getBoundingClientRect().width, overflow: document.documentElement.scrollWidth > innerWidth }));
       expect(metrics.overflow).toBe(false);
       await info.attach(`timelapse-coverage-${name}-request`, { body: JSON.stringify({ params, renderRequests, accounting, metrics }), contentType: 'application/json' });
@@ -503,17 +607,27 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       expect(await summary.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none' && parseFloat(getComputedStyle(el).outlineWidth) > 0)).toBe(true);
       const expandedMetrics = await assertExpandedRange(range, name);
       expect(expandedMetrics.height - collapsedMetrics.height, 'expanded card contains actual fields and helper').toBeGreaterThan(2 * expandedMetrics.tokens.touch + expandedMetrics.tokens.space4);
+      // Native programmatic centering must account for app chrome, before any test-only reveal.
+      await range.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const centeredScroll = await assertControlClearOfStickyChrome(summary);
+      const { focusedBefore, focusedScroll, keyboardBefore, keyboardScroll } = await exerciseOccludedNativeFocus(page, summary, stabilize, name);
+      await page.screenshot({ path: info.outputPath(`timelapse-native-focus-${name}.png`), animations: 'disabled' });
       // Keyboard Space opens and Enter closes the native disclosure.
       await summary.press('Enter');
       await assertCollapsedRange(range);
       // Exercise real touch events at the mobile viewport without changing the shared fixture.
       const touch = name === 'mobile' ? await page.context().newCDPSession(page) : null;
       if (touch) await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+      const pointerChecks = [];
       const toggleByPointer = async () => {
+        const before = await occludeControlBehindStickyChrome(summary, stabilize);
+        await summary.evaluate(el => el.scrollIntoView({ block: 'nearest', behavior: 'instant' }));
+        console.info('TIMELAPSE_NATIVE_POINTER', JSON.stringify({ name, before, after: await measureControlChrome(summary) }));
+        const target = await assertControlClearOfStickyChrome(summary);
+        expect(target.scroll, 'Native nearest reveal scrolls backward out of sticky occlusion').toBeLessThan(before.scroll);
+        pointerChecks.push({ input: touch ? 'touch' : 'mouse', before, ...target });
         if (!touch) return summary.click();
-        await summary.scrollIntoViewIfNeeded();
-        const box = await summary.boundingBox();
-        const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const point = target.point;
         await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
         await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       };
@@ -521,7 +635,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(range).toHaveJSProperty('open', true);
       for (const [id, value] of Object.entries(customRangeValues)) await page.locator(`#${id}`).fill(value);
       await page.locator('#timelapse-mode').focus();
-      await expect(range).toHaveScreenshot(`timelapse-range-expanded-${name}.png`, { animations: 'disabled' });
+      await expectAppCapture(range, `timelapse-range-expanded-${name}.png`, appCapturePhases.range[name], info,
+        () => expect(range).toHaveScreenshot(`timelapse-range-expanded-${name}.png`, { animations: 'disabled' }));
       await toggleByPointer();
       await assertCollapsedRange(range);
       await toggleByPointer();
@@ -565,6 +680,8 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await page.screenshot({ path: info.outputPath(`timelapse-${name}.png`), fullPage: true, animations: 'disabled' });
       await info.attach(`timelapse-${name}-metrics`, { body: JSON.stringify(metrics), contentType: 'application/json' });
       await info.attach(`timelapse-range-${name}-metrics`, { body: JSON.stringify({ collapsed: collapsedMetrics, expanded: expandedMetrics, renderRequests }), contentType: 'application/json' });
+      await info.attach(`timelapse-scroll-${name}`, { body: JSON.stringify({ centeredScroll, focusedBefore, focusedScroll, keyboardBefore, keyboardScroll, pointerChecks }), contentType: 'application/json' });
+      console.info('TIMELAPSE_SCROLL', JSON.stringify({ name, centeredScroll, focusedBefore, focusedScroll, keyboardBefore, keyboardScroll, pointerChecks }));
       expect(probeRequests).toEqual([]);
       await page.locator('#settings-subpage-chip-setup-hardware').click();
       await page.locator('#dashboard-config-section .settings-section-toggle').click();
@@ -576,6 +693,30 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(page.locator('#system-engine-section, .sidebar-logo')).toHaveCount(0);
       await page.locator('#settings-subpage-chip-timelapse-capture').click();
       await expect(section.locator('.settings-section-toggle')).toHaveAttribute('aria-expanded', 'true');
+      const originalFontSize = await page.evaluate(() => {
+        const original = document.documentElement.style.fontSize;
+        document.documentElement.style.fontSize = '200%';
+        return original;
+      });
+      try {
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const enlarged = await exerciseOccludedNativeFocus(page, summary, stabilize, `${name}-200-percent`);
+        await info.attach(`timelapse-enlarged-native-focus-${name}`, { body: JSON.stringify(enlarged), contentType: 'application/json' });
+        await page.screenshot({ path: info.outputPath(`timelapse-native-focus-${name}-200-percent.png`), animations: 'disabled' });
+      } finally {
+        await page.evaluate(original => {
+          if (original) document.documentElement.style.fontSize = original;
+          else document.documentElement.style.removeProperty('font-size');
+        }, originalFontSize);
+      }
+      await page.setViewportSize({ width: 700, height: 320 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await summary.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const shortLandscapeScroll = await assertControlClearOfStickyChrome(summary);
+      expect(shortLandscapeScroll.chrome, 'Short landscape has no sticky chrome to reserve').toHaveLength(0);
+      expect(shortLandscapeScroll.scrollPaddingTop, 'Static chrome leaves no unused scroll padding').toBe('auto');
+      await info.attach(`timelapse-static-landscape-${name}`, { body: JSON.stringify(shortLandscapeScroll), contentType: 'application/json' });
+      console.info('TIMELAPSE_STATIC_LANDSCAPE', JSON.stringify({ name, ...shortLandscapeScroll }));
       expect(consoleErrors).toEqual([]);
       expect(probeRequests).toHaveLength(discovered);
     } finally { await cleanup(); }

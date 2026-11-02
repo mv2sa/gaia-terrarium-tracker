@@ -528,24 +528,26 @@
   <header class="app-header">
     <div class="logo-container">
       <div class="logo-text">
-        <label id="terrarium-switcher-label" for="terrarium-picker-trigger" class="terrarium-switcher-label">Current enclosure</label>
         <div class="header-enclosure-row">
           <a id="gaia-overview-link" class="gaia-overview-link app-header-brand-link" href="/?tab=tab-overview" aria-label="Gaia — Overview">
-            <img class="app-header-brand-mark" src="/assets/brand/gaia-compact.svg" width="48" height="48" alt="" aria-hidden="true">
+            <img class="app-header-brand-mark" src="/assets/brand/gaia-compact.svg" width="72" height="72" alt="" aria-hidden="true">
           </a>
-          <div class="terrarium-switcher-shell">
-            <h1 id="terrarium-logo-title" class="terrarium-logo-title"><span class="logo-emoji">🏡</span><span id="terrarium-logo-name">Loading enclosure...</span></h1>
-            <button type="button" id="terrarium-picker-trigger" class="terrarium-picker-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="terrarium-picker-list" aria-labelledby="terrarium-switcher-label terrarium-logo-name">
-              <span class="terrarium-picker-chevron icon ph ph-caret-down" aria-hidden="true"></span>
-            </button>
-            <select id="terrarium-switcher" class="terrarium-select-switcher" aria-hidden="true" tabindex="-1" data-draft-policy="ignore"></select>
-            <div id="terrarium-picker-panel" class="terrarium-picker-panel glass-card" hidden>
-              <div id="terrarium-picker-list" class="terrarium-picker-list" role="listbox" aria-label="Choose enclosure"></div>
+          <div class="header-enclosure-context">
+            <label id="terrarium-switcher-label" for="terrarium-picker-trigger" class="terrarium-switcher-label">Current enclosure</label>
+            <div class="terrarium-switcher-shell">
+              <h1 id="terrarium-logo-title" class="terrarium-logo-title"><span class="logo-emoji">🏡</span><span id="terrarium-logo-name">Loading enclosure...</span></h1>
+              <button type="button" id="terrarium-picker-trigger" class="terrarium-picker-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="terrarium-picker-list" aria-labelledby="terrarium-switcher-label terrarium-logo-name">
+                <span class="terrarium-picker-chevron icon ph ph-caret-down" aria-hidden="true"></span>
+              </button>
+              <select id="terrarium-switcher" class="terrarium-select-switcher" aria-hidden="true" tabindex="-1" data-draft-policy="ignore"></select>
             </div>
           </div>
+          <p>Enclosure Monitoring &amp; Care Records</p>
         </div>
-        <p>Enclosure Monitoring &amp; Care Records</p>
       </div>
+    </div>
+    <div id="terrarium-picker-panel" class="terrarium-picker-panel glass-card" hidden>
+      <div id="terrarium-picker-list" class="terrarium-picker-list" role="listbox" aria-label="Choose enclosure"></div>
     </div>
     <div class="header-status">
       <div class="status-item">

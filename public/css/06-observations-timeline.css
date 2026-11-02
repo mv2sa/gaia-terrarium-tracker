@@ -199,30 +199,12 @@
     align-items: stretch;
     padding: var(--space-3-75) var(--space-5);
     gap: var(--space-3-75);
-    text-align: center;
+    text-align: left;
   }
 
   .logo-text h1 { font-size: var(--text-lg); }
 
-  .logo-text .terrarium-switcher-shell {
-    max-width: 70vw;
-    padding-left: 26px !important;
-  }
-
-  /* Keep the mark on the 13% viewport anchor. */
-  .logo-text .app-header-brand-link {
-    left: calc(50% - 50vw + 13vw);
-    transform: translate(-50%, -50%);
-  }
-
-  .logo-text .terrarium-picker-trigger { left: 26px; width: auto; }
-
-  .logo-text .terrarium-switcher-shell.no-switch {
-    max-width: calc(70vw - 48px);
-    padding: 0 !important;
-  }
-
-  .logo-text { margin: 0; }
+  .logo-container { flex-basis: auto; }
 
   .header-status { flex-direction: column; align-items: stretch; gap: var(--space-3); }
 
@@ -286,6 +268,13 @@
   .report-actions .btn {
     width: 100%;
   }
+}
+
+/* Short landscape keeps both global controls on one row when there is room for them. */
+@media (max-height: 500px) and (min-width: 480px) and (max-width: 768px) {
+  .header-status { flex-direction: row; align-items: center; }
+  .header-status .status-item { flex: 1 1 auto; }
+  .header-status .date-picker-container { flex: 1 1 auto; }
 }
 
 @media (max-width: 480px) {

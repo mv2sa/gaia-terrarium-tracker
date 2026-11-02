@@ -13,6 +13,7 @@ import {
 import { invalidateEvidenceViews } from '../evidence/paging.js';
 
 let activeCtx = null;
+let pickerReturnPosition = null;
 
 export function init(ctx) {
   activeCtx = ctx;
@@ -320,20 +321,39 @@ function updateTerrariumPickerTrigger(activeId = appState.activeTerrarium) {
 export function openTerrariumPicker() {
   const { trigger, panel } = terrariumPickerElements();
   if (!trigger || !panel || trigger.disabled) return;
+  const doc = panel.ownerDocument;
+  const win = doc.defaultView;
+  pickerReturnPosition = { left: win.scrollX, top: win.scrollY };
   panel.hidden = false;
+  syncHeaderGeometry(doc);
   trigger.setAttribute('aria-expanded', 'true');
   const activeOption = terrariumPickerOptions().find(option => option.dataset.terrariumId === appState.activeTerrarium) || terrariumPickerOptions()[0];
-  if (activeOption) activeOption.focus();
+  if (activeOption) {
+    activeOption.focus({ preventScroll: true });
+    scrollPickerOption(activeOption);
+  }
 }
 
 export function closeTerrariumPicker({ focusTrigger = true } = {}) {
   const { trigger, panel } = terrariumPickerElements();
   if (!panel) return;
+  const doc = panel.ownerDocument;
+  const header = doc.querySelector('.app-header');
+  const reflow = header?.classList.contains('picker-reflow');
   panel.hidden = true;
+  syncHeaderGeometry(doc);
   if (trigger) {
     trigger.setAttribute('aria-expanded', 'false');
-    if (focusTrigger) trigger.focus();
+    if (focusTrigger) {
+      trigger.focus({ preventScroll: true });
+      // Explicit focus-return closes restore the viewport from which the short-screen reflow opened.
+      // Outside-click closes keep the user's current scroll instead.
+      if (reflow && pickerReturnPosition && doc.defaultView.scrollY !== pickerReturnPosition.top) {
+        doc.defaultView.scrollTo({ ...pickerReturnPosition, behavior: 'instant' });
+      }
+    }
   }
+  pickerReturnPosition = null;
 }
 
 export function toggleTerrariumPicker() {
@@ -352,7 +372,22 @@ export function focusTerrariumPickerOption(direction) {
   else nextIndex = (currentIndex + direction + options.length) % options.length;
   options.forEach(option => { option.tabIndex = -1; });
   options[nextIndex].tabIndex = 0;
-  options[nextIndex].focus();
+  options[nextIndex].focus({ preventScroll: true });
+  const panel = options[nextIndex].ownerDocument.getElementById('terrarium-picker-panel');
+  const frame = panel.getBoundingClientRect();
+  if (frame.top < 0 || frame.bottom > panel.ownerDocument.defaultView.innerHeight) panel.scrollIntoView({ block: 'nearest' });
+  scrollPickerOption(options[nextIndex]);
+}
+
+function scrollPickerOption(option) {
+  const panel = option.ownerDocument.getElementById('terrarium-picker-panel');
+  const box = option.getBoundingClientRect();
+  const frame = panel.getBoundingClientRect();
+  const style = option.ownerDocument.defaultView.getComputedStyle(panel);
+  const inset = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.borderTopWidth) || 0);
+  // An oversized row starts at its name, never jumps straight to its clipped suffix.
+  if (box.height > frame.height - 2 * inset || box.top < frame.top + inset) panel.scrollTop += box.top - frame.top - inset;
+  else if (box.bottom > frame.bottom - inset) panel.scrollTop += box.bottom - frame.bottom + inset;
 }
 
 export async function switchActiveTerrarium(nextTerrarium, { now = Date.now, syncUrl = true } = {}) {
@@ -810,11 +845,55 @@ export async function fetchConfig({ allowCached = false, now = Date.now } = {}) 
   return inFlight;
 }
 
+// Observe layout, not scroll: the popover belongs to the header and follows it naturally.
+// When the full header and a readable option cannot coexist, extend the document in flow.
+function syncHeaderGeometry(doc) {
+  const header = doc.querySelector('.app-header');
+  if (!header) return;
+  const win = doc.defaultView;
+  const style = win.getComputedStyle(header);
+  const box = header.getBoundingClientRect();
+  const context = [...header.querySelectorAll('.logo-container, .header-status')];
+  const height = context.length ? Math.max(...context.map(el => el.getBoundingClientRect().bottom)) - box.top
+    + parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth) : box.height;
+  header.classList.toggle('header-scrolls', height > win.innerHeight / 2);
+  const panel = doc.getElementById('terrarium-picker-panel');
+  const option = panel?.querySelector('.terrarium-picker-option');
+  const panelStyle = panel ? win.getComputedStyle(panel) : null;
+  const optionHeight = (option?.offsetHeight || 0)
+    + 2 * ((parseFloat(panelStyle?.paddingTop) || 0) + (parseFloat(panelStyle?.borderTopWidth) || 0));
+  const gap = 2 * (parseFloat(style.rowGap) || 0);
+  // Long names may be taller than the viewport. Bound the panel, not the name's content.
+  const minimum = Math.min(optionHeight, Math.max(parseFloat(style.getPropertyValue('--touch-target-min')) || 0, win.innerHeight - height - gap));
+  const required = minimum + gap;
+  if (panel && !panel.hidden && panel.style.getPropertyValue('--picker-option-height') !== `${minimum}px`) {
+    panel.style.setProperty('--picker-option-height', `${minimum}px`);
+  }
+  header.classList.toggle('picker-reflow', !!panel && !panel.hidden && (height > win.innerHeight / 2
+    || style.getPropertyValue('--header-position').trim() === 'static' || win.innerHeight - height < required));
+  const value = `${height}px`;
+  if (doc.documentElement.style.getPropertyValue('--app-header-height') !== value) {
+    doc.documentElement.style.setProperty('--app-header-height', value);
+  }
+}
+
 export function bindTerrariumManagerControls(ctx, ports = {}, { signal } = {}) {
+  if (signal?.aborted) return;
   if (ctx) init(ctx);
   const options = signal ? { signal } : undefined;
   const doc = ctx?.deps?.document || (typeof document !== 'undefined' ? document : null);
   if (!doc) return;
+
+  const header = doc.querySelector('.app-header');
+  if (header) {
+    const win = doc.defaultView;
+    const sync = () => syncHeaderGeometry(doc);
+    const observer = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(sync) : null;
+    observer?.observe(header);
+    signal?.addEventListener('abort', () => observer?.disconnect(), { once: true });
+    win.addEventListener('resize', sync, options);
+    sync();
+  }
 
   const switcher = doc.getElementById('terrarium-switcher');
   if (switcher) {
@@ -851,14 +930,17 @@ export function bindTerrariumManagerControls(ctx, ports = {}, { signal } = {}) {
         e.preventDefault();
         focusTerrariumPickerOption('last');
       } else if (e.key === 'Tab') {
-        closeTerrariumPicker({ focusTrigger: false });
+        // Move the native tab starting point back to the opener before hiding its option.
+        // Forward Tab then reaches date/next shell control; backward Tab returns to the opener.
+        if (e.shiftKey) e.preventDefault();
+        closeTerrariumPicker();
       }
     }, options);
 
     doc.addEventListener('click', e => {
       if (pickerPanel.hidden) return;
-      const shell = pickerPanel.closest('.terrarium-switcher-shell');
-      if (shell && !shell.contains(e.target)) closeTerrariumPicker({ focusTrigger: false });
+      const shell = pickerTrigger.closest('.terrarium-switcher-shell');
+      if (!pickerPanel.contains(e.target) && !shell?.contains(e.target)) closeTerrariumPicker({ focusTrigger: false });
     }, options);
   }
 

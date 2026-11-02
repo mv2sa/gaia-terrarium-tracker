@@ -284,6 +284,123 @@ test.describe('EX03 navigation five-view geometry', () => {
     expect(requests.filter(url => url.pathname === '/api/reports')).toHaveLength(0);
     expect(errors).toEqual([]);
   });
+
+  test.describe('header picker focus and reflow', () => {
+  test.use({ hasTouch: true });
+  for (const scenario of [
+    { width: 320, height: 692, scale: 2, short: true },
+    { width: 700, height: 320, scale: 1, short: true },
+    { width: 700, height: 320, scale: 2, short: true },
+    { width: 700, height: 320, scale: 2, short: true, activeLast: true },
+    { width: 1280, height: 900, scale: 2, short: false }
+  ]) test(`picker focus order and real scroll reachability ${scenario.width}x${scenario.height} text ${scenario.scale} active ${scenario.activeLast ? 'last' : 'first'}`, async ({ page }, info) => {
+    const { errors } = await fixture(page);
+    const name = 'NorthConservatoryCloudForestHabitatWithAnExceptionallyLongUnbrokenName';
+    await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      default_terrarium: enclosure.id,
+      terrariums: Array.from({ length: 24 }, (_, index) => ({ ...enclosure, name,
+        id: index ? `arbitrary-enclosure-${index}` : enclosure.id }))
+    }) }));
+    await page.route('**/api/timeline?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      terrarium_id: new URL(route.request().url()).searchParams.get('terrarium'), timezone: 'UTC', items: [],
+      sources: { camera: { status: 'ok' }, upload: { status: 'ok' }, note: { status: 'ok' } }, next_cursor: null
+    }) }));
+    const activeId = scenario.activeLast ? 'arbitrary-enclosure-23' : enclosure.id;
+    await page.setViewportSize({ width: scenario.width, height: scenario.height });
+    await page.goto(`/?tab=tab-timeline&date=2026-07-09&terrarium=${activeId}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await page.evaluate(({ scale, short }) => {
+      document.documentElement.style.fontSize = `${scale * 100}%`;
+      if (short) {
+        // A genuinely short document, not a fake viewport/scrollbar or hidden overflowing content.
+        document.querySelector('.app-layout').remove();
+        document.querySelector('#app-footer')?.remove();
+      }
+    }, scenario);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const trigger = page.locator('#terrarium-picker-trigger');
+    const panel = page.locator('#terrarium-picker-panel');
+    const logo = page.getByRole('link', { name: 'Gaia — Overview', exact: true });
+    const date = page.locator('#date-select');
+    const first = page.locator(`[data-terrarium-id="${enclosure.id}"]`);
+    const last = page.locator('[data-terrarium-id="arbitrary-enclosure-23"]');
+    const active = page.locator(`[data-terrarium-id="${activeId}"]`);
+    const initial = await page.evaluate(() => ({ scroll: scrollY, range: document.documentElement.scrollHeight - innerHeight }));
+    if (scenario.short) {
+      expect(initial.range, 'The closed fixture has little/no document scroll range').toBeLessThan(40);
+    } else {
+      expect(initial.range, 'The populated fixture has actual document scroll range').toBeGreaterThanOrEqual(20);
+    }
+    await expect(logo).toBeInViewport({ ratio: 1 });
+    await expect(trigger).toBeInViewport({ ratio: 1 });
+    await expect(date).toBeInViewport({ ratio: 1 });
+    await expect(trigger).toHaveAccessibleName(`Current enclosure ${name}`);
+    await trigger.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(active).toBeFocused();
+    await expect(active).toHaveAttribute('aria-selected', 'true');
+    expect(await page.evaluate(() => scrollY), 'Opening never forces document scrolling').toBe(initial.scroll);
+    await expectPickerNameReachable(page, active);
+    await page.keyboard.press('Tab');
+    await expect(panel).toBeHidden();
+    await expect(date).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(logo).toBeFocused();
+    await trigger.focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Shift+Tab');
+    await expect(trigger).toBeFocused();
+    await expect(panel).toBeHidden();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
+    await expect(last).toBeFocused();
+    await expectPickerNameReachable(page, last);
+    await page.keyboard.press('Home');
+    await expect(first).toBeFocused();
+    await expectPickerNameReachable(page, first);
+    await page.screenshot({ path: info.outputPath('reachable-picker.png'), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    expect(await page.evaluate(() => scrollY), 'Closing returns to the opening viewport after deliberate option traversal').toBe(initial.scroll);
+    await expect(logo).toBeInViewport({ ratio: 1 });
+    await expect(date).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('compact-header-after-close.png'), animations: 'disabled' });
+
+    await trigger.tap();
+    await page.evaluate(() => window.scrollTo(0, 80));
+    await page.evaluate(() => window.scrollTo(0, 20));
+    const followed = await panel.evaluate(el => {
+      const picker = el.getBoundingClientRect();
+      const content = [...document.querySelectorAll('.logo-container, .header-status')].map(node => node.getBoundingClientRect());
+      return { scroll: scrollY, top: picker.top, bottom: Math.max(...content.map(box => box.bottom)),
+        height: picker.height, viewport: innerHeight, range: Math.max(0, document.documentElement.scrollHeight - innerHeight) };
+    });
+    expect(followed.top, 'Scrolling up cannot detach the panel over header content').toBeGreaterThanOrEqual(followed.bottom);
+    expect(followed.height).toBeLessThanOrEqual(followed.viewport);
+    if (!scenario.short) {
+      expect(followed.scroll, 'The populated document actually scrolled down and back up').toBe(20);
+    } else {
+      expect(followed.scroll, 'The short document honors the native scroll-range clamp').toBe(Math.min(20, followed.range));
+    }
+    // Closing from outside honors the user's current scroll, subject only to the shortened document's native clamp.
+    await page.mouse.click(scenario.width - 2, 2);
+    await expect(panel).toBeHidden();
+    const closed = await page.evaluate(() => ({ scroll: scrollY, range: Math.max(0, document.documentElement.scrollHeight - innerHeight) }));
+    expect(closed.scroll).toBe(Math.min(followed.scroll, closed.range));
+    await expect(logo).toBeInViewport({ ratio: 1 });
+    await trigger.tap();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('End');
+    await page.keyboard.press(scenario.activeLast ? 'End' : 'Home');
+    await tapPickerOption(page, active);
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(logo).toBeInViewport({ ratio: 1 });
+    expect(errors).toEqual([]);
+  });
+  });
 });
 
 test('EX03 legacy upload link and expired cursor retain filter intent', async ({ page }) => {
@@ -524,6 +641,9 @@ test('EX03 Overview branded loading mark requests, decodes and paints at 1440, 3
 
 test('a fast Overview settles behind the success splash rather than forcing an extra branding screen', async ({ page }, info) => {
   await fixture(page);
+  const clockTime = new Date('2026-07-10T12:00:00Z');
+  await page.clock.install({ time: clockTime });
+  await page.clock.pauseAt(clockTime);
   await page.addInitScript(() => {
     window.overviewPaintEvidence = [];
     new MutationObserver(() => {
@@ -532,8 +652,15 @@ test('a fast Overview settles behind the success splash rather than forcing an e
     }).observe(document, { childList: true, subtree: true });
   });
   await page.goto('/?date=2026-07-10');
+  expect(await page.evaluate(() => Date.now())).toBe(clockTime.getTime());
   await expect(page.locator('.overview-card')).toHaveCount(1);
   expect(await page.evaluate(() => window.overviewPaintEvidence)).toEqual(expect.arrayContaining(['loading-mark-created', 'settled-before-handoff']));
+  await page.clock.runFor(1499);
+  await expect(page.locator('#app-loading-splash')).toBeVisible();
+  await expect(page.locator('body')).not.toHaveClass(/app-shell-ready/);
+  await page.clock.runFor(1);
+  await expect(page.locator('body')).toHaveClass(/app-shell-ready/);
+  await page.clock.runFor(240);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await expect(page.locator('.overview-card')).toBeVisible();
   await expect(page.locator('.evidence-loading-mark')).toHaveCount(0);
@@ -570,7 +697,7 @@ test('header Gaia link preserves context, native new tabs, draft cancellation, p
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const box = await link.boundingBox();
-    expect(box.width).toBe(48); expect(box.height).toBe(48);
+    expect(box.width).toBeGreaterThan(48); expect(box.height).toBeCloseTo(box.width, 2);
     await page.locator('#terrarium-picker-trigger').click();
     await expect(page.locator('#terrarium-picker-panel')).toBeVisible();
     await link.focus();
@@ -615,85 +742,288 @@ test('header Gaia link preserves context, native new tabs, draft cancellation, p
   expect(errors).toEqual([]);
 });
 
+async function expectPickerNameReachable(page, option, everyLine = false) {
+  const evidence = await option.evaluate((button, all) => {
+    const name = button.querySelector('.terrarium-picker-option-name');
+    const panel = button.closest('.terrarium-picker-panel');
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    const initial = [...range.getClientRects()];
+    const nameBox = name.getBoundingClientRect();
+    const rowBox = button.getBoundingClientRect();
+    const style = getComputedStyle(name);
+    const frameStyle = getComputedStyle(panel);
+    const border = parseFloat(frameStyle.borderTopWidth);
+    const inset = border + parseFloat(frameStyle.paddingTop);
+    const initialFrame = panel.getBoundingClientRect();
+    // If a complete row fits, scroll that whole touch target into the panel before reading it.
+    // Oversized rows are read line-by-line below, without pretending their full box can fit.
+    if (rowBox.height <= initialFrame.height - 2 * inset) {
+      if (rowBox.top < initialFrame.top + inset) panel.scrollTop += rowBox.top - initialFrame.top - inset;
+      else if (rowBox.bottom > initialFrame.bottom - inset) panel.scrollTop += rowBox.bottom - initialFrame.bottom + inset;
+    }
+    const indices = all ? initial.map((_, i) => i) : [...new Set([0, initial.length - 1])];
+    const visited = indices.map(index => {
+      let line = range.getClientRects()[index];
+      let frame = panel.getBoundingClientRect();
+      if (line.top < frame.top + border || line.bottom > frame.bottom - border) {
+        panel.scrollTop += line.top - frame.top - inset;
+      }
+      line = range.getClientRects()[index];
+      frame = panel.getBoundingClientRect();
+      const point = { x: (line.left + line.right) / 2, y: (line.top + line.bottom) / 2 };
+      return { index, point, visible: line.top >= Math.max(0, frame.top + border)
+        && line.bottom <= Math.min(innerHeight, frame.bottom - border)
+        && line.left >= frame.left + border && line.right <= frame.right - border,
+        hit: button.contains(document.elementFromPoint(point.x, point.y)), scroll: panel.scrollTop };
+    });
+    return { text: name.textContent, whiteSpace: style.whiteSpace, overflow: style.overflow, ellipsis: style.textOverflow,
+      clientWidth: name.clientWidth, scrollWidth: name.scrollWidth, clientHeight: name.clientHeight, scrollHeight: name.scrollHeight,
+      lines: initial.length, visited, rowHeight: rowBox.height, frameHeight: panel.getBoundingClientRect().height - 2 * inset,
+      ownContentFits: initial.every(line => line.top >= nameBox.top && line.bottom <= nameBox.bottom
+        && line.left >= nameBox.left && line.right <= nameBox.right) && nameBox.top >= rowBox.top && nameBox.bottom <= rowBox.bottom,
+      panelWidth: panel.scrollWidth, panelClientWidth: panel.clientWidth,
+      documentWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth,
+      horizontalOverflow: panel.scrollWidth > panel.clientWidth };
+  }, everyLine);
+  expect(evidence.whiteSpace).toBe('normal');
+  expect(evidence.overflow).toBe('visible');
+  expect(evidence.ellipsis).not.toBe('ellipsis');
+  expect(evidence.scrollWidth).toBeLessThanOrEqual(evidence.clientWidth);
+  expect(evidence.scrollHeight).toBeLessThanOrEqual(evidence.clientHeight + 1);
+  expect(evidence.ownContentFits, 'The complete name fits its own row, without clipping or line clamping').toBe(true);
+  expect(evidence.horizontalOverflow, JSON.stringify(evidence)).toBe(false);
+  expect(evidence.visited.every(line => line.visible && line.hit), JSON.stringify(evidence)).toBe(true);
+  if (evidence.rowHeight <= evidence.frameHeight) await expect(option).toBeInViewport({ ratio: 1 });
+  return evidence;
+}
+
+async function tapPickerOption(page, option) {
+  const evidence = await expectPickerNameReachable(page, option);
+  if (evidence.rowHeight <= evidence.frameHeight) await option.tap();
+  else {
+    const point = evidence.visited.at(-1).point;
+    await page.touchscreen.tap(point.x, point.y);
+  }
+}
+
 test.describe('header long-name touch geometry', () => {
   test.use({ hasTouch: true });
 
-  test('long names leave the native logo hitbox independent with and without enclosure switching', async ({ page }, info) => {
+  for (const viewport of [
+    { width: 320, height: 692 }, { width: 390, height: 900 }, { width: 700, height: 900 },
+    { width: 768, height: 900 }, { width: 769, height: 900 }, { width: 1280, height: 900 },
+    { width: 700, height: 320 }
+  ]) test(`responsive header containment, whole-target touch and picker at ${viewport.width}x${viewport.height}`, async ({ page }, info) => {
     const { errors } = await fixture(page);
     const longName = 'North Conservatory Cloud Forest Habitat With An Exceptionally Long Enclosure Name';
-    const longEnclosure = { ...enclosure, name: longName };
-    let switchable = true;
+    let scenario;
     await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
       default_terrarium: enclosure.id,
-      terrariums: switchable ? [longEnclosure, { ...longEnclosure, id: 'another-long-name-enclosure' }] : [longEnclosure]
+      terrariums: Array.from({ length: scenario.count }, (_, index) => ({ ...enclosure,
+        id: index ? `arbitrary-enclosure-${index}` : enclosure.id, name: scenario.name }))
+    }) }));
+    await page.route('**/api/timeline?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      terrarium_id: new URL(route.request().url()).searchParams.get('terrarium'), timezone: 'UTC', items: [],
+      sources: { camera: { status: 'ok' }, upload: { status: 'ok' }, note: { status: 'ok' } }, next_cursor: null
     }) }));
     const measurements = [];
-    for (const width of [320, 390, 700, 1280]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const canSwitch of [true, false]) {
-        switchable = canSwitch;
+    await page.setViewportSize(viewport);
+    for (scenario of [
+      { name: 'Fern', count: 1 }, { name: 'Fern', count: 24 },
+      { name: longName, count: 1 }, { name: longName, count: 24 },
+      { name: 'NorthConservatoryCloudForestHabitatWithAnExceptionallyLongUnbrokenName', count: 24, scale: 2 }
+    ]) {
+        const canSwitch = scenario.count > 1;
         await page.goto(`/?tab=tab-timeline&date=2026-07-09&terrarium=${enclosure.id}`);
         await expect(page.locator('#app-loading-splash')).toBeHidden();
+        await page.evaluate(scale => { document.documentElement.style.fontSize = `${(scale || 1) * 100}%`; }, scenario.scale);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const shell = page.locator('.terrarium-switcher-shell');
         if (canSwitch) await expect(shell).not.toHaveClass(/no-switch/);
         else await expect(shell).toHaveClass(/no-switch/);
-        await expect(page.locator('#terrarium-logo-name')).toHaveText(longName);
+        await expect(page.locator('#terrarium-logo-name')).toHaveText(scenario.name);
         const link = page.getByRole('link', { name: 'Gaia — Overview', exact: true });
+        const initialScroll = await page.evaluate(() => scrollY);
+        await expect(link).toBeInViewport({ ratio: 1 });
         const geometry = await link.evaluate(anchor => {
           const box = anchor.getBoundingClientRect();
           const points = [
             [1, 1], [box.width - 1, 1], [1, box.height - 1], [box.width - 1, box.height - 1],
             [box.width / 2, box.height / 2], [1, box.height / 2], [box.width - 1, box.height / 2],
             [box.width / 2, 1], [box.width / 2, box.height - 1],
-            ...[40, 46].flatMap(x => [12, 24, 36].map(y => [x, y]))
+            ...[0.1, 0.25, 0.5, 0.75, 0.9].flatMap(x => [0.1, 0.25, 0.5, 0.75, 0.9].map(y => [box.width * x, box.height * y]))
           ];
           return { width: box.width, height: box.height, points: points.map(([x, y]) => {
             const hit = document.elementFromPoint(box.x + x, box.y + y);
             return { x, y, hitsLink: anchor.contains(hit), hit: hit?.id || hit?.className || hit?.tagName };
           }) };
         });
-        measurements.push({ viewport: width, switchable: canSwitch, ...geometry });
-        expect(geometry.width).toBe(48); expect(geometry.height).toBe(48);
+        measurements.push({ viewport, ...scenario, ...geometry });
+        expect(geometry.width).toBeGreaterThan(48); expect(geometry.height).toBeCloseTo(geometry.width, 2);
         expect(geometry.points.every(point => point.hitsLink), JSON.stringify(measurements.at(-1))).toBe(true);
-        await page.screenshot({ path: info.outputPath(`header-long-name-${width}-${canSwitch ? 'switchable' : 'no-switch'}.png`), animations: 'disabled' });
+        await page.screenshot({ path: info.outputPath(`header-${scenario.count}-${scenario.name === 'Fern' ? 'short' : 'long'}-${scenario.scale || 1}.png`), animations: 'disabled' });
         if (canSwitch) {
           const trigger = page.locator('#terrarium-picker-trigger');
           await trigger.tap();
+          expect(await page.evaluate(() => scrollY), 'Opening does not scroll away the header').toBe(initialScroll);
+          await expect(link).toBeInViewport({ ratio: 1 });
+          await expect(trigger).toBeInViewport({ ratio: 1 });
           const panel = page.locator('#terrarium-picker-panel');
           await expect(panel).toBeVisible();
           const stacking = await panel.evaluate(popover => {
-            const anchor = document.getElementById('gaia-overview-link');
-            const logo = anchor.getBoundingClientRect();
+            const header = document.querySelector('.app-header').getBoundingClientRect();
             const picker = popover.getBoundingClientRect();
-            const left = Math.max(logo.left, picker.left), right = Math.min(logo.right, picker.right);
-            const top = Math.max(logo.top, picker.top), bottom = Math.min(logo.bottom, picker.bottom);
-            const overlaps = right > left && bottom > top;
-            const hit = overlaps ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2) : null;
-            return { linkLayer: Number(getComputedStyle(anchor).zIndex), pickerLayer: Number(getComputedStyle(popover).zIndex),
-              overlaps, pickerHit: overlaps ? popover.contains(hit) : null };
+            const content = [...document.querySelectorAll('.logo-container, .header-status')].map(el => el.getBoundingClientRect());
+            const overlaps = content.some(box => Math.min(box.right, picker.right) > Math.max(box.left, picker.left)
+              && Math.min(box.bottom, picker.bottom) > Math.max(box.top, picker.top));
+            return { overlaps, reflow: document.querySelector('.app-header').classList.contains('picker-reflow'),
+              contentBottom: Math.max(...content.map(box => box.bottom)), picker: picker.toJSON(), header: header.toJSON(), viewport: { width: innerWidth, height: innerHeight },
+              scrolls: popover.scrollHeight > popover.clientHeight };
           });
-          expect(stacking.linkLayer).toBeLessThan(stacking.pickerLayer);
-          if (stacking.overlaps) expect(stacking.pickerHit).toBe(true);
+          expect(stacking.overlaps, 'Picker never intersects any header content').toBe(false);
+          expect(stacking.picker.top).toBeGreaterThanOrEqual(stacking.contentBottom);
+          expect(stacking.picker.left).toBeGreaterThanOrEqual(0);
+          expect(stacking.picker.right).toBeLessThanOrEqual(stacking.viewport.width);
+          if (!stacking.reflow) {
+            expect(stacking.picker.bottom, 'The floating picker fits inside the viewport').toBeLessThanOrEqual(stacking.viewport.height);
+          } else {
+            await expect(panel).toHaveCSS('position', 'static');
+            expect(stacking.picker.bottom, 'The reflowed picker remains inside the naturally scrolling header').toBeLessThanOrEqual(stacking.header.bottom);
+          }
+          expect(stacking.picker.height).toBeLessThanOrEqual(stacking.viewport.height);
+          expect(stacking.picker.height).toBeGreaterThan(44);
+          expect(stacking.scrolls, 'Many enclosures use a bounded scrolling picker').toBe(true);
           measurements.at(-1).picker = stacking;
-          await page.screenshot({ path: info.outputPath(`header-long-name-${width}-picker-open.png`), animations: 'disabled' });
-          // A genuine option tap remains available above the raised logo and closes the picker.
-          await page.locator(`[data-terrarium-id="${enclosure.id}"]`).tap();
+          await page.screenshot({ path: info.outputPath(`header-${scenario.count}-${scenario.name === 'Fern' ? 'short' : 'long'}-${scenario.scale || 1}-picker.png`), animations: 'disabled' });
+          // Traverse the complete bounded list; Escape restores trigger focus.
+          await page.keyboard.press('End');
+          await expect(page.locator('[data-terrarium-id="arbitrary-enclosure-23"]')).toBeFocused();
+          await page.keyboard.press('Escape');
+          await expect(trigger).toBeFocused();
+          expect(await page.evaluate(() => scrollY), 'Escape preserves/returns to the opening viewport').toBe(initialScroll);
+          await expect(link).toBeInViewport({ ratio: 1 });
+          await trigger.tap();
+          // A genuine option tap closes the picker, including outside-shell click handling.
+          await tapPickerOption(page, page.locator('[data-terrarium-id="arbitrary-enclosure-1"]'));
           await expect(panel).toBeHidden();
           await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+          await expect(page.locator('#terrarium-switcher')).toHaveValue('arbitrary-enclosure-1');
+          expect(await page.evaluate(() => scrollY), 'Touch selection keeps the header in view').toBe(initialScroll);
+          await expect(link).toBeInViewport({ ratio: 1 });
+        } else {
+          await expect(page.locator('#terrarium-picker-trigger')).toBeDisabled();
+          await expect(page.locator('#terrarium-picker-trigger')).toHaveAttribute('aria-expanded', 'false');
+          await expect(page.locator('#terrarium-picker-panel')).toBeHidden();
+          await expect(page.locator('#terrarium-switcher')).toHaveValue(enclosure.id);
         }
         // A real touch near the logo's right edge must navigate, never open the enclosure picker.
-        const box = await link.boundingBox();
-        await page.touchscreen.tap(box.x + 46, box.y + 24);
+        const visibleBox = await link.boundingBox();
+        await page.touchscreen.tap(visibleBox.x + visibleBox.width - 2, visibleBox.y + visibleBox.height / 2);
         await expect(page.locator('#tab-overview')).toHaveClass(/active/);
         await expect(page.locator('#tab-overview-heading')).toBeFocused();
         await expect(page.locator('#terrarium-picker-panel')).toBeHidden();
-        expect(new URL(page.url()).searchParams.get('terrarium')).toBe(enclosure.id);
+        expect(new URL(page.url()).searchParams.get('terrarium')).toBe(canSwitch ? 'arbitrary-enclosure-1' : enclosure.id);
         expect(new URL(page.url()).searchParams.get('date')).toBe('2026-07-09');
-      }
+        // Scroll a real content surface and ensure sticky navigation cannot cover the header.
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        const scrolled = await page.evaluate(() => {
+          const header = document.querySelector('.app-header');
+          const nav = document.querySelector('.control-panel');
+          return { header: header.getBoundingClientRect().toJSON(), nav: nav.getBoundingClientRect().toJSON(),
+            headerPosition: getComputedStyle(header).position, navPosition: getComputedStyle(nav).position };
+        });
+         expect(scrolled.headerPosition, 'Short/tall headers scroll normally; other headers remain sticky').toBe(
+           viewport.height <= 500 || scrolled.header.height > viewport.height / 2 ? 'static' : 'sticky'
+         );
+         expect(scrolled.navPosition, 'Navigation follows its desktop sticky and short-screen reflow rules').toBe(
+           viewport.width >= 1025 && scrolled.headerPosition === 'sticky' ? 'sticky' : 'static'
+         );
+         if (scrolled.navPosition === 'sticky') {
+           expect(scrolled.nav.top).toBeGreaterThanOrEqual(scrolled.header.bottom);
+         } else {
+           expect(scrolled.navPosition).toBe('static');
+           expect(scrolled.nav.height, 'Nonsticky navigation stays rendered in the document').toBeGreaterThan(0);
+           await expect(page.locator('.sidebar-nav .tab-btn')).toHaveCount(5);
+         }
     }
     await info.attach('long-name-logo-hit-tests', { body: JSON.stringify(measurements), contentType: 'application/json' });
     expect(errors).toEqual([]);
   });
+
+  for (const viewport of [{ width: 320, height: 692 }, { width: 700, height: 320 }]) {
+    test(`same-prefix picker names remain fully readable and selectable at ${viewport.width}x${viewport.height} 200% text`, async ({ page }, info) => {
+      const { errors } = await fixture(page);
+      const prefix = 'NorthConservatoryCloudForestHabitat with a shared upper canopy corridor and identical keeper context '
+        + 'continuing past the west conservatory nursery and the sheltered woodland planting area to the final enclosure ';
+      const names = [prefix + 'Amber', prefix + 'Violet'];
+      const ids = [enclosure.id, 'same-prefix-sibling'];
+      await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+        default_terrarium: ids[0], terrariums: names.map((name, index) => ({ ...enclosure, id: ids[index], name }))
+      }) }));
+      await page.route('**/api/timeline?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+        terrarium_id: new URL(route.request().url()).searchParams.get('terrarium'), timezone: 'UTC', items: [],
+        sources: { camera: { status: 'ok' }, upload: { status: 'ok' }, note: { status: 'ok' } }, next_cursor: null
+      }) }));
+      await page.setViewportSize(viewport);
+      await page.goto(`/?tab=tab-overview&date=2026-07-09&terrarium=${ids[0]}`);
+      await expect(page.locator('#app-loading-splash')).toBeHidden();
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const trigger = page.locator('#terrarium-picker-trigger');
+      const panel = page.locator('#terrarium-picker-panel');
+      const options = ids.map(id => page.locator(`[data-terrarium-id="${id}"]`));
+      const originalScroll = await page.evaluate(() => scrollY);
+      await trigger.tap();
+      expect(await page.evaluate(() => scrollY)).toBe(originalScroll);
+      const records = [];
+      for (const [index, option] of options.entries()) {
+        if (index) await page.keyboard.press('ArrowDown');
+        await expect(option).toBeFocused();
+        const evidence = await expectPickerNameReachable(page, option, true);
+        expect(evidence.text).toBe(names[index]);
+        expect(evidence.lines).toBeGreaterThan(1);
+        expect(evidence.rowHeight, 'The fixture exercises a row taller than its bounded picker').toBeGreaterThan(evidence.frameHeight);
+        expect(evidence.visited).toHaveLength(evidence.lines);
+        expect(evidence.documentWidth, 'The whole chooser view has no horizontal overflow').toBeLessThanOrEqual(evidence.viewportWidth);
+        expect(evidence.visited.at(-1).scroll).toBeGreaterThan(evidence.visited[0].scroll);
+        records.push({ name: names[index], ...evidence });
+        await page.screenshot({ path: info.outputPath(`full-name-${index ? 'Violet' : 'Amber'}-suffix.png`), animations: 'disabled' });
+      }
+      const bounds = await panel.evaluate(el => {
+        const frame = el.getBoundingClientRect();
+        const content = [...document.querySelectorAll('.logo-container, .header-status')].map(node => node.getBoundingClientRect());
+        return { top: frame.top, bottom: frame.bottom, left: frame.left, right: frame.right,
+          contentBottom: Math.max(...content.map(box => box.bottom)), viewportHeight: innerHeight, viewportWidth: innerWidth };
+      });
+      expect(bounds.top).toBeGreaterThanOrEqual(bounds.contentBottom);
+      expect(bounds.bottom).toBeLessThanOrEqual(bounds.viewportHeight);
+      expect(bounds.left).toBeGreaterThanOrEqual(0);
+      expect(bounds.right).toBeLessThanOrEqual(bounds.viewportWidth);
+      // Touch the actually visible distinguishing suffix, not an offscreen row center.
+      await tapPickerOption(page, options[1]);
+      await expect(panel).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expect(page.locator('#terrarium-switcher')).toHaveValue(ids[1]);
+      await expect(trigger).toHaveAccessibleName(`Timeline & Settings enclosure ${names[1]}`);
+      expect(new URL(page.url()).searchParams.get('terrarium')).toBe(ids[1]);
+      await page.keyboard.press('ArrowDown');
+      await expect(options[1]).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect(options[0]).toBeFocused();
+      await expectPickerNameReachable(page, options[0], true);
+      await page.keyboard.press('Enter');
+      await expect(panel).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expect(page.locator('#terrarium-switcher')).toHaveValue(ids[0]);
+      await expect(trigger).toHaveAccessibleName(`Timeline & Settings enclosure ${names[0]}`);
+      expect(new URL(page.url()).searchParams.get('terrarium')).toBe(ids[0]);
+      expect(await page.evaluate(() => scrollY)).toBe(originalScroll);
+      await expect(page.getByRole('link', { name: 'Gaia — Overview', exact: true })).toBeInViewport({ ratio: 1 });
+      await info.attach('complete-picker-name-reachability', { body: JSON.stringify(records), contentType: 'application/json' });
+      expect(errors).toEqual([]);
+    });
+  }
 });
 
 test('Timeline local clocks, independent toggles and image keyboard activation stay concise', async ({ page }, info) => {

@@ -109,7 +109,9 @@ async function captureViewport(page, target, snapshotName, { pinBelowHeader = fa
   // permit observation/residents desktop/mobile refreshes; Reports/Trends remain unchanged.
   // This is not permission to regenerate other snapshots locally.
   // captured on prepared Linux x64, Node 22.22.1, Playwright 1.61.1 / Chromium 1228,
-  // en-US, America/Los_Angeles. Trends retain their canonical CI images.
+   // en-US, America/Los_Angeles. Trends retain their canonical CI images.
+   // #1027 additionally approves all six desktop/mobile captures for the larger responsive
+   // header and its below-header positioning only; chart/data content and tolerances stay unchanged.
   await expect.soft(page).toHaveScreenshot(snapshotName, {
     animations: 'disabled',
     maxDiffPixelRatio: 0.02

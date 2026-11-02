@@ -30,33 +30,51 @@ h3, h4 {
 /* ─── Header ─────────────────────────────────────────────────────────── */
 .app-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
   justify-content: space-between;
   align-items: center;
   padding: var(--space-3-5) var(--space-7);
   background: rgba(5, 13, 5, 0.6);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid rgba(76, 175, 80, 0.1);
-  position: sticky;
+  --header-position: sticky;
+  position: var(--header-position);
   top: 0;
   z-index: var(--z-sticky);
 }
 
-.logo-text {
-  position: relative;
-  margin-left: var(--space-11);
+.logo-container {
+  flex: 1 1 24rem;
+  min-width: 0;
+  min-height: 0;
+}
+
+.logo-text, .header-enclosure-context {
+  min-width: 0;
 }
 
 .header-enclosure-row {
-  position: relative;
-  display: inline-grid;
+  display: grid;
+  grid-template-columns: var(--header-brand-size) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
   align-items: center;
+}
+
+.header-enclosure-row > .app-header-brand-link { grid-row: 1 / span 2; }
+.header-enclosure-row > p { grid-column: 2; }
+
+/* Mobile gives the subtitle its own full-width row, including enlarged text. */
+@media (max-width: 768px) {
+  .header-enclosure-row > .app-header-brand-link { grid-row: 1; }
+  .header-enclosure-row > p { grid-column: 1 / -1; }
 }
 
 .gaia-overview-link {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: var(--header-brand-size);
+  height: var(--header-brand-size);
   border-radius: var(--radius-sm);
   transition: background var(--duration-fast) var(--ease-standard);
 }
@@ -65,25 +83,10 @@ h3, h4 {
   background: rgba(255, 255, 255, 0.04);
 }
 
-.app-header-brand-link {
-  position: absolute;
-  /* Keep the whole link above adjacent shell padding, but below the enclosure popover. */
-  z-index: var(--z-raised);
-  right: calc(100% + 4px);
-  top: 50%;
-  transform: translateY(-50%);
-}
-
 .app-header-brand-mark {
-  position: absolute;
-  inset: 0;
-  width: 48px;
-  height: 48px;
-}
-
-.logo-text .terrarium-switcher-shell {
-  /* Override the later full padding shorthand; the title itself is the visual anchor. */
-  padding-left: 0 !important;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .terrarium-logo-title {
@@ -92,6 +95,7 @@ h3, h4 {
 
 #terrarium-logo-name {
   color: var(--text-primary);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -111,7 +115,8 @@ h3, h4 {
 }
 
 .logo-emoji {
-  font-size: var(--text-xl);
+  flex-shrink: 0;
+  font-size: min(var(--text-xl), var(--space-8));
   line-height: 1;
   filter: drop-shadow(0 0 var(--space-2-5) rgba(57, 255, 20, 0.3));
   -webkit-text-fill-color: initial;
@@ -164,6 +169,8 @@ h3, h4 {
 
 .header-status {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: var(--space-7-5);
 }
@@ -179,7 +186,10 @@ h3, h4 {
   border: 1px solid rgba(76, 175, 80, 0.1);
 }
 
+.status-label { overflow-wrap: anywhere; min-width: 0; }
+
 .status-indicator {
+  flex-shrink: 0;
   width: var(--space-2-5);
   height: var(--space-2-5);
   border-radius: var(--radius-circle);

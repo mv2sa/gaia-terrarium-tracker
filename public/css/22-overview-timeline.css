@@ -203,7 +203,24 @@
 .lightbox-recovery .btn { min-height: var(--touch-target-min); }
 .lightbox-recovery { max-width: 60ch; margin-inline: auto; padding: var(--space-4); color: var(--text-primary); line-height: 1.6; }
 .lightbox-recovery .btn { margin-top: var(--space-3); }
+.app-header.header-scrolls, .app-header.picker-reflow,
+body:has(.header-scrolls, .picker-reflow) .control-panel { position: static; }
+:root:has(.picker-reflow) { --navigation-sticky-top: var(--space-2); }
 .app-header:has(.terrarium-picker-panel:not([hidden])) { z-index: var(--z-dropdown); }
+:root:has(.app-header.header-scrolls) { --navigation-sticky-top: var(--space-2); }
+/* Native focus/scrolling reserves sticky Settings chrome, not static short-screen chrome. */
+@media (min-height: 501px) {
+  html:has(#tab-settings.active):has(.app-header:not(.header-scrolls, .picker-reflow)) {
+    scroll-padding-top: var(--navigation-sticky-top);
+  }
+}
+@media (min-height: 501px) and (min-width: 1025px) {
+  html:has(#tab-settings.active):has(.app-header:not(.header-scrolls, .picker-reflow)) {
+    /* Include the nav's icon/label line boxes at enlarged text sizes. The normal target
+       and breathing room use the same tokens as the existing Reports scroll targets. */
+    scroll-padding-top: calc(var(--navigation-sticky-top) + max(calc(var(--touch-target-min) + var(--space-1)), calc(var(--text-base) + var(--text-sm) + var(--space-5))) + var(--space-10));
+  }
+}
 .view-overview .main-content, .main-content .tab-contents, #tab-overview, #tab-timeline { min-width: 0; }
 .timeline-toolbar-actions { flex-wrap: wrap; }
 
@@ -212,7 +229,9 @@
 }
 
 @media (max-height: 500px) {
-  .app-header, .control-panel { position: static; }
+  .app-header { --header-position: static; }
+  .control-panel { position: static; }
+  :root { --navigation-sticky-top: var(--space-2); }
 }
 
 @media (max-width: 600px) {

@@ -138,12 +138,16 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
 
     const backupExportStagingDir = env.BACKUP_EXPORT_STAGING_DIR || path.join(workspaceDir, 'backup-export-staging');
     const backupRestoreStagingDir = env.BACKUP_RESTORE_STAGING_DIR || path.join(workspaceDir, 'backup-restore-staging');
+    const mediaQualityCacheDir = env.MEDIA_QUALITY_CACHE_DIR || path.join(workspaceDir, 'media-quality-cache');
 
     if (!isWithinWorkspace(workspaceDir, backupExportStagingDir)) {
       return reject(new Error(`Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace: ${backupExportStagingDir}`));
     }
     if (!isWithinWorkspace(workspaceDir, backupRestoreStagingDir)) {
       return reject(new Error(`Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace: ${backupRestoreStagingDir}`));
+    }
+    if (!isWithinWorkspace(workspaceDir, mediaQualityCacheDir)) {
+      return reject(new Error(`Cannot override MEDIA_QUALITY_CACHE_DIR to path outside workspace: ${mediaQualityCacheDir}`));
     }
 
     // Sibling authority and installation roots must be explicitly isolated inside workspaceDir
@@ -218,7 +222,8 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
       GITHUB_MODELS_TOKEN: '',
       ...env,
       BACKUP_EXPORT_STAGING_DIR: backupExportStagingDir,
-      BACKUP_RESTORE_STAGING_DIR: backupRestoreStagingDir
+      BACKUP_RESTORE_STAGING_DIR: backupRestoreStagingDir,
+      MEDIA_QUALITY_CACHE_DIR: mediaQualityCacheDir
     };
 
     const child = spawn(process.execPath, [
@@ -366,6 +371,7 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
                       timelapseDir,
                       backupExportStagingDir,
                       backupRestoreStagingDir,
+                      mediaQualityCacheDir,
                       getOutput: () => output,
                       getPostReadinessExit: () => postReadinessExit,
                       getDiagnostics: () => diagnosticCollector.getDiagnostics()
@@ -407,12 +413,16 @@ function spawnSingleAttempt({ port, baseURL, notesDir, timelapseDir, workspaceDi
 async function spawnWorkerServer({ notesDir, timelapseDir, workspaceDir, getPort = getFreePort, totalBudgetMs = 25000, env = {} }) {
   const exportDir = env.BACKUP_EXPORT_STAGING_DIR || (workspaceDir ? path.join(workspaceDir, 'backup-export-staging') : null);
   const restoreDir = env.BACKUP_RESTORE_STAGING_DIR || (workspaceDir ? path.join(workspaceDir, 'backup-restore-staging') : null);
+  const cacheDir = env.MEDIA_QUALITY_CACHE_DIR || (workspaceDir ? path.join(workspaceDir, 'media-quality-cache') : null);
 
   if (exportDir && !isWithinWorkspace(workspaceDir, exportDir)) {
     throw new Error('Cannot override BACKUP_EXPORT_STAGING_DIR to path outside workspace.');
   }
   if (restoreDir && !isWithinWorkspace(workspaceDir, restoreDir)) {
     throw new Error('Cannot override BACKUP_RESTORE_STAGING_DIR to path outside workspace.');
+  }
+  if (cacheDir && !isWithinWorkspace(workspaceDir, cacheDir)) {
+    throw new Error('Cannot override MEDIA_QUALITY_CACHE_DIR to path outside workspace.');
   }
 
   const budgetMs = Number.isSafeInteger(totalBudgetMs) && totalBudgetMs > 0 ? Math.min(25000, totalBudgetMs) : 25000;
@@ -708,6 +718,7 @@ async function smokeServerWorkerFixture({}, use, workerInfo) {
       timelapseDir,
       backupExportStagingDir: serverInfo.backupExportStagingDir,
       backupRestoreStagingDir: serverInfo.backupRestoreStagingDir,
+      mediaQualityCacheDir: serverInfo.mediaQualityCacheDir,
       child,
       serverPid,
       instanceToken: serverInfo.instanceToken,

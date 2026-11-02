@@ -58,13 +58,13 @@ describe('feature control ownership and binding contracts', () => {
             <option value="gaia">Gaia</option>
             <option value="terra">Terra</option>
           </select>
+        </div>
           <div id="terrarium-picker-panel" hidden>
             <div id="terrarium-picker-list">
               <button type="button" data-terrarium="gaia">Gaia</button>
               <button type="button" data-terrarium="terra">Terra</button>
             </div>
           </div>
-        </div>
         <button id="btn-remove-terrarium" type="button">Remove Enclosure</button>
       `;
     });
@@ -106,10 +106,18 @@ describe('feature control ownership and binding contracts', () => {
       expect(panel.hidden).toBe(false);
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
 
+      // Panel is a sibling, not part of the title shell. Its own clicks are inside.
+      panel.querySelector('button').click();
+      expect(panel.hidden).toBe(false);
+      trigger.click();
+      expect(panel.hidden).toBe(true);
+      trigger.click();
+
       // Escape on panel closes picker
       const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
       panel.dispatchEvent(escEvent);
       expect(panel.hidden).toBe(true);
+      expect(document.activeElement).toBe(trigger);
 
       // Keydown ArrowDown on trigger opens picker
       const downEvent = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
@@ -211,6 +219,65 @@ describe('feature control ownership and binding contracts', () => {
       const panel = document.getElementById('terrarium-picker-panel');
       trigger.click();
       expect(panel.hidden).toBe(true);
+    });
+
+    it('measures responsive header geometry for sticky navigation and releases its observer on abort', () => {
+      const header = document.createElement('header');
+      header.className = 'app-header';
+      document.body.prepend(header);
+      let height = 120;
+      vi.spyOn(header, 'getBoundingClientRect').mockImplementation(() => ({ height, bottom: height }));
+      const disconnect = vi.fn();
+      const observe = vi.fn();
+      let update;
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback) { update = callback; }
+        observe = observe;
+        disconnect = disconnect;
+      });
+      bindTerrariumManagerControls(createAppContext({ state: appState, deps: { document } }), {}, { signal: abortController.signal });
+      expect(observe).toHaveBeenCalledWith(header);
+      expect(document.documentElement.style.getPropertyValue('--app-header-height')).toBe('120px');
+      height = 160;
+      update();
+      expect(document.documentElement.style.getPropertyValue('--app-header-height')).toBe('160px');
+      const write = vi.spyOn(document.documentElement.style, 'setProperty');
+      update();
+      document.dispatchEvent(new Event('scroll'));
+      expect(write).not.toHaveBeenCalled();
+      height = window.innerHeight;
+      update();
+      expect(header.classList.contains('header-scrolls')).toBe(true);
+      abortController.abort();
+      expect(disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not create an observer or bind controls with an already-aborted signal', () => {
+      const header = document.createElement('header');
+      header.className = 'app-header';
+      document.body.prepend(header);
+      const constructor = vi.fn();
+      vi.stubGlobal('ResizeObserver', constructor);
+      abortController.abort();
+      bindTerrariumManagerControls(createAppContext({ state: appState, deps: { document } }), {}, { signal: abortController.signal });
+      expect(constructor).not.toHaveBeenCalled();
+      document.getElementById('terrarium-picker-trigger').click();
+      expect(document.getElementById('terrarium-picker-panel').hidden).toBe(true);
+    });
+
+    it('measures the injected document and disconnects its own window observer', () => {
+      const frame = document.createElement('iframe');
+      document.body.appendChild(frame);
+      const injected = frame.contentDocument;
+      injected.body.innerHTML = '<header class="app-header"></header>';
+      vi.spyOn(injected.querySelector('header'), 'getBoundingClientRect').mockReturnValue({ height: 101, bottom: 101 });
+      const disconnect = vi.fn();
+      injected.defaultView.ResizeObserver = class { observe() {} disconnect = disconnect; };
+      const controller = new injected.defaultView.AbortController();
+      bindTerrariumManagerControls(createAppContext({ state: appState, deps: { document: injected } }), {}, { signal: controller.signal });
+      expect(injected.documentElement.style.getPropertyValue('--app-header-height')).toBe('101px');
+      controller.abort();
+      expect(disconnect).toHaveBeenCalledTimes(1);
     });
   });
 

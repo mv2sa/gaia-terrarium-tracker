@@ -4,17 +4,16 @@ const { chromium, expect, test } = require('./smoke-server-fixture');
 const FIRST_PAINT_CANVAS = 'rgb(5, 13, 5)';
 const FIRST_PAINT_TEXT = 'rgb(241, 248, 241)';
 const HEADER_VIEWPORTS = [
-  { name: 'minimum mobile', width: 320, height: 692, mobile: true },
-  { name: 'mobile', width: 390, height: 844, mobile: true },
-  { name: 'desktop breakpoint', width: 769, height: 900, titleLeft: 72, headerHeight: 91.59375 },
-  { name: 'desktop', width: 1280, height: 900, titleLeft: 72, headerHeight: 91.59375 },
-  { name: 'wide desktop', width: 1440, height: 1000, titleLeft: 72, headerHeight: 91.59375 }
+  { name: 'minimum mobile', width: 320, height: 692 },
+  { name: 'mobile', width: 390, height: 844 },
+  { name: 'tablet', width: 700, height: 900 },
+  { name: 'mobile breakpoint', width: 768, height: 900 },
+  { name: 'desktop breakpoint', width: 769, height: 900 },
+  { name: 'desktop', width: 1280, height: 900 },
+  { name: 'short landscape', width: 700, height: 320 }
 ];
 const LONG_ENCLOSURE_NAME = 'North Conservatory Cloud Forest Habitat With An Exceptionally Long Enclosure Name';
 const SHORT_ENCLOSURE_NAME = 'Gaia';
-const MOBILE_HEADER_CONTENT_EDGE = 20;
-// The white-X reference is 117px from the left in an 898px-wide screenshot.
-const MOBILE_BRAND_MARK_ANCHOR_RATIO = 117 / 898;
 
 function rectanglesIntersect(first, second) {
   return !(
@@ -38,132 +37,84 @@ async function setHeaderSwitcherState(page, { name, switchable }) {
   }, { enclosureName: name, isSwitchable: switchable });
 }
 
-async function loadResponsiveHeaderSource(page) {
-  await page.evaluate(() => new Promise((resolve, reject) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = '/css/06-observations-timeline.css?header-responsive-source';
-    link.dataset.headerResponsiveSource = '';
-    link.onload = resolve;
-    link.onerror = () => reject(new Error('Unable to load the responsive header source partial'));
-    document.head.appendChild(link);
-  }));
-}
-
-async function expectHeaderBrandGeometry(page, viewport, { name, switchable }) {
+async function expectHeaderBrandGeometry(page, viewport, { name, switchable, textScale = 1, date = false, status = true }) {
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
   await page.evaluate(() => window.dispatchEvent(new Event('resize')));
   await setHeaderSwitcherState(page, { name, switchable });
+  await page.evaluate(({ textScale, date, status }) => {
+    document.documentElement.style.fontSize = `${textScale * 100}%`;
+    document.querySelector('.date-picker-container').hidden = !date;
+    document.querySelector('.status-item').hidden = !status;
+    window.scrollTo(0, 0);
+  }, { textScale, date, status });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.locator('.app-header')).toBeVisible();
-  await expect(page.locator('.app-header-brand-mark')).toHaveCSS('width', '48px');
-  await expect(page.locator('.app-header-brand-mark')).toHaveCSS('height', '48px');
-  if (name === LONG_ENCLOSURE_NAME) {
-    await expect(page.locator('#terrarium-logo-name')).toHaveCSS('overflow', 'hidden');
-    await expect(page.locator('#terrarium-logo-name')).toHaveCSS('text-overflow', 'ellipsis');
-    await expect(page.locator('#terrarium-logo-name')).toHaveCSS('white-space', 'nowrap');
-  }
-
+  await expect(page.locator('#terrarium-logo-name')).toHaveCSS('overflow', 'hidden');
+  await expect(page.locator('#terrarium-logo-name')).toHaveCSS('white-space', 'nowrap');
+  await expect(page.locator('#terrarium-logo-name')).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(page.locator('#terrarium-picker-trigger')).toHaveAccessibleName(`Timeline & Settings enclosure ${name}`);
   const layout = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
     const header = document.querySelector('.app-header');
     const mark = document.querySelector('.app-header-brand-mark');
-    const name = document.querySelector('#terrarium-logo-name');
-    const emojiRect = rect('.logo-emoji');
-    const nameRect = rect('#terrarium-logo-name');
     const headerRect = header.getBoundingClientRect();
-    const headerHeightWithMark = headerRect.height;
-    const visibleTitle = {
-      left: Math.min(emojiRect.left, nameRect.left),
-      right: Math.max(emojiRect.right, nameRect.right),
-      top: Math.min(emojiRect.top, nameRect.top),
-      bottom: Math.max(emojiRect.bottom, nameRect.bottom)
-    };
-    visibleTitle.center = (visibleTitle.left + visibleTitle.right) / 2;
-    const switcherShell = rect('.terrarium-switcher-shell');
-    switcherShell.center = (switcherShell.left + switcherShell.right) / 2;
-    const result = {
+    return {
       viewportWidth: window.innerWidth,
       header: headerRect.toJSON(),
       headerPaddingLeft: parseFloat(getComputedStyle(header).paddingLeft),
-      headerHeightWithMark,
       mark: rect('.app-header-brand-mark'),
+      link: rect('#gaia-overview-link'),
       title: rect('.terrarium-logo-title'),
-      visibleTitle,
       switcher: rect('#terrarium-picker-trigger'),
-      switcherShell,
+      switcherShell: rect('.terrarium-switcher-shell'),
       branding: rect('.logo-container'),
-      status: rect('.header-status'),
-      logoTextMarginLeft: getComputedStyle(document.querySelector('.logo-text')).marginLeft,
+      content: ['.terrarium-switcher-label', '.logo-emoji', '#terrarium-logo-name', '.terrarium-picker-chevron', '.logo-text p', '.status-item', '#date-select']
+        .filter(selector => document.querySelector(selector).getClientRects().length).map(rect),
+      nameWidth: document.querySelector('#terrarium-logo-name').clientWidth,
+      nameScrollWidth: document.querySelector('#terrarium-logo-name').scrollWidth,
+      nameFontSize: parseFloat(getComputedStyle(document.querySelector('#terrarium-logo-name')).fontSize),
       markPosition: getComputedStyle(mark).position,
-      nameClientWidth: name.clientWidth,
-      nameScrollWidth: name.scrollWidth,
-      titleEllipsized: name.scrollWidth > name.clientWidth,
+      linkPosition: getComputedStyle(document.querySelector('#gaia-overview-link')).position,
       pageOverflows: document.documentElement.scrollWidth > document.documentElement.clientWidth
     };
-    mark.style.display = 'none';
-    result.headerHeightWithoutMark = header.getBoundingClientRect().height;
-    mark.style.removeProperty('display');
-    return result;
   });
 
   expect(layout.viewportWidth, `${viewport.name}: viewport width`).toBe(viewport.width);
-  expect(layout.mark.width, `${viewport.name}: mark width`).toBe(48);
-  expect(layout.mark.height, `${viewport.name}: mark height`).toBe(48);
-  expect(layout.markPosition, `${viewport.name}: mark stays out of flow`).toBe('absolute');
-  expect(layout.headerHeightWithMark, `${viewport.name}: header height`).toBeCloseTo(layout.headerHeightWithoutMark, 3);
+  expect(layout.mark.width, `${viewport.name}: noticeably larger mark`).toBeGreaterThan(48);
+  expect(layout.mark.height).toBeCloseTo(layout.mark.width, 2);
+  expect(layout.link.width).toBeCloseTo(layout.mark.width, 2);
+  expect(layout.link.height).toBeCloseTo(layout.mark.height, 2);
+  expect(layout.markPosition).toBe('static');
+  expect(layout.linkPosition).toBe('static');
   expect(layout.pageOverflows, `${viewport.name}: horizontal overflow`).toBe(false);
+  expect(layout.header.height, `${viewport.name}: compact header fits the viewport`).toBeLessThanOrEqual(viewport.height);
+  if (viewport.width === 320) {
+    expect(layout.header.height, JSON.stringify({ message: 'Minimum-width header leaves at least half the screen for navigation/content', name, textScale, layout })).toBeLessThanOrEqual(viewport.height / 2);
+  }
+  expect(layout.nameWidth, 'Readable name prefix is retained beside emoji/chevron').toBeGreaterThanOrEqual(2 * layout.nameFontSize);
+  if (name !== SHORT_ENCLOSURE_NAME) expect(layout.nameScrollWidth).toBeGreaterThan(layout.nameWidth);
   expect(rectanglesIntersect(layout.mark, layout.switcher), `${viewport.name}: mark/switcher intersection`).toBe(false);
-  expect(rectanglesIntersect(layout.mark, layout.status), `${viewport.name}: mark/status intersection`).toBe(false);
-  if (!viewport.mobile) {
-    expect(layout.logoTextMarginLeft, `${viewport.name}: branding text gutter`).toBe('44px');
-    expect(layout.visibleTitle.left, `${viewport.name}: desktop title anchor`).toBeCloseTo(viewport.titleLeft, 3);
-    expect(layout.visibleTitle.left - layout.mark.right, `${viewport.name}: mark-to-visible-title gap`).toBeCloseTo(4, 3);
-    layout.markToVisibleTitleGap = layout.visibleTitle.left - layout.mark.right;
-    expect(layout.headerHeightWithMark, `${viewport.name}: unchanged desktop header height`).toBeCloseTo(viewport.headerHeight, 3);
-    expect(rectanglesIntersect(layout.branding, layout.status), `${viewport.name}: branding/status intersection`).toBe(false);
-  } else {
-    const brandingCenter = (layout.branding.left + layout.branding.right) / 2;
-    layout.centerDelta = layout.visibleTitle.center - brandingCenter;
-    layout.switcherCenterDelta = layout.switcherShell.center - brandingCenter;
-    layout.leftTitleLane = layout.visibleTitle.left - layout.branding.left;
-    layout.rightTitleLane = layout.branding.right - layout.visibleTitle.right;
-    layout.markToVisibleTitleGap = layout.visibleTitle.left - layout.mark.right;
-    const headerContentLeft = layout.header.left + layout.headerPaddingLeft;
-    const markCenter = (layout.mark.left + layout.mark.right) / 2;
-    const expectedMarkCenter = viewport.width * MOBILE_BRAND_MARK_ANCHOR_RATIO;
-    expect(layout.logoTextMarginLeft, `${viewport.name}: removed mobile displacement`).toBe('0px');
-    expect(layout.visibleTitle.center, `${viewport.name}: visible title center`).toBeCloseTo(brandingCenter, 0);
-    expect(layout.switcherShell.center, `${viewport.name}: switcher shell center`).toBeCloseTo(brandingCenter, 0);
-    expect(layout.visibleTitle.center, `${viewport.name}: title centered in viewport`).toBeCloseTo(viewport.width / 2, 0);
-    expect(layout.switcherShell.center, `${viewport.name}: shell centered in viewport`).toBeCloseTo(viewport.width / 2, 0);
-    expect(headerContentLeft, `${viewport.name}: mobile header content edge`).toBeCloseTo(MOBILE_HEADER_CONTENT_EDGE, 3);
-    expect(layout.branding.left, `${viewport.name}: branding follows header edge`).toBeCloseTo(headerContentLeft, 3);
-    expect(markCenter, `${viewport.name}: mark follows the 13% viewport anchor`).toBeCloseTo(expectedMarkCenter, 0);
-    expect(layout.mark.left, `${viewport.name}: full mark stays inside the viewport`).toBeGreaterThanOrEqual(0);
-    expect(layout.mark.right, `${viewport.name}: mark stays inside the viewport`).toBeLessThanOrEqual(viewport.width);
-    expect(rectanglesIntersect(layout.mark, layout.visibleTitle), `${viewport.name}: mark/title intersection`).toBe(false);
-    expect(layout.markToVisibleTitleGap, `${viewport.name}: mark/title clearance`).toBeGreaterThan(0);
-    expect(layout.leftTitleLane, `${viewport.name}: left title lane`).toBeGreaterThanOrEqual(52);
-    expect(layout.rightTitleLane, `${viewport.name}: right title lane`).toBeGreaterThanOrEqual(52);
-    if (name === LONG_ENCLOSURE_NAME) {
-      expect(layout.titleEllipsized, `${viewport.name}: long name ellipsis`).toBe(true);
-    } else {
-      expect(layout.titleEllipsized, `${viewport.name}: short name remains complete`).toBe(false);
+  for (const content of layout.content) {
+    expect(rectanglesIntersect(layout.link, content), `${viewport.name}: independent logo/content`).toBe(false);
+    expect(content.left).toBeGreaterThanOrEqual(layout.header.left);
+    expect(content.right).toBeLessThanOrEqual(layout.header.right);
+    expect(content.top).toBeGreaterThanOrEqual(layout.header.top);
+    expect(content.bottom).toBeLessThanOrEqual(layout.header.bottom);
+  }
+  for (let first = 0; first < layout.content.length; first++) {
+    for (let second = first + 1; second < layout.content.length; second++) {
+      expect(rectanglesIntersect(layout.content[first], layout.content[second]), `${viewport.name}: header copy/controls do not overlap`).toBe(false);
     }
-    if (!switchable) {
-      expect(layout.switcherShell.width, `${viewport.name}: no-switch shell has no chevron padding`)
-        .toBeCloseTo(layout.visibleTitle.right - layout.visibleTitle.left, 3);
-    } else {
-      expect(layout.switcher.left, `${viewport.name}: touch trigger starts with the visible title`)
-        .toBeLessThanOrEqual(layout.visibleTitle.left);
-      expect(layout.switcher.right, `${viewport.name}: touch trigger contains the visible title`)
-        .toBeGreaterThanOrEqual(layout.visibleTitle.right);
-    }
-    const statusClearance = layout.status.top - layout.branding.bottom;
-    expect(statusClearance, `${viewport.name}: stacked branding/status clearance`).toBeGreaterThan(0);
-    expect(statusClearance, `${viewport.name}: preserved vertical clearance`).toBeCloseTo(15, 3);
-    layout.statusClearance = statusClearance;
+  }
+  expect(layout.link.left).toBeGreaterThanOrEqual(layout.header.left + layout.headerPaddingLeft);
+  expect(layout.link.right).toBeLessThanOrEqual(layout.header.right);
+  expect(layout.link.top).toBeGreaterThanOrEqual(layout.header.top);
+  expect(layout.link.bottom).toBeLessThanOrEqual(layout.header.bottom);
+  expect(layout.switcherShell.left).toBeGreaterThan(layout.link.right);
+  expect(layout.switcher.height).toBeGreaterThanOrEqual(44);
+  if (switchable) {
+    expect(layout.switcher.left).toBeLessThanOrEqual(layout.title.left);
+    expect(layout.switcher.right).toBeGreaterThanOrEqual(layout.title.right);
   }
   return layout;
 }
@@ -183,6 +134,15 @@ test('mobile app keeps a dark canvas while index.css is delayed', async ({}, tes
     isMobile: true,
     hasTouch: true
   });
+  await context.route('**/api/terrariums', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      scope: 'real',
+      default_terrarium: 'gaia',
+      terrariums: [{ id: 'gaia', name: SHORT_ENCLOSURE_NAME }],
+      needs_setup: false
+    })
+  }));
   await context.route('https://fonts.googleapis.com/**', route => route.fulfill({
     contentType: 'text/css',
     body: ''
@@ -236,20 +196,24 @@ test('mobile app keeps a dark canvas while index.css is delayed', async ({}, tes
     await expect(page.locator('.app-header')).toBeVisible();
     await expect(page.locator('.app-header-brand-mark')).toBeVisible();
     await expect(page.locator('.app-header-brand-mark')).toHaveAttribute('src', '/assets/brand/gaia-compact.svg');
-    await loadResponsiveHeaderSource(page);
-    await expect(page.locator('link[data-header-responsive-source]')).toHaveAttribute(
-      'href',
-      '/css/06-observations-timeline.css?header-responsive-source'
-    );
+    // Test the single production-built cascade, never a partial injected above later overrides.
+    const localStylesheets = await page.locator('link[rel="stylesheet"]').evaluateAll(links => links
+      .filter(link => new URL(link.href).origin === location.origin).map(link => link.getAttribute('href')));
+    expect(localStylesheets).toEqual(['index.css']);
+    await expect(page.locator('#tab-overview')).toHaveClass(/active/);
+    await expect(page.locator('.tab-btn[data-tab="tab-overview"]')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('body')).toHaveClass(/view-overview/);
+    await expect(page.locator('#terrarium-switcher-label')).toHaveText('Timeline & Settings enclosure');
     const geometryResults = [];
-    const mobileScenarios = [
-      { name: LONG_ENCLOSURE_NAME, switchable: true },
-      { name: LONG_ENCLOSURE_NAME, switchable: false },
-      { name: SHORT_ENCLOSURE_NAME, switchable: true },
-      { name: SHORT_ENCLOSURE_NAME, switchable: false }
-    ];
     for (const viewport of HEADER_VIEWPORTS) {
-      const scenarios = viewport.mobile ? mobileScenarios : [{ name: 'Smoke Enclosure', switchable: true }];
+      const scenarios = [
+        { name: SHORT_ENCLOSURE_NAME, switchable: true, date: true },
+        { name: SHORT_ENCLOSURE_NAME, switchable: false, status: false },
+        { name: LONG_ENCLOSURE_NAME, switchable: true, date: true },
+        { name: LONG_ENCLOSURE_NAME, switchable: false },
+        { name: 'NorthConservatoryCloudForestHabitatWithAnExceptionallyLongUnbrokenName', switchable: true, textScale: 2, date: true },
+        { name: LONG_ENCLOSURE_NAME, switchable: false, textScale: 2, status: false, date: true }
+      ];
       for (const scenario of scenarios) {
         geometryResults.push({
           viewport: viewport.name,
@@ -260,6 +224,7 @@ test('mobile app keeps a dark canvas while index.css is delayed', async ({}, tes
       }
     }
     console.info('Header geometry:', JSON.stringify(geometryResults));
+    await testInfo.attach('responsive-header-geometry', { body: JSON.stringify(geometryResults), contentType: 'application/json' });
     await expect(page.locator('body')).toHaveCSS('background-color', FIRST_PAINT_CANVAS);
   } finally {
     releaseCss?.();

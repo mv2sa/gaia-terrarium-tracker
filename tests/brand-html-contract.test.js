@@ -64,7 +64,7 @@ describe('Gaia browser identity contract', () => {
     expect(criticalStyle.textContent).not.toMatch(/#app-loading-splash-mark\s*\{[^}]*72px/);
   });
 
-  test('main app header uses one native Overview link with a decorative 48px compact mark outside the picker', () => {
+  test('main app header uses one native Overview link with a larger decorative compact mark outside the picker', () => {
     const html = read('public/index.html');
     const dom = new JSDOM(html);
     const doc = dom.window.document;
@@ -80,12 +80,15 @@ describe('Gaia browser identity contract', () => {
     const brandImg = overviewLink.querySelector('img.app-header-brand-mark');
     expect(brandImg).not.toBeNull();
     expect(brandImg.getAttribute('src')).toBe('/assets/brand/gaia-compact.svg');
-    expect(brandImg.getAttribute('width')).toBe('48');
-    expect(brandImg.getAttribute('height')).toBe('48');
+    expect(Number(brandImg.getAttribute('width'))).toBeGreaterThan(48);
+    expect(brandImg.getAttribute('height')).toBe(brandImg.getAttribute('width'));
+    expect(brandImg.getAttribute('alt')).toBe('');
     expect(brandImg.getAttribute('aria-hidden')).toBe('true');
 
-    // Structural relationship: overview link sits immediately before switcher shell
-    const switcher = overviewLink.nextElementSibling;
+    // Independent in-flow columns: mark beside the complete enclosure context.
+    const context = overviewLink.nextElementSibling;
+    expect(context.classList.contains('header-enclosure-context')).toBe(true);
+    const switcher = context.querySelector('.terrarium-switcher-shell');
     expect(switcher).not.toBeNull();
     expect(switcher.classList.contains('terrarium-switcher-shell')).toBe(true);
 
@@ -95,6 +98,12 @@ describe('Gaia browser identity contract', () => {
     expect(trigger).not.toBeNull();
     expect(trigger.getAttribute('aria-labelledby')).toContain('terrarium-switcher-label');
     expect(trigger.getAttribute('aria-labelledby')).toContain('terrarium-logo-name');
+    const panel = doc.querySelector('#terrarium-picker-panel');
+    expect(panel.parentElement).toBe(header);
+    expect(panel.previousElementSibling.classList.contains('logo-container')).toBe(true);
+    expect(panel.nextElementSibling.classList.contains('header-status')).toBe(true);
+    expect(panel.querySelector('#terrarium-picker-list').getAttribute('role')).toBe('listbox');
+    expect(panel.hidden).toBe(true);
   });
 
   test('style guide declares the favicon and exact three-tier identity samples', () => {
@@ -119,13 +128,14 @@ describe('Gaia browser identity contract', () => {
     const full192 = doc.querySelector('img[src="/assets/brand/gaia-full.svg"][width="192"][height="192"]');
     const compact160 = doc.querySelector('img[src="/assets/brand/gaia-compact.svg"][width="160"][height="160"]');
     const compact64 = doc.querySelector('img[src="/assets/brand/gaia-compact.svg"][width="64"][height="64"]');
-    const compact48 = doc.querySelector('img[src="/assets/brand/gaia-compact.svg"][width="48"][height="48"]');
+    const headerMark = doc.querySelector('.gaia-overview-link img[src="/assets/brand/gaia-compact.svg"]');
     const micro16 = doc.querySelector('img[src="/assets/brand/gaia-micro.svg"][width="16"][height="16"]');
 
     expect(full192).not.toBeNull();
     expect(compact160).not.toBeNull();
     expect(compact64).not.toBeNull();
-    expect(compact48).not.toBeNull();
+    expect(Number(headerMark.getAttribute('width'))).toBeGreaterThan(48);
+    expect(headerMark.getAttribute('height')).toBe(headerMark.getAttribute('width'));
     expect(micro16).not.toBeNull();
 
     // Rejection of non-canonical scale variants

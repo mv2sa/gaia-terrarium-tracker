@@ -39,21 +39,23 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-secondary);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
 }
 
 .terrarium-switcher-shell {
   position: relative;
   display: inline-grid;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--touch-target-min);
   align-items: center;
   margin: 0;
-  padding: var(--space-0-5) var(--space-6-5) var(--space-0-5) var(--space-2);
+  padding: var(--space-0-5) calc(var(--text-base) + var(--space-4)) var(--space-0-5) 0;
 }
 
 .terrarium-switcher-label.no-switch,
 .terrarium-switcher-shell.no-switch .terrarium-picker-chevron,
-.terrarium-switcher-shell.no-switch .terrarium-select-switcher,
-.terrarium-switcher-shell.no-switch .terrarium-picker-panel {
+.terrarium-switcher-shell.no-switch .terrarium-select-switcher {
   display: none;
 }
 
@@ -83,6 +85,8 @@
   background: transparent;
   cursor: default;
 }
+
+.terrarium-switcher-shell.no-switch { padding-right: 0; }
 
 .terrarium-logo-title {
   display: flex;
@@ -121,23 +125,34 @@
 }
 
 .terrarium-picker-panel {
+  /* Owned by the header, anchored below its complete context/status/date row. */
   position: absolute;
-  top: calc(100% + var(--space-1));
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(100% + var(--space-2));
+  left: var(--space-5);
   z-index: var(--z-dropdown);
-  width: min(var(--dropdown-panel-width), calc(100vw - var(--space-4)));
+  width: min(var(--dropdown-panel-width), calc(100vw - var(--space-10)));
+  max-height: calc(100dvh - var(--app-header-height, 0px) - var(--space-4));
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
   border-color: rgba(158, 210, 123, 0.26);
   background: rgba(16, 25, 20, 0.94);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+  /* Geometry must settle immediately when text reflows or a short header scrolls. */
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.app-header.picker-reflow .terrarium-picker-panel {
+  position: static;
+  order: 2;
+  flex: 1 1 100%;
+  width: 100%;
+  max-height: max(var(--picker-option-height, var(--touch-target-min)), min(50dvh, calc(100dvh - var(--app-header-height) - var(--space-4))));
 }
 
 .terrarium-picker-list {
   display: grid;
   gap: var(--space-1);
-  max-height: 60vh;
-  overflow: auto;
 }
 
 .terrarium-picker-option {
@@ -154,6 +169,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+  scroll-margin-block: var(--space-2);
 }
 
 .terrarium-picker-option:hover,
@@ -174,7 +190,7 @@
   height: var(--space-8);
   border-radius: var(--radius-circle);
   background: rgba(158, 210, 123, 0.12);
-  font-size: var(--text-lg);
+  font-size: min(var(--text-lg), var(--space-6));
 }
 
 .terrarium-picker-option-copy {
@@ -184,6 +200,8 @@
 }
 
 .terrarium-picker-option-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
   color: var(--text-primary);
   font-weight: 700;
 }
@@ -194,16 +212,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (max-width: 720px) {
-  .terrarium-switcher-shell {
-    max-width: 78vw;
-  }
-
-  .terrarium-picker-panel {
-    width: min(var(--dropdown-panel-width), 88vw);
-  }
 }
 
 /* Capability-gated controls are a distinct, still-clickable state (the tab/section opens its
