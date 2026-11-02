@@ -36,9 +36,8 @@ test.describe('Smoke server failure-only observability and liveness diagnostics'
 
     // 2. Process liveness checks
     expect(isPidAlive(smokeServer.child.pid)).toBe(true);
-    if (smokeServer.serverPid) {
-      expect(isPidAlive(smokeServer.serverPid)).toBe(true);
-    }
+    expect(Number.isSafeInteger(smokeServer.serverPid)).toBe(true);
+    expect(isPidAlive(smokeServer.serverPid)).toBe(true);
 
     // 3. Post-readiness exit is null while server is running
     expect(smokeServer.getPostReadinessExit()).toBeNull();
@@ -480,7 +479,7 @@ test.describe('Smoke server failure-only observability and liveness diagnostics'
     }
   });
 
-  test('nested Playwright report proves pre-readiness fixture-setup error includes safe diagnostic and excludes sentinels', async () => {
+  test('nested Playwright report proves pre-readiness fixture-setup error includes safe diagnostic and excludes sentinels', async ({}, testInfo) => {
     const INJECTED_VAL = 'invalid-source-sentinel-value-12345';
     const INJECTED_PATH = '/sensitive/internal/keys/token.json';
     const INJECTED_CRED = 'super-secret-credential-sentinel-abcdef';
@@ -489,9 +488,13 @@ test.describe('Smoke server failure-only observability and liveness diagnostics'
     const childSpecPath = path.resolve(__dirname, 'smoke-startup-failure-fixture.spec.js');
     const configPath = path.resolve(repoRoot, 'playwright.smoke.config.js');
     const playwrightCli = require.resolve('@playwright/test/cli');
+    const parentCanary = testInfo.outputPath('parent-evidence-canary.txt');
+    fs.mkdirSync(path.dirname(parentCanary), { recursive: true });
+    fs.writeFileSync(parentCanary, 'parent-owned-evidence', { mode: 0o600 });
+    const childOutput = testInfo.outputPath('child-output');
 
     const runChildPlaywright = () => new Promise((resolve) => {
-      const args = [playwrightCli, 'test', `--config=${configPath}`, childSpecPath, '--workers=1'];
+      const args = [playwrightCli, 'test', `--config=${configPath}`, childSpecPath, '--workers=1', `--output=${childOutput}`];
 
       const child = spawn(process.execPath, args, {
         cwd: repoRoot,
@@ -515,6 +518,7 @@ test.describe('Smoke server failure-only observability and liveness diagnostics'
 
     const result = await runChildPlaywright();
     expect(result.spawnFailed).toBeUndefined();
+    expect(fs.readFileSync(parentCanary, 'utf8')).toBe('parent-owned-evidence');
 
     // Playwright run should fail because the fixture failed during startup
     expect(result.code).not.toBe(0);

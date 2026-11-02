@@ -105,7 +105,12 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['390', 390, 844], 
       await expect(page.locator('#system-dialog-modal')).toBeVisible();
       await page.locator('#system-dialog-cancel').click();
       expect(backupCalls.some(request => new URL(request.url()).pathname.endsWith('/apply'))).toBe(false);
+      const restoreApplied = page.waitForResponse(response => response.request().method() === 'POST' &&
+        /^\/api\/backup\/restore\/jobs\/[^/]+\/apply$/.test(new URL(response.url()).pathname));
       await page.locator('#btn-restore-apply').click(); await page.locator('#system-dialog-confirm').click();
+      const applyResponse = await restoreApplied;
+      expect(applyResponse.ok()).toBe(true);
+      await applyResponse.finished();
       await expect(page.locator('#restore-preview-output')).toContainText('Restore applied:');
       expect(fs.readFileSync(fixture.core, 'utf8')).toBe('Synthetic retained keeper note');
       expect(fs.readFileSync(path.join(fixture.notes, 'unselected-zone', 'keeper-record.md'), 'utf8')).toBe('Synthetic unselected-zone sentinel');

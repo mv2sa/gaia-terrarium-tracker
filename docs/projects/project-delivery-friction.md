@@ -1,11 +1,11 @@
 ---
 project: "Delivery Friction"
 description: "Exact-candidate source handoff and verifiable pipeline diagnostics without weaker safeguards."
-status: active
-availability: "partial"
-availability_note: "Existing delivery tooling is retained; optimized handoff, assertion continuity and expanded diagnostics are being implemented."
-current: "Integrated structural gates and focused evidence pass; frozen-candidate preflight, independent review and full gate are next."
-next: "Complete exact gated source handoff, verify the merged tools and retained evidence, then close documentation and clean the owned lane."
+status: complete
+availability: "current"
+availability_note: "Receipt-aware handoff, assertion continuity and passive diagnostics are merged and verified; active installation remediation remains excluded."
+current: "PR #1028 merged; all 42 exact gates and public source handoff verified, with merged tooling checked and the implementation branch retired."
+next: "Use the diagnostic commands without treating unknowns or historical receipts as approval; trace-cause investigation and unrelated holds remain separate."
 updated: "2026-11-01"
 ---
 
@@ -60,9 +60,9 @@ one integration owner for shared CLI schemas, coordinator state, process composi
 - [x] Implement private scaffolding, impact diagnostics and canonical identity output.
 - [x] Implement and separately qualify passive installation readiness.
 - [x] Improve care-test retry synchronization if existing seams permit test-only changes.
-- [ ] Reconcile integrated tests, inventory and independent security review.
-- [ ] Freeze documentation and pass the exact integrated full gate and measured handoff checks.
-- [ ] Deliver and verify merged tooling, preserve user work and clean the owned lane safely.
+- [x] Reconcile integrated tests, inventory and independent security review.
+- [x] Freeze documentation and pass the exact integrated full gate and measured handoff checks.
+- [x] Deliver and verify merged tooling, preserve user work and clean the owned lane safely.
 
 ## Lane contracts
 
@@ -210,3 +210,107 @@ timeout cause. Status makes lost execution queryable, not guaranteed proactively
   acceptance passes 208 focused tests with the assertion present and 116 routing tests with it unset.
   Both suites join the now 23-file instrumented profile; production dispatch, canonical full commands,
   thresholds and timeouts are unchanged. Exact full acceptance is still required.
+
+## Verified delivery and closure
+
+PR #1028 was squash-merged to `e00fd708a7b956b348102bd88d8e1984006928d5`. Its tree
+`b556f28102c912c8e706e27139ccac0382cd74af` exactly matches the independently reviewed and accepted
+head `a7c5d138ee5738805387c954e85dd112a696f0f8`. Independent integrated approval and narrow rename/
+routing delta approvals have no outstanding findings. The final full-gate run
+`7f104868-7faa-496d-b88c-04fec9ad74c9` passed all 42 canonical commands, including all four visual
+commands. The receipt fingerprint is
+`e6228bfac5206f803705cb3899a3de8219df7bb4618af0df4d38bf7cd46ff5b4`.
+
+The preceding unchanged-candidate run passed Node, frontend and Python/vision validation but failed
+smoke trace teardown with a missing trace resource and truncated ZIP. The focused mobile case passed
+three traced repetitions; a fresh complete run then passed smoke and every remaining browser/visual
+command. This does not establish the historical teardown cause. No trace suppression, test skip,
+threshold change or evidence caching was introduced to obtain acceptance. Failed attempts remain
+retained privately and are not substituted for the successful receipt.
+
+### Actual public source measurements
+
+All measurements use the same accepted pin, source/dependency/toolchain/environment/policy identity
+and receipt. They include the real worker and actual Git hook; no factory mocks or fallback push are
+used. The original receipt bytes remain unchanged across the completed handoff.
+
+| Public operation | Elapsed | Verified outcome |
+| --- | ---: | --- |
+| `source inspect` | 30.051 s | Exact pin saved; accepted fingerprint/run observed |
+| `source push` | 121.828 s | Actual outgoing hook accepted; verified effect and released lock |
+| `source pr` | 65.002 s | PR #1028 created; verified effect and released lock |
+| `source merge` | 70.180 s | Expected-head squash merge, matching tree and unchanged base parent |
+| Push → PR → merge | 257.010 s | 4 min 17 s; no full-gate rerun or receipt drift |
+| Including inspect | 287.061 s | 4 min 47 s end-to-end |
+
+The 2.5–3 minute handoff goal was **not reached** on this host. It remains a measured goal, not an
+acceptance waiver or permission to remove complete freshness fences. Test capture budgets prove the
+reduced duplicate captures; these timings do not claim a matched historical wall-time speedup.
+The complete acceptance run took approximately 2,696 seconds; that cost is separate from handoff.
+
+GitHub reports no check runs, commit-status contexts or reviews on this PR. The private repository's
+branch-policy APIs return 403 because server enforcement is unavailable on its plan. Delivery therefore
+truthfully uses the approved operator-only/local-independent policy with owner identity/admin checks,
+fresh assurance and retained actual independent reports; it does not manufacture successful unknown
+checks or cryptographic reviewer authentication. The merged result reports `releaseHandoffBlocked:false`.
+
+### Merged-tool verification, preservation and limits
+
+The primary checkout was fast-forwarded on `master` to the exact merged commit. Six focused public
+worker/no-op/status/impact/passive-Docker/scaffolding suites passed 64 tests there, and the public help
+and read-only gate-status commands succeeded. The primary checkout's unrelated splash-test edit was
+preserved with SHA-256 `8af0844114b817930dba5bd1ece2503eb42a69ec1711548823a219bde4d917eb`.
+
+The provably merged implementation branch was deleted locally and remotely without force. Its clean
+worktree is reused only for this documentary closeout; after the closeout merges, the session returns
+to the primary checkout and removes that worktree without force. Private receipts, bounded gate
+artifacts, actual review reports, source operation records and measurements are retained outside it.
+
+This is verified repository-tooling delivery, not an application deployment or Owner acceptance of a
+visual/animal-care slice. No app restart, publication, hardware operation, active installation probe,
+installation permission remediation, archive, data rewrite, host/client fork or host/agent configuration
+or model change occurred.
+Passive readiness retains its explicit unknown/unassessed ACL, container-root, startup and unsupported
+Docker-version boundaries. All unrelated operational holds remain unchanged.
+
+### Operator checks
+
+- `npm run delivery -- gate status`: inspect historical run/receipt observations without creating or
+  reclaiming state; a historical receipt is not a fresh acceptance decision.
+- `npm run delivery -- change impact --base <commit> --commit HEAD`: inspect required checks and
+  verified/unavailable preimage summaries without refreshing bindings or waiving gates.
+- `npm run delivery -- artifact scaffold --workspace <new-private-absolute-directory>`: obtain inert
+  templates with no overwrite or manufactured approval.
+- `npm run delivery -- deploy readiness --request <private-request-file>`: inspect passive blockers
+  and unknowns without running a deployment plan or repairing the installation.
+
+### Closeout validation-fixture integrity correction
+
+The independently approved documentary closeout candidate `9e3f071f` passed Node, frontend and
+Python/vision validation but failed smoke on two startup-splash assertions and missing trace resources.
+Read-only inspection identified a concrete nested-run namespace collision: the startup-failure
+diagnostic test launched Playwright with the parent run's default output directory, which child
+startup clears. A native parent/child probe demonstrated deletion of a parent-owned canary; assigning
+the child a unique output subtree preserved it while retaining the child's expected failure.
+
+This acceptance-prerequisite repair is confined to `tests/smoke/smoke-server-diagnostics.spec.js`:
+the nested runner receives `--output` from `testInfo.outputPath('child-output')`, and a parent canary
+must survive. Its prior conditional liveness assertion is now unconditional and requires a valid PID.
+Tracing, expected child failure, sentinel assertions, four-worker execution, timeouts and all 42
+canonical commands remain intact. No production or app-state behavior changes.
+
+The four affected suites passed 46 tests together, then the complete smoke corpus passed 272 tests
+with its existing fixture-only skip. This demonstrates corrected output ownership, not proof of the
+two application startup failures' cause. They did not recur in these diagnostics; broader startup or
+browser-engine investigation remains separate. The repaired closeout still requires independent
+review and exact full-gate acceptance before merge; original implementation acceptance remains a
+historical record, not acceptance for the changed closeout tree.
+
+The repaired-output closeout run preserved readable failure traces and revealed a separate early
+assertion in the real selective-restore smoke journey. One apply request succeeded with HTTP 200 in
+5.018 seconds, just beyond the five-second UI assertion; the other test tore down while its request
+was still pending. The test now registers an exact POST/apply response barrier before confirmation,
+requires successful HTTP completion, then performs the unchanged UI, restored-byte, unselected-data,
+job-count and checksum assertions. No production restore behavior, cancellation/confirmation flow,
+timeout or canonical command changed. Twelve repeated selective-restore/presentation journeys passed.
+This is test synchronization evidence, not a broader restore-performance or startup-cause conclusion.
