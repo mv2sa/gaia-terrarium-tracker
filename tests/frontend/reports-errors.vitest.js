@@ -5,6 +5,7 @@ import { enterReports, invalidateReports } from '../../public/app/features/repor
 import { renderProgress } from '../../public/app/features/reports/progress.js';
 import { createReportRequests } from '../../public/app/core/report-requests.js';
 import { reportFailure } from '../../public/app/features/reports/errors.js';
+import { validateProgress } from '../../public/app/features/reports/view-model.js';
 import { estimateLabel, friendlyDate, initialEstimate, installationDate, progressRange, selectedDays } from '../../public/app/features/reports/estimates.js';
 import { element, deferred, selected, report, snapshot, absent, change, submit,
   setupReportsTestContext, teardownReportsTestContext } from './helpers/reports-test-context.js';
@@ -155,7 +156,7 @@ describe('Reports idle estimates, factual elapsed time and quiet progress pollin
       expect(element('reports-progress-fill').style.width).toBe('1%');
       expect(element('reports-progress-date').textContent).toBe('');
     }
-    expect(element('reports-progress-stage').textContent).toBe('Querying 3 days of sensor history…');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     invalidateReports(ctx, { reason: 'tab-exit' }); await pending;
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -200,7 +201,7 @@ describe('Reports idle estimates, factual elapsed time and quiet progress pollin
     ctx.deps.requestReportProgress.mockImplementation(async () => phase);
     const selection = { ...selected('orchard'), range: { timeframe: 'custom', startDate: '2026-03-01', endDate: '2026-03-14' } };
     const pending = generateReport(ctx, selection);
-    expect(element('reports-progress-stage').textContent).toBe('Querying 14 days of sensor history…');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
     expect(element('reports-generation-help').textContent).toBe('About 30–45 sec');
     expect(element('reports-generation-help').hidden).toBe(true);
@@ -238,7 +239,99 @@ async function downloadedText() {
 }
 
 describe('Reports known failures and unknown request outcomes', () => {
+  it('treats a bounded busy503 as not admitted, retains the exact snapshot and retries only on explicit submit', async () => {
+    vi.useFakeTimers();
+    await generateReport(ctx, selected('orchard'));
+    await vi.advanceTimersByTimeAsync(400);
+    const prior = ctx.state.reportsView.result;
+    const metadata = element('reports-metadata').textContent;
+    const fetch = vi.fn(async url => fetch.mock.calls.length === 1
+      ? new Response(JSON.stringify({ error: '/private/capacity', code: 'REPORT_GENERATION_BUSY' }), { status: 503 })
+      : new Response(JSON.stringify(snapshot(report(), { report_id: new URL(url, 'http://localhost').searchParams.get('reportId') })), { status: 200 }));
+    const ports = createReportRequests({ fetch, apiPathForTerrarium: url => url });
+    ctx.state.reportsView.ports = { ...ctx.state.reportsView.ports, requestReport: ports.requestReport };
+    await generateReport(ctx, selected('orchard'));
+    const failure = reportFailure({ code: 'REPORT_GENERATION_BUSY' });
+    expect(failure.checkFirst).toBe(false);
+    expect(failure.supportCode).toBe('REPORT_GENERATION_BUSY');
+    expect(element('reports-error').textContent).toContain('could not be started');
+    expect(element('reports-error').textContent).toContain('This attempt did not replace the saved report.');
+    expect(element('reports-error').textContent).not.toMatch(/private|capacity|may have been saved|could not be confirmed/);
+    expect(element('reports-error').getAttribute('role')).toBe('alert');
+    expect(ctx.state.reportsView.pending).toBeNull();
+    expect(ctx.state.reportsView.saveUncertain).toBe(false);
+    expect(element('reports-recovery').hidden).toBe(true);
+    expect(element('btn-generate-report').textContent).toBe('Retry report');
+    expect(element('btn-generate-report').disabled).toBe(false);
+    expect(element('btn-reload-report').textContent).toBe('Reload saved report');
+    expect(element('btn-reload-report').disabled).toBe(false);
+    expect(ctx.state.reportsView.result).toBe(prior);
+    expect(element('reports-metadata').textContent).toBe(metadata);
+    const download = downloadedText();
+    await vi.runAllTimersAsync();
+    expect(await download).toBe(prior.markdown);
+    await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(ctx.deps.requestReportProgress).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    submit();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.every(([, options]) => options.method === 'POST')).toBe(true);
+    expect(element('reports-status').textContent).toContain('Report ready and saved');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['REPORT_GENERATION_BUSY', 'REPORT_RESTORE_BLOCKED'])('accepts exact scoped failed %s progress and retains its reviewed recovery meaning', async code => {
+    vi.useFakeTimers();
+    await generateReport(ctx, selected('orchard'));
+    await vi.advanceTimersByTimeAsync(400);
+    const prior = ctx.state.reportsView.result;
+    ctx.deps.requestReport.mockReturnValue(new Promise(() => {}));
+    ctx.deps.requestReportProgress.mockResolvedValue({ status: 'failed', code });
+    const pending = generateReport(ctx, selected('orchard'));
+    const attempt = ctx.state.reportsView.pending;
+    const receipt = { contract_version: 'keeper-report-progress-v2', scope: { id: 'orchard', kind: 'enclosure' },
+      report_id: attempt.reportId, status: 'failed', code };
+    expect(validateProgress(receipt, 'orchard', attempt.reportId)).toBe(receipt);
+    for (const invalid of [
+      { ...receipt, scope: { id: 'another-enclosure', kind: 'enclosure' } },
+      { ...receipt, scope: { id: 'orchard', kind: 'reference' } },
+      { ...receipt, report_id: 'another-request' },
+      { ...receipt, status: 'rejected' },
+      { ...receipt, code: `${code}_PRIVATE` },
+      { ...receipt, code: 'REPORT_WORKER_EXITED' },
+      { ...receipt, code: 'REPORT_TIMEOUT' }
+    ]) expect(() => validateProgress(invalid, 'orchard', attempt.reportId)).toThrow('REPORT_RESPONSE_INVALID');
+    await vi.advanceTimersByTimeAsync(1000); await pending;
+    expect(element('reports-error').textContent).toContain(code);
+    expect(element('reports-error').textContent).not.toMatch(/PRIVATE|REPORT_WORKER_EXITED/);
+    expect(ctx.state.reportsView.result).toBe(prior);
+    expect(ctx.deps.requestReport).toHaveBeenCalledTimes(2);
+    if (code === 'REPORT_GENERATION_BUSY') {
+      expect(ctx.state.reportsView.pending).toBeNull();
+      expect(element('btn-generate-report').textContent).toBe('Retry report');
+      expect(element('btn-generate-report').disabled).toBe(false);
+      expect(element('reports-error').textContent).toContain('did not replace the saved report');
+      expect(vi.getTimerCount()).toBe(0);
+    } else {
+      expect(ctx.state.reportsView.pending).toBe(attempt);
+      expect(element('btn-generate-report').disabled).toBe(true);
+      expect(element('btn-reload-report').textContent).toBe('Check saved report');
+      expect(element('btn-reload-report').disabled).toBe(false);
+      expect(element('reports-error').textContent).toContain('temporarily unavailable');
+      expect(element('reports-error').textContent).not.toContain('did not replace');
+      invalidateReports(ctx, { reason: 'tab-exit' });
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each([
+    ['REPORT_GENERATION_BUSY', 'could not be started'],
     ['REPORT_GENERATION_FAILED', 'could not be completed'],
     ['REPORT_VALIDATION_FAILED', 'format checks'],
     ['REPORT_SAVE_FAILED', 'could not be saved'],
@@ -482,7 +575,7 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     const bar = element('reports-progress-bar');
     const stageWrites = vi.spyOn(element('reports-progress-stage'), 'textContent', 'set');
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
-    expect(element('reports-progress-stage').textContent).toBe(`Querying ${days} days of sensor history…`);
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     expect(element('reports-progress-help')).toBeNull();
     await vi.advanceTimersByTimeAsync(5000);
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
@@ -500,15 +593,15 @@ describe('Server-accounted cumulative progress with separate stage counts', () =
     expect(bar.getAttribute('aria-valuenow')).toBe('80');
     expect(element('reports-progress-percent').textContent).toBe('80%');
     expect(element('reports-progress-stage').textContent).toBe(`Querying ${days} days of sensor history…`);
-    expect(stageWrites).not.toHaveBeenCalled();
+    expect(stageWrites).toHaveBeenCalledTimes(1);
     expect(element('reports-progress-units').textContent).toBe('');
     await vi.advanceTimersByTimeAsync(5000);
     expect(bar.getAttribute('aria-valuenow')).toBe('80');
-    expect(stageWrites).not.toHaveBeenCalled();
+    expect(stageWrites).toHaveBeenCalledTimes(1);
     renderProgress(document, { stage: 'calculation', pct: 88, completed_units: 1, total_units: 3, unit: 'windows' });
     expect(bar.getAttribute('aria-valuenow')).toBe('88');
     expect(element('reports-progress-percent').textContent).toBe('88%');
-    expect(stageWrites).toHaveBeenCalledTimes(1);
+    expect(stageWrites).toHaveBeenCalledTimes(2);
     renderProgress(document, { stage: 'acquisition', pct: 60, cursor_date: '2026-03-02' });
     expect(bar.getAttribute('aria-valuenow')).toBe('88');
     expect(element('reports-progress-stage').textContent).toBe('Calculating report…');

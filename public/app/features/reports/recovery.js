@@ -39,23 +39,50 @@ export function failAttempt(ctx, attempt, error) {
 
 function scheduleCheck(ctx, attempt) {
   attempt.stopObservation?.();
-  if (!currentAttempt(ctx, attempt) || Date.now() >= attempt.observeUntil) return;
-  const timer = setTimeout(() => { checkPendingReport(ctx, { includeLatest: false, manual: false }); }, Math.min(1000, attempt.observeUntil - Date.now()));
+  if (!currentAttempt(ctx, attempt) || attempt.observationPaused || Date.now() >= attempt.observeUntil) return;
+  const timer = setTimeout(() => {
+    if (Date.now() < attempt.observeUntil) checkPendingReport(ctx, { includeLatest: false, manual: false });
+  }, Math.min(1000, attempt.observeUntil - Date.now()));
   attempt.stopObservation = () => clearTimeout(timer);
 }
 
 export function observeAttempt(ctx, attempt) {
   attempt.observeUntil ||= attempt.startedAt + OBSERVE_MS;
+  attempt.observationPaused = false;
   scheduleCheck(ctx, attempt);
 }
 
-async function reconcile(ctx, attempt, signal, read, check) {
+async function latestAfterSaveReceipt(ctx, attempt, args, read) {
+  let snapshot, savedReceiptSequence;
+  do {
+    savedReceiptSequence = attempt.savedReceiptSequence || 0;
+    snapshot = validateSnapshot(await read(ctx.state.reportsView.ports.requestLatestReport(args)), attempt.scopeId, { latest: true });
+    if (!currentAttempt(ctx, attempt) || args.signal.aborted) return;
+    if (snapshot.status === 'saved' && snapshot.report_id === attempt.reportId) return snapshot;
+    // A mismatched body captured before the first durable receipt cannot prove
+    // supersession. Read again only after that body settles, within this check's
+    // unchanged deadline. Repeated saved receipts do not create more reads.
+  } while (savedReceiptSequence !== (attempt.savedReceiptSequence || 0));
+  return snapshot;
+}
+
+async function reconcile(ctx, attempt, signal, read, check, flight, secondary) {
   const view = ctx.state.reportsView;
   const args = { scopeId: attempt.scopeId, reportId: attempt.reportId, signal };
-  const progress = validateProgress(await read(view.ports.requestReportProgress(args)), attempt.scopeId, attempt.reportId);
-  if (!currentAttempt(ctx, attempt)) return;
+  let progress;
+  try {
+    progress = validateProgress(await read(view.ports.requestReportProgress(args)), attempt.scopeId, attempt.reportId);
+  } finally {
+    // Release the small-read slot before any latest read/decoder is awaited.
+    if (view.progressFlight === flight) view.progressFlight = null;
+  }
+  if (!currentAttempt(ctx, attempt) || signal.aborted) return;
+  attempt.progressReceipt = progress;
   const status = ctx.deps.document.getElementById('reports-snapshot-status');
-  if (progress.status === 'saved') attempt.savedReceipt = true;
+  if (progress.status === 'saved' && !attempt.savedReceipt) {
+    attempt.savedReceiptSequence = (attempt.savedReceiptSequence || 0) + 1;
+    attempt.savedReceipt = true;
+  }
   if (progress.status === 'failed') {
     clearPassiveStatus(status);
     failAttempt(ctx, attempt, { code: progress.code });
@@ -63,20 +90,32 @@ async function reconcile(ctx, attempt, signal, read, check) {
   }
   const doc = ctx.deps.document;
   // A latest read may stall or fail independently of this validated progress.
-  // Paint first; the same bounded worker still owns both reads.
+  // Paint first, then keep observing independently of the large body decoder.
   if (progress.status === 'generating') {
     if (hasProgress(progress)) renderProgress(doc, progress, { elapsedMs: attempt.elapsed?.() });
     doc.getElementById('reports-progress').hidden = false;
+    if (!view.check?.manual) clearPassiveStatus(status);
   }
+  // A latest-inclusive worker already owns reconciliation. Fresh passive reads
+  // may update progress/saved receipts, but cannot duplicate latest or its UI.
+  if (secondary) return true;
   let snapshot;
   if (check.includeLatest || attempt.savedReceipt || (!attempt.postInFlight && progress.status !== 'generating')) {
-    snapshot = validateSnapshot(await read(view.ports.requestLatestReport(args)), attempt.scopeId, { latest: true });
-    if (!currentAttempt(ctx, attempt)) return;
+    if (check.progressOnly) {
+      check.progressOnly = false;
+      const remaining = attempt.observeUntil - Date.now();
+      check.extendDeadline(remaining > 0 ? Math.min(CHECK_MS, remaining) : CHECK_MS);
+    }
+    scheduleCheck(ctx, attempt);
+    snapshot = await latestAfterSaveReceipt(ctx, attempt, args, read);
+    if (!snapshot) return;
     if (snapshot.status === 'saved' && snapshot.report_id === attempt.reportId) {
       delete status.dataset.passiveFailure;
       finishAttempt(ctx, attempt, snapshot);
       return;
     }
+    // A newer small receipt may have arrived while this body was held.
+    progress = attempt.progressReceipt;
   }
   if (attempt.savedReceipt) {
     delete status.dataset.passiveFailure;
@@ -113,13 +152,14 @@ async function reconcile(ctx, attempt, signal, read, check) {
   return false;
 }
 
-// One bounded, GET-only check per view. Cancellation races the entire read/decoder,
-// not only fetch headers, so a suspended or non-cooperative decoder cannot lock UI.
+// Independent bounded GET flights: one progress body and one latest body. The
+// latest-inclusive worker retains manual joining/deadlines without holding the
+// progress slot. Cancellation races decoding as well as fetch headers.
 export function checkPendingReport(ctx, { includeLatest = true, manual = true } = {}) {
   const view = ctx.state.reportsView;
   const attempt = view.pending;
   if (!currentAttempt(ctx, attempt)) return Promise.resolve();
-  if (!includeLatest && Date.now() >= attempt.observeUntil) return Promise.resolve();
+  if (!includeLatest && attempt.postInFlight && Date.now() >= attempt.observeUntil) return Promise.resolve();
   const doc = ctx.deps.document;
   const status = doc.getElementById('reports-snapshot-status');
   const claimManual = check => {
@@ -135,67 +175,89 @@ export function checkPendingReport(ctx, { includeLatest = true, manual = true } 
     showCheckStatus(status, 'Checking saved report…');
     updateReportControls(ctx);
   };
-  if (view.checkPromise) {
-    // A user action upgrades the same worker, including a held progress/latest decoder.
-    // It must not disappear into a background-only check or start a parallel GET.
+  if (view.checkPromise && (manual || includeLatest)) {
+    // A user action upgrades/joins reconciliation, never another latest GET.
     claimManual(view.check);
     return view.checkPromise;
   }
+  if (view.progressFlight) return view.progressFlight.promise;
+  const secondary = Boolean(view.checkPromise);
+  const parentCheck = view.check;
   attempt.stopObservation?.();
   const progressOnly = !manual && !includeLatest;
   const check = { includeLatest, manual: false, progressOnly };
-  view.check = check;
-  attempt.checkedUnknown = false;
-  doc.getElementById('reports-recovery-ack').checked = false;
+  if (!secondary) {
+    view.check = check;
+    attempt.observationPaused = false;
+    attempt.checkedUnknown = false;
+    doc.getElementById('reports-recovery-ack').checked = false;
+  }
   const controller = new AbortController();
   let rejectRead;
   const interrupted = new Promise((_, reject) => { rejectRead = reject; });
   const read = work => Promise.race([work, interrupted]);
   let deadline;
   const cancel = () => { clearTimeout(deadline); controller.abort(); rejectRead(new Error('REPORT_CHECK_INTERRUPTED')); };
+  const cancelAll = () => { cancel(); view.progressFlight?.cancel(); };
   const resetDeadline = (ms = CHECK_MS) => {
     clearTimeout(deadline);
-    deadline = setTimeout(cancel, ms);
+    deadline = setTimeout(secondary ? cancel : cancelAll, ms);
   };
-  check.extendDeadline = () => resetDeadline(CHECK_MS);
-  attempt.stopProgress = cancel;
-  view.checkCancel = cancel;
-  const budget = progressOnly
-    ? (attempt.postInFlight ? 2000 : Math.min(CHECK_MS, attempt.observeUntil - Date.now()))
-    : CHECK_MS;
+  check.extendDeadline = (ms = CHECK_MS) => resetDeadline(ms);
+  const flight = { cancel, promise: null };
+  view.progressFlight = flight;
+  if (!secondary) {
+    attempt.stopProgress = cancelAll;
+    view.checkCancel = cancelAll;
+  }
+  const remaining = attempt.observeUntil - Date.now();
+  const budget = progressOnly ? (remaining > 0 ? Math.min(2000, remaining) : 2000) : CHECK_MS;
   resetDeadline(budget);
   claimManual(check);
   updateReportControls(ctx);
   const work = (async () => {
     let observe = true;
     try {
-      observe = await reconcile(ctx, attempt, controller.signal, read, check);
+      observe = await reconcile(ctx, attempt, controller.signal, read, check, flight, secondary);
     } catch (error) {
-      if (!currentAttempt(ctx, attempt)) return;
+      const ownsWorker = secondary ? view.check === parentCheck : view.checkCancel === cancelAll;
+      if (!currentAttempt(ctx, attempt) || !ownsWorker) return;
       if (check.manual) {
         const specific = ['REPORT_SCOPE_REQUIRED', 'REPORT_SCOPE_UNAVAILABLE', 'REPORT_RESTORE_BLOCKED'].includes(error?.code);
         showCheckStatus(status, specific ? latestFailureMessage(error) : 'Could not check the saved report. Try again.');
-      } else if (doc.getElementById('reports-progress').hidden) {
+      } else if (!view.check?.manual && doc.getElementById('reports-progress').hidden) {
         showCheckStatus(status, 'This request is still unconfirmed. Check saved report before generating another report.', { passive: true });
       }
     } finally {
       clearTimeout(deadline);
       controller.abort();
-      if (attempt.stopProgress === cancel) attempt.stopProgress = null;
-      const ownsCheck = view.checkCancel === cancel;
+      if (view.progressFlight === flight) view.progressFlight = null;
+      if (attempt.stopProgress === cancelAll) attempt.stopProgress = null;
+      const ownsCheck = view.checkCancel === cancelAll;
+      if (ownsCheck && view.progressFlight) {
+        view.progressFlight.cancel();
+        view.progressFlight = null;
+      }
+      if (ownsCheck && observe === false) {
+        attempt.observationPaused = true;
+        attempt.stopObservation?.();
+      }
       if (ownsCheck) { view.checkCancel = null; view.checkPromise = null; view.check = null; }
-      if (ownsCheck && observe && currentAttempt(ctx, attempt)) scheduleCheck(ctx, attempt);
+      if ((ownsCheck || (secondary && view.check === parentCheck)) && observe && currentAttempt(ctx, attempt)) scheduleCheck(ctx, attempt);
       if (ctx.state.reportsView === view && (currentAttempt(ctx, attempt)
         || (!view.pending && view.workspace === attempt.workspace && view.ports.getActiveTabId() === 'tab-reports'))) updateReportControls(ctx);
     }
   })();
-  view.checkPromise = work;
+  flight.promise = work;
+  if (!secondary) view.checkPromise = work;
   return work;
 }
 
 export function cancelReportCheck(view) {
   view.completionCancel?.();
   view.checkCancel?.();
+  view.progressFlight?.cancel();
+  view.progressFlight = null;
   view.checkCancel = null;
   view.checkPromise = null;
   view.check = null;

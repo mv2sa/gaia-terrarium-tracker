@@ -48,6 +48,286 @@ describe('Manual and background recovery interactions', () => {
     return ctx.state.reportsView.pending.reportId;
   }
 
+  it.each(['entry', 'focus', 'pageshow', 'visibilitychange'])('keeps real passive %s events progress-only during generation, including a held poll', async trigger => {
+    vi.useFakeTimers();
+    const hydrationReads = ctx.deps.requestLatestReport.mock.calls.length;
+    const body = deferred(), reading = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    ctx.deps.requestReportProgress.mockReturnValue(reading.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const attempt = ctx.state.reportsView.pending;
+    const fire = () => {
+      if (trigger === 'entry') enterReports(ctx);
+      else if (trigger === 'visibilitychange') document.dispatchEvent(new Event(trigger));
+      else window.dispatchEvent(new Event(trigger));
+    };
+    await vi.advanceTimersByTimeAsync(1000);
+    const worker = ctx.state.reportsView.checkPromise;
+    const check = element('btn-reload-report');
+    check.focus();
+    fire();
+    expect(ctx.state.reportsView.checkPromise).toBe(worker);
+    expect(ctx.state.reportsView.check.includeLatest).toBe(false);
+    expect(ctx.state.reportsView.check.manual).toBe(false);
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    expect(check.disabled).toBe(false);
+    expect(document.activeElement).toBe(check);
+    reading.resolve(progress('generating', { stage: 'acquisition', pct: 24 }));
+    await worker;
+    await vi.advanceTimersByTimeAsync(500);
+    ctx.deps.requestReportProgress.mockResolvedValue(progress('generating', { stage: 'calculation', pct: 86 }));
+    fire();
+    await ctx.state.reportsView.checkPromise;
+    expect(element('reports-progress-percent').textContent).toBe('86%');
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(hydrationReads);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    expect(check.disabled).toBe(false);
+    body.resolve(snapshot(report(), { report_id: attempt.reportId })); await pending;
+    await vi.advanceTimersByTimeAsync(400);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['scope', 'workspace', 'auth', 'evidence', 'tab-exit', 'unbind'])('cancels both held GET flights on %s and ignores their late callbacks without cancelling POST', async reason => {
+    vi.useFakeTimers();
+    const body = deferred(), latest = deferred(), reading = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const view = ctx.state.reportsView;
+    const attempt = view.pending;
+    const postSignal = ctx.deps.requestReport.mock.calls[0][0].signal;
+    ctx.deps.requestReportProgress.mockResolvedValueOnce(progress('generating', { stage: 'acquisition', pct: 24 }))
+      .mockReturnValue(reading.promise);
+    ctx.deps.requestLatestReport.mockReturnValue(latest.promise);
+    const manual = checkPendingReport(ctx);
+    await vi.advanceTimersByTimeAsync(1000);
+    const poll = view.progressFlight.promise;
+    const progressSignal = ctx.deps.requestReportProgress.mock.calls.at(-1)[0].signal;
+    const latestSignal = ctx.deps.requestLatestReport.mock.calls.at(-1)[0].signal;
+    expect(view.checkPromise).toBe(manual);
+    expect(progressSignal.aborted).toBe(false);
+    expect(latestSignal.aborted).toBe(false);
+    if (reason === 'scope') ctx.state.activeTerrarium = 'room';
+    if (reason === 'workspace') ctx.state.demoModeActive = true;
+    if (reason === 'auth') ctx.state.auth = { userId: 'another-keeper', authenticated: true, role: 'keeper' };
+    if (reason === 'evidence') ctx.state.evidenceEpoch++;
+    if (reason === 'tab-exit') ctx.deps.getActiveTabId.mockReturnValue('tab-overview');
+    if (reason === 'unbind') controller.abort();
+    else invalidateReports(ctx, { reason });
+    await Promise.all([pending, manual, poll]);
+    expect(progressSignal.aborted).toBe(true);
+    expect(latestSignal.aborted).toBe(true);
+    expect(postSignal.aborted).toBe(false);
+    expect(view.progressFlight).toBeNull();
+    expect(view.checkPromise).toBeNull();
+    expect(view.checkCancel).toBeNull();
+    reading.resolve({ contract_version: 'keeper-report-progress-v2', scope: { id: attempt.scopeId, kind: 'enclosure' },
+      report_id: attempt.reportId, status: 'generating', stage: 'calculation', pct: 86 });
+    latest.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    body.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(element('reports-progress').hidden).toBe(true);
+    expect(element('reports-progress-percent').textContent).toBe('24%');
+    expect(element('reports-result').hidden).toBe(true);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps newer generating progress ahead of an earlier unknown receipt after a held latest read', async () => {
+    vi.useFakeTimers();
+    await uncertain();
+    const latest = deferred();
+    ctx.deps.requestReportProgress.mockResolvedValueOnce(progress('unknown'))
+      .mockImplementation(async () => progress('generating', { stage: 'calculation', pct: 86 }));
+    ctx.deps.requestLatestReport.mockReturnValue(latest.promise);
+    const checking = checkPendingReport(ctx);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(element('reports-progress-percent').textContent).toBe('86%');
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(2); // Hydration plus one held latest.
+    latest.resolve(absent()); await checking;
+    expect(element('reports-progress').hidden).toBe(false);
+    expect(element('reports-progress-percent').textContent).toBe('86%');
+    expect(element('reports-recovery').hidden).toBe(true);
+    expect(element('reports-snapshot-status').textContent).toBe('Preparing report…');
+    invalidateReports(ctx, { reason: 'tab-exit' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the 10s manual deadline fixed while passive progress and foreground events continue', async () => {
+    vi.useFakeTimers();
+    const body = deferred(), latest = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    ctx.deps.requestReportProgress.mockImplementation(async () => progress('generating', { stage: 'calculation', pct: 86 }));
+    ctx.deps.requestLatestReport.mockReturnValue(latest.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const attempt = ctx.state.reportsView.pending;
+    const manual = checkPendingReport(ctx);
+    await vi.advanceTimersByTimeAsync(9000);
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(checkPendingReport(ctx)).toBe(manual);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
+    expect(ctx.deps.requestReportProgress.mock.calls.length).toBeGreaterThan(8);
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1); await manual;
+    expect(element('reports-snapshot-status').textContent).toBe('Could not check the saved report. Try again.');
+    expect(element('reports-progress-percent').textContent).toBe('86%');
+    expect(element('btn-reload-report').disabled).toBe(false);
+    expect(ctx.deps.requestLatestReport.mock.calls.at(-1)[0].signal.aborted).toBe(true);
+    invalidateReports(ctx, { reason: 'tab-exit' }); await pending;
+    latest.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    body.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(element('reports-result').hidden).toBe(true);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('can reconcile a saved receipt on foreground return after the observation window without restarting automatic polling', async () => {
+    vi.useFakeTimers();
+    const body = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const attempt = ctx.state.reportsView.pending;
+    vi.setSystemTime(attempt.observeUntil + 1);
+    body.reject(new Error('lost transport after deadline')); await pending;
+    expect(vi.getTimerCount()).toBe(0);
+    ctx.deps.requestReportProgress.mockResolvedValue(progress('saved'));
+    ctx.deps.requestLatestReport.mockResolvedValue(snapshot(report(), { report_id: attempt.reportId }));
+    window.dispatchEvent(new Event('focus'));
+    const checking = ctx.state.reportsView.checkPromise;
+    expect(checking).toBeTruthy();
+    expect(element('btn-reload-report').disabled).toBe(false);
+    await checking;
+    expect(ctx.state.reportsView.pending).toBeNull();
+    expect(element('reports-progress-percent').textContent).toBe('100%');
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('finishes only a matching validated latest save and cancels the concurrently held progress flight', async () => {
+    vi.useFakeTimers();
+    const body = deferred(), latest = deferred(), reading = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    ctx.deps.requestLatestReport.mockReturnValue(latest.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const view = ctx.state.reportsView;
+    const attempt = view.pending;
+    ctx.deps.requestReportProgress.mockResolvedValueOnce(progress('generating', { stage: 'acquisition', pct: 24 }))
+      .mockReturnValue(reading.promise);
+    const manual = checkPendingReport(ctx);
+    await vi.advanceTimersByTimeAsync(1000);
+    const poll = view.progressFlight.promise;
+    const progressSignal = ctx.deps.requestReportProgress.mock.calls.at(-1)[0].signal;
+    const latestSignal = ctx.deps.requestLatestReport.mock.calls.at(-1)[0].signal;
+    latest.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    await Promise.all([manual, pending, poll]);
+    expect(element('reports-progress-percent').textContent).toBe('100%');
+    expect(view.pending).toBeNull();
+    expect(view.progressFlight).toBeNull();
+    expect(view.checkPromise).toBeNull();
+    expect(progressSignal.aborted).toBe(true);
+    expect(latestSignal.aborted).toBe(true);
+    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
+    reading.resolve({ contract_version: 'keeper-report-progress-v2', scope: { id: attempt.scopeId, kind: 'enclosure' },
+      report_id: attempt.reportId, status: 'failed', code: 'REPORT_SAVE_FAILED' });
+    body.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    await vi.advanceTimersByTimeAsync(10400);
+    expect(element('reports-progress-percent').textContent).toBe('100%');
+    expect(element('reports-error').hidden).toBe(true);
+    expect(element('reports-progress').hidden).toBe(true);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([false, true])('bounds the fresh post-save latest read by the original 10s budget and keeps recovery usable (manual: %s)', async manual => {
+    vi.useFakeTimers();
+    const body = deferred(), old = deferred(), fresh = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const attempt = ctx.state.reportsView.pending;
+    ctx.deps.requestReportProgress.mockImplementation(async () => progress('generating', { stage: 'calculation', pct: 86 }));
+    ctx.deps.requestLatestReport.mockReturnValueOnce(old.promise).mockReturnValue(fresh.promise);
+    const checking = checkPendingReport(ctx, { manual });
+    await vi.advanceTimersByTimeAsync(9000);
+    ctx.deps.requestReportProgress.mockImplementation(async () => progress('saved'));
+    await checkPendingReport(ctx, { includeLatest: false, manual: false });
+    old.resolve(absent());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(3);
+    expect(ctx.state.reportsView.pending).toBe(attempt);
+    expect(attempt.checkedUnknown).toBe(false);
+    expect(element('reports-recovery').hidden).toBe(true);
+    expect(element('reports-progress-percent').textContent).toBe('86%');
+    await vi.advanceTimersByTimeAsync(999);
+    expect(ctx.state.reportsView.checkPromise).toBe(checking);
+    await vi.advanceTimersByTimeAsync(1); await checking;
+    expect(ctx.state.reportsView.pending).toBe(attempt);
+    expect(element('btn-reload-report').disabled).toBe(false);
+    expect(element('reports-recovery').hidden).toBe(true);
+    expect(element('btn-generate-report').disabled).toBe(true);
+    if (manual) expect(element('reports-snapshot-status').textContent).toBe('Could not check the saved report. Try again.');
+    expect(element('reports-snapshot-status').textContent).not.toContain('This request was saved, but');
+    expect(ctx.deps.requestLatestReport.mock.calls.at(-1)[0].signal.aborted).toBe(true);
+    invalidateReports(ctx, { reason: 'tab-exit' }); await pending;
+    fresh.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    body.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(element('reports-progress-percent').textContent).toBe('86%');
+    expect(element('reports-result').hidden).toBe(true);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['scope-roundtrip', 'unbind'])('cancels fresh post-save latest and progress flights through %s without accepting late callbacks', async reason => {
+    vi.useFakeTimers();
+    const body = deferred(), old = deferred(), fresh = deferred(), reading = deferred();
+    ctx.deps.requestReport.mockReturnValue(body.promise);
+    const pending = generateReport(ctx, selected('orchard'));
+    const view = ctx.state.reportsView;
+    const attempt = view.pending;
+    ctx.deps.requestReportProgress.mockResolvedValue(progress('generating', { stage: 'calculation', pct: 86 }));
+    ctx.deps.requestLatestReport.mockReturnValueOnce(old.promise).mockReturnValue(fresh.promise);
+    const checking = checkPendingReport(ctx);
+    await vi.advanceTimersByTimeAsync(0);
+    ctx.deps.requestReportProgress.mockResolvedValue(progress('saved'));
+    await checkPendingReport(ctx, { includeLatest: false, manual: false });
+    old.resolve(absent()); await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(3);
+    ctx.deps.requestReportProgress.mockReturnValue(reading.promise);
+    const poll = checkPendingReport(ctx, { includeLatest: false, manual: false });
+    const progressSignal = ctx.deps.requestReportProgress.mock.calls.at(-1)[0].signal;
+    const latestSignal = ctx.deps.requestLatestReport.mock.calls.at(-1)[0].signal;
+    expect(progressSignal.aborted).toBe(false);
+    expect(latestSignal.aborted).toBe(false);
+    if (reason === 'unbind') controller.abort();
+    else { ctx.state.activeTerrarium = 'room'; enterReports(ctx); }
+    await Promise.all([pending, checking, poll]);
+    expect(progressSignal.aborted).toBe(true);
+    expect(latestSignal.aborted).toBe(true);
+    expect(view.checkPromise).toBeNull();
+    expect(view.progressFlight).toBeNull();
+    if (reason === 'scope-roundtrip') {
+      ctx.deps.requestLatestReport.mockResolvedValue(absent());
+      ctx.state.activeTerrarium = 'orchard'; enterReports(ctx);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    reading.resolve({ contract_version: 'keeper-report-progress-v2', scope: { id: attempt.scopeId, kind: 'enclosure' },
+      report_id: attempt.reportId, status: 'failed', code: 'REPORT_SAVE_FAILED' });
+    fresh.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    body.resolve(snapshot(report(), { report_id: attempt.reportId }));
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(view.pending).toBeNull();
+    expect(element('reports-result').hidden).toBe(true);
+    expect(element('reports-progress-percent').textContent).toBe('86%');
+    expect(element('reports-error').hidden).toBe(true);
+    expect(ctx.deps.requestReport.mock.calls[0][0].signal.aborted).toBe(false);
+    expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each([false, true])('retains freshly painted generating progress after a latest failure (manual: %s)', async manual => {
     vi.useFakeTimers();
     await uncertain();
@@ -433,7 +713,9 @@ describe('Manual and background recovery interactions', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
     expect(element('reports-snapshot-status').textContent).not.toContain('Could not check');
-    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    // Only the obsolete head-of-line blocking assertion changes: fresh small
+    // reads continue, while manual joining and the one latest read stay intact.
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledTimes(3);
     expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(hydrationReads + 1);
     expect(check.disabled).toBe(true);
     expect(ctx.state.reportsView.checkPromise).toBe(worker);
@@ -475,7 +757,7 @@ describe('Manual and background recovery interactions', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(element('reports-snapshot-status').textContent).toBe('Checking saved report…');
     expect(element('reports-snapshot-status').textContent).not.toContain('Could not check');
-    expect(ctx.deps.requestReportProgress).toHaveBeenCalledOnce();
+    expect(ctx.deps.requestReportProgress).toHaveBeenCalledTimes(4);
     expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(hydrationReads + 1);
 
     reading.resolve(snapshot(report(), { report_id: id }));

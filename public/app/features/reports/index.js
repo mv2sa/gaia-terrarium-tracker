@@ -95,7 +95,7 @@ export function enterReports(ctx, { scopeId } = {}) {
   view.workspace = workspaceKey(ctx);
   renderScopeContext(ctx);
   restoreSections(ctx);
-  if (view.pending) checkPendingReport(ctx, { manual: false });
+  if (view.pending) checkPendingReport(ctx, { includeLatest: false, manual: false });
   else loadLatestReport(ctx);
   return ctx;
 }
@@ -181,7 +181,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
     if (view.workspace !== workspaceKey(ctx)) { invalidateReports(ctx, { reason: 'workspace' }); return; }
     if (!view.pending || Date.now() - (view.foregroundCheckedAt || 0) < 500) return;
     view.foregroundCheckedAt = Date.now();
-    checkPendingReport(ctx, { manual: false });
+    checkPendingReport(ctx, { includeLatest: false, manual: false });
   };
   ctx.deps.document.addEventListener('visibilitychange', foreground, options);
   for (const event of ['focus', 'pageshow']) ctx.deps.window?.addEventListener(event, foreground, options);

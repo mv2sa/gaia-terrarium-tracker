@@ -73,7 +73,10 @@ const LINT_COMMANDS = [
 const NODE_COMMANDS = [
   // One full Jest corpus, with strict runtime and expanded aggregate coverage in one wrapper.
   // Focused wiring/vision/backup/Arcadia package scripts remain available for diagnosis.
-  { id: 'test', stage: 'node', run: npm('test'), ciText: 'npm test' }
+  { id: 'test', stage: 'node', run: npm('test'), ciText: 'npm test' },
+  // A real-process timing profile runs serially after coverage, not inside the parallel Jest corpus.
+  // It proves receipt delivery and meaningful acquisition checkpoints while generation is active.
+  { id: 'test-reports-liveness', stage: 'node', run: npm('test:reports:liveness'), ciText: 'npm run test:reports:liveness', blocking: true }
 ];
 
 const FRONTEND_COMMANDS = [

@@ -26,7 +26,7 @@ test('Reports keeps calibrated idle waits, factual elapsed time and three phases
   await page.locator('#reports-end-date').fill('2026-03-14');
   await expect(page.locator('#reports-generation-help')).toHaveText('About 30–45 sec');
   await page.locator('#btn-generate-report').focus(); await page.keyboard.press('Enter');
-  await expect(page.locator('#reports-progress-stage')).toHaveText('Querying 14 days of sensor history…');
+  await expect(page.locator('#reports-progress-stage')).toHaveText('Preparing report…');
   await expect(page.locator('#reports-progress-elapsed')).toHaveText('0s elapsed');
   await expect(page.locator('#reports-generation-help')).toBeHidden();
   await page.clock.runFor(1000);
@@ -173,7 +173,7 @@ for (const days of [90, 180]) {
       await page.locator('#reports-end-date').fill('2026-06-29');
     }
     await page.locator('#btn-generate-report').focus(); await page.keyboard.press('Enter');
-    await expect(page.locator('#reports-progress-stage')).toHaveText(`Querying ${days} days of sensor history…`);
+    await expect(page.locator('#reports-progress-stage')).toHaveText('Preparing report…');
     await expect(page.locator('#reports-progress-percent')).toHaveText('—');
     await page.clock.runFor(65000);
     const bar = page.locator('#reports-progress-bar');
@@ -225,6 +225,72 @@ for (const days of [90, 180]) {
 }
 
 for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large text', 320, '200%']]) {
+  test(`Reports keeps24→58→86 fresh while a manual latest read is held at ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const state = await fixture(page, { delayed: true, progressPct: 24,
+      progressAction: 'Reading enclosure history…', progressCursor: '2026-06-20' });
+    await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#btn-reload-report')).toBeEnabled();
+    const hydrationReads = state.latestRequests.length;
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, textSize);
+    await page.clock.install({ time: new Date('2026-10-21T12:00:00Z') });
+    await page.clock.pauseAt(new Date('2026-10-21T12:00:01Z'));
+    await page.locator('#reports-timeframe').selectOption('custom');
+    await page.locator('#reports-start-date').fill('2026-06-11');
+    await page.locator('#reports-end-date').fill('2026-07-10');
+    await page.locator('#btn-generate-report').click();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('pageshow'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.locator('#reports-progress-percent')).toHaveText('24%');
+    expect(state.latestRequests).toHaveLength(hydrationReads);
+    const check = page.getByRole('button', { name: 'Check saved report', exact: true });
+    await expect(check).toBeEnabled();
+    let releaseLatest, latestReads = 0, latestSettled = false;
+    const latestGate = new Promise(resolve => { releaseLatest = resolve; });
+    // Browser interaction/layout proof complements reports-recovery-http's
+    // native HTTP partial-body/EOF regression; this route holds the read.
+    await page.route('**/api/reports/latest?**', async route => {
+      latestReads++;
+      await latestGate;
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(
+        snapshot(report(enclosure), state.requests[0].searchParams.get('reportId'))) });
+      latestSettled = true;
+    });
+    await check.focus(); await page.keyboard.press('Enter');
+    await expect.poll(() => latestReads).toBe(1);
+    await expect(check).toBeDisabled();
+    state.setProgress({ pct: 58, cursor_date: '2026-07-01' });
+    await page.clock.runFor(1000);
+    await expect(page.locator('#reports-progress-percent')).toHaveText('58%');
+    await expect(page.locator('#reports-progress-message')).toContainText('Reading enclosure history: Jul 1, 2026');
+    state.setProgress({ stage: 'calculation', pct: 86 });
+    await page.clock.runFor(1000);
+    await expect(page.locator('#reports-progress-percent')).toHaveText('86%');
+    await expect(page.locator('#reports-progress-stage')).toHaveText('Calculating report…');
+    await expect(page.locator('#reports-progress-date')).toBeEmpty();
+    expect(latestReads).toBe(1);
+    expect(latestSettled).toBe(false);
+    expect(state.requests).toHaveLength(1);
+    await expect(page.locator('#reports-status')).toBeHidden();
+    await expectReadableReportsLayout(page);
+    releaseLatest();
+    await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+    await expect(page.locator('#reports-progress-bar')).toHaveAttribute('aria-valuenow', '100');
+    await expect(page.getByRole('button', { name: 'Reload saved report', exact: true })).toBeEnabled();
+    const progressReads = state.progressRequests.length;
+    state.release();
+    await page.clock.runFor(10400);
+    await expect(page.locator('#reports-progress')).toBeHidden();
+    expect(state.progressRequests).toHaveLength(progressReads);
+    expect(latestReads).toBe(1);
+    expect(state.requests).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+  });
+
   test(`Reports unknown result requires a saved-report check and preserves the exact download at ${name}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const state = await fixture(page, { saved: true, delayed: true, failure: true, failureCode: 'FUTURE_REPORT_FAILURE',
@@ -312,14 +378,18 @@ test('Reports keeps keyboard activation when a timer starts a held background re
   await expect(page.locator('#reports-result')).toBeVisible();
   const baseline = state.completedLatestSuccess();
   expect(baseline).toBeGreaterThan(0);
+  await page.clock.install({ time: new Date('2026-10-21T12:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-10-21T12:00:01Z'));
   await page.locator('#reports-timeframe').selectOption('90');
   await page.locator('#btn-generate-report').click();
+  await page.clock.runFor(1000);
   await expect(page.locator('#reports-progress-percent')).toHaveText('64%');
   const check = page.getByRole('button', { name: 'Check saved report', exact: true });
   await check.focus();
   await expect(check).toBeFocused();
   state.release();
   await expect(page.locator('#reports-error')).toContainText('could not be confirmed');
+  await page.clock.runFor(1000);
 
   await expect.poll(() => state.holdStarted()).toBe(true);
   // Background observation must not disable or blur an action the keeper has focused.
@@ -334,11 +404,17 @@ test('Reports keeps keyboard activation when a timer starts a held background re
   await expect(check).toBeDisabled();
   expect(state.latestRequests.length).toBe(arrivalsBeforeCheck);
   expect(state.progressRequests.length).toBe(progressBeforeCheck);
+  // The explicit activation joins latest without duplicating either GET. A
+  // later scheduled small read is now allowed while the same latest is held.
+  await page.clock.runFor(1000);
+  await expect.poll(() => state.progressRequests.length).toBe(progressBeforeCheck + 1);
+  expect(state.latestRequests.length).toBe(arrivalsBeforeCheck);
+  await expect(page.locator('#reports-snapshot-status')).toHaveText('Checking saved report…');
   state.releaseLatestHold();
   await waitForCompletedLatest(state, 'success', successesBeforeCheck);
   await expect(check).toBeEnabled();
   expect(state.latestRequests.length).toBe(arrivalsBeforeCheck);
-  expect(state.progressRequests.length).toBe(progressBeforeCheck);
+  expect(state.progressRequests.length).toBe(progressBeforeCheck + 1);
   await expect(page.locator('#reports-snapshot-status')).toContainText('still unconfirmed');
   expect(state.requests).toHaveLength(1);
   expect(state.errors).toEqual([]);

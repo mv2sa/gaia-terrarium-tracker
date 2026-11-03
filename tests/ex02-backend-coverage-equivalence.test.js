@@ -67,6 +67,9 @@ describe('timezone fallback behavior independent of the gate environment', () =>
     jest.doMock('../routes/diagnostic', () => ({ createDiagnosticRouter: () => ({}) }));
     jest.doMock('../lib/services/backup', () => ({ createBackupService: () => ({ parseRestoreArchiveUpload: jest.fn() }) }));
     jest.doMock('../lib/services/diagnostic', () => ({ createDiagnosticService }));
+    const reportExecutor = {};
+    const createReportExecutionGroup = jest.fn(() => reportExecutor);
+    jest.doMock('../lib/server-wiring/report-execution-group', () => ({ createReportExecutionGroup }));
     jest.doMock('../lib/restore-lifecycle-adapter', () => ({ createRestoreLifecycleAdapter }));
     const { mountBackupDiagnosticsRoutes } = require('../lib/route-wiring/backup-diagnostics-routes');
     const app = { locals: {}, use: jest.fn() };
@@ -74,6 +77,8 @@ describe('timezone fallback behavior independent of the gate environment', () =>
     deps.services.lifecycleService = {};
     const result = mountBackupDiagnosticsRoutes(deps, register => register(app));
     expect(createBackupRouter).toHaveBeenCalledWith(expect.objectContaining({ installationTimezone: 'Etc/UTC', lifecycleRestoreHooks }));
+    expect(createReportExecutionGroup).toHaveBeenCalledWith(expect.objectContaining({ installationTimezone: 'Etc/UTC' }));
+    expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ reportExecutor }));
     expect(createRestoreLifecycleAdapter.mock.calls[0][0].getTerrariumPathsStrict('fern-room')).toEqual({
       terrariumId: 'fern-room', terrarium: { id: 'fern-room' }, notesDir: '/synthetic/fern-room',
       baselineJsonFile: '/synthetic/fern-room/enclosure_baseline.json', baselineFile: '/synthetic/fern-room/enclosure_baseline.txt'

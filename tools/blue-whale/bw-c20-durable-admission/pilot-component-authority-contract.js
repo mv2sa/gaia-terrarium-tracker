@@ -24,6 +24,7 @@ const CONTRACT_FILES = Object.freeze({
   writers: ['pilot-db-workflows.js', 'pilot-file-obs.js', 'pilot-file-profile.js',
     '../../../lib/observation-log-store.js', '../../../lib/observation-lock.js',
     '../../../lib/services/resident-profile-authority.js', '../../../lib/services/sensor-authority.js',
+    '../../../lib/sensor-authority-history-reader.js',
     '../../../lib/sensor-logical-purpose-domain.js', '../../../lib/sensor-logical-series-domain.js',
     '../../../lib/sensor-assignment-domain.js', '../../../lib/services/sensor-assignment-machine.js']
 });

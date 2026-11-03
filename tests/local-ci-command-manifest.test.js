@@ -135,7 +135,7 @@ describe('local-ci command-manifest', () => {
   });
 
   it('runs the full Node corpus once without redundant subset or coverage invocations', () => {
-    expect(manifest.commandsForStage('node').map(command => command.id)).toEqual(['test']);
+    expect(manifest.commandsForStage('node').map(command => command.id)).toEqual(['test', 'test-reports-liveness']);
     expect(manifest.commandsForStage('structure').some(command => command.id === 'check-server-wiring')).toBe(false);
     expect(manifest.commandsForStage('python').filter(command => command.id === 'test-vision-pytest')).toHaveLength(1);
     const pkg = require('../package.json');

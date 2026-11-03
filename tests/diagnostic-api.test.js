@@ -6,6 +6,12 @@ const os = require('os');
 
 // Isolated temp env (separate from server.test.js).
 const testTempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'diagnostic-api-'));
+const originalEnv = {
+  NOTES_DIR: process.env.NOTES_DIR,
+  TIMELAPSE_DIR: process.env.TIMELAPSE_DIR,
+  PUBLIC_DIR: process.env.PUBLIC_DIR,
+  PI_API_URL: process.env.PI_API_URL
+};
 process.env.NOTES_DIR = path.join(testTempDir, 'notes');
 process.env.TIMELAPSE_DIR = path.join(testTempDir, 'timelapse');
 process.env.PUBLIC_DIR = path.join(testTempDir, 'public');
@@ -31,31 +37,29 @@ fs.writeFileSync(path.join(process.env.NOTES_DIR, 'primary', 'config.json'), JSO
 fs.writeFileSync(path.join(process.env.NOTES_DIR, 'primary', 'enclosure_baseline.json'),
   JSON.stringify({ resident: { species: 'Example species', name: 'Primary' }, care_sheet: 'Target temp 18-25C.' }), 'utf8');
 
-const app = require('../server');
+const { createDiagnosticApiPiServer, piHistory } = require('./helpers/diagnostic-api-pi-server');
 const request = require('supertest');
 
-// ─── Pi fetch mock ──────────────────────────────────────────────────────────────────
-function piHistory(days, probes) {
-  const rows = [];
-  for (let d = 1; d <= days; d++) {
-    const date = `2026-01-${String(d).padStart(2, '0')}`;
-    for (const h of [8, 14, 20]) {
-      const p = {};
-      for (const [label, base] of Object.entries(probes)) {
-        p[label] = { temp_c: base.t + (h - 14) * 0.2, humidity_pct: base.h };
-      }
-      rows.push({ timestamp: `${date}T${String(h).padStart(2, '0')}:00:00`, heater_active: false, probes: p });
-    }
-  }
-  return rows;
-}
+let app;
+let piServerFixture;
 
+beforeAll(async () => {
+  piServerFixture = createDiagnosticApiPiServer({
+    getFetchMode: () => fetchMode
+  });
+  const piUrl = await piServerFixture.start();
+  process.env.PI_API_URL = piUrl;
+  app = require('../server');
+});
+
+// ─── Pi fetch mock ──────────────────────────────────────────────────────────────────
 let fetchMode = 'ok';
 let originalFetch;
 beforeEach(() => {
   originalFetch = global.fetch;
   writeRegistry();
   fetchMode = 'ok';
+  piServerFixture?.clearObservedRequests();
   global.fetch = jest.fn(async (url, opts) => {
     if (fetchMode === 'offline') throw new Error('ECONNREFUSED');
     const u = String(url);
@@ -145,6 +149,9 @@ describe('Context dump live telemetry', () => {
     expect(res.body.markdown).toContain('Historical evidence');
     expect(res.body.markdown).toContain('No historical sensor series in the selected period');
     expect(res.body.markdown).not.toContain('No hardware sensors are connected');
+    const observed = piServerFixture.getObservedRequests();
+    expect(observed.some(r => r.url.includes('terrarium=primary'))).toBe(true);
+    expect(observed.some(r => r.url.includes('terrarium=ambient'))).toBe(true);
   });
 
   test('degrades gracefully when the Pi is offline', async () => {
@@ -670,4 +677,22 @@ describe('Context dump live telemetry', () => {
   });
 });
 
-afterAll(() => fs.rmSync(testTempDir, { recursive: true, force: true }));
+afterAll(async () => {
+  if (app?.__runtimeContext?.runtimeLifecycle) {
+    await app.__runtimeContext.runtimeLifecycle.shutdown('test');
+  }
+  if (piServerFixture) {
+    await piServerFixture.close();
+  }
+  if (originalFetch) {
+    global.fetch = originalFetch;
+  }
+  for (const [key, value] of Object.entries(originalEnv)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  fs.rmSync(testTempDir, { recursive: true, force: true });
+});

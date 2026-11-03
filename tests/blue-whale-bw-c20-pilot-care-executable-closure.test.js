@@ -65,7 +65,8 @@ describe('care executable binding, separate from loader authorization', () => {
     ['../../../lib/sensor-authority-dla/index.js', 'baselines.js'],
     ['../../../lib/sensor-authority-dla/restore.js', 'index.js'],
     ['../../../lib/sensor-authority-integrity.js', 'sensor-authority-schema-v10.js'],
-    ['../../../lib/sensor-authority-current-schema.js', 'sensor-authority-schema-v10.js']
+    ['../../../lib/sensor-authority-current-schema.js', 'sensor-authority-schema-v10.js'],
+    ['../../../lib/sensor-authority-history-reader.js', 'sensor-authority.js']
   ])('removing %s fails its real eager chain through %s', (removed, witness) => {
     const paths = selected(options.v11).filter(file => file !== path.resolve(durable, removed));
     const report = auditEagerClosure(paths);

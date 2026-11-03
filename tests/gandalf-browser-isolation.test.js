@@ -915,8 +915,8 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       const smokeSpecs = findSpecFiles('tests/smoke');
       const activeSmokeSpecs = smokeSpecs.filter(file => !file.endsWith('settings-followup.spec.js'));
 
-      // 34 active smoke spec files in browser stage, including draft ownership and the guarded startup-failure probe
-      expect(activeSmokeSpecs.length).toBe(34);
+      // 35 active smoke spec files in browser stage, including draft ownership, production liveness, and the guarded startup-failure probe
+      expect(activeSmokeSpecs.length).toBe(35);
 
       let browserStageScreenshots = 0;
       for (const specFile of activeSmokeSpecs) {

@@ -2,6 +2,7 @@
 
 const express = require('express');
 const { createDiagnosticService, parseReportId } = require('../lib/services/diagnostic');
+const { isBrandedWireHandle } = require('../lib/report-artifact-io');
 
 const ROUTE_GROUPS = {
   bundle: ['bundle'],
@@ -14,8 +15,34 @@ function selectedRoutes(routes) {
 }
 
 function sendResult(res, result) {
-  if (result.status) return res.status(result.status).json(result.body);
-  return res.json(result.body);
+  const wireHandle = isBrandedWireHandle(result)
+    ? result
+    : (isBrandedWireHandle(result?.wireHandle)
+      ? result.wireHandle
+      : (isBrandedWireHandle(result?.body?.wireHandle)
+        ? result.body.wireHandle
+        : null));
+
+  if (wireHandle) {
+    const status = typeof result?.status === 'number' ? result.status : 200;
+    return wireHandle.pipeResponse(res, status);
+  }
+  if (result && typeof result.status === 'number') return res.status(result.status).json(result.body);
+  if (result && result.body !== undefined) return res.json(result.body);
+  return res.json(result);
+}
+
+function sendCompileFailure(res, error, context = false) {
+  if (res.headersSent) { res.destroy(); return; }
+  const known = {
+    DATA_REPORT_RANGE_INVALID: [400, 'Invalid report date range.'],
+    REPORT_GENERATION_BUSY: [503, 'Report generation capacity is temporarily unavailable.'],
+    REPORT_RESTORE_BLOCKED: [503, 'Report storage is temporarily unavailable.'],
+    RESIDENT_CONTEXT_UNAVAILABLE: [503, 'Saved enclosure context is unavailable.'],
+    RESIDENT_CONTEXT_AMBIGUOUS: [503, 'Saved enclosure context is ambiguous.']
+  };
+  const [status, message] = known[error?.code] || [500, context ? 'Failed to compile Data Report.' : 'Failed to compile report.'];
+  return res.status(status).json({ error: message, code: known[error?.code] ? error.code : 'REPORT_GENERATION_FAILED' });
 }
 
 function createDiagnosticRouter(deps) {
@@ -34,7 +61,8 @@ function createDiagnosticRouter(deps) {
 
   if (routes.has('context-dump')) {
     router.get('/api/context-dump', async (req, res) => {
-      sendResult(res, await service.contextDump(req.tPaths, req.query));
+      try { await sendResult(res, await service.contextDump(req.tPaths, req.query)); }
+      catch (error) { sendCompileFailure(res, error, true); }
     });
   }
 
@@ -71,6 +99,7 @@ function createDiagnosticRouter(deps) {
         REPORT_SCOPE_REQUIRED: [400, 'An explicit valid report scope is required.'],
         REPORT_SCOPE_UNAVAILABLE: [404, 'The requested report scope is unavailable.'],
         REPORT_GENERATION_IN_PROGRESS: [409, 'A report is already being generated for this scope.'],
+        REPORT_GENERATION_BUSY: [503, 'Report generation capacity is temporarily unavailable.'],
         REPORT_GENERATION_FAILED: [500, 'Failed to compile report.'],
         REPORT_VALIDATION_FAILED: [500, 'Failed to validate report.'],
         REPORT_SAVE_FAILED: [503, 'The latest report could not be saved.'],
@@ -92,7 +121,7 @@ function createDiagnosticRouter(deps) {
       try {
         if (typeof service.getLatestReport !== 'function') throw Object.assign(new Error(), { code: 'REPORT_LATEST_UNAVAILABLE' });
         const result = await service.getLatestReport(req.tPaths, terrariumId);
-        return res.json(result);
+        return await sendResult(res, result);
       } catch (error) {
         return latestFailure(res, error);
       }
@@ -115,7 +144,7 @@ function createDiagnosticRouter(deps) {
             : 'Saved enclosure context is unavailable.';
           return res.status(result.status).json({ error: message, code: result.body.code });
         }
-        return sendResult(res, result);
+        return await sendResult(res, result);
       } catch (error) {
         return latestFailure(res, error);
       }
@@ -137,9 +166,9 @@ function createDiagnosticRouter(deps) {
     router.get('/api/reports', async (req, res) => {
       if (!explicitReportScope(req, res)) return;
       try {
-        sendResult(res, await service.buildReport(req.tPaths, req.query));
-      } catch (_) {
-        return res.status(500).json({ error: 'Failed to compile report.', code: 'REPORT_GENERATION_FAILED' });
+        await sendResult(res, await service.buildReport(req.tPaths, req.query));
+      } catch (error) {
+        return sendCompileFailure(res, error);
       }
     });
     router.get('/api/reports/progress', async (req, res) => {

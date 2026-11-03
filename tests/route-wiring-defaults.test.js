@@ -18,6 +18,9 @@ describe('route wiring sensor-history defaults', () => {
     jest.doMock('../routes/diagnostic', () => ({ createDiagnosticRouter }));
     jest.doMock('../lib/services/backup', () => ({ createBackupService: () => ({ parseRestoreArchiveUpload: jest.fn() }) }));
     jest.doMock('../lib/services/diagnostic', () => ({ createDiagnosticService }));
+    const reportExecutor = {};
+    const createReportExecutionGroup = jest.fn(() => reportExecutor);
+    jest.doMock('../lib/server-wiring/report-execution-group', () => ({ createReportExecutionGroup }));
     const { mountBackupDiagnosticsRoutes } = require('../lib/route-wiring/backup-diagnostics-routes');
     const registerApp = registerSpy();
     const deps = {
@@ -29,6 +32,8 @@ describe('route wiring sensor-history defaults', () => {
     };
     mountBackupDiagnosticsRoutes(deps, registerApp);
     expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
+    expect(createReportExecutionGroup).toHaveBeenCalledWith(expect.objectContaining({ sensorHistorySource: 'pi' }));
+    expect(createDiagnosticService).toHaveBeenCalledWith(expect.objectContaining({ reportExecutor }));
     expect(createBackupRouter).toHaveBeenCalledWith(expect.objectContaining({ persistBaseline: expect.any(Function) }));
     expect(createBackupRouter.mock.calls[0][0].getTerrariumPathsStrict('forest')).toEqual({
       terrariumId: 'forest', notesDir: 'forest', residentsDir: 'forest/residents',

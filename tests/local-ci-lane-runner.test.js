@@ -125,7 +125,9 @@ describe('local-ci lane-runner', () => {
 
       const firstStructure = commandsForStage('structure')[0].id;
       const firstLint = commandsForStage('lint')[0].id;
-      const firstNode = commandsForStage('node')[0].id;
+      const nodeCommands = commandsForStage('node');
+      const firstNode = nodeCommands[0].id;
+      const secondNode = nodeCommands[1].id;
       const firstFrontend = commandsForStage('frontend')[0].id;
       const firstPython = commandsForStage('python')[0].id;
 
@@ -194,8 +196,13 @@ describe('local-ci lane-runner', () => {
       expect(started).toContain(pythonIds[2]);
       getDeferred(pythonIds[2]).resolve({ id: pythonIds[2], status: 'pass', durationMs: 1, exitCode: 0 });
 
-      // Resolve node command
+      // Resolve node command(s) in order
+      expect(started).toContain(firstNode);
+      expect(started).not.toContain(secondNode);
       getDeferred(firstNode).resolve({ id: firstNode, status: 'pass', durationMs: 1, exitCode: 0 });
+      await new Promise(resolve => setImmediate(resolve));
+      expect(started).toContain(secondNode);
+      getDeferred(secondNode).resolve({ id: secondNode, status: 'pass', durationMs: 1, exitCode: 0 });
 
       const result = await runPromise;
       expect(result.success).toBe(true);
@@ -444,14 +451,18 @@ describe('local-ci lane-runner', () => {
     ];
 
     test.each(invalidCases)('%s produces status error and fails the run', async (_name, makeResult) => {
-      const command = commandsForStage('node')[0];
+      const nodeCommands = commandsForStage('node');
+      const command = nodeCommands[0];
       const invalid = makeResult(command);
       expect(validResult(command, invalid)).toBe(false);
 
-      const runCommandImpl = jest.fn(async () => invalid);
+      const runCommandImpl = jest.fn(async (cmd) => {
+        if (cmd.id === command.id) return invalid;
+        return { id: cmd.id, status: 'pass', durationMs: 1, exitCode: 0 };
+      });
       const result = await runLanes({
         stageOrder: ['node'],
-        allCommands: [command],
+        allCommands: nodeCommands,
         cwd: '/',
         envFor: () => ({}),
         runCommandImpl

@@ -23,6 +23,8 @@
     "tests/**/*.test.js",
     "tests/frontend/**/*.vitest.js",
     "tests/visual/**/*.spec.js",
+    "tests/profiles/**/*.profile.js",
+    "tests/helpers/report-liveness-server.js",
     // Only the dynamically-imported ESM adapter is an entrypoint; do not treat every lib/*.mjs as one.
     "lib/auth-v2/auth-v2-adapter.mjs"
   ],

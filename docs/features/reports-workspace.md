@@ -124,7 +124,8 @@ final boundaries byte-for-byte. Non-progress history callers retain the original
 Enclosure and reference scans advance together; a reference failure discards partial reference rows
 without stopping enclosure acquisition. Each actual chunk yields before the next one. Keep row/work
 counts and implementation details out of keeper-facing progress. Before the first valid server
-receipt, show honest indeterminate activity without inventing a numeric percentage. Thereafter show
+receipt, show **Preparing report…** and honest indeterminate activity without inventing a percentage.
+Thereafter show
 the server-owned cumulative percentage directly, monotonically within that request; do not rebase it
 to a waiting floor or animate it with local timing. Never fabricate a cursor or measurement-coverage
 claim. Capture the request range so draft edits cannot change its estimate or cursor bounds.
@@ -150,19 +151,26 @@ generation; never show an active remaining-time estimate or “Still working…�
 100% only after a matching durable save and keep the completed state visible briefly before hiding
 the progress panel. A transient passive progress-GET failure silently retains the last confirmed
 phase, percentage and cursor; no passive “Report status unavailable” warning is shown. Progress and
-latest-report GETs are read-only and single-flight, with bounded background progress-only checks and
+latest-report GETs are read-only and independently single-flight per operation family, with bounded checks and
 the existing longer manual/latest-inclusive reconciliation budget. They never duplicate, abort or
 retry the generation POST. Manual saved-report recovery failures remain actionable. Request identity,
 scope, authorization, cleanup and the 20-minute client deadline remain.
 
 After a latest-inclusive check validates current generating progress, it paints that receipt before
-waiting for the optional latest-report body. A latest-read failure does not discard that receipt;
-the matching validated saved snapshot still takes precedence, and only that durable match reaches
-100%. The existing single-flight worker remains occupied through the latest read or its existing
-deadline, so later progress checks join it instead of issuing another progress GET. This establishes
-first-paint priority, not continued polling freshness while latest is held. A regression exercises
-the real HTTP body decoder, progress validation and DOM render with the latest body held, then checks
-saved precedence, failure retention and single-worker joining.
+waiting for the optional latest-report body and releases the progress flight. Later bounded progress
+reads continue while that body is held; they never duplicate the latest read. Passive foreground and
+entry observation do not upgrade active generation into an unnecessary latest download. Explicit
+manual checks still join an existing progress read and retain their original longer deadline.
+A latest-read failure does not discard confirmed progress; the matching validated saved snapshot
+still takes precedence, and only that durable match reaches 100%.
+
+A mismatched or absent latest body whose read started before the first matching saved receipt cannot
+establish supersession. After it settles, perform one fresh latest read after that receipt within
+the existing check deadline. Matching first bodies may confirm immediately. Repeated saved receipts
+do not extend deadlines or create repeated reads. Native HTTP and browser regressions establish
+24% → 58% with a real cursor → 86% before latest EOF, post-save read ordering, saved precedence,
+failure retention, manual joining and cancellation of both flights. The
+[execution contract](reports-execution.md) defines the independent backend liveness evidence.
 
 Use short action/status copy such as **Preparing report…** and **Checking saved report…** while
 preserving concise actionable uncertainty/acknowledgement warnings. Errors use static reviewed copy
@@ -180,8 +188,8 @@ old/absent/legacy results do not. Keep **Check saved report** usable independent
 request. Draft edits cannot clear uncertainty. Failed checks remain retryable GETs; a successfully
 checked unknown outcome needs explicit acknowledgment before another manual attempt. No automatic
 POST or retry. Passive observation and foreground/entry checks never disable **Check saved report**.
-A manual activation joins/upgrades an existing bounded single-flight check to include the latest
-read instead of starting a parallel worker or another POST; only that explicit check owns the
+A manual activation joins/upgrades an existing bounded progress read and claims the single latest
+flight without duplicating either GET family or issuing another POST; only that explicit check owns the
 disabled checking state. Returning to Reports after a failed/malformed passive check retains a
 visible, static unconfirmed-outcome explanation outside any hidden progress panel and a usable check
 action. Pending observation/checks continue during optional AI review; ordinary saved-slot

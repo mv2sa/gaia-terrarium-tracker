@@ -61,7 +61,10 @@ const COMPOSITION_ROOT = new Set([
   'lib/server-wiring/timelapse-service-group.js',
   'lib/server-wiring/media-sensors-group.js',
   'lib/server-wiring/registry-baseline-group.js',
-  'lib/server-wiring/sensor-authority-group.js'
+  'lib/server-wiring/sensor-authority-group.js',
+  // Fixed read-only report child composition; never boots the server or writer authorities.
+  'lib/server-wiring/report-worker-entry.js',
+  'lib/server-wiring/report-execution-group.js'
 ]);
 
 function normalizePath(file) {

@@ -51,11 +51,11 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
 
   test('negative canaries: all five care selections remain invalid when auth or arcadia source inputs drift', () => {
     const careSelections = [
-      { key: 'v7', options: { careEnabled: true }, baselineCareDigest: '9ba5e3d4801e7e4c3d47c50461262ddc9f9cfa9aba5d8ac5ef881a6bf83f73f6' },
-      { key: 'v8', options: { careEnabled: true, lengthEnabled: true }, baselineCareDigest: '9ea179ab58288d01280ffade4cb1b7158bc41e722e9fed50d45966dd1d2d122f' },
-      { key: 'v9', options: { careEnabled: true, lengthEnabled: true, lengthPreferenceEnabled: true }, baselineCareDigest: 'f19b236c67862f7e7c22105ffea1027dbe4065f67c1db4e88ae629513ba94fd2' },
-      { key: 'v10', options: { careEnabled: true, lengthEnabled: true, lengthPreferenceEnabled: true, continuityEnabled: true, careContinuityEnabled: true }, baselineCareDigest: '5083214a41d40e31fbcefc66d6285978169ae7f5cf49c151d685c2e98e1c75b3' },
-      { key: 'v11_weight_preference', options: { careEnabled: true, weightPreferenceEnabled: true }, baselineCareDigest: 'af215886275ab8d33e92c928ed7841a88f790f07cf5c044d3cb73c654a05cb59' }
+      { key: 'v7', options: { careEnabled: true }, baselineCareDigest: '755f6477d7bf604dca3d503b872b792b99508d6f370705560ee13a1e0072b8cd' },
+      { key: 'v8', options: { careEnabled: true, lengthEnabled: true }, baselineCareDigest: '4bd8d8a2ba57e91aea201d967e9aaf54a357ce9808e344ec3492c7e8652f6ded' },
+      { key: 'v9', options: { careEnabled: true, lengthEnabled: true, lengthPreferenceEnabled: true }, baselineCareDigest: 'd73c332b63f47a82f374a6bb3216710afbb8a3b7a244fb45616606af8c793e0d' },
+      { key: 'v10', options: { careEnabled: true, lengthEnabled: true, lengthPreferenceEnabled: true, continuityEnabled: true, careContinuityEnabled: true }, baselineCareDigest: 'a2038e9130208011a1857fb3a794c3486faea543a265c29129a23dff0d5f7e7d' },
+      { key: 'v11_weight_preference', options: { careEnabled: true, weightPreferenceEnabled: true }, baselineCareDigest: '1d4e5ef34d571813fa2819a120d132b649739eb263d4ff47ec71511f88d6786a' }
     ];
 
     const originalDigests = new Map();

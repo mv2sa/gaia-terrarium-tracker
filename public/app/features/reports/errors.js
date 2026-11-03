@@ -9,6 +9,7 @@ const KNOWN = Object.freeze({
   REPORT_SCOPE_UNAVAILABLE: [SCOPE, false],
   RESIDENT_CONTEXT_UNAVAILABLE: [CONTEXT, false],
   RESIDENT_CONTEXT_AMBIGUOUS: [CONTEXT, false],
+  REPORT_GENERATION_BUSY: [`The report could not be started because the server is busy. ${PRESERVED} Wait, then try again.`, false],
   REPORT_GENERATION_FAILED: [`The report could not be completed. ${PRESERVED} Try again. If it keeps failing, include the error code when reporting the problem.`, false],
   REPORT_VALIDATION_FAILED: ['The report did not pass its format checks and was not saved. If this happens again, include the error code when reporting the problem.', false],
   REPORT_SAVE_TOO_LARGE: [`The complete report exceeded a storage limit and was not saved. ${PRESERVED} Try again. If it keeps failing, include the error code when reporting the problem.`, false],

@@ -4,6 +4,7 @@ import { friendlyDate, progressRange, selectedDays } from './estimates.js';
 const STAGES = Object.freeze({ calculation: 'Calculating report…', assembly: 'Preparing and saving report…',
   records: 'Preparing and saving report…', formatting: 'Preparing and saving report…', saving: 'Saving report…' });
 const ACQUISITION_ACTIONS = Object.freeze({
+  'Preparing report…': 'preparing',
   'Reading latest sensor readings…': 'latest',
   'Querying historical sensor telemetry…': 'query',
   'Reading retained evidence': 'latest',
@@ -42,10 +43,11 @@ export function renderProgress(doc, data, { reset = false, complete = false, act
   }
   const query = state.days && state.sensors ? `Querying ${state.days} ${state.days === 1 ? 'day' : 'days'} of sensor history…` : 'Preparing report…';
   const acquisition = state.cursor || state.acquisition === 'history' ? 'Reading enclosure history'
-    : action === 'latest' && !state.acquisition ? 'Reading latest sensor readings…' : query;
+    : !state.acquisition && action === 'preparing' ? 'Preparing report…'
+      : action === 'latest' && !state.acquisition ? 'Reading latest sensor readings…' : query;
   const label = data?.stage === 'acquisition' ? acquisition
     : Object.hasOwn(STAGES, data?.stage) ? STAGES[data.stage] : query;
-  const text = complete ? 'Report ready' : reset ? query : activityOnly || stale ? stage.textContent : label;
+  const text = complete ? 'Report ready' : reset ? 'Preparing report…' : activityOnly || stale ? stage.textContent : label;
   if (stage.textContent !== text) stage.textContent = text;
   const date = doc.getElementById('reports-progress-date');
   if (!activityOnly && !stale) {

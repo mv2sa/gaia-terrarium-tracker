@@ -58,7 +58,8 @@ function javascriptExecutionCalls(filePath, source = fs.readFileSync(filePath, '
     'spawn',
     'spawnImpl',
     'spawnFunc',
-    'spawnSyncImpl'
+    'spawnSyncImpl',
+    'fork'
   ]);
   const relative = path.relative(ROOT, filePath).split(path.sep).join('/');
   for (const name of DELIVERY_EXECUTION_ALIASES[relative] || []) names.add(name);

@@ -178,9 +178,9 @@ async function expectReportsGuide(page, name) {
   await expect(reports.locator('progress')).toHaveCount(0);
   const waiting = progress.filter({ has: page.getByRole('progressbar', { name: 'Example waiting report progress', exact: true }) });
   await expect(waiting).toHaveAttribute('data-state', 'waiting');
-  await expect(waiting.getByRole('status')).toHaveText('Querying 30 days of sensor history…');
+  await expect(waiting.getByRole('status')).toHaveText('Preparing report…');
   await expect(waiting.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow');
-  await expect(waiting.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Querying 30 days of sensor history…');
+  await expect(waiting.getByRole('progressbar')).toHaveAttribute('aria-valuetext', 'Preparing report…');
   await expect(waiting.locator('.reports-progress-fill')).toHaveCSS('opacity', '0.5');
   const confirmed = progress.filter({ has: page.locator('[aria-valuenow="10"], [aria-valuenow="84"], [aria-valuenow="94"]') });
   await expect(confirmed).toHaveCount(3);

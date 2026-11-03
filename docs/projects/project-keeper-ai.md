@@ -4,9 +4,9 @@ description: "Deterministic reports workspace with bounded optional Gemini revie
 status: active
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "3.16.12 deployed healthy; Reports progress/yield/footer correction verified by 101 postchecks; #983 awaits Owner acceptance."
-next: "Owner reloads the affected device, checks the version footer and a 90-day Reports run; keep #983 open until accepted."
-updated: "2026-10-27"
+current: "#983 structural Reports passes focused annual/runtime qualification and independent reviews; exact integrated gate and delivery remain pending."
+next: "Run the exact full local gate, bind reviews to the candidate, merge source, then perform fresh image-only rollout and safe cleanup."
+updated: "2026-11-02"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -17,6 +17,169 @@ updated: "2026-10-27"
 > validation, enablement and explicit send consent. Proposal/future-tense sections below preserve
 > earlier planning, not the availability of these delivered slices. Later roadmap items and Owner
 > acceptance remain separate; this assessment is not fresh deployment verification.
+
+## Structural Reports liveness execution (#983, 2026-11-01)
+
+The Owner approved implementation, focused and exact integrated verification, independent review,
+necessary PRs and merges, documentation, milestone app-only deployment and safe merged-lane cleanup.
+The parent remains the integration and acceptance owner. An isolated branch starts at `b55a0f2e`;
+the primary checkout's unrelated loading-splash edit and the independent header-logo lane remain
+untouched. The authenticated issue body and nine comments were read and reconciled before execution.
+
+**Fixed outcome:** progress appears early and remains observable while actual acquisition continues.
+The prior Owner rejection of 2% for approximately one minute followed by 80% at 1m16s remains failed
+acceptance: fast polling of an unchanged percentage is not success. Qualification must distinguish
+receipt delivery latency from time to first actual history checkpoint and gaps between real work
+checkpoints, with changing nonterminal scan cursors during healthy dense acquisition.
+
+**Approved implementation:** a fixed repository-owned supervised child process performs history
+acquisition, computation, prior-artifact decoding, full validation, serialization and compression.
+The parent alone owns canonical scope, admission, progress receipts, restore fences and asynchronous
+descriptor-anchored publication. Prepared complete JSON bytes are streamed without cloning or
+rebuilding the large report graph on the HTTP thread. Verified request-scoped history sessions reuse
+descriptor metadata. Browser progress and latest-report retrieval have independent bounded flights;
+explicit saved-report recovery retains matching-save and commit-race precedence.
+
+**Unchanged contracts:** existing report/API/artifact formats, complete evidence and exact Markdown,
+arbitrary scopes, Demo isolation, lineage, primary-source bytes, 2-second background reads,
+10-second manual checks and the 20-minute browser deadline. No timer-driven percentages, automatic
+POST retries, report scheduler/history or silent in-process production fallback is authorized.
+High-cadence annual history must be qualified without indiscriminately removing resource bounds.
+AI/provider, sensor/hardware, recovery and authoritative schema/data operations remain held.
+
+**Evidence and delivery:** focused tests precede independent integrated/security review and the exact
+`npm run ci:all` candidate gate, including every blocking visual suite. The new liveness gate must
+exercise real application/worker/history wiring, large previous snapshots, held latest bodies,
+worker stalls and publication failures. No release acceptance, merge or deployment is claimed yet.
+App-only rollout still requires fresh target-bound compatibility and rollback evidence; no older
+approval, pin or seal is reused. #983 also includes separate Keeper AI failures and stays open until
+its applicable Owner acceptance is complete; this Reports slice does not silently absorb them.
+
+| Milestone | State | Evidence / next action |
+| --- | --- | --- |
+| RP-01 Contracts and baseline | Complete | Parent baseline: 104 backend and 149 frontend tests pass; read-only boundary review reconciled and private toolset verified. |
+| RP-02 Supervised execution | Focused acceptance complete | Parent 247 runtime/I/O tests pass with 100% targeted statements, branches, functions and lines; independent correctness/security reviews approve subject to final gates. |
+| RP-03 Verified history sessions | Focused acceptance complete | Consistent snapshot/descriptor sessions, complete annual replay, exact SQL ordering and retained-label parity verified; no schema/data migration. |
+| RP-04 Independent browser flights | Focused acceptance complete | Parent 345 Vitest, earlier 19 smoke and 13 style-guide cases pass; three copy-only Reports PNG updates independently inspected. |
+| RP-05 Integrated liveness acceptance | Final gate pending | Actual 365/366-day replays pass; exact integrated ci:all and final review binding remain required. |
+| RP-06 App-only delivery and cleanup | Pending | Fresh rollout, revision/health/rollback verification, concrete Owner tests and safe cleanup. |
+
+### Structural slice qualification checkpoint (2026-11-02)
+
+The parent independently verified 345 frontend cases after adding real snapshot-preparation and
+bounded-capacity receipt handling. The original acquisition replay was rejected when an annual label
+still selected 30 days, a warm-up replaced the prior slot, and optional timing allowances hid initial
+timeouts. Those allowances are removed. A separate test-owned application process now prevents the
+client's large JSON decoding/GC from contaminating the measured HTTP event loop.
+
+Native annual acquisition exposed repeated enclosure-wide sorting against the existing label-first
+index. The shared canonical reader now merges bounded per-label candidates using that same index;
+no authoritative schema or data migration occurred. Internally widened support-day/end-boundary
+queries are split without shortening the selected evidence period. The authentic annual path then
+established continuous cursor progress but exposed child heap exhaustion; those failed runs remain
+failed evidence, not product acceptance.
+
+The lossless JSON path now serializes once. A synthetic annual calibration measured 1,342,171,088
+peak heap bytes and 1,865,822,208 peak RSS bytes, establishing the worker's 1664 MiB heap plus 640 MiB
+external/native reservation. Report byte limits, evidence and deadlines are unchanged. Both actual
+365-day and inclusive 366-day high-density replays pass with the measured default, complete saves
+and strict receipt/work-progress predicates. Final integrated strict coverage, independent exact-head
+review and the full local gate remain pending; no source merge or new rollout is claimed.
+
+The Owner separately approved removing only group/world write from the Docker CLI plugin directory;
+its mode changed from 0775 to 0755. Plugin/config bytes, containers and data were untouched. Independent
+passive readiness now exits successfully with zero blockers; target-bound compatibility and rollback
+probes remain mandatory before the authorized later image-only rollout.
+
+### Final integration freeze checkpoint (2026-11-02)
+
+The parent verified 247 focused backend cases with strict 100% coverage on the worker, supervisor,
+spool, composition, codec, asynchronous publication, held-wire and widened-range modules. Repeated
+native migration setup in two callback unit tests exceeded their unchanged five-second deadline;
+those callback tests now use injected reader ports, while real SQLite snapshot, production child and
+annual qualification remain separate blocking evidence. Complexity, architecture, file-size,
+lint/test-hygiene checks and worktree-private toolset diagnosis pass. The production frontend build,
+bundle budget and design check pass without changing layout or design intent.
+
+Independent correctness and security reviewers approve the production implementation subject to the
+exact full local gate and final candidate binding. The production container reports approximately
+11.45 GB available memory at this checkpoint, above the measured aggregate reservations; this is a
+read-only capacity observation, not a live annual report acceptance claim.
+
+The shared history query now enumerates labels from retained events and merges using SQLite-equivalent
+binary timestamp ordering plus rowid. A native comparison covers equal/near timestamps and an event
+label absent from producer metadata. Its newly extracted source remains bound in the canonical
+BW-C20 writer inventory. Reviewed byte/AST/list pins change only for that explicit inventory delta
+and already-bound source changes; a removal canary preserves fail-closed eager closure. Frozen
+loader/call-site checks are not relaxed. Final source-proof tests remain required after the last byte
+fix. Legacy Data Report/structured GET progress and retrieval epoch/scope lease checks are preserved.
+The final source-proof rerun passes 150 cases across the five binding/import/disposition suites;
+the native widened-window seam test preserves each boundary event exactly once. The parent also
+verified all 13 style-guide cases after the two waiting-copy expectations and three Reports PNGs
+were synchronized. Independent crop review confirms the intended text-only change; geometry,
+colors, spinner, meter and visible focus treatment remain unchanged.
+
+The first exact full-gate attempt stopped in the structural stage: Knip reported unused exports and
+glob-discovered liveness entries, and two new browser cases had conditional assertions. Later test
+stages were not reached and no successful receipt was issued. The repairs declare the actual profile
+entry points, remove genuinely unused exports, and require the manual-check assertions unconditionally
+through a transparent transport barrier over complete real server responses. No baseline exception,
+ignore, skipped assertion or timing allowance was added. The parent independently verifies both live
+browser cases, including exact downloaded Markdown and one POST while latest/POST EOF is held.
+
+A later full run passed structural/lint checks and all six blocking real-process liveness cases,
+including complete 365/366-day saves with no progress timeouts. The Node corpus passed 18,681 cases
+but failed 18 assertions across nine suites, so the run still produced no acceptance receipt. The
+repairs preserve the original uncertain-publication and restore-status contracts, restore legacy
+400/503 error classification without exposing raw errors, synchronize frozen care canary literals,
+and update exact command/spec inventories for the added blocking profile and smoke suite.
+
+The API fixture now uses a real synthetic loopback Pi HTTP server: a parent-only fetch mock cannot
+intercept a correctly isolated child. The parent independently verifies its 18 cases, the 80 command
+inventory/isolation cases, and 90 compatibility cases without weakening their original assertions.
+The shared publication classifier is independently approved; unproved commit outcomes remain
+uncertain, never a fabricated definite failure. The exact repaired candidate still requires a fresh
+full gate and review binding before any source delivery.
+
+The next full run passed 18,714 Node cases and all six blocking liveness cases, but an unchanged
+protected-restore test exceeded its original five-second deadline under full-suite load. It passed
+three unchanged investigator reproductions and an independent parent reproduction (1.623s); its
+direct backup fixture excludes the report worker. No restore source/test change or deadline waiver
+was applied, and isolated passes do not constitute full-gate acceptance.
+
+Global coverage inspection also found a dead hot-progress reader closure and untested clock/fence
+arms. The closure was removed and public-factory tests were added. Service-contract review then
+removed a permissive injected-executor fallback that could claim a save without the parent
+publication coordinator, plus a malformed-decoder fallback that could synchronously read a large
+old slot. Injected executors now fail closed unless those capabilities are present; the real
+production group exposes both, and absent-executor pure compiler tests retain their existing path.
+Negative tests prove that malformed collaborators cannot publish, claim saved, or invoke the old
+synchronous decoder. Independent review approves these contract changes; complete native publication
+and annual integration cases remain unchanged and blocking.
+
+The following full run passed all 18,731 Node tests, including the inherited restore case, and all
+six liveness cases. It nevertheless failed the unchanged strict coverage gate at 99.97% backend
+branches. The remaining gaps were the host-directory fallback under the controlled environment and
+pure legacy Data Report weight-rendering arms previously exercised through an API path now running
+in a child. Focused factory tests exercise absent environment input, empty and invalid ledgers, an
+empty-note measurement, and omitted length output while preserving original source bytes. Only tests
+and this evidence record change for those final gaps; production code and coverage thresholds do not.
+
+That full run subsequently passed all 18,735 Node cases, with service and route coverage complete,
+but exposed one remaining literal timezone default in the execution group (99.98% backend branches).
+The environment test now explicitly removes and restores both timezone and host-directory inputs,
+and checks their actual child environment/IPC values. The same run's annual cases passed; a 30-day
+case failed only because one-second HTTP sampling missed its shorter calculation phase. The profile
+now proves actual worker acquisition/calculation/assembly emission and order from real IPC while
+retaining all independent HTTP freshness, cursor, timeout and completion assertions. No work is slowed
+to force a phase to appear, and polling cadence, budgets and source-owned progress remain unchanged.
+
+The standard isolated-process-group recovery completed the next full attempt without losing its
+coordinator: all 18,738 Node cases and all six liveness cases passed. The strict 99.98% backend branch
+result localized the remaining gap to the public prepared-artifact store wrapper's alias/default and
+limit forwarding, not the report worker or publication I/O. Direct public-store tests now cover those
+arguments with complete valid artifacts and unchanged source bytes; the full gate must still pass
+before source delivery. No threshold, deadline or protected check is relaxed by process recovery.
 
 ## 3.16.12 Reports correction deployed; Owner acceptance pending (#983, 2026-10-26)
 

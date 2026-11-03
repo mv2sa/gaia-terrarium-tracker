@@ -34,6 +34,54 @@ function expectProgress(pct, label, date = '') {
 }
 
 describe('Reviewed acquisition copy', () => {
+  it('uses static preparing copy for real snapshot-page receipts without showing internal counts or inventing a cursor', () => {
+    renderProgress(document, {}, { reset: true, range: RANGE });
+    for (const [pct, completed_units] of [[0, 0], [1, 128]]) {
+      renderProgress(document, { ...PRE_HISTORY, action: 'Preparing report…', pct,
+        completed_units, total_units: 256, unit: 'snapshot_pages', cursor_date: null });
+      expectProgress(pct, 'Preparing report…');
+      expect(element('reports-progress-units').hidden).toBe(true);
+      expect(element('reports-progress-units').textContent).toBe('');
+      expect(element('reports-progress').textContent).not.toMatch(/snapshot|pages|128|256|history|ETA|remaining/);
+    }
+    renderProgress(document, PRE_HISTORY);
+    expectProgress(2, LATEST);
+    renderProgress(document, { ...PRE_HISTORY, action: QUERY, pct: 5 });
+    expectProgress(5, 'Querying 30 days of sensor history…');
+  });
+
+  it.each([
+    [QUERY, null, 'Querying 30 days of sensor history…', ''],
+    ['Reading enclosure history…', null, HISTORY, ''],
+    ['Reading enclosure history…', '2026-07-09', HISTORY, ': Jul 9, 2026'],
+    ['unrecognized', '2026-07-09', HISTORY, ': Jul 9, 2026']
+  ])('keeps confirmed %s ahead of equal or lower preparing receipts with cursor %s', (action, cursor_date, label, date) => {
+    renderProgress(document, {}, { reset: true, range: RANGE });
+    renderProgress(document, { ...PRE_HISTORY, action, pct: 58, cursor_date });
+    for (const pct of [0, 1, 58]) {
+      renderProgress(document, { ...PRE_HISTORY, action: 'Preparing report…', pct });
+      expectProgress(58, label, date);
+    }
+    renderProgress(document, {}, { reset: true, range: RANGE });
+    renderProgress(document, { ...PRE_HISTORY, action: 'Preparing report…', pct: 0 });
+    expectProgress(0, 'Preparing report…');
+  });
+
+  it('retains the confirmed latest label through lower preparing receipts', () => {
+    renderProgress(document, {}, { reset: true, range: RANGE });
+    renderProgress(document, PRE_HISTORY);
+    for (const pct of [0, 1]) {
+      renderProgress(document, { ...PRE_HISTORY, action: 'Preparing report…', pct });
+      expectProgress(2, LATEST);
+    }
+  });
+
+  it('uses generic indeterminate copy before any validated receipt', () => {
+    renderProgress(document, {}, { reset: true, range: RANGE });
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
+    expect(element('reports-progress-percent').textContent).toBe('—');
+    expect(element('reports-progress-bar').hasAttribute('aria-valuenow')).toBe(false);
+  });
   it('distinguishes exact latest/query receipts and keeps the existing range-aware copy', () => {
     renderProgress(document, {}, { reset: true, range: RANGE });
     renderProgress(document, PRE_HISTORY);
@@ -107,6 +155,7 @@ describe('Reviewed acquisition copy', () => {
 
   it.each([
     null, undefined, '', 'Reading latest sensor readings...', ' Reading latest sensor readings…',
+    'Preparing report...', ' Preparing report…', 'Preparing report… PRIVATE_SENTINEL',
     `${LATEST} PRIVATE_SENTINEL`, `${LATEST}\nPRIVATE_SENTINEL`, 'Error: /private/PRIVATE_SENTINEL',
     'password=PRIVATE_SENTINEL', '__proto__', 'toString', 42, [LATEST],
     { toString: () => { throw new Error('Must not coerce receipt actions'); } }
@@ -230,7 +279,7 @@ describe('Acquisition receipts during one generation POST', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress-percent').textContent).toBe('—');
     expect(element('reports-progress-bar').hasAttribute('aria-valuenow')).toBe(false);
-    expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     await vi.advanceTimersByTimeAsync(1000);
     expectProgress(2, LATEST);
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();

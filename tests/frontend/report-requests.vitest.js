@@ -156,7 +156,7 @@ describe('core/report-requests', () => {
   it.each([
     [400, 'REPORT_SCOPE_REQUIRED'], [404, 'REPORT_SCOPE_UNAVAILABLE'],
     [409, 'REPORT_GENERATION_IN_PROGRESS'], [500, 'REPORT_GENERATION_FAILED'], [500, 'REPORT_VALIDATION_FAILED'],
-    [503, 'REPORT_SAVE_TOO_LARGE'], [503, 'REPORT_RESTORE_BLOCKED'],
+    [503, 'REPORT_SAVE_TOO_LARGE'], [503, 'REPORT_RESTORE_BLOCKED'], [503, 'REPORT_GENERATION_BUSY'],
     [503, 'RESIDENT_CONTEXT_UNAVAILABLE'], [503, 'RESIDENT_CONTEXT_AMBIGUOUS']
   ])('retains the exact known POST status/code pair %s %s without raw server copy', async (status, code) => {
     const ports = createPorts(vi.fn(async () => new Response(JSON.stringify({ error: '<private report text>', code }), { status })));
@@ -177,6 +177,13 @@ describe('core/report-requests', () => {
   });
 
   it.each([
+    [500, { error: 'private', code: 'REPORT_GENERATION_BUSY' }],
+    [409, { error: 'private', code: 'REPORT_GENERATION_BUSY' }],
+    [503, { code: 'REPORT_GENERATION_BUSY' }],
+    [503, { error: '', code: 'REPORT_GENERATION_BUSY' }],
+    [503, { error: 'private', code: 'REPORT_GENERATION_BUSY', details: 'private' }],
+    [503, { error: 'private', code: 'REPORT_GENERATION_BUSY_PRIVATE' }],
+    [503, { error: 'private', code: 'REPORT_WORKER_EXITED' }],
     [503, { error: 'private', code: 'REPORT_LATEST_UNAVAILABLE' }],
     [503, { error: 'private', code: 'FUTURE_ERROR' }],
     [500, { error: 'private', code: 'REPORT_SAVE_FAILED' }],
@@ -191,6 +198,24 @@ describe('core/report-requests', () => {
     const error = await ports.requestReport({ scopeId: 'custom' }).catch(reason => reason);
     expect(error.code).toBeUndefined();
     expect(error.message).toBe('Reports could not be generated for this scope.');
+  });
+
+  it('accepts busy only from an exact bounded POST503 body, never from latest or progress errors', async () => {
+    for (const bytes of [4096, 4097]) {
+      const base = { error: 'private', code: 'REPORT_GENERATION_BUSY' };
+      base.error += 'x'.repeat(bytes - JSON.stringify(base).length);
+      const fetch = vi.fn(async () => new Response(JSON.stringify(base), { status: 503 }));
+      const ports = createPorts(fetch);
+      const error = await ports.requestReport({ scopeId: 'custom' }).catch(reason => reason);
+      expect(error.code).toBe(bytes === 4096 ? 'REPORT_GENERATION_BUSY' : undefined);
+      expect(error.message).toBe('Reports could not be generated for this scope.');
+      expect(fetch).toHaveBeenCalledOnce();
+      for (const request of [ports.requestLatestReport, ports.requestReportProgress]) {
+        const readError = await request({ scopeId: 'custom', reportId: 'r1' }).catch(reason => reason);
+        expect(readError.code).toBeUndefined();
+        expect(readError.message).not.toContain('private');
+      }
+    }
   });
 
   it('bounds streamed bytes without Content-Length and rejects malformed UTF-8 before trusting a code', async () => {

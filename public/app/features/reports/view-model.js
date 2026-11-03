@@ -92,8 +92,8 @@ export function validateSnapshot(data, scopeId, { latest = false } = {}) {
 const validReportId = value => typeof value === 'string' && value.trim().length > 0
   && value.length <= 128 && !/\p{Cc}/u.test(value);
 
-const FAILURE_CODES = new Set(['REPORT_GENERATION_FAILED', 'REPORT_VALIDATION_FAILED', 'REPORT_SAVE_FAILED',
-  'REPORT_SAVE_TOO_LARGE', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS',
+const FAILURE_CODES = new Set(['REPORT_GENERATION_FAILED', 'REPORT_GENERATION_BUSY', 'REPORT_RESTORE_BLOCKED',
+  'REPORT_VALIDATION_FAILED', 'REPORT_SAVE_FAILED', 'REPORT_SAVE_TOO_LARGE', 'RESIDENT_CONTEXT_UNAVAILABLE', 'RESIDENT_CONTEXT_AMBIGUOUS',
   'DATA_REPORT_RANGE_INVALID', 'REPORT_SCOPE_REQUIRED', 'REPORT_SCOPE_UNAVAILABLE']);
 
 export function validateProgress(data, scopeId, reportId) {

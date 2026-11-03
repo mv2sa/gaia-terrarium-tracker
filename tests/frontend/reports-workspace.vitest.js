@@ -439,7 +439,7 @@ describe('Reports evidence rendering', () => {
 describe('Reports request identity and cleanup', () => {
   it('shows the selected query, then only a real date cursor, without technical stage numbers or counts', () => {
     renderProgress(document, {}, { reset: true, range: { timeframe: '30' } });
-    expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     renderProgress(document, { stage: 'acquisition', action: 'Fetching latest readings', step: 1, total_steps: 4, pct: 2 });
     expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
     expect(element('reports-progress-date').textContent).toBe('');
@@ -610,7 +610,7 @@ describe('Reports request identity and cleanup', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
     expect(element('reports-progress-percent').textContent).toBe('—');
-    expect(element('reports-progress-stage').textContent).toBe('Querying 30 days of sensor history…');
+    expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     expect(element('reports-progress-units').hidden).toBe(true);
     expect(element('reports-progress-help')).toBeNull();
     await vi.advanceTimersByTimeAsync(60000);
