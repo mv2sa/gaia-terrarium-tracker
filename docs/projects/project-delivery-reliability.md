@@ -1,11 +1,11 @@
 ---
 project: "Delivery Pipeline Reliability"
 description: "Early trustworthy diagnostics, valid handoffs, and narrowly scoped administrative acceptance."
-status: active
-availability: "partial"
-availability_note: "Implementation and component reviews exist; exact integrated acceptance and source delivery remain pending."
-current: "All six refused suites pass focused and controlled Babel checks; the five static care-binding refreshes have independent narrow approval."
-next: "Freeze and review the repaired head, rerun the exact 43-command gate, then complete receipt-bound source and administrative closeout delivery."
+status: complete
+availability: "current"
+availability_note: "Reviewed delivery commands and bounded administrative policy are merged and verified; no application deployment was needed."
+current: "Tooling merged in #1034; exact full acceptance, independent review and merged public-command checks are verified."
+next: "Preserve unrelated holds; use the standard full gate or explicitly admitted administrative classes for future changes."
 updated: "2026-11-03"
 ---
 
@@ -315,3 +315,53 @@ owed. The failed run above remains failed and is not reused as acceptance.
 | DR-02 Valid handoffs | Component-qualified | Review-package, issue policy and release-preview regressions pass; actual receipt-bound handoff remains owed. |
 | DR-03 Administrative acceptance | Component-qualified | Both fixed qualified profiles and native source-hook checks pass; real closeout use follows the source merge. |
 | DR-04 Integrated delivery | Pending fresh full gate | All six refused suites are repaired; no acceptance receipt, new source PR or merge exists yet. |
+
+## Delivered source and bounded closeout (2026-11-03)
+
+PR #1034 merged the independently reviewed
+source as one-parent squash `fd773115838e96b20a33c25284636004d7c62148`. Its tree is exactly
+`be499a91abf92fb0418d2b5d28c943e656c3dbfc`, matching reviewed head
+`644a96856655390f491f1fdbd0f2c09ae62695b2`; its sole parent is accepted base
+`9152f2692a90eaa13186067bdc47504f748ba0cc`. Independent remote GETs, local immutable objects and
+the retained source journal corroborate that exact result.
+
+Fresh full-gate run `77d1c81f-cda7-4886-b2be-681e1e0caccf` passed all 43 exact ordered commands on
+fingerprint `1edb18a64d6c30ff0a35afa23496f954ad1b2e95635f61b7061c388303aea7b0`. The main Node
+corpus passed 19,130 tests with 36 existing skips and both coverage policies; frontend passed 3,477,
+Python passed 1,087 and Reports liveness passed all six. All four browser and all four visual commands
+ran. Canonical visual output confirmed 29/29, 1/1, 6/6 and 13/13 declared cases complete, totaling
+49 cases and 280 comparisons, with no changed baseline images or tolerances. The first refused run
+remains failed history; none of its failures or missing commands was relabeled as acceptance.
+
+The actual receipt-bound terminal independent review was retained verbatim and packaged through the
+public command. Reviewer and parent separately verified fresh qualified identity, complete receipt
+manifest, terminal clean cleanup and all 26 retained artifact hashes. Original receipt SHA-256 is
+`8a1cc4ab599029300425a1246af5fe01f7314bb51581e0e5847d3a9fc87e6168`. Private evidence is archived
+outside the disposable originating worktree. Visual observations are explicitly log-derived; this
+does not claim that disposable per-test JSON reports were retained.
+
+GitHub protection/rules reads returned 403. The Owner explicitly confirmed that neither GitHub
+approving reviews nor CODEOWNER approval is required; the merge used the existing operator-attested
+local-independent policy with fresh bound acknowledgment, review and check fences. It is not described
+as authenticated GitHub approval or verified configured enforcement. No issue closure was requested;
+Keep #983 open and preserve all unrelated Owner-acceptance and operational holds.
+
+At the exact merged SHA, the public read-only doctor passed all 14 readiness checks and the six-suite
+merged-tool smoke passed 204 tests. The original full receipt was preserved. The real administrative
+anchor was exported in the originating qualified context before advancing its comparison ref, binding
+the actual receipt, terminal review and exact source merge. No release reservation, image publication,
+application restart, deployment, enrollment change or live-data operation was needed or performed.
+
+This final lifecycle-only change preserves every prior tracker body byte and changes only allowed
+frontmatter plus the correctly generated index. It must obtain its own `project-closeout-v1` evidence,
+fresh exact-head independent review and source admission; it does not mint or claim a full application
+receipt for its administrative tree. The earlier unchecked boxes and pending milestone rows are
+historical checkpoints reconciled by this delivered-source ledger, not outstanding product scope.
+
+| Delivered milestone | Result | Evidence |
+| --- | --- | --- |
+| DR-00 Baseline and ownership | Complete | Historical delivery proof reconciled; primary user edit preserved. |
+| DR-01 Readiness and diagnostics | Complete | Native preflight, safe failure retention, hook/readiness reviews and complete final visual inventories verified. |
+| DR-02 Valid handoffs | Complete | Actual receipt-bound review packaged; PR title/body/disposition and source push/PR/merge paths exercised. |
+| DR-03 Administrative acceptance | Complete implementation and qualification | Both fixed qualified profiles, real engine/hook boundaries and original-context anchor verified; this closeout uses explicit administrative admission. |
+| DR-04 Integrated delivery | Source delivered and merged tooling verified | Exact 43-command acceptance, independent terminal review, PR #1034, matching squash tree, doctor and 204-test merged-tool smoke. |
