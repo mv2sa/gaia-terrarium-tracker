@@ -4,8 +4,8 @@ description: "Deterministic reports workspace with bounded optional Gemini revie
 status: active
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "Reports #1031 merged with exact full-gate acceptance; integrated 3.16.17 release reservation awaits reviewed delivery."
-next: "Gate and merge the release reservation, rehearse/publish the immutable images, then verify app-only rollout; Owner acceptance stays separate."
+current: "Reports 3.16.17 is deployed healthy with exact image and backward-compatibility verification; physical Owner acceptance remains pending."
+next: "Owner repeats the 365-day/all-11-sections Reports run; keep #983 open for separate Reports-device and Keeper AI acceptance."
 updated: "2026-11-03"
 ---
 
@@ -62,7 +62,7 @@ its applicable Owner acceptance is complete; this Reports slice does not silentl
 | RP-03 Verified history sessions | Merged and gated | Consistent snapshot/descriptor sessions, complete annual replay and exact SQL parity pass in the blocking gate; no schema/data migration. |
 | RP-04 Independent browser flights | Merged and gated | Frontend/browser/visual gates pass, including real held-response recovery and exact Markdown downloads; copy-only baselines reviewed. |
 | RP-05 Integrated liveness acceptance | Complete for synthetic qualification | All 43 blocking local commands pass, including ordinary/annual real-process liveness and all four visual suites; device acceptance remains separate. |
-| RP-06 App-only delivery and cleanup | Release reservation underway | Source branch/worktree safely removed; 3.16.17 reservation, publication, target-bound rollout and Owner handoff remain. |
+| RP-06 App-only delivery and cleanup | Deployed and operationally verified | Source #1031 and reservation #1032 merged; 3.16.17 dual images, exact app-only rollout and fresh backward-compatibility proof pass. Owner device acceptance remains separate. |
 
 ### Structural slice qualification checkpoint (2026-11-02)
 
@@ -209,6 +209,64 @@ merge before rehearsal/publication; no new image or deployment is claimed at thi
 Image-only rollout will use fresh target-bound compatibility, tooling and rollback evidence. It
 does not lift provider/AI, hardware, recovery or authoritative-data holds and is not Owner acceptance.
 The broader #983 issue remains open for its separate Reports-device and Keeper AI acceptance.
+
+### Reports 3.16.17 deployed; physical acceptance remains separate (2026-11-03)
+
+Reservation **PR #1032** merged as `a63f68b10ff76bc215d2879491924480b2d30b3d`, exactly matching
+the independently approved reservation tree `3e75bd0a7140a12167289e1f6fbc7adcdaa38abd` on base
+`ea5e16c65b9976adbb8eade120591a52a72278a6`. Its own **43-command** full gate passed with run
+`d8d86287-9a70-41ed-b8dc-bfef1cea3000`, fingerprint
+`de924efd8a917b7898b4388b2603af772c8c8f9a8cd793d9d7508f7bd458dbe7` and receipt SHA-256
+`826ff08cd4dd0b7ab5ab1439f590f706c62e435db2882f9d380f42ede67d3cae`.
+The verified merged tree and parent match the reviewed candidate; the source-delivery journal
+records a verified reservation merge and unblocked release handoff. The primary checkout is current,
+with its unrelated edit preserved; merged source/release branches were removed without forcing.
+
+The official **amd64/arm64 OCI rehearsal** passed archive metadata verification and removed its
+disposable output. The unchanged dual-publication script then published **3.16.17** in both namespaces;
+read-only dual-image verification and published runtime metadata checks passed. The immutable identity is:
+
+| Artifact | Digest |
+| --- | --- |
+| Both namespace indexes | `sha256:491a0a9479400028f715d9c9e0a5f1185c97a35461d04e825c85cad1bdfce94d` |
+| `linux/amd64` manifest | `sha256:3e4381affa6ec5e7b614388491bf9c7d13cdb94426f1f2c9494a625317f51926` |
+| `linux/arm64` manifest | `sha256:3d5188a1deb1b09699c02da47ce837724e4f83ef9de301b10ee3a6aee1182b66` |
+| Selected amd64 config | `sha256:5b1035585ff33f5fecaad28e3bf8376e422445924253fa1d1e09b69b25f8e2ff` |
+
+The image embeds version **3.16.17**, source revision
+`ea5e16c65b9976adbb8eade120591a52a72278a6`, and app data format **2**. The selected deployed
+reference uses the existing supported `terrarium-tracker` namespace; both namespace digests identify
+the same verified image. This is not a project rename or a lift of any cutover hold.
+
+Fresh source/target compatibility probes were read-only, format-2 compatible, migration-free and
+pending-free. An initial apply refused **before consuming approval or writing the environment** when
+the bound compatibility state hash advanced. Its plan and unused approval remain retained. Fresh
+read-only probes agreed on the new hash; a new plan received independent security re-review before
+approval and apply. No state hash, policy, gate or live data was edited to force acceptance.
+
+The successful target-bound plan is
+`d6fa2a6c3e9457d749fad8aed24875aeb6a3fa9604b5faeb51f0ea0ddb752982`, with implementation hash
+`aab8f20afe02e8d94728a4a648e93deaf59f574bd2469698b6c5e23e0d75fae4` and retained independent
+forward-review SHA-256 `70abeb719c4d49dbc88ec59dd44ffc244101e8f203cfe99b617f50a8d5983301`.
+Apply and a separate `deploy verify` both returned **verified** for the exact index/manifest/config.
+Live `/api/version` independently returned **3.16.17 / ea5e16c6 / format 2**; the app is healthy,
+running as **10001:10001**, with **zero restarts** and bridge MTU **1280**. Only
+`TERRARIUM_IMAGE_REF` changed: comparison against the retained environment preimage confirms all
+other bytes are preserved, alongside the unchanged runtime envelope and all nine mount boundaries.
+
+A fresh **post-apply read-only backward-compatibility probe** against source **3.16.15 / c893ee22**
+passed, with its exact source image, private environment preimage and scoped review retained.
+No rollback or additional runtime restart was performed. A rollback authorization is short-lived;
+any later rollback still requires fresh observation-bound approval rather than reusing stale authority.
+
+**Owner device acceptance is still required:** repeat the same 365-day report with all 11 sections
+on the physical device; confirm early server-owned progress changes during acquisition, complete
+saved output and exact Markdown download, no normal-use BUSY during ordinary concurrent browsing,
+and preservation of the previous saved slot if a run fails. Do not induce failure by changing real
+care data or retrying POST automatically. The measured synthetic 365/366-day saves and recovery
+tests establish qualification, not the Owner's device result. **#983 remains open** for that result
+and the separate Keeper AI concerns. Provider/AI, hardware, recovery, migration, authoritative-data
+and unrelated operational holds are unchanged; the independent header **3.16.16** lane is preserved.
 
 ## 3.16.12 Reports correction deployed; Owner acceptance pending (#983, 2026-10-26)
 
