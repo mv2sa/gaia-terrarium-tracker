@@ -9,8 +9,10 @@ const { runDelivery: runPublicDelivery } = require('../scripts/delivery/cli');
 const runDelivery = (args, deps = {}) => runPublicDelivery(args, { env: {}, ...deps });
 
 const operationId = '0123456789abcdef'.repeat(2);
-const preflightReport = { success: true, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true, timings: [] };
-const preflightSafe = { ok: true, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true, timings: [] };
+const preflightReport = { success: true, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
+  fullGateRequired: true, mode: 'preflight', timings: [] };
+const preflightSafe = { ok: true, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
+  fullGateRequired: true, mode: 'preflight', timings: [] };
 const observationFlags = { readOnly: true, authority: false, releaseHandoffBlocked: true };
 const statusReport = { ok: true, ...observationFlags, operations: [] };
 const reconcileReport = { ok: true, ...observationFlags, operationId, kind: 'merge', effect: 'unknown', observation: 'inconclusive', attribution: 'unproven' };

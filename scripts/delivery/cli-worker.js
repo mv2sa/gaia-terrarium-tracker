@@ -2,6 +2,18 @@
 
 const { connectSupervision, POLICY } = require('../local-ci/delivery-supervision');
 
+function historicalAdminRemote(options, dependencies, signal) {
+  const { createAdminStore } = require('./admin-store');
+  const { repository } = require('./source-state');
+  const { git } = require('../local-ci/candidate-inputs');
+  const anchor = createAdminStore({ cwd: options.cwd }).readAnchor(options.anchorId);
+  const currentRepository = repository(git(options.cwd, ['remote', 'get-url', 'origin']).trim());
+  if (currentRepository !== anchor.repo) throw new Error('Administrative historical repository binding differs.');
+  return (dependencies.createReadonlyRemote || require('./readonly-remote').createReadonlyRemote)({
+    cwd: options.cwd, repository: anchor.repo, allowHistorical: true, signal, home: process.env.HOME
+  });
+}
+
 // Private fixed coordinator child: command output never enters terminal JSON.
 function installWorker(channel = process, dependencies = {}) {
   const controller = new AbortController();
@@ -28,11 +40,12 @@ function installWorker(channel = process, dependencies = {}) {
     } catch (_) { /* Parent supervisor must retain unknown cleanup if unconfirmed. */ }
   };
   const fail = () => { poisoned = true; abort(); };
-  const finish = (value, diagnostic = false) => {
+  const finish = (value, diagnosticMode = null) => {
     if (terminal) return;
     terminal = true;
-    if (controller.signal.aborted || supervision?.signal.aborted || poisoned) value = diagnostic
-      ? { ...value, ok: false, success: false, error: value.error || 'PREFLIGHT_CANCELLED' } : { ok: false };
+    if (controller.signal.aborted || supervision?.signal.aborted || poisoned) value = diagnosticMode
+      ? { ...value, ok: false, success: false,
+        error: value.error || (diagnosticMode === 'ready' ? 'READY_CANCELLED' : 'PREFLIGHT_CANCELLED') } : { ok: false };
     supervision?.close();
     channel.exitCode = value.ok ? 0 : 1;
     send('result', { value }, () => { if (channel.connected) channel.disconnect(); });
@@ -50,8 +63,12 @@ function installWorker(channel = process, dependencies = {}) {
       return fail();
     }
     if (message.type !== 'start' || Object.keys(message).sort().join(',') !== 'action,control,method,options,requestId,type,version'
-        || !['validate', 'preflight', 'source'].includes(message.action) || !message.options || typeof message.options !== 'object'
-        || (['validate', 'preflight'].includes(message.action) && message.method !== null)
+         || !['validate', 'preflight', 'ready', 'source', 'admin'].includes(message.action) || !message.options || typeof message.options !== 'object'
+         || (['validate', 'preflight', 'ready'].includes(message.action) && message.method !== null)
+         || (message.action === 'ready' && Object.keys(message.options).some(key =>
+           !['cwd', 'scratchParent', 'hookDisabled', 'reviewAssertions'].includes(key) ||
+           key === 'hookDisabled' && typeof message.options[key] !== 'boolean'))
+         || (message.action === 'admin' && message.method !== 'validate')
         || (message.action === 'source' && !['inspect', 'push', 'pr', 'merge', 'status', 'reconcile'].includes(message.method))) return fail();
     let validAssertions;
     if (Object.hasOwn(message.options, 'reviewAssertions')) {
@@ -79,10 +96,13 @@ function installWorker(channel = process, dependencies = {}) {
           const runDeliveryPreflight = dependencies.runDeliveryPreflight || require('../local-ci/delivery-preflight').runDeliveryPreflight;
           const { reviewAssertions: _, ...preflightOptions } = message.options;
           const result = await runDeliveryPreflight({ ...preflightOptions, signal: supervision.signal });
-          return { ok: result.success === true, success: result.success, fullRun: result.fullRun,
-            receiptPublished: result.receiptPublished, authority: result.authority,
-            selectedCoverageOnly: result.selectedCoverageOnly, timings: result.timings,
-            ...(result.error ? { error: result.error } : {}) };
+          return { ...result, ok: result.success === true };
+        }
+        if (message.action === 'ready') {
+          const runDeliveryReady = dependencies.runDeliveryReady || require('../local-ci/delivery-ready').runDeliveryReady;
+          const { reviewAssertions: _, ...readyOptions } = message.options;
+          const result = await runDeliveryReady({ ...readyOptions, signal: supervision.signal });
+          return { ...result, ok: result.success === true };
         }
         if (message.action === 'validate') {
           const ensureFullGate = dependencies.ensureFullGate || require('../local-ci/full-gate').ensureFullGate;
@@ -94,14 +114,41 @@ function installWorker(channel = process, dependencies = {}) {
             candidateTree: result.candidateTree, fingerprint: result.fingerprint, runId: result.runId, ...diagnostics }
             : { ok: false, ...diagnostics };
         }
+        if (message.action === 'admin') {
+          const { ADMIN_CLASSES } = require('./admin-change-policy');
+          const allowed = ['cwd', 'acceptanceClass', 'anchorId', 'predecessorOperationId', 'scratchParent', 'reviewAssertions'];
+          if (Object.keys(message.options).some(key => !allowed.includes(key)) ||
+              !ADMIN_CLASSES.includes(message.options.acceptanceClass) || typeof message.options.anchorId !== 'string' ||
+              !/^[a-f0-9]{64}$/.test(message.options.anchorId) ||
+              (message.options.predecessorOperationId !== undefined && !/^[a-f0-9]{32}$/.test(message.options.predecessorOperationId))) {
+            throw new Error('Invalid administrative validation frame.');
+          }
+          const validateAdminCandidate = dependencies.validateAdminCandidate || require('./admin-acceptance').validateAdminCandidate;
+          const { reviewAssertions: _, ...adminOptions } = message.options;
+          const readRemote = adminOptions.predecessorOperationId
+            ? historicalAdminRemote(adminOptions, dependencies, supervision.signal) : undefined;
+          const result = await validateAdminCandidate({ ...adminOptions, signal: supervision.signal, env: process.env,
+            ...(readRemote ? { readRemote } : {}) });
+          let evidence = result?.evidence;
+          if (!evidence && typeof result?.evidenceId === 'string' && /^[a-f0-9]{64}$/.test(result.evidenceId)) {
+            evidence = require('./admin-store').createAdminStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId);
+          }
+          if (!evidence) return { ok: false };
+          return { ok: true, evidence };
+        }
         const { cwd, stateDir, reviewAssertions: _, ...inputs } = message.options;
         const factory = dependencies.createSourceDelivery || require('./source-operations').createSourceDelivery;
         return factory({ cwd, stateDir, signal: supervision.signal, control: message.control, requestId,
           ...(validAssertions ? { reviewAssertions: validAssertions } : {}) })[message.method](inputs);
       });
       if (!controller.signal.aborted) send('progress', { phase: 'finalizing', elapsedMs: Math.floor(performance.now() - began) });
-      finish(value, message.action === 'preflight');
-    } catch (_) { finish({ ok: false, ...(message.action === 'validate' ? { coordinatorStatus: 'failed' } : {}) }); }
+      finish(value, ['preflight', 'ready'].includes(message.action) ? message.action : null);
+    } catch (_) {
+      if (message.action === 'ready') finish({ ok: false, success: false, fullRun: false, receiptPublished: false,
+        authority: false, fullGateRequired: true, mode: 'ready', selectedCoverageOnly: true,
+        error: 'READY_FAILED', timings: [] }, 'ready');
+      else finish({ ok: false, ...(message.action === 'validate' ? { coordinatorStatus: 'failed' } : {}) });
+    }
   }
   const startup = setTimeout(() => { fail(); channel.exitCode = 1; if (channel.connected) channel.disconnect(); }, POLICY.startupMs);
   channel.on('message', receive); channel.on('disconnect', disconnect);

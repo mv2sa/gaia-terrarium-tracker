@@ -3,7 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { captureCandidate, compareCandidate, candidateDrift, gateEnvironment, digest } = require('../scripts/local-ci/candidate-inputs');
+const { captureCandidate, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit } = require('../scripts/local-ci/candidate-inputs');
 const { createCandidateSnapshot: createSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 let root, toolRoot, dependencyRoot, scratch;
@@ -201,6 +201,16 @@ test('environment strips secrets, live roots and runtime injection; CI owns brow
   expect(env.CI).toBe('1');
   for (const key of ['NODE_OPTIONS', 'PYTHONPATH', 'NOTES_DIR', 'UPDATE_SNAPSHOTS', 'SECRET']) expect(env).not.toHaveProperty(key);
   expect(() => gateEnvironment({ PATH: '.:/bin' })).toThrow();
+});
+
+test('candidate Git forwards shell metacharacters as literal argv without injection', () => {
+  const marker = path.join(root, 'shell injection marker');
+  const literal = `spaces ; touch "${marker}"; $(touch "${marker}")`;
+
+  candidateGit(root, ['config', '--local', 'candidate.literal-argv', literal]);
+
+  expect(candidateGit(root, ['config', '--local', '--get', 'candidate.literal-argv']).trim()).toBe(literal);
+  expect(fs.existsSync(marker)).toBe(false);
 });
 
 test('test/config/lock changes and revert are bound by actual staged bytes', () => {

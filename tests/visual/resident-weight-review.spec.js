@@ -2,6 +2,7 @@ const { expect, test } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const { expectMeasurementChart } = require('../smoke/measurement-chart-evidence');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 async function stabilizeWeightTargetCapture(targets, width, info) {
   // HEAD eb28f6550dd6, with this suite's blocked-font procedure, places the
@@ -87,7 +88,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844
       await page.mouse.move(0, 0);
       expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
       await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
-      await expect(modal).toHaveScreenshot(`weight-${state}-${name}.png`, { animations: 'disabled' });
+      await expectVisualComparison(modal, 'visual:resident-weight-review:target-modal', `weight-${state}-${name}.png`, { animations: 'disabled' });
     }
   });
 }
@@ -110,7 +111,7 @@ for (const [name, width] of [['desktop', 1280], ['tablet', 700], ['mobile', 390]
     expect(await targets.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await stabilizeWeightTargetCapture(targets, width, info);
     await page.mouse.move(0, 0);
-    await expect(targets).toHaveScreenshot(`weight-target-style-guide-${name}.png`, { animations: 'disabled' });
+    await expectVisualComparison(targets, 'visual:resident-weight-review:targets-section', `weight-target-style-guide-${name}.png`, { animations: 'disabled' });
   });
 
   test(`resident weight actual dialog states ${name}`, async ({ page }, info) => {
@@ -158,7 +159,7 @@ for (const [name, width] of [['desktop', 1280], ['tablet', 700], ['mobile', 390]
         expect(Math.max(...geometry.right) - Math.min(...geometry.right)).toBeLessThanOrEqual(1);
         await info.attach(`${state}-edges`, { body: JSON.stringify(geometry), contentType: 'application/json' });
       }
-      await expect(modal).toHaveScreenshot(`weight-${state}-${name}.png`, { animations: 'disabled' });
+      await expectVisualComparison(modal, 'visual:resident-weight-review:actual-modal', `weight-${state}-${name}.png`, { animations: 'disabled' });
     };
     await expect(page.locator('#weight-draft-status')).toBeHidden(); await capture('clean');
     await page.locator('#weight-amendments summary').click();
@@ -166,7 +167,7 @@ for (const [name, width] of [['desktop', 1280], ['tablet', 700], ['mobile', 390]
     await expect(page.locator('#weight-value')).toBeInViewport();
     await page.evaluate(() => { document.querySelector('.weight-dialog-body').scrollTop = document.querySelector('.weight-dialog-body').scrollHeight; });
     await page.mouse.move(0, 0);
-    await expect(modal).toHaveScreenshot(`weight-date-details-${name}.png`, { animations: 'disabled' });
+    await expectVisualComparison(modal, 'visual:resident-weight-review:date-details-modal', `weight-date-details-${name}.png`, { animations: 'disabled' });
     await page.locator('#weight-value').fill('43.50'); await expect(page.locator('#weight-draft-status')).toHaveText('Unsaved weight changes'); await capture('dirty');
     await page.locator('#weight-save').click(); await expect(page.locator('#weight-draft-status')).toHaveText('Saving…'); await capture('saving');
     await page.evaluate(() => window.weightReview.invalidate()); await capture('privacy');

@@ -156,22 +156,44 @@ describe('real Git push execution against bare remote with verified hook', () =>
     fs.mkdirSync(path.join(worktreeDir, '.husky/_'), { recursive: true, mode: 0o700 });
     fs.chmodSync(path.join(worktreeDir, '.husky'), 0o700);
     fs.chmodSync(path.join(worktreeDir, '.husky/_'), 0o700);
-    fs.writeFileSync(path.join(worktreeDir, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(worktreeDir, '.husky/_/h'), fs.readFileSync(path.join(path.dirname(require.resolve('husky')), 'husky')), { mode: 0o755 });
     fs.chmodSync(path.join(worktreeDir, '.husky/_/h'), 0o755);
-    fs.writeFileSync(path.join(worktreeDir, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(worktreeDir, '.husky/_/pre-push'), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
     fs.chmodSync(path.join(worktreeDir, '.husky/_/pre-push'), 0o755);
     fs.writeFileSync(path.join(worktreeDir, '.husky/pre-push'), '#!/bin/sh\nset -e\nnode scripts/local-ci/pre-push.js "$@"\n', { mode: 0o755 });
     fs.chmodSync(path.join(worktreeDir, '.husky/pre-push'), 0o755);
+    fs.writeFileSync(path.join(worktreeDir, '.husky/_/pre-commit'), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n', { mode: 0o700 });
+    fs.writeFileSync(path.join(worktreeDir, '.husky/pre-commit'), '#!/bin/sh\nnode scripts/local-ci/commit-checks.js\n', { mode: 0o600 });
     fs.mkdirSync(path.join(worktreeDir, 'scripts/local-ci'), { recursive: true, mode: 0o700 });
     fs.chmodSync(path.join(worktreeDir, 'scripts'), 0o700);
     fs.chmodSync(path.join(worktreeDir, 'scripts/local-ci'), 0o700);
     fs.writeFileSync(path.join(worktreeDir, 'scripts/local-ci/pre-push.js'), 'module.exports = { runPrePush: async () => ({ ok: true, tree: "' + realTree + '" }) };\n', { mode: 0o644 });
     fs.chmodSync(path.join(worktreeDir, 'scripts/local-ci/pre-push.js'), 0o644);
+    fs.writeFileSync(path.join(worktreeDir, 'scripts/local-ci/commit-checks.js'), 'module.exports = {};\n', { mode: 0o600 });
+    fs.mkdirSync(path.join(worktreeDir, 'scripts/delivery'), { mode: 0o700 });
+    fs.writeFileSync(path.join(worktreeDir, 'scripts/delivery/delivery-hook-entry.js'), 'module.exports = {};\n', { mode: 0o600 });
   });
 
   afterEach(() => {
     fs.rmSync(worktreeDir, { recursive: true, force: true });
     fs.rmSync(bareRemoteDir, { recursive: true, force: true });
+  });
+
+  test('ordinary Git push reaches the installed rejecting checker and cannot update the remote', () => {
+    fs.writeFileSync(path.join(worktreeDir, 'scripts/local-ci/pre-push.js'),
+      'process.stderr.write("CHECKER_REJECTED\\n"); process.exit(1);\n', { mode: 0o600 });
+    const env = { ...identity, HUSKY: '1', HOME: path.join(worktreeDir, 'private-home'),
+      XDG_CONFIG_HOME: path.join(worktreeDir, 'private-config'), NODE_OPTIONS: '', NODE_PATH: '' };
+    const result = spawnSync('/usr/bin/git', ['push', bareRemoteDir, 'refs/heads/topic:refs/heads/topic'], {
+      cwd: worktreeDir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('CHECKER_REJECTED');
+    const remote = spawnSync('/usr/bin/git', ['show-ref', '--verify', 'refs/heads/topic'], {
+      cwd: bareRemoteDir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
+    });
+    expect(remote.status).not.toBe(0);
   });
 
   test('real Git push executes pinned launcher, writes witness and updates bare remote', async () => {

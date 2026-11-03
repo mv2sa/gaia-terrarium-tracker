@@ -84,6 +84,22 @@ test('review: unchanged candidate context refusal preserves historical receipt w
   expect(receiptStore(root).read()).toEqual(before);
 });
 
+test('cleanupUnknown does not inspect, retain, or delete an uncertain snapshot and keeps receipt exclusion metadata', async () => {
+  const disposable = { cwd: path.join(root, 'uncertain-snapshot'), verify: jest.fn(), cleanup: jest.fn() };
+  const preserve = jest.fn();
+  const error = Object.assign(new Error('/private/child/output'), { cleanupUnknown: true });
+  const result = await ensureFullGate(options({ snapshot: jest.fn(() => disposable),
+    evidenceFactory: () => ({ preserve }), run: async () => { throw error; } }));
+
+  expect(result).toMatchObject({ success: false, cleanupUnknown: true });
+  expect(result.error).not.toContain('/private');
+  expect(disposable.verify).toHaveBeenCalledTimes(1); // before execution only
+  expect(disposable.cleanup).not.toHaveBeenCalled();
+  expect(preserve).not.toHaveBeenCalled();
+  expect(receiptStore(root).readRun()).toMatchObject({ status: 'failed', cleanupState: 'unknown', terminal: true });
+  expect(fs.existsSync(path.join(receiptStore(root).directory, 'lock'))).toBe(true);
+});
+
 test('review: receipt expiry during complete reverification never grants acceptance', async () => {
   const deps = options();
   expect((await ensureFullGate(deps)).success).toBe(true);
@@ -201,8 +217,9 @@ test('dependency changes and changed comparison base invalidate reuse', async ()
 
 test('cleanup failure refuses receipts and retains uncertain ownership', async () => {
   const deps = options({ snapshot: () => ({ cwd: root, verify: () => {}, cleanup: () => { throw new Error('cleanup failed'); } }) });
-  expect(await ensureFullGate(deps)).toMatchObject({ success: false, error: expect.stringContaining('cleanup failed') });
+  expect(await ensureFullGate(deps)).toMatchObject({ success: false, cleanupUnknown: true, error: 'Full gate cleanup unconfirmed.' });
   expect(receiptStore(root).read()).toBeNull();
+  expect(fs.existsSync(path.join(receiptStore(root).directory, 'lock'))).toBe(true);
 });
 
 test('reversed clock independently refuses receipts', async () => {

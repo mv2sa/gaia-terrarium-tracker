@@ -2,11 +2,15 @@
 
 const fs = require('fs');
 const crypto = require('crypto');
+const path = require('path');
 const { captureCandidate, compareCandidate, candidateDrift } = require('./candidate-inputs');
 const { createCandidateSnapshot, createCandidateInspector } = require('./candidate-snapshot');
 const { receiptStore, reusableReceipt, bootId } = require('./gate-receipt');
 const { runSnapshotProcess } = require('./snapshot-process');
 const { gateEvidence } = require('./gate-evidence');
+const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
+const { createFailureSummary } = require('./failure-summary');
+const { createDiagnosticEvidence } = require('./diagnostic-evidence');
 
 async function runFullCandidate(options) {
   const report = await runSnapshotProcess({ ...options, mode: 'run' });
@@ -132,32 +136,54 @@ async function executeCandidateRun(ctx) {
 }
 
 function handleGateFailure(error, ctx) {
-  const { runId, candidate, startedAt, now, results, nativeIdentityComplete, controller, executionStarted, disposable, evidence, unlock, force, revocationStarted, receiptDrift, revoke, store } = ctx;
+  let cleanupUnknown = error.cleanupUnknown === true;
+  const { cwd, runId, candidate, startedAt, now, results, nativeIdentityComplete, controller, executionStarted, disposable, evidence, unlock, force, revocationStarted, receiptDrift, revoke, store } = ctx;
   if (error.code === 'CANDIDATE_SOURCE_DRIFT') ctx.drift = ['source-bytes'];
   let evidencePath = ctx.evidencePath;
-  if (evidence) {
+  if (evidence && !cleanupUnknown) {
     const details = { runId, candidate, startedAt, endedAt: now(), status: 'failed', results,
       nativeIdentityComplete: nativeIdentityComplete && !controller.signal.aborted };
     try { evidencePath = evidence.preserve({ ...details, snapshot: executionStarted ? disposable?.cwd : undefined }); }
     catch (_) {
-      error = new Error(`${error.message} Gate evidence retention failed.`);
+      error = Object.assign(new Error(`${error.message} Gate evidence retention failed.`), { cleanupUnknown });
       try { evidencePath = evidence.preserve({ ...details, results: [], retentionFailed: true }); } catch (_) { /* Storage itself may be unavailable. */ }
     }
   }
-  let cleanupState = error.cleanupUnknown ? 'unknown' : 'clean';
-  if (ctx.disposable && !error.cleanupUnknown) {
+  let cleanupState = cleanupUnknown ? 'unknown' : 'clean';
+  if (cleanupUnknown) cleanupState = 'unknown';
+  if (ctx.disposable && !cleanupUnknown) {
     try {
       ctx.disposable.cleanup();
-    } catch (cleanupError) {
+    } catch (_cleanupError) {
       cleanupState = 'unknown';
-      error = new Error(`Full gate failed and owned snapshot cleanup failed: ${cleanupError.message}`);
+      cleanupUnknown = true;
+      error = Object.assign(new Error('Full gate failed and owned snapshot cleanup failed.'), { cleanupUnknown: true });
     }
     ctx.disposable = null;
   }
+  let failureSummary;
+  try {
+    if (!candidate) throw new Error('Failure summary requires a captured candidate.');
+    const trusted = ALL_STAGE_COMMANDS;
+    const commandIds = trusted.map(command => command.id);
+    const normalizedResults = results.map(result => {
+      const command = trusted.find(item => commandIdentity(item) === result.id || item.id === result.id);
+      if (!command) throw new Error('Failure result is not in the trusted manifest.');
+      return { ...result, id: command.id };
+    });
+    const summary = createFailureSummary({ runId, candidate,
+      commands: commandIds, trustedCommands: trusted, results: normalizedResults, cleanupUnknown,
+      artifacts: evidencePath ? ['gate-evidence-v1'] : [], outcome: cleanupUnknown ? 'retention-unknown'
+        : results.length ? 'failed' : ctx.executionStarted ? 'infrastructure-unknown' : 'not-started' });
+    failureSummary = summary;
+    ctx.failureSummary = summary;
+    const gitDir = String(require('./candidate-inputs').git(cwd, ['rev-parse', '--absolute-git-dir'])).trim();
+    createDiagnosticEvidence({ directory: path.join(gitDir, 'ex02-diagnostic-evidence') }).publish(summary);
+  } catch (_) { /* Failure summaries are additive diagnostics, never gate authority. */ }
   if (unlock) {
     const preserveHistorical = !executionStarted && !force && !revocationStarted && ctx.drift.length === 0 && receiptDrift.length === 0;
     try {
-      if (!preserveHistorical) revoke();
+      if (!preserveHistorical && !cleanupUnknown) revoke();
       store.recordRun?.({
         version: 1,
         runId,
@@ -167,15 +193,16 @@ function handleGateFailure(error, ctx) {
         endedAt: now(),
         terminal: true,
         candidate: candidate ? { fingerprint: candidate.fingerprint, candidateTree: candidate.candidateTree } : null,
-        cleanupState
+        cleanupState: cleanupUnknown ? 'unknown' : cleanupState
       }, unlock.token);
     } catch (_) { cleanupState = 'unknown'; }
   }
-  ctx.cleanupUncertain = cleanupState === 'unknown';
-  ctx.failedMessage = error.message;
+  ctx.cleanupUncertain = cleanupState === 'unknown' || cleanupUnknown;
+  ctx.failedMessage = ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message;
   if (ctx.cleanupUncertain) ctx.disposable = null;
-  return { success: false, reused: false, error: error.message, drift: ctx.drift, receiptDrift,
-    ...(cleanupState === 'unknown' ? { cleanupUnknown: true } : {}), ...(evidencePath ? { runId, evidencePath } : {}) };
+  return { success: false, reused: false, error: ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message, drift: ctx.drift, receiptDrift,
+    ...(ctx.cleanupUncertain ? { cleanupUnknown: true } : {}), ...(evidencePath ? { runId, evidencePath } : {}),
+    ...(failureSummary ? { failureSummary } : {}) };
 }
 
 // Public hook/CLI seam. No env flag or receipt path override. Injected callbacks
@@ -246,11 +273,12 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   } catch (error) {
     return handleGateFailure(error, ctx);
   } finally {
-    try { if (ctx.disposable) ctx.disposable.cleanup(); } finally {
+    try { if (ctx.disposable && !ctx.cleanupUncertain) ctx.disposable.cleanup(); } finally {
       process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', interrupt);
       externalSignal?.removeEventListener('abort', interrupt);
       if (ctx.unlock) {
-        if (ctx.cleanupUncertain) return { success: false, reused: false, error: ctx.failedMessage || 'Full gate cleanup unconfirmed.', cleanupUnknown: true };
+        if (ctx.cleanupUncertain) return { success: false, reused: false, error: ctx.failedMessage || 'Full gate cleanup unconfirmed.', cleanupUnknown: true,
+          ...(ctx.failureSummary ? { failureSummary: ctx.failureSummary } : {}) };
         try { ctx.unlock(); }
         catch (_) { return { success: false, reused: false, error: 'Full gate cleanup unconfirmed.', cleanupUnknown: true }; }
       }

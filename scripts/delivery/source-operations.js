@@ -21,6 +21,8 @@ const {
   verifyHookWitness
 } = require('./source-hook');
 const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
+const { normalizePrTitle, validatePrIssueDisposition } = require('./pr-input-policy');
+const { createSourceAcceptance } = require('./source-acceptance');
 
 /**
  * Async source-only workflow; never publishes releases or deploys.
@@ -108,16 +110,13 @@ function createSourceDelivery(deps = {}) {
   const capture = () => (deps.captureCandidateImpl || captureCandidate)({ cwd, ...(designReviewed ? { env: captureEnv } : {}) });
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   const now = deps.now || Date.now;
+  const acceptSource = createSourceAcceptance({ cwd, captureCandidate: capture,
+    receiptStore: deps.receiptStoreImpl || receiptStore,
+    reusableReceipt: deps.reusableReceiptImpl || reusableReceipt,
+    now, bootId: deps.bootIdImpl || bootId, commands, fsImpl: disk, fail,
+    verifyAdminAcceptanceImpl: deps.verifyAdminAcceptanceImpl });
   let busy = false;
-  function acceptance(candidate) {
-    if (!candidate) candidate = capture();
-    const receipt = (deps.receiptStoreImpl || receiptStore)(cwd).read();
-    if (!(deps.reusableReceiptImpl || reusableReceipt)(receipt, candidate,
-      { now: now(), boot: (deps.bootIdImpl || bootId)(), commands })) fail('receipt');
-    if (!oid(candidate.comparisonBase) || receipt.comparisonBase !== candidate.comparisonBase) fail('receipt');
-    return { candidateTree: candidate.candidateTree, fingerprint: candidate.fingerprint,
-      comparisonBase: candidate.comparisonBase, runId: receipt.runId };
-  }
+  function acceptance(candidate, evidenceId) { return acceptSource(candidate, evidenceId); }
   async function pinState(options = {}) {
     const base = ref(options.base || 'master');
     if (base !== 'master') fail('base');
@@ -135,24 +134,24 @@ function createSourceDelivery(deps = {}) {
     if (![head, tree, baseOid].every(oid)) fail('local-state');
     return { repo, head, tree, branch, base, baseOid };
   }
-  function assertPin(pin, candidate, observedPin) {
+  function assertPin(pin, candidate, observedPin, evidenceId) {
     if (!pin || !slug(pin.repo) || ![pin.head, pin.tree, pin.baseOid].every(oid)) fail('argument');
     if (!candidate || !observedPin) fail('argument');
     same(pin, observedPin);
     if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== pin.head || git(['symbolic-ref', '--short', 'HEAD']) !== pin.branch) fail('head');
     if (candidate.head !== undefined && candidate.head !== pin.head) fail('head');
-    const accepted = acceptance(candidate);
+    const accepted = acceptance(candidate, evidenceId);
     if (accepted.candidateTree !== pin.tree) fail('tree');
     if (accepted.comparisonBase !== pin.baseOid) fail('base');
     return accepted;
   }
-  async function observeAcceptedPin(pin) {
+  async function observeAcceptedPin(pin, evidenceId) {
     const observed = await pinState(pin);
     same(pin, observed); cancelled();
     const candidate = capture();
     // No remote await follows this complete observation. Local identity and
     // receipt verification remain synchronous at the final authorization fence.
-    return { candidate, accepted: assertPin(pin, candidate, observed) };
+    return { candidate, accepted: assertPin(pin, candidate, observed, evidenceId) };
   }
   async function protection(pin) {
     let rules, branchRules, state = 'unknown';
@@ -197,7 +196,8 @@ function createSourceDelivery(deps = {}) {
     async inspect(options = {}) {
       const pin = await pinState(options);
       let accepted;
-      try { accepted = acceptance(); } catch (_) { accepted = { reusable: false }; }
+      try { accepted = acceptance(undefined, options.adminEvidence); }
+      catch (error) { if (options.adminEvidence !== undefined) throw error; accepted = { reusable: false }; }
       return { ok: true, pin, acceptance: accepted, protection: await protection(pin) };
     },
     async validate(options = {}) {
@@ -210,10 +210,10 @@ function createSourceDelivery(deps = {}) {
         || accepted.runId !== result.runId) fail('receipt');
       return { ok: true, acceptance: accepted, reused: result.reused === true };
     },
-    async push({ pin, afterOperationId } = {}) {
+    async push({ pin, adminEvidence, afterOperationId } = {}) {
       if (ref(pin?.base || 'master') !== 'master') fail('base');
       pin = Object.freeze({ ...pin });
-      const { candidate: admissionCandidate, accepted: admissionAcceptance } = await observeAcceptedPin(pin);
+      const { candidate: admissionCandidate, accepted: admissionAcceptance } = await observeAcceptedPin(pin, adminEvidence);
       const remoteRef = `refs/heads/${pin.branch}`;
       const output = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
       const old = output ? output.split(/\s+/)[0] : '0'.repeat(pin.head.length);
@@ -229,7 +229,7 @@ function createSourceDelivery(deps = {}) {
         cancelled();
         const currentOutput = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
         if (currentOutput !== output) fail('concurrent');
-        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin);
+        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
         return { acceptanceIdentity, reviewIdentity: {} };
       };
       let hookSetup;
@@ -272,11 +272,22 @@ function createSourceDelivery(deps = {}) {
           return { verified: true, result: { ok: true, pushed: true, upToDate: false, mutated: true, pin } };
         } });
     },
-    async pr({ pin, title, body, afterOperationId } = {}) {
+    async pr({ pin, title, body, issueDisposition, adminEvidence, afterOperationId } = {}) {
       if (ref(pin?.base || 'master') !== 'master') fail('base');
       pin = Object.freeze({ ...pin });
-      if (typeof title !== 'string' || !title || title.length > 256
-        || typeof body !== 'string' || Buffer.byteLength(body) > 1024 * 1024) fail('argument');
+      let normalizedTitle;
+      try {
+        normalizedTitle = normalizePrTitle(title);
+      } catch (_) {
+        fail('argument');
+      }
+      if (typeof body !== 'string' || Buffer.byteLength(body) > 1024 * 1024) fail('argument');
+      const dispResult = validatePrIssueDisposition({
+        body,
+        disposition: issueDisposition,
+        repository: pin.repo
+      });
+      if (!dispResult.ok) fail('argument');
       same(pin, await pinState(pin));
       const remoteHead = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.branch)}` });
       if (remoteHead.object?.sha !== pin.head) fail('head');
@@ -288,20 +299,20 @@ function createSourceDelivery(deps = {}) {
         await pull(pin, existing[0].number);
         return { ok: true, number: existing[0].number, created: false, pin };
       }
-      const { accepted: admissionAcceptance } = await observeAcceptedPin(pin);
+      const { accepted: admissionAcceptance } = await observeAcceptedPin(pin, adminEvidence);
 
       const precheck = async () => {
         cancelled();
         const currentHead = await remote({ endpoint: `repos/${pin.repo}/git/ref/heads/${encodeURIComponent(pin.branch)}` });
         if (currentHead.object?.sha !== pin.head) fail('head');
         if ((await list(query)).length) fail('concurrent');
-        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin);
+        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
         return { acceptanceIdentity, reviewIdentity: {} };
       };
-      return lifecycle.run({ kind: 'pr', pin, title, body, method: 'POST', destination: `repos/${pin.repo}/pulls`,
+      return lifecycle.run({ kind: 'pr', pin, title: normalizedTitle, body, method: 'POST', destination: `repos/${pin.repo}/pulls`,
         afterOperationId, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} }, precheck,
         effect: () => remote({ endpoint: `repos/${pin.repo}/pulls`, method: 'POST',
-          fields: { title, body, head: pin.branch, base: pin.base } }),
+          fields: { title: normalizedTitle, body, head: pin.branch, base: pin.base } }),
         responseMetadata: result => Number.isSafeInteger(result?.number) && result.number > 0 ? { number: result.number } : {},
         postcheck: async result => {
           if (!Number.isSafeInteger(result?.number) || result.number <= 0) fail('pr');
@@ -312,7 +323,7 @@ function createSourceDelivery(deps = {}) {
             result: { ok: true, number: result.number, created: true, pin } };
         } });
     },
-    async merge({ pin, number, operatorAcknowledgment, reviewPolicy, localReview, afterOperationId } = {}) {
+    async merge({ pin, number, operatorAcknowledgment, reviewPolicy, localReview, adminEvidence, afterOperationId } = {}) {
       if (reviewPolicy !== undefined && reviewPolicy !== POLICY) fail('argument');
       if (ref(pin?.base || 'master') !== 'master') fail('base');
       const useLocal = reviewPolicy === POLICY;
@@ -387,7 +398,7 @@ function createSourceDelivery(deps = {}) {
 
       const initialPolicy = await collectMergePolicy(number);
       const { policy, enforcement, eligible } = initialPolicy;
-      const { accepted: admissionAcceptance } = await observeAcceptedPin(pin);
+      const { accepted: admissionAcceptance } = await observeAcceptedPin(pin, adminEvidence);
 
       if (useLocal) localPolicyAllowed(policy, operatorAcknowledgment, now());
 
@@ -410,7 +421,7 @@ function createSourceDelivery(deps = {}) {
         if (useLocal) {
           if (JSON.stringify(freshPolicy.policy) !== JSON.stringify(policy)) fail('protection');
         }
-        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin);
+        const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
 
         let freshReviewIdentity;
         if (useLocal) {

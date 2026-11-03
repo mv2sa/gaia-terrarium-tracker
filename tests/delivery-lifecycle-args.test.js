@@ -223,6 +223,93 @@ describe('delivery lifecycle argument boundary', () => {
     }
   });
 
+  it('parses checkout prepare, release preview and artifact review-package hierarchy exactly', () => {
+    expect(parse(['checkout', 'prepare', '--cwd', dir])).toEqual({ action: 'checkout prepare', options: { cwd: dir } });
+    const request = file(dir, 'preview-request.json', { version: '1.2.3', revision: 'd'.repeat(40), healthUrl: 'https://example.test/api/version' });
+    expect(parse(['release', 'preview', '--request', request, '--cwd', dir])).toEqual({ action: 'release preview',
+      options: { cwd: dir, request: { version: '1.2.3', revision: 'd'.repeat(40), healthUrl: 'https://example.test/api/version' } } });
+    const identities = { reviewerIdentity: 'reviewer', reviewerSession: 'review-session', operatorIdentity: 'operator',
+      operatorSession: 'operator-session', authorIdentity: 'author', authorSession: 'author-session' };
+    const identitiesFile = file(dir, 'identities.json', identities);
+    const message = file(dir, 'message.json', { version: 1 }, true);
+    const workspace = path.join(dir, 'review-workspace');
+    expect(parse(['artifact', 'review-package', '--workspace', workspace, '--message', message, '--pin', pinFile,
+      '--identities', identitiesFile, '--cwd', dir])).toEqual({ action: 'artifact review-package', options: {
+      cwd: dir, workspace, terminalMessageFile: message, pin, identities
+    } });
+  });
+
+  it('normalizes one trailing title newline and validates issue disposition without altering body', () => {
+    const titleWithLF = file(dir, 'title-lf', 'Delivery\n');
+    const body = 'Fixes #123, but preserve this exact body.\n';
+    const bodyPath = file(dir, 'body-valid', body);
+    const dispositionPath = file(dir, 'disposition', { close: ['123'], keepOpen: [] });
+    const prepared = parse(['source', 'pr', '--pin', pinFile, '--title-file', titleWithLF, '--body-file', bodyPath,
+      '--issue-disposition', dispositionPath, '--cwd', dir]);
+    expect(prepared.options.title).toBe('Delivery');
+    expect(prepared.options.body).toBe(body);
+    expect(prepared.options.issueDisposition).toEqual({ close: ['123'], keepOpen: [] });
+    const titleWithCRLF = file(dir, 'title-crlf', 'Delivery\r\n');
+    expect(parse(['source', 'pr', '--pin', pinFile, '--title-file', titleWithCRLF, '--body-file', bodyPath,
+      '--issue-disposition', dispositionPath, '--cwd', dir]).options.title)
+      .toBe('Delivery');
+  });
+
+  it('rejects invalid PR issue directives and strict release-preview schemas', () => {
+    const title = file(dir, 'title-negated', 'Do not close this\n');
+    const body = file(dir, 'body-negated', 'Do not close #123 because it remains open.');
+    expect(() => parse(['source', 'pr', '--pin', pinFile, '--title-file', title, '--body-file', body, '--cwd', dir])).toThrow();
+    for (const [index, bad] of [
+      { version: '1.2.3', revision: 'a'.repeat(40), extra: true },
+      { version: '1.2.3', revision: 'short' },
+      { version: 'v1.2.3', revision: 'a'.repeat(40) },
+      { version: '1.2.3', revision: 'a'.repeat(40), healthUrl: 'https://example.test/api/version?secret=x' }
+    ].entries()) {
+      const request = file(dir, `bad-request-${index}.json`, bad);
+      expect(() => parse(['release', 'preview', '--request', request, '--cwd', dir])).toThrow();
+    }
+  });
+
+  it('prepares strict administrative commands and explicit evidence selectors', () => {
+    const evidence = 'a'.repeat(64), anchor = 'b'.repeat(64);
+    expect(parse(['source', 'inspect', '--cwd', dir, '--admin-evidence', evidence])).toEqual({ action: 'source inspect',
+      options: { cwd: dir, adminEvidence: evidence } });
+    const artifact = { version: 1, policy: 'local-independent-v1', status: 'terminal', disposition: 'approve', report: 'Independent review.',
+      repo: pin.repo, head: pin.head, tree: pin.tree, baseOid: pin.baseOid, fingerprint: 'd'.repeat(64), runId: 'review-run',
+      reviewerIdentity: 'reviewer', reviewerSession: 'review-session', operatorIdentity: 'operator', operatorSession: 'operator-session',
+      authorIdentity: 'author', authorSession: 'author-session' };
+    const artifactRaw = JSON.stringify(artifact);
+    const artifactPath = file(dir, 'admin-review-artifact.json', artifactRaw);
+    const localReview = file(dir, 'admin-local-review.json', { artifactPath,
+      artifactSha256: require('crypto').createHash('sha256').update(artifactRaw).digest('hex'), reviewerIdentity: 'reviewer',
+      reviewerSession: 'review-session', operatorSession: 'operator-session', authorSession: 'author-session' });
+    const exportArgs = ['admin', 'anchor-export', '--cwd', dir, '--operation-id', id, '--local-review', localReview,
+      '--output', path.join(dir, 'anchor-export.json')];
+    const exported = parse(exportArgs);
+    expect(exported.action).toBe('admin anchor-export');
+    expect(exported.options).toMatchObject({ cwd: dir, operationId: id, output: path.join(dir, 'anchor-export.json') });
+    expect(exported.options.localReview).toHaveProperty('artifactPath');
+    const imported = file(dir, 'anchor-import.json', '{}');
+    expect(parse(['admin', 'anchor-import', '--cwd', dir, '--input', imported])).toEqual({ action: 'admin anchor-import',
+      options: { cwd: dir, input: imported } });
+    expect(parse(['admin', 'validate', '--cwd', dir, '--class', 'release-reservation-v1', '--anchor', anchor,
+      '--predecessor-operation', id, '--scratch-parent', dir])).toEqual({ action: 'admin validate', options: {
+      cwd: dir, acceptanceClass: 'release-reservation-v1', anchorId: anchor, predecessorOperationId: id, scratchParent: dir
+    } });
+  });
+
+  it('rejects malformed or out-of-scope admin-evidence selectors and administrative IDs', () => {
+    for (const args of [
+      ['source', 'inspect', '--admin-evidence', 'short'],
+      ['source', 'status', '--admin-evidence', 'a'.repeat(64)],
+      ['source', 'push', '--pin', pinFile, '--admin-evidence', 'A'.repeat(64)],
+      ['admin', 'validate', '--class', 'unknown', '--anchor', 'a'.repeat(64)],
+      ['admin', 'validate', '--class', 'release-reservation-v1', '--anchor', 'short'],
+      ['admin', 'validate', '--class', 'project-closeout-v1', '--anchor', 'a'.repeat(64), '--predecessor-operation', 'b'.repeat(64)],
+      ['admin', 'anchor-import', '--input', '/unused', '--json', '/arbitrary.json']
+    ]) expect(() => parse(args)).toThrow('DELIVERY_INPUT');
+  });
+
   it.each([
     ['--review-policy', 'local-independent-v1'], ['--local-review', '/unused'],
     ['--review-policy', 'local-independent-v1', '--local-review', '/unused'],

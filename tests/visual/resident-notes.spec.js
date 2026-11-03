@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const { preserveCaptureOrigin, captureOriginEvidence } = require('./style-guide-capture');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // Existing baseline layout phases; the added Length example changes only document Y.
 for (const [name, width, height, phase] of [['desktop', 1280, 900, 17 / 64], ['390', 390, 844, 4 / 64], ['320', 320, 760, 30 / 64]]) {
@@ -15,7 +16,7 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 17 / 64], ['3
     await page.goto('/style-guide', { waitUntil: 'networkidle' });
     const section = page.locator('[aria-labelledby="sg-notes-title"]');
     const capture = await preserveCaptureOrigin(section, phase);
-    await expect(section).toHaveScreenshot(`notes-style-guide-${name}.png`, { animations: 'disabled' });
+    await expectVisualComparison(section, 'visual:resident-notes:section', `notes-style-guide-${name}.png`, { animations: 'disabled' });
     await captureOriginEvidence(section, `notes-style-guide-${name}`, info, capture.geometry);
     await capture.restore();
     for (const state of ['list-with-edit', 'empty', 'add', 'editor', 'error', 'unavailable-history', 'retry']) {
@@ -65,7 +66,7 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 17 / 64], ['3
       const modal = page.locator('#resident-notes-modal');
       expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
       await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
-      await expect(modal).toHaveScreenshot(`notes-${state}-${name}.png`, { animations: 'disabled' });
+      await expectVisualComparison(modal, 'visual:resident-notes:dialog-modal', `notes-${state}-${name}.png`, { animations: 'disabled' });
       const filename = `lb05-${state}-${name}.png`;
        await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, filename) : info.outputPath(filename), animations: 'disabled' });
        if (state === 'list-with-edit') await page.screenshot({ path: process.env.LB05_REVIEW_DIR ? path.join(process.env.LB05_REVIEW_DIR, `polish-notes-dialog-${name}.png`) : info.outputPath(`polish-notes-dialog-${name}.png`), animations: 'disabled' });

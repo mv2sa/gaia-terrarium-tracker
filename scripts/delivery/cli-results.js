@@ -16,9 +16,41 @@ const RELEASE_CATEGORIES = new Set(['argument', 'ledger', 'source', 'registry', 
 const PREFLIGHT_ERRORS = new Set(['PREFLIGHT_CANCELLED', 'PREFLIGHT_FAILED', 'PREFLIGHT_SNAPSHOT_DRIFT',
   'PREFLIGHT_ORIGIN_DRIFT', 'PREFLIGHT_CLEANUP_FAILED']);
 const PREFLIGHT_PHASES = new Set(['capture', 'snapshot', 'verify-before', 'execute', 'verify-after', 'recapture', 'cleanup']);
+const HOOK_CODES = new Set(['HOOK_MODE_UNSAFE', 'HOOK_MISSING', 'HOOK_DISABLED', 'HOOK_WIRING_INVALID', 'HOOK_ANCESTRY_UNSAFE']);
+const RELEASE_PREVIEW_STATES = new Set(['unknown', 'available', 'reserved-matching', 'collision', 'exists', 'unassessed']);
+const RELEASE_ACTIVITY = new Set(['unknown', 'active', 'unresolved', 'none-observed']);
+const RELEASE_NEXT_ACTIONS = new Set(['verify-existing', 'refresh-source', 'inspect-blockers', 'reserve']);
+const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1']);
+const ADMIN_COMPONENTS = ['sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'];
+const READY_ERRORS = new Set([
+  ...HOOK_CODES,
+  'PREREQUISITE_GH_CLI_UNAVAILABLE', 'PREREQUISITE_GH_CLI_UNTRUSTED', 'PREREQUISITE_GH_CLI_CHANGED',
+  'READY_CANDIDATE_BINDING_INVALID', 'READY_CHANGED_PATH_INVALID', 'READY_TEST_SELECTION_LIMIT',
+  'READY_DIAGNOSTIC_REPORT_SLOT_OCCUPIED', 'READY_BINDING_INVALID', 'READY_DIAGNOSTIC_REPORT_UNSAFE',
+  'READY_DIAGNOSTIC_REPORT_CHANGED', 'READY_DIAGNOSTIC_REPORT_INVALID', 'READY_SNAPSHOT_DRIFT',
+  'READY_CANCELLED', 'READY_FAILED', 'DIAGNOSTIC_EVIDENCE_LOCATION_UNKNOWN', 'DIAGNOSTIC_REPORT_INVALID',
+  'DIAGNOSTIC_CHECKS_FAILED', 'DIAGNOSTIC_RESULTS_INCOMPLETE', 'DIAGNOSTIC_IMPACT_UNASSESSED',
+  'DIAGNOSTIC_ORIGIN_DRIFT', 'DIAGNOSTIC_CLEANUP_UNKNOWN', 'DIAGNOSTIC_CANCELLED',
+  'DIAGNOSTIC_CONSUMER_REGISTRATION_UNAVAILABLE', 'DIAGNOSTIC_CONSUMER_REGISTRATION_INVALID',
+  'DIAGNOSTIC_CONSUMER_OWNERSHIP_UNCONFIRMED', 'DIAGNOSTIC_CONSUMER_CLEANUP_UNKNOWN',
+  'DIAGNOSTIC_EXECUTION_FAILED', 'DIAGNOSTIC_FAILED'
+]);
+const READY_PROFILES = new Set(['mixed', 'ui', 'python', 'delivery', 'docs']);
+const READY_CATEGORIES = new Set(['ui', 'python', 'delivery', 'docs']);
+const READY_STAGES = new Set(['structure', 'lint', 'node', 'frontend', 'python', 'browser', 'visual']);
+const DIAGNOSTIC_STATUSES = new Set(['pass', 'fail', 'error', 'warn', 'skipped-by-fail-fast', 'not-started']);
+const DIAGNOSTIC_SIGNALS = new Set(['SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGHUP', 'SIGILL', 'SIGINT', 'SIGKILL',
+  'SIGPIPE', 'SIGQUIT', 'SIGSEGV', 'SIGTERM']);
+const SAFE_RELATIVE = value => typeof value === 'string' && value.length <= 512 && !path.isAbsolute(value) &&
+  !value.includes('\\') && /^[A-Za-z0-9_./-]+$/.test(value) && value.split('/').every(part => part && !['.', '..', '.git'].includes(part));
+const isSemver = value => {
+  try { return require('../../lib/services/release-ledger').isStrictSemver(value); } catch (_) { return false; }
+};
+const isRevision = value => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 
 function preflightResult(result) {
-  const diagnostic = { fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true };
+  const diagnostic = { fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
+    fullGateRequired: true, mode: 'preflight' };
   const flagsValid = Object.entries(diagnostic).every(([key, value]) => result?.[key] === value);
   const timings = [];
   const seen = new Set();
@@ -32,9 +64,18 @@ function preflightResult(result) {
     }
     seen.add(entry.phase); timings.push({ phase: entry.phase, elapsedMs: entry[durationKey] });
   }
-  const ok = result?.success === true && flagsValid && timingsValid && !Object.hasOwn(result, 'error');
-  return { ok, ...(!ok ? { code: PREFLIGHT_ERRORS.has(result?.error) ? result.error : 'DELIVERY_OPERATION_REFUSED' } : {}),
-    ...diagnostic, ...(timingsValid ? { timings } : {}) };
+  const expected = require('../local-ci/delivery-preflight-profile');
+  const summary = result?.failureSummary === undefined ? undefined
+    : projectFailureSummary(result.failureSummary, [expected.PROFILE_COMMAND.id], expected.PREFLIGHT_TEST_FILES);
+  const evidenceValid = result?.evidenceId === undefined || /^[a-f0-9]{64}$/.test(result.evidenceId);
+  const ok = result?.success === true && flagsValid && timingsValid && evidenceValid &&
+    (result?.failureSummary === undefined || summary !== null) && !Object.hasOwn(result, 'error') &&
+    result.cleanupUnknown !== true && result.evidenceState !== 'unknown';
+  return { ok, ...(!ok ? { code: PREFLIGHT_ERRORS.has(result?.error) || READY_ERRORS.has(result?.error) ? result.error : 'DELIVERY_OPERATION_REFUSED' } : {}),
+    ...diagnostic, ...(timingsValid ? { timings } : {}), ...(summary ? { failureSummary: summary } : {}),
+    ...(result?.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
+    ...(result?.evidenceState === 'unknown' ? { evidenceState: 'unknown' } : {}),
+    ...(evidenceValid && result?.evidenceId ? { evidenceId: result.evidenceId } : {}) };
 }
 
 function sourceLifecycle(result, action) {
@@ -144,6 +185,12 @@ function gateStatusResult(result) {
       startedAt: result.receipt.startedAt,
       endedAt: result.receipt.endedAt
     };
+  }
+  if (safe.run?.terminal === true && ['failed', 'aborted'].includes(safe.run.status) &&
+      result.failureSummary?.runId === safe.run.runId && result.failureSummary.cleanupCertain === !safe.cleanupUnknown) {
+    const commandIds = require('../local-ci/command-manifest').ALL_STAGE_COMMANDS.map(command => command.id);
+    const summary = projectGateStatusFailureSummary(result.failureSummary, commandIds);
+    if (summary) safe.failureSummary = summary;
   }
   return safe;
 }
@@ -280,16 +327,316 @@ function artifactScaffoldResult(result) {
   };
 }
 
+function checkoutPrepareResult(result) {
+  if (!result || result.ok !== true || !result.hooks || !result.dependencies) {
+    const hookCode = HOOK_CODES.has(result?.hookCode) ? result.hookCode : null;
+    const preparationState = ['partial-or-uncertain', 'unchanged'].includes(result?.preparationState)
+      ? result.preparationState : undefined;
+    return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', readOnly: false, authority: false,
+      ...(hookCode ? { error: { category: 'local-state', code: hookCode } } : {}),
+      ...(preparationState ? { preparationState } : {}) };
+  }
+  const hookStatus = ['ready', 'blocked'].includes(result.hooks.status) ? result.hooks.status : 'unknown';
+  const dependencyStatus = ['ready', 'missing'].includes(result.dependencies.status) ? result.dependencies.status : 'unknown';
+  return { ok: hookStatus === 'ready', readOnly: false, authority: false,
+    hooks: { status: hookStatus, verified: result.hooks.verified === true },
+    dependencies: { status: dependencyStatus, localNodeModules: result.dependencies.localNodeModules === true } };
+}
+
+function releasePreviewResult(result) {
+  const flags = { readOnly: true, authority: false, publicationAuthorization: false, deploymentAuthorization: false };
+  const refuse = () => ({ ok: false, code: 'DELIVERY_OPERATION_REFUSED', ...flags });
+  if (!isRecord(result) || result.ok !== true || !isSemver(result.version) || !isRevision(result.revision) ||
+      !isRecord(result.remoteSource) || !isRecord(result.localTracking) || !isRecord(result.versionAvailability) ||
+      !RELEASE_ACTIVITY.has(result.observedActivity) || !RELEASE_NEXT_ACTIONS.has(result.nextAction)) return refuse();
+  const remote = result.remoteSource;
+  const local = result.localTracking;
+  if (typeof remote.repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(remote.repository) ||
+      remote.branch !== 'master' || !(remote.head === 'unknown' || isRevision(remote.head)) ||
+      ![true, false, 'unknown'].includes(remote.containsRevision) ||
+      local.ref !== 'refs/remotes/origin/master' || !(local.head === 'unknown' || isRevision(local.head)) ||
+      ![true, false, 'unknown'].includes(local.fresh)) return refuse();
+
+  let liveTarget = null;
+  if (result.liveTarget !== null) {
+    const live = result.liveTarget;
+    if (!isRecord(live) || typeof live.ok !== 'boolean') return refuse();
+    if (live.ok) {
+      if (!isSemver(live.version) || !isRevision(live.revision) || !Number.isSafeInteger(live.appDataFormatVersion) ||
+          live.appDataFormatVersion < 1 || ![true, false, 'unknown'].includes(live.containsRevision)) return refuse();
+      liveTarget = { ok: true, version: live.version, revision: live.revision,
+        appDataFormatVersion: live.appDataFormatVersion, containsRevision: live.containsRevision };
+    } else {
+      const status = Number.isSafeInteger(live.status) && live.status >= 100 && live.status <= 599 ? live.status : 'unknown';
+      liveTarget = { ok: false, status };
+    }
+  }
+
+  const availability = result.versionAvailability;
+  if (!RELEASE_PREVIEW_STATES.has(availability.ledger) || !isRecord(availability.gitTag) ||
+      !RELEASE_PREVIEW_STATES.has(availability.gitTag.local) || availability.gitTag.remote !== 'unassessed' ||
+      availability.gitTagLocal !== availability.gitTag.local || availability.gitTagRemote !== 'unassessed' ||
+       availability.registry !== 'unassessed') return refuse();
+  if (result.nextAction === 'reserve' && (availability.gitTag.remote === 'unassessed' ||
+      availability.registry === 'unassessed' || result.comprehensiveActivityAuthority !== 'verified')) return refuse();
+  return { ok: true, ...flags, version: result.version, revision: result.revision,
+    remoteSource: { repository: remote.repository, branch: 'master', head: remote.head, containsRevision: remote.containsRevision },
+    localTracking: { ref: 'refs/remotes/origin/master', head: local.head, fresh: local.fresh },
+    liveTarget, versionAvailability: { ledger: availability.ledger,
+      gitTag: { local: availability.gitTag.local, remote: 'unassessed' }, registry: 'unassessed' },
+    observedActivity: result.observedActivity, comprehensiveActivityAuthority: 'unknown', nextAction: result.nextAction };
+}
+
+function readyProfile(result) {
+  const profile = result?.profile;
+  if (!isRecord(profile) || Object.keys(profile).sort().join(',') !==
+      'categories,fullGateRequired,impactAssessed,name,omittedStages,ready,selectedChecksPassed,selectedCommandIds,selectedTestFiles' ||
+      !READY_PROFILES.has(profile.name) || typeof profile.impactAssessed !== 'boolean' ||
+      profile.fullGateRequired !== true || profile.ready !== false || typeof profile.selectedChecksPassed !== 'boolean' ||
+      !Array.isArray(profile.categories) || profile.categories.length > READY_CATEGORIES.size ||
+      profile.categories.some(value => !READY_CATEGORIES.has(value)) || new Set(profile.categories).size !== profile.categories.length ||
+      !Array.isArray(profile.selectedTestFiles) || profile.selectedTestFiles.length > 123 ||
+      profile.selectedTestFiles.some(value => !SAFE_RELATIVE(value) || !/^tests\/[A-Za-z0-9_./-]+\.test\.js$/.test(value)) ||
+      new Set(profile.selectedTestFiles).size !== profile.selectedTestFiles.length ||
+      !Array.isArray(profile.selectedCommandIds) || profile.selectedCommandIds.length < 1 || profile.selectedCommandIds.length > 100 ||
+      profile.selectedCommandIds.some(value => typeof value !== 'string' || value.length > 128 || !/^[a-z0-9-]+$/.test(value)) ||
+      new Set(profile.selectedCommandIds).size !== profile.selectedCommandIds.length ||
+      !Array.isArray(profile.omittedStages) || profile.omittedStages.length > READY_STAGES.size ||
+      profile.omittedStages.some(value => !READY_STAGES.has(value)) || new Set(profile.omittedStages).size !== profile.omittedStages.length) return null;
+  const knownCommands = new Set(require('../local-ci/command-manifest').ALL_STAGE_COMMANDS.map(command => command.id));
+  knownCommands.add('delivery-ready-node');
+  if (profile.selectedCommandIds.some(id => !knownCommands.has(id))) return null;
+  const { PREFLIGHT_TEST_FILES } = require('../local-ci/delivery-preflight-profile');
+  if (PREFLIGHT_TEST_FILES.some(file => !profile.selectedTestFiles.includes(file))) return null;
+  return { name: profile.name, impactAssessed: profile.impactAssessed, categories: [...profile.categories],
+    selectedTestFiles: [...profile.selectedTestFiles], selectedCommandIds: [...profile.selectedCommandIds],
+    omittedStages: [...profile.omittedStages], fullGateRequired: true, ready: false,
+    selectedChecksPassed: profile.selectedChecksPassed };
+}
+
+function projectFailureSummary(summary, expectedIds, readyFiles) {
+  if (!isRecord(summary) || Object.keys(summary).sort().join(',') !==
+      'artifactIds,candidate,cleanupCertain,commands,failed,failedCount,notStarted,notStartedCount,outcome,runId,version' &&
+      Object.keys(summary).sort().join(',') !==
+      'artifactIds,candidate,cleanupCertain,commands,diagnostic,failed,failedCount,notStarted,notStartedCount,outcome,runId,version') return null;
+  const outcomes = new Set(['passed', 'failed', 'not-started', 'infrastructure-unknown', 'retention-unknown']);
+  if (summary.version !== 1 || typeof summary.runId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(summary.runId) ||
+      !outcomes.has(summary.outcome) || !isRecord(summary.candidate) ||
+      Object.keys(summary.candidate).sort().join(',') !== 'candidateTree,fingerprint' ||
+      !/^[a-f0-9]{64}$/.test(summary.candidate.fingerprint || '') || !isRevision(summary.candidate.candidateTree) ||
+      !Number.isSafeInteger(summary.failedCount) || summary.failedCount < 0 ||
+      !Number.isSafeInteger(summary.notStartedCount) || summary.notStartedCount < 0 ||
+      typeof summary.cleanupCertain !== 'boolean' || !Array.isArray(summary.commands) || summary.commands.length > 100 ||
+      !Array.isArray(summary.failed) || !Array.isArray(summary.notStarted) || !Array.isArray(summary.artifactIds) ||
+      summary.artifactIds.length > 16 || summary.artifactIds.some(id => typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(id))) return null;
+
+  const commandManifest = require('../local-ci/command-manifest');
+  const definitions = new Map(commandManifest.ALL_STAGE_COMMANDS.map(command => [command.id, command]));
+  const preflight = require('../local-ci/delivery-preflight-profile').PROFILE_COMMAND;
+  definitions.set(preflight.id, preflight);
+  if (readyFiles) {
+    const dynamic = require('../local-ci/delivery-ready-profile').nodeCommand(readyFiles);
+    definitions.set(dynamic.id, dynamic);
+  }
+  for (const row of summary.commands) {
+    if (!isRecord(row) || Object.keys(row).sort().join(',') !== 'argv,cmd,command,durationMs,exitCode,id,signal,stage,status' ||
+        typeof row.id !== 'string' || !/^[a-z0-9-]{1,128}$/.test(row.id) ||
+        typeof row.command !== 'string' || typeof row.cmd !== 'string' || !Array.isArray(row.argv) ||
+        !row.argv.every(arg => typeof arg === 'string' && arg.length <= 65536 && !arg.includes('\0')) ||
+        typeof row.stage !== 'string' || !['structure', 'lint', 'node', 'frontend', 'python', 'browser', 'visual'].includes(row.stage) ||
+        !DIAGNOSTIC_STATUSES.has(row.status) || row.exitCode !== null && (!Number.isSafeInteger(row.exitCode) || row.exitCode < 0 || row.exitCode > 255) ||
+        row.signal !== null && !DIAGNOSTIC_SIGNALS.has(row.signal) ||
+         row.durationMs !== null && (!Number.isFinite(row.durationMs) || row.durationMs < 0 || row.durationMs > 86400000)) return null;
+  }
+  const actualIds = summary.commands.map(row => row.id);
+  if (new Set(actualIds).size !== actualIds.length || expectedIds && JSON.stringify(actualIds) !== JSON.stringify(expectedIds)) return null;
+  for (const row of summary.commands) {
+    const command = definitions.get(row.id);
+    if (!command || row.command !== commandManifest.commandIdentity(command) || row.cmd !== command.run.cmd ||
+        JSON.stringify(row.argv) !== JSON.stringify(command.run.args) || row.stage !== command.stage) return null;
+  }
+  const failedRows = summary.commands.filter(row => ['fail', 'error'].includes(row.status));
+  const notStartedRows = summary.commands.filter(row => row.status === 'not-started');
+  if (summary.failedCount !== failedRows.length || summary.notStartedCount !== notStartedRows.length ||
+      JSON.stringify(summary.notStarted) !== JSON.stringify(notStartedRows.map(row => row.id)) ||
+      summary.failed.length !== failedRows.length) return null;
+  for (let index = 0; index < failedRows.length; index++) {
+    const safe = summary.failed[index], row = failedRows[index];
+    if (!isRecord(safe) || Object.keys(safe).sort().join(',') !== 'command,durationMs,exitCode,id,signal,status' ||
+        ['command', 'durationMs', 'exitCode', 'id', 'signal', 'status'].some(key => safe[key] !== (key === 'command' ? row.command : row[key]))) return null;
+  }
+  let diagnostic;
+  if (Object.hasOwn(summary, 'diagnostic')) {
+    try { diagnostic = require('../local-ci/failure-summary').safeDiagnosticPayload(summary.diagnostic); }
+    catch (_) { return null; }
+    if (readyFiles) {
+      const selected = new Set(readyFiles);
+      if (diagnostic.failedFiles.some(file => !selected.has(file))) return null;
+      if (diagnostic.repro) {
+        const match = /^require\('\.\/scripts\/local-ci\/node-tests'\)\.runInstrumentedDiagnostic\(\{rootDir:process\.cwd\(\),files:(\[[\s\S]*\])\}\)\.then\(r=>\{process\.exitCode=r\.exitCode\},\(\)=>\{process\.exitCode=2\}\)$/.exec(diagnostic.repro.args[1]);
+        let files;
+        try { files = match && JSON.parse(match[1]); } catch (_) { return null; }
+        if (!Array.isArray(files) || files.some(file => !selected.has(file))) return null;
+      }
+    }
+  }
+  return { version: 1, runId: summary.runId, candidate: { fingerprint: summary.candidate.fingerprint,
+    candidateTree: summary.candidate.candidateTree }, outcome: summary.outcome,
+  failedCount: summary.failedCount, notStartedCount: summary.notStartedCount,
+  commands: summary.commands.map(({ id, stage, status, exitCode, signal, durationMs }) => ({ id, stage, status, exitCode, signal, durationMs })),
+  failed: failedRows.map(({ id, stage, status, exitCode, signal, durationMs }) => ({ id, stage, status, exitCode, signal, durationMs })),
+  notStarted: notStartedRows.map(row => row.id), artifactIds: [...summary.artifactIds], cleanupCertain: summary.cleanupCertain,
+  ...(diagnostic ? { diagnostic } : {}) };
+}
+
+function projectGateStatusFailureSummary(summary, knownIds) {
+  if (!isRecord(summary) || Object.keys(summary).sort().join(',') !==
+      'artifactIds,candidate,cleanupCertain,diagnostic,failed,failedCount,notStarted,notStartedCount,outcome,runId,version' &&
+      Object.keys(summary).sort().join(',') !==
+      'artifactIds,candidate,cleanupCertain,failed,failedCount,notStarted,notStartedCount,outcome,runId,version') return null;
+  if (summary.version !== 1 || typeof summary.runId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(summary.runId) ||
+      !['failed', 'not-started', 'infrastructure-unknown', 'retention-unknown'].includes(summary.outcome) ||
+      !isRecord(summary.candidate) || Object.keys(summary.candidate).sort().join(',') !== 'candidateTree,fingerprint' ||
+      !/^[a-f0-9]{64}$/.test(summary.candidate.fingerprint || '') || !isRevision(summary.candidate.candidateTree) ||
+      !Number.isSafeInteger(summary.failedCount) || summary.failedCount < 0 ||
+      !Number.isSafeInteger(summary.notStartedCount) || summary.notStartedCount < 0 ||
+      typeof summary.cleanupCertain !== 'boolean' || !Array.isArray(summary.failed) ||
+      !Array.isArray(summary.notStarted) || !Array.isArray(summary.artifactIds) || summary.artifactIds.length > 16 ||
+      summary.artifactIds.some(id => typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(id))) return null;
+  const commandMap = new Map(require('../local-ci/command-manifest').ALL_STAGE_COMMANDS.map(command => [command.id, command]));
+  if (summary.failedCount !== summary.failed.length || summary.notStartedCount !== summary.notStarted.length ||
+      summary.failed.length > commandMap.size || summary.notStarted.length > commandMap.size ||
+      summary.notStarted.some(id => typeof id !== 'string' || !commandMap.has(id)) ||
+      new Set(summary.notStarted).size !== summary.notStarted.length) return null;
+  const failed = [];
+  const seen = new Set(summary.notStarted);
+  for (const row of summary.failed) {
+    if (!isRecord(row) || Object.keys(row).sort().join(',') !== 'durationMs,exitCode,id,signal,status' ||
+        !commandMap.has(row.id) || seen.has(row.id) || !['fail', 'error'].includes(row.status) ||
+        row.exitCode !== null && (!Number.isSafeInteger(row.exitCode) || row.exitCode < 0 || row.exitCode > 255) ||
+        row.signal !== null && !DIAGNOSTIC_SIGNALS.has(row.signal) ||
+         row.durationMs !== null && (!Number.isFinite(row.durationMs) || row.durationMs < 0 || row.durationMs > 86400000)) return null;
+    seen.add(row.id);
+    failed.push({ id: row.id, stage: commandMap.get(row.id).stage, status: row.status,
+      exitCode: row.exitCode, signal: row.signal, durationMs: row.durationMs });
+  }
+  if (summary.notStarted.some(id => !knownIds.includes(id))) return null;
+  let diagnostic;
+  if (Object.hasOwn(summary, 'diagnostic')) {
+    try { diagnostic = require('../local-ci/failure-summary').safeDiagnosticPayload(summary.diagnostic); }
+    catch (_) { return null; }
+  }
+  return { version: 1, runId: summary.runId,
+    candidate: { fingerprint: summary.candidate.fingerprint, candidateTree: summary.candidate.candidateTree },
+    outcome: summary.outcome, failedCount: summary.failedCount, notStartedCount: summary.notStartedCount,
+    failed, notStarted: [...summary.notStarted], artifactIds: [...summary.artifactIds], cleanupCertain: summary.cleanupCertain,
+    ...(diagnostic ? { diagnostic } : {}) };
+}
+
+function readyResult(result) {
+  const fixed = { mode: 'ready', ready: false, authority: false, fullRun: false,
+    receiptPublished: false, fullGateRequired: true, selectedCoverageOnly: true };
+  const refusal = code => ({ ok: false, success: false, code: READY_ERRORS.has(code) ? code : 'DELIVERY_OPERATION_REFUSED',
+    ...fixed, ...(result?.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
+    ...(result?.evidenceState === 'unknown' ? { evidenceState: 'unknown' } : {}) });
+  const allowedFields = ['ok', 'success', 'fullRun', 'receiptPublished', 'authority', 'fullGateRequired', 'mode',
+    'selectedCoverageOnly', 'error', 'cleanupUnknown', 'evidenceState', 'evidenceId', 'failureSummary', 'profile', 'timings'];
+  if (!isRecord(result) || result.mode !== 'ready' || result.ok !== (result.success === true) ||
+      Object.keys(result).some(key => !allowedFields.includes(key)) ||
+      result.fullRun !== false || result.receiptPublished !== false || result.authority !== false ||
+      result.fullGateRequired !== true || result.selectedCoverageOnly !== true) return refusal();
+  const timings = [];
+  const phases = new Set(['capture', 'snapshot', 'verify-before', 'execute', 'verify-after', 'recapture', 'cleanup']);
+  if (!Array.isArray(result.timings) || result.timings.length > phases.size) return refusal();
+  const seen = new Set();
+  for (const entry of result.timings) {
+    if (!isRecord(entry) || Object.keys(entry).sort().join(',') !== 'durationMs,phase' || !phases.has(entry.phase) ||
+        seen.has(entry.phase) || !Number.isFinite(entry.durationMs) || entry.durationMs < 0 || entry.durationMs > 86400000) return refusal();
+    seen.add(entry.phase); timings.push({ phase: entry.phase, durationMs: entry.durationMs });
+  }
+  const profile = result.profile === undefined ? undefined : readyProfile(result);
+  if (result.profile !== undefined && !profile) return refusal(result.error);
+  if (result.success === true && (!profile || profile.impactAssessed !== true || profile.selectedChecksPassed !== true ||
+      result.error !== undefined || result.cleanupUnknown === true || result.evidenceState !== undefined)) return refusal(result.error);
+  if (result.cleanupUnknown !== undefined && typeof result.cleanupUnknown !== 'boolean') return refusal(result.error);
+  if (result.evidenceState !== undefined && result.evidenceState !== 'unknown') return refusal(result.error);
+  if (result.evidenceId !== undefined && !/^[a-f0-9]{64}$/.test(result.evidenceId)) return refusal(result.error);
+  if (result.error !== undefined && typeof result.error !== 'string') return refusal();
+  const error = result.error === undefined ? undefined : READY_ERRORS.has(result.error) ? result.error : 'DELIVERY_OPERATION_REFUSED';
+  let failureSummary;
+  if (result.failureSummary !== undefined) {
+    const expectedIds = profile?.selectedCommandIds;
+    failureSummary = projectFailureSummary(result.failureSummary, expectedIds, profile?.selectedTestFiles);
+    if (!failureSummary) return refusal(error);
+  }
+  if (profile && failureSummary && failureSummary.commands.length !== profile.selectedCommandIds.length) return refusal(error);
+  return { ok: result.success === true, success: result.success === true, ...fixed,
+    ...(error ? { error } : {}), ...(result.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
+    ...(result.evidenceState === 'unknown' ? { evidenceState: 'unknown' } : {}),
+    ...(result.evidenceId ? { evidenceId: result.evidenceId } : {}),
+    ...(failureSummary ? { failureSummary } : {}), ...(profile ? { profile } : {}), timings };
+}
+
+function safeAcceptanceIdentity(value) {
+  if (!isRecord(value)) return null;
+  if (Object.keys(value).length === 1 && value.reusable === false) return { reusable: false };
+  const required = ['runId', 'fingerprint', 'candidateTree', 'comparisonBase'];
+  if (required.some(key => !Object.hasOwn(value, key)) || Object.keys(value).some(key => ![...required, 'policy', 'receiptId'].includes(key)) ||
+      typeof value.runId !== 'string' || value.runId.length > 64 || !/^[A-Za-z0-9_-]+$/.test(value.runId) ||
+      !/^[a-f0-9]{64}$/.test(value.fingerprint || '') || !isRevision(value.candidateTree) || !isRevision(value.comparisonBase)) return null;
+  const safe = Object.fromEntries(required.map(key => [key, value[key]]));
+  if (Object.hasOwn(value, 'policy') || Object.hasOwn(value, 'receiptId')) {
+    if (!Object.hasOwn(value, 'policy') || !Object.hasOwn(value, 'receiptId') || !ADMIN_CLASSES.has(value.policy) ||
+        !/^[a-f0-9]{64}$/.test(value.receiptId || '')) return null;
+    safe.policy = value.policy; safe.receiptId = value.receiptId;
+  }
+  return safe;
+}
+
+function adminAnchorResult(result, action) {
+  const readOnly = action === 'admin anchor-import';
+  if (!isRecord(result) || result.ok !== true || result.authority !== false ||
+      typeof result.anchorId !== 'string' || !/^[a-f0-9]{64}$/.test(result.anchorId)) {
+    return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', readOnly, authority: false };
+  }
+  return { ok: true, readOnly, authority: false, anchorId: result.anchorId };
+}
+
+function adminValidationResult(result) {
+  const refusal = { ok: false, code: 'DELIVERY_OPERATION_REFUSED', readOnly: false, authority: false,
+    fullRun: false, receiptPublished: false };
+  if (!isRecord(result) || result.ok !== true || !isRecord(result.evidence)) return refusal;
+  const evidence = result.evidence;
+  try {
+    require('./admin-store').validateEvidenceSchema(evidence);
+  } catch (_) { return refusal; }
+  return { ok: true, readOnly: false, authority: false, fullRun: false, receiptPublished: false,
+    acceptanceClass: evidence.acceptanceClass, anchorId: evidence.anchorId, evidenceId: evidence.evidenceId,
+    validationRunId: evidence.validationRunId, head: evidence.head, tree: evidence.tree,
+    comparisonBase: evidence.comparisonBase, fingerprint: evidence.fingerprint,
+    componentDigests: Object.fromEntries(ADMIN_COMPONENTS.map(key => [key, evidence.componentDigests[key]])),
+    commandCount: evidence.commands.length };
+}
+
 function safeResult(result, action) {
   if (action === 'preflight') return preflightResult(result);
+  if (action === 'delivery ready') return readyResult(result);
   if (action === 'gate status') return gateStatusResult(result);
   if (action === 'deploy readiness') return deployReadinessResult(result);
   if (action === 'change impact') return changeImpactResult(result);
   if (action === 'artifact scaffold') return artifactScaffoldResult(result);
+  if (action === 'artifact review-package') return require('./review-package').toPublicProjection(result);
+  if (action === 'checkout prepare') return checkoutPrepareResult(result);
+  if (action === 'release preview') return releasePreviewResult(result);
+  if (action === 'admin anchor-export' || action === 'admin anchor-import') return adminAnchorResult(result, action);
+  if (action === 'admin validate') return adminValidationResult(result);
   if (action === 'source status' || action === 'source reconcile') return observationalResult(result, action);
   if (!result || (action === 'doctor' ? result.success !== true : result.ok !== true)) {
     const safe = { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
-    if (action.startsWith('source ') && SOURCE_CATEGORIES.has(result?.error?.category)) safe.error = { category: result.error.category };
+    if (action.startsWith('source ') && SOURCE_CATEGORIES.has(result?.error?.category)) {
+      safe.error = { category: result.error.category,
+        ...(result.error.category === 'local-state' && HOOK_CODES.has(result?.error?.code) ? { code: result.error.code } : {}) };
+    }
     if (action.startsWith('deploy ') && DEPLOY_CODES.has(result?.code)) safe.code = result.code;
     if (action === 'release plan') {
       if (RELEASE_CATEGORIES.has(result?.error?.category)) safe.error = { category: result.error.category };
@@ -308,6 +655,11 @@ function safeResult(result, action) {
           'runtimeStarted', 'reviewSha256', 'reviewerSession', 'ownerSession', 'trust'];
   const safe = { ok: result.releaseHandoffBlocked !== true,
     ...Object.fromEntries(fields.filter(key => Object.hasOwn(result, key)).map(key => [key, result[key]])) };
+  if (action === 'source inspect' && Object.hasOwn(safe, 'acceptance')) {
+    const acceptance = safeAcceptanceIdentity(safe.acceptance);
+    if (!acceptance) return { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
+    safe.acceptance = acceptance;
+  }
   if (safe.plan && typeof safe.plan === 'object') {
     safe.plan = { ...safe.plan };
     if (safe.plan.mounts && typeof safe.plan.mounts === 'object') {
@@ -325,4 +677,5 @@ function safeResult(result, action) {
   if (action === 'release plan') { safe.publicationAuthorization = false; safe.deploymentAuthorization = false; }
   return { ...safe, ...sourceLifecycle(result, action) };
 }
-module.exports = { safeResult, coordinatorDiagnostics };
+module.exports = { safeResult, coordinatorDiagnostics, releasePreviewResult, checkoutPrepareResult,
+  safeAcceptanceIdentity, adminAnchorResult, adminValidationResult };

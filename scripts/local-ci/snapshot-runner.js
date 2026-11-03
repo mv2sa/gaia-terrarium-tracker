@@ -7,7 +7,8 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
 async function execute(mode) {
-  if (!['inspect', 'run', 'delivery-preflight'].includes(mode)) throw new Error('Invalid snapshot runner mode.');
+  const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
+  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode) throw new Error('Invalid snapshot runner mode.');
   const { STAGE_ORDER, ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   if (mode === 'inspect') return { commands };
@@ -20,6 +21,24 @@ async function execute(mode) {
   if (mode === 'delivery-preflight') {
     const { executeDeliveryPreflight } = require('./delivery-preflight-profile');
     return executeDeliveryPreflight({ cwd, baseEnv: { ...process.env } });
+  }
+  if (mode === 'delivery-ready') {
+    const { executeDeliveryReady } = require('./delivery-ready-profile');
+    return executeDeliveryReady({ cwd, baseEnv: { ...process.env }, bindingPath: path.join(cwd, '.local-ci-tmp/delivery-ready-binding.json') });
+  }
+  if (adminMode) {
+    const { readAdminProfileBinding, executeAdminProfile } = require('./admin-profile');
+    const profilePath = path.join(path.dirname(cwd), 'admin-profile-binding.json');
+    if (process.env.EX02_ADMIN_PROFILE_BINDING !== profilePath) throw new Error('Missing administrative snapshot binding.');
+    const profile = readAdminProfileBinding({ cwd, mode, file: profilePath });
+    const { sourceIdentity, git } = require('./candidate-inputs');
+    const actual = sourceIdentity(cwd);
+    if (actual.candidateTree !== profile.tree || actual.sourceDigest !== profile.componentDigests.sourceDigest ||
+        git(cwd, ['rev-parse', '--verify', 'origin/master']).trim() !== profile.comparisonBase ||
+        git(cwd, ['rev-parse', '--verify', 'HEAD']).trim() !== profile.comparisonBase) {
+      throw new Error('Administrative snapshot source or comparison base changed.');
+    }
+    return executeAdminProfile({ binding: profile, cwd, baseEnv: { ...process.env } });
   }
   const { runLanes, laneTmpDir } = require('./lane-runner');
   const { prepareScratch, cleanVisionBasetemp, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
@@ -37,7 +56,9 @@ async function execute(mode) {
   const progressFile = path.join(cwd, '.local-ci-tmp/gate-progress.json');
   const recorded = [];
   const captureBrowser = browserEvidenceCapture(cwd);
-  const serialize = command => ({ id: identities.get(command.id), status: command.status, signal: command.signal || null, durationMs: command.durationMs });
+  const serialize = command => ({ id: identities.get(command.id), status: command.status,
+    exitCode: Number.isSafeInteger(command.exitCode) ? command.exitCode : null,
+    signal: command.signal || null, durationMs: command.durationMs });
   const progress = command => {
     if (!identities.has(command.id)) throw new Error('Unregistered snapshot command result.');
     recorded.push(serialize(command));
@@ -112,7 +133,7 @@ if (require.main === module) {
     // Detailed command output is already inherited; protocol diagnostics do not
     // serialize exception paths or arbitrary provider/environment content.
     process.exitCode = 1;
-    if (['run', 'delivery-preflight'].includes(process.argv[2])) terminateGroup();
+    if (['run', 'delivery-preflight', 'delivery-ready', 'admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(process.argv[2])) terminateGroup();
   };
   process.stdout.on('error', fail);
   process.stderr.on('error', fail);

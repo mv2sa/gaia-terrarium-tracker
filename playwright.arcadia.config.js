@@ -13,6 +13,10 @@ module.exports = defineConfig({
   timeout: 60_000,
   fullyParallel: false,
   workers: 1,
+  reporter: [
+    ['list'],
+    [path.join(__dirname, 'tests', 'visual-comparison-reporter.js'), { commandId: 'test-arcadia-visual' }]
+  ],
   expect: {
     toHaveScreenshot: {
       maxDiffPixelRatio: 0.02

@@ -864,6 +864,14 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
   });
 
   describe('Visual policy audit, inventory, and orphan baseline retirement', () => {
+    const {
+      loadRegistry,
+      getVisualComparisonInventory,
+      validateVisualInventoryAST,
+      validateBrowserStageExclusion,
+      scanVisualComparisonAST
+    } = require('../scripts/local-ci/visual-comparison-inventory');
+
     function findSpecFiles(dir) {
       const fullDir = path.join(repoRoot, dir);
       if (!fs.existsSync(fullDir)) return [];
@@ -872,43 +880,39 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
         .map(name => path.join(fullDir, name));
     }
 
-    test('active Playwright corpus has exactly 49 toHaveScreenshot calls across all surfaces', () => {
-      const specDirs = ['tests/visual', 'tests/arcadia-browser', 'tests/evergreen-browser', 'tests/smoke'];
-      const allSpecs = specDirs.flatMap(findSpecFiles);
+    test('active Playwright corpus declares 49 executed comparison identities across all surfaces', () => {
+      const registry = loadRegistry();
+      const inventory = getVisualComparisonInventory({ registry });
 
-      let totalCalls = 0;
-      const callsByFile = {};
+      expect(registry).toHaveLength(49);
+      expect(inventory.totalCases).toBe(49);
 
-      for (const specFile of allSpecs) {
-        const content = fs.readFileSync(specFile, 'utf8');
-        const matches = content.match(/\.toHaveScreenshot\b/g);
-        if (matches) {
-          const relPath = path.relative(repoRoot, specFile);
-          callsByFile[relPath] = matches.length;
-          totalCalls += matches.length;
-        }
-      }
-
-      // Exactly 49 toHaveScreenshot calls across active specs
-      expect(totalCalls).toBe(49);
+      // Verify each case has a unique stable ID
+      const ids = registry.map(c => c.caseId);
+      expect(new Set(ids).size).toBe(49);
 
       // 29 Style-guide surfaces (0.005 policy in playwright.config.js):
       // backup-selective (1), setup-simplification (1), resident-notes (2), tooltip-help (2),
       // resident-length-review (2), resident-notes-day-timeline (2), keeper-settings-accordion (2),
       // style-guide (11), ex03-evidence (1), resident-weight-review (4), neutral-ui-theme (1) = 29
-      const styleGuideCalls = Object.entries(callsByFile)
-        .filter(([file]) => file.startsWith('tests/visual/'))
-        .reduce((sum, [, count]) => sum + count, 0);
-      expect(styleGuideCalls).toBe(29);
+      expect(inventory.bySurface['style-guide']).toHaveLength(29);
+      expect(inventory.byCommand['test-visual']).toHaveLength(29);
 
       // 20 Application surfaces (0.02 policy in arcadia, evergreen, and settings-visual configs):
       // arcadia-visual (1), evergreen-protected-restore-visual (2), evergreen-visual (2),
       // evergreen-legacy-profile-visual (2), settings-followup (13) = 20
-      const appCalls = Object.entries(callsByFile)
-        .filter(([file]) => !file.startsWith('tests/visual/'))
-        .reduce((sum, [, count]) => sum + count, 0);
-      expect(appCalls).toBe(20);
-      expect(callsByFile['tests/smoke/settings-followup.spec.js']).toBe(13);
+      expect(inventory.bySurface['application']).toHaveLength(20);
+      expect(inventory.byCommand['test-arcadia-visual']).toHaveLength(1);
+      expect(inventory.byCommand['test-evergreen-visual']).toHaveLength(6);
+      expect(inventory.byCommand['test-settings-visual']).toHaveLength(13);
+      expect(inventory.bySpecFile['tests/smoke/settings-followup.spec.js']).toHaveLength(13);
+
+      // The registry defines cases; native visual-command reports prove execution.
+      // Source graph inspection forbids bypasses without counting implementation calls.
+      const astResult = validateVisualInventoryAST(repoRoot, { registry });
+      expect(astResult.ok).toBe(true);
+      expect(astResult.errors).toHaveLength(0);
+      expect(astResult.declaredCaseIds).toEqual([...ids].sort());
     });
 
     test('browser stage smoke inventory contains zero toHaveScreenshot calls (screens not browser)', () => {
@@ -918,23 +922,29 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
       // 35 active smoke spec files in browser stage, including draft ownership, production liveness, and the guarded startup-failure probe
       expect(activeSmokeSpecs.length).toBe(35);
 
-      let browserStageScreenshots = 0;
+      const browserExclusion = validateBrowserStageExclusion(repoRoot);
+      expect(browserExclusion.ok).toBe(true);
+      expect(browserExclusion.violations).toHaveLength(0);
+
+      // Also verify each active browser smoke spec AST contains zero visual comparisons
+      let browserStageVisualCalls = 0;
       for (const specFile of activeSmokeSpecs) {
         const content = fs.readFileSync(specFile, 'utf8');
-        const matches = content.match(/\.toHaveScreenshot\b/g);
-        if (matches) browserStageScreenshots += matches.length;
+        const scan = scanVisualComparisonAST(content, { filePath: specFile });
+        browserStageVisualCalls += scan.rawBypasses.length + scan.helperCalls.length;
       }
 
-      expect(browserStageScreenshots).toBe(0);
+      expect(browserStageVisualCalls).toBe(0);
     });
 
     test('settings-followup preserves all 13 screenshot comparisons and complete behavioral assertions', () => {
       const specPath = path.join(repoRoot, 'tests/smoke/settings-followup.spec.js');
       const content = fs.readFileSync(specPath, 'utf8');
 
-      // 13 screenshot comparisons
-      const screenshots = content.match(/\.toHaveScreenshot\b/g);
-      expect(screenshots).toHaveLength(13);
+      // Preserve the 13 declared cases even when comparisons move into helpers.
+      const scan = scanVisualComparisonAST(content, { filePath: 'tests/smoke/settings-followup.spec.js' });
+      expect(scan.rawBypasses).toHaveLength(0);
+      expect(loadRegistry().filter(entry => entry.specFile === 'tests/smoke/settings-followup.spec.js')).toHaveLength(13);
 
       // Behavioral assertions preserved
       expect(content).toContain('CSS.forcePseudoState'); // CDP pseudo-classes

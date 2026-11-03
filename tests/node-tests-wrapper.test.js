@@ -326,5 +326,64 @@ test.each(['failure', 'cancel', 'running-cancel'])('instrumented diagnostic pres
   }
   expect(fs.readFileSync(path.join(root, 'coverage/node-policy.json'), 'utf8')).toBe('prior');
   expect(fs.readFileSync(path.join(root, '.node-coverage.lock/owner.json'), 'utf8')).toBe('prior owner');
-  expect(fs.readdirSync(path.join(root, '.local-ci-tmp'))).toEqual([]);
+  const retained = fs.readdirSync(path.join(root, '.local-ci-tmp'));
+  expect(retained).toEqual(['delivery-diagnostic-report.json']);
+  const safe = fs.readFileSync(path.join(root, '.local-ci-tmp/delivery-diagnostic-report.json'), 'utf8');
+  expect(safe).not.toContain('fails');
+  expect(safe).not.toContain('toBe');
+  expect(safe).not.toContain('AssertionError');
+  expect(fs.statSync(path.join(root, '.local-ci-tmp/delivery-diagnostic-report.json')).mode & 0o777).toBe(0o600);
 }, 40000);
+
+test('native failed Jest producer exports only hashed identity and safe file/status with no title, error, or argv secret', async () => {
+  realFixture('backend');
+  const sentinelTitle = 'SENTINEL_TEST_TITLE_DO_NOT_RETAIN';
+  const sentinelError = 'SENTINEL_ERROR_DO_NOT_RETAIN';
+  fs.writeFileSync(path.join(root, 'sample.test.js'), `test(${JSON.stringify(sentinelTitle)}, () => { throw new Error(${JSON.stringify(sentinelError)}); });`);
+  const previousSecret = process.env.DIAGNOSTIC_ARGV_SECRET;
+  process.env.DIAGNOSTIC_ARGV_SECRET = 'SENTINEL_ARGV_SECRET_DO_NOT_RETAIN';
+  try {
+    await expect(runInstrumentedDiagnostic({ rootDir: root, files: ['sample.test.js'] })).rejects.toThrow('DIAGNOSTIC_FAILED');
+  } finally {
+    if (previousSecret === undefined) delete process.env.DIAGNOSTIC_ARGV_SECRET;
+    else process.env.DIAGNOSTIC_ARGV_SECRET = previousSecret;
+  }
+  const file = path.join(root, '.local-ci-tmp/delivery-diagnostic-report.json');
+  const raw = fs.readFileSync(file, 'utf8');
+  const report = JSON.parse(raw);
+  expect(report).toMatchObject({ version: 1, outcome: 'failed', failedFiles: ['sample.test.js'] });
+  expect(report.testCases).toHaveLength(1);
+  expect(report.testCases[0].testId).toMatch(/^jest:[a-f0-9]{64}$/);
+  expect(report.testCases[0].status).toBe('failed');
+  expect(report.repro.cmd).toBe('node');
+  expect(report.repro.args).toEqual(expect.arrayContaining(['-e']));
+  for (const sentinel of [sentinelTitle, sentinelError, 'SENTINEL_ARGV_SECRET_DO_NOT_RETAIN', 'DIAGNOSTIC_ARGV_SECRET']) {
+    expect(raw).not.toContain(sentinel);
+  }
+  expect(fs.readdirSync(path.join(root, '.local-ci-tmp'))).toEqual(['delivery-diagnostic-report.json']);
+}, 40000);
+
+test('diagnostic report slot refusal preserves prior evidence bytes and does not run Jest', async () => {
+  realFixture('backend');
+  const scratch = path.join(root, '.local-ci-tmp');
+  fs.mkdirSync(scratch, { mode: 0o700 });
+  const reportPath = path.join(scratch, 'delivery-diagnostic-report.json');
+  const before = Buffer.from('{"version":1,"operatorOwned":"preserve exact bytes"}\n');
+  fs.writeFileSync(reportPath, before, { mode: 0o600 });
+  const spawn = jest.fn();
+  await expect(runInstrumentedDiagnostic({ rootDir: root, files: ['sample.test.js'], spawn })).rejects.toThrow('DIAGNOSTIC_REPORT_SLOT_OCCUPIED');
+  expect(spawn).not.toHaveBeenCalled();
+  expect(fs.readFileSync(reportPath)).toEqual(before);
+  expect(fs.readdirSync(scratch)).toEqual(['delivery-diagnostic-report.json']);
+});
+
+test('diagnostic refuses aliased scratch parent before starting a process', async () => {
+  realFixture('backend');
+  const elsewhere = path.join(root, 'outside');
+  fs.mkdirSync(elsewhere, { mode: 0o700 });
+  fs.symlinkSync(elsewhere, path.join(root, '.local-ci-tmp'));
+  const spawn = jest.fn();
+  await expect(runInstrumentedDiagnostic({ rootDir: root, files: ['sample.test.js'], spawn })).rejects.toThrow();
+  expect(spawn).not.toHaveBeenCalled();
+  expect(fs.readdirSync(elsewhere)).toEqual([]);
+});

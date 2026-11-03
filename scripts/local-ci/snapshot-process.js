@@ -47,18 +47,36 @@ function snapshotEnvironment(candidate, origin, cwd) {
     PLAYWRIGHT_BROWSERS_PATH: execution.browserRoot };
 }
 
-function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer }) {
-  if (!['inspect', 'run', 'delivery-preflight'].includes(mode)) throw new Error('Invalid snapshot runner mode.');
+function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath }) {
+  const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
+  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode) throw new Error('Invalid snapshot runner mode.');
+  if (!adminMode && (adminBinding !== undefined || adminBindingPath !== undefined)) throw new Error('Administrative binding requires an explicit fixed mode.');
+  if (adminMode && (!adminBinding || adminBindingPath !== path.join(path.dirname(cwd), 'admin-profile-binding.json'))) {
+    throw new Error('Missing fixed administrative snapshot binding.');
+  }
   const env = snapshotEnvironment(candidate, origin, cwd);
   // This control value is coordinator-owned, never inherited from user environment.
   delete env.EX02_PYTHON_SNAPSHOT;
-  if (['run', 'delivery-preflight'].includes(mode)) {
+  delete env.EX02_ADMIN_PROFILE_BINDING;
+  if (mode !== 'inspect') {
     const bindingPath = path.join(path.dirname(cwd), 'python-source.json');
     const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
     const source = sourceIdentity(cwd);
     if (binding.version !== 1 || binding.root !== cwd || binding.origin !== origin || binding.tree !== candidate.candidateTree ||
         source.candidateTree !== candidate.candidateTree || source.sourceDigest !== candidate.sourceDigest) throw new Error('Python snapshot source binding differs.');
     env.EX02_PYTHON_SNAPSHOT = bindingPath;
+  }
+  if (adminMode) {
+    const { readAdminProfileBinding } = require('./admin-profile');
+    const binding = readAdminProfileBinding({ cwd, mode, file: adminBindingPath, candidate });
+    if (!require('util').isDeepStrictEqual(binding, adminBinding)) throw new Error('Administrative binding changed before snapshot execution.');
+    env.EX02_ADMIN_PROFILE_BINDING = adminBindingPath;
+  }
+  if (mode === 'delivery-ready') {
+    const bindingFile = path.join(cwd, '.local-ci-tmp/delivery-ready-binding.json');
+    fs.mkdirSync(path.dirname(bindingFile), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(bindingFile, JSON.stringify({ version: 1, root: cwd, origin,
+      candidateTree: candidate.candidateTree, comparisonBase: candidate.comparisonBase }), { flag: 'wx', mode: 0o600 });
   }
   const node = candidate.execution.node;
   fs.accessSync(node, fs.constants.X_OK);

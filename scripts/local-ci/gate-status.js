@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { git } = require('./candidate-inputs');
 const { bootId, processAlive, validateOwner, readPrivateJson } = require('./gate-receipt');
+const { createDiagnosticEvidence } = require('./diagnostic-evidence');
 
 const PHASES = new Set(['verifying', 'revoking', 'running', 'terminal']);
 const TERMINAL = new Set(['passed', 'failed', 'reused', 'aborted']);
@@ -84,6 +85,30 @@ function gateStatus({ cwd = process.cwd(), currentBootId, fsImpl: io = fs } = {}
       if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || receipt.version !== 1 || receipt.status !== 'passed' || typeof receipt.runId !== 'string' || !ID.test(receipt.runId) ||
           !Number.isSafeInteger(receipt.startedAt) || receipt.startedAt < 0 || !Number.isSafeInteger(receipt.endedAt) || receipt.endedAt < receipt.startedAt) throw new Error('Invalid receipt observation.');
       status.receipt = { runId: receipt.runId, status: 'passed', startedAt: receipt.startedAt, endedAt: receipt.endedAt };
+    }
+    const candidateBound = run?.candidate && Object.keys(run.candidate).sort().join(',') === 'candidateTree,fingerprint' &&
+      /^[a-f0-9]{64}$/.test(run.candidate.fingerprint || '') && /^[a-f0-9]{40,64}$/.test(run.candidate.candidateTree || '');
+    if (run?.terminal === true && ['failed', 'aborted'].includes(run.status) && candidateBound) {
+      try {
+        const evidence = createDiagnosticEvidence({ directory: path.join(path.dirname(directory), 'ex02-diagnostic-evidence'), createIfMissing: false });
+        const summary = evidence.read().current;
+        if (summary?.runId === run.runId && summary.candidate?.fingerprint === run.candidate.fingerprint &&
+            summary.candidate?.candidateTree === run.candidate.candidateTree) {
+          status.failureSummary = {
+            version: summary.version,
+            runId: summary.runId,
+            candidate: { fingerprint: summary.candidate.fingerprint, candidateTree: summary.candidate.candidateTree },
+            outcome: summary.outcome,
+            failedCount: summary.failedCount,
+            notStartedCount: summary.notStartedCount,
+            failed: summary.failed.map(item => ({ id: item.id, status: item.status, exitCode: item.exitCode, signal: item.signal, durationMs: item.durationMs })),
+            notStarted: [...summary.notStarted],
+            artifactIds: [...summary.artifactIds],
+            cleanupCertain: summary.cleanupCertain,
+            ...(summary.diagnostic ? { diagnostic: summary.diagnostic } : {})
+          };
+        }
+      } catch (_) { /* A historical or unsafe diagnostic never changes gate status. */ }
     }
     return status;
   } catch (_) { return refused(); }

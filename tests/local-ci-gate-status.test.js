@@ -6,6 +6,9 @@ const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { gateStatus } = require('../scripts/local-ci/gate-status');
 const { receiptStore, bootId } = require('../scripts/local-ci/gate-receipt');
+const { createDiagnosticEvidence } = require('../scripts/local-ci/diagnostic-evidence');
+const { createFailureSummary } = require('../scripts/local-ci/failure-summary');
+const { ALL_STAGE_COMMANDS } = require('../scripts/local-ci/command-manifest');
 
 describe('read-only gate-status API', () => {
   let root, child;
@@ -41,6 +44,27 @@ describe('read-only gate-status API', () => {
 
     // Strictly read-only: directory was NOT created
     expect(fs.existsSync(evidenceDir)).toBe(false);
+  });
+
+  test('attaches only current matching failed-run summary, never historical summary to a different run', () => {
+    const fingerprint = 'a'.repeat(64), candidateTree = 'b'.repeat(40);
+    const store = receiptStore(root);
+    const unlock = store.lock();
+    store.recordRun({ runId: 'failed-current', phase: 'terminal', status: 'failed', startedAt: 1000, endedAt: 2000,
+      terminal: true, candidate: { fingerprint, candidateTree }, cleanupState: 'clean' });
+    unlock();
+    const evidence = createDiagnosticEvidence({ directory: path.join(root, '.git', 'ex02-diagnostic-evidence') });
+    const old = createFailureSummary({ runId: 'failed-old', candidate: { fingerprint, candidateTree },
+      commands: ['check-design'], trustedCommands: ALL_STAGE_COMMANDS,
+      results: [{ id: 'check-design', status: 'fail', exitCode: 1, signal: null, durationMs: 20 }], outcome: 'failed' });
+    evidence.publish(old);
+    expect(gateStatus({ cwd: root })).not.toHaveProperty('failureSummary');
+
+    const current = { ...old, runId: 'failed-current' };
+    evidence.publish(current);
+    const status = gateStatus({ cwd: root });
+    expect(status.failureSummary).toMatchObject({ runId: 'failed-current', failedCount: 1, notStartedCount: 0,
+      failed: [{ id: 'check-design', status: 'fail', exitCode: 1 }] });
   });
 
   test('active run: observes alive owner, phase, and non-terminal state without writing files', () => {

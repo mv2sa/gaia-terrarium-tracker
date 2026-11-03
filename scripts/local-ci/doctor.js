@@ -6,8 +6,17 @@ const path = require('path');
 const { resolveGateToolset } = require('./toolchain-inputs');
 const { assertLinuxProfile, systemTool, execute, defaultToolRoot, preparedTools } = require('./toolset-profile');
 const { resolveGithubCli: defaultGithubCli } = require('../delivery/source-tools');
+const { validateHookReadiness } = require('../delivery/hook-readiness');
 
 const SETUP = 'node scripts/local-ci/toolset-prepare.js --help';
+
+const ALLOWED_HOOK_CODES = new Set([
+  'HOOK_MODE_UNSAFE',
+  'HOOK_MISSING',
+  'HOOK_DISABLED',
+  'HOOK_WIRING_INVALID',
+  'HOOK_ANCESTRY_UNSAFE'
+]);
 
 // Inspection only: no receipt store, locks, temporary directories, hook execution,
 // configuration edits or provisioning. Never return subprocess text or environment values.
@@ -17,8 +26,16 @@ function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImp
   glibc = Boolean(process.report?.getReport().header.glibcVersionRuntime) } = {}) {
   const checks = [];
   const check = (id, inspect, action) => {
-    try { inspect(); checks.push({ id, status: 'ready' }); }
-    catch (_) { checks.push({ id, status: 'blocked', action }); }
+    try {
+      inspect();
+      checks.push({ id, status: 'ready' });
+    } catch (error) {
+      const record = { id, status: 'blocked', action };
+      if (id === 'hooks' && error && typeof error.code === 'string' && ALLOWED_HOOK_CODES.has(error.code)) {
+        record.code = error.code;
+      }
+      checks.push(record);
+    }
   };
   check('platform', () => { assertLinuxProfile(platform, arch); if (!glibc) throw new Error('libc'); }, 'Use qualified Linux x86_64 with glibc; CPython 3.14 and pinned Node are required.');
   let root;
@@ -39,18 +56,8 @@ function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImp
     if (JSON.stringify(JSON.parse(result)) !== JSON.stringify(['cpython', [3, 14], false])) throw new Error('profile');
   }, 'Provide non-free-threaded CPython 3.14 from the trusted system tool locations; no user Python startup configuration is executed.');
   check('hooks', () => {
-    const configHome = env.XDG_CONFIG_HOME || (env.HOME && path.join(env.HOME, '.config'));
-    if (configHome && io.existsSync(path.join(configHome, 'husky/init.sh'))) throw new Error('uninspected hook initializer');
-    const hooks = run('/usr/bin/git', ['config', '--get', 'core.hooksPath'], { cwd,
-      env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } }).trim();
-    if (hooks !== '.husky/_' || env.HUSKY === '0') throw new Error('disabled');
-    for (const name of ['pre-commit', 'pre-push']) {
-      const shim = path.join(cwd, hooks, name), body = path.join(cwd, '.husky', name);
-      if (!io.lstatSync(shim).isFile() || !io.lstatSync(body).isFile()) throw new Error('missing');
-      io.accessSync(shim, fs.constants.X_OK);
-      if (!io.readFileSync(body, 'utf8').includes(`node scripts/local-ci/${name === 'pre-commit' ? 'commit-checks' : 'pre-push'}.js`)) throw new Error('unwired');
-    }
-  }, 'Enable repository Husky hooks explicitly using the repository installer; inspect any user Husky initializer and remove hook-disabling overrides. Doctor never executes user hook configuration or changes it.');
+    validateHookReadiness({ cwd, fsImpl: io, run, env });
+  }, 'Enable repository Husky hooks explicitly: npm run delivery -- checkout prepare. Inspect any user Husky initializer and remove hook-disabling overrides. Doctor never executes user hook configuration or changes it.');
   check('scratch', () => {
     if (!path.isAbsolute(scratchParent) || io.realpathSync(scratchParent) !== scratchParent ||
         !io.lstatSync(scratchParent).isDirectory() || scratchParent.split(path.sep).includes('.slim') ||

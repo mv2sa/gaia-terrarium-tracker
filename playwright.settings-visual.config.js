@@ -1,3 +1,4 @@
+const path = require('path');
 const { defineConfig } = require('@playwright/test');
 
 module.exports = defineConfig({
@@ -6,6 +7,10 @@ module.exports = defineConfig({
   timeout: 45_000,
   fullyParallel: false,
   workers: 1,
+  reporter: [
+    ['list'],
+    [path.join(__dirname, 'tests', 'visual-comparison-reporter.js'), { commandId: 'test-settings-visual' }]
+  ],
   expect: {
     toHaveScreenshot: {
       maxDiffPixelRatio: 0.02

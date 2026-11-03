@@ -27,6 +27,10 @@ module.exports = defineConfig({
   timeout: 45_000,
   fullyParallel: false,
   workers: 1,
+  reporter: [
+    ['list'],
+    [path.join(__dirname, 'tests', 'visual-comparison-reporter.js'), { commandId: 'test-evergreen-visual' }]
+  ],
   expect: {
     toHaveScreenshot: {
       maxDiffPixelRatio: 0.02

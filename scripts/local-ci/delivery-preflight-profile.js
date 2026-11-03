@@ -30,6 +30,7 @@ const PREFLIGHT_COMMANDS = Object.freeze([commandIdentity(PROFILE_COMMAND)]);
 // Python/source binding, cancellation and group-wide failure termination.
 async function executeDeliveryPreflight({ cwd = process.cwd(), baseEnv = process.env, signal,
   runCommandImpl = spawnCommand, now = () => performance.now() } = {}) {
+  if (fs.existsSync(path.join(cwd, '.local-ci-tmp/delivery-diagnostic-report.json'))) throw new Error('PREFLIGHT_DIAGNOSTIC_REPORT_SLOT_OCCUPIED');
   const start = now();
   const check = () => { if (signal?.aborted) throw new Error('PREFLIGHT_CANCELLED'); };
   check();
@@ -45,9 +46,13 @@ async function executeDeliveryPreflight({ cwd = process.cwd(), baseEnv = process
     spawnImpl: (command, args, options) => spawn(command, args, { ...options, signal }) });
   check();
   if (!validResult(PROFILE_COMMAND, result)) throw new Error('PREFLIGHT_RESULT_INVALID');
-  return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PREFLIGHT_COMMANDS[0], status: result.status,
+  const { readDiagnosticReport } = require('./delivery-ready-profile');
+  const diagnosticReport = readDiagnosticReport(cwd);
+  return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: result.status,
+    exitCode: Number.isSafeInteger(result.exitCode) ? result.exitCode : null,
     signal: result.signal || null, durationMs: result.durationMs }], wallTimeMs: Math.max(0, now() - start),
+  ...(diagnosticReport ? { diagnosticReport } : {}),
   fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true };
 }
 
-module.exports = { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, executeDeliveryPreflight };
+module.exports = { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, PROFILE_COMMAND, executeDeliveryPreflight };

@@ -3,6 +3,7 @@ const path = require('path');
 const { expect, test } = require('@playwright/test');
 const { seedHistoricalReference, MINIMAL_JPEG_BASE64 } = require('./historical-reference-fixture');
 const { contextEpoch, validateOccupancyAuthority } = require('../../lib/occupancy-authority');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // @visual baselines for the Evergreen EV-02 Phase 3 keeper UI: the populated Legacy profile modal
 // (lifecycle summary, story/highlights, unchecked media catalogue) and the protected-export
@@ -106,7 +107,9 @@ for (const [name, viewport] of [
     await page.locator('#legacy-profile-modal-body').evaluate(el => { el.scrollTop = 0; });
     await page.mouse.move(0, 0);
 
-    await expect(page.locator('#legacy-profile-modal .legacy-profile-modal-card')).toHaveScreenshot(
+    await expectVisualComparison(
+      page.locator('#legacy-profile-modal .legacy-profile-modal-card'),
+      'visual:evergreen:legacy-profile-modal',
       `evergreen-legacy-profile-modal-${name}.png`,
       { animations: 'disabled', maxDiffPixelRatio: 0.02 }
     );
@@ -131,7 +134,9 @@ for (const [name, viewport] of [
     await expect(acknowledge.locator('input[type="checkbox"]')).toBeInViewport();
     await disableAnimations(page);
 
-    await expect(dialog.locator('.system-dialog-card')).toHaveScreenshot(
+    await expectVisualComparison(
+      dialog.locator('.system-dialog-card'),
+      'visual:evergreen:protected-export-disclosure',
       `evergreen-protected-export-disclosure-${name}.png`,
       { animations: 'disabled', maxDiffPixelRatio: 0.02 }
     );

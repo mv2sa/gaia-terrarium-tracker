@@ -114,16 +114,24 @@ function fixture() {
   const repoDir = path.join(commonDir, 'repo');
   fs.mkdirSync(path.join(repoDir, '.husky/_'), { recursive: true, mode: 0o700 });
   fs.chmodSync(path.join(repoDir, '.husky/_'), 0o700);
-  fs.writeFileSync(path.join(repoDir, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(repoDir, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(repoDir, '.husky/_/h'), fs.readFileSync(path.join(path.dirname(require.resolve('husky')), 'husky')), { mode: 0o755 });
+  fs.writeFileSync(path.join(repoDir, '.husky/_/pre-push'), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
   fs.chmodSync(path.join(repoDir, '.husky/_/pre-push'), 0o700);
+  fs.writeFileSync(path.join(repoDir, '.husky/_/pre-commit'), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
+  fs.chmodSync(path.join(repoDir, '.husky/_/pre-commit'), 0o700);
   fs.mkdirSync(path.join(repoDir, '.husky'), { recursive: true, mode: 0o700 });
   fs.chmodSync(path.join(repoDir, '.husky'), 0o700);
   fs.writeFileSync(path.join(repoDir, '.husky/pre-push'), '#!/bin/sh\nset -e\nnode scripts/local-ci/pre-push.js "$@"\n', { mode: 0o755 });
   fs.chmodSync(path.join(repoDir, '.husky/pre-push'), 0o700);
+  fs.writeFileSync(path.join(repoDir, '.husky/pre-commit'), '#!/bin/sh\nset -e\nnode scripts/local-ci/commit-checks.js "$@"\n', { mode: 0o755 });
+  fs.chmodSync(path.join(repoDir, '.husky/pre-commit'), 0o700);
   fs.mkdirSync(path.join(repoDir, 'scripts/local-ci'), { recursive: true, mode: 0o700 });
   fs.chmodSync(path.join(repoDir, 'scripts/local-ci'), 0o700);
   fs.writeFileSync(path.join(repoDir, 'scripts/local-ci/pre-push.js'), 'module.exports = {};\n', { mode: 0o644 });
+  fs.writeFileSync(path.join(repoDir, 'scripts/local-ci/commit-checks.js'), 'module.exports = {};\n', { mode: 0o644 });
+  fs.mkdirSync(path.join(repoDir, 'scripts/delivery'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(repoDir, 'scripts/delivery'), 0o700);
+  fs.writeFileSync(path.join(repoDir, 'scripts/delivery/delivery-hook-entry.js'), 'module.exports = {};\n', { mode: 0o644 });
   const gitDir = path.join(repoDir, '.git');
   fs.mkdirSync(gitDir, { recursive: true, mode: 0o700 });
   fs.chmodSync(gitDir, 0o700);
@@ -214,6 +222,28 @@ describe('source handoff consumes the real coordinator receipt schema', () => {
   });
   test.each(['push', 'pr', 'merge'])('%s accepts the complete canonical receipt without relaxing other checks', async method => {
     expect(await f.api[method]({ pin, number: 4, title: 'Delivery', body: 'Reviewed implementation' })).toMatchObject({ ok: true });
+  });
+  test.each(['Delivery\n', 'Delivery\r\n'])('PR API removes one terminal title newline and preserves body exactly: %j', async title => {
+    const body = 'Reviewed implementation.\nKeep this exact body.';
+    const result = await f.api.pr({ pin, title, body });
+    expect(result).toMatchObject({ ok: true });
+    expect(f.state.body).toBe(body);
+    expect(f.state.created).toBe(true);
+  });
+  test('PR API accepts only explicitly authorized closing references and does not rewrite the body', async () => {
+    const body = 'Fixes #23, with exact whitespace.\n';
+    const result = await f.api.pr({ pin, title: 'Delivery', body, issueDisposition: { close: ['23'], keepOpen: [] } });
+    expect(result).toMatchObject({ ok: true });
+    expect(f.state.body).toBe(body);
+  });
+  test('PR API rejects embedded title newlines and negated issue-closing directives before remote effects', async () => {
+    f.remote.mockClear(); f.exec.mockClear();
+    expect(await f.api.pr({ pin, title: 'Delivery\nInjected', body: 'Reviewed implementation' }))
+      .toMatchObject({ ok: false, error: { category: 'argument' } });
+    expect(await f.api.pr({ pin, title: 'Delivery', body: 'Do not close #983 because it must remain open.' }))
+      .toMatchObject({ ok: false, error: { category: 'argument' } });
+    expect(f.remote).not.toHaveBeenCalled();
+    expect(f.exec).not.toHaveBeenCalled();
   });
   test.each(['short-id', 'missing', 'reordered', 'argv', 'blocking', 'status', 'source', 'base'])
   ('refuses a %s receipt before any outgoing mutation', async kind => {
@@ -370,6 +400,32 @@ describe('source delivery bounded lifecycle', () => {
     expect(result).toMatchObject({ ok: true, pin, acceptance: { candidateTree: tree }, protection: { state: 'configured' } });
     expect(f.exec.mock.calls.every(([, args]) => !['push', 'fetch'].includes(args[0]))).toBe(true);
     expect(mutationCount(f.remote)).toBe(0);
+  });
+  test('explicit admin evidence selection is exact, typed, and never reads the full receipt', async () => {
+    const f = fixture();
+    const evidenceId = 'a'.repeat(64), anchorId = 'b'.repeat(64);
+    const unlock = jest.fn();
+    const store = { lock: jest.fn(options => { expect(options).toEqual({ reclaim: false }); return unlock; }),
+      read: jest.fn(() => { throw new Error('admin selection must not read the full receipt'); }) };
+    const candidate = { ...f.deps.captureCandidateImpl(), head };
+    f.deps.captureCandidateImpl.mockReturnValue(candidate);
+    f.deps.receiptStoreImpl = () => store;
+    f.deps.verifyAdminAcceptanceImpl = jest.fn(() => {
+      const release = store.lock({ reclaim: false });
+      try { return { valid: true, verifiedCandidate: candidate, anchor: { anchorId }, evidence: { evidenceId, anchorId,
+        validationRunId: '01234567-89ab-4cde-8f01-23456789abcd', acceptanceClass: 'release-reservation-v1',
+        head, tree, comparisonBase: base, fingerprint: fp } }; } finally { release(); }
+    });
+    f.api = createSourceDelivery(f.deps);
+    const result = await f.api.inspect({ adminEvidence: evidenceId });
+    expect(result.acceptance).toEqual({ runId: '01234567-89ab-4cde-8f01-23456789abcd', fingerprint: fp,
+      candidateTree: tree, comparisonBase: base, policy: 'release-reservation-v1', receiptId: evidenceId });
+    expect(store.read).not.toHaveBeenCalled();
+    expect(store.lock).toHaveBeenCalledTimes(1);
+    expect(unlock).toHaveBeenCalledTimes(1);
+    expect(f.remote.mock.calls.some(([request]) => request.method && request.method !== 'GET')).toBe(false);
+    expect(mutationCount(f.remote)).toBe(0);
+    expect(await f.api.inspect({ adminEvidence: 'invalid' })).toMatchObject({ ok: false, error: { category: 'receipt' } });
   });
   test.each([403, 404, 500])('protection status %s is not enforcement success', async status => {
     const f = fixture(); f.state.protectionError = status;

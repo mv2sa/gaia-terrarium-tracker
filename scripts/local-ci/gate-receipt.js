@@ -83,13 +83,16 @@ function receiptStore(cwd) {
     return current;
   }
   function writeOwner() { assertOwned(); write(ownerPath, activeState.owner); }
-  function lock() {
+  function lock({ reclaim = true } = {}) {
     const owner = { version: 1, role: 'full-gate', kind: 'full-gate', phase: 'verifying',
       pid: process.pid, startTicks: startTicks(process.pid), bootId: bootId(), token: crypto.randomUUID(), consumers: [] };
     let created = false;
     try { fs.mkdirSync(lockPath, { mode: 0o700 }); fsyncDirectory(fs, directory); created = true; }
     catch (error) { if (error.code !== 'EEXIST') throw error; }
     if (!created) {
+      if (!reclaim) {
+        throw new Error('A gate run or lock is already active for this worktree.');
+      }
       const stat = fs.lstatSync(lockPath);
       if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || (stat.mode & 0o077)) throw new Error('Unsafe full-gate lock.');
       if (fs.existsSync(claimPath)) throw new Error('Unfinished gate reclaim blocks recovery.');

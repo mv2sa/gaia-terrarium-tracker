@@ -1,4 +1,5 @@
 const { expect, test } = require('@playwright/test');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // @visual baselines for the Evergreen EV-02 Phase 3 protected-restore preview panel and its
 // interrupted-recovery state inside Backup & Restore. Deliberately uses deterministic route
@@ -94,7 +95,9 @@ for (const [name, viewport] of [
     await expect(page.locator('#btn-protected-restore-abort')).toBeHidden();
     await disableAnimations(page);
 
-    await expect(page.locator('#protected-restore-panel')).toHaveScreenshot(
+    await expectVisualComparison(
+      page.locator('#protected-restore-panel'),
+      'visual:evergreen:protected-restore-preview',
       `evergreen-protected-restore-preview-${name}.png`,
       { animations: 'disabled', maxDiffPixelRatio: 0.02 }
     );
@@ -137,7 +140,9 @@ for (const [name, viewport] of [
     await expect(page.locator('#btn-protected-restore-abort')).toBeInViewport();
     await disableAnimations(page);
 
-    await expect(page.locator('#protected-restore-panel')).toHaveScreenshot(
+    await expectVisualComparison(
+      page.locator('#protected-restore-panel'),
+      'visual:evergreen:protected-restore-interrupted',
       `evergreen-protected-restore-interrupted-${name}.png`,
       { animations: 'disabled', maxDiffPixelRatio: 0.02 }
     );

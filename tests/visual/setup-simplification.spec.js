@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 async function expectAlignedScreenshot(locator, name) {
   // Earlier style-guide examples can shift this card by a fraction of a pixel.
@@ -14,7 +15,7 @@ async function expectAlignedScreenshot(locator, name) {
     return original;
   });
   try {
-    await expect(locator).toHaveScreenshot(name);
+    await expectVisualComparison(locator, 'visual:setup-simplification:card', name);
   } finally {
     await locator.evaluate((node, original) => {
       node.style.position = original.position;

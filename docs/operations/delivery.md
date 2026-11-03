@@ -23,6 +23,7 @@ local coordinator and release/Compose policies; it does not introduce hosted tes
 ```sh
 npm run delivery -- doctor --scratch-parent /absolute/private/scratch
 npm run delivery -- setup --node-distribution /absolute/path/node-v22.22.1-linux-x64.tar.xz
+npm run delivery -- checkout prepare
 ```
 
 Supply `--shellcheck` and `--hadolint` only when the corresponding trusted system tool is absent;
@@ -30,6 +31,13 @@ see [qualified toolset preparation](../agent/validation-evidence.md#controlled-t
 Setup uses `077` only in its child; ordinary tests retain their documented mask. Existing/incomplete
 toolsets refuse implicit replacement: use the documented explicit retirement path and preserve its
 evidence. Do not delete locks or change dependency permissions to make readiness pass.
+
+`checkout prepare` uses the already qualified private Husky package, not checkout-local
+`node_modules`. It validates prerequisites before writes, installs or repairs only canonical
+generated hooks, and preserves tracked hook bytes and executable identity. Custom effective hook
+configuration, unsafe metadata, links and uninspected initializers refuse. A post-write failure
+reports `preparationState:partial-or-uncertain`; inspect rather than assuming rollback. Hook readiness
+and checkout-local focused-test dependencies are separate results.
 
 Preparation compiles installed Python source without importing arbitrary package hooks and captures
 identical qualified inputs before publishing readiness. All optimization variants remain
@@ -49,12 +57,21 @@ For production-shaped diagnostics before the final gate, use:
 
 ```sh
 npm run delivery -- preflight --scratch-parent /absolute/private/scratch
+npm run delivery -- delivery ready --scratch-parent /absolute/private/scratch
 ```
 
 Preflight runs a fixed selected-test profile in a controlled candidate snapshot with expanded Babel
 instrumentation. It neither provisions tools nor publishes acceptance. Existing full-gate receipts,
 coverage reports and coverage locks are preserved on success, failure and cancellation. A successful
 diagnostic does not establish full-suite coverage or replace `validate`.
+
+Task-aware readiness selects from the pinned candidate's changed paths. The complete structure/lint
+barrier precedes selected instrumented Node diagnostics and any affected frontend/Python/browser/
+visual lanes. UI impact includes all canonical browser and visual commands; unknown production impact
+is unassessed rather than green. Results identify selected tests, omitted stages and fixed non-authority
+flags. Failures retain bounded private summaries with exact command identities, pseudonymous test IDs,
+opaque evidence digests and cleanup certainty, never raw test errors or credentials. Read-only
+`gate status` exposes a failure summary only when it matches the selected terminal run.
 
 Finish implementation, required tests, tracker/index metadata and generated artifacts before the
 full gate. Stage the complete intended candidate. Review the cumulative diff, then:
@@ -103,6 +120,25 @@ head/tree/base and receipt fingerprint/run. The reviewer must differ from the au
 This is Owner-attested provenance, not cryptographic reviewer authentication. An unknown-policy
 assurance is short-lived and never discards returned requirements from classic protection or rulesets.
 
+Package an actual exported terminal independent-review message with:
+
+```sh
+npm run delivery -- artifact review-package --workspace /absolute/private/review-package \
+  --message /absolute/private/terminal-message.json --pin /absolute/private/pin.json \
+  --identities /absolute/private/review-identities.json
+```
+
+The closed terminal export binds its real session/message IDs and exact structured report text to
+the final head/tree/base and freshly verified acceptance. Packaging preserves that text, hashes it,
+and exclusively writes the artifact, descriptor and capture provenance. It cannot generate approval
+or Owner acknowledgment, or rebind an old review to a new head. Unsafe or substituted outputs are never
+deleted during rollback; uncertain cleanup is reported. See executable help for input fields.
+
+PR titles accept no line ending or one terminal LF/CRLF. Body bytes are preserved. Closing directives
+need an explicit private `--issue-disposition` record: `{close:[references],keepOpen:[references]}`.
+Unqualified references bind to the current repository. `Do not close #983` still contains a closing
+directive; use ordinary wording such as `Keep #983 open` when no closure is authorized.
+
 Merge uses expected-head matching and verifies the resulting commit/tree/base. Without server-side
 enforcement, concurrent base movement remains an operator boundary. If output includes
 `merged:true` and `releaseHandoffBlocked:true`, merge occurred but release handoff is refused. Do not
@@ -147,6 +183,36 @@ old unknown record unchanged. This is not retrying the old operation or unlockin
 reconciliation report. Ambiguous push/PR outcomes, stale authorization and unknown cleanup remain
 blocked; there is no force-clear or implicit replay.
 
+## Explicit administrative acceptance
+
+The two [administrative classes](../features/delivery-admin-acceptance.md) admit only one canonical
+release-ledger append, or one existing project closeout and its correctly generated index. Mixed or
+unknown changes require the normal full gate. Each administrative head still needs fresh independent
+review; administrative evidence is distinct from full-run acceptance and grants no deployment rights.
+
+After the reviewed full-gated source merge, export its private anchor **before advancing the
+originating checkout's local comparison ref**:
+
+```sh
+npm run delivery -- admin anchor-export --operation-id MERGE_OPERATION_ID \
+  --local-review /absolute/private/review-descriptor.json --output /absolute/private/anchor.json
+npm run delivery -- admin validate --class project-closeout-v1 --anchor ANCHOR_SHA256 \
+  --scratch-parent /absolute/private/scratch
+npm run delivery -- source inspect --admin-evidence EVIDENCE_SHA256 --output /absolute/private/admin-pin.json
+```
+
+The source merge operation ID is 32 hexadecimal characters; anchor and evidence IDs are 64. Use the
+returned evidence ID explicitly on each administrative `source push/pr/merge` and `artifact
+review-package` command. Ordinary Git pushes and unselected source commands remain full-gated. A
+closeout following a merged reservation also names `--predecessor-operation` with that exact source
+merge operation, not an evidence ID. A validation attempt is not a consumed merged transition.
+
+Keep the originating receipt and qualified checkout/toolset context available. Import recognizes
+only an already locally registered anchor in the same repository scope; it cannot restore revoked
+acceptance or migrate active eligibility. Expiry never extends beyond the root receipt's 24-hour
+bound or the administrative anchor's one-hour window. Historical `run.json` observations do not
+replace or revoke receipt authority. Unknown ownership, changed context or incomplete evidence refuses.
+
 ## Internal image-only update
 
 Use the existing [reservation and publication tooling](../release-distribution.md#4-internal-and-offline-delivery-lanes)
@@ -164,6 +230,14 @@ locally known merged-source ancestry, both registry namespaces and immutable pla
 the existing verifiers. This does not fetch a newer remote-tracking ref, establish source review or
 gate acceptance, reserve/publish an image, or grant deployment authority. The result explicitly
 returns `publicationAuthorization:false` and `deploymentAuthorization:false`.
+
+Before reservation work, `release preview --request /absolute/private/preview-request.json` accepts
+`{version,revision,healthUrl?}`. It observes fresh remote source, local tracking freshness, optional
+bounded `/api/version` identity, locally provable ancestry and source-journal activity. A live revision
+already containing the requested commit yields `verify-existing`, not another release. Registry,
+remote-tag and comprehensive activity checks remain explicitly unassessed; they never become a claim
+that a version is globally available. Missing objects, cancellation and unsafe or oversized ledger/
+response data remain unknown. Preview performs no fetch, reservation, publication or deployment.
 
 ```sh
 npm run delivery -- deploy plan --request /absolute/private/request.json

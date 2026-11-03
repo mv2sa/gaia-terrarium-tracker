@@ -2,6 +2,7 @@ const { expect, test } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const { expectMeasurementChart } = require('../smoke/measurement-chart-evidence');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 async function mount(page, state) {
   await page.evaluate(async state => {
@@ -83,7 +84,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844
         await expectMeasurementChart(page, 'length', expected);
         if (state === 'other') {
           await page.locator('#length-chart').scrollIntoViewIfNeeded(); await page.mouse.move(0, 0);
-          await expect(page.locator('#length-chart')).toHaveScreenshot(`length-single-point-${name}.png`, { animations: 'disabled' });
+          await expectVisualComparison(page.locator('#length-chart'), 'visual:resident-length-review:single-point-chart', `length-single-point-${name}.png`, { animations: 'disabled' });
         }
       }
       await page.evaluate(state => { const body = document.querySelector('.weight-dialog-body'); body.scrollTop = ['entry', 'correction', 'other', 'saving', 'retry', 'capacity'].includes(state) ? body.scrollHeight : 0; }, state);
@@ -91,7 +92,7 @@ for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844
       expect(await modal.evaluate(node => [node, node.querySelector('.weight-dialog-card'), node.querySelector('.weight-dialog-body')].every(element => element.scrollWidth <= element.clientWidth))).toBe(true);
       await expect(modal.locator('.weight-dialog-footer button')).toBeInViewport();
       if (state !== 'privacy') await expect(modal.locator('#weight-panel')).toBeEmpty();
-      await expect(modal).toHaveScreenshot(`length-${state}-${name}.png`, { animations: 'disabled' });
+      await expectVisualComparison(modal, 'visual:resident-length-review:dialog-modal', `length-${state}-${name}.png`, { animations: 'disabled' });
     }
   });
 }

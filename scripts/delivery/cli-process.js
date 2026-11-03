@@ -31,7 +31,7 @@ function setup(options, deps = {}) {
       const hooksCheck = doctor.checks?.find(c => c.id === 'hooks');
       hooksReady = hooksCheck ? (hooksCheck.status === 'ready' ? 'ready' : 'blocked') : 'not-checked';
       if (doctorReady === 'blocked' || hooksReady === 'blocked') {
-        nextAction = 'Inspect doctor checks (node scripts/delivery.js doctor) and prepare toolset (npm run prepare).';
+        nextAction = 'Inspect doctor checks (node scripts/delivery.js doctor); when hooks are blocked, run npm run delivery -- checkout prepare. Prepare the controlled toolset explicitly with node scripts/local-ci/toolset-prepare.js --help.';
       }
     }
   } catch (_) {
@@ -81,7 +81,7 @@ async function operation(action, options, method, deps = {}) {
   return new Promise(resolve => {
     let result, ready = false, poisoned = false, cancelled = false, finished = false, cancellingSeen = false;
     let cleanupPromise, elapsed = -1, closeTimer;
-    const budget = deps.runtimeMs || (['validate', 'preflight'].includes(action) ? POLICY.validateMs : POLICY.sourceMs);
+    const budget = deps.runtimeMs || (['validate', 'preflight', 'ready'].includes(action) ? POLICY.validateMs : POLICY.sourceMs);
     const cleanup = () => (cleanupPromise ||= supervision.terminate());
     const cancel = () => {
       if (cancelled || finished) return;
@@ -112,7 +112,8 @@ async function operation(action, options, method, deps = {}) {
     };
     const message = value => {
       if (finished || poisoned) return;
-      const frameLimit = action === 'source' && method === 'status' && value?.type === 'result' ? 256 * 1024 : 65536;
+       const frameLimit = value?.type === 'result' &&
+         (action === 'ready' || action === 'source' && method === 'status') ? 256 * 1024 : 65536;
       if (!value || typeof value !== 'object' || value.version !== 1 || value.requestId !== requestId
           || Buffer.byteLength(JSON.stringify(value)) > frameLimit) return invalid();
       const keys = Object.keys(value).sort().join(',');
@@ -172,6 +173,16 @@ function preflight(options, deps) {
   }
   return operation('preflight', options, undefined, deps);
 }
+function ready(options, deps) {
+  return operation('ready', options, undefined, deps);
+}
+function adminValidate(options, deps) {
+  if (options?.scratchParent && !deps?.fork) {
+    const { validateScratchParent } = require('../local-ci/candidate-snapshot');
+    validateScratchParent(options.scratchParent, { cwd: options.cwd, requiredBytes: 0 });
+  }
+  return operation('admin', options, 'validate', deps);
+}
 function sourceFactory({ cwd, signal, onObservation, stateDir, reviewAssertions }, deps = {}) {
   return Object.fromEntries(['inspect', 'push', 'pr', 'merge', 'status', 'reconcile'].map(method => [method, async options => {
     if (['status', 'reconcile'].includes(method)) {
@@ -186,4 +197,4 @@ function sourceFactory({ cwd, signal, onObservation, stateDir, reviewAssertions 
       { ...deps, onObservation: onObservation || deps.onObservation });
   }]));
 }
-module.exports = { setup, validate, preflight, sourceFactory, operation };
+module.exports = { setup, validate, preflight, ready, adminValidate, sourceFactory, operation };

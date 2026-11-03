@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('@playwright/test');
 const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // Reports' waiting and saved examples extend the complete guide.
 // Measured 1280/390/700px heights: 31,863 / 46,345 / 35,363px.
@@ -132,7 +133,7 @@ async function expectSelectiveBackupGuide(page, name) {
   const capture = await stabilizeStyleGuideCaptureOrigin(protection, phase);
   try {
     await test.info().attach(`data-protection-origin-${name}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
-    await expect(protection).toHaveScreenshot(`style-guide-data-protection-${name}.png`, {
+    await expectVisualComparison(protection, 'visual:style-guide:data-protection', `style-guide-data-protection-${name}.png`, {
       animations: 'disabled',
       maxDiffPixelRatio: 0.005
     });
@@ -257,7 +258,7 @@ async function expectReportsGuide(page, name) {
   expect(await reports.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   // Complete named widget: saved snapshot, waiting/confirmed/saved progress, safety, targets and limited comparisons.
   // No viewport crop, mask, relaxed pixel threshold or unrelated golden update is used.
-  await expect(reports).toHaveScreenshot(`style-guide-reports-${name}.png`, {
+  await expectVisualComparison(reports, 'visual:style-guide:reports', `style-guide-reports-${name}.png`, {
     animations: 'disabled',
     maxDiffPixelRatio: 0.005
   });
@@ -334,9 +335,9 @@ async function expectKeeperGuide(page, name) {
   try {
     await test.info().attach(`keeper-origin-${name}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
     // Tight heading captures make the normal and compact glyph changes visible to the pixel gate.
-    await expect(keeper.locator('.keeper-heading')).toHaveScreenshot(`style-guide-keeper-heading-${name}.png`, { animations: 'disabled' });
-    await expect(keeper.locator('#keeper-ai-settings-section > h3')).toHaveScreenshot(`style-guide-keeper-settings-heading-${name}.png`, { animations: 'disabled' });
-    await expect(keeper).toHaveScreenshot(`style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+    await expectVisualComparison(keeper.locator('.keeper-heading'), 'visual:style-guide:keeper-heading', `style-guide-keeper-heading-${name}.png`, { animations: 'disabled' });
+    await expectVisualComparison(keeper.locator('#keeper-ai-settings-section > h3'), 'visual:style-guide:keeper-settings-heading', `style-guide-keeper-settings-heading-${name}.png`, { animations: 'disabled' });
+    await expectVisualComparison(keeper, 'visual:style-guide:keeper-section', `style-guide-keeper-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
     const finalCapture = test.info().outputPath(`keeper-final-${name}.png`);
     await keeper.screenshot({ path: finalCapture, animations: 'disabled' });
     await test.info().attach(`keeper-final-${name}`, { path: finalCapture, contentType: 'image/png' });
@@ -390,12 +391,12 @@ test('style guide desktop baseline', async ({ page }) => {
   await expect(chartWorkspaceStatus).toHaveAttribute('aria-atomic', 'true');
   await expect(chartStates.getByRole('button', { name: '↻ Retry' })).toHaveClass(/secondary/);
   await expect(chartStates.locator('[data-chart-state-layer][role="status"], [data-chart-state-layer][aria-live]')).toHaveCount(0);
-  await expect.soft(chartStates).toHaveScreenshot('style-guide-chart-states-desktop.png', {
+  await expectVisualComparison.soft(chartStates, 'visual:style-guide:chart-states-desktop', 'style-guide-chart-states-desktop.png', {
     animations: 'disabled',
     maxDiffPixelRatio: 0.005
   });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page).toHaveScreenshot('style-guide-desktop.png', {
+  await expectVisualComparison(page, 'visual:style-guide:page-desktop', 'style-guide-desktop.png', {
     fullPage: false,
     maxDiffPixelRatio: 0.005,
     animations: 'disabled'
@@ -407,12 +408,12 @@ test('style guide desktop baseline', async ({ page }) => {
 
 test('style guide mobile baseline', async ({ page }) => {
   await openStableStyleGuide(page, { width: 390, height: 844 }, captureBounds.mobile);
-  await expect.soft(page.locator('[data-style-guide-chart-states]')).toHaveScreenshot('style-guide-chart-states-mobile.png', {
+  await expectVisualComparison.soft(page.locator('[data-style-guide-chart-states]'), 'visual:style-guide:chart-states-mobile', 'style-guide-chart-states-mobile.png', {
     animations: 'disabled',
     maxDiffPixelRatio: 0.005
   });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page).toHaveScreenshot('style-guide-mobile.png', {
+  await expectVisualComparison(page, 'visual:style-guide:page-mobile', 'style-guide-mobile.png', {
     fullPage: false,
     maxDiffPixelRatio: 0.005,
     animations: 'disabled'
@@ -424,12 +425,12 @@ test('style guide mobile baseline', async ({ page }) => {
 
 test('style guide tablet baseline', async ({ page }) => {
   await openStableStyleGuide(page, { width: 700, height: 900 }, captureBounds.tablet);
-  await expect.soft(page.locator('[data-style-guide-chart-states]')).toHaveScreenshot('style-guide-chart-states-tablet.png', {
+  await expectVisualComparison.soft(page.locator('[data-style-guide-chart-states]'), 'visual:style-guide:chart-states-tablet', 'style-guide-chart-states-tablet.png', {
     animations: 'disabled',
     maxDiffPixelRatio: 0.005
   });
   await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page).toHaveScreenshot('style-guide-tablet.png', {
+  await expectVisualComparison(page, 'visual:style-guide:page-tablet', 'style-guide-tablet.png', {
     fullPage: false,
     maxDiffPixelRatio: 0.005,
     animations: 'disabled'

@@ -2,7 +2,8 @@
 
 const { safeResult } = require('../scripts/delivery/cli-results');
 
-const diagnostic = { fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true };
+const diagnostic = { fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
+  fullGateRequired: true, mode: 'preflight' };
 const report = () => ({ success: true, ...diagnostic, timings: [{ phase: 'capture', durationMs: 1.25 }, { phase: 'cleanup', durationMs: 0 }] });
 const id = '0123456789abcdef'.repeat(2);
 
@@ -77,6 +78,37 @@ describe('delivery lifecycle result boundary', () => {
     const raw = { ok: true, provisioned: true, hooksReady: 'ready', doctorReady: 'not-checked', secret: 'SECRET' };
     expect(safeResult(raw, 'setup')).toEqual({ ok: true, provisioned: true, hooksReady: 'ready', doctorReady: 'not-checked' });
     expect(JSON.stringify(safeResult(raw, 'setup'))).not.toContain('SECRET');
+  });
+  it('projects strict read-only release preview identity and omits health URLs and raw paths', () => {
+    const revision = 'a'.repeat(40);
+    const result = safeResult({ ok: true, version: '1.2.3', revision,
+      remoteSource: { repository: 'owner/repo', branch: 'master', head: revision, containsRevision: true, raw: 'SECRET' },
+      localTracking: { ref: 'refs/remotes/origin/master', head: revision, fresh: true, path: '/private/tracking' },
+      liveTarget: { ok: false, status: 'unknown', healthUrl: 'https://private.example/api/version' },
+      versionAvailability: { ledger: 'available', gitTag: { local: 'exists', remote: 'unassessed' },
+        gitTagLocal: 'exists', gitTagRemote: 'unassessed', registry: 'unassessed' },
+      observedActivity: 'none-observed', comprehensiveActivityAuthority: 'unknown', nextAction: 'inspect-blockers',
+      healthUrl: 'https://private.example/api/version', rawPath: '/private/release.json' }, 'release preview');
+    expect(result).toMatchObject({ ok: true, readOnly: true, authority: false, publicationAuthorization: false,
+      deploymentAuthorization: false, version: '1.2.3', revision, liveTarget: { ok: false, status: 'unknown' },
+      versionAvailability: { ledger: 'available', gitTag: { local: 'exists', remote: 'unassessed' }, registry: 'unassessed' },
+      nextAction: 'inspect-blockers' });
+    expect(JSON.stringify(result)).not.toContain('SECRET');
+    expect(JSON.stringify(result)).not.toContain('private.example');
+    expect(JSON.stringify(result)).not.toContain('/private/');
+  });
+  it('refuses release preview output with invalid revision or action enum without raw payload', () => {
+    for (const [revision, nextAction] of [['not-a-commit', 'reserve'], ['b'.repeat(40), 'publish']]) {
+      const output = safeResult({ ok: true, version: '1.2.3', revision,
+        remoteSource: { repository: 'owner/repo', branch: 'master', head: 'a'.repeat(40), containsRevision: true },
+        localTracking: { ref: 'refs/remotes/origin/master', head: 'a'.repeat(40), fresh: true }, liveTarget: null,
+        versionAvailability: { ledger: 'available', gitTag: { local: 'available', remote: 'unassessed' },
+          gitTagLocal: 'available', gitTagRemote: 'unassessed', registry: 'unassessed' },
+        observedActivity: 'none-observed', nextAction, secret: 'SECRET' }, 'release preview');
+      expect(output).toMatchObject({ ok: false, code: 'DELIVERY_OPERATION_REFUSED', readOnly: true,
+        authority: false, publicationAuthorization: false, deploymentAuthorization: false });
+      expect(JSON.stringify(output)).not.toContain('SECRET');
+    }
   });
   it('projects canonical deployment identity fields on deploy verify', () => {
     const identity = {

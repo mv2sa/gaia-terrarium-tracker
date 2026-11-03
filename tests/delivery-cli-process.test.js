@@ -47,7 +47,7 @@ describe('delivery fixed child boundaries', () => {
       provisioned: true,
       hooksReady: 'blocked',
       doctorReady: 'blocked',
-      nextAction: expect.stringContaining('Inspect doctor checks')
+      nextAction: expect.stringContaining('checkout prepare')
     });
     expect(spawn).toHaveBeenCalledWith('/bin/sh', ['-c', 'umask 077; exec "$@"', 'delivery-setup', process.execPath,
       expect.stringContaining('toolset-prepare.js'), '--node-distribution', '/node archive', '--shellcheck', '/lint'],
@@ -67,7 +67,7 @@ describe('delivery fixed child boundaries', () => {
       provisioned: true,
       hooksReady: 'blocked',
       doctorReady: 'blocked',
-      nextAction: expect.stringContaining('Inspect doctor checks')
+      nextAction: expect.stringContaining('checkout prepare')
     });
   });
   it('setup reports ready doctor and hooks when checks actually pass', () => {
@@ -217,18 +217,28 @@ describe('delivery fixed child boundaries', () => {
   });
   it('worker carries a real injected diagnostic coordinator report through safeResult without granting authority', async () => {
     const { runDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight');
-    const { PREFLIGHT_COMMANDS } = require('../scripts/local-ci/delivery-preflight-profile');
+    const { PREFLIGHT_COMMANDS, PROFILE_COMMAND } = require('../scripts/local-ci/delivery-preflight-profile');
     const { safeResult } = require('../scripts/delivery/cli-results');
     const channel = new EventEmitter(); channel.connected = true;
     channel.send = jest.fn((value, callback) => callback?.());
     const done = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
     let report, clock = 0;
+    const releaseConsumer = jest.fn(), unlock = jest.fn();
+    unlock.registerConsumer = jest.fn(() => releaseConsumer);
+    const publish = jest.fn();
     installWorker(channel, {
       connectSupervision: async (_control, { signal }) => ({ signal, run: fn => fn(), close: jest.fn() }),
       runDeliveryPreflight: async options => {
-        report = await runDeliveryPreflight({ ...options, capture: () => ({ fingerprint: 'synthetic' }),
+        report = await runDeliveryPreflight({ ...options,
+          capture: () => ({ fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40), comparisonBase: 'c'.repeat(40) }),
           snapshot: () => ({ cwd: '/synthetic-snapshot', verify() {}, cleanup() {} }),
-          run: async () => ({ commands: [...PREFLIGHT_COMMANDS], results: PREFLIGHT_COMMANDS.map(id => ({ id, status: 'pass' })) }),
+          receiptStoreImpl: () => ({ lock: options => { expect(options).toEqual({ reclaim: false }); return unlock; } }),
+          evidenceFactory: () => ({ publish }),
+          run: async ({ registerConsumer }) => {
+            registerConsumer({ pid: process.pid })();
+            return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id,
+              status: 'pass', exitCode: 0, signal: null, durationMs: 1 }] };
+          },
           now: () => clock++ });
         return report;
       }
@@ -238,6 +248,10 @@ describe('delivery fixed child boundaries', () => {
     await done;
     const value = channel.send.mock.calls.find(([message]) => message.type === 'result')[0].value;
     expect(value).toEqual({ ok: true, ...report });
+    expect(unlock.registerConsumer).toHaveBeenCalledTimes(1);
+    expect(releaseConsumer).toHaveBeenCalledTimes(1);
+    expect(unlock).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
     expect(safeResult(value, 'preflight')).toMatchObject({ ok: true, fullRun: false, receiptPublished: false,
       authority: false, selectedCoverageOnly: true, timings: report.timings.map(({ phase, durationMs }) => ({ phase, elapsedMs: durationMs })) });
   });
@@ -375,5 +389,24 @@ describe('delivery fixed child boundaries', () => {
       jest.advanceTimersByTime(10000); await done;
       expect(channel.exitCode).toBe(1);
     }
+  });
+  it('administrative validation uses the existing supervised worker and one bounded result frame', async () => {
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.());
+    const done = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
+    const run = jest.fn(fn => fn());
+    const evidence = { evidenceId: 'a'.repeat(64), acceptanceClass: 'release-reservation-v1' };
+    const validateAdminCandidate = jest.fn(async () => ({ evidenceId: evidence.evidenceId, evidence }));
+    const connectSupervision = jest.fn(async (_control, { signal }) => ({ signal, run, close: jest.fn() }));
+    installWorker(channel, { connectSupervision, validateAdminCandidate });
+    channel.emit('message', { version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'admin', method: 'validate',
+      options: { cwd: '/checkout', acceptanceClass: 'release-reservation-v1', anchorId: 'b'.repeat(64) }, control: {} });
+    await done;
+    expect(connectSupervision).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(validateAdminCandidate).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/checkout',
+      acceptanceClass: 'release-reservation-v1', anchorId: 'b'.repeat(64), signal: expect.any(AbortSignal) }));
+    expect(channel.send.mock.calls.find(([message]) => message.type === 'result')[0].value).toEqual({ ok: true, evidence });
+    expect(channel.exitCode).toBe(0);
   });
 });

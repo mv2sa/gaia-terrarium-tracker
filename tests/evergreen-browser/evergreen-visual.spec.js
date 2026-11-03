@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('@playwright/test');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // @visual baselines for the Evergreen EV-01A2 "No active residents" empty state versus the
 // unavailable resident-context error state, captured on the same isolated server as the
@@ -38,7 +39,7 @@ for (const [name, viewport] of [
 
     await openResidentsCareSettings(page, terrariumId);
 
-    await expect(page.locator('#settings-residents-section')).toHaveScreenshot(`evergreen-empty-residents-${name}.png`, {
+    await expectVisualComparison(page.locator('#settings-residents-section'), 'visual:evergreen:empty-residents', `evergreen-empty-residents-${name}.png`, {
       animations: 'disabled',
       maxDiffPixelRatio: 0.02
     });
@@ -69,7 +70,7 @@ for (const [name, viewport] of [
 
     await openResidentsCareSettings(page, terrariumId);
 
-    await expect(page.locator('#settings-residents-section')).toHaveScreenshot(`evergreen-unavailable-residents-${name}.png`, {
+    await expectVisualComparison(page.locator('#settings-residents-section'), 'visual:evergreen:unavailable-residents', `evergreen-unavailable-residents-${name}.png`, {
       animations: 'disabled',
       maxDiffPixelRatio: 0.02
     });

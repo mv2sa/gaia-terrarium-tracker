@@ -7,10 +7,85 @@ const { safeResult } = require('./cli-results');
 function extractAction(args) {
   if (!Array.isArray(args) || !args.length) return 'unknown';
   const first = args[0];
-  if (['source', 'release', 'deploy', 'gate', 'change', 'artifact'].includes(first) && args[1]) {
+  if (['source', 'release', 'deploy', 'gate', 'change', 'artifact', 'checkout', 'admin', 'delivery'].includes(first) && args[1]) {
     return `${first} ${args[1]}`;
   }
   return first || 'unknown';
+}
+
+async function runReviewPackage(options, deps) {
+  const sourceFactory = deps.createSourceDelivery || require('./cli-process').sourceFactory;
+  const source = sourceFactory({ cwd: options.cwd, reviewAssertions: options.reviewAssertions }, deps);
+  const observed = await source.inspect({ base: options.pin.base, repo: options.pin.repo, adminEvidence: options.adminEvidence });
+  if (observed?.ok !== true || !observed.pin ||
+      ['repo', 'head', 'tree', 'branch', 'base', 'baseOid'].some(key => observed.pin[key] !== options.pin[key])) {
+    throw new Error('Review pin is no longer current.');
+  }
+  const accepted = observed.acceptance;
+  if (!accepted || accepted.reusable === false || accepted.candidateTree !== options.pin.tree ||
+      accepted.comparisonBase !== options.pin.baseOid || typeof accepted.fingerprint !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(accepted.fingerprint) || typeof accepted.runId !== 'string' || !accepted.runId) {
+    throw new Error('A reusable full-gate receipt is unavailable.');
+  }
+  return (deps.packageReview || require('./review-package').packageReview)({
+    workspace: options.workspace,
+    terminalMessageFile: options.terminalMessageFile,
+    pin: options.pin,
+    accepted: { fingerprint: accepted.fingerprint, runId: accepted.runId },
+    identities: options.identities
+  });
+}
+
+async function runAdminAnchorExport(options, deps) {
+  const sourceFactory = deps.createSourceDelivery || require('./cli-process').sourceFactory;
+  const source = sourceFactory({ cwd: options.cwd, reviewAssertions: options.reviewAssertions }, deps);
+  const inspected = await source.inspect({ base: 'master' });
+  if (inspected?.ok !== true || typeof inspected.pin?.repo !== 'string') throw new Error('Current repository identity is unavailable.');
+  const readRemote = (deps.createReadonlyRemote || require('./readonly-remote').createReadonlyRemote)({
+    cwd: options.cwd, repository: inspected.pin.repo, allowHistorical: true
+  });
+  const { exportAnchor } = require('./admin-anchor');
+  const result = await (deps.exportAnchor || exportAnchor)({ cwd: options.cwd, mergeOperationId: options.operationId,
+    review: options.localReview, ...(options.output ? { output: options.output } : {}), readRemote });
+  return { ok: true, anchorId: result.anchorId, authority: result.authority };
+}
+
+async function runAdminAction(options, deps) {
+  if (options.action === 'anchor-export') return runAdminAnchorExport(options, deps);
+  if (options.action === 'anchor-import') {
+    const { importAnchor } = require('./admin-anchor');
+    const result = await (deps.importAnchor || importAnchor)({ cwd: options.cwd, input: options.input });
+    return { ok: true, anchorId: result.anchorId, authority: result.authority };
+  }
+  const { action: _, ...inputs } = options;
+  return (deps.adminValidate || require('./cli-process').adminValidate)(inputs, deps);
+}
+
+function checkoutPreparationFailure(error) {
+  const { HOOK_CODES } = require('./hook-readiness');
+  const hookCode = Object.values(HOOK_CODES).includes(error?.code) ? error.code : undefined;
+  const preparationState = ['partial-or-uncertain', 'unchanged'].includes(error?.preparationState)
+    ? error.preparationState : (hookCode ? 'unchanged' : undefined);
+  return { exitCode: 1, result: safeResult({ ok: false, hookCode, preparationState }, 'checkout prepare') };
+}
+
+async function runDeployReadiness(options, deps) {
+  const { checkDeployReadiness } = require('./deploy-readiness');
+  const { collectDeployReadinessObservations } = require('./deploy-readiness-docker');
+  const collector = deps.collectDeployReadinessObservations || collectDeployReadinessObservations;
+  const runtimeObservations = await collector({ request: options.request, home: deps.home, fsImpl: deps.fs, runImpl: deps.run });
+  return (deps.checkDeployReadiness || checkDeployReadiness)({
+    installation: options.request.installation,
+    stateDir: options.request.stateDir,
+    composeFiles: options.request.composeFiles,
+    runtimeObservations
+  });
+}
+
+async function runReleasePreview(options, deps) {
+  const { previewRelease } = require('./release-preview');
+  const remote = (deps.createReadonlyRemote || require('./readonly-remote').createReadonlyRemote)({ cwd: options.cwd });
+  return (deps.previewRelease || previewRelease)({ cwd: options.cwd, ...options.request, remote });
 }
 
 // Factories are loaded only after the complete argument/file boundary is validated.
@@ -45,25 +120,13 @@ async function runDelivery(args, deps = {}) {
       result = await (deps.setup ? deps.setup(options) : require('./cli-process').setup(options, deps));
     } else if (action === 'validate' || action === 'preflight') {
       result = await (deps[action] || require('./cli-process')[action])(options);
+    } else if (action === 'delivery ready') {
+      result = await (deps.ready || require('./cli-process').ready)(options, deps);
     } else if (action === 'gate status') {
       const { gateStatus } = require('../local-ci/gate-status');
       result = await (deps.gateStatus || gateStatus)({ cwd: options.cwd });
     } else if (action === 'deploy readiness') {
-      const { checkDeployReadiness } = require('./deploy-readiness');
-      const { collectDeployReadinessObservations } = require('./deploy-readiness-docker');
-      const collector = deps.collectDeployReadinessObservations || collectDeployReadinessObservations;
-      const runtimeObservations = await collector({
-        request: options.request,
-        home: deps.home,
-        fsImpl: deps.fs,
-        runImpl: deps.run
-      });
-      result = await (deps.checkDeployReadiness || checkDeployReadiness)({
-        installation: options.request.installation,
-        stateDir: options.request.stateDir,
-        composeFiles: options.request.composeFiles,
-        runtimeObservations
-      });
+      result = await runDeployReadiness(options, deps);
     } else if (action === 'change impact') {
       const { analyzeChangeImpact } = require('./change-impact');
       result = await (deps.analyzeChangeImpact || analyzeChangeImpact)({
@@ -78,6 +141,10 @@ async function runDelivery(args, deps = {}) {
         deployRequest: options.request || null,
         deployBinding: options.plan || null
       });
+    } else if (action === 'checkout prepare') {
+      result = await (deps.prepareCheckout || require('./checkout-prepare').prepareCheckout)({ cwd: options.cwd });
+    } else if (action === 'artifact review-package') {
+      result = await runReviewPackage(options, deps);
     } else if (action.startsWith('source ')) {
       const api = (deps.createSourceDelivery || require('./cli-process').sourceFactory)({
         cwd: options.cwd,
@@ -85,11 +152,14 @@ async function runDelivery(args, deps = {}) {
         ...(options.reviewAssertions ? { reviewAssertions: options.reviewAssertions } : {})
       });
       const method = action.split(' ')[1];
-      const inputs = method === 'inspect' ? { ...(options.base ? { base: options.base } : {}), ...(options.repo ? { repo: options.repo } : {}) }
+       const inputs = method === 'inspect' ? { ...(options.base ? { base: options.base } : {}), ...(options.repo ? { repo: options.repo } : {}),
+         ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) }
         : method === 'status' ? {} : method === 'reconcile' ? { operationId: options.operationId }
         : { pin: options.pin, ...(options.number ? { number: options.number } : {}),
+          ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}),
           ...(options.afterOperationId ? { afterOperationId: options.afterOperationId } : {}),
           ...(options.title !== undefined ? { title: options.title, body: options.body } : {}),
+          ...(options.issueDisposition ? { issueDisposition: options.issueDisposition } : {}),
           ...(options['owner-ack'] ? { operatorAcknowledgment: options['owner-ack'] } : {}),
           ...(options.reviewPolicy ? { reviewPolicy: options.reviewPolicy, localReview: options['local-review'] } : {}) };
       result = await api[method](inputs);
@@ -97,6 +167,10 @@ async function runDelivery(args, deps = {}) {
     } else if (action === 'release plan') {
       const api = (deps.createReleaseDelivery || require('./release-plan').createReleaseDelivery)({ cwd: options.cwd });
       result = await api.plan(options.request);
+    } else if (action === 'release preview') {
+      result = await runReleasePreview(options, deps);
+    } else if (action.startsWith('admin ')) {
+      result = await runAdminAction({ ...options, action: action.split(' ')[1] }, deps);
     } else {
       const api = (deps.createImageDeployment || require('./deploy-image').createImageDeployment)({});
       const method = action.split(' ')[1];
@@ -115,9 +189,13 @@ async function runDelivery(args, deps = {}) {
       ? (safe.ok && (!safe.blockerCount || safe.blockerCount === 0) ? 0 : 1)
       : (safe.ok ? 0 : 1);
     return { exitCode, result: safe };
-  } catch (_) {
+  } catch (error) {
+    if (action === 'checkout prepare') return checkoutPreparationFailure(error);
     return { exitCode: 1, result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED',
+      ...(action === 'artifact review-package' && error.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
       ...(action === 'release plan' ? { publicationAuthorization: false, deploymentAuthorization: false } : {}),
+      ...(action.startsWith('admin ') ? { authority: false, readOnly: action === 'admin anchor-import',
+        ...(action === 'admin validate' ? { fullRun: false, receiptPublished: false } : {}) } : {}),
       message: 'Operation refused. Inspect prerequisites and bound state; no automatic retry or repair was attempted.' } };
   }
 }

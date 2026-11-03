@@ -1,5 +1,6 @@
 const { expect, test } = require('@playwright/test');
 const { createHash } = require('crypto');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // Arcadia evidence and the reviewed captions use America/Los_Angeles (see
 // lib/arcadia/materialize-workspace.js). Do not inherit the runner's timezone:
@@ -112,7 +113,7 @@ async function captureViewport(page, target, snapshotName, { pinBelowHeader = fa
    // en-US, America/Los_Angeles. Trends retain their canonical CI images.
    // #1027 additionally approves all six desktop/mobile captures for the larger responsive
    // header and its below-header positioning only; chart/data content and tolerances stay unchanged.
-  await expect.soft(page).toHaveScreenshot(snapshotName, {
+  await expectVisualComparison.soft(page, 'visual:arcadia-browser:dashboard', snapshotName, {
     animations: 'disabled',
     maxDiffPixelRatio: 0.02
   });

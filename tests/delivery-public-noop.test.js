@@ -14,6 +14,7 @@ describe('public observed-noop and hook-disable boundaries', () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-noop-'));
     fs.chmodSync(root, 0o700);
     execFileSync('/usr/bin/git', ['init', '-q'], { cwd: root });
+    fs.chmodSync(path.join(root, '.git'), 0o700);
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -29,7 +30,7 @@ describe('public observed-noop and hook-disable boundaries', () => {
     const value = { ok: true, pushed: false, upToDate: true, ...(complete ? { mutated: false } : {}) };
     fs.writeFileSync(worker, `require(${JSON.stringify(path.resolve(__dirname, '../scripts/delivery/cli-worker'))}).installWorker(process, {
       createSourceDelivery: () => ({ push: async () => (${JSON.stringify(value)}) })
-    });`);
+    });`, { mode: 0o600 });
     const result = await operation('source', { cwd: root }, 'push', {
       fork: (_entry, args, options) => fork(worker, args, options)
     });

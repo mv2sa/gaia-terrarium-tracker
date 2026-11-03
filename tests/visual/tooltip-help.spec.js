@@ -2,6 +2,7 @@ const { expect, test } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const { preserveCaptureOrigin, captureOriginEvidence } = require('./style-guide-capture');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 const VIEWPORTS = [
   ['desktop', { width: 1280, height: 900 }, 15 / 64],
@@ -44,7 +45,7 @@ for (const [name, viewport, phase] of VIEWPORTS) {
     await section.scrollIntoViewIfNeeded();
     await expect(section).toBeVisible();
 
-    await expect(section).toHaveScreenshot(`tooltip-help-section-${name}.png`, {
+    await expectVisualComparison(section, 'visual:tooltip-help:section', `tooltip-help-section-${name}.png`, {
       animations: 'disabled',
       maxDiffPixelRatio: 0.005
     });
@@ -56,7 +57,7 @@ for (const [name, viewport, phase] of VIEWPORTS) {
     await expect(tooltip).toBeVisible();
     // Capture the scrolled viewport so the baseline proves the body-hosted tooltip's placement
     // relative to its trigger and that it is neither clipped nor hidden behind content.
-    await expect(page).toHaveScreenshot(`tooltip-help-open-${name}.png`, {
+    await expectVisualComparison(page, 'visual:tooltip-help:open', `tooltip-help-open-${name}.png`, {
       fullPage: false,
       animations: 'disabled',
       maxDiffPixelRatio: 0.005

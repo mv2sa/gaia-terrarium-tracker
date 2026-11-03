@@ -1,6 +1,7 @@
 const { expect, test } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]]) {
   test(`EX03 evidence components ${name}`, async ({ page }) => {
@@ -31,7 +32,7 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
       expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
     }
     expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await expect(section).toHaveScreenshot(`ex03-evidence-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
+    await expectVisualComparison(section, 'visual:ex03-evidence:section', `ex03-evidence-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
     // The approved baseline is the quiet collapsed state. Prove the temporal truth
     // is still reachable by keyboard without introducing another screenshot baseline.
     const details = section.locator('.photo-details');

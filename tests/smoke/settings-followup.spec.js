@@ -1,6 +1,7 @@
 const { expect, test } = require('./smoke-server-fixture');
 const { seedTrendsWorkspace, createSmokePage } = require('./trends-loading-helpers');
 const path = require('path');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 const customRangeValues = {
   'timelapse-start-date': '2026-10-01',
@@ -246,6 +247,9 @@ for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 14
         await expect(page.locator('#timelapse-mode')).toHaveValue('all');
         await expect(page.locator('#timelapse-threshold-controls')).toBeVisible();
         Object.assign(ready, { mode: 'all', darkEnabled: true, blurEnabled: true, fogEnabled: true });
+      } else {
+        await expect(page.locator('#timelapse-mode')).toHaveValue('daily-best');
+        await expect(page.locator('#timelapse-threshold-controls')).toBeHidden();
       }
       const range = page.locator('.timelapse-range');
       const states = {
@@ -301,14 +305,16 @@ for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 14
           geometry[name].decoration = decoration;
           await assertCollapsedRange(range);
           if (['idle', 'evaluating'].includes(name)) {
-            await expect(range).toHaveScreenshot(`${screenshotPrefix}-range-${name}-${width}.png`, { animations: 'disabled' });
+            await expectVisualComparison(range, 'visual:settings-followup:timelapse-range-idle-evaluating', `${screenshotPrefix}-range-${name}-${width}.png`, { animations: 'disabled' });
             await page.evaluate(() => window.scrollTo(0, 0));
             await page.screenshot({ path: info.outputPath(`${screenshotPrefix}-${name}-${width}-full.png`), fullPage: true, animations: 'disabled' });
           }
+        } else {
+          await expect(page.locator('#timelapse-mode')).toHaveValue('daily-best');
         }
       }
       await page.locator('#timelapse-mode').focus();
-      if (mode !== 'all') await expect(range).toHaveScreenshot(`${screenshotPrefix}-range-${width}.png`, { animations: 'disabled' });
+      if (mode !== 'all') await expectVisualComparison(range, 'visual:settings-followup:timelapse-range-default', `${screenshotPrefix}-range-${width}.png`, { animations: 'disabled' });
       // Plain text links keep their normal affordance, including inside this feature.
       await page.locator('.timelapse-intro').evaluate(el => el.insertAdjacentHTML('beforeend', ' <a id="inline-link-fixture" href="#timelapse-settings-section">Example text link</a>'));
       const cdp = await page.context().newCDPSession(page);
@@ -340,8 +346,8 @@ for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 14
       await expect(page.locator('#link-watch-timelapse')).toHaveAttribute('target', '_blank');
       await expect(page.locator('#link-download-timelapse')).toHaveAttribute('download', '');
       await page.locator('#timelapse-mode').focus();
-      await expect(page.locator('.timelapse-player-actions')).toHaveScreenshot(`${screenshotPrefix}-actions-${width}.png`, { animations: 'disabled' });
-      await expect(page.locator('#link-ffmpeg-list')).toHaveScreenshot(`${screenshotPrefix}-ffmpeg-${width}.png`, { animations: 'disabled' });
+      await expectVisualComparison(page.locator('.timelapse-player-actions'), 'visual:settings-followup:timelapse-player-actions', `${screenshotPrefix}-actions-${width}.png`, { animations: 'disabled' });
+      await expectVisualComparison(page.locator('#link-ffmpeg-list'), 'visual:settings-followup:timelapse-ffmpeg-link', `${screenshotPrefix}-ffmpeg-${width}.png`, { animations: 'disabled' });
       const summary = range.locator('summary');
       for (const scale of [0.75, 2]) {
         await summary.evaluate((el, scale) => el.style.fontSize = `calc(var(--text-sm) * ${scale})`, scale);
@@ -369,8 +375,10 @@ for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 14
         await page.locator('#btn-generate-timelapse').click();
         await expect.poll(() => renderRequests.length).toBe(1);
         expect(renderRequests[0].terrarium).toBe(params.terrarium);
-        for (const [key, value] of Object.entries(params)) if (key !== 'terrarium') expect(String(renderRequests[0].body[key])).toBe(value);
+        for (const [key, value] of Object.entries(params).filter(([key]) => key !== 'terrarium')) expect(String(renderRequests[0].body[key])).toBe(value);
         geometry.requests = { params, renderRequests };
+      } else {
+        await expect(page.locator('#timelapse-mode')).toHaveValue('daily-best');
       }
       await info.attach(`${screenshotPrefix}-${width}-metrics`, { body: JSON.stringify({ geometry, decorations }), contentType: 'application/json' });
       if (mode !== 'all') {
@@ -380,8 +388,10 @@ for (const mode of ['daily-best', 'all']) for (const width of [320, 390, 412, 14
         const capture = await stabilizeGuideCapture(guide, width);
         try {
           await info.attach(`timelapse-guide-origin-${width}`, { body: JSON.stringify(capture.evidence), contentType: 'application/json' });
-          await expect(guide).toHaveScreenshot(`${screenshotPrefix}-guide-${width}.png`, { animations: 'disabled' });
+          await expectVisualComparison(guide, 'visual:settings-followup:timelapse-guide-region', `${screenshotPrefix}-guide-${width}.png`, { animations: 'disabled' });
         } finally { await capture.restore(); }
+      } else {
+        await expect(page.locator('#timelapse-mode')).toHaveValue('all');
       }
       expect(consoleErrors).toEqual([]);
     } finally { await cleanup(); }
@@ -414,7 +424,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(panel.locator('details')).toHaveJSProperty('open', false);
       await revealCoverageForScreenshot(panel);
       await expectAppCapture(panel, `timelapse-coverage-${name}.png`, appCapturePhases.coverage[name], info,
-        () => expect(panel).toHaveScreenshot(`timelapse-coverage-${name}.png`, { animations: 'disabled' }));
+        () => expectVisualComparison(panel, 'visual:settings-followup:timelapse-coverage-panel', `timelapse-coverage-${name}.png`, { animations: 'disabled' }));
       const disclosure = panel.locator('summary');
       await disclosure.focus();
       await disclosure.press('Space');
@@ -426,7 +436,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await page.locator('#timelapse-mode').focus();
       await revealCoverageForScreenshot(panel);
       await expectAppCapture(panel, `timelapse-coverage-details-${name}.png`, appCapturePhases.coverage[name], info,
-        () => expect(panel).toHaveScreenshot(`timelapse-coverage-details-${name}.png`, { animations: 'disabled' }));
+        () => expectVisualComparison(panel, 'visual:settings-followup:timelapse-coverage-details', `timelapse-coverage-details-${name}.png`, { animations: 'disabled' }));
       await page.locator('.timelapse-range summary').click();
       for (const [id, value] of Object.entries(customRangeValues)) await page.locator(`#${id}`).fill(value);
       await page.locator('.timelapse-range summary').click();
@@ -441,7 +451,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(panel).toBeHidden();
       await expect(page.locator('#timelapse-render-status')).toContainText('Current render');
       expect(renderRequests).toHaveLength(1);
-      for (const [key, value] of Object.entries(params)) if (key !== 'terrarium') expect(String(renderRequests[0][key])).toBe(value);
+        for (const [key, value] of Object.entries(params).filter(([key]) => key !== 'terrarium')) expect(String(renderRequests[0][key])).toBe(value);
       status = { ...status, status: 'idle', mode: 'all', coverage: { ...sourceCoverage,
         available: null, excludedRange: null, availabilityReason: 'archive_budget',
         selected: { ...sourceCoverage.selected, count: 91, firstTimestamp: '2026-10-01T08:15', lastTimestamp: '2026-10-05T17:40' }, encodedFrameCount: 91 },
@@ -457,7 +467,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(page.locator('#toast-container .toast')).toHaveCount(0);
       await revealCoverageForScreenshot(panel);
       await expectAppCapture(panel, `timelapse-coverage-inventory-unavailable-${name}.png`, appCapturePhases.inventory[name], info,
-        () => expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-${name}.png`, { animations: 'disabled' }));
+        () => expectVisualComparison(panel, 'visual:settings-followup:timelapse-coverage-inventory-unavailable', `timelapse-coverage-inventory-unavailable-${name}.png`, { animations: 'disabled' }));
       await panel.locator('summary').click();
       await expect(panel.locator('details')).toHaveJSProperty('open', true);
       const accounting = await panel.locator('.timelapse-coverage-details dl > div').evaluateAll(rows =>
@@ -469,7 +479,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await page.locator('#timelapse-mode').focus();
       await revealCoverageForScreenshot(panel);
       await expectAppCapture(panel, `timelapse-coverage-inventory-unavailable-details-${name}.png`, appCapturePhases.inventory[name], info,
-        () => expect(panel).toHaveScreenshot(`timelapse-coverage-inventory-unavailable-details-${name}.png`, { animations: 'disabled' }));
+        () => expectVisualComparison(panel, 'visual:settings-followup:timelapse-coverage-inventory-unavailable-details', `timelapse-coverage-inventory-unavailable-details-${name}.png`, { animations: 'disabled' }));
       await page.locator('#timelapse-video-select').selectOption('timelapse_older.mp4');
       await expect(panel).toContainText('Source coverage unavailable for this video');
       await expect(panel.locator('.timelapse-coverage-metrics')).toHaveCount(0);
@@ -478,7 +488,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(page.locator('#toast-container .toast')).toHaveCount(0);
       await revealCoverageForScreenshot(panel);
       await expectAppCapture(panel, `timelapse-coverage-unknown-${name}.png`, appCapturePhases.inventory[name], info,
-        () => expect(panel).toHaveScreenshot(`timelapse-coverage-unknown-${name}.png`, { animations: 'disabled' }));
+        () => expectVisualComparison(panel, 'visual:settings-followup:timelapse-coverage-unknown', `timelapse-coverage-unknown-${name}.png`, { animations: 'disabled' }));
       const metrics = await panel.evaluate(el => ({ width: el.getBoundingClientRect().width, overflow: document.documentElement.scrollWidth > innerWidth }));
       expect(metrics.overflow).toBe(false);
       await info.attach(`timelapse-coverage-${name}-request`, { body: JSON.stringify({ params, renderRequests, accounting, metrics }), contentType: 'application/json' });
@@ -569,12 +579,12 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       await expect(summary).toHaveText('Custom date & time range (optional)');
       await expect(summary.locator('.ph-calendar-blank')).toHaveCount(1);
       const collapsedMetrics = await assertCollapsedRange(range);
-      await expect(range).toHaveScreenshot(`timelapse-range-collapsed-${name}.png`, { animations: 'disabled' });
+      await expectVisualComparison(range, 'visual:settings-followup:timelapse-range-collapsed', `timelapse-range-collapsed-${name}.png`, { animations: 'disabled' });
       const stabilize = page.getByRole('switch', { name: 'Stabilize timelapse', exact: true });
       await expect(stabilize).toBeVisible();
       await expect(stabilize).toBeChecked();
       await expect(page.locator('#timelapse-render-status')).toContainText('Original framing used · alignment unavailable. Alignment would crop too much of the image.');
-      await expect(stabilize.locator('xpath=ancestor::label')).toHaveScreenshot(`timelapse-stabilization-${name}.png`, { animations: 'disabled' });
+      await expectVisualComparison(stabilize.locator('xpath=ancestor::label'), 'visual:settings-followup:timelapse-stabilization-switch', `timelapse-stabilization-${name}.png`, { animations: 'disabled' });
       await stabilize.focus();
       await expect(stabilize).toBeFocused();
       expect(await stabilize.evaluate(el => parseFloat(getComputedStyle(el).outlineWidth))).toBeGreaterThan(0);
@@ -636,7 +646,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 1000 }], ['mo
       for (const [id, value] of Object.entries(customRangeValues)) await page.locator(`#${id}`).fill(value);
       await page.locator('#timelapse-mode').focus();
       await expectAppCapture(range, `timelapse-range-expanded-${name}.png`, appCapturePhases.range[name], info,
-        () => expect(range).toHaveScreenshot(`timelapse-range-expanded-${name}.png`, { animations: 'disabled' }));
+        () => expectVisualComparison(range, 'visual:settings-followup:timelapse-range-expanded', `timelapse-range-expanded-${name}.png`, { animations: 'disabled' }));
       await toggleByPointer();
       await assertCollapsedRange(range);
       await toggleByPointer();

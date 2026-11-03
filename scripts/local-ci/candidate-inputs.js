@@ -10,7 +10,8 @@ const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 function git(cwd, args, options = {}) {
   const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
-  return execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+  return execFileSync('/bin/sh', ['-c', 'umask 022; exec "$@"', 'candidate-git', '/usr/bin/git',
+    '-c', 'core.hooksPath=/dev/null', ...args], {
     cwd, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024, ...options
   });
 }

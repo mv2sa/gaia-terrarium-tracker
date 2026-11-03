@@ -19,6 +19,53 @@ const pin = { repo: 'owner/repo', head, tree, branch: 'topic', base: 'master', b
 const fp = 'f'.repeat(64);
 const accepted = { runId: 'run', fingerprint: fp, candidateTree: tree, comparisonBase: base };
 let root, f;
+
+function setupCompleteHookFixture(directory) {
+  const huskyDir = path.join(directory, '.husky');
+  const generatedDir = path.join(huskyDir, '_');
+  fs.mkdirSync(generatedDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(huskyDir, 0o700);
+  fs.chmodSync(generatedDir, 0o700);
+
+  const bridge = path.join(path.dirname(require.resolve('husky')), 'husky');
+  fs.copyFileSync(bridge, path.join(generatedDir, 'h'));
+  fs.chmodSync(path.join(generatedDir, 'h'), 0o600);
+  const shim = '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n';
+  for (const name of ['pre-commit', 'pre-push']) {
+    fs.writeFileSync(path.join(generatedDir, name), shim, { mode: 0o700 });
+    fs.chmodSync(path.join(generatedDir, name), 0o700);
+  }
+
+  const localCiDir = path.join(directory, 'scripts/local-ci');
+  const deliveryDir = path.join(directory, 'scripts/delivery');
+  fs.mkdirSync(localCiDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(deliveryDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(directory, 'scripts'), 0o700);
+  fs.chmodSync(localCiDir, 0o700);
+  fs.chmodSync(deliveryDir, 0o700);
+
+  for (const name of ['pre-commit', 'pre-push']) {
+    const source = path.join(process.cwd(), '.husky', name);
+    const target = path.join(huskyDir, name);
+    fs.copyFileSync(source, target);
+    fs.chmodSync(target, 0o644);
+  }
+  for (const name of ['commit-checks.js', 'pre-push.js']) {
+    const source = path.join(process.cwd(), 'scripts/local-ci', name);
+    const target = path.join(localCiDir, name);
+    fs.copyFileSync(source, target);
+    fs.chmodSync(target, 0o644);
+  }
+  const entry = path.join(deliveryDir, 'delivery-hook-entry.js');
+  fs.copyFileSync(path.join(process.cwd(), 'scripts/delivery/delivery-hook-entry.js'), entry);
+  fs.chmodSync(entry, 0o644);
+
+  fs.mkdirSync(path.join(directory, '.git'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(directory, '.git'), 0o700);
+  fs.mkdirSync(path.join(directory, 'external'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(directory, 'external'), 0o700);
+}
+
 function fixture() {
   const state = { merged: false, created: false, effectCalls: 0, commandCalls: [], events: [], remoteHead: base };
   const journal = () => createSourceJournal({ commonDir: root });
@@ -132,26 +179,7 @@ function fixture() {
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'source-lifecycle-')));
   fs.chmodSync(root, 0o700);
-  fs.mkdirSync(path.join(root, '.husky/_'), { recursive: true, mode: 0o700 });
-  fs.chmodSync(path.join(root, '.husky'), 0o700);
-  fs.chmodSync(path.join(root, '.husky/_'), 0o700);
-  fs.writeFileSync(path.join(root, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
-  fs.chmodSync(path.join(root, '.husky/_/h'), 0o755);
-  fs.writeFileSync(path.join(root, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
-  fs.chmodSync(path.join(root, '.husky/_/pre-push'), 0o755);
-  fs.mkdirSync(path.join(root, '.husky'), { recursive: true, mode: 0o700 });
-  fs.chmodSync(path.join(root, '.husky'), 0o700);
-  fs.copyFileSync(path.join(process.cwd(), '.husky/pre-push'), path.join(root, '.husky/pre-push'));
-  fs.chmodSync(path.join(root, '.husky/pre-push'), 0o755);
-  fs.mkdirSync(path.join(root, 'scripts/local-ci'), { recursive: true, mode: 0o700 });
-  fs.chmodSync(path.join(root, 'scripts'), 0o700);
-  fs.chmodSync(path.join(root, 'scripts/local-ci'), 0o700);
-  fs.copyFileSync(path.join(process.cwd(), 'scripts/local-ci/pre-push.js'), path.join(root, 'scripts/local-ci/pre-push.js'));
-  fs.chmodSync(path.join(root, 'scripts/local-ci/pre-push.js'), 0o644);
-  fs.mkdirSync(path.join(root, '.git'), { recursive: true, mode: 0o700 });
-  fs.chmodSync(path.join(root, '.git'), 0o700);
-  fs.mkdirSync(path.join(root, 'external'), { recursive: true, mode: 0o700 });
-  fs.chmodSync(path.join(root, 'external'), 0o700);
+  setupCompleteHookFixture(root);
   f = fixture();
 });
 afterEach(() => { jest.restoreAllMocks(); fs.rmSync(root, { recursive: true, force: true }); });

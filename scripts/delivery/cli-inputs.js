@@ -52,6 +52,13 @@ function readPrivate(file, json = true, io = fs) {
     return json ? JSON.parse(value) : value;
   } finally { io.closeSync(fd); }
 }
+function privateFile(file, io = fs) {
+  privateParent(file, io);
+  const stat = io.lstatSync(file);
+  if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077) || stat.size > 1024 * 1024 ||
+      io.realpathSync(file) !== file) refuse('file');
+  return file;
+}
 function outputPath(file, io = fs) { privateParent(file, io); if (io.existsSync(file)) refuse('file'); return file; }
 function workspacePath(file, io = fs) {
   if (!path.isAbsolute(file) || path.normalize(file) !== file) refuse('path');
@@ -80,6 +87,11 @@ function privateStateDir(value, io = fs) {
 }
 function operationId(value) {
   if (typeof value !== 'string' || value.length !== 32 || !/^[a-f0-9]{32}$/.test(value)) refuse('argument');
+  return value;
+}
+function evidenceId(value) { if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) refuse('argument'); return value; }
+function adminClass(value) {
+  if (!require('./admin-change-policy').ADMIN_CLASSES.includes(value)) refuse('argument');
   return value;
 }
 function savePrivate(file, value, io = fs) {
@@ -204,8 +216,31 @@ function releaseRequest(value) {
       !['linux/amd64', 'linux/arm64'].includes(value.platform)) refuse('schema');
   return value;
 }
+function releasePreviewRequest(value) {
+  keys(value, ['version', 'revision'], ['healthUrl']);
+  const release = require('../../lib/services/release-ledger');
+  if (typeof value.version !== 'string' || value.version.length > 128 || !release.isStrictSemver(value.version) ||
+      typeof value.revision !== 'string' || !release.isFullRevision(value.revision)) refuse('schema');
+  if (Object.hasOwn(value, 'healthUrl')) {
+    try { value.healthUrl = require('./release-preview').validateHealthUrl(value.healthUrl); }
+    catch (_) { refuse('schema'); }
+  }
+  return value;
+}
+function reviewIdentities(value) {
+  keys(value, ['reviewerIdentity', 'reviewerSession', 'operatorIdentity', 'operatorSession', 'authorIdentity', 'authorSession']);
+  for (const key of ['reviewerIdentity', 'reviewerSession', 'operatorIdentity', 'operatorSession', 'authorIdentity', 'authorSession']) identity(value[key]);
+  return value;
+}
+function issueDisposition(value) {
+  keys(value, ['close', 'keepOpen']);
+  if (!Array.isArray(value.close) || !Array.isArray(value.keepOpen) || value.close.length > 100 || value.keepOpen.length > 100 ||
+      [...value.close, ...value.keepOpen].some(item => typeof item !== 'string' || !item || item.length > 256)) refuse('schema');
+  return value;
+}
 
 module.exports = {
-  INPUT_ISSUES, refuse, root, readPrivate, outputPath, workspacePath, savePrivate, privateStateDir, operationId, pin, ref, sourceAck, localReview, bindLocalReview,
-  binding, approval, deployAck, bindDeploymentReview, bindDeploymentAuthorization, request, releaseRequest
+  INPUT_ISSUES, refuse, root, privateParent, readPrivate, privateFile, outputPath, workspacePath, savePrivate, privateStateDir, operationId, evidenceId, adminClass, pin, ref, sourceAck, localReview, bindLocalReview,
+  binding, approval, deployAck, bindDeploymentReview, bindDeploymentAuthorization, request, releaseRequest, releasePreviewRequest,
+  reviewIdentities, issueDisposition
 };

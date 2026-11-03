@@ -10,6 +10,11 @@ const {
   writeHookWitness,
   verifyHookWitness
 } = require('../scripts/delivery/source-hook');
+const {
+  HOOK_CODES,
+  validateHookReadiness,
+  inspectHookReadiness
+} = require('../scripts/delivery/hook-readiness');
 const { runDeliveryHookEntry } = require('../scripts/delivery/delivery-hook-entry');
 const { receiptStore, reusableReceipt, bootId } = require('../scripts/local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../scripts/local-ci/command-manifest');
@@ -38,6 +43,33 @@ const head = 'a'.repeat(40), tree = 'b'.repeat(40), base = 'c'.repeat(40), other
 const pin = { repo: 'owner/repo', head, tree, branch: 'topic', base: 'master', baseOid: base };
 const accepted = { runId: 'run-1', fingerprint: fp, candidateTree: tree, comparisonBase: base };
 
+function setupStandardHooks(tmpDir) {
+  fs.mkdirSync(path.join(tmpDir, '.husky/_'), { recursive: true });
+  fs.chmodSync(path.join(tmpDir, '.husky'), 0o700);
+  fs.chmodSync(path.join(tmpDir, '.husky/_'), 0o700);
+  fs.writeFileSync(path.join(tmpDir, '.husky/_/h'), fs.readFileSync(path.join(path.dirname(require.resolve('husky')), 'husky')), { mode: 0o600 });
+  fs.chmodSync(path.join(tmpDir, '.husky/_/h'), 0o600);
+  for (const name of ['pre-commit', 'pre-push']) {
+    fs.writeFileSync(path.join(tmpDir, '.husky/_', name), '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n', { mode: 0o700 });
+    fs.chmodSync(path.join(tmpDir, '.husky/_', name), 0o700);
+  }
+  fs.mkdirSync(path.join(tmpDir, 'scripts/local-ci'), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, 'scripts/delivery'), { recursive: true });
+  fs.chmodSync(path.join(tmpDir, 'scripts'), 0o700);
+  fs.chmodSync(path.join(tmpDir, 'scripts/local-ci'), 0o700);
+  fs.chmodSync(path.join(tmpDir, 'scripts/delivery'), 0o700);
+  fs.writeFileSync(path.join(tmpDir, '.husky/pre-commit'), '#!/bin/sh\nnode scripts/local-ci/commit-checks.js "$@"\n', { mode: 0o644 });
+  fs.chmodSync(path.join(tmpDir, '.husky/pre-commit'), 0o644);
+  fs.writeFileSync(path.join(tmpDir, '.husky/pre-push'), '#!/bin/sh\nnode scripts/local-ci/pre-push.js "$@"\n', { mode: 0o644 });
+  fs.chmodSync(path.join(tmpDir, '.husky/pre-push'), 0o644);
+  fs.writeFileSync(path.join(tmpDir, 'scripts/local-ci/commit-checks.js'), 'module.exports = {};\n', { mode: 0o644 });
+  fs.chmodSync(path.join(tmpDir, 'scripts/local-ci/commit-checks.js'), 0o644);
+  fs.writeFileSync(path.join(tmpDir, 'scripts/local-ci/pre-push.js'), 'function runPrePush() {}\nmodule.exports = { runPrePush };\n', { mode: 0o644 });
+  fs.chmodSync(path.join(tmpDir, 'scripts/local-ci/pre-push.js'), 0o644);
+  fs.writeFileSync(path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'), 'module.exports = {};\n', { mode: 0o644 });
+  fs.chmodSync(path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'), 0o644);
+}
+
 describe('source delivery hook verification and descriptor contracts', () => {
   let tmpDir;
   beforeEach(() => {
@@ -49,20 +81,7 @@ describe('source delivery hook verification and descriptor contracts', () => {
   });
 
   test('verifyInstalledRepositoryHook accepts enabled hook and checker', () => {
-    fs.mkdirSync(path.join(tmpDir, '.husky/_'), { recursive: true });
-    fs.chmodSync(path.join(tmpDir, '.husky'), 0o700);
-    fs.chmodSync(path.join(tmpDir, '.husky/_'), 0o700);
-    fs.writeFileSync(path.join(tmpDir, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
-    fs.chmodSync(path.join(tmpDir, '.husky/_/h'), 0o755);
-    fs.writeFileSync(path.join(tmpDir, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
-    fs.chmodSync(path.join(tmpDir, '.husky/_/pre-push'), 0o755);
-    fs.mkdirSync(path.join(tmpDir, 'scripts/local-ci'), { recursive: true });
-    fs.chmodSync(path.join(tmpDir, 'scripts'), 0o700);
-    fs.chmodSync(path.join(tmpDir, 'scripts/local-ci'), 0o700);
-    fs.writeFileSync(path.join(tmpDir, '.husky/pre-push'), '#!/bin/sh\nnode scripts/local-ci/pre-push.js "$@"\n', { mode: 0o755 });
-    fs.chmodSync(path.join(tmpDir, '.husky/pre-push'), 0o755);
-    fs.writeFileSync(path.join(tmpDir, 'scripts/local-ci/pre-push.js'), 'function runPrePush() {}\nmodule.exports = { runPrePush };\n', { mode: 0o644 });
-    fs.chmodSync(path.join(tmpDir, 'scripts/local-ci/pre-push.js'), 0o644);
+    setupStandardHooks(tmpDir);
 
     const execImpl = (cmd, args) => {
       if (args.includes('core.hooksPath')) return '.husky/_\n';
@@ -71,6 +90,17 @@ describe('source delivery hook verification and descriptor contracts', () => {
 
     const result = verifyInstalledRepositoryHook({ cwd: tmpDir, execFileSyncImpl: execImpl });
     expect(result.verified).toBe(true);
+  });
+
+  test.each(['bridge', 'shim'])('refuses a nonparticipating generated %s without executing it', kind => {
+    setupStandardHooks(tmpDir);
+    const file = path.join(tmpDir, kind === 'bridge' ? '.husky/_/h' : '.husky/_/pre-push');
+    const bytes = kind === 'bridge' ? '#!/bin/sh\nexit 0\n' : '#!/usr/bin/env sh\nexit 0\n. "$(dirname "$0")/h"\n';
+    fs.writeFileSync(file, bytes);
+    const options = { cwd: tmpDir, execFileSyncImpl: () => '.husky/_\n', env: {} };
+    expect(() => verifyInstalledRepositoryHook(options)).toThrow();
+    expect(inspectHookReadiness(options)).toMatchObject({ ok: false, code: HOOK_CODES.WIRING_INVALID });
+    expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
   });
 
   test('normalizeReviewAssertions enforces strict typed schema', () => {
@@ -95,14 +125,9 @@ describe('source delivery hook verification and descriptor contracts', () => {
   ])(
     'verifyInstalledRepositoryHook refuses unsafe hook configuration %s',
     kind => {
-      fs.mkdirSync(path.join(tmpDir, '.husky/_'), { recursive: true });
-      fs.writeFileSync(path.join(tmpDir, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
-      fs.writeFileSync(path.join(tmpDir, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
-      fs.mkdirSync(path.join(tmpDir, 'scripts/local-ci'), { recursive: true });
+      setupStandardHooks(tmpDir);
       const hookFile = path.join(tmpDir, '.husky/pre-push');
-      fs.writeFileSync(hookFile, '#!/bin/sh\nnode scripts/local-ci/pre-push.js "$@"\n', { mode: 0o755 });
       const checkerFile = path.join(tmpDir, 'scripts/local-ci/pre-push.js');
-      fs.writeFileSync(checkerFile, 'module.exports = {};\n', { mode: 0o644 });
 
       let execImpl = (cmd, args) => {
         if (args.includes('core.hooksPath')) return '.husky/_\n';
@@ -147,21 +172,15 @@ describe('source delivery hook verification and descriptor contracts', () => {
   ])(
     'verifyInstalledRepositoryHook refuses %s hook',
     kind => {
-      fs.mkdirSync(path.join(tmpDir, '.husky/_'), { recursive: true });
-      fs.mkdirSync(path.join(tmpDir, 'scripts/local-ci'), { recursive: true });
-      const checkerFile = path.join(tmpDir, 'scripts/local-ci/pre-push.js');
-      fs.writeFileSync(checkerFile, 'module.exports = {};\n', { mode: 0o644 });
-
-      if (kind !== 'shim-missing-h') {
-        fs.writeFileSync(path.join(tmpDir, '.husky/_/h'), '#!/bin/sh\n', { mode: 0o755 });
-      }
-      if (kind !== 'shim-missing-pre-push') {
-        fs.writeFileSync(path.join(tmpDir, '.husky/_/pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
-      }
-
+      setupStandardHooks(tmpDir);
       const hookFile = path.join(tmpDir, '.husky/pre-push');
-      if (kind === 'shim-exists-tracked-missing') {
-        // tracked hook file intentionally omitted
+
+      if (kind === 'shim-missing-h') {
+        fs.unlinkSync(path.join(tmpDir, '.husky/_/h'));
+      } else if (kind === 'shim-missing-pre-push') {
+        fs.unlinkSync(path.join(tmpDir, '.husky/_/pre-push'));
+      } else if (kind === 'shim-exists-tracked-missing') {
+        fs.unlinkSync(hookFile);
       } else if (kind === 'shim-exists-tracked-stub-exit-zero') {
         fs.writeFileSync(hookFile, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
       } else if (kind === 'shim-exists-tracked-empty') {
@@ -310,6 +329,119 @@ describe('source delivery hook verification and descriptor contracts', () => {
       pin,
       acceptanceIdentity: accepted
     })).toThrow();
+  });
+
+  test('validateHookReadiness emits fixed reason codes without leaking paths or environment values', () => {
+    setupStandardHooks(tmpDir);
+    const execImpl = (cmd, args) => args.includes('core.hooksPath') ? '.husky/_\n' : '';
+
+    // HOOK_DISABLED via environment
+    try {
+      validateHookReadiness({ cwd: tmpDir, execFileSyncImpl: execImpl, env: { HUSKY: '0', SENSITIVE_SECRET: 'SECRET_ENV_123' } });
+      throw new Error('should have failed');
+    } catch (err) {
+      expect(err.code).toBe(HOOK_CODES.DISABLED);
+      expect(err.sourceCategory).toBe('local-state');
+      expect(err.message).not.toContain(tmpDir);
+      expect(err.message).not.toContain('SECRET_ENV_123');
+      expect(JSON.stringify(err)).not.toContain(tmpDir);
+      expect(JSON.stringify(err)).not.toContain('SECRET_ENV_123');
+    }
+
+    // HOOK_WIRING_INVALID via bypass in pre-commit
+    fs.writeFileSync(path.join(tmpDir, '.husky/pre-commit'), '#!/bin/sh\n[ "$SKIP" = 1 ] && exit 0\nnode scripts/local-ci/commit-checks.js\n', { mode: 0o755 });
+    try {
+      validateHookReadiness({ cwd: tmpDir, execFileSyncImpl: execImpl });
+      throw new Error('should have failed');
+    } catch (err) {
+      expect(err.code).toBe(HOOK_CODES.WIRING_INVALID);
+      expect(err.message).not.toContain(tmpDir);
+      expect(JSON.stringify(err)).not.toContain(tmpDir);
+    }
+    // Restore pre-commit
+    fs.writeFileSync(path.join(tmpDir, '.husky/pre-commit'), '#!/bin/sh\nnode scripts/local-ci/commit-checks.js\n', { mode: 0o755 });
+
+    // HOOK_MISSING via missing delivery-hook-entry.js
+    fs.unlinkSync(path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'));
+    try {
+      validateHookReadiness({ cwd: tmpDir, execFileSyncImpl: execImpl });
+      throw new Error('should have failed');
+    } catch (err) {
+      expect(err.code).toBe(HOOK_CODES.MISSING);
+      expect(err.message).not.toContain(tmpDir);
+    }
+    fs.writeFileSync(path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'), 'module.exports = {};\n', { mode: 0o644 });
+
+    // HOOK_MODE_UNSAFE via hardlink
+    const hardlinkSource = path.join(tmpDir, 'scripts/delivery/hardlink-target.js');
+    fs.writeFileSync(hardlinkSource, 'module.exports = {};\n', { mode: 0o644 });
+    fs.unlinkSync(path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'));
+    fs.linkSync(hardlinkSource, path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'));
+    try {
+      validateHookReadiness({ cwd: tmpDir, execFileSyncImpl: execImpl });
+      throw new Error('should have failed');
+    } catch (err) {
+      expect(err.code).toBe(HOOK_CODES.MODE_UNSAFE);
+      expect(err.message).not.toContain(tmpDir);
+    }
+    fs.unlinkSync(path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'));
+    fs.unlinkSync(hardlinkSource);
+    fs.writeFileSync(path.join(tmpDir, 'scripts/delivery/delivery-hook-entry.js'), 'module.exports = {};\n', { mode: 0o644 });
+
+    // HOOK_MODE_UNSAFE via non-executable shim (terminal entrypoint mode)
+    fs.chmodSync(path.join(tmpDir, '.husky/_/pre-commit'), 0o644);
+    try {
+      validateHookReadiness({ cwd: tmpDir, execFileSyncImpl: execImpl });
+      throw new Error('should have failed');
+    } catch (err) {
+      expect(err.code).toBe(HOOK_CODES.MODE_UNSAFE);
+    }
+    fs.chmodSync(path.join(tmpDir, '.husky/_/pre-commit'), 0o755);
+
+    // HOOK_ANCESTRY_UNSAFE via group-writable parent directory
+    const nestedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nested-ancestor-'));
+    fs.chmodSync(nestedRoot, 0o775); // group-writable without sticky bit!
+    const nestedCwd = path.join(nestedRoot, 'repo');
+    fs.mkdirSync(nestedCwd, { mode: 0o700 });
+    try {
+      validateHookReadiness({ cwd: nestedCwd, execFileSyncImpl: execImpl });
+      throw new Error('should have failed');
+    } catch (err) {
+      expect(err.code).toBe(HOOK_CODES.ANCESTRY_UNSAFE);
+      expect(err.message).not.toContain(nestedRoot);
+    } finally {
+      fs.rmSync(nestedRoot, { recursive: true, force: true });
+    }
+
+    // inspectHookReadiness non-throwing interface
+    const inspected = inspectHookReadiness({ cwd: tmpDir, execFileSyncImpl: execImpl });
+    expect(inspected.ok).toBe(true);
+    expect(inspected.code).toBeNull();
+    expect(inspected.verified).toBe(true);
+  });
+
+  test('accepts real Husky 9.1.7 fresh hooks without custom chmod (0600 bridge, 0700 shims, 0600 bodies)', () => {
+    setupStandardHooks(tmpDir);
+    fs.rmSync(path.join(tmpDir, '.husky/_'), { recursive: true });
+    const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+      HOME: path.join(tmpDir, 'private-home'), XDG_CONFIG_HOME: path.join(tmpDir, 'private-config') };
+    execFileSync('/usr/bin/git', ['init', '-q'], { cwd: tmpDir, env });
+    const moduleUrl = require('url').pathToFileURL(require.resolve('husky')).href;
+    execFileSync(process.execPath, ['--input-type=module', '-e',
+      `import husky from ${JSON.stringify(moduleUrl)}; process.umask(0o077); const result=husky(); if(result) process.exit(1);`],
+    { cwd: tmpDir, env, stdio: 'pipe', timeout: 10000 });
+    expect(fs.statSync(path.join(tmpDir, '.husky/_/h')).mode & 0o022).toBe(0);
+    expect(fs.statSync(path.join(tmpDir, '.husky/_/pre-push')).mode & 0o777).toBe(0o700);
+    const result = verifyInstalledRepositoryHook({ cwd: tmpDir, env });
+    expect(result.verified).toBe(true);
+  });
+
+  test('inspection respects an intentionally hook-disabled snapshot without repairing it', () => {
+    setupStandardHooks(tmpDir);
+    const before = fs.readFileSync(path.join(tmpDir, '.husky/_/h'));
+    const inspected = inspectHookReadiness({ cwd: tmpDir, execFileSyncImpl: () => '/dev/null', env: {} });
+    expect(inspected).toMatchObject({ ok: false, code: HOOK_CODES.WIRING_INVALID });
+    expect(fs.readFileSync(path.join(tmpDir, '.husky/_/h'))).toEqual(before);
   });
 });
 

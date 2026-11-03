@@ -7,19 +7,26 @@ const input = require('./cli-inputs');
 const ACTIONS = Object.freeze({
   doctor: { optional: ['scratch-parent'] },
   preflight: { optional: ['scratch-parent'] },
+  'delivery ready': { optional: ['scratch-parent'] },
   setup: { required: ['node-distribution'], optional: ['shellcheck', 'hadolint'] },
   validate: { optional: ['force', 'scratch-parent'] },
   'gate status': {},
   'deploy readiness': { required: ['request'] },
   'change impact': { required: ['base', 'commit'] },
   'artifact scaffold': { required: ['workspace'], optional: ['request', 'plan'] },
-  'source inspect': { optional: ['base', 'repo', 'output'] },
+  'artifact review-package': { required: ['workspace', 'message', 'pin', 'identities'], optional: ['admin-evidence'] },
+  'checkout prepare': {},
+  'source inspect': { optional: ['admin-evidence', 'base', 'repo', 'output'] },
   'source status': { optional: ['state-dir'] },
   'source reconcile': { required: ['operation-id'], optional: ['state-dir'] },
-  'source push': { required: ['pin'], optional: ['state-dir', 'after-operation'] },
-  'source pr': { required: ['pin', 'title-file', 'body-file'], optional: ['state-dir', 'after-operation'] },
-  'source merge': { required: ['pin', 'number'], optional: ['owner-ack', 'review-policy', 'local-review', 'state-dir', 'after-operation'] },
+  'source push': { required: ['pin'], optional: ['admin-evidence', 'state-dir', 'after-operation'] },
+  'source pr': { required: ['pin', 'title-file', 'body-file'], optional: ['admin-evidence', 'issue-disposition', 'state-dir', 'after-operation'] },
+  'source merge': { required: ['pin', 'number'], optional: ['admin-evidence', 'owner-ack', 'review-policy', 'local-review', 'state-dir', 'after-operation'] },
+  'admin anchor-export': { required: ['operation-id', 'local-review'], optional: ['output'] },
+  'admin anchor-import': { required: ['input'] },
+  'admin validate': { required: ['class', 'anchor'], optional: ['predecessor-operation', 'scratch-parent'] },
   'release plan': { required: ['request'] },
+  'release preview': { required: ['request'] },
   'deploy plan': { required: ['request'] },
   'deploy approve': { required: ['plan', 'owner-ack'] },
   'deploy apply': { required: ['plan', 'approval'] },
@@ -30,6 +37,7 @@ const HELP = `Repository-owned delivery (JSON stdout; nonzero on refusal).
 Usage: node scripts/delivery.js COMMAND [FLAGS]
   doctor [--scratch-parent DIR]                 read-only readiness inspection
   preflight [--scratch-parent DIR]              diagnostic; never grants acceptance
+  delivery ready [--scratch-parent DIR]         bounded changed-profile diagnostics; never grants acceptance
   setup --node-distribution FILE [--shellcheck FILE] [--hadolint FILE]
                                                 explicit isolated setup/downloads
   validate [--force] [--scratch-parent DIR]      await exact full-gate acceptance
@@ -37,17 +45,25 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
   deploy readiness --request FILE               passive deployment prerequisite inspection
   change impact --base REF --commit REF         repository contract and care change impact
   artifact scaffold --workspace DIR [--request FILE] [--plan FILE]
-                                                scaffold inert deployment artifacts
-  source inspect [--base REF] [--repo OWNER/REPO] [--output FILE]
+                                                 scaffold inert deployment artifacts
+  artifact review-package --workspace DIR --message FILE --pin FILE --identities FILE
+                 [--admin-evidence SHA256]
+  checkout prepare                              explicitly install/verify checkout hooks
+  source inspect [--base REF] [--repo OWNER/REPO] [--output FILE] [--admin-evidence SHA256]
   source status [--state-dir DIR]               read-only retained operation status
   source reconcile --operation-id ID [--state-dir DIR]  read-only remote observation
-  source push --pin FILE [--state-dir DIR] [--after-operation ID]
+  source push --pin FILE [--admin-evidence SHA256] [--state-dir DIR] [--after-operation ID]
   source pr --pin FILE --title-file FILE --body-file FILE
-            [--state-dir DIR] [--after-operation ID]
+            [--issue-disposition FILE] [--admin-evidence SHA256] [--state-dir DIR] [--after-operation ID]
   source merge --pin FILE --number N [--owner-ack FILE]
                 [--review-policy local-independent-v1 --local-review FILE]
-                [--state-dir DIR] [--after-operation ID]
+                 [--admin-evidence SHA256] [--state-dir DIR] [--after-operation ID]
+  admin anchor-export --operation-id ID --local-review FILE [--output FILE]
+  admin anchor-import --input FILE
+  admin validate --class CLASS --anchor SHA256 [--predecessor-operation ID] [--scratch-parent DIR]
+                 CLASS is release-reservation-v1 or project-closeout-v1; IDs are fixed-length hex.
   release plan --request FILE                  read-only published identity only
+  release preview --request FILE               read-only bounded release evidence preview
   deploy plan --request FILE
   deploy approve --plan FILE --owner-ack FILE
   deploy apply --plan FILE --approval FILE
@@ -101,7 +117,7 @@ function parseDeliveryArgs(args) {
   if (args.length === 1 && args[0] === '--help') return { help: true };
   const tokens = [...args];
   const first = tokens.shift();
-  const action = ['source', 'release', 'deploy', 'gate', 'change', 'artifact'].includes(first) ? `${first} ${tokens.shift()}` : first;
+  const action = ['source', 'release', 'deploy', 'gate', 'change', 'artifact', 'checkout', 'admin', 'delivery'].includes(first) ? `${first} ${tokens.shift()}` : first;
   const spec = ACTIONS[action];
   if (!spec) input.refuse('action');
   if (tokens.length === 1 && tokens[0] === '--help') return { help: true };
@@ -119,12 +135,17 @@ function parseDeliveryArgs(args) {
     if (Object.hasOwn(flags, 'review-policy') !== Object.hasOwn(flags, 'local-review') ||
         (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' || !flags['owner-ack']))) input.refuse('flag');
   }
+  if (Object.hasOwn(flags, 'admin-evidence') && !['source inspect', 'source push', 'source pr', 'source merge', 'artifact review-package'].includes(action)) input.refuse('flag');
+  if (action === 'checkout prepare' && Object.keys(flags).some(key => key !== 'cwd')) input.refuse('flag');
   if (action === 'deploy recover' && (!['verify', 'reconcile', 'rollback', 'resume-target', 'resume-source'].includes(flags.mode) ||
       ['rollback', 'resume-target', 'resume-source'].includes(flags.mode) !== Object.hasOwn(flags, 'approval'))) input.refuse('argument');
   if (flags.number && (!/^[1-9]\d*$/.test(flags.number) || !Number.isSafeInteger(Number(flags.number)))) input.refuse('argument');
   for (const key of ['operation-id', 'after-operation']) if (flags[key]) input.operationId(flags[key]);
   if (flags.base) input.ref(flags.base);
   if (flags.commit) input.ref(flags.commit);
+  if (flags['admin-evidence']) input.evidenceId(flags['admin-evidence']);
+  if (flags.anchor) input.evidenceId(flags.anchor);
+  if (flags['predecessor-operation']) input.operationId(flags['predecessor-operation']);
   if (flags.repo && !/^[\w.-]+\/[\w.-]+$/.test(flags.repo)) input.refuse('argument');
   return { action, flags };
 }
@@ -135,6 +156,7 @@ function prepareInputs(parsed, deps = {}) {
   if (action === 'source push' && (deps.env || process.env).HUSKY === '0') input.refuse('hooks');
   const cwd = input.root(flags.cwd || fs.realpathSync(process.cwd()));
   const options = { cwd };
+  if (action === 'delivery ready' && (deps.env || process.env).HUSKY === '0') options.hookDisabled = true;
   if (flags['scratch-parent']) options.scratchParent = input.root(flags['scratch-parent']);
   if (flags['state-dir']) options.stateDir = input.privateStateDir(flags['state-dir']);
   if (flags['operation-id']) options.operationId = input.operationId(flags['operation-id']);
@@ -142,13 +164,24 @@ function prepareInputs(parsed, deps = {}) {
   if (flags.force) options.force = true;
   if (flags.output) options.output = input.outputPath(flags.output);
   if (flags.workspace) options.workspace = input.workspacePath(flags.workspace);
+  if (flags['admin-evidence']) options.adminEvidence = flags['admin-evidence'];
   if (flags.commit) options.commit = flags.commit;
+  if (flags.class) options.acceptanceClass = input.adminClass(flags.class);
+  if (flags.anchor) options.anchorId = flags.anchor;
+  if (flags['predecessor-operation']) options.predecessorOperationId = flags['predecessor-operation'];
   for (const key of ['base', 'repo', 'mode']) if (flags[key]) options[key] = flags[key];
   if (flags.number) options.number = Number(flags.number);
   const schemas = { pin: input.pin, plan: input.binding, approval: input.approval,
-    request: action === 'release plan' ? input.releaseRequest : input.request,
+    request: action === 'release plan' ? input.releaseRequest : action === 'release preview' ? input.releasePreviewRequest : input.request,
     'owner-ack': action.startsWith('source ') ? input.sourceAck : input.deployAck, 'local-review': input.localReview };
   for (const [key, schema] of Object.entries(schemas)) if (flags[key]) options[key] = schema(input.readPrivate(flags[key]));
+  if (action === 'artifact review-package') {
+    options.terminalMessageFile = input.privateFile(flags.message);
+    options.identities = input.reviewIdentities(input.readPrivate(flags.identities));
+    options.pin = input.pin(input.readPrivate(flags.pin));
+  }
+  if (action === 'admin anchor-export') options.localReview = options['local-review'];
+  if (action === 'admin anchor-import') options.input = input.privateFile(flags.input);
   if (action === 'deploy approve') input.bindDeploymentReview(options['owner-ack'], options.plan);
   if (action === 'deploy apply' || (action === 'deploy recover' && options.approval)) {
     const scope = action === 'deploy apply' ? 'image-only-app' : options.mode === 'rollback' ? 'image-rollback-app' : `image-${options.mode}`;
@@ -159,8 +192,14 @@ function prepareInputs(parsed, deps = {}) {
     options.reviewPolicy = flags['review-policy'];
   }
   for (const [flag, key] of [['title-file', 'title'], ['body-file', 'body']]) if (flags[flag]) options[key] = input.readPrivate(flags[flag], false);
-  if (options.title && (options.title.length > 256 || /[\r\n]/.test(options.title))) input.refuse('argument');
-  if (flags['title-file'] && !options.title) input.refuse('argument');
+  if (action === 'source pr') {
+    const { normalizePrTitle, validatePrIssueDisposition } = require('./pr-input-policy');
+    try { options.title = normalizePrTitle(options.title); } catch (_) { input.refuse('argument'); }
+    if (flags['title-file'] && !options.title) input.refuse('argument');
+    if (flags['issue-disposition']) options.issueDisposition = input.issueDisposition(input.readPrivate(flags['issue-disposition']));
+    const valid = validatePrIssueDisposition({ body: options.body, disposition: options.issueDisposition, repository: options.pin.repo });
+    if (!valid.ok) input.refuse('schema');
+  }
   for (const flag of ['node-distribution', 'shellcheck', 'hadolint']) {
     if (!flags[flag]) continue;
     const file = flags[flag];

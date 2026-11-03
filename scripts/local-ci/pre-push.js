@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const { runCommitChecks } = require('./commit-checks');
 const { hookEnvironment } = require('./hook-environment');
 const { connectSupervision, bridgeFromEnvironment } = require('./delivery-supervision');
+const { validateAdminSelection, verifyAdminEvidence } = require('../delivery/source-acceptance');
 
 function parseUpdates(input) {
   const updates = input.split(/\r?\n/).filter(line => line.trim()).map(line => {
@@ -66,15 +67,49 @@ function defaultEnsureFullGate(options) {
 async function runPrePush({
   cwd = process.cwd(), input = fs.readFileSync(0, 'utf8'), execImpl = execFileSync,
   captureCandidateImpl = defaultCaptureCandidate, contextChecksImpl = runCommitChecks,
-  ensureFullGateImpl = defaultEnsureFullGate, signal, supervision
+  ensureFullGateImpl = defaultEnsureFullGate, signal, supervision, acceptanceSelection, verifyAdminAcceptanceImpl
 } = {}) {
   if (supervision) return supervision.run(() => runPrePush({ cwd, input, execImpl, captureCandidateImpl,
-    contextChecksImpl, ensureFullGateImpl, signal: supervision.signal }));
+    contextChecksImpl, ensureFullGateImpl, signal: supervision.signal, acceptanceSelection, verifyAdminAcceptanceImpl }));
   if (signal?.aborted) throw new Error('Pre-push interrupted.');
+  if (acceptanceSelection !== undefined) validateAdminSelection(acceptanceSelection);
   const safeExec = (command, args, opts) => execImpl(command, args, { ...opts, env: hookEnvironment() });
   const updates = parseUpdates(input);
   const { tree, commits } = outgoingTree(updates, { cwd, execImpl: safeExec });
-  if (!tree) return { ok: true, skipped: 'deletion-only' };
+  if (!tree) {
+    if (acceptanceSelection) throw new Error('Administrative evidence cannot authorize a deletion-only push.');
+    return { ok: true, skipped: 'deletion-only' };
+  }
+
+  if (acceptanceSelection) {
+    if (commits.length !== 1) throw new Error('Administrative evidence requires exactly one outgoing commit.');
+    const candidate = captureCandidateImpl({ cwd });
+    if (signal?.aborted) throw new Error('Pre-push interrupted.');
+    if (!candidate || candidate.head !== commits[0].commit || candidate.candidateTree !== tree ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidate.comparisonBase || '')) {
+      throw new Error('Administrative outgoing commit does not match the captured candidate.');
+    }
+    const validateCandidate = fresh => {
+      if (signal?.aborted || fresh?.head !== commits[0].commit || fresh.candidateTree !== tree) {
+        throw new Error('Administrative outgoing candidate changed.');
+      }
+      const contexts = pushContexts(commits, { cwd, execImpl: safeExec });
+      if (contexts.length !== 1 || contexts[0].commit !== fresh.head ||
+          contexts[0].comparisonBase !== fresh.comparisonBase || contexts[0].base !== fresh.comparisonBase) {
+        throw new Error('Administrative outgoing context does not match the captured comparison base.');
+      }
+      const context = contextChecksImpl({ cwd, contexts });
+      if (context?.then || context?.ok !== true || signal?.aborted) throw new Error('Fresh synchronous outgoing context checks did not pass.');
+    };
+    const verified = verifyAdminEvidence({ cwd, candidate, evidenceId: acceptanceSelection.evidenceId,
+      expectedClass: acceptanceSelection.acceptanceClass, fsImpl: fs, verifyAdminAcceptanceImpl,
+      captureCandidateImpl, validateCandidate, signal });
+    if (signal?.aborted) throw new Error('Pre-push interrupted.');
+    const acceptance = verified.acceptanceIdentity;
+    return { ok: true, tree, gate: { success: true, candidateTree: acceptance.candidateTree,
+      fingerprint: acceptance.fingerprint, runId: acceptance.runId, verifiedCandidate: verified.candidate,
+      fullRun: false, receiptPublished: false, acceptanceClass: acceptance.policy, evidenceId: acceptance.receiptId } };
+  }
 
   const isBuiltin = ensureFullGateImpl === defaultEnsureFullGate && captureCandidateImpl === defaultCaptureCandidate;
 

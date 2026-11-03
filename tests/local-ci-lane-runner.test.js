@@ -225,18 +225,20 @@ describe('local-ci lane-runner', () => {
 
       const runCommandImpl = jest.fn(async (command, { inherit }) => {
         inheritValues.set(command.id, inherit);
+        const stage = earlyIds.has(command.id) ? 'early' : browserIds.has(command.id) ? 'browser' : visualIds.has(command.id) ? 'visual' : 'unknown';
+        expect(stage).not.toBe('unknown');
+        expect(inherit).toBe(stage !== 'early');
+        expect(stage !== 'browser' || completedEarly.size === earlyIds.size).toBe(true);
+        expect(stage !== 'visual' || completedBrowser.size === browserIds.size).toBe(true);
 
-        if (earlyIds.has(command.id)) {
-          expect(inherit).toBe(false);
+        if (stage === 'early') {
           await new Promise(resolve => setImmediate(resolve));
           completedEarly.add(command.id);
           return { id: command.id, status: 'pass', durationMs: 1, exitCode: 0 };
         }
 
-        if (browserIds.has(command.id)) {
-          expect(inherit).toBe(true);
+        if (stage === 'browser') {
           // Browser starts only after EVERY early lane finished
-          expect(completedEarly.size).toBe(earlyIds.size);
           if (runningLate !== null) lateOverlap = true;
           runningLate = command.id;
           await new Promise(resolve => setImmediate(resolve));
@@ -245,10 +247,8 @@ describe('local-ci lane-runner', () => {
           return { id: command.id, status: 'pass', durationMs: 1, exitCode: 0 };
         }
 
-        if (visualIds.has(command.id)) {
-          expect(inherit).toBe(true);
+        if (stage === 'visual') {
           // Visual starts only after browser stage finished
-          expect(completedBrowser.size).toBe(browserIds.size);
           if (runningLate !== null) lateOverlap = true;
           runningLate = command.id;
           await new Promise(resolve => setImmediate(resolve));

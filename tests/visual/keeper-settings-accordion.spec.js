@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 const publicRoot = path.join(__dirname, '../../public');
 const settingsModulePath = require.resolve('../../public/app/features/settings/state.js');
@@ -74,7 +75,7 @@ for (const width of [320, 390, 1280]) {
     await expect(toggle).toBeFocused();
     const outline = await toggle.evaluate(element => getComputedStyle(element).outlineStyle);
     expect(outline).not.toBe('none');
-    await expect(page.locator('#keeper-accordion-comparison')).toHaveScreenshot(`keeper-settings-collapsed-${width}.png`, { animations: 'disabled' });
+    await expectVisualComparison(page.locator('#keeper-accordion-comparison'), 'visual:keeper-settings-accordion:collapsed', `keeper-settings-collapsed-${width}.png`, { animations: 'disabled' });
   });
 
   test(`Keeper expanded Settings content is unchanged at ${width}px`, async ({ page }) => {
@@ -90,7 +91,7 @@ for (const width of [320, 390, 1280]) {
     expect(original.toggle.height).toBe(44);
     expect(original.toggle.x).toBe(25);
     expect(original.toggle.y).toBe(25);
-    await expect(keeper).toHaveScreenshot(`keeper-settings-expanded-${width}.png`, { animations: 'disabled' });
+    await expectVisualComparison(keeper, 'visual:keeper-settings-accordion:expanded', `keeper-settings-expanded-${width}.png`, { animations: 'disabled' });
     await toggle.click();
     await toggle.click();
     expect(await geometry(keeper)).toEqual(original);

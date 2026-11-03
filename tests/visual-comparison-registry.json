@@ -1,0 +1,296 @@
+[
+  {
+    "caseId": "visual:backup-selective:card",
+    "specFile": "tests/visual/backup-selective.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:setup-simplification:card",
+    "specFile": "tests/visual/setup-simplification.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-notes:section",
+    "specFile": "tests/visual/resident-notes.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-notes:dialog-modal",
+    "specFile": "tests/visual/resident-notes.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:tooltip-help:section",
+    "specFile": "tests/visual/tooltip-help.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:tooltip-help:open",
+    "specFile": "tests/visual/tooltip-help.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-length-review:single-point-chart",
+    "specFile": "tests/visual/resident-length-review.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-length-review:dialog-modal",
+    "specFile": "tests/visual/resident-length-review.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:keeper-settings-accordion:collapsed",
+    "specFile": "tests/visual/keeper-settings-accordion.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:keeper-settings-accordion:expanded",
+    "specFile": "tests/visual/keeper-settings-accordion.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-notes-day-timeline:section",
+    "specFile": "tests/visual/resident-notes-day-timeline.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-notes-day-timeline:dialog-modal",
+    "specFile": "tests/visual/resident-notes-day-timeline.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:neutral-ui-theme:preview",
+    "specFile": "tests/visual/neutral-ui-theme.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-weight-review:target-modal",
+    "specFile": "tests/visual/resident-weight-review.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-weight-review:targets-section",
+    "specFile": "tests/visual/resident-weight-review.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-weight-review:actual-modal",
+    "specFile": "tests/visual/resident-weight-review.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:resident-weight-review:date-details-modal",
+    "specFile": "tests/visual/resident-weight-review.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:ex03-evidence:section",
+    "specFile": "tests/visual/ex03-evidence.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:data-protection",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:reports",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:keeper-heading",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:keeper-settings-heading",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:keeper-section",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:chart-states-desktop",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:page-desktop",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:chart-states-mobile",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:page-mobile",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:chart-states-tablet",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:style-guide:page-tablet",
+    "specFile": "tests/visual/style-guide.spec.js",
+    "commandId": "test-visual",
+    "surface": "style-guide"
+  },
+  {
+    "caseId": "visual:arcadia-browser:dashboard",
+    "specFile": "tests/arcadia-browser/arcadia-visual.spec.js",
+    "commandId": "test-arcadia-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:evergreen:protected-restore-preview",
+    "specFile": "tests/evergreen-browser/evergreen-protected-restore-visual.spec.js",
+    "commandId": "test-evergreen-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:evergreen:protected-restore-interrupted",
+    "specFile": "tests/evergreen-browser/evergreen-protected-restore-visual.spec.js",
+    "commandId": "test-evergreen-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:evergreen:empty-residents",
+    "specFile": "tests/evergreen-browser/evergreen-visual.spec.js",
+    "commandId": "test-evergreen-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:evergreen:unavailable-residents",
+    "specFile": "tests/evergreen-browser/evergreen-visual.spec.js",
+    "commandId": "test-evergreen-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:evergreen:legacy-profile-modal",
+    "specFile": "tests/evergreen-browser/evergreen-legacy-profile-visual.spec.js",
+    "commandId": "test-evergreen-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:evergreen:protected-export-disclosure",
+    "specFile": "tests/evergreen-browser/evergreen-legacy-profile-visual.spec.js",
+    "commandId": "test-evergreen-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-range-idle-evaluating",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-range-default",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-player-actions",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-ffmpeg-link",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-guide-region",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-coverage-panel",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-coverage-details",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-coverage-inventory-unavailable",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-coverage-inventory-unavailable-details",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-coverage-unknown",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-range-collapsed",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-stabilization-switch",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  },
+  {
+    "caseId": "visual:settings-followup:timelapse-range-expanded",
+    "specFile": "tests/smoke/settings-followup.spec.js",
+    "commandId": "test-settings-visual",
+    "surface": "application"
+  }
+]

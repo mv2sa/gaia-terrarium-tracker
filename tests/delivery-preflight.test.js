@@ -7,23 +7,32 @@ const { execFileSync } = require('child_process');
 const { sourceIdentity } = require('../scripts/local-ci/candidate-inputs');
 const { runSnapshotProcess } = require('../scripts/local-ci/snapshot-process');
 const { runDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight');
-const { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, executeDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight-profile');
+const { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, PROFILE_COMMAND, executeDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight-profile');
 
 let root;
-beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-preflight-')); });
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-preflight-'));
+  fs.chmodSync(root, 0o700);
+  execFileSync('/usr/bin/git', ['init', '-q'], { cwd: root });
+  fs.chmodSync(path.join(root, '.git'), 0o700);
+});
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
 function fixture() {
   const events = [];
-  const candidate = { fingerprint: 'fixed' };
+  const candidate = { fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40), comparisonBase: 'c'.repeat(40) };
   const capture = jest.fn(() => { events.push('capture'); return candidate; });
   const disposable = { cwd: root, verify: jest.fn(() => events.push('verify')), cleanup: jest.fn(() => events.push('cleanup')) };
   const snapshot = jest.fn(() => { events.push('snapshot'); return disposable; });
-  const run = jest.fn(async () => {
+  const unlock = jest.fn(() => events.push('unlock'));
+  unlock.registerConsumer = jest.fn(() => () => events.push('consumer-released'));
+  const receiptStoreImpl = jest.fn(() => ({ lock: options => { expect(options).toEqual({ reclaim: false }); events.push('lock'); return unlock; } }));
+  const run = jest.fn(async ({ registerConsumer }) => {
     events.push('run');
-    return { commands: [...PREFLIGHT_COMMANDS], results: PREFLIGHT_COMMANDS.map(id => ({ id, status: 'pass' })) };
+    registerConsumer({ pid: 123 })();
+    return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }] };
   });
-  return { cwd: root, capture, snapshot, run, events, disposable };
+  return { cwd: root, capture, snapshot, run, events, disposable, receiptStoreImpl };
 }
 
 test.each(['success', 'failure', 'cancel', 'drift', 'reject', 'cleanup'])('coordinator preserves existing receipt, coverage and lock bytes on %s', async kind => {
@@ -34,9 +43,15 @@ test.each(['success', 'failure', 'cancel', 'drift', 'reject', 'cleanup'])('coord
   const options = fixture();
   const controller = new AbortController();
   options.signal = controller.signal;
-  if (kind === 'failure') options.run.mockResolvedValue({ commands: [], results: [] });
-  if (kind === 'reject') options.run.mockRejectedValue(new Error('/private/secret'));
-  if (kind === 'cancel') options.run.mockImplementation(async () => { controller.abort(); throw new Error('/private/secret'); });
+  if (kind === 'failure') options.run.mockImplementation(async ({ registerConsumer }) => {
+    registerConsumer({ pid: 123 })(); return { commands: [], results: [] };
+  });
+  if (kind === 'reject') options.run.mockImplementation(async ({ registerConsumer }) => {
+    registerConsumer({ pid: 123 })(); throw new Error('/private/secret');
+  });
+  if (kind === 'cancel') options.run.mockImplementation(async ({ registerConsumer }) => {
+    registerConsumer({ pid: 123 })(); controller.abort(); throw new Error('/private/secret');
+  });
   if (kind === 'drift') options.capture.mockReturnValueOnce({ fingerprint: 'fixed' }).mockReturnValue({ fingerprint: 'changed' });
   if (kind === 'cleanup') options.disposable.cleanup.mockImplementation(() => { throw new Error('/private/secret'); });
   const forbidden = jest.fn(() => { throw new Error('must not call'); });
@@ -57,7 +72,7 @@ test.each(['success', 'failure', 'cancel', 'drift', 'reject', 'cleanup'])('coord
 test('coordinator verifies execution order and refuses pre-cancel without snapshot allocation', async () => {
   const options = fixture();
   expect((await runDeliveryPreflight(options)).success).toBe(true);
-  expect(options.events).toEqual(['capture', 'snapshot', 'verify', 'run', 'verify', 'capture', 'cleanup']);
+  expect(options.events).toEqual(['lock', 'capture', 'snapshot', 'verify', 'run', 'consumer-released', 'verify', 'capture', 'cleanup', 'unlock']);
   const cancelled = fixture();
   const controller = new AbortController(); controller.abort();
   expect((await runDeliveryPreflight({ ...cancelled, signal: controller.signal })).error).toBe('PREFLIGHT_CANCELLED');

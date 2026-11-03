@@ -8,6 +8,7 @@ const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-man
 const { bridgeFromEnvironment, connectSupervision } = require('../local-ci/delivery-supervision');
 const { writeHookWitness, validateDescriptor, readPrivate } = require('./source-hook');
 const { repository } = require('./source-state');
+const { validateAdminSelection } = require('./source-acceptance');
 
 async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descriptor: supplied, input = '', argv = [],
   runPrePushImpl = runPrePush, fsImpl = fs, receiptStoreImpl = receiptStore, reusableReceiptImpl = reusableReceipt,
@@ -24,24 +25,36 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
   if (update.localOid !== descriptor.head) throw new Error('Outgoing head mismatch.');
   if (update.remoteOid !== descriptor.expectedRemoteOid) throw new Error('Remote old OID mismatch.');
   const control = bridgeFromEnvironment();
+  const acceptanceSelection = descriptor.version === 2
+    ? validateAdminSelection({ kind: 'admin', acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId })
+    : undefined;
   const supervision = control ? await connectSupervision(control, { signal }) : undefined;
   const original = process.env.DESIGN_REVIEWED;
   try {
     if (descriptor.designReviewed) process.env.DESIGN_REVIEWED = '1'; else delete process.env.DESIGN_REVIEWED;
-    const run = () => runPrePushImpl({ cwd, input, signal: supervision?.signal || signal });
+    const run = () => runPrePushImpl({ cwd, input, signal: supervision?.signal || signal,
+      ...(acceptanceSelection ? { acceptanceSelection } : {}) });
     const result = supervision ? await supervision.run(run) : await run();
     if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
     const gate = result?.gate;
     if (result?.ok !== true || result.tree !== descriptor.tree || gate?.success !== true || gate.candidateTree !== descriptor.tree ||
         gate.runId !== descriptor.runId || gate.fingerprint !== descriptor.fingerprint || !gate.verifiedCandidate) throw new Error('Pre-push gate result verification failed.');
-    const receipt = receiptStoreImpl(cwd).read();
-    if (receipt?.runId !== descriptor.runId || receipt.fingerprint !== descriptor.fingerprint || receipt.candidateTree !== descriptor.tree ||
-        receipt.comparisonBase !== descriptor.baseOid || !reusableReceiptImpl(receipt, gate.verifiedCandidate,
-          { now: Date.now(), boot: bootId(), commands: ALL_STAGE_COMMANDS.map(commandIdentity) })) throw new Error('Gate receipt is not reusable under current policy.');
+    if (descriptor.version === 1) {
+      const receipt = receiptStoreImpl(cwd).read();
+      if (receipt?.runId !== descriptor.runId || receipt.fingerprint !== descriptor.fingerprint || receipt.candidateTree !== descriptor.tree ||
+          receipt.comparisonBase !== descriptor.baseOid || !reusableReceiptImpl(receipt, gate.verifiedCandidate,
+            { now: Date.now(), boot: bootId(), commands: ALL_STAGE_COMMANDS.map(commandIdentity) })) throw new Error('Gate receipt is not reusable under current policy.');
+    } else if (gate.acceptanceClass !== descriptor.acceptanceClass || gate.evidenceId !== descriptor.evidenceId ||
+        gate.fullRun !== false || gate.receiptPublished !== false || gate.verifiedCandidate.head !== descriptor.head ||
+        gate.verifiedCandidate.candidateTree !== descriptor.tree || gate.verifiedCandidate.comparisonBase !== descriptor.baseOid ||
+        gate.verifiedCandidate.fingerprint !== descriptor.fingerprint) {
+      throw new Error('Administrative pre-push evidence verification failed.');
+    }
     if (signal?.aborted || supervision?.signal.aborted) throw new Error('Pre-push interrupted.');
     writeHookWitness(descriptor.witnessPath, { operationId: descriptor.operationId, requestIdentity: descriptor.requestIdentity,
       destination: descriptor.destination, head: descriptor.head, tree: descriptor.tree, baseOid: descriptor.baseOid,
-      runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt: Date.now() }, fsImpl);
+      runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt: Date.now(),
+      ...(descriptor.version === 2 ? { version: 2, acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId } : {}) }, fsImpl);
     return { ok: true };
   } finally {
     if (original === undefined) delete process.env.DESIGN_REVIEWED; else process.env.DESIGN_REVIEWED = original;

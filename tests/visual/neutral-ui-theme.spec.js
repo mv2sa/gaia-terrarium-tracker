@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { stabilizeStyleGuideCaptureOrigin } = require('../helpers/style-guide-capture-origin');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 async function openTheme(page, theme) {
   await page.setViewportSize({ width: 900, height: 1100 });
@@ -202,7 +203,7 @@ for (const theme of ['tropical', 'savannah', 'treebark', 'wetlands']) {
     try {
       await preview.scrollIntoViewIfNeeded();
       await expect(select).toBeFocused();
-      await expect(preview).toHaveScreenshot(`neutral-ui-${theme}.png`, { animations: 'disabled' });
+      await expectVisualComparison(preview, 'visual:neutral-ui-theme:preview', `neutral-ui-${theme}.png`, { animations: 'disabled' });
       await preview.screenshot({ path: capturePath, animations: 'disabled' });
     } finally { await captureOrigin.restore(); }
     await info.attach('approved palette preview', { path: capturePath, contentType: 'image/png' });

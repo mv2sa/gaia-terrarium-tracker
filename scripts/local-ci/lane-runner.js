@@ -107,7 +107,7 @@ function validResult(command, result) {
 }
 
 async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.stdout, runCommandImpl = spawnCommand,
-  nowImpl = Date.now, onCommandStart = () => {}, onCommandEnd = () => {} }) {
+  nowImpl = Date.now, onCommandStart = () => {}, onCommandEnd = () => {}, commandsForStageImpl = commandsForStage }) {
   const { barrier, workers, late } = lanePlan(stageOrder);
   const canonical = new Map(allCommands.map((command, index) => [command.id, index]));
   if (canonical.size !== allCommands.length) throw new Error('Duplicate command id in manifest.');
@@ -130,7 +130,7 @@ async function runLanes({ stageOrder, allCommands, cwd, envFor, out = process.st
 
   async function runStageCommands(stage, lane, { stopOnSiblingFailure }) {
     let stageFailed = false;
-    for (const command of commandsForStage(stage)) {
+    for (const command of commandsForStageImpl(stage)) {
       if (stopOnSiblingFailure && failed && !stageFailed) return false;
       const result = await runOne(command, stage, lane, !stopOnSiblingFailure);
       if (result.status !== 'pass' || result.signal) stageFailed = true;

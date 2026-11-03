@@ -67,7 +67,8 @@ describe('strict delivery command boundary', () => {
   });
   it('writes only the exact inspect pin to a new private explicit artifact', async () => {
     const output = path.join(dir, 'pin.json');
-    const inspect = jest.fn(async () => ({ ok: true, pin, acceptance: { runId: 'not-in-pin' } }));
+    const inspect = jest.fn(async () => ({ ok: true, pin, acceptance: { runId: '01234567-89ab-4cde-8f01-23456789abcd',
+      fingerprint: 'd'.repeat(64), candidateTree: pin.tree, comparisonBase: pin.baseOid } }));
     deps.createSourceDelivery.mockReturnValue({ inspect });
     expect((await runDelivery(['source', 'inspect', '--cwd', dir, '--base', 'master', '--repo', 'owner/repo', '--output', output], deps)).exitCode).toBe(0);
     expect(inspect).toHaveBeenCalledWith({ base: 'master', repo: 'owner/repo' });
@@ -376,6 +377,214 @@ describe('strict delivery command boundary', () => {
       composeFiles: ['docker-compose.yml', 'docker-compose.internal.yml'],
       runtimeObservations: mockObservations
     });
+  });
+
+  it('review-package derives accepted identity from fresh source inspection and projects no private paths', async () => {
+    const message = file('terminal-message.json', '{}', true);
+    const pinFile = file('review-pin.json', pin);
+    const identities = { reviewerIdentity: 'reviewer', reviewerSession: 'review-session', operatorIdentity: 'operator',
+      operatorSession: 'operator-session', authorIdentity: 'author', authorSession: 'author-session' };
+    const identitiesFile = file('identities.json', identities);
+    const workspace = path.join(dir, 'review-workspace');
+    const acceptance = { candidateTree: pin.tree, comparisonBase: pin.baseOid, fingerprint: 'd'.repeat(64), runId: 'fresh-run' };
+    const inspect = jest.fn(async () => ({ ok: true, pin, acceptance }));
+    deps.createSourceDelivery.mockReturnValue({ inspect });
+    const privatePath = '/private/review-artifact.json';
+    deps.packageReview = jest.fn(() => ({ ok: true, artifactPath: privatePath, descriptorPath: privatePath,
+      provenancePath: privatePath, report: 'RAW PRIVATE REVIEW', artifactSha256: 'a'.repeat(64),
+      originalTextHash: 'b'.repeat(64), reviewerIdentity: identities.reviewerIdentity,
+      reviewerSession: identities.reviewerSession, messageId: 'review-message' }));
+
+    const result = await runDelivery(['artifact', 'review-package', '--cwd', dir, '--workspace', workspace,
+      '--message', message, '--pin', pinFile, '--identities', identitiesFile], deps);
+
+    expect(result.exitCode).toBe(0);
+    expect(inspect).toHaveBeenCalledWith({ base: pin.base, repo: pin.repo });
+    expect(deps.packageReview).toHaveBeenCalledWith(expect.objectContaining({
+      workspace, terminalMessageFile: message, pin, identities,
+      accepted: { fingerprint: acceptance.fingerprint, runId: acceptance.runId }
+    }));
+    expect(JSON.stringify(result)).not.toContain(privatePath);
+    expect(JSON.stringify(result)).not.toContain('RAW PRIVATE REVIEW');
+    deps.packageReview.mockImplementation(() => { throw Object.assign(new Error('PRIVATE_CLEANUP_SENTINEL'), { cleanupUnknown: true }); });
+    const refused = await runDelivery(['artifact', 'review-package', '--cwd', dir, '--workspace', path.join(dir, 'uncertain-workspace'),
+      '--message', message, '--pin', pinFile, '--identities', identitiesFile], deps);
+    expect(refused).toMatchObject({ exitCode: 1, result: { ok: false, cleanupUnknown: true } });
+    expect(JSON.stringify(refused)).not.toContain('PRIVATE_CLEANUP_SENTINEL');
+  });
+
+  it('refuses review-package when inspection acceptance is unknown or the pin moved', async () => {
+    const message = file('terminal-message-unknown.json', '{}', true);
+    const pinFile = file('review-pin-unknown.json', pin);
+    const identitiesFile = file('identities-unknown.json', { reviewerIdentity: 'reviewer', reviewerSession: 'review-session',
+      operatorIdentity: 'operator', operatorSession: 'operator-session', authorIdentity: 'author', authorSession: 'author-session' });
+    const inspect = jest.fn(async () => ({ ok: true, pin, acceptance: { reusable: false } }));
+    deps.createSourceDelivery.mockReturnValue({ inspect });
+    deps.packageReview = jest.fn();
+    const result = await runDelivery(['artifact', 'review-package', '--cwd', dir, '--workspace', path.join(dir, 'ws'),
+      '--message', message, '--pin', pinFile, '--identities', identitiesFile], deps);
+    expect(result.exitCode).toBe(1);
+    expect(deps.packageReview).not.toHaveBeenCalled();
+  });
+
+  it('rejects unknown release-preview request fields before remote or preview factories', async () => {
+    const request = file('release-preview-invalid.json', { version: '1.2.3', revision: 'a'.repeat(40), secret: 'nope' });
+    const preview = jest.fn();
+    const remoteFactory = jest.fn();
+    const result = await runDelivery(['release', 'preview', '--cwd', dir, '--request', request], {
+      ...deps, previewRelease: preview, createReadonlyRemote: remoteFactory
+    });
+    expect(result.exitCode).toBe(2);
+    expect(preview).not.toHaveBeenCalled();
+    expect(remoteFactory).not.toHaveBeenCalled();
+  });
+
+  it('release preview composes read-only remote evidence and returns bounded public state', async () => {
+    const request = { version: '1.2.3', revision: 'd'.repeat(40), healthUrl: 'https://private.example/api/version' };
+    const requestFile = file('release-preview.json', request);
+    const remote = jest.fn(async () => ({ object: { sha: 'd'.repeat(40) } }));
+    deps.createReadonlyRemote = jest.fn(() => remote);
+    deps.previewRelease = jest.fn(async ({ version, revision, healthUrl, remote: remoteFn }) => {
+      expect(remoteFn).toBe(remote);
+      return { ok: true, version, revision, healthUrl, remoteSource: { repository: 'owner/repo', branch: 'master',
+        head: revision, containsRevision: true, rawPath: '/private/source' },
+      localTracking: { ref: 'refs/remotes/origin/master', head: revision, fresh: true }, liveTarget: null,
+      versionAvailability: { ledger: 'available', gitTag: { local: 'available', remote: 'unassessed' },
+        gitTagLocal: 'available', gitTagRemote: 'unassessed', registry: 'unassessed' },
+      observedActivity: 'none-observed', comprehensiveActivityAuthority: 'unknown', nextAction: 'inspect-blockers' };
+    });
+    const result = await runDelivery(['release', 'preview', '--request', requestFile, '--cwd', dir], deps);
+    expect(result.exitCode).toBe(0);
+    expect(deps.createReadonlyRemote).toHaveBeenCalledWith({ cwd: dir });
+    expect(deps.previewRelease).toHaveBeenCalledWith({ cwd: dir, ...request, remote });
+    expect(result.result).toMatchObject({ ok: true, readOnly: true, authority: false,
+      publicationAuthorization: false, deploymentAuthorization: false, nextAction: 'inspect-blockers' });
+    expect(JSON.stringify(result)).not.toContain('private.example');
+    expect(JSON.stringify(result)).not.toContain('/private/');
+  });
+
+  it.each(['Delivery title\n', 'Delivery title\r\n'])('normalizes one trailing title newline and preserves PR body bytes (%j)', async title => {
+    const titleFile = file('pr-title.txt', title, true);
+    const body = 'Reviewed implementation. Keep the issue open.';
+    const bodyFile = file('pr-body.txt', body, true);
+    const pinFile = file('pr-pin.json', pin);
+    const pr = jest.fn(async input => ({ ok: true, number: 12, created: true, pin: input.pin }));
+    deps.createSourceDelivery.mockReturnValue({ pr });
+    const result = await runDelivery(['source', 'pr', '--cwd', dir, '--pin', pinFile, '--title-file', titleFile,
+      '--body-file', bodyFile], deps);
+    expect(result.exitCode).toBe(0);
+    expect(pr).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delivery title', body }));
+  });
+
+  it('rejects negated GitHub closing keywords before creating a source factory', async () => {
+    const titleFile = file('negated-pr-title.txt', 'Delivery title', true);
+    const bodyFile = file('negated-pr-body.txt', 'Do not close #983 because the issue must remain open.', true);
+    const pinFile = file('negated-pr-pin.json', pin);
+    const result = await runDelivery(['source', 'pr', '--cwd', dir, '--pin', pinFile, '--title-file', titleFile,
+      '--body-file', bodyFile], deps);
+    expect(result.exitCode).toBe(2);
+    expect(deps.createSourceDelivery).not.toHaveBeenCalled();
+  });
+
+  it('passes explicit validated issue disposition without rewriting body text', async () => {
+    const titleFile = file('authorized-pr-title.txt', 'Delivery', true);
+    const body = 'Fixes #17, as authorized.\n';
+    const bodyFile = file('authorized-pr-body.txt', body, true);
+    const pinFile = file('authorized-pr-pin.json', pin);
+    const issueDisposition = { close: ['17'], keepOpen: [] };
+    const dispositionFile = file('issue-disposition.json', issueDisposition);
+    const pr = jest.fn(async () => ({ ok: true, number: 17, created: true, pin }));
+    deps.createSourceDelivery.mockReturnValue({ pr });
+    const result = await runDelivery(['source', 'pr', '--cwd', dir, '--pin', pinFile, '--title-file', titleFile,
+      '--body-file', bodyFile, '--issue-disposition', dispositionFile], deps);
+    expect(result.exitCode).toBe(0);
+    expect(pr).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delivery', body, issueDisposition }));
+  });
+
+  it('passes only an explicit 64-hex admin evidence selector through source inspection', async () => {
+    const adminEvidence = 'a'.repeat(64);
+    const inspect = jest.fn(async () => ({ ok: true, pin, acceptance: { runId: '01234567-89ab-4cde-8f01-23456789abcd',
+      fingerprint: 'b'.repeat(64), candidateTree: pin.tree, comparisonBase: pin.baseOid,
+      policy: 'release-reservation-v1', receiptId: adminEvidence } }));
+    deps.createSourceDelivery.mockReturnValue({ inspect });
+    const result = await runDelivery(['source', 'inspect', '--cwd', dir, '--admin-evidence', adminEvidence], deps);
+    expect(result.exitCode).toBe(0);
+    expect(inspect).toHaveBeenCalledWith({ adminEvidence });
+    expect(result.result.acceptance).toEqual({ runId: '01234567-89ab-4cde-8f01-23456789abcd',
+      fingerprint: 'b'.repeat(64), candidateTree: pin.tree, comparisonBase: pin.baseOid,
+      policy: 'release-reservation-v1', receiptId: adminEvidence });
+  });
+
+  it('rejects invalid explicit admin evidence before constructing source services', async () => {
+    const result = await runDelivery(['source', 'inspect', '--cwd', dir, '--admin-evidence', 'not-an-id'], deps);
+    expect(result.exitCode).toBe(2);
+    expect(deps.createSourceDelivery).not.toHaveBeenCalled();
+  });
+
+  it('admin anchor export composes a repository-bound read-only adapter and projects no paths', async () => {
+    const artifact = { version: 1, policy: 'local-independent-v1', status: 'terminal', disposition: 'approve', report: 'Independent review.',
+      repo: pin.repo, head: pin.head, tree: pin.tree, baseOid: pin.baseOid, fingerprint: 'd'.repeat(64), runId: 'review-run',
+      reviewerIdentity: 'reviewer', reviewerSession: 'review-session', operatorIdentity: 'operator', operatorSession: 'operator-session',
+      authorIdentity: 'author', authorSession: 'author-session' };
+    const artifactRaw = JSON.stringify(artifact);
+    const artifactPath = file('anchor-review-artifact.json', artifactRaw, true);
+    const localReview = file('anchor-local-review.json', { artifactPath,
+      artifactSha256: require('crypto').createHash('sha256').update(artifactRaw).digest('hex'), reviewerIdentity: 'reviewer',
+      reviewerSession: 'review-session', operatorSession: 'operator-session', authorSession: 'author-session' });
+    const inspect = jest.fn(async () => ({ ok: true, pin }));
+    const remote = jest.fn();
+    deps.createSourceDelivery.mockReturnValue({ inspect });
+    deps.createReadonlyRemote = jest.fn(() => remote);
+    deps.exportAnchor = jest.fn(async () => ({ anchorId: 'a'.repeat(64), authority: false,
+      output: '/private/anchor.json', rawAnchor: 'SECRET' }));
+    const output = path.join(dir, 'anchor-export.json');
+    const result = await runDelivery(['admin', 'anchor-export', '--cwd', dir, '--operation-id', '1'.repeat(32),
+      '--local-review', localReview, '--output', output], deps);
+    expect(result).toEqual({ exitCode: 0, result: { ok: true, readOnly: false, authority: false, anchorId: 'a'.repeat(64) } });
+    expect(inspect).toHaveBeenCalledWith({ base: 'master' });
+    expect(deps.createReadonlyRemote).toHaveBeenCalledWith({ cwd: dir, repository: pin.repo, allowHistorical: true });
+    expect(deps.exportAnchor).toHaveBeenCalledWith(expect.objectContaining({ cwd: dir, mergeOperationId: '1'.repeat(32),
+      review: expect.objectContaining({ artifactPath, reviewerIdentity: 'reviewer' }), output, readRemote: remote }));
+    expect(JSON.stringify(result)).not.toContain('SECRET');
+  });
+
+  it('admin anchor import and supervised validation dispatch only validated private/bounded inputs', async () => {
+    const importFile = file('registered-anchor.json', '{}', true);
+    deps.importAnchor = jest.fn(async () => ({ anchorId: 'b'.repeat(64), authority: false, path: '/private/anchor' }));
+    const imported = await runDelivery(['admin', 'anchor-import', '--cwd', dir, '--input', importFile], deps);
+    expect(imported).toEqual({ exitCode: 0, result: { ok: true, readOnly: true, authority: false, anchorId: 'b'.repeat(64) } });
+    expect(deps.importAnchor).toHaveBeenCalledWith({ cwd: dir, input: importFile });
+
+    deps.adminValidate = jest.fn(async options => ({ ok: false, error: 'PRIVATE VALIDATION REPORT', path: '/private/report' }));
+    const rejected = await runDelivery(['admin', 'validate', '--cwd', dir, '--class', 'release-reservation-v1',
+      '--anchor', 'c'.repeat(64), '--scratch-parent', dir], deps);
+    expect(rejected.exitCode).toBe(1);
+    expect(deps.adminValidate).toHaveBeenCalledWith({ cwd: dir, acceptanceClass: 'release-reservation-v1',
+      anchorId: 'c'.repeat(64), scratchParent: dir }, expect.objectContaining({ env: {} }));
+    expect(JSON.stringify(rejected)).not.toContain('PRIVATE');
+    expect(JSON.stringify(rejected)).not.toContain('/private/');
+  });
+
+  it('checkout prepare is explicit and projects bounded readiness without invoking doctor', async () => {
+    deps.prepareCheckout = jest.fn(async () => ({ ok: true, hooks: { status: 'ready', hooksPath: '/private/path', verified: true },
+      dependencies: { status: 'missing', localNodeModules: false, action: '/private/path' } }));
+    const result = await runDelivery(['checkout', 'prepare', '--cwd', dir], deps);
+    expect(result).toEqual({ exitCode: 0, result: { ok: true, readOnly: false, authority: false,
+      hooks: { status: 'ready', verified: true },
+      dependencies: { status: 'missing', localNodeModules: false } } });
+    expect(deps.prepareCheckout).toHaveBeenCalledWith({ cwd: dir });
+    expect(deps.inspectDoctor).not.toHaveBeenCalled();
+  });
+
+  it('checkout prepare exposes only allowlisted hook refusal and truthful mutation uncertainty', async () => {
+    deps.prepareCheckout = jest.fn(async () => { throw Object.assign(new Error('SECRET /private/hooks'),
+      { code: 'HOOK_WIRING_INVALID', preparationState: 'partial-or-uncertain' }); });
+    const result = await runDelivery(['checkout', 'prepare', '--cwd', dir], deps);
+    expect(result).toEqual({ exitCode: 1, result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED', readOnly: false,
+      authority: false, error: { category: 'local-state', code: 'HOOK_WIRING_INVALID' },
+      preparationState: 'partial-or-uncertain' } });
+    expect(JSON.stringify(result)).not.toContain('SECRET');
+    expect(JSON.stringify(result)).not.toContain('/private/');
   });
 
   it('stdoutsecretfailure sanitized publicCLI: output never leaks raw stderr, private paths, or secrets', async () => {

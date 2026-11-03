@@ -66,6 +66,45 @@ not prove descendants stopped. Missing/malformed evidence remains explicit unkno
 This command makes interrupted execution queryable; it does not promise notifications after every
 supervisor disappears. It does not modify the external agent/session runtime or its safety pauses.
 
+## Diagnostic execution and failure evidence
+
+The fixed `preflight` and task-aware `delivery ready` commands share the existing snapshot runner and
+the worktree's non-reclaiming gate exclusion. They do not read, replace, revoke or publish a full-gate
+receipt, rewrite the last full-run observation, or take ownership of conventional coverage output.
+Admitted consumers must terminate before snapshot traversal or deletion and exclusion release.
+Unknown termination preserves ownership and reports uncertainty rather than guessing from silence.
+
+Candidate Git subprocesses use the fixed positional `umask 022; exec "$@"` child trampoline.
+Materialized code and Git metadata must not become group-writable when the caller uses mask `0002`;
+the caller's mask and existing source/dependency permissions remain unchanged. No argument is
+interpolated as shell source, and no existing ancestor or live data root is chmodded.
+
+Readiness derives its profile from the pinned candidate/base. Its full cheap barrier precedes selected
+heavy lanes; worker profile metadata and exact outcomes must agree with the parent selection. Unknown
+impact cannot become green through omitted metadata. Late cancellation, including during final
+recapture, never returns success. Every result retains `authority:false`, `fullRun:false`,
+`receiptPublished:false` and `fullGateRequired:true`, with selected and omitted work disclosed.
+
+Failures retain fixed bounded private evidence slots under the worktree Git directory. Summaries
+derive command IDs and reproduction arguments from trusted policy, distinguish failed/not-started/
+infrastructure-unknown work, and bind to the run and candidate. Native test details contain approved
+relative file identities and pseudonymous case IDs only, never raw titles, exceptions, fixtures or
+environment values. Bounded case/file projections disclose omitted counts instead of discarding a
+large legitimate failure report. Failed export preserves prior evidence and discloses uncertainty.
+
+## Declared and executed visual comparisons
+
+The visual registry declares stable case, owning spec and command identities. Source graph inspection
+follows bounded local helpers and rejects raw comparison bypasses without counting implementation
+tokens. Runtime wrappers preserve the actual hard/soft Playwright matcher arguments and record only
+completed comparisons. Native reporter records are validated against the owning test and project.
+
+Each canonical visual command requires its complete declared inventory; canonical browser selections
+require zero comparisons. Explicit focused selections are diagnostic and report incomplete inventory.
+Default all-tests grep is not a focused selection. Private command reports belong to the executing
+checkout, so nested proofs cannot overwrite a parent's report. Missing, duplicate, malformed or failed
+comparison evidence and report-retention failure cannot turn a passing command into acceptance.
+
 ## Passive installation readiness
 
 ```sh

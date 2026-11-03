@@ -7,6 +7,72 @@ const { execFileSync } = require('child_process');
 const { runDelivery } = require('../scripts/delivery/cli');
 const { operation, sourceFactory } = require('../scripts/delivery/cli-process');
 const { verifyInstalledRepositoryHook, normalizeReviewAssertions, reviewAssertionsToEnv } = require('../scripts/delivery/source-hook');
+const { HOOK_CODES } = require('../scripts/delivery/hook-readiness');
+
+function setupCompleteRepositoryHookFixture(directory) {
+  const gitEnv = {
+    PATH: '/usr/bin:/bin',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    LC_ALL: 'C'
+  };
+  execFileSync('/usr/bin/git', ['config', '--local', 'core.hooksPath', '.husky/_'], {
+    cwd: directory,
+    env: gitEnv,
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  const huskyDir = path.join(directory, '.husky');
+  const generatedDir = path.join(huskyDir, '_');
+  fs.mkdirSync(generatedDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(huskyDir, 0o700);
+  fs.chmodSync(generatedDir, 0o700);
+
+  const installedBridge = path.join(path.dirname(require.resolve('husky')), 'husky');
+  fs.copyFileSync(installedBridge, path.join(generatedDir, 'h'));
+  fs.chmodSync(path.join(generatedDir, 'h'), 0o600);
+  const shim = '#!/usr/bin/env sh\n. "$(dirname "$0")/h"\n';
+  for (const name of ['pre-commit', 'pre-push']) {
+    fs.writeFileSync(path.join(generatedDir, name), shim, { mode: 0o700 });
+    fs.chmodSync(path.join(generatedDir, name), 0o700);
+  }
+
+  const localCiDir = path.join(directory, 'scripts/local-ci');
+  const deliveryDir = path.join(directory, 'scripts/delivery');
+  fs.mkdirSync(localCiDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(deliveryDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(directory, 'scripts'), 0o700);
+  fs.chmodSync(localCiDir, 0o700);
+  fs.chmodSync(deliveryDir, 0o700);
+
+  fs.writeFileSync(path.join(huskyDir, 'pre-commit'), '#!/bin/sh\nnode scripts/local-ci/commit-checks.js "$@"\n', { mode: 0o644 });
+  fs.chmodSync(path.join(huskyDir, 'pre-commit'), 0o644);
+  fs.writeFileSync(path.join(huskyDir, 'pre-push'), '#!/bin/sh\nnode scripts/local-ci/pre-push.js "$@"\n', { mode: 0o644 });
+  fs.chmodSync(path.join(huskyDir, 'pre-push'), 0o644);
+
+  fs.writeFileSync(path.join(localCiDir, 'commit-checks.js'), 'module.exports = {};\n', { mode: 0o644 });
+  fs.writeFileSync(path.join(localCiDir, 'pre-push.js'), 'function runPrePush() {}\nmodule.exports = { runPrePush };\n', { mode: 0o644 });
+  fs.writeFileSync(path.join(deliveryDir, 'delivery-hook-entry.js'), 'module.exports = {};\n', { mode: 0o644 });
+  for (const modulePath of [
+    path.join(localCiDir, 'commit-checks.js'),
+    path.join(localCiDir, 'pre-push.js'),
+    path.join(deliveryDir, 'delivery-hook-entry.js')
+  ]) {
+    fs.chmodSync(modulePath, 0o644);
+  }
+}
+
+function expectHookFailureCode(verify, expectedCode) {
+  let caught;
+  try {
+    verify();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(Error);
+  expect(caught.code).toBe(expectedCode);
+}
 
 describe('delivery public pipeline integration', () => {
   let root;
@@ -115,85 +181,65 @@ describe('delivery public pipeline integration', () => {
       }
     };
 
-    it('refuses missing repository hook before mutation', () => {
-      expect(() => verifyInstalledRepositoryHook({ cwd: root, fsImpl: safeFs })).toThrow(/Repository pre-push hook (?:disabled or )?not installed/);
+    it('refuses a missing repository hook before mutation', () => {
+      setupCompleteRepositoryHookFixture(root);
+      const hookPath = path.join(root, '.husky/pre-push');
+      fs.unlinkSync(hookPath);
+      const preCommitBefore = fs.readFileSync(path.join(root, '.husky/pre-commit'));
+      const shimBefore = fs.readFileSync(path.join(root, '.husky/_/pre-push'));
+
+      expectHookFailureCode(
+        () => verifyInstalledRepositoryHook({ cwd: root, fsImpl: safeFs }),
+        HOOK_CODES.MISSING
+      );
+
+      expect(fs.existsSync(hookPath)).toBe(false);
+      expect(fs.readFileSync(path.join(root, '.husky/pre-commit'))).toEqual(preCommitBefore);
+      expect(fs.readFileSync(path.join(root, '.husky/_/pre-push'))).toEqual(shimBefore);
     });
 
-    it('refuses hook with world-writable permissions', () => {
-      execFileSync('/usr/bin/git', ['config', 'core.hooksPath', '.husky/_'], { cwd: root });
-      const hookDir = path.join(root, '.husky');
-      fs.mkdirSync(hookDir, { mode: 0o755 });
-      fs.chmodSync(hookDir, 0o755);
-      const shimDir = path.join(hookDir, '_');
-      fs.mkdirSync(shimDir, { mode: 0o755 });
-      fs.chmodSync(shimDir, 0o755);
-      fs.writeFileSync(path.join(shimDir, 'h'), '#!/bin/sh\n', { mode: 0o755 });
-      fs.chmodSync(path.join(shimDir, 'h'), 0o755);
-      fs.writeFileSync(path.join(shimDir, 'pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
-      fs.chmodSync(path.join(shimDir, 'pre-push'), 0o755);
-      const scriptDir = path.join(root, 'scripts/local-ci');
-      fs.mkdirSync(scriptDir, { recursive: true, mode: 0o755 });
-      fs.chmodSync(path.join(root, 'scripts'), 0o755);
-      fs.chmodSync(scriptDir, 0o755);
-      const scriptFile = path.join(scriptDir, 'pre-push.js');
-      fs.writeFileSync(scriptFile, 'module.exports = { runPrePush: () => {} };\n', { mode: 0o644 });
-      fs.chmodSync(scriptFile, 0o644);
+    it('refuses an otherwise valid hook body with world-writable permissions', () => {
+      setupCompleteRepositoryHookFixture(root);
+      const hookPath = path.join(root, '.husky/pre-push');
+      const bodyBefore = fs.readFileSync(hookPath);
+      fs.chmodSync(hookPath, 0o666);
 
-      const hookPath = path.join(hookDir, 'pre-push');
-      fs.writeFileSync(hookPath, '#!/bin/sh\nnode scripts/local-ci/pre-push.js\n');
-      fs.chmodSync(hookPath, 0o777);
-
-      expect(() => verifyInstalledRepositoryHook({ cwd: root, fsImpl: safeFs })).toThrow(/Unsafe hook path permissions/);
+      expectHookFailureCode(
+        () => verifyInstalledRepositoryHook({ cwd: root, fsImpl: safeFs }),
+        HOOK_CODES.MODE_UNSAFE
+      );
+      expect(fs.readFileSync(hookPath)).toEqual(bodyBefore);
+      expect(fs.statSync(hookPath).mode & 0o777).toBe(0o666);
     });
 
     it('refuses disabled hook containing exit 0 stub', () => {
-      execFileSync('/usr/bin/git', ['config', 'core.hooksPath', '.husky/_'], { cwd: root });
-      const hookDir = path.join(root, '.husky');
-      fs.mkdirSync(hookDir, { mode: 0o755 });
-      fs.chmodSync(hookDir, 0o755);
-      const shimDir = path.join(hookDir, '_');
-      fs.mkdirSync(shimDir, { mode: 0o755 });
-      fs.chmodSync(shimDir, 0o755);
-      fs.writeFileSync(path.join(shimDir, 'h'), '#!/bin/sh\n', { mode: 0o755 });
-      fs.chmodSync(path.join(shimDir, 'h'), 0o755);
-      fs.writeFileSync(path.join(shimDir, 'pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
-      fs.chmodSync(path.join(shimDir, 'pre-push'), 0o755);
-      const scriptDir = path.join(root, 'scripts/local-ci');
-      fs.mkdirSync(scriptDir, { recursive: true, mode: 0o755 });
-      fs.chmodSync(path.join(root, 'scripts'), 0o755);
-      fs.chmodSync(scriptDir, 0o755);
-      const scriptFile = path.join(scriptDir, 'pre-push.js');
-      fs.writeFileSync(scriptFile, 'module.exports = { runPrePush: () => {} };\n', { mode: 0o644 });
-      fs.chmodSync(scriptFile, 0o644);
+      setupCompleteRepositoryHookFixture(root);
+      const hookPath = path.join(root, '.husky/pre-push');
+      const stub = '#!/bin/sh\nexit 0\n';
+      fs.writeFileSync(hookPath, stub, { mode: 0o644 });
+      fs.chmodSync(hookPath, 0o644);
 
-      const hookPath = path.join(hookDir, 'pre-push');
-      fs.writeFileSync(hookPath, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-
-      expect(() => verifyInstalledRepositoryHook({ cwd: root, fsImpl: safeFs })).toThrow(/disabled/);
+      expectHookFailureCode(
+        () => verifyInstalledRepositoryHook({ cwd: root, fsImpl: safeFs }),
+        HOOK_CODES.WIRING_INVALID
+      );
+      expect(fs.readFileSync(hookPath, 'utf8')).toBe(stub);
+      expect(fs.statSync(hookPath).mode & 0o777).toBe(0o644);
     });
 
     it('verifies valid installed hook and normalizes design assertion', () => {
-      execFileSync('/usr/bin/git', ['config', 'core.hooksPath', '.husky/_'], { cwd: root });
+      setupCompleteRepositoryHookFixture(root);
       const hookDir = path.join(root, '.husky');
-      fs.mkdirSync(hookDir, { mode: 0o755 });
-      fs.chmodSync(hookDir, 0o755);
       const shimDir = path.join(hookDir, '_');
-      fs.mkdirSync(shimDir, { mode: 0o755 });
-      fs.chmodSync(shimDir, 0o755);
-      fs.writeFileSync(path.join(shimDir, 'h'), '#!/bin/sh\n', { mode: 0o755 });
-      fs.chmodSync(path.join(shimDir, 'h'), 0o755);
-      fs.writeFileSync(path.join(shimDir, 'pre-push'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
-      fs.chmodSync(path.join(shimDir, 'pre-push'), 0o755);
       const hookPath = path.join(hookDir, 'pre-push');
-      fs.writeFileSync(hookPath, '#!/bin/sh\nexec node scripts/local-ci/pre-push.js "$@"\n', { mode: 0o755 });
-      fs.chmodSync(hookPath, 0o755);
-      const scriptDir = path.join(root, 'scripts/local-ci');
-      fs.mkdirSync(scriptDir, { recursive: true, mode: 0o755 });
-      fs.chmodSync(path.join(root, 'scripts'), 0o755);
-      fs.chmodSync(scriptDir, 0o755);
-      const scriptFile = path.join(scriptDir, 'pre-push.js');
-      fs.writeFileSync(scriptFile, 'module.exports = { runPrePush: () => {} };\n', { mode: 0o644 });
-      fs.chmodSync(scriptFile, 0o644);
+
+      expect(fs.statSync(path.join(shimDir, 'h')).mode & 0o777).toBe(0o600);
+      expect(fs.statSync(path.join(shimDir, 'pre-push')).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(hookPath).mode & 0o777).toBe(0o644);
+      expect(fs.statSync(path.join(hookDir, 'pre-commit')).mode & 0o777).toBe(0o644);
+      expect(fs.existsSync(path.join(root, 'scripts/local-ci/commit-checks.js'))).toBe(true);
+      expect(fs.existsSync(path.join(root, 'scripts/local-ci/pre-push.js'))).toBe(true);
+      expect(fs.existsSync(path.join(root, 'scripts/delivery/delivery-hook-entry.js'))).toBe(true);
 
       const verified = verifyInstalledRepositoryHook({ cwd: root, fsImpl: safeFs });
       expect(verified).toMatchObject({ hookPath: path.resolve(hookPath), verified: true });

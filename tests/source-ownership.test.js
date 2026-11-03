@@ -33,7 +33,14 @@ const DELIVERY_EXECUTION_ALIASES = Object.freeze({
   'scripts/delivery/source-hook.js': ['exec'],
   'scripts/delivery/change-impact.js': ['execFileSync'],
   'scripts/delivery/delivery-hook-entry.js': [],
-  'scripts/delivery/deploy-readiness-docker.js': ['execFilePromisified']
+  'scripts/delivery/deploy-readiness-docker.js': ['execFilePromisified'],
+  'scripts/delivery/admin-anchor.js': ['execFileSync'],
+  'scripts/delivery/admin-store.js': ['gitImpl'],
+  'scripts/delivery/admin-acceptance-private.js': ['execFileSync', 'spawnSyncImpl'],
+  'scripts/delivery/hook-readiness.js': ['run', 'execFileSync'],
+  'scripts/delivery/checkout-prepare.js': ['spawnSync', 'execFileSync'],
+  'scripts/delivery/release-preview.js': ['exec'],
+  'scripts/local-ci/admin-profile.js': ['spawn']
 });
 
 function tempDir() {
@@ -162,7 +169,8 @@ describe('executable source ownership', () => {
       const relative = path.relative(ROOT, file).split(path.sep).join('/');
       if (calls.length) discovered.set(relative, calls.length);
       for (const call of calls) {
-        expect(EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === relative && call.startsWith(item.invocation))).toHaveLength(1);
+        const matches = EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === relative && call.startsWith(item.invocation));
+        if (matches.length !== 1) throw new Error(`Expected one source-ownership entry for ${relative}: ${call}; found ${matches.length}.`);
       }
     }
     const pythonFiles = walk(path.join(ROOT, 'scripts'), file => file.endsWith('.py'));
@@ -179,7 +187,8 @@ describe('executable source ownership', () => {
     const inventoried = new Map();
     for (const item of EXECUTION_SOURCE_INVENTORY) {
       inventoried.set(item.callsite, (inventoried.get(item.callsite) || 0) + 1);
-      expect(executionCalls(path.join(ROOT, item.callsite)).filter(call => call.startsWith(item.invocation))).toHaveLength(1);
+      const matches = executionCalls(path.join(ROOT, item.callsite)).filter(call => call.startsWith(item.invocation));
+      if (matches.length !== 1) throw new Error(`Inventory entry ${item.id} does not match exactly one discovered call; found ${matches.length}.`);
       expect(fs.existsSync(path.join(ROOT, item.source))).toBe(true);
     }
     expect([...discovered.entries()].sort()).toEqual([...inventoried.entries()].sort());
@@ -242,7 +251,27 @@ describe('executable source ownership', () => {
       ['delivery-change-impact-git', 'scripts/delivery/change-impact.js', ['git'], 'approved-platform-executable'],
       ['delivery-deploy-readiness-docker', 'scripts/delivery/deploy-readiness-docker.js', ['docker'], 'approved-platform-executable'],
       ['local-ci-delivery-preflight-child', 'scripts/local-ci/delivery-preflight-profile.js', ['node'], 'repository-inline-source'],
-      ['local-ci-jest-instrumented-diagnostic', 'scripts/local-ci/node-tests.js', ['node'], 'approved-tool-dependency']
+      ['local-ci-jest-instrumented-diagnostic', 'scripts/local-ci/node-tests.js', ['node'], 'approved-tool-dependency'],
+      ['delivery-admin-anchor-git', 'scripts/delivery/admin-anchor.js', ['git'], 'approved-platform-executable'],
+      ['delivery-admin-store-common-dir', 'scripts/delivery/admin-store.js', ['git'], 'approved-platform-executable'],
+      ['delivery-admin-private-git-text', 'scripts/delivery/admin-acceptance-private.js', ['git'], 'approved-platform-executable'],
+      ['delivery-admin-private-git-buffer', 'scripts/delivery/admin-acceptance-private.js', ['git'], 'approved-platform-executable'],
+      ['delivery-admin-availability-transport', 'scripts/delivery/admin-acceptance-private.js', ['git', 'docker'], 'approved-platform-executable'],
+      ['delivery-hook-readiness-injected-git', 'scripts/delivery/hook-readiness.js', ['git'], 'approved-platform-executable'],
+      ['delivery-hook-readiness-run-git', 'scripts/delivery/hook-readiness.js', ['git'], 'approved-platform-executable'],
+      ['delivery-hook-readiness-default-git', 'scripts/delivery/hook-readiness.js', ['git'], 'approved-platform-executable'],
+      ['delivery-checkout-hooks-query', 'scripts/delivery/checkout-prepare.js', ['git'], 'approved-platform-executable'],
+      ['delivery-checkout-repository-top-level', 'scripts/delivery/checkout-prepare.js', ['git'], 'approved-platform-executable'],
+      ['delivery-checkout-repository-git-dir', 'scripts/delivery/checkout-prepare.js', ['git'], 'approved-platform-executable'],
+      ['delivery-checkout-repository-common-dir', 'scripts/delivery/checkout-prepare.js', ['git'], 'approved-platform-executable'],
+      ['delivery-checkout-config-query', 'scripts/delivery/checkout-prepare.js', ['git'], 'approved-platform-executable'],
+      ['delivery-checkout-husky-shell', 'scripts/delivery/checkout-prepare.js', ['sh'], 'approved-platform-executable'],
+      ['delivery-checkout-set-hooks-path', 'scripts/delivery/checkout-prepare.js', ['git'], 'approved-platform-executable'],
+      ['delivery-release-preview-git-query', 'scripts/delivery/release-preview.js', ['git'], 'approved-platform-executable'],
+      ['delivery-release-preview-git-commit-existence', 'scripts/delivery/release-preview.js', ['git'], 'approved-platform-executable'],
+      ['delivery-release-preview-target-commit-existence', 'scripts/delivery/release-preview.js', ['git'], 'approved-platform-executable'],
+      ['delivery-release-preview-ancestor-query', 'scripts/delivery/release-preview.js', ['git'], 'approved-platform-executable'],
+      ['local-ci-admin-profile', 'scripts/local-ci/admin-profile.js', ['git', 'node', 'npm'], 'approved-platform-executable']
     ];
     for (const [id, callsite, approvedExecutables, classification] of entries) {
       const items = EXECUTION_SOURCE_INVENTORY.filter(item => item.id === id);
@@ -268,6 +297,24 @@ describe('executable source ownership', () => {
       '\nfunction unregisteredDiagnostic() { spawn(dynamicExecutable, dynamicArguments); }');
     expect(extra.at(-1)).toBe('unregisteredDiagnostic: spawn(dynamicExecutable, dynamicArguments)');
     expect(EXECUTION_SOURCE_INVENTORY.filter(item => item.callsite === 'scripts/local-ci/node-tests.js' && extra.at(-1).startsWith(item.invocation))).toEqual([]);
+  });
+
+  test('candidate Git has one exact fixed-shell umask boundary and approved executable chain', () => {
+    const item = EXECUTION_SOURCE_INVENTORY.find(entry => entry.id === 'local-ci-candidate-git');
+    expect(item).toMatchObject({
+      callsite: 'scripts/local-ci/candidate-inputs.js',
+      invocation: "execFileSync('/bin/sh', ['-c', 'umask 022; exec \"$@\"', 'candidate-git', '/usr/bin/git'",
+      source: 'scripts/local-ci/candidate-inputs.js',
+      approvedExecutables: ['sh', 'git'],
+      classification: 'approved-platform-executable'
+    });
+    expect(item.target).toMatch(/only to the fixed Git child/);
+    expect(REPOSITORY_OPERATIONAL_TARGETS).toContain(item.callsite);
+    expect(javascriptExecutionCalls(path.join(ROOT, item.callsite))
+      .filter(call => call.startsWith(item.invocation))).toHaveLength(1);
+    expect(assertExecutionSourceInventory({ repositoryRoot: ROOT, path, inventory: [item], operationalTargets: [] })).toBe(true);
+    expect(() => assertExecutionSourceInventory({ repositoryRoot: ROOT, path, inventory: [item],
+      operationalTargets: [], dataRoots: [path.join(ROOT, 'scripts/local-ci')] })).toThrow('data root');
   });
 
   test('rejects unapproved executables and repository sources outside ownership boundaries', () => {

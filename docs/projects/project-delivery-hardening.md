@@ -1,12 +1,12 @@
 ---
 project: "Delivery Lifecycle Hardening"
 description: "Durable source reconciliation, supervised execution and production-shaped delivery diagnostics."
-status: active
-availability: "partial"
-availability_note: "Implemented and reviewed on the delivery branch; controlled preflight passes. Final full-gate acceptance and merge remain pending."
-current: "Integrated security review, instrumented preflight and test-hygiene qualification complete; final exact-candidate full gate pending."
-next: "Run the frozen candidate's full gate, retain exact-head review, deliver and verify the PR merge, then clean the owned lane."
-updated: "2026-10-31"
+status: complete
+availability: "current"
+availability_note: "Durable source reconciliation, foreground supervision and controlled preflight are merged; exact historical delivery evidence is retained."
+current: "PR 1020 merged at 2ec8189f; retained exact-gate and terminal-review bindings match its verified source and squash-merge tree."
+next: "Use the merged tooling; delivery-reliability improvements are tracked separately and do not alter this historical acceptance."
+updated: "2026-11-03"
 ---
 
 # Delivery Lifecycle Hardening
@@ -70,7 +70,7 @@ configuration or model-routing edit is authorized. Existing operational holds re
 - [x] Integrate durable source mutations and shared authoritative postchecks.
 - [x] Add controlled diagnostic preflight with real receipt and instrumentation boundaries.
 - [x] Reconcile focused failure-injection evidence and independent security/integration review.
-- [ ] Deliver the frozen exact-gated candidate, verify the merge and clean the owned lane safely.
+- [x] Deliver the frozen exact-gated candidate, verify the merge and clean the owned lane safely.
 
 ## Ownership and evidence
 
@@ -155,3 +155,24 @@ in 116.15 seconds, with snapshot/origin verification and owned cleanup complete.
 was published. Test-only event-driven waits subsequently removed six new hygiene findings while
 preserving all 246 inherited findings; the parent independently passed hygiene and 163 focused
 native-process/handoff tests. Production code is frozen for final authoritative acceptance.
+
+## Reconciled delivery evidence (2026-11-03)
+
+The earlier pending frontmatter was stale. GitHub confirms PR 1020 merged on 2026-10-31 as
+`2ec8189fb8d3a51a59efb44689001d70d0b740ef`. Local immutable objects independently confirm that
+its one parent is `ce6d8a4099fd235d3f5d9714567dcb4590cd258e` and its tree
+`b537838880a883273233dbc9a5647eba6b269ff2` equals reviewed source head
+`2f07bf27a029894b2adc678c41885e0824da09af` exactly.
+
+The retained private delivery summary and terminal independent-review artifact agree on full-gate
+run `d4bf0122-c598-4c3f-8897-268cdaac885a`, fingerprint
+`cb3e60f5bee5eb2d85e1bd936689cd5d7756c3906632392a99f441551553b3c0`, that exact head/tree/base,
+and terminal approval. Rehashing the actual artifact reproduces descriptor digest
+`a4dff2e7122b08f058f6724d5bfa5499300aa2429f3ff452ddc53c5332a7acd0`. The PR's retained
+verification record reports all 42 then-current commands passed; this is historical acceptance,
+not a receipt for later source changes or a statement that the current manifest still has 42 commands.
+
+The owned feature worktree and branch are absent from the current worktree/branch inventory.
+The primary checkout's unrelated splash-test bytes still match the preserved delivery fingerprint.
+No old operation was replayed, no acceptance receipt was edited or republished, and no application
+deployment was performed to reconcile this documentation.

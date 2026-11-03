@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const { preserveCaptureOrigin, captureOriginEvidence } = require('./style-guide-capture');
+const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // Retain each unchanged clip's baseline phase, including the 867ab98e 390px origin.
 for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['390', 390, 844, 42 / 64], ['320', 320, 760, 51 / 64]]) {
@@ -13,7 +14,7 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['39
     await page.goto('/style-guide', { waitUntil: 'networkidle' });
     const section = page.locator('[aria-labelledby="sg-day-notes-title"]');
     const capture = await preserveCaptureOrigin(section, phase);
-    await expect(section).toHaveScreenshot(`day-notes-examples-${name}.png`, { animations: 'disabled' });
+    await expectVisualComparison(section, 'visual:resident-notes-day-timeline:section', `day-notes-examples-${name}.png`, { animations: 'disabled' });
     await captureOriginEvidence(section, `day-notes-examples-${name}`, info, capture.geometry);
     await capture.restore();
     for (const state of ['general', 'resident', 'error', 'unavailable-history', 'retry']) {
@@ -50,7 +51,7 @@ for (const [name, width, height, phase] of [['desktop', 1280, 900, 6 / 64], ['39
       if (state === 'unavailable-history') { await expect(modal.locator('#btn-save-note')).toBeDisabled(); await expect(modal.getByRole('button', { name: 'Reload', exact: true })).toBeVisible(); }
       if (state === 'retry') { await expect(modal.locator('#btn-save-note')).toBeEnabled(); await expect(modal.locator('#btn-save-note')).toHaveText('Retry same note'); }
       await expect(modal.locator('.caretaker-modal-actions')).toBeInViewport();
-      await expect(modal).toHaveScreenshot(`caretaker-${state}-${name}.png`, { animations: 'disabled' });
+      await expectVisualComparison(modal, 'visual:resident-notes-day-timeline:dialog-modal', `caretaker-${state}-${name}.png`, { animations: 'disabled' });
       if (state === 'resident') await page.screenshot({ path: info.outputPath(`polish-notes-caretaker-${name}.png`), animations: 'disabled' });
     }
   });

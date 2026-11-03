@@ -3,14 +3,17 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const os = require('os');
 const { execFileSync } = require('child_process');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-write');
 const { normalizeReviewAssertions, reviewAssertionsToEnv } = require('./review-assertions');
+const { validateHookReadiness } = require('./hook-readiness');
+const { ADMIN_CLASSES } = require('./admin-change-policy');
 
 const DESCRIPTOR_KEYS = Object.freeze(['version', 'operationId', 'requestIdentity', 'destination', 'branch', 'head', 'tree', 'base',
   'baseOid', 'runId', 'fingerprint', 'expectedRemoteOid', 'designReviewed', 'witnessPath']);
 const WITNESS_KEYS = ['operationId', 'requestIdentity', 'destination', 'head', 'tree', 'baseOid', 'runId', 'fingerprint', 'witnessedAt', 'checksum'];
+const ADMIN_DESCRIPTOR_KEYS = Object.freeze([...DESCRIPTOR_KEYS, 'acceptanceClass', 'evidenceId']);
+const ADMIN_WITNESS_KEYS = Object.freeze([...WITNESS_KEYS.slice(0, -2), 'version', 'acceptanceClass', 'evidenceId', ...WITNESS_KEYS.slice(-2)]);
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const SHA = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -19,6 +22,9 @@ const ENV = Object.freeze({ PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOC
 function refuse(message, category = 'local-state') { throw Object.assign(new Error(message), { sourceCategory: category }); }
 function posixQuote(value) { return "'" + String(value).replace(/'/g, "'\\''") + "'"; }
 function exactKeys(value, keys) { return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join(',') === [...keys].sort().join(','); }
+function isAdminAcceptance(value) {
+  return Boolean(value && (Object.hasOwn(value, 'policy') || Object.hasOwn(value, 'receiptId')));
+}
 function git(cwd, args, exec = execFileSync) {
   return String(exec('/usr/bin/git', args, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 })).trim();
 }
@@ -61,36 +67,24 @@ function writeExclusive(file, bytes, mode, io) {
   catch (error) { try { io.unlinkSync(temporary); } catch (_) {} throw error; }
 }
 function validateDescriptor(value) {
-  if (!exactKeys(value, DESCRIPTOR_KEYS) || value.version !== 1 || !/^[a-f0-9]{32}$/.test(value.operationId) ||
+  const admin = value?.version === 2;
+  const keys = admin ? ADMIN_DESCRIPTOR_KEYS : DESCRIPTOR_KEYS;
+  if (!exactKeys(value, keys) || value.version !== (admin ? 2 : 1) || !/^[a-f0-9]{32}$/.test(value.operationId) ||
       !SHA.test(value.requestIdentity) || !SHA.test(value.fingerprint) || !ID.test(value.runId) ||
       ![value.head, value.tree, value.baseOid, value.expectedRemoteOid].every(item => OID.test(item)) || value.base !== 'master' ||
       typeof value.designReviewed !== 'boolean' || typeof value.branch !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$/.test(value.branch) ||
       value.branch.includes('..') || value.branch.includes('//') || !/^[\w.-]+\/[\w.-]+:refs\/heads\//.test(value.destination) ||
-      value.destination.split(':')[1] !== `refs/heads/${value.branch}` || typeof value.witnessPath !== 'string' ||
-      !path.isAbsolute(value.witnessPath) || path.normalize(value.witnessPath) !== value.witnessPath || path.basename(value.witnessPath) !== 'witness.json') refuse('Descriptor key schema or identity mismatch.', 'push');
+       value.destination.split(':')[1] !== `refs/heads/${value.branch}` || typeof value.witnessPath !== 'string' ||
+       !path.isAbsolute(value.witnessPath) || path.normalize(value.witnessPath) !== value.witnessPath || path.basename(value.witnessPath) !== 'witness.json') refuse('Descriptor key schema or identity mismatch.', 'push');
+  if (admin && (!ADMIN_CLASSES.includes(value.acceptanceClass) || !SHA.test(value.evidenceId || ''))) {
+    refuse('Administrative descriptor identity mismatch.', 'push');
+  }
   return value;
 }
 
-function verifyInstalledRepositoryHook({ cwd, fsImpl: io = fs, execFileSyncImpl, env = process.env }) {
-  if (env.HUSKY === '0') refuse('Repository pre-push hook disabled.');
-  const configHome = env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config');
-  if (io.existsSync(path.join(configHome, 'husky/init.sh'))) refuse('Uninspected hook initializer.');
-  let configured;
-  try { configured = git(cwd, ['config', '--get', 'core.hooksPath'], execFileSyncImpl); }
-  catch (_) { refuse('Repository pre-push hook disabled or not installed.'); }
-  if (configured !== '.husky/_') refuse('Repository pre-push hook disabled or unsupported.');
-  const body = path.join(cwd, '.husky/pre-push');
-  const shim = path.join(cwd, '.husky/_/pre-push');
-  const bridge = path.join(cwd, '.husky/_/h');
-  const checker = path.join(cwd, 'scripts/local-ci/pre-push.js');
-  for (const file of [body, shim, bridge, checker]) safePath(file, io, { executable: file === shim });
-  for (const directory of [cwd, path.join(cwd, '.husky'), path.join(cwd, '.husky/_'), path.join(cwd, 'scripts'), path.join(cwd, 'scripts/local-ci')]) safePath(directory, io, { directory: true });
-  const content = io.readFileSync(body, 'utf8');
-  if (!content.includes('node scripts/local-ci/pre-push.js') || /\bSKIP\b/.test(content) ||
-      /(?:^|\n)\s*(?:exit\s+0|(?:export\s+)?HUSKY\s*=\s*0)/.test(content)) refuse('Repository pre-push hook disabled or unwired.');
-  if (!io.readFileSync(shim, 'utf8').includes('. "$(dirname "$0")/h"')) refuse('Repository pre-push shim is not installed.');
-  safePath(io.realpathSync(process.execPath), io, { executable: true });
-  return { hookPath: body, verified: true };
+function verifyInstalledRepositoryHook({ cwd, fsImpl: io = fs, execFileSyncImpl, env = process.env, nodePath = process.execPath }) {
+  const result = validateHookReadiness({ cwd, fsImpl: io, execFileSyncImpl, env, nodePath });
+  return { hookPath: result.hookPath, verified: true };
 }
 
 function preparePrivateHook({ cwd, stateDir, pin, acceptanceIdentity, operationId, requestIdentity, expectedRemoteOid,
@@ -108,10 +102,12 @@ function preparePrivateHook({ cwd, stateDir, pin, acceptanceIdentity, operationI
   const hooksPath = io.mkdtempSync(path.join(parent, 'hook-'));
   safePrivateDirectory(hooksPath, io);
   const witnessPath = path.join(hooksPath, 'witness.json');
-  const descriptor = validateDescriptor({ version: 1, operationId, requestIdentity,
+  const admin = isAdminAcceptance(acceptanceIdentity);
+  const descriptor = validateDescriptor({ version: admin ? 2 : 1, operationId, requestIdentity,
     destination: `${pin.repo}:refs/heads/${pin.branch}`, branch: pin.branch, head: pin.head, tree: pin.tree, base: pin.base,
     baseOid: pin.baseOid, runId: acceptanceIdentity.runId, fingerprint: acceptanceIdentity.fingerprint,
-    expectedRemoteOid: expectedRemoteOid || '0'.repeat(pin.head.length), designReviewed: designReviewed === true || designReviewed === '1', witnessPath });
+    expectedRemoteOid: expectedRemoteOid || '0'.repeat(pin.head.length), designReviewed: designReviewed === true || designReviewed === '1', witnessPath,
+    ...(admin ? { acceptanceClass: acceptanceIdentity.policy, evidenceId: acceptanceIdentity.receiptId } : {}) });
   const descriptorPath = path.join(hooksPath, 'descriptor.json');
   const node = io.realpathSync(nodePath);
   const entry = path.join(__dirname, 'delivery-hook-entry.js');
@@ -124,7 +120,8 @@ function preparePrivateHook({ cwd, stateDir, pin, acceptanceIdentity, operationI
   } };
 }
 function writeHookWitness(witnessPath, data, io = fs) {
-  const canonical = JSON.stringify(Object.fromEntries(WITNESS_KEYS.filter(key => key !== 'checksum').map(key => [key, data[key]])));
+  const keys = Object.hasOwn(data, 'acceptanceClass') || Object.hasOwn(data, 'evidenceId') ? ADMIN_WITNESS_KEYS : WITNESS_KEYS;
+  const canonical = JSON.stringify(Object.fromEntries(keys.filter(key => key !== 'checksum').map(key => [key, data[key]])));
   const witness = JSON.stringify({ ...JSON.parse(canonical), checksum: crypto.createHash('sha256').update(canonical).digest('hex') });
   if (Buffer.byteLength(witness) > 65536) refuse('Hook witness exceeds bound.', 'push');
   const temporary = `${witnessPath}.${crypto.randomUUID()}.tmp`;
@@ -135,14 +132,20 @@ function writeHookWitness(witnessPath, data, io = fs) {
 function verifyHookWitness({ witnessPath, operationId, requestIdentity, pin, acceptanceIdentity, fsImpl: io = fs }) {
   let witness;
   try { witness = readPrivate(witnessPath, io); } catch (_) { refuse('Hook witness not found or unsafe.', 'push'); }
-  if (!exactKeys(witness, WITNESS_KEYS) || witness.operationId !== operationId || witness.requestIdentity !== requestIdentity ||
+  const admin = isAdminAcceptance(acceptanceIdentity);
+  const keys = admin ? ADMIN_WITNESS_KEYS : WITNESS_KEYS;
+  if (!exactKeys(witness, keys) || witness.operationId !== operationId || witness.requestIdentity !== requestIdentity ||
       witness.destination !== `${pin.repo}:refs/heads/${pin.branch}` || witness.head !== pin.head || witness.tree !== pin.tree ||
       witness.baseOid !== pin.baseOid || witness.runId !== acceptanceIdentity.runId || witness.fingerprint !== acceptanceIdentity.fingerprint ||
-      !Number.isSafeInteger(witness.witnessedAt) || witness.witnessedAt < 0) refuse('Hook witness identity mismatch.', 'push');
-  const canonical = JSON.stringify(Object.fromEntries(WITNESS_KEYS.filter(key => key !== 'checksum').map(key => [key, witness[key]])));
+      !Number.isSafeInteger(witness.witnessedAt) || witness.witnessedAt < 0 ||
+      admin && (witness.version !== 2 || witness.acceptanceClass !== acceptanceIdentity.policy || witness.evidenceId !== acceptanceIdentity.receiptId)) {
+    refuse('Hook witness identity mismatch.', 'push');
+  }
+  const canonical = JSON.stringify(Object.fromEntries(keys.filter(key => key !== 'checksum').map(key => [key, witness[key]])));
   if (witness.checksum !== crypto.createHash('sha256').update(canonical).digest('hex')) refuse('Hook witness checksum mismatch.', 'push');
   return true;
 }
 
 module.exports = { posixQuote, normalizeReviewAssertions, reviewAssertionsToEnv, verifyInstalledRepositoryHook,
-  preparePrivateHook, writeHookWitness, verifyHookWitness, DESCRIPTOR_KEYS, validateDescriptor, readPrivate };
+  preparePrivateHook, writeHookWitness, verifyHookWitness, DESCRIPTOR_KEYS, WITNESS_KEYS,
+  ADMIN_DESCRIPTOR_KEYS, ADMIN_WITNESS_KEYS, validateDescriptor, readPrivate };

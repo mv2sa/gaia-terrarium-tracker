@@ -10,6 +10,7 @@ const { createDiagnosticRetention } = require('./diagnostic-retention');
 const { COVERAGE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage } = require('./node-coverage');
 const { coverageInventory } = require('./node-coverage-inventory');
 const { parseTestReport } = require('../detect-flaky-tests');
+const { safeTestReport, diagnosticReproduction } = require('./diagnostic-report');
 
 const JEST_MAX_WORKERS = 4;
 const NATIVE_SEED = 42;
@@ -23,6 +24,46 @@ function instrumentedArguments(jestBin, args, runDir) {
     `--outputFile=${path.join(runDir, 'native-jest-report.json')}`, `--seed=${NATIVE_SEED}`, '--showSeed'];
 }
 
+function verifyDiagnosticScratch(root, scratch) {
+  const uid = process.getuid();
+  for (const [directory, privateMode] of [[root, false], [scratch, true]]) {
+    const stat = fs.lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== uid || fs.realpathSync(directory) !== directory ||
+        privateMode && (stat.mode & 0o077)) throw new Error('DIAGNOSTIC_SCRATCH_UNSAFE');
+  }
+  for (let current = root; ; current = path.dirname(current)) {
+    const stat = fs.lstatSync(current);
+    const stickyTemp = ['/tmp', '/var/tmp'].includes(current) && stat.uid === 0 && (stat.mode & 0o1000);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || ![0, uid].includes(stat.uid) ||
+        (stat.mode & 0o022) && !stickyTemp || fs.realpathSync(current) !== current) throw new Error('DIAGNOSTIC_SCRATCH_ANCESTRY_UNSAFE');
+    if (current === path.dirname(current)) break;
+  }
+}
+
+function saveSafeDiagnosticReport(file, report) {
+  const bytes = Buffer.from(JSON.stringify(report));
+  if (bytes.length > 128 * 1024) throw new Error('DIAGNOSTIC_REPORT_LIMIT');
+  const fd = fs.openSync(file, 'wx', 0o600);
+  let identity;
+  try {
+    const before = fs.fstatSync(fd);
+    if (!before.isFile() || before.uid !== process.getuid() || (before.mode & 0o077) || before.nlink !== 1) throw new Error('DIAGNOSTIC_REPORT_UNSAFE');
+    identity = { dev: before.dev, ino: before.ino };
+    fs.writeFileSync(fd, bytes);
+    fs.fsyncSync(fd);
+    const after = fs.fstatSync(fd);
+    if (after.dev !== before.dev || after.ino !== before.ino || after.size !== bytes.length || after.nlink !== 1) throw new Error('DIAGNOSTIC_REPORT_CHANGED');
+  } catch (error) {
+    if (identity) {
+      try {
+        const current = fs.lstatSync(file);
+        if (current.dev === identity.dev && current.ino === identity.ino && current.nlink === 1) fs.unlinkSync(file);
+      } catch (_) { /* never remove a substituted report */ }
+    }
+    throw error;
+  } finally { fs.closeSync(fd); }
+}
+
 // Internal API only: no wrapper CLI selector enables instrumented partial assurance.
 // Output lives in a unique private directory, never conventional reports or receipts.
 async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process.env,
@@ -33,11 +74,29 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     !/^[a-zA-Z0-9_./-]+\.test\.js$/.test(file) || path.isAbsolute(file) || file.split('/').includes('..'))) {
     throw new Error('INVALID_DIAGNOSTIC_FILES');
   }
+  const repro = diagnosticReproduction(files);
   const scratch = safeDirectory(root, '.local-ci-tmp', fs);
+  verifyDiagnosticScratch(root, scratch);
+  const reportSlot = path.join(scratch, 'delivery-diagnostic-report.json');
+  try { fs.lstatSync(reportSlot); throw new Error('DIAGNOSTIC_REPORT_SLOT_OCCUPIED'); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
   const runDir = fs.mkdtempSync(path.join(scratch, 'instrumented-diagnostic-'));
   fs.chmodSync(runDir, 0o700);
   const identity = fs.lstatSync(runDir);
   const checkAbort = () => { if (signal?.aborted) throw new Error('DIAGNOSTIC_CANCELLED'); };
+  let commandStarted = false;
+  function persistSafeFailure(error) {
+    let parsed = { error: 'MISSING_REPORT', testCases: [] };
+    try { parsed = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root }); }
+    catch (_) { parsed = { error: 'INVALID_REPORT', testCases: [] }; }
+    const outcome = !commandStarted ? 'not-started' : Number.isSafeInteger(error?.exitCode) ? 'failed' : 'infrastructure-unknown';
+    const summary = safeTestReport({ parsed, files, outcome, exitCode: error?.exitCode, signal: error?.signal,
+      repro });
+    const target = path.join(scratch, 'delivery-diagnostic-report.json');
+    verifyDiagnosticScratch(root, scratch);
+    saveSafeDiagnosticReport(target, summary);
+    return summary;
+  }
   const execute = (args, showConfig = false) => new Promise((resolve, reject) => {
     checkAbort();
     const child = spawn(process.execPath, args, { cwd: root, env, signal, stdio: ['ignore', showConfig ? 'pipe' : 'ignore', 'ignore'] });
@@ -48,7 +107,12 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
       if (output.length > 4 * 1024 * 1024) { failure = new Error('DIAGNOSTIC_CONFIG_LIMIT'); child.kill(); }
     });
     child.on('close', (code, childSignal) => {
-      if (failure || code !== 0 || childSignal) reject(failure || new Error('DIAGNOSTIC_CHILD_FAILED'));
+      if (failure || code !== 0 || childSignal) {
+        const error = failure || new Error('DIAGNOSTIC_CHILD_FAILED');
+        error.exitCode = Number.isSafeInteger(code) ? code : null;
+        error.signal = childSignal || null;
+        reject(error);
+      }
       else resolve(output);
     });
   });
@@ -59,6 +123,7 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     const expectedFiles = coverageInventory(root, fs, normalized, jestBin);
     fs.writeFileSync(path.join(runDir, 'jest-config.json'), JSON.stringify(normalized), { mode: 0o600 });
     fs.writeFileSync(path.join(runDir, 'eligible-sources.json'), JSON.stringify(expectedFiles), { mode: 0o600 });
+    commandStarted = true;
     await execute(command);
     checkAbort();
     if (JSON.stringify(expectedFiles) !== JSON.stringify(coverageInventory(root, fs, normalized, jestBin))) {
@@ -72,11 +137,24 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     await inspect({ normalized, expectedFiles, coverageMap });
     checkAbort();
     return { exitCode: 0, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true };
+  } catch (error) {
+    let diagnosticReport = null;
+    try { diagnosticReport = persistSafeFailure(error); } catch (_) { /* report retention is unknown; never copy raw Jest output */ }
+    const safeError = new Error('DIAGNOSTIC_FAILED');
+    safeError.exitCode = Number.isSafeInteger(error?.exitCode) ? error.exitCode : null;
+    safeError.signal = typeof error?.signal === 'string' ? error.signal : null;
+    safeError.diagnosticReport = diagnosticReport;
+    safeError.cancelled = signal?.aborted === true;
+    throw safeError;
   } finally {
+    try { verifyDiagnosticScratch(root, scratch); }
+    catch (_) { const error = new Error('DIAGNOSTIC_CLEANUP_OWNERSHIP_LOST'); error.cleanupUnknown = true; throw error; }
     const current = fs.lstatSync(runDir);
     if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== identity.dev || current.ino !== identity.ino) {
-      throw new Error('DIAGNOSTIC_CLEANUP_OWNERSHIP_LOST');
+      const error = new Error('DIAGNOSTIC_CLEANUP_OWNERSHIP_LOST'); error.cleanupUnknown = true; throw error;
     }
+    // Raw Jest JSON and coverage output are temporary only. The outer snapshot
+    // coordinator independently supervises its process group before snapshot cleanup.
     fs.rmSync(runDir, { recursive: true, force: true });
   }
 }
