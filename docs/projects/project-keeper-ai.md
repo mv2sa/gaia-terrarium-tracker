@@ -4,9 +4,9 @@ description: "Deterministic reports workspace with bounded optional Gemini revie
 status: active
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "#983 structural Reports passes focused annual/runtime qualification and independent reviews; exact integrated gate and delivery remain pending."
-next: "Run the exact full local gate, bind reviews to the candidate, merge source, then perform fresh image-only rollout and safe cleanup."
-updated: "2026-11-02"
+current: "Reports #1031 merged with exact full-gate acceptance; integrated 3.16.17 release reservation awaits reviewed delivery."
+next: "Gate and merge the release reservation, rehearse/publish the immutable images, then verify app-only rollout; Owner acceptance stays separate."
+updated: "2026-11-03"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -58,11 +58,11 @@ its applicable Owner acceptance is complete; this Reports slice does not silentl
 | Milestone | State | Evidence / next action |
 | --- | --- | --- |
 | RP-01 Contracts and baseline | Complete | Parent baseline: 104 backend and 149 frontend tests pass; read-only boundary review reconciled and private toolset verified. |
-| RP-02 Supervised execution | Focused acceptance complete | Parent 247 runtime/I/O tests pass with 100% targeted statements, branches, functions and lines; independent correctness/security reviews approve subject to final gates. |
-| RP-03 Verified history sessions | Focused acceptance complete | Consistent snapshot/descriptor sessions, complete annual replay, exact SQL ordering and retained-label parity verified; no schema/data migration. |
-| RP-04 Independent browser flights | Focused acceptance complete | Parent 345 Vitest, earlier 19 smoke and 13 style-guide cases pass; three copy-only Reports PNG updates independently inspected. |
-| RP-05 Integrated liveness acceptance | Final gate pending | Actual 365/366-day replays pass; exact integrated ci:all and final review binding remain required. |
-| RP-06 App-only delivery and cleanup | Pending | Fresh rollout, revision/health/rollback verification, concrete Owner tests and safe cleanup. |
+| RP-02 Supervised execution | Merged and gated | Source PR #1031 matches the independently reviewed exact full-gate tree; global strict backend coverage passes. |
+| RP-03 Verified history sessions | Merged and gated | Consistent snapshot/descriptor sessions, complete annual replay and exact SQL parity pass in the blocking gate; no schema/data migration. |
+| RP-04 Independent browser flights | Merged and gated | Frontend/browser/visual gates pass, including real held-response recovery and exact Markdown downloads; copy-only baselines reviewed. |
+| RP-05 Integrated liveness acceptance | Complete for synthetic qualification | All 43 blocking local commands pass, including ordinary/annual real-process liveness and all four visual suites; device acceptance remains separate. |
+| RP-06 App-only delivery and cleanup | Release reservation underway | Source branch/worktree safely removed; 3.16.17 reservation, publication, target-bound rollout and Owner handoff remain. |
 
 ### Structural slice qualification checkpoint (2026-11-02)
 
@@ -180,6 +180,35 @@ result localized the remaining gap to the public prepared-artifact store wrapper
 limit forwarding, not the report worker or publication I/O. Direct public-store tests now cover those
 arguments with complete valid artifacts and unchanged source bytes; the full gate must still pass
 before source delivery. No threshold, deadline or protected check is relaxed by process recovery.
+
+### Source delivery and integrated release reservation (2026-11-03)
+
+The exact full `npm run ci:all` gate passes all **43 blocking commands**, including strict global
+backend coverage, ordinary and high-density annual real-process liveness, frontend and Python checks,
+browser suites and all four visual commands. Acceptance run **b0fa1ce5-b74b-44e0-be9a-259097194ce1**
+has fingerprint `d1eb44bfadd4e8931e53384ddbbf1305e561c1d93952eb9f55a3394d145c3da5` and retained
+receipt SHA-256 `420ecd2bf93612f9aa88944cc3b11afc25c634ff1c2407d606cac761698e23da`.
+
+Independent read-only approval is bound to source head
+`b7766034a2f0aeda027663515cc9a9fa7a0d0966`, tree
+`f50e2d6d347d3cf6af14a214c1c10ccc82c0a844`, and base
+`00c45bcd92f8c27bf3e3446840e5f2e26cc46621`. Guarded push and PR creation are verified. Source
+**PR #1031** merged as **ea5e16c65b9976adbb8eade120591a52a72278a6**, with exactly that accepted
+tree and expected base; the source-delivery journal verifies the merge and permits release handoff.
+Remote checks/statuses were observed empty, branch protection unavailable on the private plan, and
+the documented exact local-independent-review policy was used without bypassing protected checks.
+
+The primary checkout is fast-forwarded on `master`, preserving its unrelated loading-splash edit
+byte-for-byte. Only the provably merged Reports branch and clean source worktree were removed;
+the independent header release worktree is retained. Its existing **3.16.16** lane is not altered.
+The integrated Reports release therefore uses **3.16.17**, reserved for merged source
+`ea5e16c65b9976adbb8eade120591a52a72278a6`. The official reservation CLI first verified both tags
+unused and then appended one ledger entry. This reservation must still pass its own review/gates and
+merge before rehearsal/publication; no new image or deployment is claimed at this checkpoint.
+
+Image-only rollout will use fresh target-bound compatibility, tooling and rollback evidence. It
+does not lift provider/AI, hardware, recovery or authoritative-data holds and is not Owner acceptance.
+The broader #983 issue remains open for its separate Reports-device and Keeper AI acceptance.
 
 ## 3.16.12 Reports correction deployed; Owner acceptance pending (#983, 2026-10-26)
 
