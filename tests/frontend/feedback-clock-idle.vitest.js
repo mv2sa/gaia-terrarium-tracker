@@ -1,13 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { localClock, clockOptions } from '../../public/app/domain/display-clock.js';
 import { bindClockPreference, clockFormat } from '../../public/app/core/clock-preference.js';
-import { bindIdleReturn, reloadBlocked, withoutDate, releaseFieldDrafts } from '../../public/app/core/idle-return.js';
+import { bindIdleReturn, isAppIdle, reloadBlocked, withoutDate, releaseFieldDrafts } from '../../public/app/core/idle-return.js';
 import { registerUnloadGuard } from '../../public/app/core/unload-guard.js';
 import { evidenceCaption } from '../../public/app/features/evidence/caption.js';
 import { photoCaption } from '../../public/app/domain/photo-caption.js';
 import { installScopedFetch } from '../../public/app/core/browser-compatibility.js';
 
 let cleanup;
+const DOCUMENT_RELOAD_IDLE_MS = 12 * 60 * 60 * 1000;
 afterEach(() => {
   cleanup?.();
   cleanup = null;
@@ -67,19 +68,24 @@ it('removes only date, retaining query spelling, repeats and hash', () => {
 function idleFixture({ rendered = () => true } = {}) {
   vi.useFakeTimers();
   document.body.innerHTML = '';
-  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   const ctx = { state: {}, deps: {} };
   const reload = vi.fn();
   cleanup = bindIdleReturn(ctx, { reload, rendered });
-  return { ctx, reload };
+  return { ctx, reload, hidden };
 }
 
-it('does not reload in background or at exactly four hours; reloads once on return after the boundary', async () => {
-  const { reload } = idleFixture();
-  await vi.advanceTimersByTimeAsync(14400000);
+it('does not reload in background or at exactly twelve hours; reloads once on return after the boundary', async () => {
+  const { reload, hidden } = idleFixture();
+  hidden.mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS);
+  window.dispatchEvent(new Event('focus'));
+  expect(reload).not.toHaveBeenCalled();
+  hidden.mockReturnValue(false);
   window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(1000);
   expect(reload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
   window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(1000);
   expect(reload).toHaveBeenCalledOnce();
@@ -88,9 +94,19 @@ it('does not reload in background or at exactly four hours; reloads once on retu
   expect(reload).toHaveBeenCalledOnce();
 });
 
-it('forces refresh immediately on refocus after >4h idle when clean, even if followed by touch events', async () => {
+it('keeps the default application poll-idle threshold at four hours, independently of document reload', async () => {
   const { reload } = idleFixture();
-  await vi.advanceTimersByTimeAsync(14400001);
+  await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000);
+  expect(isAppIdle(Date.now)).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(isAppIdle(Date.now)).toBe(true);
+  expect(isAppIdle(Date.now, 5 * 60 * 1000)).toBe(true);
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('forces refresh immediately on refocus after >12h idle when clean', async () => {
+  const { reload } = idleFixture();
+  await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS + 1);
   window.dispatchEvent(new Event('focus'));
   expect(reload).toHaveBeenCalledOnce();
 });
@@ -101,7 +117,7 @@ it('silently defers independent drafts, dialogs and writes, suspends hidden chec
   ctx.state.caretakerDrafts = new Map([['enclosure:2026-01-01', 'Private draft']]);
   document.body.insertAdjacentHTML('beforeend', '<div role="dialog"></div>');
   const unchanged = document.body.innerHTML;
-  await vi.advanceTimersByTimeAsync(14400001);
+  await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS + 1);
   window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(5000);
   expect(document.body.innerHTML).toBe(unchanged);
@@ -133,7 +149,7 @@ it('protects untracked text drafts and existing feature unload guards, including
   document.body.insertAdjacentHTML('beforeend', '<form data-draft-policy="fields"><textarea>Saved</textarea></form>');
   const input = document.querySelector('textarea');
   input.focus(); input.value = 'Draft'; input.dispatchEvent(new Event('input', { bubbles: true }));
-  await vi.advanceTimersByTimeAsync(14400001);
+  await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS + 1);
   window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(1000);
   expect(reload).not.toHaveBeenCalled();
@@ -164,7 +180,7 @@ it('protects settings live monitor mode via settings-unsaved and maintains opera
   // Simulate in-flight or failed write
   ctx.state.pendingSettingsWrites = new Set(['liveMonitorMode']);
   expect(reloadBlocked(ctx)).toBe(true);
-  await vi.advanceTimersByTimeAsync(14400001);
+  await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS + 1);
   window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(1000);
   expect(reload).not.toHaveBeenCalled();

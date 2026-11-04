@@ -26,7 +26,7 @@ export function evidenceCaption(item, timezone) {
       try { clock = new Date(at).toLocaleTimeString(undefined, { ...displayClockOptions(), ...(timezone ? { timeZone: timezone } : {}), hour: 'numeric', minute: '2-digit', ...(time.precision === 'second' ? { second: '2-digit' } : {}) }); }
       catch { clock = localClock(at.slice(11, 19), clockFormat()); }
     } else clock = localClock(at.slice(11, 19), clockFormat());
-    const labels = { filesystem_mtime: 'File modified, not capture time', source_payload: 'Source report',
+    const labels = { filesystem_mtime: 'File modified', source_payload: 'Source report',
       uploaded_at: 'Uploaded', upload_time: 'Uploaded', recorded_timestamp: 'Note recorded', recorded_at: 'Note recorded',
       demo_asset: 'Demo time', filename: 'Filename time', historical_image_time: 'Captured', historical_observation_datetime: 'Photo timestamp',
       captured_at: 'Captured', capture: 'Captured', filename_capture: 'Captured' };

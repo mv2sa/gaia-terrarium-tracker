@@ -306,7 +306,7 @@
   "visible_surface_policies": [
     {
       "id": "overview_fleet",
-      "routes": ["GET /api/overview"],
+      "routes": ["GET /api/overview", "GET /api/overview/sensor-summary"],
       "policy": "demo_adapter_and_session_cache"
     },
     {

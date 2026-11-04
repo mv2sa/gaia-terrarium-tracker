@@ -12,6 +12,13 @@ const checklist = { items: [{ id: 'task', label: 'Task', status: 'optional', com
 
 it('retires rendered checklist controls on B, failed B reload and ABA; POST uses rendered A scope', async () => {
   const ctx = evidenceFixture();
+  Object.assign(ctx.state, {
+    registryReadinessKnown: true,
+    registryNeedsSetup: true,
+    registryReadinessScope: 'real',
+    registryReadinessGeneration: 1,
+    terrariumsRegistry: []
+  });
   Object.assign(ctx.deps, { escapeHtml, escapeAttr, apiPathForTerrarium: (url, id) => `${url}?terrarium=${id}` });
   ctx.actions.showToast = vi.fn();
   initChecklist(ctx); setupOnboardingChecklistControls();

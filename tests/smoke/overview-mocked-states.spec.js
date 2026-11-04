@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { expect, test } = require('./smoke-server-fixture');
+const { overviewSensorSummaryKey } = require('../../lib/overview-sensor-selection');
 
 const stamp = '2026-07-10T12:00:00Z';
 const olderStamp = '2026-07-10T10:55:00Z';
@@ -13,6 +14,37 @@ const viewports = [
   ['mobile', { width: 390, height: 844 }]
 ];
 const namedSelection = { mode: 'named', selected_probe: null, mean_probes: [], status: 'available', probe: null, mean: null };
+const meanSelection = { mode: 'mean', selectedProbe: null, meanProbes: [
+  { terrarium: enclosure.id, label: 'upper' }, { terrarium: enclosure.id, label: 'lower' }
+] };
+const meanSelectionKey = overviewSensorSummaryKey(meanSelection);
+const summaryDayMs = 86400000;
+
+function meanSummary() {
+  const [upper, lower] = meanSelection.meanProbes;
+  const contributor = (pair, value, supportedMs, reason) => ({ ...pair, value, supported_ms: supportedMs,
+    coverage_pct: supportedMs / summaryDayMs * 100, reason });
+  const tempContributors = [contributor(upper, 22, summaryDayMs / 2, 'partial_coverage'),
+    contributor(lower, 28, summaryDayMs / 2, 'partial_coverage')];
+  const humidityContributors = [contributor(upper, 65, summaryDayMs / 2, 'partial_coverage'),
+    contributor(lower, null, 0, 'no_supported_data')];
+  const metric = (name, value, count, supportedMs, min, max, minProbe, maxProbe, contributors, excluded) => ({
+    value, unit: name === 'temperature' ? 'C' : '%RH', status: 'partial', count, expected: 2,
+    coverage_pct: supportedMs / (2 * summaryDayMs) * 100, supported_ms: supportedMs,
+    expected_ms: 2 * summaryDayMs, min, max, min_probe: minProbe, max_probe: maxProbe, contributors, excluded
+  });
+  return {
+    contract_version: 'overview-sensor-summary-v1', terrarium_id: enclosure.id, selection_key: meanSelectionKey,
+    status: 'partial', reason: 'insufficient_support', method: 'equal_probe_supported_time_means',
+    source: 'server_sensor_authority',
+    window: { start_at: '2026-07-09T12:00:00.000Z', end_at: '2026-07-10T12:00:00.000Z', duration_ms: summaryDayMs },
+    metrics: {
+      temperature: metric('temperature', 25, 2, summaryDayMs, 22, 28, upper, lower, tempContributors, []),
+      humidity: metric('humidity', 65, 1, summaryDayMs / 2, 65, 65, upper, upper, humidityContributors,
+        [{ ...lower, reason: 'no_supported_data' }])
+    }
+  };
+}
 
 function namedProbe(overrides = {}) {
   return {
@@ -83,11 +115,9 @@ function itemFor(state) {
     sensors.probes = [upper, lower];
     sensors.overview = {
       mode: 'mean',
+      summary_key: meanSelectionKey,
       selected_probe: null,
-      mean_probes: [
-        { terrarium: enclosure.id, label: 'upper' },
-        { terrarium: enclosure.id, label: 'lower' }
-      ],
+      mean_probes: meanSelection.meanProbes,
       status: 'partial',
       probe: null,
       mean: {
@@ -124,7 +154,10 @@ async function installGuards(page) {
 async function installApiFixture(page, state) {
   const errors = [];
   let releaseOverview;
+  let releaseSummary;
   const overviewGate = state === 'loading' ? new Promise(resolve => { releaseOverview = resolve; }) : null;
+  const summaryGate = state === 'mean-cohort' ? new Promise(resolve => { releaseSummary = resolve; }) : null;
+  const summaryRequests = [];
   page.on('pageerror', error => errors.push(error.message));
   await installGuards(page);
   await page.route('**/api/**', async route => {
@@ -132,10 +165,10 @@ async function installApiFixture(page, state) {
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (url.pathname === '/api/auth/status') return json({ enabled: false, authenticated: false, configured: false, role: 'owner' });
     if (url.pathname === '/api/demo/status') return json({ provisioned: false, terrariumId: enclosure.id });
-    if (url.pathname === '/api/terrariums') return json({ scope: 'real', default_terrarium: enclosure.id, terrariums: [enclosure] });
+    if (url.pathname === '/api/terrariums') return json({ scope: 'real', needs_setup: false, default_terrarium: enclosure.id, terrariums: [enclosure] });
     if (url.pathname === '/api/config') {
       const overviewSensor = state === 'mean-cohort'
-        ? { mode: 'mean', selectedProbe: null, meanProbes: [{ terrarium: enclosure.id, label: 'upper' }, { terrarium: enclosure.id, label: 'lower' }] }
+        ? meanSelection
         : { mode: 'named', selectedProbe: null, meanProbes: [] };
       return json({ temperatureUnit: 'c', overviewSensor });
     }
@@ -148,12 +181,21 @@ async function installApiFixture(page, state) {
       if (overviewGate) await overviewGate;
       return json(overviewPayload(state));
     }
+    if (url.pathname === '/api/overview/sensor-summary') {
+      const request = { terrarium: url.searchParams.get('terrarium'), selection: url.searchParams.get('selection') };
+      summaryRequests.push(request);
+      if (state !== 'mean-cohort' || request.terrarium !== enclosure.id || request.selection !== meanSelectionKey) {
+        return json({ error: { code: 'OVERVIEW_SUMMARY_QUERY_INVALID' } }, 400);
+      }
+      await summaryGate;
+      return json(meanSummary());
+    }
     return json({});
   });
-  return { errors, releaseOverview };
+  return { errors, releaseOverview, releaseSummary: () => releaseSummary?.(), summaryRequests };
 }
 
-async function assertState(page, state) {
+async function assertState(page, state, fixture) {
   if (state === 'empty') {
     await expect(page.locator('#overview-grid .overview-card')).toHaveCount(0);
     await expect(page.locator('#overview-grid')).toContainText('No enclosures to show');
@@ -175,8 +217,68 @@ async function assertState(page, state) {
     await expect(card.locator('[data-overview-source-retry]')).toBeVisible();
   } else if (state === 'mean-cohort') {
     await expect(card.locator('.overview-mean-metric')).toHaveCount(2);
-    await expect(card).toContainText('Excluded readings');
+    const region = card.locator('[data-overview-summary]');
+    await expect(region).toHaveAttribute('data-summary-key', meanSelectionKey);
+    await expect.poll(() => fixture.summaryRequests.length).toBe(1);
+    expect(fixture.summaryRequests).toEqual([{ terrarium: enclosure.id, selection: meanSelectionKey }]);
+    await expect(region).toHaveAttribute('data-summary-state', 'loading');
+    await expect(region).toContainText('Loading selected-probe history');
+    await expect(region.locator('.overview-mean-metric dd')).toHaveText(['Unavailable', 'Unavailable']);
+    fixture.releaseSummary();
+    await expect(region).toHaveAttribute('data-summary-state', 'partial');
+    await expect(region).toContainText('Recorded server sensor history');
+    await expect(region).toContainText('Calculation window (24 elapsed hours)');
+    const temperature = region.locator('[data-summary-metric="temperature"]');
+    await expect(temperature.locator('dd')).toHaveText('25°C');
+    await expect(temperature).toContainText('2 of 2 selected probes contributing');
+    await expect(temperature).toContainText('50% selected probe-time coverage');
+    await expect(temperature).toContainText('lowest 22°C (upper); highest 28°C (lower)');
+    const humidity = region.locator('[data-summary-metric="humidity"]');
+    await expect(humidity.locator('dd')).toHaveText('65% RH');
+    await expect(humidity).toContainText('1 of 2 selected probes contributing');
+    await expect(humidity).toContainText('25% selected probe-time coverage');
+    await expect(humidity).toContainText('lowest 65% RH (upper); highest 65% RH (upper)');
+    await expect(region).not.toContainText('24°C');
+    await expect(region).not.toContainText('67% RH');
+
+    const coverage = region.locator('details.overview-mean-details');
+    const coverageControl = coverage.locator('summary');
+    await expect(coverage).not.toHaveAttribute('open');
+    await coverageControl.focus();
+    await page.keyboard.press('Enter');
+    await expect(coverage).toHaveAttribute('open', '');
+    await expect(coverage).toContainText('Probe coverage & exclusions');
+    await expect(coverage.locator('ul').nth(0)).toContainText('upper · 22°C · 50% coverage · 12 of 24 h supported · Incomplete coverage');
+    await expect(coverage.locator('ul').nth(0)).toContainText('lower · 28°C · 50% coverage · 12 of 24 h supported · Incomplete coverage');
+    await expect(coverage.locator('ul').nth(1)).toContainText('upper · 65% RH · 50% coverage · 12 of 24 h supported · Incomplete coverage');
+    await expect(coverage.locator('ul').nth(1)).toContainText('lower · Unavailable · 0% coverage · 0 of 24 h supported · No supported history');
+
+    const allProbes = card.locator('.overview-probe-disclosure');
+    await allProbes.locator('summary').click();
+    await expect(allProbes).toContainText('Upper ledge');
+    await expect(allProbes).toContainText('28°C');
+    await expect(allProbes).toContainText('67%');
+    await expect(allProbes).toContainText('Lower ledge');
+    await expect(allProbes).toContainText('20°C');
+    await expect(allProbes).toContainText('Not recorded');
   }
+}
+
+async function assertOverviewFailure(page) {
+  await expect(page.locator('#overview-grid .overview-card')).toHaveCount(0);
+  await expect(page.locator('#overview-status')).toBeVisible();
+  await expect(page.locator('#overview-status')).toContainText('could not be checked');
+  await expect(page.locator('[data-overview-refresh]')).toBeVisible();
+}
+
+async function assertLoadingState(page) {
+  await expect(page.locator('#overview-grid .chart-state-spinner')).toBeVisible();
+  await expect(page.locator('#overview-grid .overview-card')).toHaveCount(0);
+}
+
+async function finishLoadingState(page, fixture) {
+  fixture.releaseOverview();
+  await expect(page.locator('#overview-grid .overview-card')).toBeVisible();
 }
 
 async function assertNoOverflow(page) {
@@ -201,25 +303,22 @@ for (const [viewportName, viewport] of viewports) {
       const fixture = await installApiFixture(page, state);
       await page.goto('/?tab=tab-overview&date=2026-07-10', { waitUntil: 'domcontentloaded' });
       await expect(page.locator('#app-loading-splash')).toBeHidden();
+      await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
+      await expect(page.locator('#btn-view-setup-checklist')).toBeHidden();
 
       if (state === 'loading') {
-        await expect(page.locator('#overview-grid .chart-state-spinner')).toBeVisible();
-        await expect(page.locator('#overview-grid .overview-card')).toHaveCount(0);
+        await assertLoadingState(page);
       } else if (state === 'overview-failure') {
-        await expect(page.locator('#overview-grid .overview-card')).toHaveCount(0);
-        await expect(page.locator('#overview-status')).toBeVisible();
-        await expect(page.locator('#overview-status')).toContainText('could not be checked');
-        await expect(page.locator('[data-overview-refresh]')).toBeVisible();
+        await assertOverviewFailure(page);
       } else {
-        await assertState(page, state);
+        await assertState(page, state, fixture);
       }
 
       await assertNoOverflow(page);
       await capture(page, testInfo, state, viewportName);
 
       if (state === 'loading') {
-        fixture.releaseOverview();
-        await expect(page.locator('#overview-grid .overview-card')).toBeVisible();
+        await finishLoadingState(page, fixture);
       }
       expect(fixture.errors).toEqual([]);
     });

@@ -1,0 +1,176 @@
+const { expect, test } = require('./smoke-server-fixture');
+const { enclosure, secondEnclosure, fixture, report, snapshot, expectReadableReportsLayout } = require('./helpers/reports-fixture');
+
+async function expectNoEstimate(page) {
+  await expect(page.locator('#reports-generation-help')).toHaveCount(0);
+  await expect(page.locator('#reports-form')).not.toContainText(/About \d|remaining|Still working|ETA/);
+  expect(await page.locator('#btn-generate-report').getAttribute('aria-describedby')).toBeNull();
+  expect(await page.locator('#reports-form [aria-describedby]').evaluateAll(fields => fields.flatMap(field =>
+    field.getAttribute('aria-describedby').split(/\s+/).filter(id => !document.getElementById(id))))).toEqual([]);
+}
+
+function limitedReport() {
+  const data = report(enclosure);
+  const row = data.changes.climate.comparisons[0];
+  Object.assign(row, { comparison_basis: 'limited_windows', coverage_limited: true, supported_window_count: 2,
+    comparable_complete_dates: 1, limitations: ['limited_temporal_coverage', 'partial_date_window'] });
+  Object.assign(row.from, { start_ms: Date.parse('2026-06-11T00:00:00Z'), end_ms: Date.parse('2026-06-12T00:00:00Z'), partial_date: false });
+  Object.assign(row.to, { start_ms: Date.parse('2026-07-09T00:00:00Z'), end_ms: Date.parse('2026-07-09T12:00:00Z'),
+    partial_date: true, supported_ms: 32400000, duration_ms: 43200000 });
+  return data;
+}
+
+async function expectControlGeometry(page, wide) {
+  const geometry = await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const timeframe = box('#reports-timeframe');
+    const range = box('.reports-range-controls');
+    const context = box('.reports-enclosure-context');
+    const start = box('#reports-start-date');
+    const end = box('#reports-end-date');
+    const controls = [...document.querySelectorAll('#reports-sections label, #reports-timeframe, #reports-start-date, #reports-end-date')];
+    return {
+      timeframeLeft: timeframe.left, contextLeft: context.left, contextTop: context.top, rangeBottom: range.bottom,
+      datesInRange: [start, end].every(rect => rect.left >= range.left && rect.right <= range.right + 1 && rect.top > timeframe.bottom),
+      controlsReachable: controls.every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.height >= 44 && rect.left >= 0 && rect.right <= innerWidth;
+      }),
+      noFormOverflow: document.querySelector('#reports-form').scrollWidth <= document.querySelector('#reports-form').clientWidth,
+      noPageOverflow: document.documentElement.scrollWidth <= innerWidth
+    };
+  });
+  expect(geometry.datesInRange).toBe(true);
+  expect(geometry.controlsReachable).toBe(true);
+  expect(geometry.noFormOverflow).toBe(true);
+  expect(geometry.noPageOverflow).toBe(true);
+  if (wide) expect(geometry.timeframeLeft).toBeLessThan(geometry.contextLeft);
+  else expect(geometry.contextTop).toBeGreaterThanOrEqual(geometry.rangeBottom);
+  await expectReadableReportsLayout(page);
+}
+
+for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['tablet', 768, '100%'],
+  ['mobile', 390, '100%'], ['narrow', 320, '100%'], ['narrow-large-text', 320, '200%']]) {
+  test(`Reports controls and closed measurement details remain readable at ${name}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const state = await fixture(page, { saved: true });
+    const data = limitedReport();
+    state.snapshots.set(enclosure.id, snapshot(data));
+    await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#reports-result')).toBeVisible();
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, textSize);
+    await expectNoEstimate(page);
+    await page.getByLabel('Timeframe', { exact: true }).selectOption('custom');
+    await expect(page.locator('#reports-custom-range')).toBeVisible();
+    await page.locator('#reports-timeframe').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#reports-start-date')).toBeFocused();
+    await page.getByLabel('Start date', { exact: true }).fill('2026-06-11');
+    await page.getByLabel('End date', { exact: true }).fill('2026-07-10');
+    await expectControlGeometry(page, width > 600);
+    await expectNoEstimate(page);
+    await expect(page.locator('#reports-sections input[type="checkbox"].switch-input[role="switch"]')).toHaveCount(11);
+    const card = page.locator('.reports-change-card');
+    const details = card.locator('details');
+    await expect(card).toHaveCount(1);
+    await expect(details).toHaveCount(1);
+    await expect(details).not.toHaveAttribute('open');
+    await expect(details.locator('summary')).toHaveText('Measurement details');
+    await expect(card.locator('.reports-change-delta')).toBeVisible();
+    await expect(card.locator('.reports-change-delta')).toHaveText('+<0.1 °C');
+    await expect(card.locator('.reports-change-endpoint time')).toHaveText(['2026-06-11', '2026-07-09']);
+    for (const endpoint of await card.locator('.reports-change-endpoint').all()) await expect(endpoint).toBeVisible();
+    const caution = card.locator('.reports-coverage-notice');
+    await expect(caution).toBeVisible();
+    await expect(caution).toContainText('Requested range: 2026-06-11 – 2026-07-10');
+    expect(await caution.evaluate(node => node.closest('details') === null)).toBe(true);
+    expect((await caution.boundingBox()).y).toBeLessThan((await details.boundingBox()).y);
+    await expect(card.locator('.reports-endpoint-window').first()).toBeHidden();
+    await expect(card.locator('.reports-comparison-dates')).toBeHidden();
+    await details.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(details).toHaveAttribute('open', '');
+    for (const text of ['50% coverage', '75% coverage', '12 h supported of 24 h', '9 h supported of 12 h', '10 samples', '12 samples',
+      '2026-06-11T00:00:00.000Z', '2026-06-12T00:00:00.000Z', '2026-07-09T00:00:00.000Z', '2026-07-09T12:00:00.000Z',
+      'Partial date', '1 comparable of 29 expected complete dates', '2 supported windows']) await expect(details).toContainText(text);
+    for (const metadata of await card.locator('.reports-endpoint-window, .reports-comparison-dates').all()) await expect(metadata).toBeVisible();
+    expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`reports-layout-${name}.png`), fullPage: true, animations: 'disabled' });
+    await page.keyboard.press('Space');
+    await expect(details).not.toHaveAttribute('open');
+    await expect(caution).toBeVisible();
+    expect(state.requests).toHaveLength(0);
+    expect(state.errors).toEqual([]);
+  });
+}
+
+test('Reports switches toggle independently with Space, preserve per-enclosure preferences and submit checked payloads', async ({ page }) => {
+  const state = await fixture(page);
+  await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const switches = page.locator('#reports-sections [role="switch"]');
+  await expect(switches).toHaveCount(11);
+  for (const control of await switches.all()) {
+    await expect(control).toBeChecked();
+    const name = await control.evaluate(input => input.labels[0].querySelector('span').textContent);
+    await expect(page.getByRole('switch', { name, exact: true })).toHaveCount(1);
+    await control.focus();
+    await page.keyboard.press('Space');
+    await expect(control).not.toBeChecked();
+    await expect(page.locator('#reports-sections input:checked')).toHaveCount(10);
+    expect(await control.evaluate(input => getComputedStyle(input.parentElement.querySelector('.switch-state'), '::after').content)).toBe('"Off"');
+    await page.keyboard.press('Space');
+    await expect(control).toBeChecked();
+  }
+  await page.getByRole('switch', { name: 'Plants', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await page.getByRole('switch', { name: 'Resident lengths', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await page.locator('#terrarium-picker-trigger').click();
+  await page.locator(`[data-terrarium-id="${secondEnclosure.id}"]`).click();
+  await expect(page.getByRole('switch', { name: 'Plants', exact: true })).toBeChecked();
+  await page.getByRole('switch', { name: 'Notes', exact: true }).uncheck();
+  await page.locator('#terrarium-picker-trigger').click();
+  await page.locator(`[data-terrarium-id="${enclosure.id}"]`).click();
+  await expect(page.getByRole('switch', { name: 'Plants', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Resident lengths', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Notes', exact: true })).toBeChecked();
+  await page.locator('#btn-generate-report').click();
+  await expect(page.locator('#reports-result')).toBeVisible();
+  expect(state.requests).toHaveLength(1);
+  expect(state.requests[0].searchParams.get('plants')).toBe('false');
+  expect(state.requests[0].searchParams.get('lengths')).toBe('false');
+  expect(state.requests[0].searchParams.get('notes')).toBe('true');
+  const acknowledgment = page.locator('#reports-recovery-ack');
+  await expect(acknowledgment).toHaveAttribute('type', 'checkbox');
+  expect(await acknowledgment.getAttribute('role')).toBeNull();
+  await expect(acknowledgment).not.toHaveClass(/switch-input/);
+  await expectNoEstimate(page);
+  expect(state.errors).toEqual([]);
+});
+
+test('Reports never recreates generation estimates in idle, custom, generating, failed, retry or saved states', async ({ page }) => {
+  const state = await fixture(page, { delayed: true, failure: true });
+  await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  for (const preset of ['3', '7', '14', '30', '90', '365', 'custom']) {
+    await page.locator('#reports-timeframe').selectOption(preset);
+    await expectNoEstimate(page);
+  }
+  await page.locator('#reports-start-date').fill('2026-03-01');
+  await page.locator('#reports-end-date').fill('2026-03-14');
+  await page.locator('#btn-generate-report').click();
+  await expect(page.locator('#reports-progress')).toBeVisible();
+  await expect(page.locator('#reports-progress-elapsed')).not.toHaveText('0s elapsed');
+  await expectNoEstimate(page);
+  state.release();
+  await expect(page.locator('#reports-error')).toBeVisible();
+  await expectNoEstimate(page);
+  await page.getByRole('button', { name: 'Retry report', exact: true }).click();
+  await expect(page.locator('#reports-result')).toBeVisible();
+  await expect(page.locator('#reports-progress')).toBeHidden();
+  await expectNoEstimate(page);
+  expect(state.requests).toHaveLength(2);
+  expect(state.errors).toEqual([]);
+});

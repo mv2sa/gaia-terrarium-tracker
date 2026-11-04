@@ -89,6 +89,14 @@
 .reading-display-actions .btn { flex: 1; min-height: var(--touch-target-min); }
 .overview-mean-metric { padding-block: var(--space-3); border-bottom: var(--space-hairline) solid var(--card-border); }
 .overview-mean-metric .overview-readings { grid-template-columns: 1fr; }
+.overview-historical-summary { min-width: 0; overflow-wrap: anywhere; }
+.overview-historical-summary .overview-readings dd { font-size: var(--text-xl); }
+.overview-mean-period, .overview-mean-limitation { margin-block: var(--space-3); }
+.overview-mean-range { margin-top: var(--space-2); }
+.overview-mean-details summary { min-height: var(--touch-target-min); }
+.overview-mean-details ul { padding-inline-start: var(--space-5); margin-block: var(--space-2) var(--space-4); }
+.overview-mean-details h5 { color: var(--text-primary); font-size: var(--text-sm); }
+.overview-historical-summary > .btn { min-height: var(--touch-target-min); margin-block: var(--space-3); }
 
 .overview-card-heading {
   display: flex;

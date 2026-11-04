@@ -12,15 +12,25 @@ const REASONS = Object.freeze({
 });
 
 function endpoint(value, metric, label, unit) {
+  return `<div class="reports-change-endpoint"><p class="evidence-eyebrow">${label} · <time datetime="${attr(value.date)}">${e(value.date)}</time></p><p class="reports-change-value">${e(formatEvidenceValue(value.value, 'value', metric, unit))}</p></div>`;
+}
+
+function endpointDetails(value, label) {
   const bounds = value.start_ms !== undefined && value.end_ms !== undefined
     ? `<p class="evidence-meta reports-endpoint-window">${value.partial_date ? 'Partial date · ' : ''}${e(new Date(value.start_ms).toISOString())} – ${e(new Date(value.end_ms).toISOString())}</p>` : '';
-  return `<div class="reports-change-endpoint"><p class="evidence-eyebrow">${label} · <time datetime="${attr(value.date)}">${e(value.date)}</time></p><p class="reports-change-value">${e(formatEvidenceValue(value.value, 'value', metric, unit))}</p>${bounds}<p class="evidence-meta">${e(reportNumber(value.coverage_pct, { thresholds: [0, 100] }))}% coverage · ${e(reportDuration(value.supported_ms))} supported of ${e(reportDuration(value.duration_ms))} · ${value.n} samples</p></div>`;
+  return `<div><p class="evidence-eyebrow">${label} · ${e(value.date)}</p>${bounds}<p class="evidence-meta">${e(reportNumber(value.coverage_pct, { thresholds: [0, 100] }))}% coverage · ${e(reportDuration(value.supported_ms))} supported of ${e(reportDuration(value.duration_ms))} · ${value.n} samples</p></div>`;
+}
+
+function measurementDetails(row) {
+  const endpoints = [row.from ? endpointDetails(row.from, row.to ? 'From' : 'Recorded window') : '', row.to ? endpointDetails(row.to, 'To') : ''].join('');
+  const count = row.supported_window_count !== undefined ? ` · ${row.supported_window_count} supported ${row.supported_window_count === 1 ? 'window' : 'windows'}` : '';
+  return `<details class="reports-info reports-measurement-details"><summary>Measurement details</summary>${endpoints ? `<div class="reports-change-endpoints">${endpoints}</div>` : ''}<p class="evidence-meta reports-comparison-dates">${row.comparable_complete_dates} comparable of ${row.expected_complete_dates} expected complete dates${count}</p></details>`;
 }
 
 function coverageNotice(row, period) {
   const limited = row.coverage_limited || row.comparison_basis === 'limited_windows';
-  const mismatch = row.from && row.to && (row.from.supported_ms !== row.to.supported_ms
-    || row.from.coverage_pct < 100 || row.to.coverage_pct < 100);
+  const mismatch = [row.from, row.to].some(value => value && value.coverage_pct < 100)
+    || (row.from && row.to && row.from.supported_ms !== row.to.supported_ms);
   if (!limited && !mismatch) return '';
   const requested = limited ? `Requested range: ${period.startDate} – ${period.endDate}. Only the supported windows shown below are compared. ` : '';
   return `<p class="reports-coverage-notice evidence-meta"><strong>Limited time coverage.</strong> ${e(requested)}${mismatch ? 'Covered hours differ or are incomplete, which limits comparison.' : 'These windows do not cover the full requested range.'}</p>`;
@@ -32,8 +42,7 @@ function comparison(row, unit, period) {
     ? `<p class="reports-change-delta">${e(formatEvidenceValue(row.delta, 'delta', row.metric, unit))}</p><p class="evidence-meta">Supported-time mean difference</p>`
     : `<p class="reports-section-state">Comparison unavailable${row.reason ? ` · ${e(fieldLabel(row.reason))}` : ''}</p><p class="evidence-meta">${e(REASONS[row.reason] || 'There is not enough comparable evidence to calculate a difference.')}</p>`;
   const endpoints = [row.from ? endpoint(row.from, row.metric, row.to ? 'From' : 'Recorded window', unit) : '', row.to ? endpoint(row.to, row.metric, 'To', unit) : ''].join('');
-  const count = row.supported_window_count !== undefined ? ` · ${row.supported_window_count} supported ${row.supported_window_count === 1 ? 'window' : 'windows'}` : '';
-  return `<article class="reports-probe-card reports-change-card"><h5>${label}</h5><p class="evidence-meta">${e(row.name)}</p>${difference}${coverageNotice(row, period)}${endpoints ? `<div class="reports-change-endpoints">${endpoints}</div>` : ''}<p class="evidence-meta reports-comparison-dates">${row.comparable_complete_dates} comparable of ${row.expected_complete_dates} expected complete dates${count}</p></article>`;
+  return `<article class="reports-probe-card reports-change-card"><h5>${label}</h5><p class="evidence-meta">${e(row.name)}</p>${difference}${coverageNotice(row, period)}${endpoints ? `<div class="reports-change-endpoints">${endpoints}</div>` : ''}${measurementDetails(row)}</article>`;
 }
 
 function comparisons(container, title, report, selected) {

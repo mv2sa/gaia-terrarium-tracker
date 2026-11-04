@@ -8,6 +8,7 @@
 .trends-grid,
 .sensor-trends-card,
 .sensor-trends-grid,
+.sensor-insights-grid,
 .trend-chart-card,
 .chart-wrapper,
 .chart-series-slot,
@@ -124,7 +125,8 @@
 }
 
 .trends-grid > *,
-.sensor-trends-grid > * {
+.sensor-trends-grid > *,
+.sensor-insights-grid > * {
   min-width: 0;
   max-width: 100%;
 }
@@ -172,7 +174,8 @@
 
 .sensor-trends-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  /* Each telemetry chart keeps the full reading width, including on wide screens. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
@@ -281,7 +284,8 @@
 
 .sensor-insights-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: var(--space-3);
   margin-top: var(--space-4);
 }
@@ -293,7 +297,7 @@
 .sensor-timing-summary-list {
   margin: var(--space-2) 0 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-1-5) var(--space-3);
   list-style: none;
 }
@@ -323,6 +327,7 @@
 .sensor-insight-card {
   border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.03);
+  overflow-wrap: anywhere;
 }
 
 .sensor-insight-card {
@@ -631,8 +636,7 @@
 }
 
 @media (max-width: 768px) {
-  .trends-grid,
-  .sensor-trends-grid {
+  .trends-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .chart-wrapper {

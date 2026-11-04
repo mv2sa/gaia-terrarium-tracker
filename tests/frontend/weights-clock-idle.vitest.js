@@ -7,6 +7,7 @@ import { loadApp } from './helpers/load-app.js';
 import { correct } from './weight-fixture.js';
 
 let feature, stopIdle;
+const DOCUMENT_RELOAD_IDLE_MS = 12 * 60 * 60 * 1000;
 afterEach(() => { feature?.dispose(); feature = null; stopIdle?.(); stopIdle = null; localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); });
 const epoch = 'a'.repeat(64);
 const record = (id, at, date) => ({ record_id: id, root_record_id: id, effective: true, source_value: '042.500', source_unit: 'g', grams: '42.5', measured_date: date, entered_at: at, note: 'Synthetic note', actor: { label: 'Keeper' } });
@@ -63,7 +64,7 @@ it.each(['discard', 'privacy'])('idle return honors weight-owned drafts then rel
   const preference = document.getElementById('weight-display-unit'); preference.focus(); preference.value = 'lb'; preference.dispatchEvent(new Event('change', { bubbles: true }));
   expect(reloadBlocked(ctx)).toBe(true);
   const requestsBeforeIdle = ctx.deps.fetch.mock.calls.length;
-  vi.useFakeTimers(); now = 14400001; window.dispatchEvent(new Event('focus'));
+  vi.useFakeTimers(); now = DOCUMENT_RELOAD_IDLE_MS + 1; window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(5000); expect(reload).not.toHaveBeenCalled();
   expect(note.value).toBe('Private draft');
   expect(preference.value).toBe('lb');

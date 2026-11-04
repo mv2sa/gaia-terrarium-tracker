@@ -27,42 +27,44 @@
             <h3>Choose your report</h3>
             <p class="evidence-meta">Reports use retained records. The complete report is available as a Markdown download.</p>
             <div class="reports-control-grid">
-              <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4 id="reports-enclosure-name">Loading enclosure…</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
-              <div class="form-group">
-                <label for="reports-timeframe">Timeframe</label>
-                <select id="reports-timeframe" class="custom-select" aria-describedby="reports-timeframe-help" data-dirty-ignore="true">
-                  <option value="3">3 days</option>
-                  <option value="7">7 days</option>
-                  <option value="14">14 days</option>
-                  <option value="30" selected>30 days</option>
-                  <option value="90">90 days</option>
-                  <option value="365">1 year</option>
-                  <option value="custom">Custom date range</option>
-                </select>
-                <small id="reports-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small>
+              <div class="reports-range-controls">
+                <div class="form-group">
+                  <label for="reports-timeframe">Timeframe</label>
+                  <select id="reports-timeframe" class="custom-select" aria-describedby="reports-timeframe-help" data-dirty-ignore="true">
+                    <option value="3">3 days</option>
+                    <option value="7">7 days</option>
+                    <option value="14">14 days</option>
+                    <option value="30" selected>30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="365">1 year</option>
+                    <option value="custom">Custom date range</option>
+                  </select>
+                  <small id="reports-timeframe-help" class="evidence-meta">Presets use installation-local calendar dates through generation time. The report includes the exact range, timezone, and partial-date details.</small>
+                </div>
+                <div id="reports-custom-range" class="reports-control-grid" hidden>
+                  <div class="form-group"><label for="reports-start-date">Start date</label><input type="date" id="reports-start-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
+                  <div class="form-group"><label for="reports-end-date">End date</label><input type="date" id="reports-end-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
+                  <p id="reports-custom-help" class="evidence-meta reports-grid-wide">Up to 366 inclusive calendar dates, in the installation timezone. A range ending today is partial through generation time.</p>
+                </div>
               </div>
+              <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4 id="reports-enclosure-name">Loading enclosure…</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
             </div>
             <div id="reports-scope-blocked" class="reports-scope-blocked" hidden><p id="reports-scope-message" role="alert"></p><button type="button" id="btn-resolve-report-scope" class="btn secondary" hidden>Use selected enclosure</button></div>
-            <div id="reports-custom-range" class="reports-control-grid" hidden>
-              <div class="form-group"><label for="reports-start-date">Start date</label><input type="date" id="reports-start-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
-              <div class="form-group"><label for="reports-end-date">End date</label><input type="date" id="reports-end-date" class="custom-date-input" aria-describedby="reports-custom-help" data-dirty-ignore="true"></div>
-              <p id="reports-custom-help" class="evidence-meta reports-grid-wide">Up to 366 inclusive calendar dates, in the installation timezone. A range ending today is partial through generation time.</p>
-            </div>
             <fieldset id="reports-sections" class="data-report-fieldset"><legend>Include sections</legend><div class="reports-section-choices">
-              <label class="form-check"><input type="checkbox" id="chk-report-targets" data-dirty-ignore="true" checked> Targets</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-schedules" data-dirty-ignore="true" checked> Schedules</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-residents" data-dirty-ignore="true" checked> Residents</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-profiles" data-dirty-ignore="true" checked> Care profiles</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-notes" data-dirty-ignore="true" checked> Notes</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-weights" data-dirty-ignore="true" checked> Weights</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-lengths" data-dirty-ignore="true" checked> Resident lengths</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-sensors" data-dirty-ignore="true" checked> Sensors</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-plants" data-dirty-ignore="true" checked> Plants</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-cleanup-crew" data-dirty-ignore="true" checked> Cleanup crew</label>
-              <label class="form-check"><input type="checkbox" id="chk-report-substrate" data-dirty-ignore="true" checked> Substrate</label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-targets" data-dirty-ignore="true" checked><span>Targets</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-schedules" data-dirty-ignore="true" checked><span>Schedules</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-residents" data-dirty-ignore="true" checked><span>Residents</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-profiles" data-dirty-ignore="true" checked><span>Care profiles</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-notes" data-dirty-ignore="true" checked><span>Notes</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-weights" data-dirty-ignore="true" checked><span>Weights</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-lengths" data-dirty-ignore="true" checked><span>Resident lengths</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-sensors" data-dirty-ignore="true" checked><span>Sensors</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-plants" data-dirty-ignore="true" checked><span>Plants</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-cleanup-crew" data-dirty-ignore="true" checked><span>Cleanup crew</span><span class="switch-state" aria-hidden="true"></span></label>
+              <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-substrate" data-dirty-ignore="true" checked><span>Substrate</span><span class="switch-state" aria-hidden="true"></span></label>
             </div></fieldset>
             <div id="reports-recovery" class="reports-scope-blocked" hidden><p id="reports-recovery-warning">The earlier report may still finish or already be saved. A new report will not stop it and may replace the saved report.</p><label class="form-check"><input type="checkbox" id="reports-recovery-ack" data-dirty-ignore="true" aria-describedby="reports-recovery-warning"> I understand and want to generate another report.</label></div>
-            <div class="form-group"><div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" aria-describedby="reports-generation-help" disabled>Generate report</button><button type="button" id="btn-reload-report" class="btn secondary" disabled>Reload saved report</button></div><small id="reports-generation-help" class="evidence-meta" aria-live="off">About 1–1.5 min</small></div>
+            <div class="form-group"><div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" disabled>Generate report</button><button type="button" id="btn-reload-report" class="btn secondary" disabled>Reload saved report</button></div></div>
             <div id="reports-progress" class="reports-progress data-report-progress-container" hidden>
               <div class="reports-progress-heading"><div id="reports-progress-message" class="reports-progress-message"><span class="chart-state-spinner" aria-hidden="true"></span><span class="reports-progress-check" aria-hidden="true">✓</span> <span id="reports-progress-stage" role="status" aria-live="polite" aria-atomic="true">Preparing report…</span><span id="reports-progress-date" aria-live="off"></span><p id="reports-progress-units" class="evidence-meta" hidden></p></div><div class="reports-progress-numbers" aria-live="off"><strong id="reports-progress-percent">—</strong><span id="reports-progress-elapsed">0s elapsed</span></div></div>
               <div id="reports-progress-bar" class="reports-progress-track" role="progressbar" aria-label="Report progress" aria-valuemin="0" aria-valuemax="100" aria-live="off"><div id="reports-progress-fill" class="reports-progress-fill"></div></div>

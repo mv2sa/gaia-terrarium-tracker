@@ -5,6 +5,8 @@ import { TREND_OVERLAY_STORAGE_KEY } from '../../public/app/features/trends/view
 import { bindIdleReturn, hasUnsavedDrafts, reloadBlocked } from '../../public/app/core/idle-return.js';
 import { blockingReasons, installUnloadGuard } from '../../public/app/core/unload-guard.js';
 
+const DOCUMENT_RELOAD_IDLE_MS = 12 * 60 * 60 * 1000;
+
 describe('Trends view controls ghost drafts regression (#969)', () => {
   let cleanupIdle;
   let uninstallGuard;
@@ -245,8 +247,8 @@ describe('Trends view controls ghost drafts regression (#969)', () => {
     expect(reloadBlocked(ctx)).toBe(false);
     expect(fireBeforeUnload()).toBe(false);
 
-    // 3. Fast-forward past 4h idle threshold
-    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000 + 1);
+    // 3. Fast-forward past the document reload idle threshold
+    await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS + 1);
 
     // Refocus triggers clean reload
     window.dispatchEvent(new Event('focus'));
@@ -272,8 +274,8 @@ describe('Trends view controls ghost drafts regression (#969)', () => {
     expect(reloadBlocked(ctx)).toBe(true);
     expect(fireBeforeUnload()).toBe(true);
 
-    // Fast-forward past 4h idle threshold
-    await vi.advanceTimersByTimeAsync(4 * 60 * 60 * 1000 + 1);
+    // Fast-forward past the document reload idle threshold
+    await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS + 1);
 
     // Refocus must NOT reload because of genuine unsaved field draft
     window.dispatchEvent(new Event('focus'));

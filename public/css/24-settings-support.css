@@ -279,3 +279,46 @@
     width: 100%;
   }
 }
+
+/* Use the wide cards without changing the retained mobile stack or save boundaries. */
+@media (min-width: 769px) {
+  #dashboard-config-section .dashboard-settings-pane {
+    max-width: none;
+  }
+  #terrarium-branding-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  #terrarium-branding-form > .form-field-sm {
+    min-width: 0;
+  }
+  #terrarium-branding-form > .dashboard-branding-wide {
+    grid-column: 1 / -1;
+  }
+  #manage-terrariums-section .terrarium-management-panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4-5);
+  }
+  #manage-terrariums-section .terrarium-management-panels:has(> .terrarium-remove-panel:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #manage-terrariums-section .terrarium-management-panels > div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  #manage-terrariums-section .terrarium-remove-panel {
+    margin-top: 0;
+    max-width: none;
+  }
+  #manage-terrariums-section .terrarium-management-panels h4 {
+    margin: 0 0 var(--space-2-5);
+  }
+  #manage-terrariums-section .terrarium-management-panels .btn {
+    margin-top: auto;
+    max-width: none;
+    white-space: normal;
+  }
+}

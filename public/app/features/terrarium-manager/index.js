@@ -11,6 +11,7 @@ import {
   updateConfigFormSaveAvailability
 } from '../settings/index.js';
 import { invalidateEvidenceViews } from '../evidence/paging.js';
+import { settleChecklist } from '../evidence/view-state.js';
 
 let activeCtx = null;
 let pickerReturnPosition = null;
@@ -163,10 +164,17 @@ export function apiPathForTerrarium(input, terrariumId = appState.activeTerrariu
 export async function fetchTerrariums() {
   invalidateEvidenceViews(activeCtx);
   const sequence = appState.registryRequestSequence = (appState.registryRequestSequence || 0) + 1;
+  const readinessGeneration = appState.registryReadinessGeneration = (appState.registryReadinessGeneration || 0) + 1;
   const epoch = appState.evidenceEpoch;
   const demo = appState.demoModeActive;
   const demoId = appState.demoTerrariumId;
+  const requestedScope = demo ? (demoId ? `demo:${demoId}` : null) : 'real';
+  appState.registryReadinessKnown = false;
+  appState.registryNeedsSetup = null;
+  appState.registryReadinessScope = null;
+  settleChecklist(activeCtx);
   const current = () => sequence === appState.registryRequestSequence && epoch === appState.evidenceEpoch
+    && readinessGeneration === appState.registryReadinessGeneration
     && demo === appState.demoModeActive && demoId === appState.demoTerrariumId;
   const requestedTerrarium = appState.demoModeActive && appState.demoTerrariumId
     ? appState.demoTerrariumId
@@ -186,6 +194,7 @@ export async function fetchTerrariums() {
     const data = await resp.json();
     if (!current()) return { stale: true, needsSetup: false };
     if (demo && data.scope !== 'demo') throw new Error('Trusted demo fleet is unavailable. Real enclosure data was not loaded.');
+    if (!demo && data.scope === 'demo') throw new Error('Trusted demo fleet is unavailable. Real enclosure data was not loaded.');
     if (!data || typeof data !== 'object' || Array.isArray(data) || !Array.isArray(data.terrariums) ||
       (data.default_terrarium !== null && data.default_terrarium !== undefined && typeof data.default_terrarium !== 'string') ||
       (data.needs_setup !== undefined && typeof data.needs_setup !== 'boolean')) {
@@ -196,11 +205,12 @@ export async function fetchTerrariums() {
     // snapshot survives a successful registry refresh.
     appState.configCacheByTerrarium.clear();
     // Fresh instance: no terrariums configured yet -> trigger first-run onboarding.
-    if (data.needs_setup === true || data.terrariums.length === 0) {
+    if (data.needs_setup === true || (data.needs_setup === undefined && data.terrariums.length === 0)) {
         appState.terrariumsRegistry = [];
         appState.defaultTerrarium = null;
         appState.activeTerrarium = null;
         populateSwitcher(null);
+        publishRegistryReadiness(readinessGeneration, data.needs_setup, requestedScope);
         return { needsSetup: true };
     }
     appState.terrariumsRegistry = data.terrariums;
@@ -211,12 +221,31 @@ export async function fetchTerrariums() {
     appState.defaultTerrarium = registryDefault || animalTerrariums[0]?.id || appState.terrariumsRegistry[0]?.id || null;
     appState.activeTerrarium = requestedTerrarium || appState.defaultTerrarium;
     populateSwitcher(appState.activeTerrarium);
+    publishRegistryReadiness(readinessGeneration, data.needs_setup, requestedScope);
     return { needsSetup: false };
   } catch (err) {
     if (!current()) return { stale: true, needsSetup: false };
     console.error('Failed to fetch terrariums registry:', err);
     throw err;
   }
+}
+
+function publishRegistryReadiness(generation, needsSetup, scope) {
+  if (generation !== appState.registryReadinessGeneration) return;
+  appState.registryReadinessKnown = typeof needsSetup === 'boolean';
+  appState.registryNeedsSetup = appState.registryReadinessKnown ? needsSetup : null;
+  appState.registryReadinessScope = appState.registryReadinessKnown ? scope : null;
+  settleChecklist(activeCtx);
+}
+
+function invalidateRegistryReadiness() {
+  appState.registryReadinessGeneration = (appState.registryReadinessGeneration || 0) + 1;
+  appState.registryReadinessKnown = false;
+  appState.registryNeedsSetup = null;
+  appState.registryReadinessScope = null;
+  appState.checklistGeneration = (appState.checklistGeneration || 0) + 1;
+  appState.checklistRenderedContext = null;
+  settleChecklist(activeCtx);
 }
 
 export function populateSwitcher(defaultT) {
@@ -716,6 +745,7 @@ export async function removeActiveTerrarium() {
     appState.terrariumsRegistry = data.terrariums || [];
     appState.defaultTerrarium = data.default_terrarium || appState.terrariumsRegistry[0]?.id || appState.defaultTerrarium;
     appState.activeTerrarium = appState.defaultTerrarium;
+    invalidateRegistryReadiness();
     invalidateSettingsForms();
     populateSwitcher(appState.activeTerrarium);
     applyTerrariumSettings();

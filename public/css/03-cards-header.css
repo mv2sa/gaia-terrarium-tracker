@@ -29,6 +29,11 @@ h3, h4 {
 
 /* ─── Header ─────────────────────────────────────────────────────────── */
 .app-header {
+  /* Follow the visible nav inside the shared shell, including its desktop inset. */
+  --header-shell-inset: var(--space-8);
+  --header-nav-inset: 0px;
+  width: calc(min(100%, var(--content-max-width)) - 2 * (var(--header-shell-inset) + var(--header-nav-inset)));
+  margin-inline: auto;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-6);
@@ -42,6 +47,10 @@ h3, h4 {
   position: var(--header-position);
   top: 0;
   z-index: var(--z-sticky);
+}
+
+@media (min-width: 1025px) {
+  .app-header { --header-nav-inset: var(--space-2); }
 }
 
 .logo-container {
@@ -66,6 +75,9 @@ h3, h4 {
 
 /* Mobile gives the subtitle its own full-width row, including enlarged text. */
 @media (max-width: 768px) {
+  .app-header {
+    --header-shell-inset: var(--space-3-75);
+  }
   .header-enclosure-row > .app-header-brand-link { grid-row: 1; }
   .header-enclosure-row > p { grid-column: 1 / -1; }
 }

@@ -42,6 +42,12 @@ async function fixture(page, { demo = false } = {}) {
   const errors = [];
   let preparing = true;
   let expire = false;
+  let setupChecks = { overall_status: 'ok', global_checks: [
+    { id: 'storage-notes', label: 'Record storage', summary: 'Records can be saved.', status: 'ok' }
+  ], terrariums: [{ terrarium_id: enclosure.id, name: enclosure.name, status: 'ok', capability_checks: [
+    { id: 'camera', label: 'Camera connection', summary: 'Camera source is configured.', status: 'ok' },
+    { id: 'sensors', label: 'Sensor connection', summary: 'Sensor source is configured.', status: 'ok' }
+  ] }] };
   page.on('pageerror', error => errors.push(error.message));
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.route('https://fonts.gstatic.com/**', route => route.abort());
@@ -52,14 +58,9 @@ async function fixture(page, { demo = false } = {}) {
     if (url.pathname === '/api/auth/status') return json({ enabled: demo, authenticated: demo, configured: demo, role: 'owner' });
     if (url.pathname === '/api/demo/status') return json({ provisioned: demo, terrariumId: enclosure.id });
     if (url.pathname === '/api/demo/reset') return json({ terrariumId: enclosure.id, anchorDate: '2026-07-10' });
-    if (url.pathname === '/api/terrariums') return json({ scope: demo ? 'demo' : 'real', default_terrarium: enclosure.id, terrariums: [enclosure] });
+    if (url.pathname === '/api/terrariums') return json({ scope: demo ? 'demo' : 'real', default_terrarium: enclosure.id, terrariums: [enclosure], needs_setup: false });
     if (url.pathname === '/api/config') return json({ temperatureUnit: 'c' });
-    if (url.pathname === '/api/setup-checks') return json({ overall_status: 'ok', global_checks: [
-      { id: 'storage-notes', label: 'Record storage', summary: 'Records can be saved.', status: 'ok' }
-    ], terrariums: [{ terrarium_id: enclosure.id, name: enclosure.name, status: 'ok', capability_checks: [
-      { id: 'camera', label: 'Camera connection', summary: 'Camera source is configured.', status: 'ok' },
-      { id: 'sensors', label: 'Sensor connection', summary: 'Sensor source is configured.', status: 'ok' }
-    ] }] });
+    if (url.pathname === '/api/setup-checks') return json(setupChecks);
     if (url.pathname === '/api/onboarding-checklist') return json({ summary: { status: 'in_progress', total: 1 }, items: [{ id: 'example-setup', label: 'Example setup task', action: 'Review this enclosure’s sensor source.', status: 'optional', complete: false }] });
     if (url.pathname === '/api/caretaker-note') return json({ note: 'Latest saved note' });
     if (url.pathname === '/api/overview') return json({ scope: 'installation', checked_at: stamp, timezone: 'UTC', next_cursor: null, items: [{
@@ -85,7 +86,7 @@ async function fixture(page, { demo = false } = {}) {
     // Nonessential retained shell reads are stubbed, never forwarded to a live installation.
     return json({});
   });
-  return { requests, errors, expire: () => { expire = true; } };
+  return { requests, errors, expire: () => { expire = true; }, setSetupChecks: data => { setupChecks = data; } };
 }
 
 for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 844, height: 390 }]) {
@@ -107,7 +108,9 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     await expect(page.locator('.overview-card')).toContainText('File modified');
     await page.locator('.overview-probe-disclosure summary').click();
     await expect(page.getByText('Lower ledge', { exact: true })).toBeVisible();
-    await expect(page.locator('#onboarding-checklist-card')).toContainText('Example setup task');
+    await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
+    await expect(page.locator('[data-overview-source-retry]')).toBeVisible();
+    expect(requests.filter(url => url.pathname === '/api/onboarding-checklist')).toHaveLength(0);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath('overview.png'), fullPage: true, animations: 'disabled' });
     await page.locator('[data-scoped-view="tab-timeline"]').click();
@@ -515,32 +518,44 @@ test('same-workspace demo reset retires an open original and prevents stale forw
   await expect(page.locator('#lightbox')).toBeHidden();
 });
 
-test('checklist A controls retire before a failed B load and cannot mutate B or revive on ABA', async ({ page }) => {
+test('established A-B-A scopes keep the retired checklist hidden and preserve Setup Validation warnings', async ({ page }) => {
   const controls = await fixture(page);
   const other = { ...enclosure, id: 'other-enclosure', name: 'Other enclosure' };
-  await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ default_terrarium: enclosure.id, terrariums: [enclosure, other] }) }));
-  await page.route('**/api/onboarding-checklist?**', async route => {
+  await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ scope: 'real', default_terrarium: enclosure.id, terrariums: [enclosure, other], needs_setup: false }) }));
+  const checklistRequests = [];
+  await page.route('**/api/onboarding-checklist**', async route => {
     const id = new URL(route.request().url()).searchParams.get('terrarium');
+    checklistRequests.push({ id, method: route.request().method() });
     if (id !== other.id) return route.fallback();
     await new Promise(resolve => setTimeout(resolve, 300));
     return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
   });
+  controls.setSetupChecks({
+    overall_status: 'warning', global_checks: [{ id: 'storage', label: 'Record storage', summary: 'Storage requires review.', status: 'warning' }],
+    terrariums: [{ terrarium_id: enclosure.id, name: enclosure.name, status: 'warning', capability_checks: [
+      { id: 'camera', label: 'Camera source', summary: 'The current source requires review.', status: 'warning', check_state: 'unavailable' }
+    ] }]
+  });
   await page.goto('/?date=2026-07-10');
-  await expect(page.locator('[data-action="dismiss-onboarding-checklist"]')).toBeVisible();
-  await page.evaluate(() => { window.oldChecklistControl = document.querySelector('[data-action="dismiss-onboarding-checklist"]'); });
+  await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
+  await expect(page.locator('[data-overview-source-retry]')).toBeVisible();
   await page.locator('#terrarium-picker-trigger').click();
   await page.locator(`[data-terrarium-id="${other.id}"]`).click();
-  await expect(page.locator('[data-action="dismiss-onboarding-checklist"]')).toHaveCount(0);
-  await expect(page.locator('#onboarding-checklist-items')).toContainText('could not be loaded');
+  await expect(page.locator(`#terrarium-picker-option-${other.id}`)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
   await page.locator('#terrarium-picker-trigger').click();
   await page.locator(`[data-terrarium-id="${enclosure.id}"]`).click();
-  await expect(page.locator('[data-action="dismiss-onboarding-checklist"]')).toBeVisible();
-  await page.evaluate(() => { document.getElementById('onboarding-checklist-items').append(window.oldChecklistControl); window.oldChecklistControl.click(); });
+  await expect(page.locator(`#terrarium-picker-option-${enclosure.id}`)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
+  await page.locator('[data-tab="tab-settings"]').click();
+  await expect(page.locator('#setup-validation-body')).toContainText('Check unavailable');
+  await expect(page.locator('#btn-view-setup-checklist')).toBeHidden();
+  expect(checklistRequests).toEqual([]);
   expect(controls.requests.some(url => /onboarding-checklist\/(ack|dismiss)$/.test(url.pathname))).toBe(false);
 });
 
-test('Overview holds the checklist until loading settles and shows Retry only after failure', async ({ page }, info) => {
-  await fixture(page);
+test('established Overview preserves loading recovery and source warnings while the checklist stays retired', async ({ page }, info) => {
+  const { requests } = await fixture(page);
   let release;
   const waiting = new Promise(resolve => { release = resolve; });
   let fail = true;
@@ -555,8 +570,8 @@ test('Overview holds the checklist until loading settles and shows Retry only af
   await expect(page.locator('#overview-grid .evidence-loading-branded')).toBeVisible();
   await expect(page.locator('#overview-grid .evidence-loading-mark')).toBeVisible();
   await expect(page.locator('[data-overview-refresh]')).toBeHidden();
-  await expect(page.locator('#onboarding-checklist-items')).toContainText('Example setup task');
   await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
+  expect(requests.filter(url => url.pathname === '/api/onboarding-checklist')).toHaveLength(0);
   await page.screenshot({ path: info.outputPath('overview-loading.png'), animations: 'disabled' });
   release();
   await expect(page.locator('[data-overview-refresh]')).toBeVisible();
@@ -570,13 +585,14 @@ test('Overview holds the checklist until loading settles and shows Retry only af
   await expect(page.locator('#overview-grid .overview-card')).toBeVisible();
   await expect(page.locator('[data-overview-refresh]')).toBeHidden();
   await expect(page.locator('#tab-overview-heading')).toBeFocused();
-  await expect(page.locator('#onboarding-checklist-card')).toBeVisible();
-  // A completed checklist must not reappear, even transiently, during a retry.
-  await page.route('**/api/onboarding-checklist?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ summary: { status: 'complete', complete: 1, total: 1 }, items: [{ id: 'done', complete: true }] }) }));
+  await expect(page.locator('#overview-grid .overview-card')).toContainText('Unavailable');
+  await expect(page.locator('[data-overview-source-retry]')).toBeVisible();
+  await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
   await page.locator('[data-tab="tab-timeline"]').click();
   await page.locator('[data-tab="tab-overview"]').click();
   await expect(page.locator('#overview-grid .overview-card')).toBeVisible();
   await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
+  expect(requests.filter(url => url.pathname === '/api/onboarding-checklist')).toHaveLength(0);
   await expect(page.locator('#overview-status')).toHaveClass('visually-hidden');
   await expect(page.locator('#tab-overview')).not.toContainText(/enclosures shown|snapshot prepared|times are independent/i);
 });
@@ -670,7 +686,7 @@ test('a fast Overview settles behind the success splash rather than forcing an e
 test('header Gaia link preserves context, native new tabs, draft cancellation, picker focus and Overview no-op', async ({ page }, info) => {
   const { requests, errors } = await fixture(page);
   const other = { ...enclosure, id: 'other-arbitrary-enclosure', name: 'Other enclosure' };
-  await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ default_terrarium: enclosure.id, terrariums: [enclosure, other] }) }));
+  await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ scope: 'real', default_terrarium: enclosure.id, terrariums: [enclosure, other], needs_setup: false }) }));
   await page.route('**/api/timeline?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
     terrarium_id: new URL(route.request().url()).searchParams.get('terrarium'), timezone: 'UTC',
     items: [{ id: 'header-navigation-note', type: 'note', date: '2026-07-09', time: { at: stamp, basis: 'recorded_timestamp', precision: 'instant' }, note: 'Synthetic navigation record' }],
@@ -819,7 +835,7 @@ test.describe('header long-name touch geometry', () => {
     const longName = 'North Conservatory Cloud Forest Habitat With An Exceptionally Long Enclosure Name';
     let scenario;
     await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
-      default_terrarium: enclosure.id,
+      scope: 'real', needs_setup: false, default_terrarium: enclosure.id,
       terrariums: Array.from({ length: scenario.count }, (_, index) => ({ ...enclosure,
         id: index ? `arbitrary-enclosure-${index}` : enclosure.id, name: scenario.name }))
     }) }));
@@ -959,7 +975,7 @@ test.describe('header long-name touch geometry', () => {
       const names = [prefix + 'Amber', prefix + 'Violet'];
       const ids = [enclosure.id, 'same-prefix-sibling'];
       await page.route('**/api/terrariums', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
-        default_terrarium: ids[0], terrariums: names.map((name, index) => ({ ...enclosure, id: ids[index], name }))
+        scope: 'real', needs_setup: false, default_terrarium: ids[0], terrariums: names.map((name, index) => ({ ...enclosure, id: ids[index], name }))
       }) }));
       await page.route('**/api/timeline?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
         terrarium_id: new URL(route.request().url()).searchParams.get('terrarium'), timezone: 'UTC', items: [],
@@ -1094,17 +1110,20 @@ test('Settings opens each category first card, preserves deep links and uses spa
   await page.locator('#settings-subpage-chip-setup-hardware').click();
   const setup = page.locator('#setup-validation-section');
   await expect(setup.locator('[data-setup-check-id]')).toHaveCount(3);
+  await expect(page.locator('#btn-view-setup-checklist')).toBeHidden();
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await setup.scrollIntoViewIfNeeded();
     const geometry = await setup.evaluate(el => ({
       overflow: el.scrollWidth > el.clientWidth,
-      buttons: [...el.querySelectorAll('.setup-validation-controls button, [data-action="setup-retest"]')].map(button => {
+      buttons: [...el.querySelectorAll('.setup-validation-controls button, [data-action="setup-retest"]')]
+        .filter(button => button.getClientRects().length > 0).map(button => {
         const rect = button.getBoundingClientRect(); return { width: rect.width, height: rect.height };
       }),
       gap: parseFloat(getComputedStyle(el.querySelector('.setup-check-list')).rowGap)
     }));
     expect(geometry.overflow).toBe(false); expect(geometry.gap).toBeGreaterThanOrEqual(12);
+    expect(geometry.buttons.length).toBeGreaterThan(0);
     for (const button of geometry.buttons) { expect(button.width).toBeGreaterThanOrEqual(44); expect(button.height).toBeGreaterThanOrEqual(44); }
     // Full-page capture at the top avoids a sticky header being composited over
     // a scrolled element screenshot; no production surface is hidden for capture.

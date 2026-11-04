@@ -9,23 +9,6 @@ export function selectedDays(range = {}) {
   return Number.isInteger(days) && days > 0 && days <= 366 ? days : null;
 }
 
-// Time samples supplied by the keeper: 14 dates takes 30–45s, 90 takes 180–240s.
-// Below 14 use proportional scaling; above it interpolate/extrapolate each bound.
-// These are waiting-time estimates, independent of the progress-meter ceilings.
-export function initialEstimate(range) {
-  const days = selectedDays(range);
-  if (!days) return null;
-  return days <= 14 ? [30, 45].map(seconds => seconds * days / 14)
-    : [30 + (days - 14) * 150 / 76, 45 + (days - 14) * 195 / 76];
-}
-
-export function estimateLabel(estimate) {
-  if (!estimate) return '';
-  const minutes = estimate[0] >= 60;
-  const rounded = estimate.map(seconds => minutes ? Math.round(seconds / 30) / 2 : Math.max(5, Math.round(seconds / 5) * 5));
-  return `About ${rounded[0]}${rounded[1] === rounded[0] ? '' : `–${rounded[1]}`} ${minutes ? 'min' : 'sec'}`;
-}
-
 export function installationDate(instant, timezone) {
   if (!timezone) return null;
   try {

@@ -2,7 +2,7 @@ import { validateSnapshot } from './view-model.js';
 import { renderProgress } from './progress.js';
 import { currentAttempt, finishAttempt, scopeReady, updateReportControls, workspaceKey } from './state.js';
 import { failAttempt, observeAttempt } from './recovery.js';
-import { estimateLabel, initialEstimate, installationDate } from './estimates.js';
+import { installationDate } from './estimates.js';
 
 export { clearResult, workspaceKey } from './state.js';
 const DEADLINE_MS = 20 * 60 * 1000;
@@ -54,9 +54,6 @@ export async function generateReport(ctx, selection, { acknowledged = false } = 
   doc.getElementById('reports-progress').hidden = false;
   renderProgress(doc, {}, { reset: true, range: selection.range, sensors: selection.sections.sensors !== false,
     today: installationDate(startedAt, view.installationTimezone) });
-  const estimate = doc.getElementById('reports-generation-help');
-  estimate.textContent = estimateLabel(initialEstimate(selection.range));
-  estimate.hidden = true;
   doc.getElementById('reports-status').textContent = '';
   doc.getElementById('reports-status').hidden = true;
   doc.getElementById('reports-snapshot-status').hidden = true;

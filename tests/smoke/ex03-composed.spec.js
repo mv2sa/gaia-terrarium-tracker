@@ -25,13 +25,16 @@ test.afterEach(async () => {
 });
 
 async function timeline(query) {
-  for (let i = 0; i < 30; i++) {
-    const result = await context.request.get(`/api/timeline?${new URLSearchParams(query)}`);
-    if (result.status() !== 202) { expect(result.status(), await result.text()).toBe(200); return result.json(); }
-    expect(result.headers()['retry-after']).toBe('1');
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-  throw new Error('Composed timeline did not finish within the bounded preparation wait');
+  let result;
+  const retryAfterValues = [];
+  await expect.poll(async () => {
+    result = await context.request.get(`/api/timeline?${new URLSearchParams(query)}`);
+    if (result.status() === 202) retryAfterValues.push(result.headers()['retry-after']);
+    return result.status();
+  }, { timeout: 3000, intervals: [100] }).not.toBe(202);
+  expect(result.status(), await result.text()).toBe(200);
+  expect(retryAfterValues.every(value => value === '1')).toBe(true);
+  return result.json();
 }
 
 async function assertMedia(media, expectedBytes) {
@@ -55,6 +58,7 @@ test('composed fleet → paged timeline preserves every revision, real thumbnail
   const fern = overview.items.find(item => item.terrarium.id === 'fern-house');
   const dune = overview.items.find(item => item.terrarium.id === 'dune-house');
   expect(fern.sensors.probes).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Canopy', temperature_c: 27.3, humidity_pct: 68 })]));
+  expect(fern.sensors.probes).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Forest floor', temperature_c: 22.4, humidity_pct: 81 })]));
   expect(fern.sensors.probes[0].observed_at).toBe(`${fixture.day}T11:00:00.000Z`);
   expect(fern.camera.source_time).toBe(`${fixture.day}T13:00:00.000Z`);
   expect(fern.camera.timestamp_basis).toBe('filesystem_mtime');
@@ -71,7 +75,7 @@ test('composed fleet → paged timeline preserves every revision, real thumbnail
   await expect(card).toContainText('Forest floor');
   await card.locator('.overview-targets summary').click();
   await expect(card).toContainText('22°C');
-  await expect(card).toContainText('File modified, not capture time');
+  await expect(card).toContainText('File modified');
   await expect(card.locator('img')).toHaveJSProperty('complete', true);
   await expect.poll(() => card.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   expect(await card.locator('img').evaluate(image => image.naturalWidth)).toBeLessThanOrEqual(512);
@@ -208,6 +212,11 @@ test('real caretaker save refreshes Timeline automatically without changing sele
 
 test('authenticated composed shared mean save reaches Overview; unavailable source GET retains saved cohort', async () => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
+  const summaryRequests = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/overview/sensor-summary') summaryRequests.push(url);
+  });
   await page.goto('/?tab=tab-settings&terrarium=fern-house&section=dashboard-config-section');
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await expect(page.locator('#overview-reading-mode')).toBeEnabled();
@@ -222,14 +231,37 @@ test('authenticated composed shared mean save reaches Overview; unavailable sour
   expect(config.overviewSensor).toEqual({ mode: 'mean', selectedProbe: null, meanProbes: [{ terrarium: 'fern-house', label: 'Canopy' }, { terrarium: 'fern-house', label: 'Forest floor' }] });
   await page.locator('[data-tab="tab-overview"]').click();
   const card = page.locator('[data-enclosure="fern-house"]');
-  await expect(card).toContainText('Selected probe mean');
+  await expect(card).toContainText('24 hrs Temperature Mean');
   const actual = await (await context.request.get('/api/overview')).json();
-  const mean = actual.items.find(item => item.terrarium.id === 'fern-house').sensors.overview.mean;
-  await expect(card.locator('.overview-mean-metric').first()).toContainText(`${mean.temperature.count} of 2`);
-  // The fixture's deliberately historical sensor clock may be stale: never manufacture
-  // contributors simply to obtain a nonempty mean in this real-service journey.
-  if (mean.temperature_c === null) await expect(card.locator('.overview-mean-metric').first()).toContainText('Not recorded');
-  else await expect(card.locator('.overview-mean-metric').first()).toContainText(`${Math.round(mean.temperature_c)}°C`);
+  const overview = actual.items.find(item => item.terrarium.id === 'fern-house').sensors.overview;
+  const selectionKey = overview.summary_key;
+  expect(selectionKey).toMatch(/^[a-f0-9]{64}$/);
+  await expect.poll(() => summaryRequests.some(url => url.searchParams.get('terrarium') === 'fern-house' && url.searchParams.get('selection') === selectionKey)).toBe(true);
+  const summaryResponse = await context.request.get(`/api/overview/sensor-summary?${new URLSearchParams({ terrarium: 'fern-house', selection: selectionKey })}`);
+  expect(summaryResponse.status()).toBe(200);
+  const summary = await summaryResponse.json();
+  expect(summary).toMatchObject({ contract_version: 'overview-sensor-summary-v1', terrarium_id: 'fern-house',
+    selection_key: selectionKey, method: 'equal_probe_supported_time_means', window: { duration_ms: 86400000 } });
+  expect(summary.source).toBe('pi_sensor_history');
+  expect(summary.status).toBe('unavailable');
+  expect(summary.reason).toBe('no_supported_data');
+  expect(Date.parse(summary.window.end_at) - Date.parse(summary.window.start_at)).toBe(86400000);
+  expect(summary.metrics.temperature.expected).toBe(2);
+  expect(summary.metrics.humidity.expected).toBe(2);
+  for (const [metric, index, label] of [
+    [summary.metrics.temperature, 0, '24 hrs Temperature Mean'],
+    [summary.metrics.humidity, 1, '24 hrs Humidity Mean']
+  ]) {
+    expect(metric).toMatchObject({ status: 'unavailable', value: null, count: 0, expected: 2,
+      supported_ms: 0, expected_ms: 2 * 86400000, coverage_pct: 0 });
+    expect(metric.contributors).toHaveLength(2);
+    expect(metric.contributors.map(contributor => contributor.label)).toEqual(['Canopy', 'Forest floor']);
+    expect(metric.contributors.every(contributor => contributor.value === null && contributor.supported_ms === 0 && contributor.coverage_pct === 0 && contributor.reason === 'missing_probe')).toBe(true);
+    const metricView = card.locator('.overview-mean-metric').nth(index);
+    await expect(metricView).toContainText(label);
+    await expect(metricView).toContainText(`${metric.count} of ${metric.expected}`);
+    await expect(metricView).toContainText('Unavailable');
+  }
   expect((await context.request.get('/api/sensors/latest?terrarium=dune-house&format=v2')).status()).toBe(503);
   const missing = { mode: 'mean', selectedProbe: null, meanProbes: [{ terrarium: 'dune-house', label: 'Saved missing probe' }] };
   expect((await context.request.post('/api/config?terrarium=dune-house', { data: { overviewSensor: missing } })).status()).toBe(200);
@@ -264,21 +296,95 @@ test('composed workspace reset and ABA without loading B revoke reading authorit
   expect(posts).toHaveLength(0);
   await page.locator('[data-reading-retry]').click();
   await expect(page.locator('#overview-reading-form [type="submit"]')).toBeEnabled();
-  expect((await context.request.post('/api/demo/provision')).status()).toBe(201);
+  await page.locator('[data-tab="tab-settings"]').click();
+  await page.locator('#settings-subpage-chip-setup-hardware').click();
+  const manageToggle = page.locator('#manage-terrariums-section .settings-section-toggle');
+  if (await manageToggle.getAttribute('aria-expanded') === 'false') await manageToggle.click();
+  await page.locator('#btn-open-onboarding').click();
+  await expect(page.locator('#onboarding-overlay')).toBeVisible();
+  await expect(page.locator('#btn-start-demo-mode')).toBeEnabled();
+  // Keep the wizard's required-name validation settled so blur cannot move the Demo button
+  // between pointer-down and pointer-up. No create request is made on this Demo entry path.
+  await page.locator('#ob-name').fill('Synthetic demo entry');
+  await expect(page.locator('#ob-name')).not.toHaveAttribute('aria-invalid', 'true');
+  let releaseDemoRegistry;
+  let notifyDemoRegistry;
+  let holdDemoRegistry = true;
+  const demoRegistryGate = new Promise(resolve => { releaseDemoRegistry = resolve; });
+  const demoRegistryRequest = new Promise(resolve => { notifyDemoRegistry = resolve; });
+  await page.route('**/api/terrariums**', async route => {
+    const response = await route.fetch();
+    const registry = await response.json();
+    if (holdDemoRegistry && registry.scope === 'demo') {
+      holdDemoRegistry = false;
+      notifyDemoRegistry(registry);
+      await demoRegistryGate;
+    }
+    await route.fulfill({ response, body: JSON.stringify(registry) });
+  });
+  const provisionRequests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/demo/provision' && request.method() === 'POST') provisionRequests.push(request);
+  });
+  const terrariumCreates = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/terrariums' && request.method() === 'POST') terrariumCreates.push(request);
+  });
+  const provisionResponses = [];
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/demo/provision' && response.request().method() === 'POST') provisionResponses.push(response);
+  });
+  const demoButton = page.locator('#btn-start-demo-mode');
+  await expect(demoButton).toBeVisible();
+  await demoButton.scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    window.__trustedDemoStartClick = false;
+    document.addEventListener('click', event => {
+      if (event.target.closest('#btn-start-demo-mode')) window.__trustedDemoStartClick = event.isTrusted;
+    }, { capture: true, once: true });
+  });
+  await demoButton.click();
+  expect(await page.evaluate(() => window.__trustedDemoStartClick)).toBe(true);
+  await expect.poll(() => provisionResponses.length).toBe(1);
+  expect(provisionResponses[0].status()).toBe(201);
+  expect(provisionRequests).toHaveLength(1);
+  expect(terrariumCreates).toHaveLength(0);
+  await expect(page.locator('#demo-mode-ribbon')).toBeVisible();
+  const incomingRegistry = await demoRegistryRequest;
+  expect(incomingRegistry.scope).toBe('demo');
+  const demoScope = await page.evaluate(async () => {
+    const { appContext: ctx } = await import(new URL('/app/runtime-context.js', location.href).href);
+    return { active: ctx.state.demoModeActive, id: ctx.state.demoTerrariumId,
+      known: ctx.state.registryReadinessKnown, scope: ctx.state.registryReadinessScope };
+  });
+  expect(demoScope.active).toBe(true);
+  expect(demoScope.known).toBe(false);
+  expect(demoScope.scope).toBeNull();
   await page.evaluate(async () => {
     const contextUrl = new URL('/app/runtime-context.js', location.href);
     const { appContext: ctx } = await import(contextUrl.href);
-    await ctx.deps.fetchTerrariums();
     document.getElementById('overview-reading-form').dispatchEvent(new Event('submit', { cancelable: true }));
   });
   await expect(page.locator('#overview-reading-form [type="submit"]')).toBeDisabled();
   expect(posts).toHaveLength(0);
+  releaseDemoRegistry();
+  await expect.poll(async () => page.evaluate(async () => {
+    const { appContext: ctx } = await import(new URL('/app/runtime-context.js', location.href).href);
+    return { known: ctx.state.registryReadinessKnown, scope: ctx.state.registryReadinessScope };
+  })).toEqual({ known: true, scope: `demo:${demoScope.id}` });
+  await expect(page.locator('#system-dialog-modal')).toBeVisible();
+  await expect(page.locator('#system-dialog-modal')).toContainText('Discard terrarium setup?');
+  await page.locator('#system-dialog-confirm').click();
+  await expect(page.locator('#onboarding-overlay')).toBeHidden();
   expect((await context.request.post('/api/demo/reset')).status()).toBe(200);
-  await page.evaluate(async () => {
+  const resetScope = await page.evaluate(async () => {
     const contextUrl = new URL('/app/runtime-context.js', location.href);
     const { appContext: ctx } = await import(contextUrl.href);
-    await ctx.deps.fetchTerrariums();
-    document.getElementById('overview-reading-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    const result = await ctx.deps.fetchTerrariums();
+    return { result, active: ctx.state.demoModeActive, scope: ctx.state.registryReadinessScope };
   });
+  expect(resetScope.result.needsSetup).toBe(false);
+  expect(resetScope.active).toBe(true);
+  expect(resetScope.scope).toBe(`demo:${demoScope.id}`);
   expect(posts).toHaveLength(0);
 });

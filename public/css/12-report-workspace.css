@@ -2,7 +2,8 @@
 :root {
   --reports-probe-min: 260px;
   --reports-choice-min: 150px;
-  --reports-checkbox-min: 7.5rem;
+  --reports-checkbox-min: 13rem;
+  --reports-date-min: 12rem;
   --reports-target-min: 300px;
   --reports-stat-min: 14ch;
   --reports-progress-label-min: 18rem;
@@ -46,6 +47,8 @@
 .reports-status[hidden], .reports-scope-blocked[hidden] { display: none; }
 .reports-control-grid + .reports-control-grid { margin-top: var(--space-4); }
 .reports-grid-wide { grid-column: 1 / -1; }
+.reports-range-controls { min-width: 0; }
+#reports-custom-range { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--reports-date-min)), 1fr)); }
 .reports-form .form-group > label { font-size: var(--text-sm); }
 .reports-form select, .reports-form input[type="date"] { width: 100%; min-width: 0; min-height: var(--touch-target-min); }
 
@@ -56,6 +59,8 @@
 }
 
 .reports-section-choices .form-check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   min-height: var(--touch-target-min);
   font-size: var(--text-sm);
 }
@@ -72,7 +77,7 @@
 .reports-generate-row p { flex: 1; min-width: min(100%, var(--reports-choice-min)); max-width: 54ch; }
 .reports-status { margin-top: var(--space-3); }
 .reports-safety { max-width: 70ch; margin-block: var(--space-3) var(--space-5); }
-.reports-enclosure-context { align-self: center; }
+.reports-enclosure-context { align-self: start; }
 .reports-enclosure-context > h4 { margin-block: var(--space-1) var(--space-2); }
 .reports-scope-blocked { margin-top: var(--space-4); border-inline-start: var(--space-0-5) solid var(--accent-warning); padding: var(--space-3); }
 .reports-scope-blocked .btn { margin-top: var(--space-3); }
@@ -105,6 +110,8 @@
 .reports-change-endpoint, .reports-change-endpoints > section { min-width: 0; }
 .reports-comparison-dates { margin-top: var(--space-4); }
 .reports-endpoint-window { overflow-wrap: anywhere; margin-bottom: var(--space-2); }
+.reports-measurement-details { margin-block: var(--space-4) var(--space-1); }
+.reports-measurement-details > .reports-change-endpoints { margin-top: var(--space-2); }
 .reports-coverage-notice { margin-top: var(--space-3); padding-inline-start: var(--space-3); border-inline-start: var(--space-0-5) solid var(--accent-warning); }
 .reports-snapshot-label { padding-bottom: var(--space-3); border-bottom: var(--space-hairline) solid var(--card-border); }
 .reports-summary-metric { margin-top: var(--space-4); }

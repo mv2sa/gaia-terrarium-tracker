@@ -12,7 +12,7 @@ export function sourceLabel(value) {
     ok: 'Available', available: 'Available', fresh: 'Recent source time', stale: 'Older source time',
     missing: 'Not recorded', empty: 'No records', unavailable: 'Unavailable', error: 'Unavailable',
     partial: 'Partly available', not_configured: 'Not configured', disabled: 'Disabled',
-    unknown: 'Time unknown', source_payload: 'Source report time', filesystem_mtime: 'File modified, not capture time',
+    unknown: 'Time unknown', source_payload: 'Source report time', filesystem_mtime: 'File modified',
     filename: 'Filename time', filename_capture: 'Capture time from filename', captured_at: 'Capture time',
     upload_time: 'Upload time', uploaded_at: 'Upload time', recorded_at: 'Note recorded',
     live: 'Latest sensor source', pi: 'Pi sensor source', saved_baseline: 'Saved baseline',

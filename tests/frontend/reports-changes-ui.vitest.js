@@ -38,18 +38,38 @@ describe('Reports climate comparison cards', () => {
     await generateReport(ctx, selected('orchard'));
     const root = document.querySelector('.reports-changes');
     for (const text of ['What changed', '+<0.1 °F', '75.2 °F', '2026-06-11', '2026-07-09', '50% coverage', '75% coverage', '12 h supported of 24 h', '2 comparable of 29 expected complete dates', 'Limited time coverage']) expect(root.textContent).toContain(text);
-    expect(root.querySelectorAll('.reports-info > summary')).toHaveLength(1);
+    expect(root.querySelectorAll(':scope > .reports-info > summary')).toHaveLength(1);
+    expect(root.querySelectorAll('.reports-change-card details')).toHaveLength(1);
     expect(document.querySelectorAll('#reports-details, #reports-markdown, .reports-section-inventory, .reports-saved-change')).toHaveLength(0);
     expect(root.textContent).not.toContain('Saved configuration changes');
     expect(ctx.state.reportsView.result.markdown).toBe(data.markdown);
     expect(JSON.stringify(data)).toBe(before);
   });
 
-  it('keeps supported partial endpoints and a real delta adjacent to the requested-versus-actual coverage warning', async () => {
-    await generateWith(limitedRow());
+  it('keeps endpoints, delta and coverage caution visible above one closed disclosure containing all measurement metadata', async () => {
+    const data = await generateWith(limitedRow());
+    const before = JSON.stringify(data);
     const card = document.querySelector('.reports-change-card');
     for (const text of ['+<0.1 °C', 'Limited time coverage', 'Requested range: 2026-06-11 – 2026-07-10', 'Partial date', '2026-07-10T12:00:00.000Z', '9 h supported of 12 h', 'Covered hours differ', '2 supported windows']) expect(card.textContent).toContain(text);
-    expect(card.querySelector('.reports-coverage-notice').closest('article')).toBe(card);
+    const details = card.querySelector('details');
+    expect(card.querySelectorAll('details')).toHaveLength(1);
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary').textContent).toBe('Measurement details');
+    expect(card.querySelector('.reports-coverage-notice').closest('details')).toBeNull();
+    expect(card.querySelector('.reports-coverage-notice').compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const selector of ['.reports-change-delta', '.reports-change-value', '.reports-change-endpoint time']) {
+      for (const node of card.querySelectorAll(selector)) expect(node.closest('details')).toBeNull();
+    }
+    expect(card.querySelectorAll('.reports-change-endpoint time')).toHaveLength(2);
+    for (const text of ['From · 2026-07-09', 'To · 2026-07-10', '2026-07-09T00:00:00.000Z', '2026-07-10T00:00:00.000Z', '2026-07-10T12:00:00.000Z',
+      '50% coverage', '75% coverage', '12 h supported of 24 h', '9 h supported of 12 h', '10 samples', '12 samples', '1 comparable of 29 expected complete dates', '2 supported windows']) {
+      expect(details.textContent).toContain(text);
+    }
+    for (const node of card.querySelectorAll('.reports-endpoint-window, .reports-comparison-dates')) expect(node.closest('details')).toBe(details);
+    details.querySelector('summary').click();
+    expect(details.open).toBe(true);
+    expect(JSON.stringify(data)).toBe(before);
+    expect(ctx.state.reportsView.result.markdown).toBe(data.markdown);
   });
 
   it('accepts complete-date comparisons with limited measurement/date coverage and keeps their visible warning', async () => {
@@ -77,6 +97,11 @@ describe('Reports climate comparison cards', () => {
     expect(card.querySelector('.reports-change-delta')).toBeNull();
     expect(card.textContent).toContain('A difference cannot be compared');
     expect(card.textContent).toContain('Limited time coverage');
+    expect(card.querySelectorAll('details')).toHaveLength(1);
+    expect(card.querySelector('details').open).toBe(false);
+    expect(card.querySelector('.reports-section-state').closest('details')).toBeNull();
+    expect(card.querySelector('.reports-section-state').nextElementSibling.closest('details')).toBeNull();
+    expect(card.querySelector('.reports-coverage-notice').closest('details')).toBeNull();
   });
 
   it('shows a single supported window without inventing a to endpoint or zero difference', async () => {
@@ -87,6 +112,37 @@ describe('Reports climate comparison cards', () => {
     expect(card.querySelectorAll('.reports-change-endpoint')).toHaveLength(1);
     expect(card.querySelector('.reports-change-delta')).toBeNull();
     for (const text of ['Recorded window', '24 °C', 'Partial date', 'No difference is calculated', '1 supported window']) expect(card.textContent).toContain(text);
+    expect(card.querySelectorAll('details')).toHaveLength(1);
+    const details = card.querySelector('details');
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain('75% coverage');
+    expect(details.textContent).toContain('12 samples');
+    expect(details.textContent).not.toContain('From ·');
+    expect(details.textContent).not.toContain('To ·');
+    expect(card.querySelector('.reports-change-value').closest('details')).toBeNull();
+  });
+
+  it('keeps an unavailable card without endpoints honest and still discloses its date counts', async () => {
+    await generateWith({ ...changes().climate.comparisons[0], from: null, to: null, delta: null,
+      status: 'unavailable', reason: 'no_metric_series', comparable_complete_dates: 0 });
+    const card = document.querySelector('.reports-change-card');
+    expect(card.querySelector('.reports-change-endpoint')).toBeNull();
+    expect(card.querySelector('.reports-change-delta')).toBeNull();
+    expect(card.querySelector('.reports-section-state').closest('details')).toBeNull();
+    expect(card.textContent).toContain('No readings are available');
+    expect(card.querySelectorAll('details')).toHaveLength(1);
+    expect(card.querySelector('details').open).toBe(false);
+    expect(card.querySelector('details').textContent).toContain('0 comparable of 29 expected complete dates');
+  });
+
+  it('keeps a legacy single window’s incomplete coverage caution outside its closed details', async () => {
+    await generateWith({ ...changes().climate.comparisons[0], to: null, delta: null,
+      status: 'unavailable', reason: 'insufficient_qualifying_dates', comparable_complete_dates: 1 });
+    const card = document.querySelector('.reports-change-card');
+    expect(card.querySelector('.reports-coverage-notice').closest('details')).toBeNull();
+    expect(card.querySelector('.reports-coverage-notice').textContent).toContain('Covered hours differ or are incomplete');
+    expect(card.querySelector('details').open).toBe(false);
+    expect(card.querySelector('details').textContent).toContain('50% coverage');
   });
 
   it('uses the supplied delta, never subtracts rounded means, and keeps RH deltas in percentage points', async () => {
@@ -108,6 +164,11 @@ describe('Reports climate comparison cards', () => {
     expect(document.querySelector('.reports-changes').textContent).toContain('Configured room reference: <img>Room reference');
     expect(document.querySelector('.reports-changes img')).toBeNull();
     expect(element('reports-enclosure-name').textContent).toBe('Example orchard');
+    for (const card of document.querySelectorAll('.reports-change-card')) {
+      expect(card.querySelectorAll('details')).toHaveLength(1);
+      expect(card.querySelector('details').open).toBe(false);
+      expect(card.querySelector('details > summary').textContent).toBe('Measurement details');
+    }
   });
 
   it.each([

@@ -6,7 +6,7 @@ import { renderProgress } from '../../public/app/features/reports/progress.js';
 import { createReportRequests } from '../../public/app/core/report-requests.js';
 import { reportFailure } from '../../public/app/features/reports/errors.js';
 import { validateProgress } from '../../public/app/features/reports/view-model.js';
-import { estimateLabel, friendlyDate, initialEstimate, installationDate, progressRange, selectedDays } from '../../public/app/features/reports/estimates.js';
+import { friendlyDate, installationDate, progressRange, selectedDays } from '../../public/app/features/reports/estimates.js';
 import { element, deferred, selected, report, snapshot, absent, change, submit,
   setupReportsTestContext, teardownReportsTestContext } from './helpers/reports-test-context.js';
 
@@ -27,20 +27,26 @@ beforeEach(async () => {
 });
 afterEach(() => teardownReportsTestContext(controller));
 
-describe('Reports idle estimates, factual elapsed time and quiet progress polling', () => {
-  it.each([['14', [30, 45], 'About 30–45 sec'], ['90', [180, 240], 'About 3–4 min']])
-  ('honors the supplied %s-day time sample below Generate', (timeframe, seconds, label) => {
-    expect(initialEstimate({ timeframe })).toEqual(seconds);
+function expectNoGenerationEstimate() {
+  expect(element('reports-generation-help')).toBeNull();
+  expect(element('reports-form').textContent).not.toMatch(/About \d|remaining|Still working|ETA/);
+  for (const field of element('reports-form').querySelectorAll('[aria-describedby]')) {
+    for (const id of field.getAttribute('aria-describedby').split(/\s+/)) expect(element(id)).not.toBeNull();
+  }
+  expect(element('btn-generate-report').getAttribute('aria-describedby')).toBeNull();
+}
+
+describe('Reports without generation estimates, factual elapsed time and quiet progress polling', () => {
+  it.each(['3', '7', '14', '30', '90', '365'])
+  ('has no idle estimate for the %s-day preset and retains factual elapsed time', timeframe => {
     change('reports-timeframe', timeframe);
-    expect(element('reports-generation-help').textContent).toBe(label);
-    expect(element('reports-generation-help').closest('.form-group').contains(element('btn-generate-report'))).toBe(true);
-    expect(element('reports-generation-help').getAttribute('aria-live')).toBe('off');
+    expectNoGenerationEstimate();
     renderProgress(document, {}, { reset: true, range: { timeframe } });
     expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
-    renderProgress(document, {}, { activityMs: timeframe === '14' ? 5000 : 30000 });
-    expect(element('reports-progress-elapsed').textContent).toBe(timeframe === '14' ? '5s elapsed' : '30s elapsed');
-    renderProgress(document, {}, { activityMs: seconds[1] * 1000 });
-    expect(element('reports-progress-elapsed').textContent).toBe(timeframe === '14' ? '45s elapsed' : '4m 0s elapsed');
+    renderProgress(document, {}, { activityMs: 5000 });
+    expect(element('reports-progress-elapsed').textContent).toBe('5s elapsed');
+    renderProgress(document, {}, { activityMs: 240000 });
+    expect(element('reports-progress-elapsed').textContent).toBe('4m 0s elapsed');
     expect(element('reports-progress').textContent).not.toMatch(/About|left|remaining|Still working|ETA/);
   });
 
@@ -48,21 +54,51 @@ describe('Reports idle estimates, factual elapsed time and quiet progress pollin
   ('counts inclusive custom civil days across DST/leap boundaries: %s to %s', (startDate, endDate, days) => {
     const range = { timeframe: 'custom', startDate, endDate };
     expect(selectedDays(range)).toBe(days);
-    expect(initialEstimate(range)).toEqual(initialEstimate({ timeframe: String(days) }));
     expect(progressRange(range).days).toBe(days);
+    change('reports-timeframe', 'custom');
+    change('reports-start-date', startDate);
+    change('reports-end-date', endDate);
+    expectNoGenerationEstimate();
   });
 
-  it('interpolates/extrapolates static idle estimates monotonically', () => {
-    const values = Array.from({ length: 366 }, (_, index) => initialEstimate({ timeframe: String(index + 1) }));
-    expect(values.every((pair, index) => pair[0] <= pair[1] && (!index || pair.every((value, bound) => value > values[index - 1][bound])))).toBe(true);
-    expect(initialEstimate({ timeframe: '52' })).toEqual([105, 142.5]);
-    expect(initialEstimate({ timeframe: '366' })).toEqual([30 + 352 * 150 / 76, 45 + 352 * 195 / 76]);
+  it('does not recreate estimates or dangling ARIA during generation, failure, explicit retry or saved completion', async () => {
+    vi.useFakeTimers();
+    expectNoGenerationEstimate();
+    change('reports-timeframe', 'custom');
+    submit();
+    expect(element('reports-start-date').getAttribute('aria-invalid')).toBe('true');
+    expectNoGenerationEstimate();
+    change('reports-start-date', '2026-03-01');
+    change('reports-end-date', '2026-03-14');
+    const failed = deferred();
+    ctx.deps.requestReport.mockReturnValueOnce(failed.promise);
+    const pending = generateReport(ctx, { ...selected('orchard'), range: { timeframe: 'custom', startDate: '2026-03-01', endDate: '2026-03-14' } });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(element('reports-progress-elapsed').textContent).toBe('2s elapsed');
+    expectNoGenerationEstimate();
+    failed.reject({ code: 'REPORT_GENERATION_FAILED' });
+    await pending;
+    expect(element('btn-generate-report').textContent).toBe('Retry report');
+    expectNoGenerationEstimate();
+    const saved = deferred();
+    ctx.deps.requestReport.mockReturnValueOnce(saved.promise);
+    submit();
+    expect(element('reports-progress').hidden).toBe(false);
+    expectNoGenerationEstimate();
+    saved.resolve(snapshot());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(element('reports-progress-percent').textContent).toBe('100%');
+    expectNoGenerationEstimate();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(element('reports-progress').hidden).toBe(true);
+    expect(element('reports-result').hidden).toBe(false);
+    expectNoGenerationEstimate();
+    expect(ctx.deps.requestReport).toHaveBeenCalledTimes(2);
   });
 
   it.each([{}, { timeframe: 'nope' }, { timeframe: '367' }, { timeframe: 'custom', startDate: '2026-02-30', endDate: '2026-03-01' },
-    { timeframe: 'custom', startDate: '2026-07-10', endDate: '2026-07-01' }])('does not invent a wait estimate for invalid range %j', range => {
-    expect(initialEstimate(range)).toBeNull();
-    expect(estimateLabel(initialEstimate(range))).toBe('');
+    { timeframe: 'custom', startDate: '2026-07-10', endDate: '2026-07-01' }])('does not invent civil-day context for invalid range %j', range => {
+    expect(selectedDays(range)).toBeNull();
     renderProgress(document, {}, { reset: true, range });
     expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
   });
@@ -131,7 +167,7 @@ describe('Reports idle estimates, factual elapsed time and quiet progress pollin
     expect(element('reports-progress-notice')).toBeNull();
     expect(element('reports-progress-elapsed').textContent).toBe('16s elapsed');
     expect(element('reports-progress').textContent).not.toMatch(/unavailable|Still working|About|left|remaining|ETA/);
-    expect(element('reports-generation-help').hidden).toBe(true);
+    expectNoGenerationEstimate();
     expect(check.disabled).toBe(false);
     expect(document.activeElement).toBe(check);
     mode = 'valid';
@@ -203,11 +239,9 @@ describe('Reports idle estimates, factual elapsed time and quiet progress pollin
     const pending = generateReport(ctx, selection);
     expect(element('reports-progress-stage').textContent).toBe('Preparing report…');
     expect(element('reports-progress-elapsed').textContent).toBe('0s elapsed');
-    expect(element('reports-generation-help').textContent).toBe('About 30–45 sec');
-    expect(element('reports-generation-help').hidden).toBe(true);
+    expectNoGenerationEstimate();
     change('reports-timeframe', '90');
-    expect(element('reports-generation-help').textContent).toBe('About 30–45 sec');
-    expect(element('reports-generation-help').hidden).toBe(true);
+    expectNoGenerationEstimate();
     await vi.advanceTimersByTimeAsync(1000);
     expect(element('reports-progress-date').textContent).toBe(': Mar 7, 2026');
     phase = { status: 'generating', stage: 'calculation', step: 2, total_steps: 3, pct: 84 };
@@ -223,11 +257,10 @@ describe('Reports idle estimates, factual elapsed time and quiet progress pollin
     expect(element('reports-progress-percent').textContent).toBe('100%');
     expect(element('reports-progress').hidden).toBe(false);
     expect(element('reports-status').textContent).toContain('Report ready and saved');
-    expect(element('reports-generation-help').hidden).toBe(true);
+    expectNoGenerationEstimate();
     await vi.advanceTimersByTimeAsync(400);
     expect(element('reports-progress').hidden).toBe(true);
-    expect(element('reports-generation-help').hidden).toBe(false);
-    expect(element('reports-generation-help').textContent).toBe('About 3–4 min');
+    expectNoGenerationEstimate();
     expect(ctx.deps.requestReport).toHaveBeenCalledOnce();
   });
 });
@@ -393,7 +426,7 @@ describe('Reports known failures and unknown request outcomes', () => {
     }));
     await generateReport(ctx, selected('orchard'));
     const message = element('reports-error').textContent;
-    expect(element('reports-generation-help').hidden).toBe(true);
+    expectNoGenerationEstimate();
     expect(message).toContain('may have been saved');
     expect(message).not.toMatch(/secret|FUTURE_ERROR|private|not replace|unchanged|generation failed|shorter/);
     const reference = { decode: 'REPORT_RESPONSE_UNREADABLE', contract: 'REPORT_RESPONSE_INVALID',

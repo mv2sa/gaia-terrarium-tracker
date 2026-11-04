@@ -1,6 +1,6 @@
 # Gaia Terrarium Tracker Design Guide
 
-The [retained interface](docs/features/retained-frontend.md) defines Settings, clocks, drafts and care actions. [Overview and Timeline](docs/features/overview-timeline.md#ui-design-and-interaction) owns cohorts, metadata and enclosure themes; [Reports](docs/features/reports-workspace.md) owns enclosure-bound saved summaries, qualified comparisons, cumulative progress and complete Markdown downloads. [Selective backup](docs/features/blue-whale-selective-backup.md) uses native choices and staged-byte confirmation; [sensor recovery](docs/features/blue-whale-bw07-recovery.md#53-user-interface-and-dormant-status-notice) names installation scope and dormant counts, never browser activation. Preserve forest/glass design, unavailable states and accessibility.
+The [retained interface](docs/features/retained-frontend.md) defines Settings, clocks, drafts and care actions. [Overview and Timeline](docs/features/overview-timeline.md#ui-design-and-interaction) owns cohorts, metadata and enclosure themes; [Reports](docs/features/reports-workspace.md) owns saved summaries, comparisons, cumulative progress and complete downloads. [UI feedback refinements](docs/features/ui-feedback-refinements.md) defines scoped desktop corrections, 24-hour means and calmer lifecycle behavior. [Selective backup](docs/features/blue-whale-selective-backup.md) and [sensor recovery](docs/features/blue-whale-bw07-recovery.md#53-user-interface-and-dormant-status-notice) retain their isolation and dormant-status contracts. Preserve forest/glass design, unavailable states and accessibility.
 
 Current surfaces use raw photos, manual records, sensor-only Trends and deterministic Reports.
 [Optional Gemini review](docs/features/keeper-ai-review.md) defaults off and runs only on explicit request.
@@ -165,13 +165,13 @@ Form checkboxes and switches keep native `<input type="checkbox">` controls. Ind
 source filters are native toggle buttons with `aria-pressed`, not checkbox stand-ins; see the
 [reviewed evidence UI contract](docs/features/overview-timeline.md#ui-design-and-interaction).
 
-- **Standard checkboxes** (checklist items, one-off confirmations, multi-item selection lists such
-  as Reports section choices) are polished with a high-contrast
+- **Standard checkboxes** (checklist items, one-off confirmations and ordinary multi-item selection
+  lists) are polished with a high-contrast
   checkmark drawn from `input[type="checkbox"]` in `public/css/01-tokens-reset-base.css`. Checked
   uses `--forest-light`; disabled is muted (reduced opacity, `not-allowed` cursor) rather than
   hidden.
 - **Binary settings/display controls** — a standing on/off configuration or display preference,
-  such as optional AI-review enablement, Trends environmental-timing display toggles,
+  such as Reports section inclusion, optional AI-review enablement, Trends display toggles,
   Setup/Onboarding capability flags (Has camera/Has sensors), and
   Timelapse options ([stabilization](docs/features/timelapse-media-quality.md#stabilization-ui-contract): enclosure-local, beside cross-fade, honest fallback) — use compact switches instead of square
   checkboxes. Add the `.switch-input` class plus `role="switch"` to the same native checkbox, keep
@@ -213,7 +213,7 @@ reproduction of "Forms → Validation and error indication" above.
 
 ## Data visualization
 
-Trends are mobile-first and chart-first: on mobile, each chart gets a full-width card. Data-viz polish must never hide welfare-relevant extremes, missing data, or context needed to interpret a reading.
+Trends are chart-first: each sensor chart gets one full-width row at every viewport, with insights in their own responsive grid. Data-viz polish must never hide welfare-relevant extremes, missing data, or context needed to interpret a reading.
 
 Chart tooltips must be dismissible for touch users. Tapping away from a chart, tapping an active chart, or pressing Escape should clear stuck tooltip state without disabling normal hover behavior. Every chart keeps a permanent, dimension-stable shell and uses one workspace-level live region; opaque plot states cover pending or stale pixels until the current result is ready. See the detailed [chart loading and result-state contract](docs/features/chart-loading.md).
 

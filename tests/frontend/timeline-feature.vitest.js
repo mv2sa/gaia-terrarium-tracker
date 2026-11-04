@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bindTimeline, loadTimeline, setTimelineTypes, timelineItem } from '../../public/app/features/timeline/index.js';
 import { invalidateEvidenceViews, retryDelay } from '../../public/app/features/evidence/paging.js';
+import { factualTime, sourceLabel, timelineCaption } from '../../public/app/features/evidence/media.js';
 import { cameraEvent, deferred, evidenceFixture, response, stamp, timelinePage } from './evidence-fixture.js';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -91,14 +92,15 @@ describe('scoped timeline', () => {
     expect(document.body.textContent).toContain('<b>First note</b>');
     expect(document.body.textContent).toContain('Earlier revision');
     expect(document.body.textContent).toContain('Latest note');
-    expect(document.body.textContent).toContain('File modified, not capture time');
+    expect(document.body.textContent).toContain('File modified ·');
+    expect(document.body.textContent).not.toContain('not capture time');
   });
 
   it('keeps undated uploads visible and does not invent capture time', () => {
     const item = { ...cameraEvent('upload-old'), type: 'upload', date: null };
     const html = timelineItem(item, 'UTC');
     expect(html).toContain('Undated uploads');
-    expect(html).toContain('File modified, not capture time');
+    expect(html).toContain('File modified ·');
     expect(html).not.toContain('Captured ');
   });
 
@@ -109,6 +111,23 @@ describe('scoped timeline', () => {
     const upload = { ...cameraEvent(), type: 'upload', time: { at: stamp, basis: 'historical_image_time', precision: 'instant' } };
     expect(timelineItem(upload, 'UTC')).toContain('Captured');
     expect(timelineItem(upload, 'UTC')).not.toContain('Capture time unavailable');
+  });
+
+  it.each([stamp, '2026-07-10T12:00:00'])('shortens filesystem provenance without changing its timestamp or basis: %s', at => {
+    const item = { ...cameraEvent(), time: { at, basis: 'filesystem_mtime', precision: 'second' } };
+    const original = JSON.stringify(item);
+    const caption = timelineCaption(item, 'UTC');
+    document.body.innerHTML = caption.html;
+    expect(sourceLabel('filesystem_mtime')).toBe('File modified');
+    expect(document.querySelector('time').getAttribute('datetime')).toBe(at);
+    expect(document.body.textContent).toContain('File modified ·');
+    expect(caption.accessible).toContain('File modified ·');
+    expect(caption.accessible).not.toMatch(/not capture time|Captured/);
+    expect(factualTime(at, 'filesystem_mtime', 'UTC')).toMatch(/^File modified ·/);
+    expect(factualTime(at, 'checked', 'UTC')).toMatch(/^Checked ·/);
+    expect(factualTime(at, 'source_payload', 'UTC')).toMatch(/^Source report time ·/);
+    if (!at.endsWith('Z')) expect(document.body.textContent).toContain('Timezone not recorded');
+    expect(JSON.stringify(item)).toBe(original);
   });
 
   it('requests a one-shot refresh but omits refresh from preparation polls', async () => {
@@ -251,6 +270,7 @@ describe('scoped timeline', () => {
     expect(img.getAttribute('src')).toBe('/thumb/camera-1');
     expect(img.hidden).toBe(true);
     document.querySelector('#timeline-list [data-evidence-original]').click();
-    expect(ctx.actions.openImageLightbox).toHaveBeenCalledWith('/original/camera-1', expect.stringContaining('not capture time'));
+    expect(ctx.actions.openImageLightbox).toHaveBeenCalledWith('/original/camera-1', expect.stringContaining('File modified ·'));
+    expect(ctx.actions.openImageLightbox.mock.calls[0][1]).not.toMatch(/not capture time|Captured/);
   });
 });

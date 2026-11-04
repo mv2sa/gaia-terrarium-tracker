@@ -56,8 +56,48 @@ describe('Reports controls and scope', () => {
     expect(element('reports-sections').querySelectorAll('input:checked')).toHaveLength(11);
     expect(element('reports-custom-range').hidden).toBe(true);
     expect(element('reports-form').textContent).toContain('Reports use retained records.');
-    expect(element('reports-generation-help').textContent).toBe('About 1–1.5 min');
+    expect(element('reports-generation-help')).toBeNull();
+    expect(element('btn-generate-report').hasAttribute('aria-describedby')).toBe(false);
     expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  });
+
+  it('keeps eleven independently labeled native switches with CSS-synced state and a square recovery acknowledgment', async () => {
+    const controls = [...element('reports-sections').querySelectorAll('input')];
+    expect(controls.map(control => control.id)).toEqual(Object.keys(selected('orchard').sections)
+      .map(key => `chk-report-${key.replace('_', '-')}`));
+    for (const control of controls) {
+      expect(control.type).toBe('checkbox');
+      expect(control.getAttribute('role')).toBe('switch');
+      expect(control.classList.contains('switch-input')).toBe(true);
+      expect(control.labels[0].textContent.trim()).not.toBe('');
+      expect(control.labels[0].lastElementChild.matches('.switch-state[aria-hidden="true"]')).toBe(true);
+      control.labels[0].click();
+      expect(controls.filter(input => !input.checked)).toEqual([control]);
+      const saved = JSON.parse(localStorage.getItem('gaia:data-report-sections:orchard'));
+      expect(Object.values(saved).filter(value => !value)).toHaveLength(1);
+      submit();
+      await vi.waitFor(() => expect(ctx.state.reportsView.busy).toBe(false));
+      expect(ctx.deps.requestReport.mock.calls.at(-1)[0].sections).toEqual(saved);
+      control.checked = true;
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const acknowledgment = element('reports-recovery-ack');
+    expect(acknowledgment.type).toBe('checkbox');
+    expect(acknowledgment.hasAttribute('role')).toBe(false);
+    expect(acknowledgment.classList.contains('switch-input')).toBe(false);
+  });
+
+  it('puts Timeframe first in reading order with custom dates grouped before secondary enclosure context', () => {
+    const range = element('reports-timeframe').closest('.reports-range-controls');
+    expect(range.parentElement.firstElementChild).toBe(range);
+    expect(range.contains(element('reports-custom-range'))).toBe(true);
+    expect(range.nextElementSibling.classList.contains('reports-enclosure-context')).toBe(true);
+    change('reports-timeframe', 'custom');
+    expect(element('reports-custom-range').hidden).toBe(false);
+    for (const id of ['reports-start-date', 'reports-end-date']) {
+      expect(element(id).labels[0].htmlFor).toBe(id);
+      expect(element(id).getAttribute('aria-describedby')).toBe('reports-custom-help');
+    }
   });
 
   it('follows arbitrary header enclosures and restores their section preferences without generation', () => {
@@ -633,7 +673,7 @@ describe('Reports request identity and cleanup', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('keeps durable completion visible for the full fill transition before hiding and restoring the idle helper', async () => {
+  it('keeps durable completion visible for the full fill transition without restoring a generation estimate', async () => {
     vi.useFakeTimers();
     const body = deferred();
     ctx.deps.requestReport.mockReturnValue(body.promise);
@@ -647,13 +687,13 @@ describe('Reports request identity and cleanup', () => {
     expect(element('reports-progress-stage').textContent).toBe('Report ready');
     expect(visibility.mock.calls.every(([hidden]) => !hidden)).toBe(true);
     expect(element('reports-progress').hidden).toBe(false);
-    expect(element('reports-generation-help').hidden).toBe(true);
+    expect(element('reports-generation-help')).toBeNull();
     expect(blockingReasons()).not.toContain('data-report');
     await vi.advanceTimersByTimeAsync(399);
     expect(element('reports-progress').hidden).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(element('reports-progress').hidden).toBe(true);
-    expect(element('reports-generation-help').hidden).toBe(false);
+    expect(element('reports-generation-help')).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
 

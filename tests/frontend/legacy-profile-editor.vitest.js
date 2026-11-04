@@ -141,7 +141,7 @@ describe('Legacy profile modal (Evergreen EV-02 Phase 3)', () => {
     const story = document.getElementById('legacy-profile-story'); story.focus(); story.value = 'Saved story'; story.dispatchEvent(new Event('input', { bubbles: true }));
     document.getElementById('btn-add-legacy-highlight').click();
     const highlight = document.querySelector('.legacy-highlight-text'); highlight.focus(); highlight.value = 'Recorded milestone'; highlight.dispatchEvent(new Event('input', { bubbles: true }));
-    await vi.advanceTimersByTimeAsync(14400001); window.dispatchEvent(new Event('focus')); await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(12 * 60 * 60 * 1000 + 1); window.dispatchEvent(new Event('focus')); await vi.advanceTimersByTimeAsync(1000);
     expect(reload).not.toHaveBeenCalled();
     if (outcome === 'save') {
       fetchMock.mockImplementation((url, options) => options?.method === 'PUT' ? jsonResponse(200, { profile: profileFor({ ...JSON.parse(options.body) }) }) : jsonResponse(200, { profile: null }));

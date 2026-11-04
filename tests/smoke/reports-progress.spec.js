@@ -10,7 +10,12 @@ const {
   waitForCompletedLatest
 } = require('./helpers/reports-fixture');
 
-test('Reports keeps calibrated idle waits, factual elapsed time and three phases without early completion', async ({ page }) => {
+async function expectNoGenerationEstimate(page) {
+  await expect(page.locator('#reports-generation-help')).toHaveCount(0);
+  await expect(page.locator('#btn-generate-report')).not.toHaveAttribute('aria-describedby');
+}
+
+test('Reports keeps factual elapsed time and three phases without estimates or early completion', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   const state = await fixture(page, { delayed: true, progressPct: 0 });
   await page.goto(`/?tab=tab-reports&terrarium=${enclosure.id}`);
@@ -18,17 +23,17 @@ test('Reports keeps calibrated idle waits, factual elapsed time and three phases
   await page.clock.install({ time: new Date('2026-10-21T12:00:00Z') });
   await page.clock.pauseAt(new Date('2026-10-21T12:00:01Z'));
   await page.locator('#reports-timeframe').selectOption('14');
-  await expect(page.locator('#reports-generation-help')).toHaveText('About 30–45 sec');
+  await expectNoGenerationEstimate(page);
   await page.locator('#reports-timeframe').selectOption('90');
-  await expect(page.locator('#reports-generation-help')).toHaveText('About 3–4 min');
+  await expectNoGenerationEstimate(page);
   await page.locator('#reports-timeframe').selectOption('custom');
   await page.locator('#reports-start-date').fill('2026-03-01');
   await page.locator('#reports-end-date').fill('2026-03-14');
-  await expect(page.locator('#reports-generation-help')).toHaveText('About 30–45 sec');
+  await expectNoGenerationEstimate(page);
   await page.locator('#btn-generate-report').focus(); await page.keyboard.press('Enter');
   await expect(page.locator('#reports-progress-stage')).toHaveText('Preparing report…');
   await expect(page.locator('#reports-progress-elapsed')).toHaveText('0s elapsed');
-  await expect(page.locator('#reports-generation-help')).toBeHidden();
+  await expectNoGenerationEstimate(page);
   await page.clock.runFor(1000);
   await expect(page.locator('#reports-progress-percent')).toHaveText('0%');
   await page.clock.runFor(4000);
@@ -59,7 +64,7 @@ test('Reports keeps calibrated idle waits, factual elapsed time and three phases
   await expect(page.locator('#reports-progress-elapsed')).toHaveText('48s elapsed');
   await expect(page.locator('#reports-progress-stage')).toHaveText('Preparing and saving report…');
   await expect(page.locator('#reports-progress-notice')).toHaveCount(0);
-  await expect(page.locator('#reports-generation-help')).toBeHidden();
+  await expectNoGenerationEstimate(page);
   await expect(page.locator('#reports-progress')).not.toContainText(/About|left|remaining|Still working|ETA/);
   await expect(page.locator('#reports-progress')).not.toContainText(/Stage \d|rows|work items|coverage/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -74,8 +79,7 @@ test('Reports keeps calibrated idle waits, factual elapsed time and three phases
   await expect(page.locator('#reports-progress')).toBeVisible();
   await page.clock.runFor(1);
   await expect(page.locator('#reports-progress')).toBeHidden();
-  await expect(page.locator('#reports-generation-help')).toBeVisible();
-  await expect(page.locator('#reports-generation-help')).toHaveText('About 30–45 sec');
+  await expectNoGenerationEstimate(page);
   expect(state.requests).toHaveLength(1);
   expect(state.errors).toEqual([]);
 });

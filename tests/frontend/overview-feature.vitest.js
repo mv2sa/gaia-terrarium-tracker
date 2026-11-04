@@ -235,21 +235,27 @@ describe('fleet overview', () => {
     expect(html).not.toContain('data-evidence-original');
   });
 
-  it('keeps checklist failure local and offers a working retry without clearing fleet cards', async () => {
+  it('retires the checklist for an established registry without clearing current source warnings', async () => {
     const ctx = evidenceFixture();
+    ctx.state.registryReadinessKnown = true;
+    ctx.state.registryNeedsSetup = false;
+    ctx.state.registryReadinessScope = 'real';
+    ctx.state.registryReadinessGeneration = 1;
+    ctx.state.terrariumsRegistry = [{ id: 'arbitrary-a', role: 'animal' }];
     initOnboarding(ctx);
     setupOnboardingChecklistControls();
-    ctx.deps.fetch.mockResolvedValue(response(page([enclosure()])));
+    const item = enclosure();
+    item.camera.status = 'unavailable';
+    item.targets.status = 'unavailable';
+    ctx.deps.fetch.mockResolvedValue(response(page([item])));
     await loadOverview(ctx);
-    globalThis.fetch.mockResolvedValueOnce(response({}, 503));
+    globalThis.fetch.mockRejectedValue(new Error('retired checklist source must not be requested'));
     await loadOnboardingChecklist();
-    expect(document.getElementById('onboarding-checklist-card').hidden).toBe(false);
-    expect(document.querySelector('[data-checklist-retry]')).not.toBeNull();
+    expect(document.getElementById('onboarding-checklist-card').hidden).toBe(true);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(document.querySelector('.overview-card')).not.toBeNull();
-    globalThis.fetch.mockResolvedValueOnce(response({ summary: { status: 'complete' }, items: [] }));
-    document.querySelector('[data-checklist-retry]').click();
-    await vi.waitFor(() => expect(document.getElementById('onboarding-checklist-card').hidden).toBe(true));
-    expect(document.querySelector('.overview-card')).not.toBeNull();
+    expect(document.querySelector('.overview-camera .evidence-source-state').textContent).toBe('Unavailable');
+    expect(document.querySelector('[data-overview-source-retry]')).not.toBeNull();
   });
 
   it('uses a header-bound native Reports href and delegates guarded navigation without generating', async () => {

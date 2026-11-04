@@ -128,7 +128,7 @@ receipt, show **Preparing report…** and honest indeterminate activity without 
 Thereafter show
 the server-owned cumulative percentage directly, monotonically within that request; do not rebase it
 to a waiting floor or animate it with local timing. Never fabricate a cursor or measurement-coverage
-claim. Capture the request range so draft edits cannot change its estimate or cursor bounds.
+claim. Capture the request range so draft edits cannot change its cursor bounds.
 Map acquisition receipts to reviewed local copy: **Reading retained evidence** and **Reading latest
 sensor readings…** use the latest-reading label; the range-aware **Querying N days of sensor
 history…** remains the query label; **Reference acquisition…**, its completion receipt, and the
@@ -144,10 +144,10 @@ as well as between completed metric substeps and climate/reference comparison ro
 progress GETs can be served. These scheduling checkpoints do not complete work or advance the
 percentage; synchronous compatibility APIs retain their existing results and behavior.
 
-The calibrated remaining-time estimate is approximate, not a promise or measurement coverage. Use
-the Owner's calibration: 14 days about 30–45 seconds and 90 days about 3–4 minutes. Show that static
-range beside Generate while idle, hide it during an attempt, and show factual elapsed time during
-generation; never show an active remaining-time estimate or “Still working…” timer copy. Display
+No idle generation-duration or remaining-time estimate is shown. Keep factual elapsed time during
+generation, never an active remaining-time estimate or “Still working…” timer copy. Section switches,
+Timeframe prominence and collapsed measurement metadata follow the
+[UI feedback refinements](ui-feedback-refinements.md#reports-controls-and-comparison-details). Display
 100% only after a matching durable save and keep the completed state visible briefly before hiding
 the progress panel. A transient passive progress-GET failure silently retains the last confirmed
 phase, percentage and cursor; no passive “Report status unavailable” warning is shown. Progress and
@@ -198,7 +198,7 @@ hydration retains its pinned-review guard. See the [save-outcome contract](repor
 ## Presentation and acceptance
 
 Use forest/glass tokens, shared form/button primitives, one primary Generate/Retry action, native
-checkboxes/selects/details, visible focus and localized horizontal scrolling for wide tables.
+checkbox-based section switches/selects/details, visible focus and localized scrolling for wide tables.
 Keep mobile controls reachable at 320px. Errors are persistent and sanitized. Summary values never
 substitute zero for missing measurements. Capability absence, empty records, failed reads,
 not-applicable sections, deselection, partial coverage and truncated periods remain distinct.

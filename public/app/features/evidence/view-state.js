@@ -23,6 +23,23 @@ export function evidenceStatus(doc, view, message, failed = false) {
   if (retry) retry.hidden = !failed;
 }
 
+function registryScopeKey(state = {}) {
+  if (state.demoModeActive === true) {
+    return state.demoTerrariumId ? `demo:${state.demoTerrariumId}` : null;
+  }
+  return 'real';
+}
+
+export function isFirstRunChecklistEligible(state = {}) {
+  return state.registryReadinessKnown === true
+    && state.registryNeedsSetup === true
+    && state.demoModeActive !== true
+    && registryScopeKey(state) !== null
+    && state.registryReadinessScope === registryScopeKey(state)
+    && Array.isArray(state.terrariumsRegistry)
+    && !state.terrariumsRegistry.some(terrarium => terrarium && terrarium.role !== 'reference');
+}
+
 function preserveRecoveryFocus(doc, view) {
   const active = doc.activeElement;
   if (!active?.matches(`[data-${view}-refresh]${view === 'overview' ? ', [data-overview-source-retry]' : ''}`)) return;
@@ -32,6 +49,23 @@ function preserveRecoveryFocus(doc, view) {
 
 export function settleChecklist(ctx) {
   if (!ctx?.deps?.document) return;
-  const card = ctx.deps.document.getElementById('onboarding-checklist-card');
-  if (card) card.hidden = ctx.state.overviewView?.busy === true || card.dataset.hasTasks !== 'true';
+  const doc = ctx.deps.document;
+  const eligible = isFirstRunChecklistEligible(ctx.state);
+  const card = doc.getElementById('onboarding-checklist-card');
+  const cardHidden = !eligible || ctx.state.overviewView?.busy === true || card?.dataset.hasTasks !== 'true';
+  const shortcut = doc.getElementById('btn-view-setup-checklist');
+  const shortcutHidden = !eligible;
+  const active = doc.activeElement;
+  const losingFocus = (cardHidden && card?.contains(active)) || (shortcutHidden && shortcut === active);
+  if (card) card.hidden = cardHidden;
+  if (shortcut) shortcut.hidden = shortcutHidden;
+  if (losingFocus) {
+    const activePane = doc.querySelector('.tab-pane.active');
+    const target = activePane?.querySelector('h1, h2, h3, [tabindex="-1"]')
+      || doc.getElementById('tab-overview-heading');
+    if (target && !target.closest('[hidden]')) {
+      if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    }
+  }
 }

@@ -1,5 +1,7 @@
 'use strict';
 
+const { PassThrough } = require('stream');
+
 const {
   DEFAULT_PI_API_URL,
   PiFetchError,
@@ -228,5 +230,271 @@ describe('pi-fetch helpers', () => {
     await expect(client.getJson('/api/sensors/latest')).rejects.toMatchObject({ code: 'PI_LIVE_DISABLED' });
     await expect(client.getJson('/api/sensors/latest', { live: true })).resolves.toEqual({ live: true });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  test('forwards top-level signal to fetch options and allows timeoutMs: 0 without timer race', async () => {
+    let observedSignal;
+    let finishFetch;
+    const fetchImpl = jest.fn((_url, init) => {
+      observedSignal = init?.signal;
+      return new Promise(resolve => {
+        finishFetch = () => resolve({ ok: true, json: async () => ({ ok: true }) });
+      });
+    });
+    const client = createPiClient({ baseUrl: 'http://pi.local', fetchImpl });
+    const controller = new AbortController();
+    const pending = client.getJson('/api/sensors/history', { signal: controller.signal, timeoutMs: 0 });
+    expect(observedSignal).toBeDefined();
+    expect(observedSignal.aborted).toBe(false);
+    controller.abort('test_abort');
+    expect(observedSignal.aborted).toBe(true);
+    finishFetch();
+    await pending;
+  });
+
+  test('immediately propagates a pre-aborted external signal to the transport', async () => {
+    let seenSignal;
+    const fetchImpl = jest.fn(async (_url, init) => {
+      seenSignal = init.signal;
+      return { ok: true, json: async () => ({ received: true }) };
+    });
+    const controller = new AbortController();
+    controller.abort('already_cancelled');
+    const client = createPiClient({ fetchImpl });
+    await expect(client.getJson('/history', { signal: controller.signal })).resolves.toEqual({ received: true });
+    expect(seenSignal.aborted).toBe(true);
+  });
+
+  test('bounded reader handles zero-byte and string chunks and object payloads', async () => {
+    const { createSummaryEnvelope } = require('../lib/overview-summary-envelope');
+    const values = [new Uint8Array(0), Buffer.from('[]')];
+    const body = {
+      getReader() {
+        return {
+          async read() {
+            if (values.length) return { done: false, value: values.shift() };
+            return { done: true };
+          },
+          async cancel() {}
+        };
+      }
+    };
+    const client = createPiClient({ fetchImpl: async () => ({ ok: true, body }) });
+    await expect(client.getJson('/history', { envelope: createSummaryEnvelope() })).resolves.toEqual([]);
+
+    const arrayBuffer = Uint8Array.from(Buffer.from('[]')).buffer;
+    const arrayBufferBody = {
+      getReader() {
+        let sent = false;
+        return {
+          async read() {
+            if (sent) return { done: true };
+            sent = true;
+            return { done: false, value: arrayBuffer };
+          },
+          async cancel() {}
+        };
+      }
+    };
+    const arrayBufferClient = createPiClient({ fetchImpl: async () => ({ ok: true, body: arrayBufferBody }) });
+    await expect(arrayBufferClient.getJson('/history', { envelope: createSummaryEnvelope() })).resolves.toEqual([]);
+
+    let cancelResolved = false;
+    let releaseCancel;
+    const stringChunkBody = {
+      getReader() {
+        let sent = false;
+        return {
+          async read() {
+            if (sent) return { done: true };
+            sent = true;
+            return { done: false, value: '[]' };
+          },
+          async cancel() {
+            await new Promise(resolve => { releaseCancel = resolve; });
+            cancelResolved = true;
+          },
+        };
+      }
+    };
+    const stringClient = createPiClient({ fetchImpl: async () => ({ ok: true, body: stringChunkBody }) });
+    const stringPending = stringClient.getJson('/history', { envelope: createSummaryEnvelope() });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(cancelResolved).toBe(false);
+    releaseCancel();
+    await expect(stringPending).rejects.toMatchObject({ code: 'SENSOR_HISTORY_SOURCE_UNSUPPORTED_BODY' });
+    expect(cancelResolved).toBe(true);
+
+    const objectBody = {
+      getReader() {
+        let sent = false;
+        return {
+          async read() {
+            if (sent) return { done: true };
+            sent = true;
+            return { done: false, value: Buffer.from('{"ok":true}') };
+          },
+          async cancel() {}
+        };
+      }
+    };
+    const objectClient = createPiClient({ fetchImpl: async () => ({ ok: true, body: objectBody }) });
+    await expect(objectClient.getJson('/history', { envelope: createSummaryEnvelope() }))
+      .rejects.toMatchObject({ code: 'SENSOR_HISTORY_SOURCE_INVALID' });
+  });
+
+  test('row-envelope overflow is rejected before JSON.parse materializes the array', async () => {
+    const { createSummaryEnvelope } = require('../lib/overview-summary-envelope');
+    const body = {
+      getReader() {
+        let sent = false;
+        return {
+          async read() {
+            if (sent) return { done: true };
+            sent = true;
+            return { done: false, value: Buffer.from('[1,2]') };
+          },
+          async cancel() {}
+        };
+      }
+    };
+    const client = createPiClient({ fetchImpl: async () => ({ ok: true, body }) });
+    const parse = jest.spyOn(JSON, 'parse');
+    try {
+      await expect(client.getJson('/history', {
+        envelope: createSummaryEnvelope({ maxRows: 1 })
+      })).rejects.toMatchObject({ code: 'SENSOR_HISTORY_SOURCE_OVERFLOW' });
+      expect(parse).not.toHaveBeenCalled();
+    } finally { parse.mockRestore(); }
+  });
+
+  test('array row preflight handles escaped strings, nested containers, empty arrays, and invalid JSON', async () => {
+    const { createSummaryEnvelope } = require('../lib/overview-summary-envelope');
+    const payload = ' [ {"text":"comma, bracket ] and escaped \\" quote plus slash \\\\ path","nested":[1,{"x":"]"}]}, [3,4], "comma,bracket]" ] ';
+    const client = createPiClient({ fetchImpl: async () => new Response(payload, { status: 200 }) });
+    await expect(client.getJson('/history', { envelope: createSummaryEnvelope({ maxRows: 3 }) }))
+      .resolves.toEqual(JSON.parse(payload));
+    const emptyClient = createPiClient({ fetchImpl: async () => new Response(' \n [] \t', { status: 200 }) });
+    await expect(emptyClient.getJson('/history', { envelope: createSummaryEnvelope() })).resolves.toEqual([]);
+    for (const invalidPayload of ['[1,]', '[,1]', '[}]', '[   ', '[1']) {
+      const invalidClient = createPiClient({ fetchImpl: async () => new Response(invalidPayload, { status: 200 }) });
+      await expect(invalidClient.getJson('/history', { envelope: createSummaryEnvelope() }))
+        .rejects.toMatchObject({ code: 'PI_BAD_JSON' });
+    }
+  });
+
+  test('bounded mode awaits cancellation for an unsupported non-reader body', async () => {
+    const { createSummaryEnvelope } = require('../lib/overview-summary-envelope');
+    let cancelResolved = false;
+    let releaseCancel;
+    const client = createPiClient({ fetchImpl: async () => ({ ok: true, body: {
+      cancel: async () => {
+        await new Promise(resolve => { releaseCancel = resolve; });
+        cancelResolved = true;
+      }
+    } }) });
+    const pending = client.getJson('/history', { envelope: createSummaryEnvelope() });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(cancelResolved).toBe(false);
+    releaseCancel();
+    await expect(pending).rejects.toMatchObject({ code: 'SENSOR_HISTORY_SOURCE_UNBOUNDED' });
+    expect(cancelResolved).toBe(true);
+
+    const runtimeLifecycle = {
+      registerCancellation: jest.fn(),
+      run: jest.fn((_name, operation) => operation()),
+      reportFailure: jest.fn()
+    };
+    const cancellationFailure = createPiClient({
+      runtimeLifecycle,
+      fetchImpl: async () => ({ ok: true, body: { cancel: async () => { throw new Error('dispose failed'); } } })
+    });
+    await expect(cancellationFailure.getJson('/history', { envelope: createSummaryEnvelope() }))
+      .rejects.toMatchObject({ code: 'PI_BODY_DISPOSAL_FAILED' });
+    expect(runtimeLifecycle.reportFailure).toHaveBeenCalledWith('pi-body-disposal');
+  });
+
+  test('enforces envelope byte budget while streaming JSON body before materialization', async () => {
+    const { createSummaryEnvelope } = require('../lib/overview-summary-envelope');
+    const envelope = createSummaryEnvelope({ maxBytes: 100 });
+    const largeChunk = Buffer.alloc(150, 'a');
+    let cancelled = false;
+    const body = {
+      getReader() {
+        let readCount = 0;
+        return {
+          async read() {
+            readCount++;
+            if (readCount === 1) return { done: false, value: largeChunk };
+            return { done: true };
+          },
+          async cancel() {
+            cancelled = true;
+          }
+        };
+      }
+    };
+    const fetchImpl = jest.fn(async () => ({ ok: true, body }));
+    const client = createPiClient({ baseUrl: 'http://pi.local', fetchImpl });
+    await expect(client.getJson('/api/sensors/history', { envelope })).rejects.toMatchObject({
+      code: 'SENSOR_HISTORY_SOURCE_OVERFLOW'
+    });
+    expect(cancelled).toBe(true);
+  });
+
+  test('rejects and waits for disposal of unsupported Node readable bodies in bounded mode', async () => {
+    const { createSummaryEnvelope } = require('../lib/overview-summary-envelope');
+    class DelayedClosePassThrough extends PassThrough {
+      destroy(error) {
+        this.destroyRequested = true;
+        this.pendingDestroyError = error;
+        return this;
+      }
+      finishDestroy() { return PassThrough.prototype.destroy.call(this, this.pendingDestroyError); }
+    }
+    const body = new DelayedClosePassThrough();
+    const client = createPiClient({ fetchImpl: async () => ({ ok: true, body }) });
+    let settled = false;
+    const pending = client.getJson('/history', { envelope: createSummaryEnvelope() })
+      .then(value => { settled = true; return value; }, error => { settled = true; throw error; });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(body.destroyRequested).toBe(true);
+    expect(settled).toBe(false);
+    body.finishDestroy();
+    await expect(pending).rejects.toMatchObject({ code: 'SENSOR_HISTORY_SOURCE_UNSUPPORTED_BODY' });
+    expect(body.closed).toBe(true);
+  });
+
+  test('rejects summary response without a bounded streaming body', async () => {
+    const { createSummaryEnvelope } = require('../lib/overview-summary-envelope');
+    const client = createPiClient({ fetchImpl: async () => ({ ok: true, json: async () => [] }) });
+    await expect(client.getJson('/history', { envelope: createSummaryEnvelope() }))
+      .rejects.toMatchObject({ code: 'SENSOR_HISTORY_SOURCE_UNBOUNDED', status: null });
+  });
+
+  test('runtime lifecycle cancellation aborts registered live transports', async () => {
+    let cancelTransports;
+    let observedSignal;
+    const runtimeLifecycle = {
+      registerCancellation: jest.fn((_name, cancel) => { cancelTransports = cancel; }),
+      run: jest.fn((_name, operation) => operation())
+    };
+    const client = createPiClient({
+      runtimeLifecycle,
+      fetchImpl: (_url, init) => {
+        observedSignal = init?.signal;
+        return new Promise((_resolve, reject) => observedSignal.addEventListener('abort', () => {
+          const error = new Error('cancelled');
+          error.name = 'AbortError';
+          reject(error);
+        }));
+      }
+    });
+    const pending = client.getJson('/history', { timeoutMs: 0 });
+    await Promise.resolve();
+    cancelTransports();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(observedSignal.aborted).toBe(true);
+    expect(runtimeLifecycle.registerCancellation).toHaveBeenCalledWith('pi-transports', expect.any(Function));
   });
 });

@@ -153,12 +153,12 @@ Snapshots retain the existing viewport-sized identity captures plus focused char
 not a giant full-page baseline. Arcadia camera and desktop roster baselines reflect only removal
 of inference/recognition content; sensor and Evergreen baselines remain unchanged.
 
-After more than four hours without actual interaction, return to the page requests a true reload,
+After more than twelve hours without actual interaction, return to the page requests a true reload,
 removing only date from the URL, retaining every other parameter and fragment. Background requests
 are not interaction. Drafts (including hidden/scoped notes), open dialogs and pending writes defer
 reload silently, without a banner, toast or live-region announcement. Each blocker remains independent:
-clearing one cannot bypass another. Pending reload retries automatically after all blockers clear;
-hidden pages suspend pending checks and return resumes them. Reload never auto-saves, changes,
+clearing one cannot bypass another. Trusted activity cancels a deferred reload before navigation;
+hidden pages suspend checks. Other idle policies stay independent. Reload never auto-saves, changes,
 discards or transfers a historical draft to today.
 Legacy story/highlight drafts use their editor's existing dirty/unload guard, not a second generic
 input snapshot. Successful save or confirmed discard releases only that editor's protection;

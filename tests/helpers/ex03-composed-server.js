@@ -83,12 +83,14 @@ async function start() {
         probe_series: [{ series_id: 'canopy', name: 'Canopy', recorded_label: 'Canopy', purpose: 'Upper air' }, { series_id: 'floor', name: 'Forest floor', recorded_label: 'Forest floor', purpose: 'Lower air' }],
         readings: { canopy: { temp_c: 27.3, humidity_pct: 68 }, floor: { temp_c: 22.4, humidity_pct: 81 } } }));
     } else if (url.pathname === '/api/sensors/latest') { res.statusCode = 503; res.end(JSON.stringify({ error: 'Synthetic Pi source unavailable' })); }
+    else if (url.pathname === '/api/sensors/history') res.end('[]');
     else res.end(JSON.stringify({ probes: [], channels: [], rows: [] }));
   });
   await new Promise(resolve => pi.listen(0, '127.0.0.1', resolve));
   Object.assign(process.env, { NOTES_DIR: notes, DEMO_NOTES_DIR: path.join(root, 'demo'), TIMELAPSE_DIR: path.join(root, 'camera'),
     RESIDENT_PROFILE_AUTHORITY_DIR: path.join(root, 'profiles'), EVERGREEN_INSTALLATION_STATE_DIR: path.join(root, 'installation'),
-    PUBLIC_DIR: path.resolve(__dirname, '../../public'), LOCAL_AUTH_ENABLED: '1', AUTH_V2_ENABLED: '0',
+    // This child fixture owns the Pi latest and explicitly-empty history endpoints above.
+    PUBLIC_DIR: path.resolve(__dirname, '../../public'), LOCAL_AUTH_ENABLED: '1', AUTH_V2_ENABLED: '0', SENSOR_HISTORY_SOURCE: 'pi',
     TERRARIUM_HELPERS_ONLY: '1', TZ: 'Etc/UTC', PI_API_URL: `http://127.0.0.1:${pi.address().port}` });
   // Inject only supported factory clock dependencies before server composition.
   // Each wrapper delegates to the real implementation; HTTP, timers, append,

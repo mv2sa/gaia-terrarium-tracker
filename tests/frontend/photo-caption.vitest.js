@@ -66,3 +66,24 @@ it('does not claim a recorded timezone for an unzoned capture', () => {
   expect(document.body.textContent).toContain('Timezone not recorded');
   expect(result.accessible).toContain('timezone not recorded');
 });
+
+it.each([capturedAt, '2026-09-06T14:05:09'])('labels filesystem time File modified without promoting it to capture time: %s', sourceTime => {
+  const input = { sourceTime, sourceBasis: 'filesystem_mtime', sourcePrecision: 'second' };
+  const result = render(input);
+  expect(document.querySelector('.photo-caption-date').textContent).toBe('Capture time unavailable');
+  expect(document.body.textContent).toContain('Needs timestamp review');
+  expect(document.body.textContent).toContain('File modified ·');
+  expect(result.accessible).toContain('File modified ·');
+  expect(result.accessible).not.toMatch(/not capture time|Captured/);
+  expect(document.querySelector('time')).toBeNull();
+  expect(input).toEqual({ sourceTime, sourceBasis: 'filesystem_mtime', sourcePrecision: 'second' });
+  if (!sourceTime.endsWith('Z')) expect(result.accessible).toContain('timezone not recorded');
+});
+
+it('keeps an explicit capture datetime separate from shortened filesystem provenance', () => {
+  const result = render({ capturedAt, sourceTime: '2026-09-07T09:30:00Z', sourceBasis: 'filesystem_mtime' });
+  expect(document.querySelector('time').getAttribute('datetime')).toBe(capturedAt);
+  expect(result.accessible).toContain('Captured ');
+  expect(result.accessible).toContain('File modified ·');
+  expect(result.accessible).not.toContain('not capture time');
+});

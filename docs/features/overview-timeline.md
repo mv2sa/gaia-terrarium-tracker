@@ -203,9 +203,9 @@ time remain separate. A filesystem modification clock is never labeled capture t
 target, camera and thumbnail failures retain the other evidence and never create a healthy badge.
 The header date control is hidden on Overview; each card offers explicit scoped Timeline and
 Trends links. The header enclosure remains the context for Timeline and Settings, not a fleet
-filter. The setup checklist remains hidden until both its result and the fleet layout are settled;
-only incomplete/unavailable tasks appear. Fleet wording names its scope, failures have a local retry, and Settings
-retains a discoverable entry that respects unsaved-edit confirmation. There is no bottom Settings
+filter. The setup checklist is installation-first-run only under the
+[UI feedback refinements](ui-feedback-refinements.md#idle-return-and-first-run-eligibility); ongoing
+checks remain in Setup Validation and source cards. There is no bottom Settings
 link competing with each card's Timeline and Trends links.
 
 Foreground first-page Overview loads show the generated full Gaia SVG at 128px alongside the
@@ -230,7 +230,7 @@ Live monitor mode stays read-only until its authoritative initial load establish
 dirty owner, not a second generic field draft: unsaved or failed saves remain protected, while
 a successful save releases the dirty state. Snapshot invalidation disables editing until an
 authoritative reload; confirmed discard never marks the edited controls as saved. Clean Overview
-returns after more than four idle hours reload once, preserving every URL component except `date`.
+returns after more than twelve idle hours reload once, preserving every URL component except `date`.
 
 Timeline exposes a single `.upload-dropzone` upload affordance (tap/click opens the picker; drag on desktop; keyboard Enter/Space), with progress announced via a live region — no separate Upload Photo button — alongside the existing Caretaker Log modal. Camera,
 Uploads and Notes are native independently labeled toggle buttons with `aria-pressed`, initially on. No selected source
@@ -288,7 +288,7 @@ retire open media and remove that retry action. Close, Escape and browser histor
 Opening the viewer clears any previously rendered original and shows a neutral, unannounced loading
 state until the new original loads, so a stale photo can never paint into a new open.
 Timeline source toggles, Retry and source recovery controls retain a 44px minimum hit area.
-Routine camera metadata lives in native Photo details, retaining “File modified, not capture time”
+Routine camera metadata lives in native Photo details, retaining the explicit “File modified” basis
 and separate source/check clocks. Stale/missing/failed sources stay visible outside it. The selected
 enclosure themes the shell/header; fleet cards independently retain their own themes.
 
@@ -336,9 +336,9 @@ Same-context drafts survive but require fresh config authority before saving. Re
 resume invalidated normal config/baseline reads only when missing and not dirty; they do not
 reset unrelated forms or drafts. Exclusion reasons use keeper-facing explanations, not raw codes.
 
-Overview consumes the server's selection projection, never recalculates means. Explicit named
-selection failures never fall back to the first probe. Each mean metric retains its own value,
-contributor/expected count, range with named extremes, partial/unavailable label and exclusions.
+Overview consumes server-projected [trailing-24-hour means](ui-feedback-refinements.md#overview-trailing-24-hour-selected-probe-means), never calculates them from chart buckets. Named
+selection failures never fall back to the first probe. Each historical mean retains its own value,
+contributor/expected count, probe-mean range, coverage, partial/unavailable label and exclusions.
 All named probes remain accessible. Temperature means and both extremes use the same display-unit
 conversion; humidity/missing readings remain independent. No reference mixing or welfare verdict.
 
@@ -353,3 +353,7 @@ The feedback CSS measures 156,358 bytes (cohort controls/extreme rows and wrappi
 155,623-byte core). Native disclosures and shared form tokens avoid a second widget system;
 the reviewed CSS-only ceiling is 172,032 bytes, the next KiB above 10% headroom. No JS ceiling,
 visual tolerance or quality requirement is relaxed.
+
+That earlier core measurement is historical. The current integrated UI feedback measurement and
+measured budget rationale are retained in `.bundle-budget.json` and the
+[UI Feedback Fixes tracker](../projects/project-ui-feedback-fixes.md#frontend-footprint-audit).

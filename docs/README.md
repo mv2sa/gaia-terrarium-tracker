@@ -15,7 +15,7 @@ Current UI, isolated synthetic demo data. Expand a view; select its image for fu
 </details>
 <details><summary><strong>Trends</strong> — temperature, humidity, gradients, and visible data limits</summary>
 
-[![Three sensor charts showing synthetic daily variation and target bands](assets/product/trends.webp)](assets/product/trends.webp)
+[![Four full-width sensor charts showing synthetic daily variation, target bands and coverage qualifiers](assets/product/trends.webp)](assets/product/trends.webp)
 
 </details>
 <details><summary><strong>Reports</strong> — on-demand summaries and complete Markdown downloads</summary>

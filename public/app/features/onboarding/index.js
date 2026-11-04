@@ -9,7 +9,7 @@ import {
   bindLiveValidityClearing
 } from '../../core/form-validation.js';
 import { checklistStatusBadge } from './view-model.js';
-import { settleChecklist, evidenceLoading } from '../evidence/view-state.js';
+import { isFirstRunChecklistEligible, settleChecklist, evidenceLoading } from '../evidence/view-state.js';
 import { TERRARIUM_THEMES } from '../settings/constants.js';
 import { releaseFieldDrafts } from '../../core/idle-return.js';
 
@@ -387,6 +387,20 @@ async function submitOnboarding() {
     appState.terrariumsRegistry = data.terrariums || [];
     appState.defaultTerrarium = data.default_terrarium || appState.defaultTerrarium;
     appState.activeTerrarium = data.created || appState.activeTerrarium;
+    // The create response does not carry the registry's authoritative needs_setup/scope fields.
+    // Retire the installation-only card and fence its outstanding reads until the next trusted
+    // registry response publishes readiness; never infer completion from an enclosure list.
+    const lifecycleState = activeCtx?.state || appState;
+    lifecycleState.registryReadinessGeneration = (lifecycleState.registryReadinessGeneration || 0) + 1;
+    lifecycleState.registryReadinessKnown = false;
+    lifecycleState.registryNeedsSetup = null;
+    lifecycleState.registryReadinessScope = null;
+    lifecycleState.checklistGeneration = (lifecycleState.checklistGeneration || 0) + 1;
+    lifecycleState.checklistRenderedContext = null;
+    document.getElementById('onboarding-checklist-items')?.replaceChildren();
+    const checklistCard = document.getElementById('onboarding-checklist-card');
+    if (checklistCard) { checklistCard.hidden = true; delete checklistCard.dataset.hasTasks; }
+    settleChecklist(activeCtx);
     appState.onboardingPreviousTheme = null;
     invalidateSettingsForms({ resetOverviewReading: true });
     call('syncStateToUrl', appState.selectedDate, getActiveTabId(), appState.activeTerrarium);
@@ -442,6 +456,14 @@ function isDismissibleChecklistItem(item = {}) {
 
 function renderOnboardingChecklist(data = {}, renderedContext = null) {
   const state = activeCtx?.state || appState;
+  if (!isFirstRunChecklistEligible(state) || (renderedContext && (
+    renderedContext.registryGeneration !== state.registryReadinessGeneration
+    || renderedContext.registryScope !== state.registryReadinessScope
+  ))) {
+    state.checklistRenderedContext = null;
+    settleChecklist(activeCtx);
+    return;
+  }
   state.checklistRenderedContext = renderedContext;
   const card = document.getElementById('onboarding-checklist-card');
   const summary = document.getElementById('onboarding-checklist-summary');
@@ -485,22 +507,30 @@ function renderOnboardingChecklist(data = {}, renderedContext = null) {
 }
 
 async function loadOnboardingChecklist() {
-  const request = call('captureRequestContext', ['terrarium']);
   const state = activeCtx?.state || appState;
   state.checklistRenderedContext = null;
-  document.getElementById('onboarding-checklist-items')?.replaceChildren();
   const generation = state.checklistGeneration = (state.checklistGeneration || 0) + 1;
-  const current = () => generation === state.checklistGeneration && call('requestContextIsCurrent', request) !== false;
-  const contextLabel = document.getElementById('onboarding-checklist-context');
-  if (contextLabel) contextLabel.textContent = 'Setup tasks across enclosures';
+  document.getElementById('onboarding-checklist-items')?.replaceChildren();
   const card = document.getElementById('onboarding-checklist-card');
   if (card) { card.hidden = true; delete card.dataset.hasTasks; }
+  settleChecklist(activeCtx);
+  if (!isFirstRunChecklistEligible(state)) return;
+  const registryGeneration = state.registryReadinessGeneration;
+  const registryScope = state.registryReadinessScope;
+  const request = call('captureRequestContext', ['terrarium']);
+  const current = () => generation === state.checklistGeneration
+    && registryGeneration === state.registryReadinessGeneration
+    && registryScope === state.registryReadinessScope
+    && isFirstRunChecklistEligible(state)
+    && call('requestContextIsCurrent', request) !== false;
+  const contextLabel = document.getElementById('onboarding-checklist-context');
+  if (contextLabel) contextLabel.textContent = 'Setup tasks across enclosures';
   try {
     const resp = await fetch(apiPathForTerrarium('/api/onboarding-checklist', request?.terrarium));
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || 'Failed to load onboarding checklist');
     if (!current()) return;
-    renderOnboardingChecklist(data, { request, generation });
+    renderOnboardingChecklist(data, { request, generation, registryGeneration, registryScope });
   } catch (_) {
     if (!current()) return;
     const card = document.getElementById('onboarding-checklist-card');
@@ -515,7 +545,10 @@ async function loadOnboardingChecklist() {
 function checklistContextCurrent(context) {
   const state = activeCtx?.state || appState;
   return !!context && context === state.checklistRenderedContext && context.generation === state.checklistGeneration
-    && !!context.request?.terrarium && call('requestContextIsCurrent', context.request) !== false;
+    && context.registryGeneration === state.registryReadinessGeneration
+    && context.registryScope === state.registryReadinessScope
+    && isFirstRunChecklistEligible(state)
+    && !!context.request && call('requestContextIsCurrent', context.request) !== false;
 }
 
 async function acknowledgeOnboardingChecklistItem(itemId, context = (activeCtx?.state || appState).checklistRenderedContext) {
@@ -649,6 +682,7 @@ function setupSetupValidationControls({ signal } = {}) {
 }
 
 function setupOnboardingChecklistControls({ signal } = {}) {
+  settleChecklist(activeCtx);
   const options = signal ? { signal } : undefined;
   document.getElementById('btn-view-setup-checklist')?.addEventListener('click', async () => {
     const proceed = await call('confirmDiscardSettingsChanges', { reason: 'view the first-run checklist' });

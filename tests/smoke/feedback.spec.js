@@ -1,13 +1,73 @@
 const { expect, test, themes, fixture } = require('./feedback-fixture');
+const { overviewSensorSummaryKey } = require('../../lib/overview-sensor-selection');
+
+const SUMMARY_DAY_MS = 24 * 60 * 60 * 1000;
+const SUMMARY_HALF_DAY_MS = SUMMARY_DAY_MS / 2;
+
+function historicalSummary(selection, selectionKey) {
+  const [upper, lower] = selection.meanProbes;
+  const contributor = (pair, value, supportedMs) => ({
+    ...pair,
+    value,
+    supported_ms: supportedMs,
+    coverage_pct: supportedMs / SUMMARY_DAY_MS * 100,
+    reason: supportedMs === SUMMARY_DAY_MS ? null : value === null ? 'no_supported_data' : 'partial_coverage'
+  });
+  const temperatureContributors = [contributor(upper, 22, SUMMARY_HALF_DAY_MS), contributor(lower, 28, SUMMARY_HALF_DAY_MS)];
+  const humidityContributors = [contributor(upper, 65, SUMMARY_HALF_DAY_MS), contributor(lower, null, 0)];
+  const metric = (name, value, count, supportedMs, min, max, minProbe, maxProbe, contributors, excluded) => ({
+    value,
+    unit: name === 'temperature' ? 'C' : '%RH',
+    status: 'partial',
+    count,
+    expected: 2,
+    coverage_pct: supportedMs / (2 * SUMMARY_DAY_MS) * 100,
+    supported_ms: supportedMs,
+    expected_ms: 2 * SUMMARY_DAY_MS,
+    min,
+    max,
+    min_probe: minProbe,
+    max_probe: maxProbe,
+    contributors,
+    excluded
+  });
+  return {
+    contract_version: 'overview-sensor-summary-v1',
+    terrarium_id: upper.terrarium,
+    selection_key: selectionKey,
+    status: 'partial',
+    reason: 'insufficient_support',
+    method: 'equal_probe_supported_time_means',
+    source: 'server_sensor_authority',
+    window: {
+      start_at: '2026-10-31T12:00:00.000Z',
+      end_at: '2026-11-01T12:00:00.000Z',
+      duration_ms: SUMMARY_DAY_MS
+    },
+    metrics: {
+      temperature: metric('temperature', 25, 2, SUMMARY_DAY_MS, 22, 28, upper, lower, temperatureContributors, []),
+      humidity: metric('humidity', 65, 1, SUMMARY_HALF_DAY_MS, 65, 65, upper, upper, humidityContributors,
+        [{ terrarium: lower.terrarium, label: lower.label, reason: 'no_supported_data' }])
+    }
+  };
+}
 
 for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 844, height: 390 }, { width: 1440, height: 900 }]) {
   test(`feedback mean selection shared Settings, missing probes and fleet unavailable checklist ${viewport.width}x${viewport.height}`, async ({ page }, info) => {
     await page.setViewportSize(viewport);
     const theme = themes[[320, 390, 768, 844, 1440].indexOf(viewport.width) % themes.length];
     const controls = await fixture(page, theme);
-    await page.route('**/api/onboarding-checklist?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ scope: 'fleet', summary: { total: 1, complete: 0, status: 'in_progress' }, items: [{ id: 'sensors', label: 'Example sensors', complete: false, status: 'needs_review', check_state: 'unavailable', review_state: 'unavailable', review_label: 'Check unavailable', action: 'Retry the sensor check.' }] }) }));
+    const checklistRequests = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/onboarding-checklist') checklistRequests.push(request.url());
+    });
+    const enclosures = themes.map(name => ({ id: `example-${name}`, name: `Example ${name}`, theme: name, icon: '🌿', has_camera: true, has_sensors: true }));
+    await page.route('**/api/terrariums**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      scope: 'real', default_terrarium: `example-${theme}`, needs_setup: false, terrariums: enclosures
+    }) }));
     await page.goto('/?tab=tab-settings&section=dashboard-config-section');
     await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#btn-view-setup-checklist')).toBeHidden();
     await expect(page.locator('#overview-reading-mode')).toBeEnabled();
     await expect(page.locator('#overview-reading-probe option:checked')).toContainText('Upper ledge');
     await expect(page.locator('#overview-reading-probe')).not.toContainText('Default named probe');
@@ -28,15 +88,50 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     await page.getByRole('button', { name: 'Save reading display', exact: true }).click();
     await expect(page.locator('#overview-reading-form [role="status"]')).toHaveText('Shared reading display saved.');
     expect(controls.selection()).toEqual({ mode: 'mean', selectedProbe: null, meanProbes: [{ terrarium: `example-${theme}`, label: 'upper' }, { terrarium: `example-${theme}`, label: 'lower' }] });
-    await page.route('**/api/overview?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ timezone: 'UTC', items: [{ terrarium: { id: 'example-treebark', name: 'Example treebark', theme: 'treebark' }, sensors: { status: 'available', probes: [{ recorded_label: 'upper', label: 'Upper ledge', temperature_c: 28, humidity_pct: 60 }, { recorded_label: 'lower', label: 'Lower shelter', temperature_c: 20 }], overview: { mode: 'mean', status: 'partial', mean: { temperature_c: 24, humidity_pct: 60, temperature: { count: 2, expected: 2, min: 20, max: 28, min_probe: { terrarium: 'example-treebark', label: 'lower' }, max_probe: { terrarium: 'example-treebark', label: 'upper' }, status: 'available' }, humidity: { count: 1, expected: 2, min: 60, max: 60, min_probe: { label: 'upper' }, max_probe: { label: 'upper' }, status: 'partial' }, excluded: [{ label: 'lower', metric: 'humidity', reason: 'missing' }] } } }, camera: { status: 'not_configured' } }] }) }));
+    const selection = controls.selection();
+    const terrariumId = `example-${theme}`;
+    const selectionKey = overviewSensorSummaryKey(selection);
+    const summaryRequests = [];
+    await page.route('**/api/overview?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ timezone: 'UTC', items: [{
+      terrarium: { id: terrariumId, name: `Example ${theme}`, theme },
+      sensors: {
+        status: 'available',
+        probes: [
+          { recorded_label: 'upper', label: 'Upper ledge', temperature_c: 28, humidity_pct: 60, observed_at: '2026-11-01T12:00:09Z', freshness: 'fresh', timestamp_basis: 'source_payload' },
+          { recorded_label: 'lower', label: 'Lower shelter', temperature_c: 20, humidity_pct: null, observed_at: '2026-11-01T12:00:09Z', freshness: 'fresh', timestamp_basis: 'source_payload' }
+        ],
+        overview: { mode: 'mean', status: 'partial', summary_key: selectionKey, mean_probes: selection.meanProbes, probe: null }
+      },
+      camera: { status: 'not_configured' }, targets: { status: 'available', values: {} }
+    }] }) }));
+    await page.route('**/api/overview/sensor-summary**', async route => {
+      const url = new URL(route.request().url());
+      summaryRequests.push({ terrarium: url.searchParams.get('terrarium'), selection: url.searchParams.get('selection') });
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(historicalSummary(selection, selectionKey)) });
+    });
     await page.locator('[data-tab="tab-overview"]').click();
     await expect(page.locator('#system-dialog-modal')).toBeHidden();
-    await expect(page.locator('.overview-mean-metric').first()).toContainText('24°C');
-    await expect(page.locator('.overview-mean-metric').first()).toContainText('20°C (lower) – 28°C (upper)');
-    await expect(page.locator('.overview-mean-metric').nth(1)).toContainText('1 of 2');
-    await expect(page.locator('#onboarding-checklist-context')).toHaveText('Setup tasks across enclosures');
-    await expect(page.locator('#onboarding-checklist-summary')).toHaveText('0/1 complete · 1 check unavailable');
-    await expect(page.locator('.onboarding-checklist-item .setup-check-badge')).toHaveClass(/info/);
+    await expect(page.locator('#onboarding-checklist-card')).toBeHidden();
+    await expect(page.locator('#btn-view-setup-checklist')).toBeHidden();
+    expect(checklistRequests).toEqual([]);
+    expect(summaryRequests).toContainEqual({ terrarium: terrariumId, selection: selectionKey });
+    const temperature = page.locator('.overview-mean-metric').nth(0);
+    await expect(temperature).toContainText('24 hrs Temperature Mean');
+    await expect(temperature).toContainText('25°C');
+    await expect(temperature).toContainText(/partly available|partial/i);
+    await expect(temperature).toContainText('2 of 2');
+    await expect(temperature).toContainText('50%');
+    await expect(temperature).toContainText('22°C');
+    await expect(temperature).toContainText('upper');
+    await expect(temperature).toContainText('28°C');
+    await expect(temperature).toContainText('lower');
+    const humidity = page.locator('.overview-mean-metric').nth(1);
+    await expect(humidity).toContainText('24 hrs Humidity Mean');
+    await expect(humidity).toContainText('65%');
+    await expect(humidity).toContainText(/partly available|partial/i);
+    await expect(humidity).toContainText('1 of 2');
+    await expect(humidity).toContainText('25%');
+    await expect(humidity).toContainText('upper');
     await page.locator('.overview-probe-disclosure summary').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.overview-probe-disclosure')).toContainText('Lower shelter');
@@ -113,7 +208,7 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     const details = page.locator('.overview-card').first().locator('.photo-details summary');
     await details.focus(); await page.keyboard.press('Enter');
     await expect(details).toBeFocused();
-    await expect(page.locator('.overview-card').first().locator('.photo-details')).toContainText('File modified, not capture time');
+    await expect(page.locator('.overview-card').first().locator('.photo-details')).toContainText('File modified');
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath('feedback-overview.png'), animations: 'disabled' });
     await page.locator('[data-tab="tab-settings"]').click();
@@ -191,7 +286,7 @@ test('idle actual reload only on return removes only date and does not loop', as
   await page.clock.runFor(2000);
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await page.evaluate(() => { window.beforeIdleDocument = true; });
-  await page.clock.fastForward(14400001);
+  await page.clock.fastForward(12 * 60 * 60 * 1000 + 1);
   expect(await page.evaluate(() => window.beforeIdleDocument)).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const navigation = page.waitForEvent('load');
@@ -219,7 +314,8 @@ test('idle counts real interaction, not background fetches or synthetic input', 
   await page.clock.runFor(1500);
   expect(new URL(page.url()).searchParams.has('date')).toBe(true);
   await page.evaluate(async () => { await fetch('/api/status'); document.dispatchEvent(new Event('input')); });
-  await page.clock.fastForward(2 * 60 * 60 * 1000 + 1);
+  // The earlier 2h idle plus this 10h is >12h since the last real click; fetch and synthetic input do not reset it.
+  await page.clock.fastForward(10 * 60 * 60 * 1000 + 1);
   const navigation = page.waitForEvent('load');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.clock.runFor(1500);
@@ -237,7 +333,7 @@ test('idle silently keeps a dirty historical note and dialog until explicit succ
   await page.locator('#btn-caretaker-toggle').click();
   await page.locator('#txt-caretaker-note').fill('Historical draft');
   expect(mutations()).toEqual([]);
-  await page.clock.fastForward(14400001);
+  await page.clock.fastForward(12 * 60 * 60 * 1000 + 1);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.clock.runFor(1500);
   await expect(page.locator('#idle-refresh-status')).toHaveCount(0);
@@ -260,10 +356,9 @@ test('idle silently keeps a dirty historical note and dialog until explicit succ
   expect((await saved).postDataJSON()).toEqual({ date: '2026-11-01', note: 'Historical draft' });
   await expect(page.locator('#caretaker-modal')).toBeHidden();
   expect(mutations()).toEqual([{ path: '/api/caretaker-note', method: 'POST' }]);
-  const navigation = page.waitForEvent('load');
+  // Escape, reopen, and save were trusted activity during the deferred reload; clearing the draft alone must not revive it.
   await page.clock.runFor(2000);
-  await navigation;
-  expect(new URL(page.url()).searchParams.has('date')).toBe(false);
+  expect(new URL(page.url()).searchParams.get('date')).toBe('2026-11-01');
   expect(page.url()).toContain('keep=yes#note');
   await expect(page.locator('#idle-refresh-status')).toHaveCount(0);
 });

@@ -20,7 +20,7 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
     await expect(section).toContainText('28.2°C');
     await expect(section).toContainText('67%');
     await expect(section).toContainText('Earlier revision');
-    await expect(section).toContainText('not capture time');
+    await expect(section).toContainText('File modified');
     const loadingMark = section.locator('.evidence-loading-mark');
     await expect(loadingMark).toHaveAttribute('src', '/assets/brand/gaia-full.svg');
     await expect(loadingMark).toHaveCSS('width', '128px');
@@ -42,7 +42,7 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
     await page.keyboard.press('Enter');
     await expect(details.locator('summary')).toBeFocused();
     await expect(details.locator('p').first()).toBeVisible();
-    await expect(details).toContainText('File modified, not capture time');
+    await expect(details).toContainText('File modified');
     await expect(details).toContainText('Checked · 10 Jul 2026, 12:00 PM UTC');
     expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   });

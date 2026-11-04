@@ -6,10 +6,14 @@ const { expectVisualComparison } = require('../visual-comparison-helper');
 
 // Reports' waiting and saved examples extend the complete guide.
 // Measured 1280/390/700px heights: 31,863 / 46,345 / 35,363px.
-// Desktop/mobile retain their existing finite bounds. Tablet exceeded 35,300px
+// Desktop/mobile retained their existing finite bounds. Tablet exceeded 35,300px
 // by 63px; ceil(35,363 * 1.10 / 100) * 100 = 38,900px gives ~10% headroom.
+// UI Feedback's reviewed Overview coverage and Reports switches add legitimate content:
+// mobile now measures 47,541px, exceeding 47,000px by 541px (1.15%).
+// ceil(47,541 * 1.10 / 100) * 100 = 52,300px retains ~10% measurement headroom.
+// Desktop/tablet bounds and the computed settledHeight/capture regions remain unchanged.
 // No capture cropping or screenshot-diff threshold changes.
-const captureBounds = { desktop: 34_800, mobile: 47_000, tablet: 38_900 };
+const captureBounds = { desktop: 34_800, mobile: 52_300, tablet: 38_900 };
 
 async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await page.setViewportSize(viewportSize);
@@ -119,6 +123,17 @@ async function openStableStyleGuide(page, viewportSize, captureHeight) {
   expect(Number(intrinsicWidth)).toBeGreaterThan(48);
   await expect(overviewLink.locator('img')).toHaveAttribute('height', intrinsicWidth);
   await expect(overviewLink.locator('img')).toHaveCSS('width', `${headerTarget.width}px`);
+  const mean = page.locator('[data-style-guide-overview-mean]');
+  await expect(mean.locator('.overview-readings dt')).toHaveText(['24 hrs Temperature Mean', '24 hrs Humidity Mean']);
+  await expect(mean.locator('[data-summary-metric="temperature"]')).toContainText('2 of 3 selected probes contributing · 50% selected probe-time coverage');
+  await expect(mean.locator('[data-summary-metric="humidity"] dd')).toHaveText('Unavailable');
+  await expect(mean.locator('.overview-mean-range')).toHaveText('Selected-probe 24-hour means: lowest 20°C (lower); highest 28°C (upper). Not observation extremes.');
+  await expect(mean).toContainText('Different probes may cover different hours');
+  await expect(mean.locator('.overview-mean-period')).toContainText('Synthetic Demo sensor history');
+  expect(await mean.locator('time').evaluateAll(times => times.map(time => time.dateTime))).toEqual(['2026-07-09T12:00:00Z', '2026-07-10T12:00:00Z']);
+  await expect(mean.locator('details')).not.toHaveAttribute('open');
+  await expect(mean.locator('details summary')).toHaveText('Probe coverage & exclusions');
+  await expect(mean).not.toContainText('Live probe');
 }
 
 async function expectSelectiveBackupGuide(page, name) {
@@ -144,6 +159,39 @@ async function expectReportsGuide(page, name) {
   const reports = page.getByRole('region', { name: 'Deterministic Reports', exact: true });
   await expect(reports).toHaveAttribute('aria-labelledby', 'sg-reports-title');
   await expect(reports.locator('.reports-enclosure-context h4')).toHaveText('Example enclosure');
+  const timeframe = reports.getByLabel('Timeframe', { exact: true });
+  await expect(timeframe).toHaveValue('custom');
+  expect(await timeframe.locator('option').evaluateAll(options => options.map(option => option.value)))
+    .toEqual(['3', '7', '14', '30', '90', '365', 'custom']);
+  const rangeControls = reports.locator('.reports-range-controls');
+  expect(await rangeControls.evaluate(element => element.parentElement.firstElementChild === element)).toBe(true);
+  await expect(rangeControls.locator('#reports-custom-range')).toBeVisible();
+  await expect(rangeControls.getByLabel('Start date', { exact: true })).toHaveValue('2026-07-01');
+  await expect(rangeControls.getByLabel('End date', { exact: true })).toHaveValue('2026-07-10');
+  const rangeBounds = await rangeControls.boundingBox(), contextBounds = await reports.locator('.reports-enclosure-context').boundingBox();
+  if (name === 'mobile') expect(contextBounds.y).toBeGreaterThanOrEqual(rangeBounds.y + rangeBounds.height);
+  else expect(rangeBounds.x).toBeLessThan(contextBounds.x);
+  const switches = reports.locator('.reports-section-choices input[type="checkbox"].switch-input[role="switch"]');
+  await expect(switches).toHaveCount(11);
+  expect(await switches.evaluateAll(inputs => inputs.map(input => input.labels[0].querySelector('span').textContent)))
+    .toEqual(['Targets', 'Schedules', 'Residents', 'Care profiles', 'Notes', 'Weights', 'Resident lengths', 'Sensors', 'Plants', 'Cleanup crew', 'Substrate']);
+  await expect(reports.locator('.reports-section-choices .switch-state[aria-hidden="true"]')).toHaveCount(11);
+  const sensors = reports.getByRole('switch', { name: 'Sensors', exact: true }), notes = reports.getByRole('switch', { name: 'Notes', exact: true });
+  await expect(sensors).toBeChecked();
+  await expect(notes).not.toBeChecked();
+  await sensors.focus();
+  await page.keyboard.press('Space');
+  await expect(sensors).not.toBeChecked();
+  await expect(notes).not.toBeChecked();
+  expect(await sensors.evaluate(input => getComputedStyle(input.parentElement.querySelector('.switch-state'), '::after').content)).toBe('"Off"');
+  await page.keyboard.press('Space');
+  await expect(sensors).toBeChecked();
+  await notes.focus();
+  await page.keyboard.press('Space');
+  await expect(notes).toBeChecked();
+  await expect(sensors).toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(notes).not.toBeChecked();
   await expect(reports.locator('.reports-source-status [data-report-source-state="partial"]')).toHaveText('Partial evidence');
   await expect(reports.locator('.reports-source-status [data-report-source-state="unavailable"]')).toHaveText('Unavailable');
   await expect(reports.locator('.reports-section-inventory, .reports-details, .reports-section-text, .reports-markdown-text, .reports-saved-change, .reports-table-scroll')).toHaveCount(0);
@@ -151,10 +199,15 @@ async function expectReportsGuide(page, name) {
   await expect(reports).not.toContainText('Full report details');
   await expect(reports).not.toContainText('Complete Markdown');
   await expect(reports).toContainText('Monitoring support, not veterinary advice.');
-  await expect(reports.locator('#sg-report-estimate')).toHaveText('About 1–1.5 min');
-  await expect(reports.locator('#sg-report-estimate')).toHaveAttribute('aria-live', 'off');
-  await expect(reports.getByRole('button', { name: 'Generate report', exact: true })).toHaveAttribute('aria-describedby', 'sg-report-estimate');
+  await expect(reports.locator('#sg-report-estimate, #reports-generation-help')).toHaveCount(0);
+  await expect(reports).not.toContainText(/About \d/);
+  await expect(reports.getByRole('button', { name: 'Generate report', exact: true })).not.toHaveAttribute('aria-describedby');
+  expect(await reports.locator('[aria-describedby]').evaluateAll(fields => fields.flatMap(field =>
+    field.getAttribute('aria-describedby').split(/\s+/).filter(id => !document.getElementById(id))))).toEqual([]);
   await expect(reports.locator('#sg-report-recovery-warning')).toHaveText('The earlier report may still finish or already be saved. A new report will not stop it and may replace the saved report.');
+  const acknowledgment = reports.getByRole('checkbox', { name: 'I understand and want to generate another report.', exact: true });
+  await expect(acknowledgment).not.toHaveAttribute('role');
+  await expect(acknowledgment).not.toHaveClass(/switch-input/);
   await expect(reports).not.toContainText('Large ranges can take several minutes');
   await expect(reports).not.toContainText('without starting another request');
   await expect(reports).not.toContainText('The earlier request may still be running');
@@ -224,17 +277,56 @@ async function expectReportsGuide(page, name) {
     expect(label.width / (await bar.boundingBox()).width, 'Elapsed time never squeezes the stage into a narrow column').toBeGreaterThan(0.6);
   }
   const comparison = reports.locator('.reports-change-card');
+  const measurement = comparison.locator('details');
+  await expect(measurement).toHaveCount(1);
+  await expect(measurement).toHaveClass('reports-info reports-measurement-details');
+  await expect(measurement).toHaveJSProperty('open', false);
+  await expect(measurement.locator(':scope > summary')).toHaveText('Measurement details');
   await expect(comparison.locator('.reports-coverage-notice')).toContainText('Limited time coverage.');
   await expect(comparison.locator('.reports-coverage-notice')).toContainText('Requested range: 2026-07-01 – 2026-07-10');
   await expect(comparison.locator('.reports-coverage-notice')).toContainText('Covered hours differ or are incomplete');
-  await expect(comparison).toContainText('Partial date · 2026-07-10T00:00:00Z – 2026-07-10T12:00:00Z');
-  await expect(comparison).toContainText('75% coverage · 9 h supported of 12 h · 12 samples');
+  await expect(comparison.locator('.reports-coverage-notice')).toBeVisible();
+  expect(await comparison.locator('.reports-coverage-notice').evaluate(element => element.closest('details') === null)).toBe(true);
+  expect((await comparison.locator('.reports-coverage-notice').boundingBox()).y).toBeLessThan((await measurement.boundingBox()).y);
+  await expect(comparison.locator('.reports-change-endpoint time')).toHaveText(['2026-07-01', '2026-07-10']);
+  for (const value of await comparison.locator('.reports-change-endpoint time, .reports-change-value, .reports-change-delta').all()) await expect(value).toBeVisible();
+  const endpointMetadata = measurement.locator('.reports-endpoint-window');
+  await expect(endpointMetadata).toHaveCount(2);
+  for (const bounds of await endpointMetadata.all()) await expect(bounds).toBeHidden();
+  await expect(measurement.locator('.reports-comparison-dates')).toBeHidden();
+  const sampleCounts = measurement.getByText('75% coverage · 9 h supported of 12 h · 12 samples', { exact: true });
+  await expect(sampleCounts).toBeHidden();
+  await measurement.locator(':scope > summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(measurement).toHaveJSProperty('open', true);
+  await expect(endpointMetadata).toHaveText(['2026-07-01T00:00:00.000Z – 2026-07-02T00:00:00.000Z',
+    'Partial date · 2026-07-10T00:00:00.000Z – 2026-07-10T12:00:00.000Z']);
+  for (const bounds of await endpointMetadata.all()) await expect(bounds).toBeVisible();
+  await expect(measurement).toContainText('Partial date · 2026-07-10T00:00:00.000Z – 2026-07-10T12:00:00.000Z');
+  await expect(measurement).toContainText('50% coverage · 12 h supported of 24 h · 10 samples');
+  await expect(sampleCounts).toBeVisible();
+  await expect(measurement).toContainText('75% coverage · 9 h supported of 12 h · 12 samples');
+  await expect(measurement.locator('.reports-comparison-dates')).toHaveText('1 comparable of 9 expected complete dates · 2 supported windows');
+  await expect(measurement.locator('.reports-comparison-dates')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(measurement).toHaveJSProperty('open', false);
+  for (const bounds of await endpointMetadata.all()) await expect(bounds).toBeHidden();
+  await expect(sampleCounts).toBeHidden();
+  await expect(measurement.locator('.reports-comparison-dates')).toBeHidden();
+  await expect(comparison.locator('.reports-coverage-notice')).toBeVisible();
   await expect(reports.locator('.reports-changes > .reports-change-group').last()).toContainText('Room reference');
   await expect(reports.locator('.reports-changes > .reports-change-group').last()).toContainText('Not measured · Not configured');
   const disclosures = reports.locator('.reports-info');
-  await expect(disclosures).toHaveCount(2);
+  await expect(disclosures).toHaveCount(3);
+  const generalDisclosures = reports.locator('.reports-info:not(.reports-measurement-details)');
+  await expect(generalDisclosures).toHaveCount(2);
+  await expect(generalDisclosures.locator(':scope > summary')).toHaveText(['About saved targets', 'About climate comparisons']);
   for (const control of [
     ...await disclosures.locator(':scope > summary').all(),
+    ...await reports.locator('.reports-section-choices .form-check').all(),
+    timeframe,
+    rangeControls.getByLabel('Start date', { exact: true }),
+    rangeControls.getByLabel('End date', { exact: true }),
     reports.getByRole('button', { name: 'Generate report', exact: true }),
     reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true }),
     reports.getByRole('button', { name: 'Reload saved report', exact: true }),
@@ -242,7 +334,7 @@ async function expectReportsGuide(page, name) {
   ]) {
     expect((await control.boundingBox()).height, 'Reports actions and disclosure retain 44px touch targets').toBeGreaterThanOrEqual(44);
   }
-  for (const disclosure of await disclosures.all()) {
+  for (const disclosure of await generalDisclosures.all()) {
     await expect(disclosure).toHaveJSProperty('open', false);
     const summary = disclosure.locator(':scope > summary');
     await summary.focus();

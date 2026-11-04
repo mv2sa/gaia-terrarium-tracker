@@ -14,7 +14,7 @@ const {
   auditTemplateDraftPolicy
 } = require('./ghost-edits-fixture');
 
-const IDLE_ADVANCE_MS = 4 * 60 * 60 * 1000 + 60 * 1000; // 4 hours 1 minute (> 4h threshold)
+const IDLE_ADVANCE_MS = 12 * 60 * 60 * 1000 + 60 * 1000; // 12 hours 1 minute (> 12h threshold)
 const MODULE_IDLE_RETURN = '/app/core/idle-return.js';
 const MODULE_FIELD_DRAFTS = '/app/core/field-drafts.js';
 const MODULE_ACCOUNT_PASSWORD_FIELD = '/app/features/settings/account-password-field.js';
@@ -80,7 +80,7 @@ test.describe('Issue #969 Real-App Draft Ownership and Idle-Return Browser Accep
     const reloadResult = await tryReloadWithDialogCheck(page, { expectBlocked: false });
     expect(reloadResult.blocked).toBe(false);
 
-    // 7. Cover actual idle-return: advance Date.now via init-script clock shim by > 4h
+    // 7. Cover actual idle-return: advance Date.now via init-script clock shim by > 12h
     await page.evaluate(ms => {
       window.__advanceClock(ms);
     }, IDLE_ADVANCE_MS);
@@ -271,7 +271,7 @@ test.describe('Issue #969 Real-App Draft Ownership and Idle-Return Browser Accep
     expect(audit.hasUnsavedDrafts).toBe(false);
     expect(audit.isBlocked).toBe(false);
 
-    // Idle-advance clock > 4h
+    // Idle-advance clock > 12h
     await page.evaluate(ms => {
       window.__advanceClock(ms);
     }, IDLE_ADVANCE_MS);

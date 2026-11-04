@@ -2,7 +2,7 @@
 
 const express = require('express');
 const request = require('supertest');
-const { validateOverviewSensor, overviewSensorSelection } = require('../lib/overview-sensor-selection');
+const { validateOverviewSensor, overviewSensorSummaryKey, overviewSensorSelection } = require('../lib/overview-sensor-selection');
 const { createConfigService, validateConfigUpdates } = require('../lib/services/config');
 const { createCareService } = require('../lib/services/care');
 const { createConfigRouter } = require('../routes/config');
@@ -87,11 +87,19 @@ describe('keeper-selected comparable probe mean', () => {
     expect(validateOverviewSensor(config(Array.from({ length: 64 }, (_, i) => String(i))).overviewSensor, 'enclosure').meanProbes).toHaveLength(64);
   });
 
+  test('summary key binds normalized saved order and the versioned method', () => {
+    const first = overviewSensorSummaryKey({ mode: 'mean', selectedProbe: null, meanProbes: [pair('a'), pair('b')] });
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    expect(overviewSensorSummaryKey({ mode: 'mean', selectedProbe: null, meanProbes: [pair('b'), pair('a')] })).not.toBe(first);
+    expect(() => overviewSensorSummaryKey({ mode: 'named', selectedProbe: null, meanProbes: [] })).toThrow();
+  });
+
   test('averages only saved choices, preserves each metric and identities, and leaves all probes unchanged', () => {
     const probes = [probe('b', 30, 80), probe('new', 85, 100), probe('a', 20, 40)];
     const original = JSON.stringify(probes);
     const result = select(['a', 'b'], probes);
     expect(result).toEqual({ mode: 'mean', selected_probe: null, mean_probes: [pair('a'), pair('b')], status: 'available', probe: null,
+      summary_key: overviewSensorSummaryKey({ mode: 'mean', selectedProbe: null, meanProbes: [pair('a'), pair('b')] }),
       mean: { temperature_c: 25, humidity_pct: 60,
         temperature: { count: 2, expected: 2, min: 20, max: 30, min_probe: pair('a'), max_probe: pair('b'), status: 'available' },
         humidity: { count: 2, expected: 2, min: 40, max: 80, min_probe: pair('a'), max_probe: pair('b'), status: 'available' }, excluded: [] } });

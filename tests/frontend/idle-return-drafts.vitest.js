@@ -11,6 +11,7 @@ import { installUnloadGuard } from '../../public/app/core/unload-guard.js';
 
 let stop;
 let uninstallGuard;
+const DOCUMENT_RELOAD_IDLE_MS = 12 * 60 * 60 * 1000;
 afterEach(() => {
   stop?.();
   stop = null;
@@ -147,7 +148,7 @@ it('silently retains hidden and detached drafts without writes until the final e
   detached.remove();
   const unchanged = document.body.innerHTML;
 
-  await vi.advanceTimersByTimeAsync(14400001);
+  await vi.advanceTimersByTimeAsync(DOCUMENT_RELOAD_IDLE_MS + 1);
   window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(5000);
   expect(document.body.innerHTML).toBe(unchanged);

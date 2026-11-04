@@ -11,7 +11,6 @@ const { checklistFilePath, saveChecklistState } = require('../../lib/onboarding-
 // Every server suite owns a distinct synthetic data tree; never use live notes/media paths.
 const testFileName = path.basename((expect.getState && expect.getState().testPath) || 'server', '.test.js').replace(/[^a-zA-Z0-9_-]/g, '_');
 const testTempDir = fs.mkdtempSync(path.join(os.tmpdir(), `server-${testFileName}-`));
-afterAll(() => fs.rmSync(testTempDir, { recursive: true, force: true }));
 process.env.NOTES_DIR = path.join(testTempDir, 'notes');
 process.env.TIMELAPSE_DIR = path.join(testTempDir, 'timelapse');
 process.env.TIMELAPSE_HOST_DIR = path.join(testTempDir, 'camera-upload-root');
@@ -94,6 +93,28 @@ const app = require('../../server');
 const request = require('supertest');
 const childProcess = require('child_process');
 
+let fixtureTeardownPromise;
+function teardownServerTestFixture() {
+  if (!fixtureTeardownPromise) {
+    fixtureTeardownPromise = (async () => {
+      const lifecycle = app.__runtimeContext?.lifecycle;
+      if (!lifecycle || typeof lifecycle.shutdown !== 'function') {
+        throw new Error('Cannot remove server test fixture without its runtime lifecycle.');
+      }
+      const result = await lifecycle.shutdown('server-test-fixture-teardown');
+      if (result?.status !== 'drained') {
+        const pending = Array.isArray(result?.pending) ? result.pending.join(', ') : 'unknown';
+        const failures = Array.isArray(result?.failures) ? result.failures.join(', ') : 'unknown';
+        throw new Error(`Cannot remove server test fixture after runtime shutdown ${result?.status || 'unknown'}; pending: ${pending}; failures: ${failures}.`);
+      }
+      fs.rmSync(testTempDir, { recursive: true, force: true });
+      return result;
+    })();
+  }
+  return fixtureTeardownPromise;
+}
+afterAll(teardownServerTestFixture);
+
 function installServerTestHooks({ primaryDir, photosDir, secondaryPhotosDir, obsDir, secondaryObsDir, stagingDir }) {
   beforeEach(() => {
     if (fs.existsSync(process.env.NOTES_DIR)) {
@@ -116,7 +137,6 @@ function installServerTestHooks({ primaryDir, photosDir, secondaryPhotosDir, obs
     }
     fs.writeFileSync(path.join(primaryDir, 'config.json'), JSON.stringify({ temperatureUnit: 'c' }));
   });
-  afterAll(() => fs.rmSync(testTempDir, { recursive: true, force: true }));
 }
 
 module.exports = { path, fs, os, http, createZipBuffer, readZipEntryBuffer, listZipEntries, sha256Hex,

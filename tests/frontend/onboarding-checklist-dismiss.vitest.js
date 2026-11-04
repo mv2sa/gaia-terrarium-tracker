@@ -14,10 +14,19 @@ async function boot(search = '') {
   onboardingModule = await import('../../public/app/features/onboarding/index.js');
   const { appState } = await import('../../public/app/app-state.js');
   const { captureRequestContext } = await import('../../public/app/features/core/request-context.js');
+  appState.activeTerrarium = 'gaia';
+  appState.terrariumsRegistry = [];
+  appState.registryReadinessKnown = true;
+  appState.registryNeedsSetup = true;
+  appState.registryReadinessScope = 'real';
+  appState.registryReadinessGeneration += 1;
   const render = onboardingModule.renderOnboardingChecklist;
   onboardingModule = { ...onboardingModule, renderOnboardingChecklist: data => {
     appState.checklistGeneration = (appState.checklistGeneration || 0) + 1;
-    render(data, { request: captureRequestContext(['terrarium']), generation: appState.checklistGeneration });
+    render(data, {
+      request: captureRequestContext(['terrarium']), generation: appState.checklistGeneration,
+      registryGeneration: appState.registryReadinessGeneration, registryScope: appState.registryReadinessScope
+    });
   } };
   onboardingModule.renderOnboardingChecklist({ items: [{ id: 'recovery-path', label: 'Review recovery path', status: 'optional', complete: false }] });
   return app;

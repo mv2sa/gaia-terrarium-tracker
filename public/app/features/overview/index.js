@@ -4,6 +4,7 @@ import { bindEvidenceMedia, factualTime, mediaMarkup, sourceLabel } from '../evi
 import { evidenceLoading, evidenceStatus, settleChecklist } from '../evidence/view-state.js';
 import { temperature, sensorReadings } from './readings.js';
 import { startOverviewLivePoll, stopOverviewLivePoll } from './live-poll.js';
+import { deferOverviewSummaries, retryOverviewSummary } from './summary-requests.js';
 import {
   bindLiveCamera,
   liveCameraEnabled,
@@ -101,6 +102,8 @@ export function bindOverview(ctx) {
     startOverviewLivePoll(ctx);
   }
   root.addEventListener('click', async event => {
+    const summaryRetry = event.target.closest('[data-summary-retry]');
+    if (summaryRetry) retryOverviewSummary(ctx, summaryRetry);
     if (event.target.closest('[data-overview-refresh], [data-overview-source-retry]')) loadOverview(ctx);
     if (event.target.closest('[data-overview-more]')) loadOverview(ctx, { append: true });
     const link = event.target.closest('[data-scoped-view]');
@@ -127,6 +130,10 @@ export async function loadOverview(ctx, { append = false, background = false } =
   if (append && (existing.busy || !existing.cursor)) return;
   const page = beginPage(ctx, 'overviewView', append);
   const { view, current, signal } = page;
+  ctx.state.overviewSummaryPage = page;
+  // beginPage aborts previous work even on append. Resume every unfinished retained card,
+  // independently of whether the next fleet page succeeds.
+  if (append) deferOverviewSummaries(ctx, page, view.overviewTimezone);
   settleChecklist(ctx);
   const more = doc.querySelector('[data-overview-more]');
   const refresh = doc.querySelector('[data-overview-refresh]');
@@ -176,6 +183,8 @@ export async function loadOverview(ctx, { append = false, background = false } =
     const added = appendUnique(view, data.items);
     if (!append) root.replaceChildren();
     root.insertAdjacentHTML('beforeend', added.map(item => overviewCard(ctx, item, data.timezone)).join(''));
+    view.overviewTimezone = data.timezone;
+    deferOverviewSummaries(ctx, page, data.timezone);
     if (!view.items.length) root.innerHTML = ctx.deps.renderEmptyState({ icon: '🏡', title: 'No enclosures to show', message: 'Add an enclosure in Settings to begin. Reference zones are shown in Trends, not in this overview.' });
     // The grid is now the settled Overview: monitor mode may reveal its banner and start tiles.
     if (!append && !background) setOverviewLoaded(true, ctx);

@@ -209,14 +209,14 @@ async function verifyIdleReturnLifecycle(page, { expectedUrlPattern = null } = {
   page.on('load', () => { documentLoads++; });
 
   await page.evaluate(() => { window.overviewBeforeIdleDocument = true; });
-  const exactly4h = 4 * 60 * 60 * 1000;
-  const target4h = runtimeAudit.initialActivity + exactly4h;
+  const exactly12h = 12 * 60 * 60 * 1000;
+  const target12h = runtimeAudit.initialActivity + exactly12h;
   // pauseAt jumps to the actual boundary and freezes in one supported clock operation.
   // A near-now target can already be in the past by the next browser protocol round trip.
-  await page.clock.pauseAt(target4h);
-  expect(await page.evaluate(() => Date.now())).toBe(target4h);
+  await page.clock.pauseAt(target12h);
+  expect(await page.evaluate(() => Date.now())).toBe(target12h);
 
-  // Return at exactly 4h from captured initial activity: no reload
+  // Return at exactly 12h from captured initial activity: no reload
   await page.evaluate(() => {
     window.dispatchEvent(new Event('focus'));
     window.dispatchEvent(new Event('pageshow'));
@@ -226,7 +226,7 @@ async function verifyIdleReturnLifecycle(page, { expectedUrlPattern = null } = {
   expect(await page.evaluate(() => window.overviewBeforeIdleDocument)).toBe(true);
   expect(new URL(page.url()).searchParams.get('date')).toBe('2026-11-01');
 
-  // Advance by 1ms to >4h (exact boundary + 1ms)
+  // Advance by 1ms to >12h (exact boundary + 1ms)
   await page.clock.fastForward(1);
 
   // Observer registered before triggering focus to avoid known race

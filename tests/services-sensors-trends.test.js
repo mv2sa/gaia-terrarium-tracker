@@ -688,6 +688,65 @@ describe('sensors service', () => {
     })).rejects.toMatchObject({ status: 503, code: 'SENSOR_HISTORY_UNAVAILABLE' });
   });
 
+  test('summary history preserves supplied heater, fault, unit, reference, and calibration evidence without changing legacy defaults', async () => {
+    const instantWindow = { id: 'overview-24h', mode: 'rolling_24h', range: '1d', range_days: 1, is_rolling: false,
+      start_at: '2026-07-01T00:00:00.000Z', end_at: '2026-07-02T00:00:00.000Z',
+      start_ms: Date.parse('2026-07-01T00:00:00.000Z'), end_ms: Date.parse('2026-07-02T00:00:00.000Z'),
+      civil_start_date: '2026-07-01', civil_end_date: '2026-07-01', intersecting_dates: ['2026-07-01'] };
+    const raw = [{ timestamp: '2026-07-01T00:15:00.000Z', heater_active: false, probes: {
+      Heater: { temp_c: 25, humidity_pct: 60, heater_active: true },
+      Fault: { temp_c: 26, humidity_pct: 61, fault_code: 'reported', units: { temp_c: 'C', humidity_pct: '%' } },
+      Reference: { temp_c: 27, humidity_pct: 62, role: 'reference' },
+      Calibrated: { temp_c: 28, humidity_pct: 63, calibration_available: false }
+    } }, { timestamp: '2026-07-02T00:00:00.000Z', probes: { Calibrated: { temp_c: 28, humidity_pct: 63 } } }];
+    const readPi = jest.fn(async () => raw);
+    const service = createSensorsService(sensorDeps({ selectedSource: 'pi', trendFetchPiHistoryRange: readPi,
+      trendWindowResolver: { civilDate: () => '2026-07-02' } }));
+    const signal = new AbortController().signal;
+    readPi.mockImplementationOnce(async (_id, _from, to, options) => {
+      expect(to).toBe('2026-07-02T00:00:01'); expect(options.signal).toBe(signal); return raw;
+    });
+    const result = await service.loadSensorHistoryWindow({ window: instantWindow,
+      tPaths: { terrarium: { id: 'primary', has_sensors: true } }, includeReference: false, includeEndBoundary: true, signal, preserveEvidence: true });
+    expect(result.terrariumHistory.rows.map(row => row.timestamp)).toEqual([
+      '2026-07-01T00:15:00.000Z', '2026-07-02T00:00:00.000Z'
+    ]);
+    const readings = result.terrariumHistory.rows[0].readings;
+    const descriptors = result.terrariumHistory.probe_series;
+    const byLabel = label => readings[descriptors.find(item => item.recorded_label === label).series_id];
+    expect(byLabel('Heater').heater_active).toBe(true);
+    expect(byLabel('Fault')).toMatchObject({ fault_code: 'reported', units: { temp_c: 'C', humidity_pct: '%' } });
+    expect(byLabel('Reference').role).toBe('reference');
+    expect(byLabel('Calibrated').calibration_available).toBe(false);
+    const legacy = await service.loadSensorHistoryWindow({ window: instantWindow,
+      tPaths: { terrarium: { id: 'primary', has_sensors: true } }, includeReference: false });
+    expect(legacy.terrariumHistory.rows[0].readings[legacy.terrariumHistory.probe_series[0].series_id]).not.toHaveProperty('fault_code');
+  });
+
+  test('allows demo-session history cache under the server history policy but never uses a real cache fallback', async () => {
+    const explicit = { id: 'overview-24h', mode: 'rolling_24h', range: '1d', range_days: 1, is_rolling: false,
+      start_at: '2026-07-01T00:00:00.000Z', end_at: '2026-07-02T00:00:00.000Z',
+      start_ms: Date.parse('2026-07-01T00:00:00.000Z'), end_ms: Date.parse('2026-07-02T00:00:00.000Z'),
+      civil_start_date: '2026-07-01', civil_end_date: '2026-07-01', intersecting_dates: ['2026-07-01'] };
+    const demoDir = path.join(root, 'demo-summary-sensors'); fs.mkdirSync(demoDir, { recursive: true });
+    fs.writeFileSync(path.join(demoDir, '2026-07-01-sensors.jsonl'), JSON.stringify({ timestamp: '2026-07-01T00:15:00.000Z', probes: { Upper: { temp_c: 24 } } }) + '\n');
+    const piClient = { getJson: jest.fn() };
+    const server = createSensorsService(sensorDeps({ selectedSource: 'server', canonicalPageReader: jest.fn(async () => ({ rows: [], nextCursor: null })),
+      trendWindowResolver: { civilDate: () => '2026-07-01' }, piClient }));
+    const demo = await server.loadSensorHistoryWindow({ window: explicit,
+      tPaths: { demo: true, sensorsDir: demoDir, terrarium: { id: 'demo-arcadia', has_sensors: true } }, includeReference: false,
+      yieldEventLoop: async () => {} });
+    expect(demo.source).toBe('demo_session_cache');
+    expect(demo.terrariumHistory.rows).toHaveLength(1);
+    expect(piClient.getJson).not.toHaveBeenCalled();
+    const realDir = path.join(root, 'primary', 'sensors'); fs.mkdirSync(realDir, { recursive: true });
+    fs.writeFileSync(path.join(realDir, '2026-07-01-sensors.jsonl'), JSON.stringify({ timestamp: '2026-07-01T00:15:00.000Z', probes: { Upper: { temp_c: 24 } } }) + '\n');
+    const noFallback = await server.loadSensorHistoryWindow({ window: explicit,
+      tPaths: { terrarium: { id: 'primary', has_sensors: true } }, includeReference: false });
+    expect(noFallback.terrariumHistory.rows).toHaveLength(0);
+    expect(noFallback.source).toBe('server_sensor_authority');
+  });
+
   describe('Sensors service canonical history lineage and latest cache semantics', () => {
     function makeSensorsService(overrides = {}) {
       return createSensorsService(sensorDeps({

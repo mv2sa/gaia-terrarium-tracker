@@ -40,6 +40,16 @@ const trendFixture = `
                 <p class="chart-card-meta">Probe and enclosure averages.</p>
                 <div class="chart-wrapper"><canvas></canvas></div>
               </article>
+              <article class="trend-chart-card sensor-chart-card" data-chart-key="sensorGradient">
+                <h3>Gradient &amp; Spread</h3>
+                <p class="chart-card-meta">Co-temporal temperature gradient and humidity spread.</p>
+                <div class="chart-wrapper"><canvas></canvas></div>
+              </article>
+              <article class="trend-chart-card sensor-chart-card" data-chart-key="sensorDelta">
+                <h3>Room Reference Delta</h3>
+                <p class="chart-card-meta">Enclosure average compared with the room reference.</p>
+                <div class="chart-wrapper"><canvas></canvas></div>
+              </article>
             </div>
           </section>
         </div>
@@ -76,7 +86,6 @@ async function mountTrendFixture(page, { active }) {
   expect(sourceResponse.ok()).toBe(true);
   const sourceCss = await sourceResponse.text();
   expect(sourceCss).toContain('minmax(min(100%, 450px), 1fr)');
-  expect(sourceCss).toContain('minmax(min(100%, 360px), 1fr)');
   expect(sourceCss).toContain('min(var(--plot-left, 120px), 100%)');
   expect(sourceCss).toContain('min(var(--plot-width, 100%), 100%)');
   expect(sourceCss).toContain('.chart-wrapper > canvas');
@@ -136,7 +145,7 @@ async function mountTrendFixture(page, { active }) {
     };
 
     const labels = ['00:00', '06:00', '12:00', '18:00', '24:00'];
-    for (const key of ['moisture', 'activity', 'sensorTemp', 'sensorHumidity']) {
+    for (const key of ['moisture', 'activity', 'sensorTemp', 'sensorHumidity', 'sensorGradient', 'sensorDelta']) {
       const canvas = document.querySelector(`[data-chart-key="${key}"] canvas`);
       ctx.state.trendCharts[key] = new Chart(canvas.getContext('2d'), {
         type: 'line',
@@ -162,7 +171,7 @@ async function mountTrendFixture(page, { active }) {
       { type: 'lights', systemLabel: 'Lights', lane: 0, kind: 'span', starts_ms: windowStartMs + 7 * 3600000, ends_ms: windowStartMs + 19 * 3600000, starts_at: '2026-06-19T07:00:00.000Z', ends_at: '2026-06-19T19:00:00.000Z', color: 'rgba(255,255,255,0.35)', shortLabel: 'Lights' },
       { type: 'fog', systemLabel: 'Fog', lane: 1, kind: 'span', starts_ms: windowStartMs + 8 * 3600000, ends_ms: windowStartMs + 9 * 3600000, starts_at: '2026-06-19T08:00:00.000Z', ends_at: '2026-06-19T09:00:00.000Z', color: 'rgba(144,202,249,0.35)', shortLabel: 'Fog' }
     ];
-    for (const key of ['moisture', 'activity', 'sensorTemp', 'sensorHumidity']) {
+    for (const key of ['moisture', 'activity', 'sensorTemp', 'sensorHumidity', 'sensorGradient', 'sensorDelta']) {
       timeline.renderEventTimelineForChart(ctx, key, events);
     }
 
@@ -183,7 +192,7 @@ async function mountTrendFixture(page, { active }) {
     '/css/09-trends.css?phase-r2-source'
   );
   // Production code now creates the timeline DOM; every chart card should have a timeline.
-  expect(await page.locator('.chart-event-timeline').count()).toBe(4);
+  expect(await page.locator('.chart-event-timeline').count()).toBe(6);
 }
 
 async function layoutMetrics(page, label) {
@@ -320,8 +329,8 @@ function expectContained(metrics, { oneColumn }) {
 
   if (oneColumn) {
     expect(metrics.grids.observations.columnCount, `${metrics.label}: observation columns`).toBe(1);
-    expect(metrics.grids.sensors.columnCount, `${metrics.label}: sensor columns`).toBe(1);
   }
+  expect(metrics.grids.sensors.columnCount, `${metrics.label}: sensor columns at every width`).toBe(1);
 }
 
 // The integration contract: every event timeline's CSS geometry follows its chart's live

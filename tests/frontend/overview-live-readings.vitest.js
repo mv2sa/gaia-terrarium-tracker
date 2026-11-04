@@ -77,7 +77,7 @@ describe('P1 Issue #747: Live probe readings frontend suite', () => {
       expect(meta.textContent).toBe('Sensors offline · last reading Time not recorded');
     });
 
-    it('renders status copy in mean mode when configured', async () => {
+    it('keeps latest source status in All probes, never under historical mean labels', async () => {
       const item = enclosure('mean-enclosure');
       item.sensors.live_basis = 'live';
       item.sensors.observed_at = '2026-07-10T12:00:00Z';
@@ -98,6 +98,11 @@ describe('P1 Issue #747: Live probe readings frontend suite', () => {
       const section = document.querySelector('.overview-sensors');
       expect(section.textContent).toContain('Live probe · Jul 10, 12:00 PM UTC');
       expect(section.querySelector('.overview-mean-metric')).not.toBeNull();
+      const historical = section.querySelector('[data-overview-summary]');
+      expect(historical.textContent).toContain('24 hrs Temperature Mean');
+      expect(historical.textContent).toContain('24 hrs Humidity Mean');
+      expect(historical.textContent).toContain('24-hour summary unavailable');
+      expect(historical.textContent).not.toMatch(/Live probe|24.5|65%/);
     });
   });
 

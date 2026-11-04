@@ -12,14 +12,22 @@ import { SETTINGS_SUBPAGES } from '../../public/app/features/settings/constants.
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('success is quiet, loading uses graph spinner, and the checklist never flashes ahead of the fleet', async () => {
-  const ctx = evidenceFixture(); Object.assign(ctx.deps, { escapeHtml, escapeAttr }); init(ctx);
+  const ctx = evidenceFixture(); Object.assign(ctx.deps, { escapeHtml, escapeAttr });
+  Object.assign(ctx.state, {
+    registryReadinessKnown: true,
+    registryNeedsSetup: true,
+    registryReadinessScope: 'real',
+    registryReadinessGeneration: 1,
+    terrariumsRegistry: [{ id: 'ambient', role: 'reference' }]
+  });
+  init(ctx);
   const result = deferred(); ctx.deps.fetch.mockReturnValueOnce(result.promise);
   const pending = loadOverview(ctx);
   renderOnboardingChecklist({ items: [{ id: 'task', label: 'Finish setup', complete: false, status: 'optional' }] });
   expect(document.getElementById('onboarding-checklist-card').hidden).toBe(true);
   expect(document.querySelector('#overview-grid .chart-plot-state-body .chart-state-spinner')).not.toBeNull();
   expect(document.querySelector('[data-overview-refresh]').hidden).toBe(true);
-  result.resolve(response({ items: [enclosure()] })); await pending;
+  result.resolve(response({ items: [] })); await pending;
   expect(document.getElementById('onboarding-checklist-card').hidden).toBe(false);
   expect(document.getElementById('overview-status').className).toBe('visually-hidden');
   renderOnboardingChecklist({ items: [{ id: 'task', complete: true }] });

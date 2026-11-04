@@ -16,7 +16,8 @@ export {
   draftDetails
 };
 
-const IDLE_MS = 4 * 60 * 60 * 1000;
+const APP_IDLE_MS = 4 * 60 * 60 * 1000;
+const DOCUMENT_RELOAD_IDLE_MS = 12 * 60 * 60 * 1000;
 
 let appLastInteraction = Date.now();
 
@@ -24,7 +25,7 @@ function markAppActivity(time = Date.now()) {
   appLastInteraction = typeof time === 'function' ? time() : time;
 }
 
-export function isAppIdle(now = Date.now, maxIdleMs = IDLE_MS) {
+export function isAppIdle(now = Date.now, maxIdleMs = APP_IDLE_MS) {
   const current = typeof now === 'function' ? now() : now;
   return current - appLastInteraction > maxIdleMs;
 }
@@ -89,7 +90,7 @@ export function bindIdleReturn(ctx, {
   };
   const returned = (force = false) => {
     if (doc.hidden) { win.clearTimeout(timer); timer = null; return; }
-    if (now() - lastInteraction > IDLE_MS) pending = true;
+    if (now() - lastInteraction > DOCUMENT_RELOAD_IDLE_MS) pending = true;
     if (pending && !reloading) {
       if (force && !hasUnsavedDrafts() && !reloadBlocked(ctx, doc, win)) {
         win.clearTimeout(timer);
@@ -102,10 +103,13 @@ export function bindIdleReturn(ctx, {
   };
   const refocus = () => returned(true);
   const interaction = event => {
-    if (!event.isTrusted) return;
-    returned(false);
+    if (!event.isTrusted || reloading) return;
     lastInteraction = now();
     markAppActivity(lastInteraction);
+    pending = false;
+    win.clearTimeout(timer);
+    timer = null;
+    returned(false);
   };
   const interactions = ['pointerdown', 'pointermove', 'keydown', 'input', 'change', 'wheel'];
   for (const type of interactions) doc.addEventListener(type, interaction, { capture: true, passive: true });

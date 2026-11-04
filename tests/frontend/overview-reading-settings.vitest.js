@@ -4,6 +4,8 @@ import { createOverviewReadingSettings } from '../../public/app/features/setting
 import * as settings from '../../public/app/features/settings/state.js';
 import { appState, createInitialAppState } from '../../public/app/app-state.js';
 import { sensorReadings } from '../../public/app/features/overview/readings.js';
+import { summarySelection, validateSensorSummary, SUMMARY_DAY_MS as DAY } from '../../public/app/features/overview/summary-contract.js';
+import { summaryMarkup } from '../../public/app/features/overview/summary-markup.js';
 import { deferred } from './evidence-fixture.js';
 import { init as initOnboarding, renderOnboardingChecklist } from '../../public/app/features/onboarding/index.js';
 import { buildSetupValidationHtml } from '../../public/app/features/setup-validation.js';
@@ -171,19 +173,50 @@ it('a save fences an older settings read and malformed or foreign selections fai
   expect(document.getElementById('overview-reading-form').textContent).not.toContain('private');
 });
 
-it('renders server means with converted values/extremes, per-metric partialness and every named probe', () => {
+it('defers historical means until a validated summary supplies converted values/extrema, preserving every latest named probe', () => {
   ctx.deps.convertTempC = value => value * 1.8 + 32; ctx.deps.temperatureUnitLabel = () => '°F';
   const probes = [{ recorded_label: 'top', label: 'Upper canopy', temperature_c: 30, humidity_pct: 60 }, { recorded_label: 'bottom', label: 'Lower shelter', temperature_c: 20, humidity_pct: null }];
-  const metric = { count: 2, expected: 3, min: 20, max: 30, min_probe: pair('bottom'), max_probe: pair('top'), status: 'partial' };
-  document.body.innerHTML = sensorReadings(ctx, { probes, overview: { mode: 'mean', status: 'partial', mean: { temperature_c: 25, humidity_pct: null, temperature: metric, humidity: { count: 0, expected: 3, status: 'unavailable' }, excluded: [{ ...pair('missing'), metric: 'temperature', reason: 'missing' }] } } });
-  const metrics = document.querySelectorAll('.overview-mean-metric');
+  const selection = { mode: 'mean', summary_key: 'a'.repeat(64), mean_probes: [pair('bottom'), pair('top'), pair('missing')],
+    status: 'partial', mean: { temperature_c: 25, humidity_pct: null } };
+  document.body.innerHTML = sensorReadings(ctx, { probes, overview: selection });
+  const slot = document.querySelector('[data-overview-summary]');
+  const allProbes = document.querySelector('.overview-probe-disclosure');
+  expect([...slot.querySelectorAll('dd')].map(node => node.textContent)).toEqual(['Unavailable', 'Unavailable']);
+  expect(slot.textContent).toContain('24 hrs Temperature Mean');
+  expect(slot.textContent).toContain('24 hrs Humidity Mean');
+  expect(slot.textContent).not.toMatch(/25°C|77°F/);
+  const dto = { contract_version: 'overview-sensor-summary-v1', terrarium_id: 'custom-a', selection_key: selection.summary_key,
+    status: 'partial', reason: 'insufficient_support', method: 'equal_probe_supported_time_means', source: 'server_sensor_authority',
+    window: { start_at: '2026-07-09T12:00:00Z', end_at: '2026-07-10T12:00:00Z', duration_ms: DAY },
+    metrics: {
+      temperature: { value: 25, unit: 'C', status: 'partial', count: 2, expected: 3, supported_ms: DAY * 1.5,
+        expected_ms: DAY * 3, coverage_pct: 50, min: 20, max: 30, min_probe: pair('bottom'), max_probe: pair('top'),
+        contributors: [
+          { ...pair('bottom'), value: 20, supported_ms: DAY, coverage_pct: 100, reason: null },
+          { ...pair('top'), value: 30, supported_ms: DAY / 2, coverage_pct: 50, reason: 'partial_coverage' },
+          { ...pair('missing'), value: null, supported_ms: 0, coverage_pct: 0, reason: 'missing_probe' }
+        ], excluded: [{ ...pair('missing'), reason: 'missing_probe' }] },
+      humidity: { value: null, unit: '%RH', status: 'unavailable', count: 0, expected: 3, supported_ms: 0,
+        expected_ms: DAY * 3, coverage_pct: 0, min: null, max: null, min_probe: null, max_probe: null,
+        contributors: selection.mean_probes.map(probe => ({ ...probe, value: null, supported_ms: 0, coverage_pct: 0, reason: 'no_supported_data' })),
+        excluded: selection.mean_probes.map(probe => ({ ...probe, reason: 'no_supported_data' })) }
+    } };
+  const validated = validateSensorSummary(dto, summarySelection(selection, 'custom-a'));
+  expect(validated).toBe(dto);
+  slot.querySelector('[data-summary-content]').innerHTML = summaryMarkup(ctx, validated, 'UTC');
+  const metrics = slot.querySelectorAll('.overview-mean-metric');
   expect(metrics[0].textContent).toContain('77°F');
-  expect(metrics[0].textContent).toContain('68°F (bottom) – 86°F (top)');
-  expect(metrics[0].textContent).toContain('2 of 3');
-  expect(metrics[1].textContent).toContain('Not recorded');
-  expect(metrics[1].textContent).toContain('0 of 3');
-  expect(document.querySelector('.overview-probe-disclosure').textContent).toContain('All probes (2)');
-  expect(document.body.textContent).toContain('missing');
+  expect(metrics[0].textContent).toContain('lowest 68°F (bottom); highest 86°F (top)');
+  expect(metrics[0].textContent).toContain('Partial history · 2 of 3 selected probes contributing · 50% selected probe-time coverage');
+  expect(metrics[1].querySelector('dd').textContent).toBe('Unavailable');
+  expect(metrics[1].textContent).toContain('Unavailable · 0 of 3 selected probes contributing · 0% selected probe-time coverage');
+  expect(document.querySelector('.overview-probe-disclosure')).toBe(allProbes);
+  expect(allProbes.textContent).toContain('All probes (2)');
+  expect(allProbes.textContent).toContain('Upper canopy');
+  expect(allProbes.textContent).toContain('Lower shelter');
+  expect(allProbes.textContent).toContain('86°F');
+  expect(allProbes.textContent).toContain('68°F');
+  expect(slot.querySelector('details').textContent).toContain('missing · Unavailable · 0% coverage');
 });
 
 it('explicit missing named selection never falls back, including mismatched supplied probe', () => {
@@ -195,8 +228,15 @@ it('explicit missing named selection never falls back, including mismatched supp
   expect(document.querySelector('details').textContent).toContain('First probe');
 });
 
-it('fleet checklist and Setup Validation distinguish unavailable transport from actionable review', () => {
+it('first-run checklist and established Setup Validation keep unavailable transport distinct from actionable review', () => {
   document.body.innerHTML = readFileSync('public/html/06-tab-report.html', 'utf8');
+  Object.assign(ctx.state, {
+    registryReadinessKnown: true,
+    registryNeedsSetup: true,
+    registryReadinessScope: 'real',
+    registryReadinessGeneration: 1,
+    terrariumsRegistry: [{ id: 'ambient', role: 'reference' }]
+  });
   Object.assign(ctx.deps, { escapeHtml, escapeAttr }); initOnboarding(ctx);
   const item = { id: 'sensor', label: 'Example sensors', status: 'needs_review', complete: false, check_state: 'unavailable', review_state: 'unavailable', review_label: 'Check unavailable', action: 'Retry the check.' };
   renderOnboardingChecklist({ scope: 'fleet', items: [item, { id: 'other', complete: true }], summary: { complete: 1, total: 2, status: 'in_progress' } });
@@ -204,8 +244,21 @@ it('fleet checklist and Setup Validation distinguish unavailable transport from 
   expect(document.querySelector('#onboarding-checklist-summary').textContent).toBe('1/2 complete · 1 check unavailable');
   expect(document.querySelector('.onboarding-checklist-item').className).toContain('info');
   expect(document.querySelector('.onboarding-checklist-item').textContent).not.toContain('Needs review');
+  expect(document.getElementById('onboarding-checklist-card').hidden).toBe(false);
+
+  Object.assign(ctx.state, {
+    registryReadinessKnown: true,
+    registryNeedsSetup: false,
+    registryReadinessScope: 'real',
+    registryReadinessGeneration: 2,
+    terrariumsRegistry: [{ id: 'custom-a', role: 'animal' }]
+  });
+  renderOnboardingChecklist({ items: [item], summary: { complete: 0, total: 1, status: 'in_progress' } });
+  expect(document.getElementById('onboarding-checklist-card').hidden).toBe(true);
+
   document.body.innerHTML = buildSetupValidationHtml({ overall_status: 'warning', global_checks: [], terrariums: [{ name: 'Example', status: 'warning', capability_checks: [{ id: 'sensors', status: 'warning', check_state: 'unavailable' }] }] });
   expect(document.body.textContent).toContain('1 check unavailable');
+  expect(document.body.textContent).toContain('Check unavailable');
   expect(document.querySelector('[data-setup-check-id="sensors"]').className).toContain('info');
 });
 
