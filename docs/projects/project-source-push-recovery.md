@@ -1,11 +1,11 @@
 ---
 project: "Source Push Recovery"
 description: "Fail-closed, Owner-approved handoff after a terminated ambiguous source push."
-status: active
-availability: "unimplemented"
-availability_note: "Existing source admission remains unchanged; a reviewed push-recovery path is not yet available."
-current: "Timing repair passes 95 tracked-snapshot cases and independent review; replacement toolset qualifies and fresh full-gate acceptance is next."
-next: "Run the unchanged 43-command gate on the finalized candidate, bind new exact receipt review, then request separate live-use approval."
+status: complete
+availability: "current"
+availability_note: "Exact Owner-approved terminated-push recovery is implemented, live-verified and published; prior outcome and unrelated holds remain preserved."
+current: "Approved recovery and PR #1039 publication are verified; preserved UI closeout resumed and the owned recovery checkout retired with evidence archived."
+next: "Retain unknown predecessor history and private evidence; pursue deferred reliability work separately without lifting unrelated operational holds."
 updated: "2026-11-05"
 ---
 
@@ -29,8 +29,8 @@ operational hold lift is authorized. Preserve other worktrees and the primary ch
 - [x] Reconcile the current journal, native termination evidence, approval boundary and baseline.
 - [x] Freeze a short independently reviewed recovery design and adversarial acceptance contract.
 - [x] Implement the bounded capability and causal crash/concurrency/refusal tests.
-- [ ] Independently review and exact-gate the integrated tooling candidate.
-- [ ] Obtain exact-operation approval, verify supported recovery and source delivery, then resume UI closeout and safe cleanup.
+- [x] Independently review and exact-gate the integrated tooling candidate.
+- [x] Obtain exact-operation approval, verify supported recovery and source delivery, then resume UI closeout and safe cleanup.
 
 ### First integrated gate failure and bounded fixture corrections
 
@@ -164,6 +164,72 @@ Independent Opus repair review approves with no must-fix findings and explicitly
 contract's manifest/acceptance distinction. Parent reconciles that approval against the actual green
 snapshot run. The finalized candidate still requires every unchanged full-gate command and a new
 receipt-bound review; no prior acceptance is rebound and separate exact live-use approval is absent.
+
+### Live recovery and normal publication verified — 2026-11-05
+
+This append supersedes earlier pending-state descriptions without rewriting their historical evidence.
+The timing repair's finalized source commit `24ea4768655e88577ff04626a7156c4c6a4b153d` passes every
+unchanged full-gate command: **1,066 Node suites and 19,563 cases pass, with 36 skips**, together with
+all required frontend, Python, browser and visual stages. Independent receipt-bound Opus review
+approves the exact source and current acceptance; the actual completed terminal text is retained and
+packaged unchanged.
+
+A later root-owned daily package update changes declared host runtime inputs, including the PCRE
+library and system loader cache. Private toolset payloads, dependency identity and source remain
+unchanged. A bounded passthrough observation reproduces the new stable identity; a fresh normal
+43-command run validates that current host without a source patch, input exclusion or re-preparation.
+The recorded loader-cache and PCRE bytes remain unchanged across that run. This establishes current
+acceptance, not an invented accepted-time per-file baseline for the earlier host. A new independent
+receipt-bound review is obtained rather than rebinding the prior report.
+
+Two inert plans expire while their confirmation calls remain pending. Preflight guards stop before
+creating approval files or executing recovery, and neither consent is carried forward. After a fresh
+live handoff, the Owner separately approves the exact new plan and its disclosed unknown predecessor
+outcome, irreversible claim policy, unmerged bootstrap and older-tool compatibility boundary.
+
+The supported `source recover-push` completes once in **251,232 ms**: the exact successor is verified,
+coordination is released and cleanup is certain. Parent independently confirms the remote head equals
+the accepted commit, retained plan/claim/history bindings agree, and no allocation guard or current
+reservation remains. Both predecessor raw files retain their original bytes, device/inode identity,
+permissions, ownership, size and timestamps. Its former outcome remains unknown; this successor's
+success does not prove attribution or manufacture a no-effect conclusion for the predecessor.
+
+Normal source publication then creates **PR #1039** through the repository CLI. Because both policy
+APIs return 403, the Owner provides the separately required fresh policy assurance; returned server
+rules, reviews and checks remain binding. The normal guarded squash merge is verified as
+`c782db4b5b738d40bae6653fcf04d119ca92c95f`, with exact accepted tree
+`d18972e7b10a10519be08f05d6e561a898b1de8d` and single parent
+`6a181a178cc0fcb4dda4c0ddcee51a4ed59c4fcd`. Journal cleanup is released and the release handoff is
+unblocked. No second recovery push, old-command replay, journal edit or manual lock deletion occurs.
+
+The accepted UI closeout is preserved and resumed on a new branch from that published base. Its
+historical receipt and review do not authorize the changed base/policy. Fresh integrated acceptance,
+normal closeout publication and conservative owned-lane retirement remain execution work. Live
+tool-service consumers keep the old recovery checkout intact until scoped shutdown is established;
+no unknown process is killed and no other worktree is pruned. All private evidence and deferred audit
+findings remain retained. No additional application deployment, migration, namespace cutover,
+hardware/AI activation, backup-policy change or resident-fix integration is included.
+
+### Owned recovery lane retired with evidence preserved
+
+The Owner separately authorizes a source-directory-only cached-service disposal and conditional safe
+checkout cleanup. The documented scoped operation completes without global reload, restart,
+configuration change or manual process killing; a fresh complete scoped process scan confirms that
+no consumer remains. No old agent is resumed and no inference safeguard is reset.
+
+Before retirement, the accepted source commit is retained in a verified Git bundle. Source-specific
+gate histories, diagnostics, private runtime/probe evidence, toolsets and workflow state are archived
+outside the checkout. The previously unexplained empty probe retains its original inode and empty
+contents; it is not deleted to reproduce a fingerprint. Protected predecessor/native evidence paths
+do not overlap the removal target, and shared source journals and all other worktrees are untouched.
+
+The clean, unlocked checkout is removed with plain Git worktree removal after fresh merged-PR/head
+and quiescence checks. The exact merged remote source ref is deleted. Ordinary local branch deletion
+refuses the squash-nonancestor ref, so that ref is retained without force or history rewriting.
+Parent verifies the checkout and its worktree-private metadata are absent, all 38 shared journal
+operations remain readable, the recovery history stays verified with no current reservation, and no
+allocation guard remains. The preserved UI closeout continues independently on its new branch;
+its remaining acceptance/publication and physical Owner checks are not claimed complete here.
 
 ## Fixed safety constraints
 

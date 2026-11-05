@@ -6,6 +6,29 @@ let idleReturn;
 let stopDraftTracking;
 let unloadGuard;
 let uninstallUnloadGuard;
+let originalNativeWebAuthnDescriptors;
+
+function nativeWebAuthnDescriptors() {
+  return {
+    isSecureContext: Object.getOwnPropertyDescriptor(window, 'isSecureContext'),
+    PublicKeyCredential: Object.getOwnPropertyDescriptor(window, 'PublicKeyCredential'),
+    credentials: Object.getOwnPropertyDescriptor(navigator, 'credentials')
+  };
+}
+
+function restoreNativeWebAuthnDescriptors(descriptors) {
+  if (!descriptors) return;
+  const properties = [
+    [window, 'isSecureContext', descriptors.isSecureContext],
+    [window, 'PublicKeyCredential', descriptors.PublicKeyCredential],
+    [navigator, 'credentials', descriptors.credentials]
+  ];
+  for (const [target, key, descriptor] of properties) {
+    if (descriptor) Object.defineProperty(target, key, descriptor);
+    else Reflect.deleteProperty(target, key);
+  }
+  expect(nativeWebAuthnDescriptors()).toEqual(descriptors);
+}
 
 // A trimmed but structurally faithful copy of the real modal markup in
 // public/html/14-tab-settings-data-protection-support-manage.html, plus the roster list container
@@ -100,17 +123,25 @@ describe('Evergreen EV-03B account restore-access modal', () => {
 
   beforeEach(() => {
     originalToast = global.showToast;
+    originalNativeWebAuthnDescriptors = nativeWebAuthnDescriptors();
   });
 
   afterEach(() => {
-    uninstallUnloadGuard?.();
+    const cleanupErrors = [];
+    const attemptCleanup = cleanup => {
+      try { cleanup(); }
+      catch (error) { cleanupErrors.push(error); }
+    };
+    attemptCleanup(() => uninstallUnloadGuard?.());
     uninstallUnloadGuard = null;
-    stopDraftTracking?.();
+    attemptCleanup(() => stopDraftTracking?.());
     stopDraftTracking = null;
-    idleReturn?.releaseFieldDrafts(document);
-    global.showToast = originalToast;
-    delete global.showToast;
-    appState.auth = { enabled: false, authenticated: false, role: null, userId: null };
+    attemptCleanup(() => idleReturn?.releaseFieldDrafts(document));
+    attemptCleanup(() => { global.showToast = originalToast; delete global.showToast; });
+    attemptCleanup(() => { appState.auth = { enabled: false, authenticated: false, role: null, userId: null }; });
+    attemptCleanup(() => restoreNativeWebAuthnDescriptors(originalNativeWebAuthnDescriptors));
+    originalNativeWebAuthnDescriptors = null;
+    if (cleanupErrors.length) throw cleanupErrors[0];
   });
 
   describe('explicit credential lifecycle (#969)', () => {
@@ -331,7 +362,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
     it('shows the passkey option only when capability reports it available', async () => {
       await boot('?terrarium=gaia');
       const fetchMock = lastLoadedFetchMock;
-      const originalIsSecureContext = window.isSecureContext;
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
       // The capability check runs right when the modal opens (there is no labels step to advance
@@ -341,7 +371,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
 
       await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
-      Object.defineProperty(window, 'isSecureContext', { value: originalIsSecureContext, configurable: true });
     });
   });
 
@@ -630,7 +659,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
       const fetchMock = lastLoadedFetchMock;
 
-      const originalIsSecureContext = window.isSecureContext;
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
       mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
@@ -641,9 +669,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
       await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
 
-      const originalPublicKeyCredential = window.PublicKeyCredential;
-      window.PublicKeyCredential = class PublicKeyCredential {};
-      const originalCredentials = navigator.credentials;
+      Object.defineProperty(window, 'PublicKeyCredential', { value: class PublicKeyCredential {}, configurable: true, writable: true });
       Object.defineProperty(navigator, 'credentials', {
         value: {
           get: vi.fn().mockResolvedValue({
@@ -672,6 +698,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       }); // passkey verify
 
       el('btn-account-reenable-passkey').click();
+      await vi.dynamicImportSettled();
       await vi.waitFor(() => expect(el('account-reenable-step-review').hidden).toBe(false));
 
       // Crucial: no field draft exists in passkey re-enable flow
@@ -720,10 +747,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       const cleanEvent = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(cleanEvent);
       expect(cleanEvent.defaultPrevented).toBe(false);
-
-      Object.defineProperty(window, 'isSecureContext', { value: originalIsSecureContext, configurable: true });
-      Object.defineProperty(navigator, 'credentials', { value: originalCredentials, configurable: true });
-      window.PublicKeyCredential = originalPublicKeyCredential;
     });
 
     it('holds native beforeunload protection across a deferred response body with zero drafts in passkey re-enable', async () => {
@@ -732,7 +755,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       uninstallUnloadGuard = unloadGuard.installUnloadGuard(window);
       const fetchMock = lastLoadedFetchMock;
 
-      const originalIsSecureContext = window.isSecureContext;
       Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
 
       mockRosterFetch(fetchMock, [{ id: 'owner-1', role: 'owner', disabled: false }, DISABLED_KEEPER]);
@@ -743,9 +765,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       await reenableModule.openReenableModal({ account: DISABLED_KEEPER });
       await vi.waitFor(() => expect(el('btn-account-reenable-passkey').hidden).toBe(false));
 
-      const originalPublicKeyCredential = window.PublicKeyCredential;
-      window.PublicKeyCredential = class PublicKeyCredential {};
-      const originalCredentials = navigator.credentials;
+      Object.defineProperty(window, 'PublicKeyCredential', { value: class PublicKeyCredential {}, configurable: true, writable: true });
       Object.defineProperty(navigator, 'credentials', {
         value: {
           get: vi.fn().mockResolvedValue({
@@ -774,6 +794,7 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       }); // passkey verify
 
       el('btn-account-reenable-passkey').click();
+      await vi.dynamicImportSettled();
       await vi.waitFor(() => expect(el('account-reenable-step-review').hidden).toBe(false));
 
       // Zero generic drafts in this flow
@@ -817,10 +838,6 @@ describe('Evergreen EV-03B account restore-access modal', () => {
       const cleanEvent = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(cleanEvent);
       expect(cleanEvent.defaultPrevented).toBe(false);
-
-      Object.defineProperty(window, 'isSecureContext', { value: originalIsSecureContext, configurable: true });
-      Object.defineProperty(navigator, 'credentials', { value: originalCredentials, configurable: true });
-      window.PublicKeyCredential = originalPublicKeyCredential;
     });
   });
 

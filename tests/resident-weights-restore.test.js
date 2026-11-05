@@ -13,8 +13,73 @@ const { readBackupManifest } = require('../lib/restore-preview');
 
 const f = createRoutesBackupFixtures('temp_resident_weights_restore');
 const { fs, path, notesDir } = f;
+const RESTORE_PHASES = new Set([
+  'archive-build', 'first-upload', 'first-preview', 'conflicting-apply', 'abort',
+  'second-upload', 'second-preview', 'snapshot-delete', 'old-apply', 'complete', 'unknown'
+]);
+let activeRestorePhaseObserver = null;
+
+function emitRestorePhaseEvidence(records) {
+  process.stdout.write(`${JSON.stringify({ marker: 'RESTORE_FIXTURE_PHASE_EVIDENCE', records: records.slice(0, 20) })}\n`);
+}
+
+function createRestorePhaseObserver(writeRecords = emitRestorePhaseEvidence) {
+  const startedAt = process.hrtime.bigint();
+  const records = [];
+  let active = true;
+  let currentPhase = null;
+  let currentStartedAt = null;
+  let lastPhase = 'unknown';
+  const safePhase = phase => RESTORE_PHASES.has(phase) ? phase : 'unknown';
+  const elapsedMs = () => Number((Number(process.hrtime.bigint() - startedAt) / 1e6).toFixed(3));
+  const push = record => {
+    if (active && records.length < 19) records.push({ marker: 'bw-c20-restore-phase', ...record });
+  };
+
+  return {
+    begin(phase) {
+      if (!active) return;
+      currentPhase = safePhase(phase);
+      currentStartedAt = process.hrtime.bigint();
+      lastPhase = currentPhase;
+      push({ event: 'phase-start', phase: currentPhase, elapsed_ms: elapsedMs() });
+    },
+    end(phase) {
+      if (!active) return;
+      const completedPhase = safePhase(phase);
+      const duration = currentStartedAt === null ? 0
+        : Number((Number(process.hrtime.bigint() - currentStartedAt) / 1e6).toFixed(3));
+      lastPhase = completedPhase;
+      currentPhase = null;
+      currentStartedAt = null;
+      push({ event: 'phase-end', phase: completedPhase, elapsed_ms: elapsedMs(), duration_ms: duration });
+    },
+    complete() {
+      if (!active) return;
+      currentPhase = null;
+      currentStartedAt = null;
+      lastPhase = 'complete';
+    },
+    finish() {
+      if (!active) return;
+      const terminalPhase = safePhase(currentPhase || lastPhase);
+      active = false;
+      if (records.length < 20) records.push({ marker: 'bw-c20-restore-phase', event: 'test-terminal',
+        phase: terminalPhase, elapsed_ms: elapsedMs() });
+      try { writeRecords(records.slice(0, 20)); } catch (_) { /* Diagnostics never affect scenario assertions or cleanup. */ }
+    }
+  };
+}
+
 beforeEach(f.resetFixtures);
-afterEach(() => { jest.restoreAllMocks(); f.cleanTestDir(); });
+afterEach(() => {
+  try { activeRestorePhaseObserver?.finish(); }
+  finally {
+    activeRestorePhaseObserver = null;
+    try { jest.restoreAllMocks(); }
+    finally { f.cleanTestDir(); }
+  }
+});
 const carePath = name => path.join(notesDir, 'primary/care', name);
 const names = ['resident-weights.jsonl', 'resident-weight-preferences.json'];
 function fixture() {
@@ -52,10 +117,32 @@ function fixture() {
   }
   return { p, authority, input, service, lifecycleRestoreHooks, archive };
 }
-async function job(client, archive) {
+
+test('restore phase evidence allowlists phase names and ignores late callbacks after cleanup', () => {
+  let written;
+  const observer = createRestorePhaseObserver(records => { written = records; });
+  observer.begin('private-path-and-token-secret');
+  observer.finish();
+  const recordCount = written.length;
+  observer.end('private-path-and-token-secret');
+  observer.begin('late-private-secret');
+  expect(written).toHaveLength(recordCount);
+  expect(written.map(record => record.phase)).toEqual(['unknown', 'unknown']);
+  expect(JSON.stringify(written)).not.toContain('private-path-and-token-secret');
+  expect(JSON.stringify(written)).not.toContain('late-private-secret');
+  expect(written.every(record => Object.keys(record).every(key =>
+    ['marker', 'event', 'phase', 'elapsed_ms', 'duration_ms'].includes(key)))).toBe(true);
+  expect(written.at(-1).event).toBe('test-terminal');
+});
+
+async function job(client, archive, phaseObserver = null, phases = {}) {
+  phaseObserver?.begin(phases.upload);
   const upload = await client.post('/api/backup/restore/jobs').attach('archive', archive.buffer, 'backup.zip');
+  phaseObserver?.end(phases.upload);
   expect(upload.status).toBe(201);
+  phaseObserver?.begin(phases.preview);
   const preview = await client.post(`/api/backup/restore/jobs/${upload.body.id}/preview`).send({});
+  phaseObserver?.end(phases.preview);
   expect(preview.status).toBe(200);
   return { id: upload.body.id, sha256: upload.body.sha256, preview };
 }
@@ -109,19 +196,33 @@ test.each(['sync', 'job'])('%s same-size preference bytes with restored mtime st
   expect(JSON.parse(fs.readFileSync(file)).residents.resident.unit).toBe('kg');
 });
 test('absent to present after preview never authorizes an additive overwrite; old jobs need preview', async () => {
-  const s = fixture(), archive = await s.archive();
+  const s = fixture();
+  const phases = createRestorePhaseObserver();
+  activeRestorePhaseObserver = phases;
+  phases.begin('archive-build');
+  const archive = await s.archive();
+  phases.end('archive-build');
   names.forEach(name => fs.unlinkSync(carePath(name)));
   const { client, router } = f.mountedBackup({ crypto, lifecycleRestoreHooks: s.lifecycleRestoreHooks });
-  const j = await job(client, archive);
+  const j = await job(client, archive, phases, { upload: 'first-upload', preview: 'first-preview' });
   expect(j.preview.body.preview.files.find(file => file.path.endsWith(names[0])).care_file_snapshot).toEqual({ exists: false, sha256: null });
   fs.writeFileSync(carePath(names[0]), 'new evidence');
+  phases.begin('conflicting-apply');
   const result = await client.post(`/api/backup/restore/jobs/${j.id}/apply`).send({ sha256: j.sha256, mode: 'overwrite' });
+  phases.end('conflicting-apply');
   expect(result.status).toBe(409); expect(fs.existsSync(carePath(names[1]))).toBe(false);
+  phases.begin('abort');
   await client.post(`/api/backup/restore/jobs/${j.id}/abort`).send({});
-  const old = await job(client, archive);
+  phases.end('abort');
+  const old = await job(client, archive, phases, { upload: 'second-upload', preview: 'second-preview' });
+  phases.begin('snapshot-delete');
   delete router.restoreJobs.get(old.id).careFileSnapshots;
+  phases.end('snapshot-delete');
+  phases.begin('old-apply');
   const missing = await client.post(`/api/backup/restore/jobs/${old.id}/apply`).send({ sha256: old.sha256, mode: 'overwrite' });
+  phases.end('old-apply');
   expect(missing.body.code).toBe('RESTORE_JOB_REPREVIEW_REQUIRED');
+  phases.complete();
 });
 test('sync rejects missing, expired or other-archive preview tokens; additive conflicts unchanged', async () => {
   const s = fixture(), archive = await s.archive(); let now = 1000;
