@@ -14,6 +14,27 @@ function historicalAdminRemote(options, dependencies, signal) {
   });
 }
 
+const RECOVERY_FILE_KEYS = ['path', 'device', 'inode', 'uid', 'mode', 'nlink', 'size', 'mtimeNs', 'ctimeNs', 'sha256'];
+function validRecoveryFile(value, limit, uid) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).sort().join(',') === [...RECOVERY_FILE_KEYS].sort().join(',') &&
+    typeof value.path === 'string' && require('path').isAbsolute(value.path) && require('path').normalize(value.path) === value.path &&
+    /^(?:0|[1-9][0-9]{0,31})$/.test(value.device) && /^[1-9][0-9]{0,31}$/.test(value.inode) &&
+    value.uid === uid && value.mode === 0o600 && value.nlink === 1 && Number.isSafeInteger(value.size) &&
+    value.size > 0 && value.size <= limit && /^(?:0|[1-9][0-9]{0,31})$/.test(value.mtimeNs) &&
+    /^(?:0|[1-9][0-9]{0,31})$/.test(value.ctimeNs) && /^[a-f0-9]{64}$/.test(value.sha256);
+}
+function validRecoveryOptions(options) {
+  const allowed = ['cwd', 'planPath', 'planInput', 'approvalPath', 'approvalInput', 'reviewAssertions'];
+  const expected = ['cwd', 'planPath', 'planInput', 'approvalPath', 'approvalInput',
+    ...(Object.hasOwn(options, 'reviewAssertions') ? ['reviewAssertions'] : [])].sort().join(',');
+  return Object.keys(options).every(key => allowed.includes(key)) && Object.keys(options).sort().join(',') === expected &&
+    options.cwd === process.cwd() && options.planPath === options.planInput?.path &&
+    options.approvalPath === options.approvalInput?.path &&
+    validRecoveryFile(options.planInput, 262144, process.getuid()) &&
+    validRecoveryFile(options.approvalInput, 16384, process.getuid());
+}
+
 // Private fixed coordinator child: command output never enters terminal JSON.
 function installWorker(channel = process, dependencies = {}) {
   const controller = new AbortController();
@@ -69,7 +90,8 @@ function installWorker(channel = process, dependencies = {}) {
            !['cwd', 'scratchParent', 'hookDisabled', 'reviewAssertions'].includes(key) ||
            key === 'hookDisabled' && typeof message.options[key] !== 'boolean'))
          || (message.action === 'admin' && message.method !== 'validate')
-        || (message.action === 'source' && !['inspect', 'push', 'pr', 'merge', 'status', 'reconcile'].includes(message.method))) return fail();
+         || (message.action === 'source' && !['inspect', 'push', 'pr', 'merge', 'status', 'reconcile', 'recoverPush'].includes(message.method))
+         || (message.action === 'source' && message.method === 'recoverPush' && !validRecoveryOptions(message.options))) return fail();
     let validAssertions;
     if (Object.hasOwn(message.options, 'reviewAssertions')) {
       try {

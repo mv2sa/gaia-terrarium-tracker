@@ -151,9 +151,15 @@ async function runDelivery(args, deps = {}) {
         ...(options.stateDir ? { stateDir: options.stateDir } : {}),
         ...(options.reviewAssertions ? { reviewAssertions: options.reviewAssertions } : {})
       });
-      const method = action.split(' ')[1];
-       const inputs = method === 'inspect' ? { ...(options.base ? { base: options.base } : {}), ...(options.repo ? { repo: options.repo } : {}),
-         ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) }
+      const command = action.slice('source '.length);
+      const method = command === 'recovery-plan' ? 'recoveryPlan' : command === 'recover-push' ? 'recoverPush' : command;
+      const inputs = method === 'recoveryPlan' ? { operationId: options.operationId, pinPath: options.pinPath,
+        pinInput: options.pinInput, localReviewPath: options.localReviewPath, localReviewInput: options.localReviewInput,
+        output: options.output }
+        : method === 'recoverPush' ? { planPath: options.planPath, planInput: options.planInput,
+          approvalPath: options.approvalPath, approvalInput: options.approvalInput }
+        : method === 'inspect' ? { ...(options.base ? { base: options.base } : {}), ...(options.repo ? { repo: options.repo } : {}),
+          ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}) }
         : method === 'status' ? {} : method === 'reconcile' ? { operationId: options.operationId }
         : { pin: options.pin, ...(options.number ? { number: options.number } : {}),
           ...(options.adminEvidence ? { adminEvidence: options.adminEvidence } : {}),

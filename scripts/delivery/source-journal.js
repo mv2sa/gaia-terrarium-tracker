@@ -7,14 +7,22 @@ const { execFileSync } = require('child_process');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-write');
 const { oid, slug, ref } = require('./source-state');
 const { readHistoricalMergeProof } = require('./source-reconcile');
+const { createSourcePushRecoveryStore } = require('./source-push-recovery-store');
+const { canonicalBytes } = require('./source-push-recovery-codec');
 
 const ID = /^[a-f0-9]{32}$/;
+const HASH = /^[a-f0-9]{64}$/;
 const MAX_BYTES = 32768;
 const MAX_RECORDS = 256;
+const MAX_RECOVERY_INTENTS = 256;
 const fail = () => { throw new Error('Unsafe or unresolved source journal.'); };
 const clone = value => JSON.parse(JSON.stringify(value));
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const scopeFor = pin => digest([pin.repo.toLowerCase(), pin.base]);
+function rawJSONMatches(bytes, value) {
+  try { return JSON.stringify(JSON.parse(bytes.toString('utf8'))) === JSON.stringify(value); }
+  catch (_) { return false; }
+}
 function immutable(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(immutable); Object.freeze(value); }
   return value;
@@ -122,6 +130,29 @@ function handoffSchema(value, old, next) {
   for (const key of Object.keys(old.pin)) if (proof[key] !== old.pin[key]) fail();
   terminationSchema(value.terminationEvidence, old);
 }
+function pushClaimSchema(claim) {
+  keys(claim, ['version', 'kind', 'intentId', 'planId', 'planFileSha256', 'approvalFileSha256',
+    'claimedAt', 'bootId', 'operationId', 'requestId', 'requestIdentity', 'owner', 'successorBinding']);
+  if (claim.version !== 1 || claim.kind !== 'push-recovery-claim' || !ID.test(claim.intentId)
+    || !/^[a-f0-9]{64}$/.test(claim.planId) || !/^[a-f0-9]{64}$/.test(claim.planFileSha256)
+    || !/^[a-f0-9]{64}$/.test(claim.approvalFileSha256) || !Number.isSafeInteger(claim.claimedAt)
+    || claim.claimedAt < 0 || !text(claim.bootId) || !ID.test(claim.operationId) || !ID.test(claim.requestId)
+    || !text(claim.requestIdentity) || !/^[a-f0-9]{64}$/.test(claim.successorBinding)) fail();
+  ownerSchema(claim.owner);
+}
+function pushHandoffSchema(handoff) {
+  keys(handoff, ['version', 'kind', 'intentId', 'planId', 'scopeId', 'predecessorId', 'successorId',
+    'previousGeneration', 'generation', 'predecessorBinding', 'predecessorRawSha256', 'reservationRawSha256',
+    'nativeProofSha256', 'successorBinding', 'claimSha256', 'releasePolicy', 'predecessorEffect', 'attribution']);
+  if (handoff.version !== 1 || handoff.kind !== 'push-recovery-handoff' || !ID.test(handoff.intentId)
+    || !HASH.test(handoff.planId) || !HASH.test(handoff.scopeId) || !ID.test(handoff.predecessorId)
+    || !ID.test(handoff.successorId) || !Number.isSafeInteger(handoff.previousGeneration) || handoff.previousGeneration < 1
+    || handoff.generation !== handoff.previousGeneration + 1
+    || ['predecessorBinding', 'predecessorRawSha256', 'reservationRawSha256', 'nativeProofSha256', 'successorBinding', 'claimSha256']
+      .some(key => !HASH.test(handoff[key]))
+    || handoff.releasePolicy !== 'verified-successor-only' || handoff.predecessorEffect !== 'unknown'
+    || handoff.attribution !== 'unproven') fail();
+}
 
 /** Constructor and all read APIs are non-creating. Only owned handles persist transitions. */
 function createSourceJournal(options = {}) {
@@ -129,10 +160,29 @@ function createSourceJournal(options = {}) {
   const common = path.resolve(options.commonDir || String(execFileSync('/usr/bin/git',
     ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: options.cwd || process.cwd(), encoding: 'utf8' })).trim());
   const registry = path.join(common, 'delivery-source-v1');
-  const store = options.stateDir === undefined ? path.join(registry, 'operations') : options.stateDir;
+  const defaultStore = path.join(registry, 'operations');
+  const store = options.stateDir === undefined ? defaultStore : options.stateDir;
   if (typeof store !== 'string' || !path.isAbsolute(store) || path.normalize(store) !== store) fail();
+  const pushStore = createSourcePushRecoveryStore({ fsImpl: disk, pathImpl: path, commonDir: common,
+    registryDir: registry, storeDir: defaultStore });
+  let pushRecovery;
+  function getPushRecovery() {
+    if (!pushRecovery) {
+      let factory;
+      try { ({ createPushRecoveryJournal: factory } = require('./source-push-recovery-journal')); }
+      catch (_) { fail(); }
+      if (typeof factory !== 'function') fail();
+      pushRecovery = factory(pushRecoveryFacade);
+      if (!pushRecovery || typeof pushRecovery.readPushRecovery !== 'function' ||
+          typeof pushRecovery.beginPushRecovery !== 'function') fail();
+    }
+    return pushRecovery;
+  }
   const uid = process.getuid();
   const inodes = new Map();
+  const preparedSuccessors = new WeakMap();
+  const preparedByOperationId = new Map();
+  let allocationBaseline = null;
   function ancestry(file) {
     const chain = [];
     for (let current = file; ; current = path.dirname(current)) {
@@ -192,6 +242,15 @@ function createSourceJournal(options = {}) {
     writeFileAtomicDurable(disk, file, bytes);
     directory(path.dirname(file));
     readJSON(file);
+  }
+  function assertRecoverySuccessorSlot(operationId) {
+    if (!allocationBaseline || !ID.test(operationId) || allocationBaseline.ids.length >= MAX_RECORDS ||
+        allocationBaseline.pending >= MAX_RECORDS || allocationBaseline.ids.includes(operationId)) fail();
+    for (const file of [path.join(defaultStore, `${operationId}.json`),
+      path.join(registry, `${operationId}.locator`)]) {
+      try { disk.lstatSync(file); fail(); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
   }
   function list() {
     try { directory(registry); } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
@@ -287,6 +346,12 @@ function createSourceJournal(options = {}) {
         const children = disk.readdirSync(file);
         if (children.length !== 1 || children[0] !== 'owner.json') fail();
         readReservation(name.slice(0, -5));
+      } else if (name === 'push-recovery-v1') {
+        directory(file);
+        const intents = disk.readdirSync(file);
+        if (!intents.length || intents.length > MAX_RECOVERY_INTENTS || intents.some(intentId => !ID.test(intentId))) fail();
+        const recovery = getPushRecovery();
+        for (const intentId of intents) recovery.readPushRecovery(intentId);
       } else if (/^[a-f0-9]{32}-[a-f0-9]{32}\.observation$/.test(name)) {
         observations++;
         const observation = readJSON(file);
@@ -321,9 +386,9 @@ function createSourceJournal(options = {}) {
     try { return await action(); }
     finally { disk.rmdirSync(allocation); inodes.delete(allocation); fsyncDirectory(disk, registry); }
   }
-  function prepare(kind, pin, number = null, requestIdentity, acceptanceIdentity = {}, reviewIdentity = {}) {
+  function prepare(kind, pin, number = null, requestIdentity, acceptanceIdentity = {}, reviewIdentity = {}, operationIdOverride) {
     const owner = processIdentity(disk, process.pid);
-    const operationId = options.operationId || crypto.randomBytes(16).toString('hex');
+    const operationId = operationIdOverride || options.operationId || crypto.randomBytes(16).toString('hex');
     const location = { version: 1, operationId, stateDir: store, kind, pin: clone(pin), number, requestIdentity,
       acceptanceIdentity: clone(acceptanceIdentity), reviewIdentity: clone(reviewIdentity), owner, storageIdentity: null, generation: 1 };
     const record = { version: 1, operationId, kind, pin: clone(pin), number, requestIdentity,
@@ -333,9 +398,11 @@ function createSourceJournal(options = {}) {
     recordSchema(record);
     return { location, record };
   }
-  function initialize(prepared, generation) {
+  function initialize(prepared, generation, existingOnly = false) {
     const { location, record } = prepared;
-    canonical(common); ensure(registry); ensure(store);
+    canonical(common);
+    if (existingOnly) { directory(registry); directory(store); }
+    else { ensure(registry); ensure(store); }
     const storeStat = disk.lstatSync(store);
     location.storageIdentity = { device: storeStat.dev, inode: storeStat.ino };
     location.generation = generation; record.generation = generation;
@@ -367,7 +434,7 @@ function createSourceJournal(options = {}) {
     });
     return makeHandle(prepared.record);
   }
-  function makeHandle(initialRecord) {
+  function makeHandle(initialRecord, verifiedOnly = false) {
     let record = initialRecord;
     const { operationId, owner } = record;
     const lock = path.join(registry, `${scopeFor(record.pin)}.lock`);
@@ -400,6 +467,7 @@ function createSourceJournal(options = {}) {
       close() {
         owned();
         closed = true;
+        if (verifiedOnly && record.outcome !== 'verified') return { released: false };
         let lockState = 'retained';
         try {
           if (record.outcome === 'verified' || record.outcome === 'rejected') {
@@ -417,6 +485,10 @@ function createSourceJournal(options = {}) {
         } catch (_) {
           poisoned = true; lockState = 'uncertain';
         }
+        if (verifiedOnly) {
+          if (lockState === 'uncertain') fail();
+          return { released: lockState === 'released' };
+        }
         return { operationId, outcome: record.outcome, lockState, cleanupUncertain: lockState === 'uncertain' };
       },
       supervisorObservation(event) {
@@ -431,6 +503,182 @@ function createSourceJournal(options = {}) {
       }
     };
   }
+  function inspectCurrentPush(operationId) {
+    if (!ID.test(operationId) || store !== defaultStore) fail();
+    const operation = read(operationId), binding = locator(operationId);
+    if (operation.kind !== 'push' || ![null, 'unknown'].includes(operation.outcome)
+      || !operation.phases.some(phase => phase.phase === 'intent') || binding.stateDir !== defaultStore
+      || cleanupState(operationId, operation.bindingDigest) !== 'not-recorded') fail();
+    const scopeId = scopeFor(operation.pin), currentReservation = readReservation(scopeId);
+    if (currentReservation.operationId !== operationId || currentReservation.generation !== operation.generation) fail();
+    const operationFile = path.join(defaultStore, `${operationId}.json`);
+    const bindingFile = path.join(registry, `${operationId}.locator`, 'binding.json');
+    const reservationFile = path.join(registry, `${scopeId}.lock`, 'owner.json');
+    const raw = pushStore.captureSnapshot([operationFile, bindingFile]);
+    const reservationCapture = pushStore.captureSnapshot([reservationFile]);
+    if (!rawJSONMatches(raw.rawBytes.get(operationFile), operation)
+      || !rawJSONMatches(raw.rawBytes.get(bindingFile), binding)
+      || !rawJSONMatches(reservationCapture.rawBytes.get(reservationFile), currentReservation)) fail();
+    const predecessor = immutable({ operationId, generation: operation.generation,
+      bindingDigest: operation.bindingDigest, kind: operation.kind, outcome: operation.outcome,
+      hasIntent: true, owner: clone(operation.owner), raw: raw.snapshot,
+      reservation: reservationCapture.snapshot.files[0] });
+    return immutable({ operation, locator: binding, reservation: currentReservation, predecessor,
+      journal: { common: pushStore.directoryMetadata(common), registry: pushStore.directoryMetadata(registry),
+        store: pushStore.directoryMetadata(defaultStore), scopeId } });
+  }
+  function assertCurrentPredecessor(snapshot) {
+    const expected = snapshot?.predecessor || snapshot;
+    keys(expected, ['operationId', 'generation', 'bindingDigest', 'kind', 'outcome', 'hasIntent', 'owner', 'raw', 'reservation']);
+    if (!ID.test(expected.operationId) || expected.kind !== 'push' || expected.hasIntent !== true
+      || ![null, 'unknown'].includes(expected.outcome) || !Number.isSafeInteger(expected.generation)
+      || expected.generation < 1 || !HASH.test(expected.bindingDigest)) fail();
+    ownerSchema(expected.owner);
+    const operation = read(expected.operationId), binding = locator(expected.operationId);
+    if (operation.kind !== 'push' || operation.outcome !== expected.outcome || operation.generation !== expected.generation
+      || operation.bindingDigest !== expected.bindingDigest || !operation.phases.some(phase => phase.phase === 'intent')
+      || binding.stateDir !== defaultStore || cleanupState(operation.operationId, operation.bindingDigest) !== 'not-recorded'
+      || JSON.stringify(operation.owner) !== JSON.stringify(expected.owner)) fail();
+    const scopeId = scopeFor(operation.pin), currentReservation = readReservation(scopeId);
+    if (currentReservation.operationId !== operation.operationId || currentReservation.generation !== operation.generation) fail();
+    const operationFile = path.join(defaultStore, `${operation.operationId}.json`);
+    const bindingFile = path.join(registry, `${operation.operationId}.locator`, 'binding.json');
+    const reservationFile = path.join(registry, `${scopeId}.lock`, 'owner.json');
+    const currentRaw = pushStore.captureSnapshot([operationFile, bindingFile]);
+    const reservationSnapshot = pushStore.captureSnapshot([reservationFile]);
+    if (!pushStore.compareSnapshots(expected.raw, currentRaw.snapshot)
+      || !rawJSONMatches(currentRaw.rawBytes.get(operationFile), operation)
+      || !rawJSONMatches(currentRaw.rawBytes.get(bindingFile), binding)
+      || !rawJSONMatches(reservationSnapshot.rawBytes.get(reservationFile), currentReservation)
+      || expected.reservation.path !== reservationFile
+      || !canonicalBytes(expected.reservation).equals(canonicalBytes(reservationSnapshot.snapshot.files[0]))) fail();
+    return { operation, locator: binding, reservation: currentReservation, scopeId };
+  }
+  function assertInputBindings(input) {
+    keys(input, ['plan', 'approval']);
+    pushStore.assertBoundPrivateFile(input.plan, { kind: 'plan' });
+    pushStore.assertBoundPrivateFile(input.approval, { kind: 'approval' });
+  }
+  async function underAllocationGuard(action) {
+    if (typeof action !== 'function' || allocationBaseline) fail();
+    return allocateAsync(async () => {
+      const bounds = validateRegistry(), generations = new Map();
+      for (const id of bounds.ids) {
+        const operation = read(id), scopeId = scopeFor(operation.pin);
+        generations.set(scopeId, Math.max(generations.get(scopeId) || 0, operation.generation));
+      }
+      allocationBaseline = { generations, ids: [...bounds.ids], pending: bounds.pending };
+      try { return await action(); }
+      finally { allocationBaseline = null; }
+    });
+  }
+  function prepareSuccessor({ execution, pin, acceptanceIdentity, reviewIdentity, generation }) {
+    if (!allocationBaseline || !execution || typeof execution !== 'object' || !ID.test(execution.operationId)
+      || !text(execution.requestIdentity) || !Number.isSafeInteger(generation) || generation < 2) fail();
+    pinSchema(pin); identity(acceptanceIdentity); identity(reviewIdentity);
+    assertRecoverySuccessorSlot(execution.operationId);
+    if (preparedByOperationId.has(execution.operationId)) fail();
+    const scopeId = scopeFor(pin), maximum = allocationBaseline.generations.get(scopeId) || 0;
+    if (generation !== maximum + 1 || store !== defaultStore) fail();
+    const current = readReservation(scopeId);
+    if (current.generation !== maximum) fail();
+    const prepared = prepare('push', pin, null, execution.requestIdentity, acceptanceIdentity,
+      reviewIdentity, execution.operationId);
+    initialize(prepared, generation, true);
+    preparedSuccessors.set(prepared, { persisted: false });
+    preparedByOperationId.set(prepared.record.operationId, prepared);
+    return prepared;
+  }
+  function claimIntent(claim) {
+    if (!allocationBaseline) fail();
+    pushClaimSchema(claim);
+    assertRecoverySuccessorSlot(claim.operationId);
+    const prepared = preparedByOperationId.get(claim.operationId);
+    if (!prepared || !preparedSuccessors.has(prepared) || preparedSuccessors.get(prepared)?.persisted) fail();
+    const root = pushStore.pushRecoveryRoot;
+    try { pushStore.privateDirectoryMetadata(root); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    let entries = [];
+    try { entries = disk.readdirSync(root); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (entries.length >= MAX_RECOVERY_INTENTS || entries.some(name => !ID.test(name))
+      || entries.includes(claim.intentId)) fail();
+    pushStore.createIntentDirectory(claim.intentId);
+    return pushStore.writeIntentArtifact(claim.intentId, 'claim', canonicalBytes(claim));
+  }
+  function persistInputs({ intentId, planBytes, approvalBytes }) {
+    if (!allocationBaseline || !ID.test(intentId) || !Buffer.isBuffer(planBytes) || !Buffer.isBuffer(approvalBytes)) fail();
+    const plan = pushStore.writeIntentArtifact(intentId, 'plan', planBytes);
+    const approval = pushStore.writeIntentArtifact(intentId, 'approval', approvalBytes);
+    return { plan, approval };
+  }
+  function persistSuccessor(prepared) {
+    const state = preparedSuccessors.get(prepared);
+    if (!allocationBaseline || !state || state.persisted) fail();
+    persistPrepared(prepared);
+    state.persisted = true;
+    return prepared.record;
+  }
+  function persistHandoff(handoff) {
+    if (!allocationBaseline) fail();
+    pushHandoffSchema(handoff);
+    const prepared = preparedByOperationId.get(handoff.successorId);
+    if (!prepared || !preparedSuccessors.get(prepared)?.persisted) fail();
+    preparedSuccessors.get(prepared).intentId = handoff.intentId;
+    return pushStore.writeIntentArtifact(handoff.intentId, 'handoff', canonicalBytes(handoff));
+  }
+  function readCommittedRecovery(intentId) {
+    if (!ID.test(intentId)) fail();
+    const artifacts = pushStore.readIntentArtifacts(intentId);
+    const { claim, plan, approval, handoff } = artifacts;
+    pushClaimSchema(claim.value); pushHandoffSchema(handoff.value);
+    if (!canonicalBytes(claim.value).equals(claim.bytes) || !canonicalBytes(handoff.value).equals(handoff.bytes)
+      || claim.value.intentId !== intentId || handoff.value.intentId !== intentId
+      || claim.value.planFileSha256 !== crypto.createHash('sha256').update(plan.bytes).digest('hex')
+      || claim.value.approvalFileSha256 !== crypto.createHash('sha256').update(approval.bytes).digest('hex')
+      || handoff.value.claimSha256 !== crypto.createHash('sha256').update(claim.bytes).digest('hex')
+      || claim.value.planId !== handoff.value.planId || claim.value.operationId !== handoff.value.successorId
+      || claim.value.successorBinding !== handoff.value.successorBinding) fail();
+    const successor = read(handoff.value.successorId);
+    if (successor.kind !== 'push' || successor.bindingDigest !== handoff.value.successorBinding
+      || successor.generation !== handoff.value.generation || successor.generation !== handoff.value.previousGeneration + 1
+      || scopeFor(successor.pin) !== handoff.value.scopeId || successor.requestIdentity !== claim.value.requestIdentity
+      || !canonicalBytes(successor.owner).equals(canonicalBytes(claim.value.owner))) fail();
+    let current = null;
+    const lockDirectory = path.join(registry, `${handoff.value.scopeId}.lock`);
+    try {
+      directory(lockDirectory);
+      const entries = disk.readdirSync(lockDirectory);
+      if (entries.length !== 1 || entries[0] !== 'owner.json') fail();
+      current = readReservation(handoff.value.scopeId);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      try { disk.lstatSync(lockDirectory); fail(); }
+      catch (missing) { if (missing.code !== 'ENOENT') throw missing; }
+    }
+    return { claim, plan, approval, handoff, successor,
+      reservation: current?.operationId === successor.operationId ? current : null };
+  }
+  function replaceReservation({ expected, next }) {
+    if (!allocationBaseline || !preparedSuccessors.has(next) || !preparedSuccessors.get(next).persisted) fail();
+    const previous = assertCurrentPredecessor(expected), record = read(next.record.operationId);
+    if (previous.operation.operationId === record.operationId || record.kind !== 'push'
+      || record.generation !== previous.operation.generation + 1 || scopeFor(record.pin) !== previous.scopeId
+      || JSON.stringify(record) !== JSON.stringify(next.record)) fail();
+    const intentId = preparedSuccessors.get(next).intentId;
+    if (!intentId) fail();
+    const committed = readCommittedRecovery(intentId);
+    if (!committed || committed.successor.operationId !== record.operationId || committed.reservation !== null) fail();
+    write(path.join(registry, `${previous.scopeId}.lock`, 'owner.json'), reservation(record));
+    preparedSuccessors.get(next).transferred = true;
+  }
+  function makeVerifiedOnlyHandle(prepared) {
+    if (!preparedSuccessors.has(prepared) || !preparedSuccessors.get(prepared).persisted
+      || !preparedSuccessors.get(prepared).transferred) fail();
+    return makeHandle(prepared.record, true);
+  }
+  const pushRecoveryFacade = Object.freeze({ inspectCurrentPush, assertCurrentPredecessor, assertInputBindings, underAllocationGuard,
+    prepareSuccessor, claimIntent, persistInputs, persistSuccessor, persistHandoff, replaceReservation,
+    readCommittedRecovery, makeVerifiedOnlyHandle });
   function notCancelled(signal) { if (signal?.aborted) fail(); }
   function requireTerminatedOwner(owner) {
     let boot;
@@ -511,7 +759,10 @@ function createSourceJournal(options = {}) {
     };
     return handle;
   }
-  return { begin, beginAfter, read, readHandoff, status: () => list().map(operationId => {
+  return { begin, beginAfter, read, readHandoff, inspectCurrentPush,
+    readPushRecovery: intentId => getPushRecovery().readPushRecovery(intentId),
+    beginPushRecovery: input => getPushRecovery().beginPushRecovery(input),
+    status: () => list().map(operationId => {
     const record = read(operationId);
     const cleanup = cleanupState(operationId, record.bindingDigest);
     let coordinationState;

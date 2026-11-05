@@ -51,7 +51,7 @@ async function operation(action, options, method, deps = {}) {
       return { ok: false, cleanup: 'unstarted' };
     }
   }
-  const mutation = action === 'source' && ['push', 'pr', 'merge'].includes(method);
+  const mutation = action === 'source' && ['push', 'pr', 'merge', 'recoverPush'].includes(method);
   let child, supervision, boundOperationId;
   try {
     const evidence = mutation ? (deps.createSourceSupervisionEvidence
@@ -184,8 +184,8 @@ function adminValidate(options, deps) {
   return operation('admin', options, 'validate', deps);
 }
 function sourceFactory({ cwd, signal, onObservation, stateDir, reviewAssertions }, deps = {}) {
-  return Object.fromEntries(['inspect', 'push', 'pr', 'merge', 'status', 'reconcile'].map(method => [method, async options => {
-    if (['status', 'reconcile'].includes(method)) {
+  return Object.fromEntries(['inspect', 'push', 'pr', 'merge', 'status', 'reconcile', 'recoveryPlan', 'recoverPush'].map(method => [method, async options => {
+    if (['status', 'reconcile', 'recoveryPlan'].includes(method)) {
       // Observation must not allocate even ephemeral socket directories. The
       // source implementation retains its bounded async GET-only transport.
       const { createSourceDelivery } = require('./source-operations');
@@ -193,7 +193,10 @@ function sourceFactory({ cwd, signal, onObservation, stateDir, reviewAssertions 
       if (Buffer.byteLength(JSON.stringify(result)) > (method === 'status' ? 256 * 1024 : 65536)) throw new Error('Observation response exceeds limit.');
       return result;
     }
-    return operation('source', { cwd, signal, ...options, stateDir, reviewAssertions }, method,
+    const operationOptions = method === 'recoverPush'
+      ? { cwd, signal, ...options, ...(reviewAssertions !== undefined ? { reviewAssertions } : {}) }
+      : { cwd, signal, ...options, stateDir, reviewAssertions };
+    return operation('source', operationOptions, method,
       { ...deps, onObservation: onObservation || deps.onObservation });
   }]));
 }

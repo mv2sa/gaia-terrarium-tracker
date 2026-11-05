@@ -17,6 +17,8 @@ const ACTIONS = Object.freeze({
   'artifact review-package': { required: ['workspace', 'message', 'pin', 'identities'], optional: ['admin-evidence'] },
   'checkout prepare': {},
   'source inspect': { optional: ['admin-evidence', 'base', 'repo', 'output'] },
+  'source recovery-plan': { required: ['operation-id', 'pin', 'local-review', 'output'] },
+  'source recover-push': { required: ['plan', 'owner-approval'] },
   'source status': { optional: ['state-dir'] },
   'source reconcile': { required: ['operation-id'], optional: ['state-dir'] },
   'source push': { required: ['pin'], optional: ['admin-evidence', 'state-dir', 'after-operation'] },
@@ -50,6 +52,8 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
                  [--admin-evidence SHA256]
   checkout prepare                              explicitly install/verify checkout hooks
   source inspect [--base REF] [--repo OWNER/REPO] [--output FILE] [--admin-evidence SHA256]
+  source recovery-plan --operation-id ID --pin FILE --local-review FILE --output FILE
+  source recover-push --plan FILE --owner-approval FILE
   source status [--state-dir DIR]               read-only retained operation status
   source reconcile --operation-id ID [--state-dir DIR]  read-only remote observation
   source push --pin FILE [--admin-evidence SHA256] [--state-dir DIR] [--after-operation ID]
@@ -153,8 +157,10 @@ function parseDeliveryArgs(args) {
 function prepareInputs(parsed, deps = {}) {
   if (parsed.help) return parsed;
   const { action, flags } = parsed;
-  if (action === 'source push' && (deps.env || process.env).HUSKY === '0') input.refuse('hooks');
+  if (['source push', 'source recover-push'].includes(action) && (deps.env || process.env).HUSKY === '0') input.refuse('hooks');
   const cwd = input.root(flags.cwd || fs.realpathSync(process.cwd()));
+  if (['source recovery-plan', 'source recover-push'].includes(action) &&
+      (cwd !== fs.realpathSync(process.cwd()) || path.resolve(process.cwd()) !== cwd)) input.refuse('path');
   const options = { cwd };
   if (action === 'delivery ready' && (deps.env || process.env).HUSKY === '0') options.hookDisabled = true;
   if (flags['scratch-parent']) options.scratchParent = input.root(flags['scratch-parent']);
@@ -174,7 +180,25 @@ function prepareInputs(parsed, deps = {}) {
   const schemas = { pin: input.pin, plan: input.binding, approval: input.approval,
     request: action === 'release plan' ? input.releaseRequest : action === 'release preview' ? input.releasePreviewRequest : input.request,
     'owner-ack': action.startsWith('source ') ? input.sourceAck : input.deployAck, 'local-review': input.localReview };
-  for (const [key, schema] of Object.entries(schemas)) if (flags[key]) options[key] = schema(input.readPrivate(flags[key]));
+  for (const [key, schema] of Object.entries(schemas)) if (flags[key] &&
+      !(['source recover-push', 'source recovery-plan'].includes(action) && ['plan', 'pin', 'local-review'].includes(key))) {
+    options[key] = schema(input.readPrivate(flags[key]));
+  }
+  if (action === 'source recovery-plan') {
+    input.pin(input.readPrivate(flags.pin));
+    input.localReview(input.readPrivate(flags['local-review']));
+    options.pinPath = input.privateFile(flags.pin);
+    options.pinInput = input.privateFileIdentity(flags.pin, 65536);
+    options.localReviewPath = input.privateFile(flags['local-review']);
+    options.localReviewInput = input.privateFileIdentity(flags['local-review'], 65536);
+    options.output = input.outputPath(flags.output);
+  }
+  if (action === 'source recover-push') {
+    options.planPath = input.privateFile(flags.plan);
+    options.planInput = input.privateFileIdentity(flags.plan, 262144);
+    options.approvalPath = input.privateFile(flags['owner-approval']);
+    options.approvalInput = input.privateFileIdentity(flags['owner-approval'], 16384);
+  }
   if (action === 'artifact review-package') {
     options.terminalMessageFile = input.privateFile(flags.message);
     options.identities = input.reviewIdentities(input.readPrivate(flags.identities));

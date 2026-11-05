@@ -88,6 +88,56 @@ function sourceLifecycle(result, action) {
   return safe;
 }
 
+const RECOVERY_STATES = new Set(['not-started', 'predecessor-current', 'approval-consumed', 'consumed-before-transfer',
+  'consumption-uncertain', 'transfer-uncertain', 'transferred-before-intent', 'transferred-blocked',
+  'rejection-uncertain', 'intent-uncertain', 'intent-persisted', 'prepared', 'verified-current',
+  'verified-released', 'rejected-blocked', 'unknown-blocked', 'historical-noncurrent']);
+const RECOVERY_LOCK_STATES = new Set(['unverified', 'predecessor-current', 'successor-current', 'released', 'not-current', 'uncertain']);
+function recoveryLifecycle(result) {
+  const safe = {};
+  if (typeof result?.operationId === 'string' && /^[a-f0-9]{32}$/.test(result.operationId)) safe.operationId = result.operationId;
+  if (['verified', 'rejected', 'unknown'].includes(result?.outcome)) safe.outcome = result.outcome;
+  if (RECOVERY_LOCK_STATES.has(result?.lockState)) safe.lockState = result.lockState;
+  if (typeof result?.cleanupUncertain === 'boolean') safe.cleanupUncertain = result.cleanupUncertain;
+  const recovery = result?.recovery;
+  if (recovery && typeof recovery === 'object' && !Array.isArray(recovery)) {
+    const projected = {};
+    for (const key of ['intentId', 'planId', 'predecessorId', 'successorId']) {
+      if (typeof recovery[key] === 'string' && /^[a-f0-9]{32}$/.test(recovery[key]) && key !== 'planId' ||
+          key === 'planId' && typeof recovery[key] === 'string' && /^[a-f0-9]{64}$/.test(recovery[key])) projected[key] = recovery[key];
+    }
+    if (recovery.approvalConsumed === null || typeof recovery.approvalConsumed === 'boolean') projected.approvalConsumed = recovery.approvalConsumed;
+    if (RECOVERY_STATES.has(recovery.recoveryState)) projected.recoveryState = recovery.recoveryState;
+    if (RECOVERY_LOCK_STATES.has(recovery.lockState)) projected.lockState = recovery.lockState;
+    if (typeof recovery.cleanupUncertain === 'boolean') projected.cleanupUncertain = recovery.cleanupUncertain;
+    if (Object.keys(projected).length) safe.recovery = projected;
+  }
+  return safe;
+}
+function sourceRecoveryResult(result, action) {
+  if (action === 'source recovery-plan') {
+    if (result?.ok !== true || result.authority !== false || result.approvalRequired !== true || result.journalReadOnly !== true ||
+        !/^[a-f0-9]{64}$/.test(result.planId || '') || !/^[a-f0-9]{32}$/.test(result.intentId || '') ||
+        !Number.isSafeInteger(result.expiresAt) || result.expiresAt < 0) {
+      return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', authority: false, approvalRequired: true, journalReadOnly: true };
+    }
+    return { ok: true, planId: result.planId, intentId: result.intentId, expiresAt: result.expiresAt,
+      authority: false, approvalRequired: true, journalReadOnly: true };
+  }
+  const lifecycle = recoveryLifecycle(result);
+  const recovery = lifecycle.recovery;
+  const ok = result?.ok === true && result.releaseHandoffBlocked !== true && result.pushed === true &&
+    result.mutated === true && result.outcome === 'verified' && result.lockState === 'released' &&
+    result.cleanupUncertain === false && recovery?.approvalConsumed === true &&
+    recovery.recoveryState === 'verified-released' && recovery.lockState === 'released' && recovery.cleanupUncertain === false;
+  const safe = { ok, ...lifecycle };
+  if (!ok) {
+    safe.code = 'DELIVERY_OPERATION_REFUSED';
+    if (SOURCE_CATEGORIES.has(result?.error?.category)) safe.error = { category: result.error.category };
+  }
+  return safe;
+}
+
 const SOURCE_PHASES = new Set(['created', 'authorized', 'intent', 'response', 'verification', 'terminal']);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isOperationId = value => typeof value === 'string' && value.length === 32 && /^[a-f0-9]{32}$/.test(value);
@@ -631,6 +681,7 @@ function safeResult(result, action) {
   if (action === 'admin anchor-export' || action === 'admin anchor-import') return adminAnchorResult(result, action);
   if (action === 'admin validate') return adminValidationResult(result);
   if (action === 'source status' || action === 'source reconcile') return observationalResult(result, action);
+  if (action === 'source recovery-plan' || action === 'source recover-push') return sourceRecoveryResult(result, action);
   if (!result || (action === 'doctor' ? result.success !== true : result.ok !== true)) {
     const safe = { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
     if (action.startsWith('source ') && SOURCE_CATEGORIES.has(result?.error?.category)) {
