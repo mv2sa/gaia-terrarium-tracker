@@ -14,9 +14,10 @@ const {
   compareProjectNames
 } = require('../check-project-docs');
 
-const ADMIN_CLASSES = Object.freeze(['release-reservation-v1', 'project-closeout-v1']);
+const ADMIN_CLASSES = Object.freeze(['release-reservation-v1', 'project-closeout-v1', 'project-closeout-v2']);
 const RELEASE_RESERVATION_CLASS = 'release-reservation-v1';
 const PROJECT_CLOSEOUT_CLASS = 'project-closeout-v1';
+const PROJECT_CLOSEOUT_V2_CLASS = 'project-closeout-v2';
 
 const OID_40 = /^[a-f0-9]{40}$/;
 const VALID_TREE_MODES = new Set(['100644', '100755', '120000']);
@@ -227,6 +228,97 @@ async function validateProjectIndex(baseMap, candMap, readBlob, trackerPattern, 
   }
 }
 
+function syncResult(value, label) {
+  if (value && typeof value.then === 'function') fail(`${label} must be synchronous.`);
+  return value;
+}
+
+function validateProjectIndexSync(baseMap, candMap, readBlob, trackerPattern, changedReadme) {
+  const baseEntry = baseMap.get('docs/projects/README.md');
+  const candidateEntry = candMap.get('docs/projects/README.md');
+  if (!baseEntry || !candidateEntry) fail('docs/projects/README.md must exist in both trees.');
+  if (baseEntry.mode !== '100644' || baseEntry.type !== 'blob' ||
+      candidateEntry.mode !== '100644' || candidateEntry.type !== 'blob') {
+    fail('docs/projects/README.md must be a regular 100644 blob.');
+  }
+  const baseReadme = toText(syncResult(readBlob(baseEntry.oid, 'docs/projects/README.md'), 'readBlob'), 'Base project index');
+  const candidateReadme = toText(syncResult(readBlob(candidateEntry.oid, 'docs/projects/README.md'), 'readBlob'), 'Candidate project index');
+  const projects = [];
+  for (const [file, entry] of candMap) {
+    if (!trackerPattern.test(file)) continue;
+    const baseTracker = baseMap.get(file);
+    if (!baseTracker || entry.mode !== '100644' || entry.type !== 'blob' ||
+        baseTracker.mode !== '100644' || baseTracker.type !== 'blob') {
+      fail(`Project tracker ${file} must be an existing regular 100644 blob.`);
+    }
+    const name = path.basename(file);
+    const text = toText(syncResult(readBlob(entry.oid, file), 'readBlob'), `Project tracker ${file}`);
+    projects.push({ ...parseProjectMetadata(text, name), fileName: name });
+  }
+  projects.sort(compareProjectNames);
+  const expected = expectedIndex(baseReadme, projects);
+  if (candidateReadme !== expected || (!changedReadme && candidateReadme !== baseReadme)) {
+    fail('docs/projects/README.md does not match the generated index from base framing and candidate trackers.');
+  }
+}
+
+function validateProjectCloseoutDeltaSync({ baseMap, candMap, readBlob, changedPaths, addedPaths, deletedPaths }) {
+  if (addedPaths.length > 0) fail(`Project closeout cannot add new paths: ${addedPaths.join(', ')}`);
+  if (deletedPaths.length > 0) fail(`Project closeout cannot delete paths: ${deletedPaths.join(', ')}`);
+  const trackerPattern = /^docs\/projects\/project-[a-z0-9-]+\.md$/;
+  const changedTrackers = changedPaths.filter(file => trackerPattern.test(file));
+  const changedReadme = changedPaths.includes('docs/projects/README.md');
+  const otherChanges = changedPaths.filter(file => !trackerPattern.test(file) && file !== 'docs/projects/README.md');
+  if (otherChanges.length > 0) fail(`Project closeout modified unauthorized paths: ${otherChanges.join(', ')}`);
+  if (changedTrackers.length !== 1) fail(`Project closeout must modify exactly one existing project tracker, observed ${changedTrackers.length}`);
+  const trackerPath = changedTrackers[0];
+  const baseTrackerEntry = baseMap.get(trackerPath);
+  const candidateTrackerEntry = candMap.get(trackerPath);
+  if (!baseTrackerEntry) fail(`Project tracker ${trackerPath} does not exist in base tree (new trackers forbidden).`);
+  if (candidateTrackerEntry.mode !== '100644' || baseTrackerEntry.mode !== '100644' ||
+      candidateTrackerEntry.type !== 'blob' || baseTrackerEntry.type !== 'blob') {
+    fail(`Project tracker must be an existing regular 100644 blob.`);
+  }
+  const fileName = path.basename(trackerPath);
+  const baseText = toText(syncResult(readBlob(baseTrackerEntry.oid, trackerPath), 'readBlob'), 'Base project tracker');
+  const candidateText = toText(syncResult(readBlob(candidateTrackerEntry.oid, trackerPath), 'readBlob'), 'Candidate project tracker');
+  validateTrackerChange(baseText, candidateText, fileName);
+  validateProjectIndexSync(baseMap, candMap, readBlob, trackerPattern, changedReadme);
+  return { acceptanceClass: PROJECT_CLOSEOUT_V2_CLASS, trackerPath, changedPaths };
+}
+
+function validateProjectCloseoutV2DeltaSync({ baseTree, candidateTree, readTree, readBlob } = {}) {
+  if (!readTree || typeof readTree !== 'function' || !readBlob || typeof readBlob !== 'function') {
+    fail('Synchronous project closeout classifier requires Git tree and blob readers.');
+  }
+  const baseEntries = parseTreeOutput(syncResult(readTree(baseTree), 'readTree'));
+  const candidateEntries = parseTreeOutput(syncResult(readTree(candidateTree), 'readTree'));
+  const baseMap = new Map(baseEntries.map(entry => [entry.path, entry]));
+  const candidateMap = new Map(candidateEntries.map(entry => [entry.path, entry]));
+  const addedPaths = [];
+  const deletedPaths = [];
+  const changedPaths = [];
+  for (const [file, candidateEntry] of candidateMap) {
+    const baseEntry = baseMap.get(file);
+    if (!baseEntry) {
+      addedPaths.push(file);
+      changedPaths.push(file);
+    } else if (candidateEntry.oid !== baseEntry.oid || candidateEntry.mode !== baseEntry.mode ||
+        candidateEntry.type !== baseEntry.type) {
+      changedPaths.push(file);
+    }
+  }
+  for (const file of baseMap.keys()) {
+    if (!candidateMap.has(file)) {
+      deletedPaths.push(file);
+      if (!changedPaths.includes(file)) changedPaths.push(file);
+    }
+  }
+  if (changedPaths.length === 0) fail('Administrative candidate must introduce at least one change.');
+  return validateProjectCloseoutDeltaSync({ baseMap, candMap: candidateMap, readBlob,
+    changedPaths, addedPaths, deletedPaths });
+}
+
 async function validateReleaseReservationDelta({
   baseMap,
   candMap,
@@ -276,7 +368,8 @@ async function validateProjectCloseoutDelta({
   readBlob,
   changedPaths,
   addedPaths,
-  deletedPaths
+  deletedPaths,
+  acceptanceClass = PROJECT_CLOSEOUT_CLASS
 }) {
   if (addedPaths.length > 0) {
     fail(`Project closeout cannot add new paths: ${addedPaths.join(', ')}`);
@@ -318,7 +411,7 @@ async function validateProjectCloseoutDelta({
   await validateProjectIndex(baseMap, candMap, readBlob, trackerPattern, changedReadme.length > 0);
 
   return {
-    acceptanceClass: PROJECT_CLOSEOUT_CLASS,
+    acceptanceClass,
     trackerPath,
     changedPaths
   };
@@ -392,14 +485,15 @@ async function validateAdminDelta({
     });
   }
 
-  if (acceptanceClass === PROJECT_CLOSEOUT_CLASS) {
+  if (acceptanceClass === PROJECT_CLOSEOUT_CLASS || acceptanceClass === PROJECT_CLOSEOUT_V2_CLASS) {
     return await validateProjectCloseoutDelta({
       baseMap,
       candMap,
       readBlob,
       changedPaths,
       addedPaths,
-      deletedPaths
+      deletedPaths,
+      acceptanceClass
     });
   }
 
@@ -408,7 +502,9 @@ async function validateAdminDelta({
 
 module.exports = {
   validateAdminDelta,
+  validateProjectCloseoutV2DeltaSync,
   ADMIN_CLASSES,
   RELEASE_RESERVATION_CLASS,
-  PROJECT_CLOSEOUT_CLASS
+  PROJECT_CLOSEOUT_CLASS,
+  PROJECT_CLOSEOUT_V2_CLASS
 };

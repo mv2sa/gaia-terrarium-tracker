@@ -20,11 +20,14 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
   }
   const readonly = {
     status() {
-      const operations = store().status().map(record => ({ operationId: record.operationId, kind: record.kind,
+      const journal = store();
+      const operations = journal.status().map(record => ({ operationId: record.operationId, kind: record.kind,
         outcome: record.outcome, ownerLiveness: record.ownerLiveness, cleanupState: record.cleanupState,
         cleanupUncertain: record.cleanupUncertain, coordinationState: record.coordinationState,
         authority: false, phases: record.phases.map(({ phase }) => ({ phase })) }));
-      return { ok: true, readOnly: true, operations, authority: false, releaseHandoffBlocked: true };
+      const allocationGuard = typeof journal.allocationStatus === 'function' ? journal.allocationStatus() : undefined;
+      return { ok: true, readOnly: true, operations, ...(allocationGuard ? { allocationGuard } : {}),
+        authority: false, releaseHandoffBlocked: true };
     },
     async reconcile({ operationId } = {}) {
       const observation = await reconcileSourceOperation({ journal: store(), operationId, readRemote });

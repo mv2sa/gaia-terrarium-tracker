@@ -90,6 +90,10 @@ function adminProfileCommandTokens(acceptanceClass) {
   return Object.freeze(adminProfileCommands(acceptanceClass).map(commandIdentity));
 }
 
+function signalBoundSpawn(signal) {
+  return (cmd, args, options) => spawn(cmd, args, { ...options, signal });
+}
+
 function adminSnapshotMode(acceptanceClass) {
   const mode = ADMIN_SNAPSHOT_MODES[acceptanceClass];
   if (!mode) throw new Error(`Unknown administrative acceptance class: '${acceptanceClass}'`);
@@ -259,7 +263,7 @@ async function executeAdminProfile({
       inherit: false,
       nowImpl: now,
       signal,
-      spawnImpl: (cmd, args, options) => spawn(cmd, args, { ...options, signal })
+      spawnImpl: signalBoundSpawn(signal)
     });
     check();
 
@@ -296,8 +300,10 @@ module.exports = {
   CHECK_WHITESPACE,
   CHECK_COMMIT_CONTEXT,
   RELEASE_TEST_COMMAND,
+  PROJECT_CLOSEOUT_COMMANDS,
   adminProfileCommands,
   adminProfileCommandTokens,
+  signalBoundSpawn,
   adminSnapshotMode,
   buildAdminProfileBinding,
   validateAdminProfileBinding,

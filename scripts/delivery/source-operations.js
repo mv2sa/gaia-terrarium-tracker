@@ -81,9 +81,10 @@ function createSourceDelivery(deps = {}) {
   const env = sourceEnvironment({ home: inputEnv.HOME, control: deps.control, designReviewed });
   let signal = deps.signal;
   const cancelled = () => { if (signal?.aborted) fail('local-state'); };
-  const run = (binary, args) => { cancelled(); return String(exec(binary, args, { cwd, env, encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'], shell: false, timeout: 30000, maxBuffer: 16 * 1024 * 1024 })).trim(); };
+  const run = (binary, args, options = {}) => { cancelled(); return String(exec(binary, args, { cwd, env, encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'], shell: false, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...options })).trim(); };
   const git = args => run('/usr/bin/git', args);
+  const gitWithoutLazyFetch = args => run('/usr/bin/git', args, { env: { ...env, GIT_NO_LAZY_FETCH: '1' } });
   const command = () => deps.commandImpl || createSourceCommand({ cwd, home: inputEnv.HOME, signal,
     control: deps.control, designReviewed, resolveGithubCliImpl: () => (deps.resolveGithubCliImpl || resolveGithubCli)({ fsImpl: disk }),
     ...(deps.execFileSyncImpl ? { runImpl: async (binary, args) => run(binary, args) } : {}) });
@@ -139,11 +140,33 @@ function createSourceDelivery(deps = {}) {
     if (![head, tree, baseOid].every(oid)) fail('local-state');
     return { repo, head, tree, branch, base, baseOid };
   }
+  function assertCurrentHead(pin) {
+    if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== pin.head
+      || git(['symbolic-ref', '--short', 'HEAD']) !== pin.branch) fail('head');
+  }
+  function exactRemoteOid(output, destination, oidLength) {
+    if (output === '') return null;
+    const separator = output.indexOf('\t');
+    if (separator <= 0 || output.indexOf('\t', separator + 1) !== -1
+      || output.includes('\n') || output.includes('\r')) fail('remote');
+    const observed = output.slice(0, separator);
+    if (!oid(observed) || observed.length !== oidLength || /^0+$/.test(observed)
+      || output.slice(separator + 1) !== destination) fail('remote');
+    return observed;
+  }
+  function assertPushAncestry(observedOld, pinnedHead) {
+    let objectType;
+    try { objectType = gitWithoutLazyFetch(['cat-file', '-t', observedOld]); }
+    catch (_) { fail('head'); }
+    if (objectType !== 'commit') fail('head');
+    try { gitWithoutLazyFetch(['merge-base', '--is-ancestor', observedOld, pinnedHead]); }
+    catch (error) { fail(error?.status === 1 ? 'head' : 'local-state'); }
+  }
   function assertPin(pin, candidate, observedPin, evidenceId) {
     if (!pin || !slug(pin.repo) || ![pin.head, pin.tree, pin.baseOid].every(oid)) fail('argument');
     if (!candidate || !observedPin) fail('argument');
     same(pin, observedPin);
-    if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== pin.head || git(['symbolic-ref', '--short', 'HEAD']) !== pin.branch) fail('head');
+    assertCurrentHead(pin);
     if (candidate.head !== undefined && candidate.head !== pin.head) fail('head');
     const accepted = acceptance(candidate, evidenceId);
     if (accepted.candidateTree !== pin.tree) fail('tree');
@@ -274,11 +297,17 @@ function createSourceDelivery(deps = {}) {
     async push({ pin, adminEvidence, afterOperationId } = {}) {
       if (ref(pin?.base || 'master') !== 'master') fail('base');
       pin = Object.freeze({ ...pin });
-      const { candidate: admissionCandidate, accepted: admissionAcceptance } = await observeAcceptedPin(pin, adminEvidence);
+      const observedPin = await pinState(pin);
+      same(pin, observedPin);
+      cancelled();
       const remoteRef = `refs/heads/${pin.branch}`;
       const output = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
-      const old = output ? output.split(/\s+/)[0] : '0'.repeat(pin.head.length);
-      if (!oid(old)) fail('remote');
+      cancelled();
+      assertCurrentHead(pin);
+      const old = exactRemoteOid(output, remoteRef, pin.head.length);
+      if (old !== null && old !== pin.head) assertPushAncestry(old, pin.head);
+      const admissionCandidate = capture();
+      const admissionAcceptance = assertPin(pin, admissionCandidate, observedPin, adminEvidence);
       if (old === pin.head) {
         if (afterOperationId !== undefined) fail('push');
         (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({ cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv });
@@ -293,7 +322,7 @@ function createSourceDelivery(deps = {}) {
         const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
         return { acceptanceIdentity, reviewIdentity: {} };
       };
-      return pushLifecycle({ pin, expectedRemoteOid: old, admissionCandidate,
+      return pushLifecycle({ pin, expectedRemoteOid: old || '0'.repeat(pin.head.length), admissionCandidate,
         admissionAcceptance, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} },
         precheck, afterOperationId });
     },

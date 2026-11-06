@@ -16,7 +16,8 @@ const {
 const {
   validateAdminDelta,
   RELEASE_RESERVATION_CLASS,
-  PROJECT_CLOSEOUT_CLASS
+  PROJECT_CLOSEOUT_CLASS,
+  PROJECT_CLOSEOUT_V2_CLASS
 } = require('./admin-change-policy');
 const { createAdminStore, contentHash, canonicalJsonString } = require('./admin-store');
 const { createSourceJournal: defaultCreateSourceJournal } = require('./source-journal');
@@ -301,6 +302,9 @@ async function runAvailability(options, acceptanceClass, candidate, version, rev
 }
 
 async function validateAdminCandidate(options = {}) {
+  if (options.acceptanceClass === PROJECT_CLOSEOUT_V2_CLASS) {
+    return require('./project-closeout-acceptance').validateProjectCloseoutCandidate(options);
+  }
   const cwd = fs.realpathSync(options.cwd || process.cwd());
   const context = {
     ...options,

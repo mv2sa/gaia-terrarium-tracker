@@ -136,7 +136,7 @@ function runtimeInputs(io = fs) {
     }
     inputs.push({ id: `runtime-${inputs.length}`, kind: 'optional-file', path: file });
   }
-  for (const name of io.readdirSync('/usr/lib/x86_64-linux-gnu').filter(name => /^libnss_[\w-]+\.so(?:\.\d+)*$/.test(name))) {
+  for (const name of io.readdirSync('/usr/lib/x86_64-linux-gnu').filter(name => /^libnss_[\w-]+\.so(?:\.\d+)*$/.test(name)).sort()) {
     inputs.push({ id: `runtime-${inputs.length}`, kind: 'file', path: path.join('/usr/lib/x86_64-linux-gnu', name) });
   }
   for (const name of ['sh', 'bash', 'readelf']) inputs.push({ id: `runtime-${name}`, kind: 'file', path: systemTool(name, io) });

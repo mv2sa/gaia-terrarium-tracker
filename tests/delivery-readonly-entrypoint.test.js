@@ -26,6 +26,7 @@ const { sourceFactory } = require('../scripts/delivery/cli-process');
 const { createSourceJournal } = require('../scripts/delivery/source-journal');
 const { testCalls } = require('../scripts/delivery/source-command');
 require('../scripts/delivery/source-operations'); // Load the module graph before write guards.
+require('../scripts/delivery/source-push-recovery-orchestration'); // Warm the fixed lazy factory dependency before Jest write guards.
 
 const pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'feature', base: 'master', baseOid: 'c'.repeat(40) };
 const accepted = { runId: 'fixture', fingerprint: 'fixture', candidateTree: pin.tree, comparisonBase: pin.baseOid };
@@ -86,6 +87,45 @@ function forbidWrites() {
   return { mutations, forbidden };
 }
 
+function nativeReadonlyScript(config) {
+  return `'use strict';
+const config = ${JSON.stringify(config)};
+const { installReadOnlyNativeGuards } = require(config.guardModule);
+const guards = installReadOnlyNativeGuards();
+const remoteCalls = [], forbiddenCalls = [];
+const forbidden = name => (..._args) => { forbiddenCalls.push(name); throw new Error('Forbidden read-only dependency.'); };
+const { runDelivery } = require(config.cliModule);
+const deps = { createSourceDelivery: options => {
+  const { sourceFactory } = require(config.cliProcessModule);
+  return sourceFactory(options, {
+    fork: forbidden('fork'),
+    createSupervision: forbidden('createSupervision'),
+    createSourceSupervisionEvidence: forbidden('createSourceSupervisionEvidence'),
+    sourceDeps: {
+      remote: async request => {
+        remoteCalls.push(request);
+        if (request.method !== 'GET' || Object.hasOwn(request, 'fields') || request.endpoint !== config.endpoint) {
+          throw new Error('Closed GET-only test transport refused the request.');
+        }
+        return { object: { sha: config.head } };
+      },
+      captureCandidateImpl: forbidden('captureCandidateImpl'),
+      ensureFullGateImpl: forbidden('ensureFullGateImpl'),
+      receiptStoreImpl: forbidden('receiptStoreImpl'),
+      reusableReceiptImpl: forbidden('reusableReceiptImpl'),
+      verifyAdminAcceptanceImpl: forbidden('verifyAdminAcceptanceImpl')
+    }
+  });
+} };
+runDelivery(config.args, deps).then(result => {
+  process.stdout.write(JSON.stringify({ ok: true, result, remoteCalls, forbiddenCalls, guards }));
+}, () => {
+  process.stdout.write(JSON.stringify({ ok: false, remoteCalls, forbiddenCalls, guards }));
+  process.exitCode = 1;
+});
+`;
+}
+
 test.each(['status', 'reconcile'])('actual public source %s is zero-write with existing journal and unavailable temporary capability storage', async method => {
   const journal = createSourceJournal({ cwd: root });
   const handle = journal.begin('push', pin, undefined, 'fixture-request', accepted);
@@ -133,4 +173,51 @@ test('direct read-only factory preserves external state and signal dependencies 
   expect(forbidden).not.toHaveBeenCalled();
   expect(guards.mutations).toEqual([]);
   expect(bytesTree(root)).toEqual(before);
+});
+
+test.each(['status', 'reconcile'])('cold native public source %s is read-only before its CLI/factory graph is required', async method => {
+  const journal = createSourceJournal({ cwd: root });
+  const handle = journal.begin('push', pin, undefined, 'fixture-request', accepted);
+  handle.intent(); handle.close();
+  const before = bytesTree(root);
+  const config = {
+    args: ['source', method, '--cwd', root,
+      ...(method === 'reconcile' ? ['--operation-id', handle.operationId] : [])],
+    endpoint: `repos/${pin.repo}/git/ref/heads/${pin.branch}`,
+    head: pin.head,
+    guardModule: require.resolve('./helpers/delivery-readonly-native-guards'),
+    cliModule: path.join(process.cwd(), 'scripts/delivery/cli.js'),
+    cliProcessModule: path.join(process.cwd(), 'scripts/delivery/cli-process.js')
+  };
+  const child = childProcess.spawnSync(process.execPath, ['-e', nativeReadonlyScript(config)], {
+    cwd: process.cwd(),
+    env: { PATH: '/usr/bin:/bin', HOME: root, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8',
+      GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 10000
+  });
+
+  expect(child.error).toBeUndefined();
+  expect(child.status).toBe(0);
+  expect(child.stderr).toBe('');
+  const observed = JSON.parse(child.stdout);
+  expect(observed.ok).toBe(true);
+  expect(observed.result).toMatchObject({ exitCode: 0,
+    result: { ok: true, readOnly: true, authority: false, releaseHandoffBlocked: true } });
+  expect(observed.forbiddenCalls).toEqual([]);
+  expect(observed.guards).toEqual({ mutations: [], sockets: [], supervision: [] });
+  if (method === 'reconcile') {
+    expect(observed.result.result).toMatchObject({ operationId: handle.operationId,
+      effect: 'unknown', observation: 'desired-state-observed' });
+    expect(observed.remoteCalls).toEqual([{ method: 'GET', endpoint: config.endpoint }]);
+  } else {
+    expect(observed.result.result.allocationGuard).toEqual({ version: 1, state: 'idle', busy: false,
+      phase: 'idle', owner: null, ownerLiveness: 'absent', uncertain: false, authority: false });
+    expect(observed.remoteCalls).toEqual([]);
+  }
+  expect(bytesTree(root)).toEqual(before);
+  expect(fs.existsSync(path.join(root, '.git/delivery-supervision-v1'))).toBe(false);
+  expect(fs.existsSync(path.join(root, '.git/source-hook-runtime'))).toBe(false);
+  expect(fs.existsSync(path.join(root, '.git/delivery-source-v1/.allocation'))).toBe(false);
 });

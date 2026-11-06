@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const compose = require('../check-compose-env');
+const { PROOF_VERSION } = require('./deploy-probe-semantics');
 
 function fail(code = 'DEPLOY_UNSAFE') { throw Object.assign(new Error('Image deployment refused.'), { deployCode: code }); }
 function canonical(value) {
@@ -28,12 +29,13 @@ function replaceImage(bytes, ref) {
   return Buffer.from(next);
 }
 function compatibility(evidence, identity) {
-  if (!evidence || evidence.readOnly !== true || evidence.imageConfig !== identity.config ||
+  if (!evidence || evidence.proofVersion !== PROOF_VERSION || evidence.readOnly !== true || evidence.imageConfig !== identity.config ||
       evidence.migrationRequired !== false || evidence.compatible !== true || evidence.pending !== false ||
       evidence.marker !== 'compatible' || evidence.baseline !== 'compatible' || evidence.database !== 'compatible' ||
-      evidence.dataFormat !== identity.dataFormat || !/^[a-f0-9]{64}$/.test(evidence.stateHash)) fail('DEPLOY_COMPATIBILITY');
-  return { readOnly: true, imageConfig: identity.config, migrationRequired: false, compatible: true, pending: false,
-    marker: 'compatible', baseline: 'compatible', database: 'compatible', dataFormat: identity.dataFormat, stateHash: evidence.stateHash };
+      evidence.dataFormat !== identity.dataFormat || !/^[a-f0-9]{64}$/.test(evidence.semanticHash)) fail('DEPLOY_COMPATIBILITY');
+  return { proofVersion: PROOF_VERSION, readOnly: true, imageConfig: identity.config, migrationRequired: false,
+    compatible: true, pending: false, marker: 'compatible', baseline: 'compatible', database: 'compatible',
+    dataFormat: identity.dataFormat, semanticHash: evidence.semanticHash };
 }
 function envelope(render) {
   const copy = JSON.parse(JSON.stringify(render));

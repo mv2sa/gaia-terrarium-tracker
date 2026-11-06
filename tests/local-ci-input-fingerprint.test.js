@@ -2,6 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
 let root, a, b;
 beforeEach(() => {
@@ -19,6 +20,27 @@ test('stable order, logical identities, content and modes determine digest, not 
   fs.utimesSync(path.join(a, 'x'), new Date(0), new Date(0)); expect(capture(inputs)).toEqual(one);
   expect(capture([input('renamed', a, 'tree')]).digest).not.toBe(one.digest);
   fs.chmodSync(path.join(a, 'x'), 0o600); expect(capture(inputs).digest).not.toBe(one.digest);
+});
+test('synthetic writer, reader, and effect trace volatility without dropping qualified inputs', () => {
+  const policy = path.join(a, 'nss-policy.json'), writer = path.join(a, 'writer.js');
+  const reader = path.join(a, 'reader.js'), effect = path.join(b, 'effect.json');
+  fs.writeFileSync(policy, '{"resolver":"before"}\n');
+  fs.writeFileSync(writer, `const fs=require('fs'); fs.writeFileSync(process.argv[2], '{"resolver":"after"}\\n');\n`);
+  fs.writeFileSync(reader, `const fs=require('fs'); const policy=JSON.parse(fs.readFileSync(process.argv[2]));
+    if(policy.resolver==='after') fs.writeFileSync(process.argv[3], JSON.stringify({effect:'observed-after'}));
+    process.stdout.write(policy.resolver);\n`);
+  const inputs = [input('nss-policy', policy), input('fixture-reader', reader), input('fixture-writer', writer)];
+  expect(inputs.map(({ id }) => id)).toEqual(['nss-policy', 'fixture-reader', 'fixture-writer']);
+  expect(inputs.every(({ exclusions }) => exclusions === undefined)).toBe(true);
+  const manifestBefore = JSON.stringify(inputs);
+  const before = capture(inputs);
+
+  execFileSync(process.execPath, [writer, policy], { cwd: root, stdio: 'pipe' });
+  expect(execFileSync(process.execPath, [reader, policy, effect], { cwd: root, encoding: 'utf8' })).toBe('after');
+
+  expect(JSON.parse(fs.readFileSync(effect, 'utf8'))).toEqual({ effect: 'observed-after' });
+  expect(JSON.stringify(inputs)).toBe(manifestBefore);
+  expect(capture(inputs).digest).not.toBe(before.digest);
 });
 test('cross-root links record link text and content, deduplicating canonical reads but accounting for aliases', () => {
   const target = path.join(b, 'target'); fs.writeFileSync(target, 'first');

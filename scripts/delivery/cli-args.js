@@ -26,7 +26,7 @@ const ACTIONS = Object.freeze({
   'source merge': { required: ['pin', 'number'], optional: ['admin-evidence', 'owner-ack', 'review-policy', 'local-review', 'state-dir', 'after-operation'] },
   'admin anchor-export': { required: ['operation-id', 'local-review'], optional: ['output'] },
   'admin anchor-import': { required: ['input'] },
-  'admin validate': { required: ['class', 'anchor'], optional: ['predecessor-operation', 'scratch-parent'] },
+  'admin validate': { required: ['class'], optional: ['anchor', 'predecessor-operation', 'scratch-parent'] },
   'release plan': { required: ['request'] },
   'release preview': { required: ['request'] },
   'deploy plan': { required: ['request'] },
@@ -64,8 +64,8 @@ Usage: node scripts/delivery.js COMMAND [FLAGS]
                  [--admin-evidence SHA256] [--state-dir DIR] [--after-operation ID]
   admin anchor-export --operation-id ID --local-review FILE [--output FILE]
   admin anchor-import --input FILE
-  admin validate --class CLASS --anchor SHA256 [--predecessor-operation ID] [--scratch-parent DIR]
-                 CLASS is release-reservation-v1 or project-closeout-v1; IDs are fixed-length hex.
+  admin validate --class CLASS [--anchor SHA256] [--predecessor-operation ID] [--scratch-parent DIR]
+                 V1 classes require --anchor; project-closeout-v2 uses registered checker proof and forbids v1 lineage.
   release plan --request FILE                  read-only published identity only
   release preview --request FILE               read-only bounded release evidence preview
   deploy plan --request FILE
@@ -135,6 +135,12 @@ function parseDeliveryArgs(args) {
     else { const value = tokens.shift(); if (!value || value.startsWith('--') || value.includes('\0')) input.refuse('argument'); flags[key] = value; }
   }
   if ((spec.required || []).some(key => !Object.hasOwn(flags, key))) input.refuse('flag');
+  if (action === 'admin validate') {
+    const acceptanceClass = input.adminClass(flags.class);
+    const closeoutV2 = acceptanceClass === require('./admin-change-policy').PROJECT_CLOSEOUT_V2_CLASS;
+    if (closeoutV2 ? Object.hasOwn(flags, 'anchor') || Object.hasOwn(flags, 'predecessor-operation')
+      : !Object.hasOwn(flags, 'anchor')) input.refuse('flag');
+  }
   if (action === 'source merge') {
     if (Object.hasOwn(flags, 'review-policy') !== Object.hasOwn(flags, 'local-review') ||
         (flags['review-policy'] && (flags['review-policy'] !== 'local-independent-v1' || !flags['owner-ack']))) input.refuse('flag');

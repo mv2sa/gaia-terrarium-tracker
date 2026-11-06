@@ -2,11 +2,15 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
-const { captureCandidate, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit } = require('../scripts/local-ci/candidate-inputs');
+const { execFileSync, fork, spawnSync } = require('child_process');
+const { captureCandidate, compareCandidate, candidateDrift, gateEnvironment, digest, git: candidateGit,
+  EXECUTION_POLICY_ID } = require('../scripts/local-ci/candidate-inputs');
 const { createCandidateSnapshot: createSnapshot, dependencyFingerprint } = require('../scripts/local-ci/candidate-snapshot');
+const { resolveGateToolset, pythonInputs } = require('../scripts/local-ci/toolchain-inputs');
+const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
+const { controlledEnvironment, sourceInputs, MANIFESTS, NODE_VERSION } = require('../scripts/local-ci/toolset-profile');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
-let root, toolRoot, dependencyRoot, scratch;
+let root, toolRoot, dependencyRoot, pythonToolRoot, scratch;
 const createCandidateSnapshot = options => createSnapshot({ scratchParent: scratch.directory, ...options });
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 beforeEach(() => {
@@ -25,7 +29,7 @@ beforeEach(() => {
   fs.writeFileSync(path.join(toolRoot, 'node'), 'node bytes');
 });
 afterEach(() => {
-  try { for (const dir of [root, toolRoot].filter(Boolean)) fs.rmSync(dir, { recursive: true, force: true }); }
+  try { for (const dir of [root, toolRoot, pythonToolRoot].filter(Boolean)) fs.rmSync(dir, { recursive: true, force: true }); }
   finally { scratch?.cleanup(); }
 });
 const toolset = () => ({ toolchainDigest: digest(fs.readFileSync(path.join(toolRoot, 'node'))),
@@ -61,6 +65,127 @@ test('only exact explicit DESIGN_REVIEWED=1 enters the controlled environment an
   expect(reviewed.environment.DESIGN_REVIEWED).toBe('1');
   expect(reviewed.environment).not.toHaveProperty('SECRET');
   expect(reviewed.fingerprint).not.toBe(absent.fingerprint);
+});
+
+test('execution identity binds fixed child umask policy, independent of caller umask', () => {
+  const script = `
+    const { captureCandidate, gateEnvironment, EXECUTION_POLICY_ID } = require(process.argv[3]);
+    process.umask(Number(process.argv[1]));
+    const callerUmask = process.umask();
+    const result = captureCandidate({ cwd: process.argv[2], resolveToolset: options => {
+      if (options.readOnly !== true) throw new Error('Resolver was not read-only.');
+      return { toolchainDigest: 'a'.repeat(64), dependencyDigest: 'b'.repeat(64),
+        environment: gateEnvironment({ PATH: '/usr/bin:/bin' }) };
+    } });
+    process.stdout.write(JSON.stringify({ fingerprint: result.fingerprint,
+      environmentDigest: result.environmentDigest, executionPolicy: EXECUTION_POLICY_ID,
+      callerUmask, finalUmask: process.umask() }));
+  `;
+  const outcomes = [0o002, 0o077].map(mask => {
+    const child = spawnSync(process.execPath, ['-e', script, String(mask), root,
+      require.resolve('../scripts/local-ci/candidate-inputs')], {
+      cwd: root, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }
+    });
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(0);
+    return JSON.parse(child.stdout);
+  });
+  expect(outcomes.map(({ fingerprint, environmentDigest, executionPolicy }) => ({ fingerprint, environmentDigest, executionPolicy })))
+    .toEqual(Array(2).fill({ fingerprint: outcomes[0].fingerprint, environmentDigest: outcomes[0].environmentDigest,
+      executionPolicy: EXECUTION_POLICY_ID }));
+  expect(outcomes.map(({ callerUmask, finalUmask }) => [callerUmask, finalUmask])).toEqual([[0o002, 0o002], [0o077, 0o077]]);
+});
+
+test('capture entrypoint selects no-scratch Python probes and leaves no qualified-input residue when killed', async () => {
+  const testGit = args => execFileSync('/usr/bin/git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_ATTR_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Marcos Santanna', GIT_COMMITTER_NAME: 'Marcos Santanna',
+      GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com',
+      GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com' } });
+  for (const name of MANIFESTS) {
+    const file = path.join(root, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{}\n');
+  }
+  git('add', '.');
+  testGit(['commit', '-qm', 'toolset manifest fixture']);
+  git('update-ref', 'refs/remotes/origin/master', 'HEAD');
+
+  pythonToolRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'candidate-readonly-tools-'));
+  fs.chmodSync(pythonToolRoot, 0o700);
+  const homeCache = path.join(pythonToolRoot, 'home/cache');
+  for (const directory of ['dependencies/node_modules', 'home/config', 'home/cache', 'home/data',
+    'browsers', 'launchers']) fs.mkdirSync(path.join(pythonToolRoot, directory), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(pythonToolRoot, 'dependencies/node_modules/fixture.js'), 'module.exports = true;\n', { mode: 0o600 });
+  const python = '/usr/bin/python3';
+  const env = controlledEnvironment({ root: pythonToolRoot });
+  execFileSync(python, ['-B', '-I', '-S', '-m', 'venv', '--without-pip', '--copies', path.join(pythonToolRoot, 'venv')], { env });
+  const sourceDigest = fingerprintInputs({ inputs: sourceInputs(root), allowedRoots: [root] }).digest;
+  fs.writeFileSync(path.join(pythonToolRoot, 'ready.json'), JSON.stringify({ version: 1, nodeVersion: NODE_VERSION,
+    sourceDigest, tools: {} }), { mode: 0o600 });
+
+  const qualifiedInputs = [
+    { id: 'python-venv', kind: 'tree', path: path.join(pythonToolRoot, 'venv') },
+    { id: 'home-cache', kind: 'tree', path: homeCache },
+    { id: 'node-dependencies', kind: 'tree', path: path.join(pythonToolRoot, 'dependencies/node_modules') }
+  ];
+  const captureQualified = () => fingerprintInputs({ inputs: qualifiedInputs, allowedRoots: [pythonToolRoot] }).digest;
+  const before = captureQualified();
+  const workerPath = path.join(pythonToolRoot, 'capture-worker.js');
+  const config = { cwd: root, toolRoot: pythonToolRoot,
+    candidateInputs: require.resolve('../scripts/local-ci/candidate-inputs'),
+    toolchainInputs: require.resolve('../scripts/local-ci/toolchain-inputs'),
+    profile: require.resolve('../scripts/local-ci/toolset-profile') };
+  fs.writeFileSync(workerPath, `
+    'use strict';
+    const path = require('path');
+    const config = ${JSON.stringify(config)};
+    const { captureCandidate } = require(config.candidateInputs);
+    const { resolveGateToolset, pythonInputs } = require(config.toolchainInputs);
+    const { controlledEnvironment } = require(config.profile);
+    const env = controlledEnvironment({ root: config.toolRoot });
+    const discover = ({ root, readOnly, fsImpl }) => ({
+      execution: { python: path.join(root, 'venv/bin/python') },
+      inputs: [...pythonInputs(root, { env, readOnly, fsImpl, run(command, args) {
+        if (typeof process.send === 'function') process.send({ type: 'probe', args });
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+      } }), { id: 'home-cache', kind: 'tree', path: path.join(root, 'home/cache') }],
+      env
+    });
+    const resolveToolset = options => resolveGateToolset({ ...options, toolRoot: config.toolRoot,
+      discover, seeds: () => [], native: () => [] });
+    captureCandidate({ cwd: config.cwd, resolveToolset });
+  `, { mode: 0o600 });
+
+  const child = fork(workerPath, [], { cwd: root, execArgv: [], env: { PATH: '/usr/bin:/bin', HOME: pythonToolRoot },
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+  const exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
+  const probe = new Promise((resolve, reject) => {
+    const onMessage = message => {
+      if (message?.type !== 'probe') return;
+      child.off('message', onMessage); child.off('exit', onExit); resolve(message);
+    };
+    const onExit = (code, signal) => {
+      child.off('message', onMessage); reject(new Error(`Capture exited before its Python probe (${signal || code}).`));
+    };
+    child.on('message', onMessage); child.once('exit', onExit);
+  });
+  let exit;
+  try {
+    const message = await probe;
+    expect(message.args[0]).toBe('-B');
+    expect(message.args.some((arg, index) => arg === '-X' && String(message.args[index + 1]).startsWith('pycache_prefix='))).toBe(false);
+    expect(fs.readdirSync(homeCache)).toEqual([]);
+    expect(captureQualified()).toBe(before);
+    child.kill('SIGKILL');
+    exit = await exited;
+    expect(exit).toEqual({ code: null, signal: 'SIGKILL' });
+    expect(fs.readdirSync(homeCache)).toEqual([]);
+    expect(captureQualified()).toBe(before);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  }
 });
 
 test.each([0o002, 0o077])('dependency copy preserves exact directory/file modes and relative links under umask %i', mask => {
@@ -237,7 +362,7 @@ test('source checks precede toolset discovery; missing preparation is actionable
   expect(resolveToolset).not.toHaveBeenCalled();
   git('checkout', '--', 'source.js');
   expect(() => capture({ resolveToolset })).toThrow('toolset-prepare.js --node-distribution /absolute/path');
-  expect(resolveToolset).toHaveBeenCalledWith({ cwd: root });
+  expect(resolveToolset).toHaveBeenCalledWith({ cwd: root, readOnly: true });
 });
 
 test('candidate mutation during toolset resolution causes rejection', () => {

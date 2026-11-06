@@ -19,6 +19,22 @@ function expectOwnedShortSocketPaths(value, sockets) {
     expect(Buffer.byteLength(socketPath)).toBeLessThanOrEqual(UNIX_SOCKET_PATH_SAFE_BYTES);
   }
 }
+function boundedRecoveryFailure(value, intentId, successorHead) {
+  let history;
+  try { history = value.history(intentId); } catch (_) { /* Preserve only the fixed fallback below. */ }
+  const allowedPhases = new Set(['created', 'authorized', 'intent', 'response', 'verification', 'terminal']);
+  const phases = Array.isArray(history?.successor?.phases)
+    ? history.successor.phases.slice(0, 8).map(item => allowedPhases.has(item.phase) ? item.phase : 'other')
+    : [];
+  const successorId = history?.successor?.operationId;
+  return { workers: value.workerStatus(), phases,
+    outcome: ['verified', 'rejected', 'unknown'].includes(history?.successor?.outcome) ? history.successor.outcome : null,
+    hasClaim: Boolean(history?.claim), hasHandoff: Boolean(history?.handoff),
+    reservationOwnedBySuccessor: Boolean(successorId && history?.reservation?.operationId === successorId),
+    attempts: value.attempts().length, executedPush: value.executedPush() !== null,
+    destinationAdvanced: value.destination() === successorHead,
+    witnessPresent: fs.existsSync(path.join(value.outer, 'hook-witness.json')) };
+}
 async function fixture() {
   const value = await createSourcePushRecoveryPublicNativeFixture();
   expect(usedSocketDirectories.has(value.socketDirectory)).toBe(false);
@@ -84,7 +100,8 @@ describe('public CLI and native source-push recovery composition', () => {
       let event;
       try { event = await barrier.wait(); }
       catch (error) {
-        throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}`);
+        throw new Error(`${error.message} bounded recovery=${JSON.stringify(
+          boundedRecoveryFailure(value, plan.intentId, plan.successor.pin.head))}`);
       }
       expect(event.kind).toBe('push');
       const pushArgs = event.args;

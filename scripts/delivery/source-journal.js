@@ -8,6 +8,7 @@ const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-wri
 const { oid, slug, ref } = require('./source-state');
 const { readHistoricalMergeProof } = require('./source-reconcile');
 const { createSourcePushRecoveryStore } = require('./source-push-recovery-store');
+const { createSourceAllocationGuard } = require('./source-allocation-guard');
 const { canonicalBytes } = require('./source-push-recovery-codec');
 
 const ID = /^[a-f0-9]{32}$/;
@@ -289,6 +290,10 @@ function createSourceJournal(options = {}) {
       return current.boot === owner.boot && current.ticks === owner.ticks ? 'alive' : 'different-owner';
     } catch (_) { return 'unknown'; }
   }
+  const { run: allocate, runAsync: allocateAsync, setPhase: setAllocationPhase, status: allocationStatus } =
+    createSourceAllocationGuard({ fsImpl: disk, registryDir: registry, uid, directory,
+      processIdentity: pid => processIdentity(disk, pid), ownerSchema, keys, liveness, canonicalBytes, fsyncDirectory,
+      onRemoved: file => inodes.delete(file) });
   function cleanupState(operationId, bindingDigest) {
     let value;
     try { value = readJSON(path.join(registry, `${operationId}.cleanup`)); }
@@ -373,18 +378,6 @@ function createSourceJournal(options = {}) {
         || !ids.includes(name.slice(0, -5)) || locator(name.slice(0, -5)).stateDir !== target)) fail();
     }
     return { ids, pending, observations };
-  }
-  function allocate(action) {
-    const allocation = path.join(registry, '.allocation');
-    disk.mkdirSync(allocation, { mode: 0o700 }); fsyncDirectory(disk, registry);
-    try { return action(); }
-    finally { disk.rmdirSync(allocation); inodes.delete(allocation); fsyncDirectory(disk, registry); }
-  }
-  async function allocateAsync(action) {
-    const allocation = path.join(registry, '.allocation');
-    disk.mkdirSync(allocation, { mode: 0o700 }); fsyncDirectory(disk, registry);
-    try { return await action(); }
-    finally { disk.rmdirSync(allocation); inodes.delete(allocation); fsyncDirectory(disk, registry); }
   }
   function prepare(kind, pin, number = null, requestIdentity, acceptanceIdentity = {}, reviewIdentity = {}, operationIdOverride) {
     const owner = processIdentity(disk, process.pid);
@@ -568,7 +561,11 @@ function createSourceJournal(options = {}) {
         generations.set(scopeId, Math.max(generations.get(scopeId) || 0, operation.generation));
       }
       allocationBaseline = { generations, ids: [...bounds.ids], pending: bounds.pending };
-      try { return await action(); }
+      try {
+        setAllocationPhase('registry-validated');
+        setAllocationPhase('awaiting-authorization');
+        return await action();
+      }
       finally { allocationBaseline = null; }
     });
   }
@@ -602,20 +599,27 @@ function createSourceJournal(options = {}) {
     try { entries = disk.readdirSync(root); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (entries.length >= MAX_RECOVERY_INTENTS || entries.some(name => !ID.test(name))
       || entries.includes(claim.intentId)) fail();
+    setAllocationPhase('claim-writing');
     pushStore.createIntentDirectory(claim.intentId);
-    return pushStore.writeIntentArtifact(claim.intentId, 'claim', canonicalBytes(claim));
+    const stored = pushStore.writeIntentArtifact(claim.intentId, 'claim', canonicalBytes(claim));
+    setAllocationPhase('claim-persisted');
+    return stored;
   }
   function persistInputs({ intentId, planBytes, approvalBytes }) {
     if (!allocationBaseline || !ID.test(intentId) || !Buffer.isBuffer(planBytes) || !Buffer.isBuffer(approvalBytes)) fail();
+    setAllocationPhase('inputs-writing');
     const plan = pushStore.writeIntentArtifact(intentId, 'plan', planBytes);
     const approval = pushStore.writeIntentArtifact(intentId, 'approval', approvalBytes);
+    setAllocationPhase('inputs-persisted');
     return { plan, approval };
   }
   function persistSuccessor(prepared) {
     const state = preparedSuccessors.get(prepared);
     if (!allocationBaseline || !state || state.persisted) fail();
+    setAllocationPhase('successor-writing');
     persistPrepared(prepared);
     state.persisted = true;
+    setAllocationPhase('successor-persisted');
     return prepared.record;
   }
   function persistHandoff(handoff) {
@@ -624,7 +628,10 @@ function createSourceJournal(options = {}) {
     const prepared = preparedByOperationId.get(handoff.successorId);
     if (!prepared || !preparedSuccessors.get(prepared)?.persisted) fail();
     preparedSuccessors.get(prepared).intentId = handoff.intentId;
-    return pushStore.writeIntentArtifact(handoff.intentId, 'handoff', canonicalBytes(handoff));
+    setAllocationPhase('handoff-writing');
+    const stored = pushStore.writeIntentArtifact(handoff.intentId, 'handoff', canonicalBytes(handoff));
+    setAllocationPhase('handoff-persisted');
+    return stored;
   }
   function readCommittedRecovery(intentId) {
     if (!ID.test(intentId)) fail();
@@ -668,8 +675,10 @@ function createSourceJournal(options = {}) {
     if (!intentId) fail();
     const committed = readCommittedRecovery(intentId);
     if (!committed || committed.successor.operationId !== record.operationId || committed.reservation !== null) fail();
+    setAllocationPhase('reservation-transfer-writing');
     write(path.join(registry, `${previous.scopeId}.lock`, 'owner.json'), reservation(record));
     preparedSuccessors.get(next).transferred = true;
+    setAllocationPhase('reservation-transferred');
   }
   function makeVerifiedOnlyHandle(prepared) {
     if (!preparedSuccessors.has(prepared) || !preparedSuccessors.get(prepared).persisted
@@ -762,6 +771,7 @@ function createSourceJournal(options = {}) {
   return { begin, beginAfter, read, readHandoff, inspectCurrentPush,
     readPushRecovery: intentId => getPushRecovery().readPushRecovery(intentId),
     beginPushRecovery: input => getPushRecovery().beginPushRecovery(input),
+    allocationStatus,
     status: () => list().map(operationId => {
     const record = read(operationId);
     const cleanup = cleanupState(operationId, record.bindingDigest);

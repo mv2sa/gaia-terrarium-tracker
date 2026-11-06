@@ -185,7 +185,7 @@ blocked; there is no force-clear or implicit replay.
 
 ## Explicit administrative acceptance
 
-The two [administrative classes](../features/delivery-admin-acceptance.md) admit only one canonical
+The two [v1 administrative classes](../features/delivery-admin-acceptance.md) admit only one canonical
 release-ledger append, or one existing project closeout and its correctly generated index. Mixed or
 unknown changes require the normal full gate. Each administrative head still needs fresh independent
 review; administrative evidence is distinct from full-run acceptance and grants no deployment rights.
@@ -212,6 +212,32 @@ only an already locally registered anchor in the same repository scope; it canno
 acceptance or migrate active eligibility. Expiry never extends beyond the root receipt's 24-hour
 bound or the administrative anchor's one-hour window. Historical `run.json` observations do not
 replace or revoke receipt authority. Unknown ownership, changed context or incomplete evidence refuses.
+
+### Independent project closeout v2
+
+For an existing tracker lifecycle/append-only update and its exact generated index, explicitly select
+the [independent documentation contract](../features/project-closeout-v2.md):
+
+```sh
+npm run delivery -- admin validate --class project-closeout-v2 --scratch-parent /absolute/private/scratch
+npm run delivery -- source inspect --admin-evidence EVIDENCE_SHA256 --output /absolute/private/docs-pin.json
+```
+
+V2 derives checker qualification from registered native historical full-gate, review and attributable
+merge proof; merely having checker code on `master` is insufficient. Establish that real provenance
+through normal source delivery and anchor export first. Synthetic test records are never operational
+qualification. Do not pass a v1 `--anchor` or `--predecessor-operation` to v2 validation.
+
+Fresh documentation evidence binds the current candidate/base, qualified checker, dependencies,
+toolset, boot and six successful checks for at most one hour. Historical application receipt expiry
+or retirement of its original checkout/toolset does not by itself expire unchanged checker provenance.
+Checker-policy drift, including project `.npmrc` changes, requires fresh checker qualification.
+Base advancement or documentation-evidence expiry requires a newly checked candidate, not rebinding.
+
+Use the returned evidence ID on each source and review-package command, as above. Exact-head
+independent content review and all ordinary publication safeguards still apply. V2 is not application
+acceptance, release-reservation authority, permission to deploy, an old-guard reclaim mechanism, or a
+general documentation exemption. Plain Git/unselected source commands remain full-gated.
 
 ## Internal image-only update
 

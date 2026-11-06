@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const { projectAllocationStatus } = require('./source-allocation-guard');
 
 const SOURCE_CATEGORIES = new Set(['argument', 'local-state', 'remote', 'receipt', 'head', 'base', 'tree', 'review',
   'checks-unknown', 'checks-pending', 'checks-failed', 'protection', 'push', 'pr', 'merge', 'concurrent']);
@@ -20,8 +21,11 @@ const HOOK_CODES = new Set(['HOOK_MODE_UNSAFE', 'HOOK_MISSING', 'HOOK_DISABLED',
 const RELEASE_PREVIEW_STATES = new Set(['unknown', 'available', 'reserved-matching', 'collision', 'exists', 'unassessed']);
 const RELEASE_ACTIVITY = new Set(['unknown', 'active', 'unresolved', 'none-observed']);
 const RELEASE_NEXT_ACTIONS = new Set(['verify-existing', 'refresh-source', 'inspect-blockers', 'reserve']);
-const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1']);
+const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1', 'project-closeout-v2']);
 const ADMIN_COMPONENTS = ['sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'];
+const PROJECT_CLOSEOUT_V2_COMPONENTS = [
+  'sourceDigest', 'policyDigest', 'checkerDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'
+];
 const READY_ERRORS = new Set([
   ...HOOK_CODES,
   'PREREQUISITE_GH_CLI_UNAVAILABLE', 'PREREQUISITE_GH_CLI_UNTRUSTED', 'PREREQUISITE_GH_CLI_CHANGED',
@@ -192,7 +196,11 @@ function observationalResult(result, action) {
     if (!summary || ids.has(summary.operationId)) return refusal;
     ids.add(summary.operationId); operations.push(summary);
   }
-  return { ok: true, ...flags, operations };
+  const allocationDescriptor = Object.getOwnPropertyDescriptor(result, 'allocationGuard');
+  const allocationGuard = allocationDescriptor && Object.hasOwn(allocationDescriptor, 'value')
+    ? projectAllocationStatus(allocationDescriptor.value) : null;
+  if (allocationDescriptor && (!allocationDescriptor.enumerable || !allocationGuard)) return refusal;
+  return { ok: true, ...flags, operations, ...(allocationGuard ? { allocationGuard } : {}) };
 }
 
 function coordinatorDiagnostics(result) {
@@ -657,6 +665,34 @@ function adminValidationResult(result) {
     fullRun: false, receiptPublished: false };
   if (!isRecord(result) || result.ok !== true || !isRecord(result.evidence)) return refusal;
   const evidence = result.evidence;
+  if (evidence.kind === 'project-closeout-v2-evidence') {
+    try { require('./project-closeout-store').validateEvidenceSchema(evidence); }
+    catch (_) { return refusal; }
+    return {
+      ok: true,
+      readOnly: false,
+      authority: false,
+      fullRun: false,
+      receiptPublished: false,
+      acceptanceClass: evidence.acceptanceClass,
+      evidenceId: evidence.evidenceId,
+      qualificationId: evidence.qualificationId,
+      validationRunId: evidence.validationRunId,
+      repository: evidence.repository,
+      head: evidence.head,
+      tree: evidence.tree,
+      comparisonBase: evidence.comparisonBase,
+      fingerprint: evidence.fingerprint,
+      componentDigests: Object.fromEntries(PROJECT_CLOSEOUT_V2_COMPONENTS.map(key =>
+        [key, evidence.componentDigests[key]])),
+      changedPaths: [...evidence.classification.changedPaths],
+      outcome: 'documentation-only-validated',
+      boot: evidence.boot,
+      startedAt: evidence.times.startedAt,
+      expiresAt: evidence.times.expiresAt,
+      commandCount: evidence.commands.length
+    };
+  }
   try {
     require('./admin-store').validateEvidenceSchema(evidence);
   } catch (_) { return refusal; }

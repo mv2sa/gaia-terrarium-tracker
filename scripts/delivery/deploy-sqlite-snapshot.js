@@ -1,0 +1,407 @@
+'use strict';
+
+function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = require('path'), osImpl = require('os'),
+  hooks = {}, limits = {}, clock = () => process.hrtime.bigint() } = {}) {
+  const refuse = () => { throw new Error('SQLite snapshot refused.'); };
+  const constants = fsImpl.constants || {};
+  const requiredFlags = ['O_NOFOLLOW', 'O_DIRECTORY', 'O_NONBLOCK'];
+  if (requiredFlags.some(name => !Number.isInteger(constants[name]) || constants[name] === 0) ||
+      !config || !['enabled', 'disabled'].includes(config.authorityState) ||
+      typeof config.notesDir !== 'string' || typeof config.sensorAuthorityDb !== 'string') refuse();
+
+  const maxInputBytes = limits.maxInputBytes ?? 480 * 1024 * 1024;
+  const maxDatabaseBytes = limits.maxDatabaseBytes ?? 240 * 1024 * 1024;
+  const maxInputFiles = limits.maxInputFiles ?? 4;
+  const maxElapsedMs = limits.maxElapsedMs ?? 110000;
+  const chunkBytes = limits.chunkBytes ?? 64 * 1024;
+  if (![maxInputBytes, maxDatabaseBytes, maxElapsedMs, chunkBytes, maxInputFiles].every(Number.isSafeInteger) ||
+      maxInputBytes < 1 || maxDatabaseBytes < 1 || maxDatabaseBytes > maxInputBytes ||
+      maxInputFiles < 1 || maxInputFiles > 4 || maxElapsedMs < 1 || chunkBytes < 1 || chunkBytes > 1024 * 1024 ||
+      typeof clock !== 'function' || typeof hooks !== 'object' || hooks === null) refuse();
+
+  const uid = typeof process.getuid === 'function' ? BigInt(process.getuid()) : null;
+  if (uid === null) refuse();
+  const opened = new Set();
+  const descriptors = [];
+  const parents = new Map();
+  const tempDirs = new Map();
+  const inputs = new Map();
+  const sidecars = new Map();
+  const startedAt = clock();
+  let copiedBytes = 0;
+  let copiedFiles = 0;
+  let closed = false;
+
+  const bigint = value => typeof value === 'bigint';
+  const canonicalAbsolute = value => typeof value === 'string' && pathImpl.isAbsolute(value) && pathImpl.resolve(value) === value;
+  const modeType = stat => String(stat.mode & BigInt(constants.S_IFMT));
+  const fullRecord = stat => {
+    if (![stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode, stat.uid, stat.gid, stat.nlink].every(bigint)) refuse();
+    return { dev: String(stat.dev), ino: String(stat.ino), size: String(stat.size), mtimeNs: String(stat.mtimeNs),
+      ctimeNs: String(stat.ctimeNs), type: modeType(stat), mode: String(stat.mode), uid: String(stat.uid),
+      gid: String(stat.gid), nlink: String(stat.nlink) };
+  };
+  const dirRecord = stat => ({ dev: String(stat.dev), ino: String(stat.ino), type: modeType(stat), mode: String(stat.mode),
+    uid: String(stat.uid), gid: String(stat.gid) });
+  const namespaceRecord = stat => {
+    if (![stat.size, stat.mtimeNs, stat.ctimeNs, stat.nlink].every(bigint)) refuse();
+    return { ...dirRecord(stat), size: String(stat.size), mtimeNs: String(stat.mtimeNs),
+      ctimeNs: String(stat.ctimeNs), nlink: String(stat.nlink) };
+  };
+  const shmRecord = stat => ({ dev: String(stat.dev), ino: String(stat.ino), type: modeType(stat), mode: String(stat.mode),
+    uid: String(stat.uid), gid: String(stat.gid), nlink: String(stat.nlink) });
+  const equalRecord = (left, right) => Object.keys(right).every(key => left[key] === right[key]);
+  const regular = stat => bigint(stat.dev) && stat.isFile() && !stat.isSymbolicLink();
+  const directory = stat => bigint(stat.dev) && stat.isDirectory() && !stat.isSymbolicLink();
+
+  function elapsed() {
+    const now = clock();
+    if (typeof now !== 'bigint' || typeof startedAt !== 'bigint' || now < startedAt ||
+        now - startedAt > BigInt(maxElapsedMs) * 1000000n) refuse();
+  }
+  function lstat(file) {
+    try { return fsImpl.lstatSync(file, { bigint: true }); }
+    catch (error) { if (error && error.code === 'ENOENT') return null; refuse(); }
+  }
+  function openTracked(file, flags, mode) {
+    const fd = fsImpl.openSync(file, flags, mode);
+    opened.add(fd);
+    descriptors.push(fd);
+    return fd;
+  }
+  function closeDescriptors() {
+    let failure = null;
+    for (const fd of descriptors.splice(0).reverse()) {
+      if (!opened.has(fd)) continue;
+      opened.delete(fd);
+      try { fsImpl.closeSync(fd); } catch (error) { failure ||= error; }
+    }
+    if (failure) throw failure;
+  }
+  function pinParent(directoryPath, { namespace = true } = {}) {
+    if (parents.has(directoryPath)) {
+      const existing = parents.get(directoryPath);
+      if (namespace && !existing.namespace) {
+        if (tempDirs.size) refuse();
+        const current = lstat(existing.anchor), byFd = fsImpl.fstatSync(existing.fd, { bigint: true });
+        if (!current || !directory(current) || !directory(byFd) ||
+            !equalRecord(dirRecord(current), existing.baseline) || !equalRecord(dirRecord(byFd), existing.baseline)) refuse();
+        existing.baseline = namespaceRecord(current);
+        existing.namespace = true;
+        assertParent(existing);
+      }
+      return existing;
+    }
+    if (!canonicalAbsolute(directoryPath)) refuse();
+    const missing = [];
+    let anchor = directoryPath;
+    let stat = lstat(anchor);
+    while (!stat) {
+      const up = pathImpl.dirname(anchor);
+      if (up === anchor) refuse();
+      missing.push(anchor);
+      anchor = up;
+      stat = lstat(anchor);
+    }
+    if (!directory(stat) || fsImpl.realpathSync(anchor) !== anchor) refuse();
+    const fd = openTracked(anchor, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW, undefined);
+    const openedStat = fsImpl.fstatSync(fd, { bigint: true });
+    const baseline = namespace ? namespaceRecord(stat) : dirRecord(stat);
+    const openedRecord = namespace ? namespaceRecord(openedStat) : dirRecord(openedStat);
+    if (!directory(openedStat) || !equalRecord(openedRecord, baseline)) refuse();
+    const pinned = { path: directoryPath, anchor, missing: missing.reverse(), fd, baseline, namespace };
+    parents.set(directoryPath, pinned);
+    assertParent(pinned);
+    return pinned;
+  }
+  function assertParent(parent) {
+    const current = lstat(parent.anchor);
+    if (!current || !directory(current) || fsImpl.realpathSync(parent.anchor) !== parent.anchor ||
+        !equalRecord(parent.namespace ? namespaceRecord(current) : dirRecord(current), parent.baseline)) refuse();
+    const byFd = fsImpl.fstatSync(parent.fd, { bigint: true });
+    if (!directory(byFd) || !equalRecord(parent.namespace ? namespaceRecord(byFd) : dirRecord(byFd), parent.baseline)) refuse();
+    for (const missingPath of parent.missing) if (lstat(missingPath)) refuse();
+  }
+  function pinFile(file, parent, group, kind) {
+    if (!canonicalAbsolute(file) || pathImpl.dirname(file) !== parent.path) refuse();
+    const stat = lstat(file);
+    const entry = { path: file, parent, group, kind, stat, fd: null, baseline: null, present: Boolean(stat) };
+    inputs.set(file, entry);
+    if (!stat) return entry;
+    if (!regular(stat) || parent.missing.length || parent.anchor !== parent.path) refuse();
+    const baseline = fullRecord(stat);
+    const procPath = `/proc/self/fd/${parent.fd}/${pathImpl.basename(file)}`;
+    const fd = openTracked(procPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK |
+      (constants.O_CLOEXEC || 0), undefined);
+    const openedStat = fsImpl.fstatSync(fd, { bigint: true });
+    const afterOpen = lstat(file);
+    if (!regular(openedStat) || !equalRecord(fullRecord(openedStat), baseline) || !afterOpen ||
+        !regular(afterOpen) || !equalRecord(fullRecord(afterOpen), baseline)) refuse();
+    entry.fd = fd;
+    entry.baseline = baseline;
+    return entry;
+  }
+  function pinSidecar(file, parent, kind) {
+    if (!canonicalAbsolute(file) || pathImpl.dirname(file) !== parent.path) refuse();
+    const stat = lstat(file);
+    const sidecar = { path: file, parent, kind, present: Boolean(stat), baseline: null };
+    sidecars.set(file, sidecar);
+    if (!stat) return sidecar;
+    if (!regular(stat) || parent.missing.length || parent.anchor !== parent.path) refuse();
+    if (kind === 'journal') refuse();
+    sidecar.baseline = shmRecord(stat);
+    return sidecar;
+  }
+  function assertFile(entry) {
+    assertParent(parents.get(pathImpl.dirname(entry.path)));
+    const pathStat = lstat(entry.path);
+    if (!entry.present) {
+      if (pathStat) refuse();
+      return;
+    }
+    const fdStat = fsImpl.fstatSync(entry.fd, { bigint: true });
+    if (!pathStat || !regular(pathStat) || !regular(fdStat) ||
+        !equalRecord(fullRecord(pathStat), entry.baseline) || !equalRecord(fullRecord(fdStat), entry.baseline)) refuse();
+  }
+  function assertSidecar(sidecar) {
+    assertParent(sidecar.parent);
+    const current = lstat(sidecar.path);
+    if (!sidecar.present) {
+      if (current) refuse();
+      return;
+    }
+    if (!current || !regular(current) || !equalRecord(shmRecord(current), sidecar.baseline)) refuse();
+  }
+  function verifyAll() {
+    elapsed();
+    for (const parent of parents.values()) assertParent(parent);
+    for (const entry of inputs.values()) assertFile(entry);
+    for (const sidecar of sidecars.values()) assertSidecar(sidecar);
+    elapsed();
+  }
+
+  function safeTempRoot() {
+    const root = osImpl.tmpdir();
+    if (root !== '/tmp' || !canonicalAbsolute(root)) refuse();
+    const parent = pinParent(root, { namespace: false });
+    if (parent.missing.length || parent.anchor !== root) refuse();
+    const mode = BigInt(fsImpl.fstatSync(parent.fd, { bigint: true }).mode) & 0o7777n;
+    const rootStat = fsImpl.fstatSync(parent.fd, { bigint: true });
+    if ((mode & 0o022n) && !(rootStat.uid === 0n && (mode & 0o1000n))) refuse();
+    return root;
+  }
+  const tempRoot = safeTempRoot();
+
+  function assertPrivateDirectory(temp) {
+    const current = lstat(temp.path);
+    if (!temp.fd || !current || !directory(current) || fsImpl.realpathSync(temp.path) !== temp.path ||
+        current.uid !== uid || (current.mode & 0o777n) !== 0o700n) refuse();
+    const currentRecord = dirRecord(current), fdStat = fsImpl.fstatSync(temp.fd, { bigint: true });
+    if (!directory(fdStat) || fdStat.uid !== uid || (fdStat.mode & 0o777n) !== 0o700n ||
+        !equalRecord(currentRecord, temp.baseline) || !equalRecord(dirRecord(fdStat), temp.baseline)) refuse();
+  }
+  function removePrivateDirectory(temp, options) {
+    if (!options || options.recursive !== true || options.force !== true) refuse();
+    if (temp.removed) return;
+    assertPrivateDirectory(temp);
+    fsImpl.rmSync(temp.path, options);
+    if (lstat(temp.path)) refuse();
+    temp.removed = true;
+  }
+  function cleanupPrivateDirectories() {
+    let failure = null;
+    for (const temp of tempDirs.values()) {
+      if (temp.removed) continue;
+      try {
+        const current = lstat(temp.path);
+        if (!current) { temp.removed = true; continue; }
+        if (!temp.fd || !temp.baseline) refuse();
+        removePrivateDirectory(temp, { recursive: true, force: true });
+      } catch (error) { failure ||= error; }
+    }
+    if (failure) throw failure;
+  }
+  function registerPrivateDirectory(directoryPath) {
+    if (!canonicalAbsolute(directoryPath) || pathImpl.dirname(directoryPath) !== tempRoot ||
+        !pathImpl.basename(directoryPath).startsWith('evergreen-sqlite-probe-') || tempDirs.has(directoryPath)) refuse();
+    const temp = { path: directoryPath, fd: null, baseline: null, group: null, copiedMain: false, copiedWal: false, removed: false };
+    tempDirs.set(directoryPath, temp);
+    const stat = lstat(directoryPath);
+    if (!stat || !directory(stat) || fsImpl.realpathSync(directoryPath) !== directoryPath || stat.uid !== uid ||
+        (stat.mode & 0o777n) !== 0o700n) refuse();
+    const baseline = dirRecord(stat);
+    const fd = openTracked(directoryPath, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW, undefined);
+    const openedStat = fsImpl.fstatSync(fd, { bigint: true });
+    if (!directory(openedStat) || openedStat.uid !== uid || (openedStat.mode & 0o777n) !== 0o700n ||
+        !equalRecord(dirRecord(openedStat), baseline)) refuse();
+    temp.fd = fd;
+    temp.baseline = baseline;
+    return temp;
+  }
+  function copyPinned(entry, destination, temp) {
+    const name = pathImpl.basename(destination);
+    if (entry.kind === 'main') {
+      if (name !== 'authority.db' || temp.copiedMain || temp.copiedWal) refuse();
+    } else if (name !== 'authority.db-wal' || !temp.copiedMain || temp.copiedWal) refuse();
+    if (temp.group && temp.group !== entry.group) refuse();
+    temp.group = entry.group;
+    assertPrivateDirectory(temp);
+    if (lstat(destination)) refuse();
+    const size = Number(entry.baseline.size);
+    if (!Number.isSafeInteger(size) || size < 0 || copiedBytes + size > maxInputBytes || ++copiedFiles > maxInputFiles) refuse();
+    let outputFd;
+    try {
+      outputFd = fsImpl.openSync(destination,
+        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW | (constants.O_CLOEXEC || 0), 0o600);
+      const created = fsImpl.fstatSync(outputFd, { bigint: true });
+      if (!regular(created) || created.uid !== uid || (created.mode & 0o777n) !== 0o600n || created.nlink !== 1n || created.size !== 0n) refuse();
+      if (typeof hooks.onCopyStart === 'function') hooks.onCopyStart({ source: entry.path, group: entry.group, kind: entry.kind });
+      const buffer = Buffer.alloc(chunkBytes);
+      for (let offset = 0; offset < size;) {
+        elapsed();
+        const requested = Math.min(buffer.length, size - offset);
+        let read = 0;
+        while (read < requested) {
+          const count = fsImpl.readSync(entry.fd, buffer, read, requested - read, offset + read);
+          if (!Number.isInteger(count) || count <= 0) refuse();
+          read += count;
+        }
+        let written = 0;
+        while (written < read) {
+          const count = fsImpl.writeSync(outputFd, buffer, written, read - written, offset + written);
+          if (!Number.isInteger(count) || count <= 0) refuse();
+          written += count;
+        }
+        offset += read;
+        if (typeof hooks.onCopyChunk === 'function') hooks.onCopyChunk({ source: entry.path, group: entry.group, kind: entry.kind, offset });
+      }
+      fsImpl.fsyncSync(outputFd);
+      const writtenStat = fsImpl.fstatSync(outputFd, { bigint: true });
+      const pathStat = lstat(destination);
+      if (!regular(writtenStat) || !pathStat || !regular(pathStat) || writtenStat.uid !== uid || pathStat.uid !== uid ||
+          (writtenStat.mode & 0o777n) !== 0o600n || (pathStat.mode & 0o777n) !== 0o600n || writtenStat.nlink !== 1n ||
+          pathStat.nlink !== 1n || writtenStat.size !== BigInt(size) || pathStat.size !== BigInt(size) ||
+          writtenStat.ino !== pathStat.ino || writtenStat.dev !== pathStat.dev) refuse();
+      copiedBytes += size;
+      if (entry.kind === 'main') temp.copiedMain = true;
+      else temp.copiedWal = true;
+    } finally {
+      if (outputFd !== undefined) fsImpl.closeSync(outputFd);
+    }
+    assertPrivateDirectory(temp);
+  }
+
+  function canonicalLookup(file) {
+    if (typeof file !== 'string') return null;
+    try { return pathImpl.resolve(file); } catch (_) { return null; }
+  }
+  function isLivePath(file) {
+    const resolved = canonicalLookup(file);
+    if (!resolved) return false;
+    if (inputs.has(resolved) || sidecars.has(resolved)) return true;
+    return [...inputs.values()].some(entry => entry.fd === file ||
+      (typeof file === 'string' && (file === `/proc/self/fd/${entry.parent.fd}/${pathImpl.basename(entry.path)}` ||
+        file === `/proc/self/fd/${entry.fd}`)));
+  }
+  function isPrivateDatabase(file) {
+    if (!canonicalAbsolute(file) || pathImpl.basename(file) !== 'authority.db') return false;
+    const temp = tempDirs.get(pathImpl.dirname(file));
+    return Boolean(temp && !temp.removed && temp.copiedMain);
+  }
+  function createProxy() {
+    const blockedWrites = new Set(['appendFileSync', 'chmodSync', 'chownSync', 'fchmodSync', 'fchownSync',
+      'ftruncateSync', 'linkSync', 'mkdirSync', 'renameSync', 'rmdirSync', 'symlinkSync', 'truncateSync',
+      'unlinkSync', 'utimesSync', 'writeFileSync', 'writeSync']);
+    return new Proxy(fsImpl, { get(target, key) {
+      if (key === 'lstatSync') return (file, ...args) => {
+        const resolved = canonicalLookup(file);
+        if (resolved && inputs.has(resolved)) return inputs.get(resolved).stat;
+        if (resolved && sidecars.has(resolved)) return null;
+        return Reflect.apply(target.lstatSync, target, [file, ...args]);
+      };
+      if (key === 'copyFileSync') return (source, destination) => {
+        const entry = inputs.get(source);
+        if (!entry || !entry.present || !entry.fd || !canonicalAbsolute(destination)) refuse();
+        const temp = tempDirs.get(pathImpl.dirname(destination));
+        if (!temp || temp.removed || !['main', 'wal'].includes(entry.kind)) refuse();
+        return copyPinned(entry, destination, temp);
+      };
+      if (key === 'mkdtempSync') return (prefix, ...args) => {
+        const expected = pathImpl.join(tempRoot, 'evergreen-sqlite-probe-');
+        if (prefix !== expected || parents.get(tempRoot)?.namespace) refuse();
+        const directoryPath = Reflect.apply(target.mkdtempSync, target, [prefix, ...args]);
+        return registerPrivateDirectory(directoryPath).path;
+      };
+      if (key === 'rmSync') return (file, options) => {
+        const temp = tempDirs.get(file);
+        if (!temp) refuse();
+        return removePrivateDirectory(temp, options);
+      };
+      if (key === 'openSync') return (file, flags, ...args) => {
+        if (isLivePath(file) || typeof flags === 'string' ||
+            (Number(flags) & (constants.O_WRONLY | constants.O_RDWR | constants.O_CREAT | constants.O_TRUNC | constants.O_APPEND))) refuse();
+        return Reflect.apply(target.openSync, target, [file, flags, ...args]);
+      };
+      if (key === 'readFileSync') return (file, ...args) => {
+        if (isLivePath(file) || (typeof file === 'number' && [...inputs.values()].some(entry => entry.fd === file))) refuse();
+        return Reflect.apply(target.readFileSync, target, [file, ...args]);
+      };
+      if (blockedWrites.has(String(key))) return refuse;
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+  }
+
+  function close() {
+    if (closed) return;
+    let failure = null;
+    try { cleanupPrivateDirectories(); } catch (error) { failure ||= error; }
+    try { closeDescriptors(); } catch (error) { failure ||= error; }
+    closed = true;
+    if (failure) throw failure;
+  }
+
+  try {
+    if (!canonicalAbsolute(config.notesDir) || !canonicalAbsolute(config.sensorAuthorityDb)) refuse();
+    const authDb = pathImpl.join(config.notesDir, 'auth', 'auth.db');
+    if (!canonicalAbsolute(authDb) || authDb === config.sensorAuthorityDb) refuse();
+    const specifications = [
+      { group: 'auth', file: authDb, required: false },
+      { group: 'authority', file: config.sensorAuthorityDb, required: config.authorityState === 'enabled' }
+    ];
+    for (const specification of specifications) {
+      const parent = pinParent(pathImpl.dirname(specification.file));
+      const main = pinFile(specification.file, parent, specification.group, 'main');
+      const wal = pinFile(`${specification.file}-wal`, parent, specification.group, 'wal');
+      const shm = pinSidecar(`${specification.file}-shm`, parent, 'shm');
+      const journal = pinSidecar(`${specification.file}-journal`, parent, 'journal');
+      if ((specification.required && !main.present) || (!main.present && (wal.present || shm.present || journal.present)) ||
+          (wal.present && !main.present)) refuse();
+      const groupBytes = (main.present ? BigInt(main.baseline.size) : 0n) + (wal.present ? BigInt(wal.baseline.size) : 0n);
+      if (groupBytes > BigInt(maxDatabaseBytes)) refuse();
+    }
+    const presentFiles = [...inputs.values()].filter(entry => entry.present);
+    const total = presentFiles.reduce((sum, entry) => sum + BigInt(entry.baseline.size), 0n);
+    if (presentFiles.length > maxInputFiles || total > BigInt(maxInputBytes) ||
+        [...parents.values()].some(parent => parent.namespace && parent.anchor === tempRoot)) refuse();
+    verifyAll();
+    const fsProxy = createProxy();
+    return {
+      fsImpl: fsProxy,
+      isPrivateDatabase,
+      finish() {
+        if (closed) refuse();
+        cleanupPrivateDirectories();
+        verifyAll();
+        closeDescriptors();
+        closed = true;
+      },
+      close
+    };
+  } catch (error) {
+    try { close(); } catch (_) { /* No proof can escape a failed snapshot. */ }
+    throw error;
+  }
+}
+
+module.exports = { beginCommonSnapshot };

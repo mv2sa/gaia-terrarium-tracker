@@ -25,8 +25,12 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
   if (update.localOid !== descriptor.head) throw new Error('Outgoing head mismatch.');
   if (update.remoteOid !== descriptor.expectedRemoteOid) throw new Error('Remote old OID mismatch.');
   const control = bridgeFromEnvironment();
-  const acceptanceSelection = descriptor.version === 2
-    ? validateAdminSelection({ kind: 'admin', acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId })
+  const acceptanceSelection = descriptor.version === 2 || descriptor.version === 3
+    ? validateAdminSelection({
+      kind: descriptor.version === 3 ? 'project-closeout-v2' : 'admin',
+      acceptanceClass: descriptor.acceptanceClass,
+      evidenceId: descriptor.evidenceId
+    })
     : undefined;
   const supervision = control ? await connectSupervision(control, { signal }) : undefined;
   const original = process.env.DESIGN_REVIEWED;
@@ -54,7 +58,8 @@ async function runDeliveryHookEntry({ cwd = process.cwd(), descriptorPath, descr
     writeHookWitness(descriptor.witnessPath, { operationId: descriptor.operationId, requestIdentity: descriptor.requestIdentity,
       destination: descriptor.destination, head: descriptor.head, tree: descriptor.tree, baseOid: descriptor.baseOid,
       runId: descriptor.runId, fingerprint: descriptor.fingerprint, witnessedAt: Date.now(),
-      ...(descriptor.version === 2 ? { version: 2, acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId } : {}) }, fsImpl);
+      ...(descriptor.version === 2 || descriptor.version === 3
+        ? { version: descriptor.version, acceptanceClass: descriptor.acceptanceClass, evidenceId: descriptor.evidenceId } : {}) }, fsImpl);
     return { ok: true };
   } finally {
     if (original === undefined) delete process.env.DESIGN_REVIEWED; else process.env.DESIGN_REVIEWED = original;

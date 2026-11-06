@@ -570,6 +570,7 @@ describe('source delivery bounded lifecycle', () => {
   test('remote lookup failure is not mistaken for absent branch', async () => {
     const f = fixture(); f.state.lsError = true;
     expect(JSON.stringify(await f.api.push({ pin }))).not.toContain(secret);
+    expect(f.deps.captureCandidateImpl).not.toHaveBeenCalled();
     expect(f.deps.runPrePushImpl).not.toHaveBeenCalled();
   });
   test('outgoing context failure blocks push', async () => {
