@@ -20,11 +20,14 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
   }
   const readonly = {
     status() {
-      const operations = store().status().map(record => ({ operationId: record.operationId, kind: record.kind,
+      const journal = store();
+      const operations = journal.status().map(record => ({ operationId: record.operationId, kind: record.kind,
         outcome: record.outcome, ownerLiveness: record.ownerLiveness, cleanupState: record.cleanupState,
         cleanupUncertain: record.cleanupUncertain, coordinationState: record.coordinationState,
         authority: false, phases: record.phases.map(({ phase }) => ({ phase })) }));
-      return { ok: true, readOnly: true, operations, authority: false, releaseHandoffBlocked: true };
+      const allocationGuard = typeof journal.allocationStatus === 'function' ? journal.allocationStatus() : undefined;
+      return { ok: true, readOnly: true, operations, ...(allocationGuard ? { allocationGuard } : {}),
+        authority: false, releaseHandoffBlocked: true };
     },
     async reconcile({ operationId } = {}) {
       const observation = await reconcileSourceOperation({ journal: store(), operationId, readRemote });
@@ -32,17 +35,21 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
     }
   };
   async function run({ kind, pin, number = null, title, body, method, destination, checked, precheck,
-    afterOperationId, beforeIntent = () => {}, effect, responseMetadata = () => ({}), postcheck }) {
+    afterOperationId, recovery, recoveryCleanup = () => {}, beforeIntent = () => {}, effect,
+    responseMetadata = () => ({}), postcheck }) {
     cancelled();
+    if (recovery && afterOperationId !== undefined) fail('argument');
     const operationId = crypto.randomBytes(16).toString('hex');
     let journal;
     const pinnedIdentity = Object.fromEntries(['repo', 'head', 'tree', 'branch', 'base', 'baseOid'].map(key => [key, pin[key]]));
     const requestIdentity = hash(JSON.stringify({ kind, pin: pinnedIdentity, number, method, destination,
       titleHash: title === undefined ? null : hash(title), bodyHash: body === undefined ? null : hash(body),
       requestId: deps.requestId || null }));
-    let handle, intentAttempted = false, outcome = null, lockState = 'uncertain', cleanupUncertain = true;
-    async function fresh() {
-      cancelled(); const current = await precheck(); cancelled();
+    let handle, recoveryInfo = null, intentAttempted = false, outcome = null, lockState = 'uncertain', cleanupUncertain = true;
+    const recoveryMeta = () => recoveryInfo || handle?.recovery || null;
+    async function fresh(phase = 'before-intent') {
+      if (recovery && !['before-guard', 'under-guard', 'before-intent'].includes(phase)) fail('local-state');
+      cancelled(); const current = await precheck(phase, { operationId, requestIdentity }); cancelled();
       for (const key of ['acceptanceIdentity', 'reviewIdentity']) {
         if (JSON.stringify(current[key]) !== JSON.stringify(checked[key])) fail(key === 'reviewIdentity' ? 'review' : 'receipt');
       }
@@ -51,18 +58,37 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
     }
     function retained() {
       try { outcome = handle?.read().outcome || outcome; } catch (_) { /* durable uncertainty */ }
-      return { operationId, outcome, lockState, cleanupUncertain };
+      const info = recoveryMeta();
+      return { operationId, outcome, lockState, cleanupUncertain, ...(info ? { recovery: info } : {}) };
+    }
+    function currentIntentExists(currentHandle) {
+      try { return currentHandle?.read()?.phases?.some(phase => phase.phase === 'intent') === true; }
+      catch (_) { return intentAttempted; }
     }
     function close() {
-      try { const result = handle.close(); lockState = result.lockState; cleanupUncertain = result.cleanupUncertain; }
+      try {
+        const result = handle.close();
+        if (recovery) {
+          recoveryInfo = handle.recovery;
+          lockState = result?.released === true ? 'released'
+            : result?.released === false && ['unverified', 'predecessor-current', 'successor-current', 'uncertain']
+              .includes(recoveryInfo?.lockState) ? recoveryInfo.lockState : 'uncertain';
+          cleanupUncertain = recoveryInfo?.cleanupUncertain === true;
+        } else { lockState = result.lockState; cleanupUncertain = result.cleanupUncertain; }
+      }
       catch (_) {
         lockState = 'uncertain'; cleanupUncertain = true;
+        recoveryInfo = recoveryMeta();
+        if (recovery && recoveryInfo) recoveryInfo = Object.freeze({ ...recoveryInfo,
+          lockState: 'uncertain', cleanupUncertain: true });
         // beginAfter can already have rejected and closed its successor during fresh authorization.
-        try {
-          if (journal.status().find(record => record.operationId === operationId)?.cleanupState === 'released') {
-            lockState = 'released'; cleanupUncertain = false;
-          }
-        } catch (_) { /* retain uncertainty if even observational recovery is unavailable */ }
+        if (!recovery) {
+          try {
+            if (journal.status().find(record => record.operationId === operationId)?.cleanupState === 'released') {
+              lockState = 'released'; cleanupUncertain = false;
+            }
+          } catch (_) { /* retain uncertainty if even observational recovery is unavailable */ }
+        }
       }
     }
     try {
@@ -74,6 +100,11 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
           reviewIdentity: checked.reviewIdentity, signal: signal(), authorize: fresh, readRemote,
           verifyTermination: operation => (deps.verifyTerminationImpl || trusted('verifySourceTermination'))({ cwd,
             stateDir: deps.stateDir, operation, signal: signal() }) });
+      } else if (recovery) {
+        handle = await journal.beginPushRecovery({ plan: recovery.plan, approval: recovery.approval,
+          execution: { operationId, requestId: deps.requestId, requestIdentity },
+          signal: signal(), authorize: phase => fresh(phase), verifyCurrent: recovery.verifyCurrent,
+          verifyTransferred: recovery.verifyTransferred });
       } else handle = journal.begin(kind, pin, number, requestIdentity, checked.acceptanceIdentity, checked.reviewIdentity);
       if (handle.operationId !== operationId) fail('local-state');
       if (deps.onOperationBinding) {
@@ -87,7 +118,7 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
         if (context.signal?.aborted) fail('local-state');
       }
       cancelled();
-      if (afterOperationId === undefined) await fresh();
+      if (afterOperationId === undefined) await fresh(recovery ? 'before-intent' : undefined);
       await beforeIntent({ operationId, requestIdentity }); cancelled();
       intentAttempted = true; await handle.intent(); cancelled();
       const response = await effect({ operationId, requestIdentity });
@@ -98,16 +129,44 @@ function createSourceLifecycle({ deps, cwd, disk, readRemote, signal }) {
       close();
       return { ...observed.result, ...retained(), ...(cleanupUncertain ? { releaseHandoffBlocked: true } : {}) };
     } catch (error) {
+      if (recovery && error?.code === 'SOURCE_PUSH_RECOVERY_REFUSED') {
+        error.sourceCategory = 'local-state';
+        if (error.recovery) recoveryInfo = error.recovery;
+      }
       outcome = intentAttempted ? 'unknown' : 'rejected';
       if (handle) {
         try {
-          const record = handle.read();
-          if (record.outcome) outcome = record.outcome;
+          const currentRecord = handle.read();
+          if (currentRecord.outcome) outcome = currentRecord.outcome;
           else handle.finish(outcome);
         } catch (_) { /* never replace uncertainty with an invented durable outcome */ }
-        close();
+        const alreadyClosed = recovery && error?.code === 'SOURCE_PUSH_RECOVERY_REFUSED'
+          && error?.recovery?.recoveryState === 'rejected-blocked';
+        if (alreadyClosed) {
+          recoveryInfo = error.recovery;
+          lockState = recoveryInfo.lockState;
+          cleanupUncertain = recoveryInfo.cleanupUncertain;
+        } else close();
       } else {
         try { outcome = journal.read(operationId).outcome || 'unknown'; } catch (_) { /* begin may have failed before persistence */ }
+        if (recovery && error?.recovery) {
+          recoveryInfo = error.recovery;
+          lockState = recoveryInfo.lockState;
+          cleanupUncertain = recoveryInfo.cleanupUncertain;
+        }
+      }
+      const hasIntent = currentIntentExists(handle);
+      if (recovery && !hasIntent) {
+        try { recoveryCleanup(); }
+        catch (_) {
+          cleanupUncertain = true; lockState = 'uncertain';
+          if (recoveryInfo) recoveryInfo = Object.freeze({ ...recoveryInfo, cleanupUncertain: true, lockState: 'uncertain' });
+        }
+      }
+      if (recovery && error?.cleanupUncertain === true) {
+        cleanupUncertain = true; lockState = 'uncertain';
+        const info = recoveryMeta();
+        if (info) recoveryInfo = Object.freeze({ ...info, cleanupUncertain: true, lockState: 'uncertain' });
       }
       return { ...failure(error), ...retained() };
     }

@@ -274,8 +274,8 @@ describe('Overview summary resource corrections', () => {
 
       // Measured evidence:
       expect(elapsedTime).toBeLessThan(10_000);
-      expect(Math.abs(endHeap - startHeap)).toBeLessThan(120 * 1024 * 1024);
-      expect(Math.abs(endRss - startRss)).toBeLessThan(120 * 1024 * 1024);
+      expect(Math.max(0, endHeap - startHeap)).toBeLessThan(120 * 1024 * 1024);
+      expect(Math.max(0, endRss - startRss)).toBeLessThan(120 * 1024 * 1024);
     });
 
     test('qualifies the 64-probe envelope through Pi streaming, sensor reader, and summary calculation', async () => {

@@ -565,9 +565,9 @@ describe('deploy-mounts boundary and guard lane tests (#969)', () => {
     const probeInstallation = async ({ identity }) => {
       if (hookPoint === 'probe' && hookFn) hookFn();
       return {
-        readOnly: true, imageConfig: identity.config, compatible: true, migrationRequired: false,
+        proofVersion: 2, readOnly: true, imageConfig: identity.config, compatible: true, migrationRequired: false,
         pending: false, marker: 'compatible', baseline: 'compatible', database: 'compatible',
-        dataFormat: 2, stateHash: 'a'.repeat(64)
+        dataFormat: 2, semanticHash: 'a'.repeat(64)
       };
     };
 

@@ -7,6 +7,10 @@ const { execFileSync } = require('child_process');
 const { resolveGateToolset } = require('./toolchain-inputs');
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+const SCRATCH_POLICY_ID = 'private-per-run-v1';
+// The snapshot runner applies this fixed child-local mask; it is deliberately not
+// derived from the caller's umask, which is not an execution input.
+const EXECUTION_POLICY_ID = 'snapshot-child-umask-022-v1';
 function git(cwd, args, options = {}) {
   const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
     GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
@@ -82,7 +86,7 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
     const environment = gateEnvironment(env);
     tools = { toolchainDigest: toolchain(environment).digest, dependencyDigest: dependencies(), environment };
   } else {
-    try { tools = resolveToolset({ cwd }); } catch (error) {
+    try { tools = resolveToolset({ cwd, readOnly: true }); } catch (error) {
       throw new Error(`Controlled gate toolset unavailable: ${error.message}. Prepare explicitly: node scripts/local-ci/toolset-prepare.js --node-distribution /absolute/path/to/pinned-node-archive`);
     }
   }
@@ -115,7 +119,8 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
   }
   const policyEntries = finalSource.entries.filter(entry => /^(?:scripts\/|\.husky\/|\.github\/|package(?:-lock)?\.json$)|(?:config|rc)(?:\.|$)/.test(entry.path));
   const result = { ...finalSource, comparisonBase: finalComparisonBase, policyDigest: digest(JSON.stringify(policyEntries)),
-    dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment, scratchPolicy: 'private-per-run-v1' })) };
+    dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment,
+      scratchPolicy: SCRATCH_POLICY_ID, executionPolicy: EXECUTION_POLICY_ID })) };
   return { ...result, head: finalHead, fingerprint: digest(JSON.stringify(result)), environment,
     execution: tools?.execution, dependencyRoot: tools?.dependencyRoot, accounting: tools?.accounting };
 }
@@ -132,4 +137,5 @@ function candidateDrift(first, second) {
   return changed;
 }
 
-module.exports = { captureCandidate, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest };
+module.exports = { captureCandidate, compareCandidate, candidateDrift, sourceIdentity, gateEnvironment, git, digest,
+  EXECUTION_POLICY_ID };

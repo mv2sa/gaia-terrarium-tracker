@@ -142,6 +142,16 @@ function fixture() {
     if (args[0] === 'check-ref-format') return '';
     if (args[0] === 'config') return args.includes('core.hooksPath') ? '.husky/_\n' : '';
     if (args[0] === 'rev-parse') return (args.includes('--git-dir') || args.includes('--absolute-git-dir')) ? path.join(root, '.git') : (args[2]?.includes('tree') ? tree : head);
+    if (args[0] === 'cat-file') {
+      expect(args).toEqual(['cat-file', '-t', base]);
+      expect(options.env.GIT_NO_LAZY_FETCH).toBe('1');
+      return 'commit';
+    }
+    if (args[0] === 'merge-base') {
+      expect(args).toEqual(['merge-base', '--is-ancestor', base, head]);
+      expect(options.env.GIT_NO_LAZY_FETCH).toBe('1');
+      return '';
+    }
     throw new Error('Unexpected local command');
   });
   const candidate = {

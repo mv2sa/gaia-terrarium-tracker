@@ -156,6 +156,23 @@ function receiptStore(cwd) {
     getPhase: () => activeState?.owner.phase || 'none', directory };
 }
 
+// Recovery authorization must inspect an existing full-gate receipt without
+// provisioning the evidence directory as a side effect of a read.
+function readOnlyReceiptStore(cwd) {
+  const gitDir = path.resolve(git(cwd, ['rev-parse', '--absolute-git-dir']).trim());
+  const directory = path.join(gitDir, 'ex02-full-gate'), receiptPath = path.join(directory, 'current.json');
+  let usable = false;
+  try {
+    const stat = fs.lstatSync(directory);
+    usable = stat.isDirectory() && !stat.isSymbolicLink() && stat.uid === process.getuid() && !(stat.mode & 0o077)
+      && fs.realpathSync(directory) === directory;
+  } catch (error) { if (error.code !== 'ENOENT') return Object.freeze({ read: () => null, directory }); }
+  return Object.freeze({ read() {
+    if (!usable) return null;
+    try { return readPrivateJson(receiptPath); } catch (_) { return null; }
+  }, directory });
+}
+
 function reusableReceipt(receipt, candidate, { now, boot, commands }) {
   return !!receipt && !!candidate && typeof boot === 'string' && boot.length > 0 && Array.isArray(commands) && commands.length > 0 &&
     commands.every(command => typeof command === 'string' && command.length > 0) && receipt.version === 1 && receipt.status === 'passed' &&
@@ -166,4 +183,4 @@ function reusableReceipt(receipt, candidate, { now, boot, commands }) {
     JSON.stringify(receipt.commands) === JSON.stringify(commands.map(id => ({ id, status: 'pass' })));
 }
 
-module.exports = { receiptStore, reusableReceipt, bootId, startTicks, validateOwner, processAlive, readPrivateJson };
+module.exports = { receiptStore, readOnlyReceiptStore, reusableReceipt, bootId, startTicks, validateOwner, processAlive, readPrivateJson };

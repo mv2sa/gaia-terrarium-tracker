@@ -1,26 +1,108 @@
 'use strict';
 
+const fsDefault = require('fs');
 const path = require('path');
 const { fail, compatibility } = require('./deploy-policy');
 
-// Fixed code, not plan-provided code. Only read-only startup seams are imported;
-// the migration/update operation state machine is deliberately not used.
-const PROBE = [
-  "const fs=require('fs'),crypto=require('crypto');",
-  "const config=JSON.parse(Buffer.from(process.argv[1],'base64url').toString('utf8'));",
-  "process.env.TERRARIUM_HELPERS_ONLY='1';process.env.NOTES_DIR=config.notesDir;process.env.TZ=config.installationTimezone;",
-  "const {probeStartup}=require('./scripts/evergreen/startup-probe');",
-  "const {readMarker}=require('./lib/app-data-format-marker-core');",
-  "const {createBaselineMarkdownRenderer}=require('./scripts/evergreen/baseline-markdown-renderer');",
-  "const marker=readMarker({stateDir:config.stateDir});",
-  "if(fs.readdirSync(config.stateDir).some(name=>name!=='app-data-format.json'))throw Error('pending or unknown marker state');",
-  "const result=probeStartup({...config,requireMarker:true,markerReader:()=>marker,renderMarkdown:createBaselineMarkdownRenderer()});",
-  "if(result.migration_required!==false||result.app_data_format_version!==2)throw Error('incompatible');",
-  "const stateHash=crypto.createHash('sha256').update(JSON.stringify({result,marker})).digest('hex');",
-  "process.stdout.write(JSON.stringify({readOnly:true,compatible:true,migrationRequired:false,pending:false,marker:'compatible',baseline:'compatible',database:'compatible',dataFormat:result.app_data_format_version,stateHash}));"
-].join('');
+const RUNTIME_HELPERS = ['deploy-sqlite-snapshot.js', 'deploy-probe-semantics.js'];
+const MAX_RUNTIME_HELPER_BYTES = 256 * 1024;
+const RUNTIME_HELPER_FIELDS = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid', 'nlink'];
+const HELPER_IMPORTS = ['fs', 'path', 'os', 'crypto', 'node:fs', 'node:path', 'node:os', 'node:crypto'];
 
-function createProbe({ docker, probeInstallation }) {
+function helperIdentity(stat) {
+  if (!RUNTIME_HELPER_FIELDS.every(field => typeof stat[field] === 'bigint')) fail('DEPLOY_DRIFT');
+  return Object.fromEntries(RUNTIME_HELPER_FIELDS.map(field => [field, String(stat[field])]));
+}
+
+function sameIdentity(left, right) {
+  return RUNTIME_HELPER_FIELDS.every(field => left[field] === right[field]);
+}
+
+function readBoundedHelper(fd, size, fsImpl) {
+  const bytes = Buffer.alloc(size), sentinel = Buffer.alloc(1);
+  for (let offset = 0; offset < size;) {
+    const requested = Math.min(64 * 1024, size - offset);
+    const count = fsImpl.readSync(fd, bytes, offset, requested, offset);
+    if (!Number.isInteger(count) || count <= 0 || count > requested) fail('DEPLOY_DRIFT');
+    offset += count;
+  }
+  const extra = fsImpl.readSync(fd, sentinel, 0, 1, size);
+  if (!Number.isInteger(extra) || extra < 0 || extra > 1 || extra !== 0) fail('DEPLOY_DRIFT');
+  return bytes;
+}
+
+function readRuntimeHelper(name, fsImpl) {
+  if (!RUNTIME_HELPERS.includes(name)) fail('DEPLOY_DRIFT');
+  const file = path.join(__dirname, name);
+  let fd;
+  try {
+    if (path.resolve(file) !== file || fsImpl.realpathSync(file) !== file) fail('DEPLOY_DRIFT');
+    const pathBefore = fsImpl.lstatSync(file, { bigint: true });
+    if (!pathBefore.isFile() || pathBefore.isSymbolicLink() || pathBefore.nlink !== 1n) fail('DEPLOY_DRIFT');
+    const baseline = helperIdentity(pathBefore);
+    const size = Number(pathBefore.size);
+    if (!Number.isSafeInteger(size) || size < 1 || size > MAX_RUNTIME_HELPER_BYTES) fail('DEPLOY_DRIFT');
+    const noFollow = fsImpl.constants.O_NOFOLLOW;
+    if (!Number.isInteger(noFollow) || noFollow === 0) fail('DEPLOY_DRIFT');
+    fd = fsImpl.openSync(file, fsImpl.constants.O_RDONLY | noFollow);
+    const fdBefore = fsImpl.fstatSync(fd, { bigint: true });
+    if (!fdBefore.isFile() || fdBefore.isSymbolicLink() || !sameIdentity(helperIdentity(fdBefore), baseline)) fail('DEPLOY_DRIFT');
+    const bytes = readBoundedHelper(fd, size, fsImpl);
+    const fdAfter = fsImpl.fstatSync(fd, { bigint: true });
+    const pathAfter = fsImpl.lstatSync(file, { bigint: true });
+    if (!Buffer.isBuffer(bytes) || bytes.length !== size || !pathAfter.isFile() || pathAfter.isSymbolicLink() ||
+        fsImpl.realpathSync(file) !== file || !sameIdentity(helperIdentity(fdAfter), baseline) ||
+        !sameIdentity(helperIdentity(pathAfter), baseline)) fail('DEPLOY_DRIFT');
+    return { name, file, bytes, identity: baseline };
+  } catch (error) {
+    if (error?.deployCode) throw error;
+    fail('DEPLOY_DRIFT');
+  } finally {
+    if (fd !== undefined) fsImpl.closeSync(fd);
+  }
+}
+
+function verifyRuntimeHelpers(sources, fsImpl) {
+  for (const source of sources) {
+    const current = readRuntimeHelper(source.name, fsImpl);
+    if (!current.bytes.equals(source.bytes) || !sameIdentity(current.identity, source.identity)) fail('DEPLOY_DRIFT');
+  }
+}
+
+function createInlineProbe(sources) {
+  const snapshot = sources.find(source => source.name === 'deploy-sqlite-snapshot.js');
+  const semantics = sources.find(source => source.name === 'deploy-probe-semantics.js');
+  if (!snapshot || !semantics) fail('DEPLOY_DRIFT');
+  return [
+    "const fs=require('fs'),crypto=require('crypto'),path=require('path'),os=require('os'),Module=require('module');",
+    "const config=JSON.parse(Buffer.from(process.argv[1],'base64url').toString('utf8'));",
+    "process.env.TERRARIUM_HELPERS_ONLY='1';process.env.NOTES_DIR=config.notesDir;process.env.TZ=config.installationTimezone;process.env.TMPDIR='/tmp';",
+    "const {probeStartup}=require('./scripts/evergreen/startup-probe');",
+    "const {readMarker}=require('./lib/app-data-format-marker-core');",
+    "const {createBaselineMarkdownRenderer}=require('./scripts/evergreen/baseline-markdown-renderer');",
+    "const Database=require('better-sqlite3');",
+    `const HELPER_IMPORTS=${JSON.stringify(HELPER_IMPORTS)};`,
+    "function loadFixedHelper(encoded,name){const filename='/__gaia-deployment-runtime__/'+name;const helperModule=new Module(filename,module);helperModule.filename=filename;helperModule.paths=[];helperModule.require=specifier=>{if(HELPER_IMPORTS.includes(specifier))return require(specifier);throw Error('Unsupported fixed helper dependency');};helperModule._compile(Buffer.from(encoded,'base64').toString('utf8'),filename);return helperModule.exports;}",
+    `const {beginCommonSnapshot}=loadFixedHelper('${snapshot.bytes.toString('base64')}','${snapshot.name}');`,
+    `const {createSemanticEvidence}=loadFixedHelper('${semantics.bytes.toString('base64')}','${semantics.name}');`,
+    "const snapshot=beginCommonSnapshot({config,fsImpl:fs,pathImpl:path,osImpl:os});",
+    "const DatabaseImpl=function(file,options){if(!snapshot.isPrivateDatabase(file)||options?.readonly!==true||options?.fileMustExist!==true)throw Error('SQLite copy required');return new Database(file,options);};",
+    "let evidence;",
+    "try{",
+    "const marker=readMarker({stateDir:config.stateDir});",
+    "if(fs.readdirSync(config.stateDir).some(name=>name!=='app-data-format.json'))throw Error('pending or unknown marker state');",
+    "const result=probeStartup({...config,requireMarker:true,markerReader:()=>marker,renderMarkdown:createBaselineMarkdownRenderer(),DatabaseImpl,fsImpl:snapshot.fsImpl});",
+    "const semantic=createSemanticEvidence(result,marker,crypto);",
+    "evidence={proofVersion:semantic.proofVersion,readOnly:true,compatible:true,migrationRequired:false,pending:false,marker:'compatible',baseline:'compatible',database:'compatible',dataFormat:result.app_data_format_version,semanticHash:semantic.semanticHash};",
+    "snapshot.finish();",
+    "}finally{snapshot.close();}",
+    "process.stdout.write(JSON.stringify(evidence));"
+  ].join('');
+}
+
+function createProbe({ docker, probeInstallation, fsImpl = fsDefault }) {
+  const helperSources = probeInstallation ? null : RUNTIME_HELPERS.map(name => readRuntimeHelper(name, fsImpl));
+  const inlineProbe = helperSources ? createInlineProbe(helperSources) : null;
   return async function probe(request, render, identity) {
     if (probeInstallation) return compatibility(await probeInstallation({ request, render, identity }), identity);
     const app = render.services.app, env = app.environment || {};
@@ -34,16 +116,20 @@ function createProbe({ docker, probeInstallation }) {
     for (const target of [config.notesDir, config.stateDir, env.SENSOR_AUTHORITY_DIR]) {
       if (!mounts.some(volume => volume.target === target && volume.type === 'bind')) fail('DEPLOY_COMPATIBILITY');
     }
-      const args = ['run', '--rm', '--pull', 'never', '--read-only', '--network', 'none',
-        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', app.user, '--platform', identity.platform,
-        '--tmpfs', '/tmp:rw,nosuid,nodev,noexec,size=268435456,mode=1777'];
-      for (const volume of mounts) {
-        if (volume.type !== 'bind' || /[,\r\n]/.test(volume.source + volume.target)) fail('DEPLOY_PATH');
-        args.push('--mount', `type=bind,src=${volume.source},dst=${volume.target},readonly`);
-      }
-      args.push('--entrypoint', 'node', identity.ref, '-e', PROBE, Buffer.from(JSON.stringify(config)).toString('base64url'));
-      const evidence = JSON.parse(await docker(args));
-      return compatibility({ ...evidence, imageConfig: identity.config }, identity);
+    verifyRuntimeHelpers(helperSources, fsImpl);
+    const args = ['run', '--rm', '--pull', 'never', '--read-only', '--network', 'none',
+      '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--user', app.user, '--platform', identity.platform,
+      '--tmpfs', '/tmp:rw,nosuid,nodev,noexec,size=268435456,mode=1777'];
+    for (const volume of mounts) {
+      if (volume.type !== 'bind' || /[,\r\n]/.test(volume.source + volume.target)) fail('DEPLOY_PATH');
+      args.push('--mount', `type=bind,src=${volume.source},dst=${volume.target},readonly`);
+    }
+    args.push('--entrypoint', 'node', identity.ref, '-e', inlineProbe, Buffer.from(JSON.stringify(config)).toString('base64url'));
+    let output;
+    try { output = await docker(args); }
+    finally { verifyRuntimeHelpers(helperSources, fsImpl); }
+    const evidence = JSON.parse(output);
+    return compatibility({ ...evidence, imageConfig: identity.config }, identity);
   };
 }
 

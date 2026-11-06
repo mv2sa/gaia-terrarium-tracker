@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('path');
+const { projectAllocationStatus } = require('./source-allocation-guard');
 
 const SOURCE_CATEGORIES = new Set(['argument', 'local-state', 'remote', 'receipt', 'head', 'base', 'tree', 'review',
   'checks-unknown', 'checks-pending', 'checks-failed', 'protection', 'push', 'pr', 'merge', 'concurrent']);
@@ -20,8 +21,11 @@ const HOOK_CODES = new Set(['HOOK_MODE_UNSAFE', 'HOOK_MISSING', 'HOOK_DISABLED',
 const RELEASE_PREVIEW_STATES = new Set(['unknown', 'available', 'reserved-matching', 'collision', 'exists', 'unassessed']);
 const RELEASE_ACTIVITY = new Set(['unknown', 'active', 'unresolved', 'none-observed']);
 const RELEASE_NEXT_ACTIONS = new Set(['verify-existing', 'refresh-source', 'inspect-blockers', 'reserve']);
-const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1']);
+const ADMIN_CLASSES = new Set(['release-reservation-v1', 'project-closeout-v1', 'project-closeout-v2']);
 const ADMIN_COMPONENTS = ['sourceDigest', 'policyDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'];
+const PROJECT_CLOSEOUT_V2_COMPONENTS = [
+  'sourceDigest', 'policyDigest', 'checkerDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'
+];
 const READY_ERRORS = new Set([
   ...HOOK_CODES,
   'PREREQUISITE_GH_CLI_UNAVAILABLE', 'PREREQUISITE_GH_CLI_UNTRUSTED', 'PREREQUISITE_GH_CLI_CHANGED',
@@ -88,6 +92,56 @@ function sourceLifecycle(result, action) {
   return safe;
 }
 
+const RECOVERY_STATES = new Set(['not-started', 'predecessor-current', 'approval-consumed', 'consumed-before-transfer',
+  'consumption-uncertain', 'transfer-uncertain', 'transferred-before-intent', 'transferred-blocked',
+  'rejection-uncertain', 'intent-uncertain', 'intent-persisted', 'prepared', 'verified-current',
+  'verified-released', 'rejected-blocked', 'unknown-blocked', 'historical-noncurrent']);
+const RECOVERY_LOCK_STATES = new Set(['unverified', 'predecessor-current', 'successor-current', 'released', 'not-current', 'uncertain']);
+function recoveryLifecycle(result) {
+  const safe = {};
+  if (typeof result?.operationId === 'string' && /^[a-f0-9]{32}$/.test(result.operationId)) safe.operationId = result.operationId;
+  if (['verified', 'rejected', 'unknown'].includes(result?.outcome)) safe.outcome = result.outcome;
+  if (RECOVERY_LOCK_STATES.has(result?.lockState)) safe.lockState = result.lockState;
+  if (typeof result?.cleanupUncertain === 'boolean') safe.cleanupUncertain = result.cleanupUncertain;
+  const recovery = result?.recovery;
+  if (recovery && typeof recovery === 'object' && !Array.isArray(recovery)) {
+    const projected = {};
+    for (const key of ['intentId', 'planId', 'predecessorId', 'successorId']) {
+      if (typeof recovery[key] === 'string' && /^[a-f0-9]{32}$/.test(recovery[key]) && key !== 'planId' ||
+          key === 'planId' && typeof recovery[key] === 'string' && /^[a-f0-9]{64}$/.test(recovery[key])) projected[key] = recovery[key];
+    }
+    if (recovery.approvalConsumed === null || typeof recovery.approvalConsumed === 'boolean') projected.approvalConsumed = recovery.approvalConsumed;
+    if (RECOVERY_STATES.has(recovery.recoveryState)) projected.recoveryState = recovery.recoveryState;
+    if (RECOVERY_LOCK_STATES.has(recovery.lockState)) projected.lockState = recovery.lockState;
+    if (typeof recovery.cleanupUncertain === 'boolean') projected.cleanupUncertain = recovery.cleanupUncertain;
+    if (Object.keys(projected).length) safe.recovery = projected;
+  }
+  return safe;
+}
+function sourceRecoveryResult(result, action) {
+  if (action === 'source recovery-plan') {
+    if (result?.ok !== true || result.authority !== false || result.approvalRequired !== true || result.journalReadOnly !== true ||
+        !/^[a-f0-9]{64}$/.test(result.planId || '') || !/^[a-f0-9]{32}$/.test(result.intentId || '') ||
+        !Number.isSafeInteger(result.expiresAt) || result.expiresAt < 0) {
+      return { ok: false, code: 'DELIVERY_OPERATION_REFUSED', authority: false, approvalRequired: true, journalReadOnly: true };
+    }
+    return { ok: true, planId: result.planId, intentId: result.intentId, expiresAt: result.expiresAt,
+      authority: false, approvalRequired: true, journalReadOnly: true };
+  }
+  const lifecycle = recoveryLifecycle(result);
+  const recovery = lifecycle.recovery;
+  const ok = result?.ok === true && result.releaseHandoffBlocked !== true && result.pushed === true &&
+    result.mutated === true && result.outcome === 'verified' && result.lockState === 'released' &&
+    result.cleanupUncertain === false && recovery?.approvalConsumed === true &&
+    recovery.recoveryState === 'verified-released' && recovery.lockState === 'released' && recovery.cleanupUncertain === false;
+  const safe = { ok, ...lifecycle };
+  if (!ok) {
+    safe.code = 'DELIVERY_OPERATION_REFUSED';
+    if (SOURCE_CATEGORIES.has(result?.error?.category)) safe.error = { category: result.error.category };
+  }
+  return safe;
+}
+
 const SOURCE_PHASES = new Set(['created', 'authorized', 'intent', 'response', 'verification', 'terminal']);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isOperationId = value => typeof value === 'string' && value.length === 32 && /^[a-f0-9]{32}$/.test(value);
@@ -142,7 +196,11 @@ function observationalResult(result, action) {
     if (!summary || ids.has(summary.operationId)) return refusal;
     ids.add(summary.operationId); operations.push(summary);
   }
-  return { ok: true, ...flags, operations };
+  const allocationDescriptor = Object.getOwnPropertyDescriptor(result, 'allocationGuard');
+  const allocationGuard = allocationDescriptor && Object.hasOwn(allocationDescriptor, 'value')
+    ? projectAllocationStatus(allocationDescriptor.value) : null;
+  if (allocationDescriptor && (!allocationDescriptor.enumerable || !allocationGuard)) return refusal;
+  return { ok: true, ...flags, operations, ...(allocationGuard ? { allocationGuard } : {}) };
 }
 
 function coordinatorDiagnostics(result) {
@@ -607,6 +665,34 @@ function adminValidationResult(result) {
     fullRun: false, receiptPublished: false };
   if (!isRecord(result) || result.ok !== true || !isRecord(result.evidence)) return refusal;
   const evidence = result.evidence;
+  if (evidence.kind === 'project-closeout-v2-evidence') {
+    try { require('./project-closeout-store').validateEvidenceSchema(evidence); }
+    catch (_) { return refusal; }
+    return {
+      ok: true,
+      readOnly: false,
+      authority: false,
+      fullRun: false,
+      receiptPublished: false,
+      acceptanceClass: evidence.acceptanceClass,
+      evidenceId: evidence.evidenceId,
+      qualificationId: evidence.qualificationId,
+      validationRunId: evidence.validationRunId,
+      repository: evidence.repository,
+      head: evidence.head,
+      tree: evidence.tree,
+      comparisonBase: evidence.comparisonBase,
+      fingerprint: evidence.fingerprint,
+      componentDigests: Object.fromEntries(PROJECT_CLOSEOUT_V2_COMPONENTS.map(key =>
+        [key, evidence.componentDigests[key]])),
+      changedPaths: [...evidence.classification.changedPaths],
+      outcome: 'documentation-only-validated',
+      boot: evidence.boot,
+      startedAt: evidence.times.startedAt,
+      expiresAt: evidence.times.expiresAt,
+      commandCount: evidence.commands.length
+    };
+  }
   try {
     require('./admin-store').validateEvidenceSchema(evidence);
   } catch (_) { return refusal; }
@@ -631,6 +717,7 @@ function safeResult(result, action) {
   if (action === 'admin anchor-export' || action === 'admin anchor-import') return adminAnchorResult(result, action);
   if (action === 'admin validate') return adminValidationResult(result);
   if (action === 'source status' || action === 'source reconcile') return observationalResult(result, action);
+  if (action === 'source recovery-plan' || action === 'source recover-push') return sourceRecoveryResult(result, action);
   if (!result || (action === 'doctor' ? result.success !== true : result.ok !== true)) {
     const safe = { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
     if (action.startsWith('source ') && SOURCE_CATEGORIES.has(result?.error?.category)) {

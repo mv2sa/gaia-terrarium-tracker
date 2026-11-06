@@ -1,9 +1,15 @@
 'use strict';
 
+jest.mock('child_process', () => {
+  const actual = jest.requireActual('child_process');
+  return { ...actual, spawn: jest.fn() };
+});
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 const {
   ADMIN_CLASSES,
   ADMIN_SNAPSHOT_MODES,
@@ -14,7 +20,8 @@ const {
   buildAdminProfileBinding,
   validateAdminProfileBinding,
   validateAdminProfileReport,
-  executeAdminProfile
+  executeAdminProfile,
+  signalBoundSpawn
 } = require('../scripts/local-ci/admin-profile');
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -95,6 +102,26 @@ describe('delivery-admin-profile', () => {
     }, { acceptanceClass: 'release-reservation-v1', candidate })).toThrow(/component binding/);
   });
 
+  test('signalBoundSpawn preserves executable, args, and caller options while replacing untrusted signal', () => {
+    spawn.mockReset();
+    const controlledSignal = new AbortController().signal;
+    const untrustedSignal = new AbortController().signal;
+    const child = { syntheticChild: true };
+    const args = ['--fixed-argument', 'value'];
+    const options = { cwd: '/synthetic/worktree', env: { PATH: '/usr/bin:/bin' }, signal: untrustedSignal, stdio: 'pipe' };
+    const original = { ...options, env: options.env };
+    spawn.mockReturnValue(child);
+
+    expect(signalBoundSpawn(controlledSignal)('/synthetic/node', args, options)).toBe(child);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(spawn).toHaveBeenCalledWith('/synthetic/node', args, { ...options, signal: controlledSignal });
+    const received = spawn.mock.calls[0][2];
+    expect(received.signal).toBe(controlledSignal);
+    expect(received.env).toBe(options.env);
+    expect(options).toEqual(original);
+    expect(options.signal).toBe(untrustedSignal);
+  });
+
   test('validates every successful ordered outcome and refuses incomplete or failed profiles', () => {
     const binding = bindingFor();
     const report = successfulReport(binding);
@@ -126,12 +153,23 @@ describe('delivery-admin-profile', () => {
     test('executes only bound fixed commands and retains ordered exit outcomes', async () => {
       const binding = bindingFor();
       const executed = [];
-      const runCommandImpl = async command => {
+      const controlledSignal = new AbortController().signal, callerSignal = new AbortController().signal;
+      const callerOptions = { cwd: '/synthetic/admin', env: { PATH: '/usr/bin:/bin' }, signal: callerSignal, stdio: 'pipe' };
+      const spawnedChild = { syntheticChild: true };
+      spawn.mockReset(); spawn.mockReturnValue(spawnedChild);
+      const spawnResults = [];
+      const runCommandImpl = async (command, options) => {
         executed.push(command.id);
+        spawnResults.push(options.spawnImpl('/synthetic/admin-bin', ['--command', command.id], callerOptions));
         return { id: command.id, status: 'pass', exitCode: 0, signal: null, durationMs: 9 };
       };
-      const report = await executeAdminProfile({ binding, cwd, baseEnv: { PATH: '/usr/bin:/bin' }, runCommandImpl });
+      const report = await executeAdminProfile({ binding, cwd, baseEnv: { PATH: '/usr/bin:/bin' }, signal: controlledSignal, runCommandImpl });
       expect(executed).toEqual(adminProfileCommands(binding.acceptanceClass).map(command => command.id));
+      expect(spawnResults).toEqual(Array(executed.length).fill(spawnedChild));
+      expect(spawn).toHaveBeenCalledTimes(executed.length);
+      expect(spawn.mock.calls[0]).toEqual(['/synthetic/admin-bin', ['--command', executed[0]], { ...callerOptions, signal: controlledSignal }]);
+      expect(callerOptions.signal).not.toBe(controlledSignal);
+      expect(callerOptions.env).toEqual({ PATH: '/usr/bin:/bin' });
       expect(report.results).toEqual(successfulReport(binding).results.map(result => ({ ...result, durationMs: 9 })));
       expect(report.fullRun).toBe(false);
       expect(report.receiptPublished).toBe(false);

@@ -59,6 +59,36 @@ function privateFile(file, io = fs) {
       io.realpathSync(file) !== file) refuse('file');
   return file;
 }
+function privateFileIdentity(file, maxBytes, io = fs) {
+  privateParent(file, io);
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) refuse('argument');
+  const before = io.lstatSync(file, { bigint: true });
+  const mode = Number(before.mode & 0o7777n);
+  if (!before.isFile() || before.isSymbolicLink() || before.uid !== BigInt(process.getuid()) ||
+      mode !== 0o600 || before.nlink !== 1n || before.size < 1n || before.size > BigInt(maxBytes) ||
+      io.realpathSync(file) !== file) refuse('file');
+  const fd = io.openSync(file, io.constants.O_RDONLY | io.constants.O_NOFOLLOW);
+  try {
+    const opened = io.fstatSync(fd, { bigint: true });
+    const stable = stat => stat.dev === before.dev && stat.ino === before.ino && stat.uid === before.uid &&
+      stat.mode === before.mode && stat.nlink === before.nlink && stat.size === before.size &&
+      stat.mtimeNs === before.mtimeNs && stat.ctimeNs === before.ctimeNs;
+    if (!opened.isFile() || !stable(opened)) refuse('file');
+    const bytes = Buffer.alloc(Number(opened.size));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = io.readSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (!count) refuse('file');
+      offset += count;
+    }
+    const after = io.fstatSync(fd, { bigint: true });
+    const pathAfter = io.lstatSync(file, { bigint: true });
+    if (!stable(after) || !stable(pathAfter) || io.realpathSync(file) !== file) refuse('file');
+    return { path: file, device: before.dev.toString(), inode: before.ino.toString(), uid: Number(before.uid),
+      mode, nlink: Number(before.nlink), size: Number(before.size), mtimeNs: before.mtimeNs.toString(),
+      ctimeNs: before.ctimeNs.toString(), sha256: require('crypto').createHash('sha256').update(bytes).digest('hex') };
+  } finally { io.closeSync(fd); }
+}
 function outputPath(file, io = fs) { privateParent(file, io); if (io.existsSync(file)) refuse('file'); return file; }
 function workspacePath(file, io = fs) {
   if (!path.isAbsolute(file) || path.normalize(file) !== file) refuse('path');
@@ -240,7 +270,7 @@ function issueDisposition(value) {
 }
 
 module.exports = {
-  INPUT_ISSUES, refuse, root, privateParent, readPrivate, privateFile, outputPath, workspacePath, savePrivate, privateStateDir, operationId, evidenceId, adminClass, pin, ref, sourceAck, localReview, bindLocalReview,
+  INPUT_ISSUES, refuse, root, privateParent, readPrivate, privateFile, privateFileIdentity, outputPath, workspacePath, savePrivate, privateStateDir, operationId, evidenceId, adminClass, pin, ref, sourceAck, localReview, bindLocalReview,
   binding, approval, deployAck, bindDeploymentReview, bindDeploymentAuthorization, request, releaseRequest, releasePreviewRequest,
   reviewIdentities, issueDisposition
 };

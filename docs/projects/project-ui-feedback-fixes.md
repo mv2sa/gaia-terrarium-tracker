@@ -1,12 +1,12 @@
 ---
 project: "UI Feedback Fixes"
 description: "Responsive UI corrections, genuine 24-hour Overview means, and calmer lifecycle behavior."
-status: active
-availability: "partial"
-availability_note: "UI/lifecycle and 24-hour summaries have focused evidence; exact integrated acceptance and deployment remain pending."
-current: "Historical-mean fixture repairs pass; full four-worker smoke diagnostics and exact-tree review precede the next acceptance run."
-next: "Complete smoke qualification and the bounded fixture review, rerun the exact full gate, then bind commit identity and deliver the release."
-updated: "2026-11-03"
+status: complete
+availability: "current"
+availability_note: "Reviewed UI/lifecycle and genuine 24-hour summaries are deployed in 3.16.18; physical Owner acceptance remains separate."
+current: "3.16.18 and backward proof remain verified; the preserved maintenance closeout is integrated after source recovery and needs fresh acceptance."
+next: "Publish the freshly accepted integrated closeout and retire only owned, merged lanes; preserve physical Owner acceptance and unrelated work separately."
+updated: "2026-11-05"
 ---
 
 # UI Feedback Fixes
@@ -472,3 +472,191 @@ No sensor schema migration, data rewriting, Pi/hardware activation, AI/provider 
 form-grid redesign, general setup-validation cache unification, host/client fork or configuration
 change. Preserve all unrelated project and operational holds. Capture only synthetic/public-safe
 fixtures and sanitized delivery evidence, never private screenshots or raw care records in Git.
+
+## Accepted source and operational delivery — 2026-11-04
+
+This append supersedes the pending-state narration above without rewriting its historical bytes.
+UF-02, UF-03 and UF-04 meet integrated acceptance; UF-05 is complete. UF-06 has verified source,
+reservation, publication and app-only runtime delivery, with fresh backward evidence and the final
+administrative handoff recorded separately below. Physical Owner acceptance is not inferred.
+
+### Exact acceptance and independent identity review
+
+- The final authoritative `npm run ci:all` exits 0: all **43 commands pass**, run
+  `46956f77-a62b-4702-96e9-d2f5f14c7509`, fingerprint
+  `326d1f6ab5f521a88c4c8abfae8f74516e9622fcdf09b3e28b3ed26d702e8eb8`.
+- Accepted tree `7d47707b5c089b8f78eaa6541c5f8226023e797e` has comparison base
+  `8614c0b0c3c653dba3f6e95b94b30a084615dae6`. Receipt bytes remain unchanged at SHA-256
+  `f9cde2e0803e4cfb46beeb878ac65fef8d5b9f1e8cd87430ea9cad4ff62f4c39`; cleanup is confirmed clean.
+- All **19,240 Node cases** and strict/expanded coverage policies pass. Smoke has **338 passes**
+  and one unchanged skip. The other three browser commands pass. All four blocking visual commands
+  complete **49/49 native cases and 280 comparisons**. No thresholds, inventories or safety guards
+  are waived; the earlier failed runs remain documented above.
+- The 117-path source commit `4d65eff6db97b8d9587ab023390c8264f92aac3e` contains that exact tree.
+  Fresh independent commit-bound review confirms the tree, parent, receipt, full outcomes and identity.
+  Actual terminal review text and provenance are retained privately, without invented code-host approval.
+
+### Source, reservation and published identity
+
+- Source PR **#1036** merges as
+  `fbf2af6ad89fcf039bec4514784f33790823532a`, retaining the exact accepted tree and single base parent.
+  Source operation `4b9b02d9680c1bb6208d3640a353d9c8` is verified, with release handoff unblocked.
+- Reservation PR **#1037** merges as
+  `6a181a178cc0fcb4dda4c0ddcee51a4ed59c4fcd`, with tree
+  `aff2d2c34c1081dc043c7157e6a8e08b43f1e45b` and the application squash as its single parent.
+  Only one canonical 3.16.18 reservation is appended; prior ledger bytes are unchanged. Its eight-command
+  `release-reservation-v1` acceptance and fresh independent head review pass. Verified reservation
+  merge operation `9e1a8e972062b799b1c116f3cee56788` is the closeout predecessor.
+- The Owner authorizes the scoped `local-independent-v1` train assurance because the branch-policy
+  lookup returns 403: no required GitHub approvals, CODEOWNERS or check contexts are declared.
+  Fresh exact-head reviews, applicable local gates and any returned server requirements remain binding.
+- The official non-publishing amd64/arm64 OCI rehearsal passes and cleans its disposable output.
+  The unchanged dual-publication script then publishes and verifies **3.16.18** in both internal GHCR
+  namespaces, application revision `fbf2af6ad89fcf039bec4514784f33790823532a`, data format **2**.
+  Both indexes have digest
+  `sha256:ced9e8baa970d4be97e37bc49a40d2777a1b38a623ea280f0c7102e4f9444cd4`; the amd64 child is
+  `sha256:1b909e69c25385f0e57bb94bdcb25c828d780a55866cf20f5cdf0a344d09172b`.
+
+### App-only rollout and preserved boundaries
+
+The initial Gaia-namespace plan is retained unapproved: publication in both namespaces does not lift
+the namespace-cutover hold. A fresh request/state directory and plan retain the existing historical
+namespace. Exact immutable target availability is established locally before planning; no reference,
+policy or planner bypass is used.
+
+The replacement plan `a1a48b834bee545275c7f735eb4c1e6be81419f0f2a441b6c9cfe0aefddaa4e2` binds
+implementation `aab8f20afe02e8d94728a4a648e93deaf59f574bd2469698b6c5e23e0d75fae4`, nine existing
+mount roles, the unchanged non-image envelope and read-only compatible source/target format-2 probes.
+No migration or pending marker is present. Independent exact-plan review approves; official approval,
+app-only apply and verification all succeed. The parent independently reruns `deploy verify` and checks
+the version endpoint and container: **3.16.18**, exact application revision above, format **2**, healthy,
+zero restarts, user `10001:10001`, and the historical namespace at the published immutable index.
+Only the app is recreated; existing configuration, mount boundaries and network/MTU remain bound.
+
+The explicitly disposable restore sandbox is retired only after Owner authorization, graceful-stop
+failure and separately authorized SIGKILL. Its three distinct bind-directory identities pass preservation
+checks; no volume, bind-data or image deletion command is issued. Its old image is absent in the
+post-check, and prior image presence was not established: no claim of image preservation is made.
+Production remains uniquely selected. Private qualified retirement evidence retains this caveat.
+
+No data rewrite, hardware/AI activation, signing, enrollment, backup-policy change, namespace migration
+or unrelated operational hold lift is included. Physical mobile/desktop presentation and return/resume
+checks remain Owner acceptance, separate from synthetic tests and runtime health.
+
+### Fresh backward evidence and closeout limits
+
+After successful apply and verification, the Owner explicitly authorizes creating an unused,
+30-minute rollback token because the supported post-deployment backward-probe command also grants
+that scoped capability. A fresh independent `image-rollback-app` review binds the same exact plan
+and implementation, distinct from the earlier app-only review. Official `deploy approve` succeeds:
+the prior 3.16.17 source image reads the current target's mounted state compatibly, read-only,
+without migration or pending markers, format **2**, state hash
+`d9625da852aa2df5a7a3d12d31e359f8abad3483d67adff96cc2360309b83e87`.
+The authorization is unused and expires at `2026-11-04T08:41:03.303Z`; the deployment journal remains
+verified. No recover, rollback, restore or second restart is run. This proves fresh backward
+compatibility, not an exercised rollback drill or data-restoration outcome.
+
+| Final milestone | Evidence state |
+| --- | --- |
+| UF-01 Contracts and isolation | Complete; approved scope and operational holds preserved. |
+| UF-02 Responsive presentation | Complete; focused geometry, independent review and blocking visuals pass. |
+| UF-03 Historical Overview means | Complete; causal numerical/lifecycle proofs and full acceptance pass. |
+| UF-04 Calmer lifecycle | Complete; idle/first-run causal proofs and integrated acceptance pass. |
+| UF-05 Integrated acceptance | Complete; exact 43-command receipt and commit-bound review retained. |
+| UF-06 Delivery | Complete; merged source/reservation, immutable publication, verified app-only rollout and fresh backward proof. |
+
+The append-only tracker closeout and generated index use the existing bounded acceptance policy
+while eligible; if its real window expires, normal full-gate acceptance is required instead. No
+timestamp reset, class expansion or mixed-change waiver is permitted. Final lane retirement follows
+the verified closeout merge, removing only provably merged, clean, owned artifacts. Preserve unrelated
+primary-checkout edits, private validation/review records and the deliberately retained orphan
+diagnostic snapshot. A local squash branch that cannot be removed without forcing is retained for
+the Owner rather than rewritten merely for tidiness. These cleanup limits and physical Owner checks
+do not reopen the delivered implementation or authorize unrelated work.
+
+### Closeout acceptance fallback and bounded fixture authorization
+
+The attempted administrative closeout refuses without retaining a specific public reason. Read-only
+classification accepts its two-document scope and preserved history; that does not establish which
+eligibility/profile condition refused. The administrative window subsequently expires. No timestamp
+reset, special receipt, check waiver or class expansion is used: normal exact full-gate acceptance
+is required for the outgoing closeout.
+
+The first fallback stops on two new legacy-repository PR URLs in this appended evidence. Their PR
+numbers and complete source identities are retained above without those new URLs; the unchanged
+rename inventory passes. A subsequent full run fails one unchanged yield-span timing case at
+253.93ms against its strict 250ms limit. Focused diagnostics pass; the threshold and source remain
+unchanged. The next full run passes all 19,240 Node cases but fails one unchanged frontend account
+test before its unload-protection assertions, while preparing the real passkey review step.
+
+Independent diagnosis identifies the real lazy WebAuthn import within the default one-second review
+assertion window as a leading explanation, not a proven failed-run root cause. It also confirms that
+success-only restoration leaves WebAuthn globals modified if an assertion fails early. The Owner
+explicitly authorizes a narrow **test-fixture** repair: await the real import, restore original property
+descriptors unconditionally, and retain every real grant/deferred-mutation/reconciliation/security
+assertion and existing timeout. No production authentication, vendor, account policy, coverage limit,
+timer budget, worker policy or gate change is authorized.
+
+This adds only the named account test's synchronization/cleanup to the documentation closeout.
+It requires independent implemented-delta review, the unchanged frontend coverage gate and fresh
+normal exact-candidate full acceptance before publication. Earlier application acceptance and valid
+deployment evidence remain retained, but passing portions of failed closeout runs are not combined
+into a new receipt. No new application rollout follows from this test-only maintenance.
+
+The authorized account-fixture repair receives independent implemented-delta approval and passes the
+parent's unchanged frontend coverage gate: 199 files, 3,566 tests, 95.18% statements, 88.51% branches,
+97.13% functions and 98.19% lines. A subsequent full run also passes that frontend gate, but two
+different unchanged Node cases fail: a whole-test restore deadline and a generic unsuccessful
+synthetic coordinator result. The complete files pass independently; neither the slow restore
+phase nor the coordinator's original internal error was retained. No infrastructure fault or further
+product defect is inferred from those diagnostics.
+
+The Owner separately authorizes targeted **failure evidence only** in those two test fixtures:
+sanitized coordinator outcome/category fields and the last synthetic restore phase with elapsed
+timing. Every existing safety assertion, deadline, launcher, production path and gate rule must remain
+unchanged. No secret-bearing error, environment, request, archive, care record or arbitrary runtime
+object may enter those diagnostics, and timed-out work must not emit late fixture logs after teardown.
+Independent review and focused checks precede one instrumented normal full run. These diagnostic
+additions do not prove a root cause or constitute acceptance; only a complete exact run can do that.
+
+The parent reconciles both diagnostic implementations and passes all **122 cases** across the two
+files. Restore output is capped, phase names are allowlisted, late callbacks are fenced, and the
+original conflict-creating write and every safety assertion remain intact. The coordinator's original
+success assertion is unchanged; a privacy canary rejects raw error text, paths, tokens and arbitrary
+command identities. Hygiene, lint, size, complexity, dead-code, rename and documentation checks pass
+without changing baselines or budgets. Independent implemented-delta review and the instrumented
+exact full gate remain publication prerequisites for this frozen maintenance candidate.
+
+### Preserved closeout integrated after source recovery — 2026-11-05
+
+The maintenance checkpoint `886e867dbf55465d6e2152d2c2845d3aa07175ed`, tree
+`715d5a232d7243c2ad14e191b1d5cea2db3192fb`, subsequently passes its full 43-command gate and independent
+receipt-bound review. Its normal push is refused before publication because an unrelated ambiguous
+PUSH retains repository/base coordination. Those accepted UI artifacts remain preserved; no retry,
+alternate journal, old-command replay or lock clearing is used to bypass that dependency.
+
+The separately authorized [Source Push Recovery](project-source-push-recovery.md) project implements,
+tests and independently reviews a bounded capability before requesting distinct exact-operation
+approval. The approved live successor completes with verified outcome and released coordination,
+while both predecessor raw files and their metadata remain unchanged. The prior remote outcome stays
+unknown. Normal tooling PR **#1039** then merges as
+`c782db4b5b738d40bae6653fcf04d119ca92c95f`; its actual tree and single parent match its accepted pin.
+
+The Owner confirms reusing this clean UI checkout on a **new** closeout branch. The original branch,
+commit and historical evidence are retained, including a verified Git bundle. The accepted five-file
+patch is applied without committing onto the published tooling base. All three test files and the UI
+tracker initially match the preserved checkpoint byte-for-byte; the generated project index retains
+both the recovery project and the deployed UI closeout. No production UI or backend source changes.
+
+The original closeout acceptance remains historical because the comparison base and delivery policy
+have changed. The new integrated candidate requires the unchanged full gate, independent review and
+fresh receipt-bound source delivery before publication. These records are finalized with this
+already-required integrated acceptance rather than starting another cycle solely for post-run
+metrics. The three fixture repairs retain their original assertions, synthetic conflict write,
+timeouts, diagnostic privacy bounds and teardown ownership.
+
+Application revision, immutable image, mounted data, backward evidence and historical image namespace
+remain those of delivered **3.16.18** above. No new image publication, deployment, rollback, restore,
+restart, migration or physical acceptance is claimed by this test/documentation maintenance. The
+resident-save-order checkpoint, unrelated project holds, primary loading-splash edit, stash, retained
+backups and deliberately preserved diagnostic snapshot remain outside this integration.

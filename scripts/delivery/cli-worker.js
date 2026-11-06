@@ -14,6 +14,35 @@ function historicalAdminRemote(options, dependencies, signal) {
   });
 }
 
+function projectCloseoutRemote(options, dependencies, signal) {
+  if (typeof dependencies.createProjectCloseoutRemoteImpl === 'function') {
+    return dependencies.createProjectCloseoutRemoteImpl({ cwd: options.cwd, signal });
+  }
+  const createReadonlyRemote = dependencies.createReadonlyRemote || require('./readonly-remote').createReadonlyRemote;
+  return createReadonlyRemote({ cwd: options.cwd, signal, home: process.env.HOME });
+}
+
+const RECOVERY_FILE_KEYS = ['path', 'device', 'inode', 'uid', 'mode', 'nlink', 'size', 'mtimeNs', 'ctimeNs', 'sha256'];
+function validRecoveryFile(value, limit, uid) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).sort().join(',') === [...RECOVERY_FILE_KEYS].sort().join(',') &&
+    typeof value.path === 'string' && require('path').isAbsolute(value.path) && require('path').normalize(value.path) === value.path &&
+    /^(?:0|[1-9][0-9]{0,31})$/.test(value.device) && /^[1-9][0-9]{0,31}$/.test(value.inode) &&
+    value.uid === uid && value.mode === 0o600 && value.nlink === 1 && Number.isSafeInteger(value.size) &&
+    value.size > 0 && value.size <= limit && /^(?:0|[1-9][0-9]{0,31})$/.test(value.mtimeNs) &&
+    /^(?:0|[1-9][0-9]{0,31})$/.test(value.ctimeNs) && /^[a-f0-9]{64}$/.test(value.sha256);
+}
+function validRecoveryOptions(options) {
+  const allowed = ['cwd', 'planPath', 'planInput', 'approvalPath', 'approvalInput', 'reviewAssertions'];
+  const expected = ['cwd', 'planPath', 'planInput', 'approvalPath', 'approvalInput',
+    ...(Object.hasOwn(options, 'reviewAssertions') ? ['reviewAssertions'] : [])].sort().join(',');
+  return Object.keys(options).every(key => allowed.includes(key)) && Object.keys(options).sort().join(',') === expected &&
+    options.cwd === process.cwd() && options.planPath === options.planInput?.path &&
+    options.approvalPath === options.approvalInput?.path &&
+    validRecoveryFile(options.planInput, 262144, process.getuid()) &&
+    validRecoveryFile(options.approvalInput, 16384, process.getuid());
+}
+
 // Private fixed coordinator child: command output never enters terminal JSON.
 function installWorker(channel = process, dependencies = {}) {
   const controller = new AbortController();
@@ -69,7 +98,8 @@ function installWorker(channel = process, dependencies = {}) {
            !['cwd', 'scratchParent', 'hookDisabled', 'reviewAssertions'].includes(key) ||
            key === 'hookDisabled' && typeof message.options[key] !== 'boolean'))
          || (message.action === 'admin' && message.method !== 'validate')
-        || (message.action === 'source' && !['inspect', 'push', 'pr', 'merge', 'status', 'reconcile'].includes(message.method))) return fail();
+         || (message.action === 'source' && !['inspect', 'push', 'pr', 'merge', 'status', 'reconcile', 'recoverPush'].includes(message.method))
+         || (message.action === 'source' && message.method === 'recoverPush' && !validRecoveryOptions(message.options))) return fail();
     let validAssertions;
     if (Object.hasOwn(message.options, 'reviewAssertions')) {
       try {
@@ -115,23 +145,39 @@ function installWorker(channel = process, dependencies = {}) {
             : { ok: false, ...diagnostics };
         }
         if (message.action === 'admin') {
-          const { ADMIN_CLASSES } = require('./admin-change-policy');
-          const allowed = ['cwd', 'acceptanceClass', 'anchorId', 'predecessorOperationId', 'scratchParent', 'reviewAssertions'];
+          const { ADMIN_CLASSES, PROJECT_CLOSEOUT_V2_CLASS } = require('./admin-change-policy');
+          const closeoutV2 = message.options.acceptanceClass === PROJECT_CLOSEOUT_V2_CLASS;
+          const allowed = ['cwd', 'acceptanceClass', 'scratchParent', 'reviewAssertions',
+            ...(closeoutV2 ? [] : ['anchorId', 'predecessorOperationId'])];
           if (Object.keys(message.options).some(key => !allowed.includes(key)) ||
-              !ADMIN_CLASSES.includes(message.options.acceptanceClass) || typeof message.options.anchorId !== 'string' ||
-              !/^[a-f0-9]{64}$/.test(message.options.anchorId) ||
-              (message.options.predecessorOperationId !== undefined && !/^[a-f0-9]{32}$/.test(message.options.predecessorOperationId))) {
+              !ADMIN_CLASSES.includes(message.options.acceptanceClass) ||
+              (closeoutV2 ? Object.hasOwn(message.options, 'anchorId') || Object.hasOwn(message.options, 'predecessorOperationId')
+                : typeof message.options.anchorId !== 'string' || !/^[a-f0-9]{64}$/.test(message.options.anchorId) ||
+                  message.options.predecessorOperationId !== undefined && !/^[a-f0-9]{32}$/.test(message.options.predecessorOperationId))) {
             throw new Error('Invalid administrative validation frame.');
           }
-          const validateAdminCandidate = dependencies.validateAdminCandidate || require('./admin-acceptance').validateAdminCandidate;
           const { reviewAssertions: _, ...adminOptions } = message.options;
-          const readRemote = adminOptions.predecessorOperationId
-            ? historicalAdminRemote(adminOptions, dependencies, supervision.signal) : undefined;
-          const result = await validateAdminCandidate({ ...adminOptions, signal: supervision.signal, env: process.env,
-            ...(readRemote ? { readRemote } : {}) });
+          let result;
+          if (closeoutV2) {
+            const validateProjectCloseoutCandidate = dependencies.validateProjectCloseoutCandidate ||
+              require('./project-closeout-acceptance').validateProjectCloseoutCandidate;
+            const readRemote = projectCloseoutRemote(adminOptions, dependencies, supervision.signal);
+            result = await validateProjectCloseoutCandidate({ ...adminOptions, signal: supervision.signal,
+              env: process.env, readRemote,
+              ...(dependencies.captureProjectCloseoutCandidateImpl
+                ? { captureCandidateImpl: dependencies.captureProjectCloseoutCandidateImpl } : {}) });
+          } else {
+            const validateAdminCandidate = dependencies.validateAdminCandidate || require('./admin-acceptance').validateAdminCandidate;
+            const readRemote = adminOptions.predecessorOperationId
+              ? historicalAdminRemote(adminOptions, dependencies, supervision.signal) : undefined;
+            result = await validateAdminCandidate({ ...adminOptions, signal: supervision.signal, env: process.env,
+              ...(readRemote ? { readRemote } : {}) });
+          }
           let evidence = result?.evidence;
           if (!evidence && typeof result?.evidenceId === 'string' && /^[a-f0-9]{64}$/.test(result.evidenceId)) {
-            evidence = require('./admin-store').createAdminStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId);
+            evidence = closeoutV2
+              ? require('./project-closeout-store').createProjectCloseoutStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId)
+              : require('./admin-store').createAdminStore({ cwd: adminOptions.cwd }).readEvidence(result.evidenceId);
           }
           if (!evidence) return { ok: false };
           return { ok: true, evidence };

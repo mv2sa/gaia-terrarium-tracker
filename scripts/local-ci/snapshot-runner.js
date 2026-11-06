@@ -6,9 +6,22 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 
+const SNAPSHOT_CHILD_UMASK = 0o022;
+const PROJECT_CLOSEOUT_V2_MODE = 'admin-project-closeout-v2';
+
 async function execute(mode) {
+  const callerUmask = process.umask();
+  process.umask(SNAPSHOT_CHILD_UMASK);
+  try { return await executeWithMode(mode); }
+  finally { process.umask(callerUmask); }
+}
+
+async function executeWithMode(mode) {
   const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
-  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode) throw new Error('Invalid snapshot runner mode.');
+  const projectCloseoutV2Mode = mode === PROJECT_CLOSEOUT_V2_MODE;
+  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode && !projectCloseoutV2Mode) {
+    throw new Error('Invalid snapshot runner mode.');
+  }
   const { STAGE_ORDER, ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   if (mode === 'inspect') return { commands };
@@ -39,6 +52,22 @@ async function execute(mode) {
       throw new Error('Administrative snapshot source or comparison base changed.');
     }
     return executeAdminProfile({ binding: profile, cwd, baseEnv: { ...process.env } });
+  }
+  if (projectCloseoutV2Mode) {
+    const bindingPath = path.join(path.dirname(cwd), 'project-closeout-v2-binding.json');
+    if (process.env.EX02_PROJECT_CLOSEOUT_V2_BINDING !== bindingPath) {
+      throw new Error('Missing project closeout v2 snapshot binding.');
+    }
+    const { readProjectCloseoutBinding, executeProjectCloseoutProfile } = require('../delivery/project-closeout-profile');
+    const { sourceIdentity, git } = require('./candidate-inputs');
+    const binding = readProjectCloseoutBinding({ cwd, mode, file: bindingPath });
+    const actual = sourceIdentity(cwd);
+    if (actual.candidateTree !== binding.tree || actual.sourceDigest !== binding.componentDigests.sourceDigest ||
+        git(cwd, ['rev-parse', '--verify', 'origin/master']).trim() !== binding.comparisonBase ||
+        git(cwd, ['rev-parse', '--verify', 'HEAD']).trim() !== binding.comparisonBase) {
+      throw new Error('Project closeout v2 snapshot source or comparison base changed.');
+    }
+    return executeProjectCloseoutProfile({ binding, cwd, baseEnv: { ...process.env } });
   }
   const { runLanes, laneTmpDir } = require('./lane-runner');
   const { prepareScratch, cleanVisionBasetemp, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
@@ -133,7 +162,8 @@ if (require.main === module) {
     // Detailed command output is already inherited; protocol diagnostics do not
     // serialize exception paths or arbitrary provider/environment content.
     process.exitCode = 1;
-    if (['run', 'delivery-preflight', 'delivery-ready', 'admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(process.argv[2])) terminateGroup();
+      if (['run', 'delivery-preflight', 'delivery-ready', 'admin-release-reservation-v1',
+        'admin-project-closeout-v1', PROJECT_CLOSEOUT_V2_MODE].includes(process.argv[2])) terminateGroup();
   };
   process.stdout.on('error', fail);
   process.stderr.on('error', fail);
@@ -151,4 +181,4 @@ if (require.main === module) {
   }).then(result => fs.writeFileSync(3, JSON.stringify(result))).catch(fail);
 }
 
-module.exports = { execute };
+module.exports = { execute, SNAPSHOT_CHILD_UMASK, PROJECT_CLOSEOUT_V2_MODE };

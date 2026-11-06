@@ -30,7 +30,7 @@ engine('opt-in disposable real application engine acceptance', () => {
     expect(result).toMatchObject({ ok: true });
     expect(item.probes).toBe(2);
     for (const proof of Object.values(result.plan.compatibility)) expect(proof).toMatchObject({
-      readOnly: true, compatible: true, migrationRequired: false, pending: false,
+      proofVersion: 2, readOnly: true, compatible: true, migrationRequired: false, pending: false,
       marker: 'compatible', baseline: 'compatible', database: 'compatible', dataFormat: 2
     });
     expect(fs.readFileSync(item.envFile)).toEqual(item.before);

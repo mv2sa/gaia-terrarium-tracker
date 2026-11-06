@@ -6,7 +6,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
-const { resolveGateToolset, captureToolset, browserInputs, pythonInputs } = require('../scripts/local-ci/toolchain-inputs');
+const { resolveGateToolset, captureToolset, browserInputs, pythonInputs, runtimeInputs } = require('../scripts/local-ci/toolchain-inputs');
 const { nativeClosure, nativeSeeds, parseDynamic, classifyNativeSeeds } = require('../scripts/local-ci/toolset-native');
 const { sourceInputs, MANIFESTS, NODE_VERSION, controlledEnvironment } = require('../scripts/local-ci/toolset-profile');
 
@@ -158,6 +158,40 @@ describe('private controlled gate toolset inputs', () => {
     expect(result.accounting.bytes).toBeGreaterThan(0);
     expect(result.accounting.depFiles).toBeGreaterThan(0);
     expect(result.accounting.depBytes).toBeGreaterThan(0);
+  });
+  it('sorts NSS library enumeration before assigning IDs while retaining byte, mode, and link invalidation', () => {
+    const virtualRoot = '/usr/lib/x86_64-linux-gnu', fixtureRoot = path.join(dir, 'nss-libraries');
+    fs.mkdirSync(fixtureRoot, { mode: 0o700 });
+    const names = ['libnss_zeta.so.2', 'libnss_alias.so.1', 'libnss_alpha.so'];
+    fs.writeFileSync(path.join(fixtureRoot, 'libnss_alpha.so'), 'same payload\n', { mode: 0o600 });
+    fs.writeFileSync(path.join(fixtureRoot, 'libnss_zeta.so.2'), 'same payload\n', { mode: 0o600 });
+    fs.symlinkSync('libnss_alpha.so', path.join(fixtureRoot, 'libnss_alias.so.1'));
+    const capture = order => {
+      const io = Object.create(fs);
+      const localPath = file => file === virtualRoot || file.startsWith(`${virtualRoot}${path.sep}`)
+        ? path.join(fixtureRoot, path.relative(virtualRoot, file)) : file;
+      io.readdirSync = (file, ...args) => file === virtualRoot ? [...order] : fs.readdirSync(localPath(file), ...args);
+      for (const method of ['lstatSync', 'openSync', 'readlinkSync']) {
+        io[method] = (file, ...args) => fs[method](localPath(file), ...args);
+      }
+      io.realpathSync = (file, ...args) => file === virtualRoot || file.startsWith(`${virtualRoot}${path.sep}`)
+        ? file : fs.realpathSync(file, ...args);
+      const inputs = runtimeInputs(io).filter(input => /^libnss_[\w-]+\.so(?:\.\d+)*$/.test(path.basename(input.path)));
+      return { inputs, digest: fingerprintInputs({ inputs, allowedRoots: [virtualRoot], fsImpl: io }).digest };
+    };
+    const first = capture(names);
+    expect(first.inputs.map(input => path.basename(input.path))).toEqual([...names].sort());
+    expect(capture([...names].reverse())).toEqual(first);
+
+    fs.writeFileSync(path.join(fixtureRoot, 'libnss_alpha.so'), 'changed payload\n', { mode: 0o600 });
+    expect(capture(names).digest).not.toBe(first.digest);
+    fs.writeFileSync(path.join(fixtureRoot, 'libnss_alpha.so'), 'same payload\n', { mode: 0o600 });
+    fs.chmodSync(path.join(fixtureRoot, 'libnss_alpha.so'), 0o640);
+    expect(capture(names).digest).not.toBe(first.digest);
+    fs.chmodSync(path.join(fixtureRoot, 'libnss_alpha.so'), 0o600);
+    fs.unlinkSync(path.join(fixtureRoot, 'libnss_alias.so.1'));
+    fs.symlinkSync('libnss_zeta.so.2', path.join(fixtureRoot, 'libnss_alias.so.1'));
+    expect(capture(names).digest).not.toBe(first.digest);
   });
   it('reduces toolset traversals to 2 and detects mutation during native discovery as UNSTABLE', () => {
     const calls = [];

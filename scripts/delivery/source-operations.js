@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { captureCandidate } = require('../local-ci/candidate-inputs');
 const { ensureFullGate } = require('../local-ci/full-gate');
-const { receiptStore, reusableReceipt, bootId } = require('../local-ci/gate-receipt');
+const { receiptStore, readOnlyReceiptStore, reusableReceipt, bootId } = require('../local-ci/gate-receipt');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('../local-ci/command-manifest');
 const { fail, failure } = require('./source-errors');
 const { oid, slug, repository, ref, same, reviewSatisfied, changesRequested, checksSatisfied } = require('./source-state');
@@ -81,9 +81,10 @@ function createSourceDelivery(deps = {}) {
   const env = sourceEnvironment({ home: inputEnv.HOME, control: deps.control, designReviewed });
   let signal = deps.signal;
   const cancelled = () => { if (signal?.aborted) fail('local-state'); };
-  const run = (binary, args) => { cancelled(); return String(exec(binary, args, { cwd, env, encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'], shell: false, timeout: 30000, maxBuffer: 16 * 1024 * 1024 })).trim(); };
+  const run = (binary, args, options = {}) => { cancelled(); return String(exec(binary, args, { cwd, env, encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'], shell: false, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...options })).trim(); };
   const git = args => run('/usr/bin/git', args);
+  const gitWithoutLazyFetch = args => run('/usr/bin/git', args, { env: { ...env, GIT_NO_LAZY_FETCH: '1' } });
   const command = () => deps.commandImpl || createSourceCommand({ cwd, home: inputEnv.HOME, signal,
     control: deps.control, designReviewed, resolveGithubCliImpl: () => (deps.resolveGithubCliImpl || resolveGithubCli)({ fsImpl: disk }),
     ...(deps.execFileSyncImpl ? { runImpl: async (binary, args) => run(binary, args) } : {}) });
@@ -110,13 +111,18 @@ function createSourceDelivery(deps = {}) {
   const capture = () => (deps.captureCandidateImpl || captureCandidate)({ cwd, ...(designReviewed ? { env: captureEnv } : {}) });
   const commands = ALL_STAGE_COMMANDS.map(commandIdentity);
   const now = deps.now || Date.now;
-  const acceptSource = createSourceAcceptance({ cwd, captureCandidate: capture,
-    receiptStore: deps.receiptStoreImpl || receiptStore,
-    reusableReceipt: deps.reusableReceiptImpl || reusableReceipt,
+  const acceptanceInputs = {
+    cwd, captureCandidate: capture, reusableReceipt: deps.reusableReceiptImpl || reusableReceipt,
     now, bootId: deps.bootIdImpl || bootId, commands, fsImpl: disk, fail,
-    verifyAdminAcceptanceImpl: deps.verifyAdminAcceptanceImpl });
+    verifyAdminAcceptanceImpl: deps.verifyAdminAcceptanceImpl
+  };
+  const acceptSource = createSourceAcceptance({ ...acceptanceInputs,
+    receiptStore: deps.receiptStoreImpl || receiptStore });
+  const acceptRecoverySource = createSourceAcceptance({ ...acceptanceInputs,
+    receiptStore: deps.readOnlyReceiptStoreImpl || readOnlyReceiptStore });
   let busy = false;
   function acceptance(candidate, evidenceId) { return acceptSource(candidate, evidenceId); }
+  function recoveryAcceptance(candidate) { return acceptRecoverySource(candidate); }
   async function pinState(options = {}) {
     const base = ref(options.base || 'master');
     if (base !== 'master') fail('base');
@@ -134,11 +140,33 @@ function createSourceDelivery(deps = {}) {
     if (![head, tree, baseOid].every(oid)) fail('local-state');
     return { repo, head, tree, branch, base, baseOid };
   }
+  function assertCurrentHead(pin) {
+    if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== pin.head
+      || git(['symbolic-ref', '--short', 'HEAD']) !== pin.branch) fail('head');
+  }
+  function exactRemoteOid(output, destination, oidLength) {
+    if (output === '') return null;
+    const separator = output.indexOf('\t');
+    if (separator <= 0 || output.indexOf('\t', separator + 1) !== -1
+      || output.includes('\n') || output.includes('\r')) fail('remote');
+    const observed = output.slice(0, separator);
+    if (!oid(observed) || observed.length !== oidLength || /^0+$/.test(observed)
+      || output.slice(separator + 1) !== destination) fail('remote');
+    return observed;
+  }
+  function assertPushAncestry(observedOld, pinnedHead) {
+    let objectType;
+    try { objectType = gitWithoutLazyFetch(['cat-file', '-t', observedOld]); }
+    catch (_) { fail('head'); }
+    if (objectType !== 'commit') fail('head');
+    try { gitWithoutLazyFetch(['merge-base', '--is-ancestor', observedOld, pinnedHead]); }
+    catch (error) { fail(error?.status === 1 ? 'head' : 'local-state'); }
+  }
   function assertPin(pin, candidate, observedPin, evidenceId) {
     if (!pin || !slug(pin.repo) || ![pin.head, pin.tree, pin.baseOid].every(oid)) fail('argument');
     if (!candidate || !observedPin) fail('argument');
     same(pin, observedPin);
-    if (git(['rev-parse', '--verify', 'HEAD^{commit}']) !== pin.head || git(['symbolic-ref', '--short', 'HEAD']) !== pin.branch) fail('head');
+    assertCurrentHead(pin);
     if (candidate.head !== undefined && candidate.head !== pin.head) fail('head');
     const accepted = acceptance(candidate, evidenceId);
     if (accepted.candidateTree !== pin.tree) fail('tree');
@@ -153,6 +181,60 @@ function createSourceDelivery(deps = {}) {
     // receipt verification remain synchronous at the final authorization fence.
     return { candidate, accepted: assertPin(pin, candidate, observed, evidenceId) };
   }
+  function pushLifecycle({ pin, expectedRemoteOid, admissionCandidate, admissionAcceptance, checked,
+    precheck, afterOperationId, recovery }) {
+    let hookSetup, hookCleanupAttempted = false, hookCleanupFailed = false;
+    const cleanupHook = () => {
+      if (!hookSetup) return;
+      if (hookCleanupAttempted) {
+        if (hookCleanupFailed) throw Object.assign(new Error('Private push hook cleanup is uncertain.'), { cleanupUncertain: true });
+        return;
+      }
+      hookCleanupAttempted = true;
+      try { hookSetup.cleanup(); }
+      catch (_) {
+        hookCleanupFailed = true;
+        throw Object.assign(new Error('Private push hook cleanup is uncertain.'), { cleanupUncertain: true });
+      }
+    };
+    const remoteRef = `refs/heads/${pin.branch}`;
+    return lifecycle.run({ kind: 'push', pin, method: 'PUSH', destination: `${pin.repo}:${remoteRef}`,
+      afterOperationId, checked, precheck, ...(recovery ? { recovery, recoveryCleanup: cleanupHook } : {}),
+      beforeIntent: ({ operationId, requestIdentity }) => {
+        hookSetup = (deps.preparePrivateHookImpl || preparePrivateHook)({ cwd, stateDir: deps.stateDir, pin,
+          acceptanceIdentity: admissionAcceptance, operationId, requestIdentity, expectedRemoteOid,
+          designReviewed, fsImpl: disk, execFileSyncImpl: exec, nodePath: admissionCandidate.execution?.node });
+      },
+      effect: async () => {
+        try {
+          return await networkGit(['-c', `core.hooksPath=${hookSetup.hooksPath}`, 'push', '--porcelain',
+            '--no-force', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${pin.head}:${remoteRef}`]);
+        } catch (error) {
+          cleanupHook();
+          throw error;
+        }
+      },
+      postcheck: async () => {
+        let verified = false;
+        try {
+          (deps.verifyHookWitnessImpl || verifyHookWitness)({ witnessPath: hookSetup.witnessPath,
+            operationId: hookSetup.descriptor.operationId, requestIdentity: hookSetup.descriptor.requestIdentity,
+            pin, acceptanceIdentity: admissionAcceptance, fsImpl: disk });
+          verified = true;
+        } finally { cleanupHook(); }
+        if (!verified) fail('push');
+        const postOutput = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
+        if (postOutput.split(/\s+/)[0] !== pin.head) fail('head');
+        return { verified: true, result: { ok: true, pushed: true, upToDate: false, mutated: true, pin } };
+      } });
+  }
+  const recoveryOrchestration = require('./source-push-recovery-orchestration').createSourcePushRecoveryOrchestration({
+    cwd, moduleRoot: path.resolve(__dirname, '../..'), disk, git, remote, cancelled, capture,
+    acceptance: recoveryAcceptance, pinState, now, fail, getSignal: () => signal, deps, pushLifecycle,
+    verifyRepositoryHook: () => (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({
+      cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv
+    })
+  });
   async function protection(pin) {
     let rules, branchRules, state = 'unknown';
     try {
@@ -193,6 +275,8 @@ function createSourceDelivery(deps = {}) {
   const api = {
     status: options => lifecycle.status(options),
     reconcile: options => lifecycle.reconcile(options),
+    recoveryPlan: recoveryOrchestration.recoveryPlan,
+    recoverPush: recoveryOrchestration.recoverPush,
     async inspect(options = {}) {
       const pin = await pinState(options);
       let accepted;
@@ -213,11 +297,17 @@ function createSourceDelivery(deps = {}) {
     async push({ pin, adminEvidence, afterOperationId } = {}) {
       if (ref(pin?.base || 'master') !== 'master') fail('base');
       pin = Object.freeze({ ...pin });
-      const { candidate: admissionCandidate, accepted: admissionAcceptance } = await observeAcceptedPin(pin, adminEvidence);
+      const observedPin = await pinState(pin);
+      same(pin, observedPin);
+      cancelled();
       const remoteRef = `refs/heads/${pin.branch}`;
       const output = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
-      const old = output ? output.split(/\s+/)[0] : '0'.repeat(pin.head.length);
-      if (!oid(old)) fail('remote');
+      cancelled();
+      assertCurrentHead(pin);
+      const old = exactRemoteOid(output, remoteRef, pin.head.length);
+      if (old !== null && old !== pin.head) assertPushAncestry(old, pin.head);
+      const admissionCandidate = capture();
+      const admissionAcceptance = assertPin(pin, admissionCandidate, observedPin, adminEvidence);
       if (old === pin.head) {
         if (afterOperationId !== undefined) fail('push');
         (deps.verifyInstalledRepositoryHookImpl || verifyInstalledRepositoryHook)({ cwd, fsImpl: disk, execFileSyncImpl: exec, env: inputEnv });
@@ -232,45 +322,9 @@ function createSourceDelivery(deps = {}) {
         const { accepted: acceptanceIdentity } = await observeAcceptedPin(pin, adminEvidence);
         return { acceptanceIdentity, reviewIdentity: {} };
       };
-      let hookSetup;
-      return lifecycle.run({ kind: 'push', pin, method: 'PUSH', destination: `${pin.repo}:${remoteRef}`,
-        afterOperationId, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} }, precheck,
-        beforeIntent: ({ operationId, requestIdentity }) => {
-          hookSetup = (deps.preparePrivateHookImpl || preparePrivateHook)({
-            cwd, stateDir: deps.stateDir, pin, acceptanceIdentity: admissionAcceptance,
-            operationId, requestIdentity, expectedRemoteOid: old, designReviewed, fsImpl: disk, execFileSyncImpl: exec,
-            nodePath: admissionCandidate.execution?.node
-          });
-        },
-        effect: async () => {
-          try {
-            return await networkGit(['-c', `core.hooksPath=${hookSetup.hooksPath}`, 'push', '--porcelain',
-              '--no-force', '--no-mirror', '--no-follow-tags', '--recurse-submodules=no', 'origin', `${pin.head}:${remoteRef}`]);
-          } catch (error) {
-            if (hookSetup) hookSetup.cleanup();
-            throw error;
-          }
-        },
-        postcheck: async () => {
-          let verified = false;
-          try {
-            (deps.verifyHookWitnessImpl || verifyHookWitness)({
-              witnessPath: hookSetup.witnessPath,
-              operationId: hookSetup.descriptor.operationId,
-              requestIdentity: hookSetup.descriptor.requestIdentity,
-              pin,
-              acceptanceIdentity: admissionAcceptance,
-              fsImpl: disk
-            });
-            verified = true;
-          } finally {
-            if (hookSetup) hookSetup.cleanup();
-          }
-          if (!verified) fail('push');
-          const postOutput = await networkGit(['ls-remote', '--refs', 'origin', remoteRef]);
-          if (postOutput.split(/\s+/)[0] !== pin.head) fail('head');
-          return { verified: true, result: { ok: true, pushed: true, upToDate: false, mutated: true, pin } };
-        } });
+      return pushLifecycle({ pin, expectedRemoteOid: old || '0'.repeat(pin.head.length), admissionCandidate,
+        admissionAcceptance, checked: { acceptanceIdentity: admissionAcceptance, reviewIdentity: {} },
+        precheck, afterOperationId });
     },
     async pr({ pin, title, body, issueDisposition, adminEvidence, afterOperationId } = {}) {
       if (ref(pin?.base || 'master') !== 'master') fail('base');
@@ -467,7 +521,11 @@ function createSourceDelivery(deps = {}) {
     if (busy) return failure({ sourceCategory: 'concurrent' });
     busy = true;
     signal = args[0]?.signal || deps.signal;
-    try { return await method(...args); } catch (error) { return failure(error); }
+    try { return await method(...args); } catch (error) {
+      const result = failure(error);
+      if (name === 'recoverPush' && error?.recovery && typeof error.recovery === 'object') result.recovery = error.recovery;
+      return result;
+    }
     finally { busy = false; }
   }]));
 }

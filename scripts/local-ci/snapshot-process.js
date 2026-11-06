@@ -49,15 +49,23 @@ function snapshotEnvironment(candidate, origin, cwd) {
 
 function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath }) {
   const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
-  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode) throw new Error('Invalid snapshot runner mode.');
-  if (!adminMode && (adminBinding !== undefined || adminBindingPath !== undefined)) throw new Error('Administrative binding requires an explicit fixed mode.');
-  if (adminMode && (!adminBinding || adminBindingPath !== path.join(path.dirname(cwd), 'admin-profile-binding.json'))) {
+  const projectCloseoutV2Mode = mode === 'admin-project-closeout-v2';
+  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode && !projectCloseoutV2Mode) {
+    throw new Error('Invalid snapshot runner mode.');
+  }
+  if (!adminMode && !projectCloseoutV2Mode && (adminBinding !== undefined || adminBindingPath !== undefined)) {
+    throw new Error('Administrative binding requires an explicit fixed mode.');
+  }
+  const expectedBindingPath = path.join(path.dirname(cwd), projectCloseoutV2Mode
+    ? 'project-closeout-v2-binding.json' : 'admin-profile-binding.json');
+  if ((adminMode || projectCloseoutV2Mode) && (!adminBinding || adminBindingPath !== expectedBindingPath)) {
     throw new Error('Missing fixed administrative snapshot binding.');
   }
   const env = snapshotEnvironment(candidate, origin, cwd);
   // This control value is coordinator-owned, never inherited from user environment.
   delete env.EX02_PYTHON_SNAPSHOT;
   delete env.EX02_ADMIN_PROFILE_BINDING;
+  delete env.EX02_PROJECT_CLOSEOUT_V2_BINDING;
   if (mode !== 'inspect') {
     const bindingPath = path.join(path.dirname(cwd), 'python-source.json');
     const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
@@ -71,6 +79,12 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
     const binding = readAdminProfileBinding({ cwd, mode, file: adminBindingPath, candidate });
     if (!require('util').isDeepStrictEqual(binding, adminBinding)) throw new Error('Administrative binding changed before snapshot execution.');
     env.EX02_ADMIN_PROFILE_BINDING = adminBindingPath;
+  }
+  if (projectCloseoutV2Mode) {
+    const { readProjectCloseoutBinding } = require('../delivery/project-closeout-profile');
+    const binding = readProjectCloseoutBinding({ cwd, mode, file: adminBindingPath, candidate });
+    if (!require('util').isDeepStrictEqual(binding, adminBinding)) throw new Error('Project closeout v2 binding changed before snapshot execution.');
+    env.EX02_PROJECT_CLOSEOUT_V2_BINDING = adminBindingPath;
   }
   if (mode === 'delivery-ready') {
     const bindingFile = path.join(cwd, '.local-ci-tmp/delivery-ready-binding.json');

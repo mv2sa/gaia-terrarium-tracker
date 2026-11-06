@@ -2,6 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { ensureFullGate: ensureGate } = require('../scripts/local-ci/full-gate');
 const { captureCandidate, gateEnvironment, digest } = require('../scripts/local-ci/candidate-inputs');
@@ -71,6 +72,48 @@ const capture = options => captureCandidate({ ...options, resolveToolset: () => 
 function options(extra = {}) {
   return { cwd: root, capture, commands: ['test', 'visual'],
     run: jest.fn(async () => [{ id: 'test', status: 'pass' }, { id: 'visual', status: 'pass' }]), ...extra };
+}
+
+const SAFE_DRIFT_FIELDS = new Set(['source-tree', 'source-bytes', 'gate-policy', 'dependencies', 'toolchain',
+  'environment-policy', 'comparison-base', 'missing-identity', 'aggregate-identity']);
+const SAFE_COMMAND_STATUSES = new Set(['pass', 'fail', 'error', 'warn', 'skipped-by-fail-fast', 'not-started']);
+const SAFE_SIGNALS = new Set(['SIGABRT', 'SIGBUS', 'SIGFPE', 'SIGHUP', 'SIGILL', 'SIGINT', 'SIGKILL',
+  'SIGPIPE', 'SIGQUIT', 'SIGSEGV', 'SIGTERM']);
+const SAFE_FAILURE_OUTCOMES = new Set(['passed', 'failed', 'not-started', 'infrastructure-unknown', 'retention-unknown']);
+const KNOWN_GATE_ERROR_CATEGORIES = new Map([
+  ['Full gate cleanup unconfirmed.', 'cleanup-unconfirmed'],
+  ['Full gate interrupted.', 'interrupted'],
+  ['Full gate interrupted or clock changed.', 'interrupted-or-clock-changed']
+]);
+
+function safeDriftFields(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter(field => typeof field === 'string' && SAFE_DRIFT_FIELDS.has(field)))];
+}
+
+function projectPythonFailureDiagnostic(result) {
+  const rawError = result?.error;
+  const summary = result?.failureSummary;
+  const python = Array.isArray(summary?.commands)
+    ? summary.commands.find(command => command?.id === 'vision-import')
+    : null;
+  return {
+    success: result?.success === true,
+    errorPresent: rawError !== undefined && rawError !== null,
+    errorCategory: typeof rawError === 'string' ? (KNOWN_GATE_ERROR_CATEGORIES.get(rawError) || 'unknown')
+      : rawError == null ? 'none' : 'unknown',
+    errorSha256: typeof rawError === 'string' ? crypto.createHash('sha256').update(rawError, 'utf8').digest('hex') : null,
+    drift: safeDriftFields(result?.drift),
+    receiptDrift: safeDriftFields(result?.receiptDrift),
+    cleanupUnknown: result?.cleanupUnknown === true,
+    failureOutcome: SAFE_FAILURE_OUTCOMES.has(summary?.outcome) ? summary.outcome : 'unknown',
+    pythonCommand: python ? {
+      id: 'vision-import',
+      status: SAFE_COMMAND_STATUSES.has(python.status) ? python.status : 'unknown',
+      exitCode: Number.isSafeInteger(python.exitCode) && python.exitCode >= 0 && python.exitCode <= 255 ? python.exitCode : null,
+      signal: SAFE_SIGNALS.has(python.signal) ? python.signal : null
+    } : { id: 'unknown', status: 'unknown', exitCode: null, signal: null }
+  };
 }
 
 test('review: unchanged candidate context refusal preserves historical receipt without acceptance', async () => {
@@ -506,8 +549,51 @@ test('coordinator-bound real generated Python launcher imports tiny candidate vi
   fs.writeFileSync(path.join(root, 'node_modules/origin_only.py'), 'VALUE = "origin"\n');
   installSnapshotRunnerFixture({ id: 'vision-import', stage: 'python', run: { cmd: 'python3', args: ['-B', '-c',
     'import vision,os,sys,importlib.util; assert vision.VALUE=="snapshot"; assert sys.flags.isolated; assert importlib.util.find_spec("origin_only") is None; assert "PYTHONPATH" not in os.environ'] } });
-  expect(await ensureFullGate({ cwd: root, capture, env: { PATH: process.env.PATH, PYTHONPATH: path.join(root, 'node_modules'), EX02_PYTHON_SNAPSHOT: '/untrusted' } }))
-    .toMatchObject({ success: true });
+  const result = await ensureFullGate({ cwd: root, capture, env: { PATH: process.env.PATH, PYTHONPATH: path.join(root, 'node_modules'), EX02_PYTHON_SNAPSHOT: '/untrusted' } });
+  if (!result.success) console.log(`LOCAL_CI_PYTHON_VISION_FAILURE ${JSON.stringify(projectPythonFailureDiagnostic(result))}`);
+  expect(result).toMatchObject({ success: true });
+});
+
+test('Python failure diagnostic projection excludes raw errors, paths, tokens, and untrusted command identities', () => {
+  const privatePath = '/private/fixture/secret-path';
+  const token = 'credential-token-sentinel';
+  const serializedCommand = JSON.stringify({ cmd: 'python3', args: ['-c', token, privatePath] });
+  const projection = projectPythonFailureDiagnostic({
+    success: false,
+    error: `Unexpected Python error ${privatePath} ${token} ${serializedCommand}`,
+    drift: ['source-bytes', privatePath, serializedCommand],
+    receiptDrift: ['toolchain', serializedCommand],
+    cleanupUnknown: true,
+    evidencePath: `${privatePath}/evidence`,
+    runId: token,
+    failureSummary: {
+      outcome: 'failed', command: serializedCommand, candidate: privatePath, artifacts: [privatePath],
+      commands: [
+        { id: 'vision-import', status: 'fail', exitCode: 17, signal: 'SIGTERM', argv: [token, privatePath] },
+        { id: serializedCommand, status: 'error', exitCode: 99, signal: 'SIGKILL', command: token }
+      ]
+    }
+  });
+  expect(projection).toEqual({
+    success: false,
+    errorPresent: true,
+    errorCategory: 'unknown',
+    errorSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+    drift: ['source-bytes'],
+    receiptDrift: ['toolchain'],
+    cleanupUnknown: true,
+    failureOutcome: 'failed',
+    pythonCommand: { id: 'vision-import', status: 'fail', exitCode: 17, signal: 'SIGTERM' }
+  });
+  const encoded = JSON.stringify(projection);
+  for (const sentinel of [privatePath, token, serializedCommand, 'argv', 'evidencePath', 'runId', 'candidate']) {
+    expect(encoded).not.toContain(sentinel);
+  }
+  expect(projectPythonFailureDiagnostic({ error: 'Full gate cleanup unconfirmed.' }).errorCategory)
+    .toBe('cleanup-unconfirmed');
+  expect(projectPythonFailureDiagnostic({ failureSummary: { commands: [
+    { id: serializedCommand, status: 'error', exitCode: 99, signal: 'SIGKILL' }
+  ] } }).pythonCommand).toEqual({ id: 'unknown', status: 'unknown', exitCode: null, signal: null });
 });
 
 test('failed browser evidence is retained before snapshot removal without publishing acceptance', async () => {
