@@ -91,6 +91,7 @@
   "dependencies": {
     "@better-auth/passkey": "1.6.23",
     "@simplewebauthn/browser": "13.3.0",
+    "@zip.js/zip.js": "2.23.0",
     "archiver": "^7.0.1",
     "better-auth": "1.6.23",
     "better-sqlite3": "12.11.1",

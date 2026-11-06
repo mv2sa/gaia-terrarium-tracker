@@ -33,6 +33,7 @@ const {
 const { correctLegacyJsonPaths } = require('../lib/legacy-path-correction');
 const { cameraConfigurationValidation } = require('../lib/camera-filename');
 const { assertNotAuthProtectedPath } = require('../lib/auth-data-protection');
+const { writeFileAtomicFromStream } = require('../lib/atomic-write');
 
 const defaultRegistry = {
   default_terrarium: 'primary',
@@ -163,6 +164,7 @@ function createRoutesBackupFixtures(tempDirName) {
       getRegistryTerrariums,
       cameraConfigurationValidation,
       writeFileAtomic,
+      writeFileAtomicFromStream: (file, readable, opts) => writeFileAtomicFromStream(fs, file, readable, opts),
       isValidTrendDate,
       getLocalDateStr: localDate,
       backupExportJobs: new Map(),
@@ -216,6 +218,7 @@ function createRoutesBackupFixtures(tempDirName) {
     saveRegistry,
     getRegistryTerrariums,
     writeFileAtomic,
+    writeFileAtomicFromStream,
     localDate,
     isValidTrendDate,
     binaryParser,

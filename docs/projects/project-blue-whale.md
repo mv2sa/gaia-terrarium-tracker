@@ -4,12 +4,1637 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and sensor-authority code exist; retired migration tooling and held/planned recovery lanes are not current capabilities."
-current: "C08-a delivered in 3.15.0: native, gate and rollout proofs verified; unexplained availability-stall follow-up retained"
-next: "Owner read-only version/CLI verification; C08-b needs a new scoped dispatch; all operational holds unchanged"
-updated: "2026-10-27"
+current: "Latest remote e590b9e4 fetched; source work preserved; preparing a local checkpoint, integration and authoritative gate without deployment"
+next: "Merge latest remote, finish interrupted qualification, commit the integrated candidate and pass the full local gate; no push, PR or deployment"
+updated: "2026-11-06"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Latest remote, local commit and gate authorized — no deployment (2026-11-06)
+
+The Owner superseded the earlier delivery boundary: **"Let's now bring in the latest from remote and
+go for a commit and gate, no deploy"**. Fetching the latest remote is now authorized immediately;
+the requested result is a preserved local checkpoint, normal remote integration, completion of the
+remaining qualification and an authoritative full local gate on the integrated candidate. Do not
+deploy, publish, push, open a PR or merge to the upstream branch as part of this local-only closeout.
+Live keys, scheduling, production recovery-format adoption, C08 recovery and public cutover remain held.
+
+Parent fetched `origin/master` at `e590b9e4b061ef378355cd64ed11f216f401648f`, six commits ahead of
+the frozen branch base. The 103-path incoming delta overlaps the dirty tree only in the generated
+project index; it does not overlap C07-c implementation paths. Fetch changed no worktree files or
+index entries. Latest gate and delivery policies were inspected from the fetched Git objects.
+
+The old test-only dispatches retained unconfirmed running labels after the tool-host restart. Parent
+verified the correct tool-host process (distinct from the CLI shared service), its start after both
+last child updates, empty current admission queues and no listed target foreground execution, then
+used supported cancellation to settle both abandoned handles. Their retained sessions and all files
+were preserved. This does not mark qualification complete or clear any guard manually.
+
+Before integration, parent preserved all **144** selected public source/test/documentation files:
+118 unchanged files reuse the already verified baseline copies and only 26 new/changed files were
+copied. The interrupted harness passes its focused **10 tests** and scoped lint. The real-process
+profile is unfinished: its fixture helper exists, but worker, driver and integration test entries
+still need completion. A local preservation commit is therefore a checkpoint, not C07-c acceptance;
+remaining work and full-gate blockers must be completed before the final gated commit is reported.
+
+The worktree-private controlled toolset is absent. New ZIP package inputs and the incoming gate-policy
+changes require explicit fresh preparation; borrowed focused-test dependencies are not full-gate
+evidence. Preserve existing toolsets, receipts, backups and other worktrees. No reset, stash, rebase,
+discarded edits or automatic deployment is authorized.
+
+## C07-c core units verified; production review closed (2026-11-06)
+
+Both core implementation lanes are now independently parent-replayed and frozen:
+
+- **Store:** 61 tests across four suites; raw 100% statements, branches, functions and lines on each
+  of its three modules; scoped lint and source-stability checks pass.
+- **Coordinator:** its Owner CLI execution ended successfully; parent inspected that terminal and
+  replayed 65 tests across two suites, with raw 100% on each of its three modules and passing lint.
+- The already verified 20-test shared contract and all pre-existing source bindings remain preserved.
+  These are separate focused proofs, not a new combined-corpus/full-gate receipt.
+
+Independent review **closes C07C-R1 and C07C-R2** and approves the frozen production simplifications
+within canonical admission, phase and lifetime invariants. Parent rechecked both source snapshots and
+all six live production hashes without repeating still-valid tests. This is narrow source-delta
+closure, not complete C07-c acceptance or deployed/runtime evidence.
+
+Two non-overlapping test-only lanes continue while production stays frozen. The retained store fixer
+is adding bounded JSON/barrier waits, owned child close/termination settlement and explicit child
+environments to the concurrency harness. The retained coordinator fixer owns only new real
+SQLite/model/material integration and fresh-process crash/race/profile files. It must exercise real
+recovery export/ACK/rotation, old-archive decryption, persistent holds and exact replay; no production
+workaround or duplicated coordinator is authorized. Parent owns final integrated replay, static and
+dead-code checks, evidence qualification and the local checkpoint before remote reconciliation.
+
+No C07-c milestone, full BW-C07 completion, full CI, merge, deployment, live-key activation, scheduling
+or C08 recovery is claimed. OMOS remains the separately completed planning-only handoff for the
+coordinated update.
+
+## Owner terminal revivals running; OMOS remains planning-only (2026-11-06)
+
+The Owner sent the supplied continuation prompts directly to both retained writer sessions, then
+instructed **Continue** in the parent. Native V2 `session.active` confirms both are running; the
+OpenChamber status adapter reported idle and must not be used as settlement evidence for these
+CLI-driven executions. Parent will not prompt another writer, inspect changing source for acceptance
+or reuse the earlier frozen source as qualification of new edits. Bounded native idle-completion
+subscriptions are established separately for each run, without model prompts or polling loops.
+
+The returned OMOS session result was reconciled against the Owner's explicit instruction there:
+**"So this in planning for now we have a coordinated update going"**. Its accepted source lane remains
+clean at `47c97721`; it did not implement, qualify or activate a new fix. A read-only follow-up requests
+the actual sixteen-case comparison and regression handoff for that coordinated update, not another
+implementation lane. The BW objective, local-checkpoint-before-remote sequence and unrelated holds
+remain unchanged. Each writer's final artifacts, reviewed findings and exact acceptance must still be
+independently reconciled after native completion.
+
+The requested OMOS planning comparison is now complete and parent-reconciled. All **sixteen**
+historical patch records retain one update operation, one modified file, nonzero changes and complete
+diff hunks whose parsed counts match native metadata. Parent independently rechecked the immutable
+record hashes, the four cited `47c97721` source files and all seven proposed regression-test paths.
+No additional classifier implementation gap is demonstrated by these shapes; no duplicate fix lane
+is warranted. This is static matching, **not execution of the sixteen cases through a native bridge**.
+The complete after-hook structured carrier and resolved targets were not retained, and the coordinated
+update candidate identity is not supplied. Candidate-specific bridge/regression qualification remains
+owed by that update; the result cannot be labelled activation-only. No tests, plugin imports, source
+changes, activation or pause recovery were performed for this planning handoff.
+
+Both CLI idle-wait requests later exited 1 after about 360 seconds, before the parent-imposed
+1200-second bound. Their raw error text was not retained, so timing alone does not establish a
+specific timeout cause. One authoritative native active-session query after both failures still
+reported both writers running. The failed waits are not writer completion/failure evidence, and no
+new source acceptance, duplicate prompt or automatic retry was started. A bounded read-only source
+investigation now checks a supported completion-observation route; writer ownership stays reserved.
+
+That investigation did not establish a version-matched SDK observer: its suggested paths differed
+from the running server's advertised API. Parent rejected those routes and ran one bounded, filtered
+probe of the actual global event endpoint. The CLI produced no incremental output during 20 seconds;
+no raw/unrelated events were retained and no reliable push observer is claimed. The authoritative
+post-probe query found the store execution ended and the coordinator still running.
+
+Parent reconciled the store's failed CLI terminal record, froze its eight files and ran acceptance:
+**48 tests pass and one guard fixture fails**; lint/whitespace pass, and the filesystem module has raw
+100% coverage, but overall strict coverage remains below 100%. The failing test incorrectly rejected
+a legitimate store-revision-one/model-revision-zero CREATE INTENT. Parent made only bounded test-helper
+corrections: admit that crash state, reject a genuinely missing claim revision, build INTENT with null
+outcome, and align an early-receipt fixture's operation ID so its intended revision guard is reached.
+The exact previously failing case now passes; no production validation was weakened.
+
+The same retained store fixer was then normally admitted for remaining strict coverage and full
+C07C-R1 closure, including journal disappearance races and a separate-process regression. This is a
+tracked continuation, not a replacement writer or guard reset. The coordinator's running lane remains
+reserved and untouched. Current edits remain unqualified; no full 49-test success, integrated
+acceptance, native completion coverage, OMOS activation or remote delivery is inferred.
+
+## C07-c guard false positives verified; normal continuation admitted (2026-11-06)
+
+The requested forensic audit establishes **false-positive progress accounting in both writer
+sessions**, not a broken cap. In each final eight-response window, every response was followed by a
+successful distinct native patch: store **+69/−38 lines**, coordinator **+200/−18 lines**. All sixteen
+acknowledgments repeated an earlier success message even though the mutation inputs and payloads
+differed. The installed guard deduplicated textual output, so none earned mutation credit. No rejected
+patch, no-op or test command occurs in either window; the configured cap of eight then latched normally.
+
+Parent independently verified **32 actual read-only database records**, **16 source bindings**, both
+unchanged paused guard records during extraction and **16/16 extracted installed-predicate replays**
+with exit zero. The eleven partial BW source files still matched the parent-frozen files and hashes.
+The sanitized private evidence manifest SHA-256 is
+`2c806431f32fba3191418917886a5d26ad2855e327645f5854c225c0e22c3221`; canonical evidence SHA-256 is
+`cec255a534350f4421596ae8d3d5134c87c15307cf2a22b2fcbbc049324ee196`. This establishes the observed
+classification defect, not full native-bridge fix qualification or installed-plugin activation.
+
+The Owner-requested new **Fix inference progress** session received the evidence and exact bounded
+OMOS handoff. Ordinary session creation failed because agent configuration was unavailable; a
+supported fork of the completed user-owned OMOS session succeeded, preserving its established
+context/model. It owns OMOS source/regression/review/local qualification, not BW files or runtime
+guard manipulation. It must first test whether the existing qualified local fix already covers these
+real cases and avoid duplicate implementation. Earlier keep-local/no-activation/publication holds stay.
+
+Following the genuine external Owner instruction to investigate and then continue BW, both retained
+writer continuations were **admitted through the existing guarded parent-resume path**. These are
+launch/admission results, not completed repairs or passing tests. No manual counter reset, replacement
+BW writer, forged child user message, model switch or installed-plugin change was used. A missing
+parent-recovery bridge is therefore not established by the earlier refused question-answer attempt.
+
+The subsequent coordinator repair execution also stopped at `permit-cap`. Parent confirmed it
+stopped, preserved its six-file candidate and delta, and independently replayed acceptance:
+**32 tests pass**, lint/whitespace and scoped size/complexity/architecture pass without warnings,
+but strict coverage still exits 1 at **82.54% statements, 83.82% branches, 100% functions and 85.48%
+lines**. Inspected causal cases now cover disjoint decryption plus candidate mutation, preservation
+of intervening model state and historical decryption during INTENT/EXPORT_BOUND/HOLD. Those are
+real C07-a transitions with an injected store, not SQLite or fresh-process crash qualification.
+The later pause has a separate read-only guard checkpoint; the original forensic receipt is not
+rewritten as evidence for another execution. Store and OMOS work continue independently; no new
+automatic resume, guard reset or overlapping coordinator writer was started.
+
+The store repair subsequently reached another guard pause too. Parent confirmed stopped/idle state,
+froze the six-file delta and replayed the actual SQLite-backed unit with an explicit private fixture
+root: **43 tests pass**, lint and whitespace pass, and the undefined helper plus three host-private
+test-path literals are corrected. Strict coverage still exits 1 at **89.64% statements, 87.5% branches,
+100% functions and 93.78% lines**. The fault test is **859 lines**, requiring a clean split; the size
+warning is not waived. Neither implementation is accepted or automatically re-armed.
+
+With both BW writers stopped, parent froze a combined **23-file public-source/test/contract
+snapshot**, independently checked every hash and launched an independent read-only security review
+of persistent-state, authority, uncertainty, lease/CAS and source-delta risks. The separate OMOS fix
+session continues independently. These unblocked reviews do not resume a paused writer or substitute
+for strict coverage, real-process crash/race qualification, final acceptance or delivery.
+
+Independent review identifies two medium-priority **must-fix** availability defects. Parent rechecked
+the frozen hashes and **causally reproduced both** against unchanged source with exit zero:
+
+- **C07C-R1:** a real separate writer held a valid current-UID, mode-0600, single-link SQLite rollback
+  journal during its authorized claim transaction. Another public store read returned
+  `C07C_UNSAFE_PATH` before SQLite locking could establish a view. Releasing the writer let its
+  transaction commit, after which a fresh read passed. Concurrent-boundary journal admission must
+  preserve safety checks without treating legitimate journal activity as permanent corruption.
+- **C07C-R2:** with real SQLite and the accepted lifecycle model, an injected uncertain old-key
+  decryption created a persistent per-key HOLD. A fresh store/coordinator then refused authorized
+  decryption of a different active key before any provider call, leaving the original HOLD unchanged.
+  The coordinator must retain the held key's reservation without globally fencing unrelated recovery.
+
+The reviewer performed static inspection only; parent owns actual execution and hash verification.
+Its source-delta review found no additional material weakening in the examined store-files guard
+removals under the existing factory invariants. Direct utility tests do not establish factory-path
+reachability. Both findings remain **unfixed**, alongside strict coverage, test splitting and full
+fresh-process qualification. The review does not accept C07-c or authorize bypassing the writers'
+runtime pauses; the separate OMOS session remains the active correction lane for the guard issue.
+
+C07-c remains unaccepted: the recorded functional, strict-coverage, portability and per-key defects
+must be corrected and parent-verified, followed by real fresh-process crash/race qualification,
+independent review and a local source-bound checkpoint. Only then refresh remote and carry the
+authorized integrated delivery cycle through completion. Historical receipts and unrelated holds
+remain unchanged.
+
+## C07-c authorized, followed by one integrated delivery cycle (2026-11-06)
+
+After the proposed restart-safe coordination slice, the Owner instructed: **"Let's do it, once this
+step lands, then pull the latest from remote and do the full deployment cycle autonomously"**.
+This authorizes local implementation, focused qualification, independent review and a preserved C07-c
+checkpoint first; only then refresh and reconcile remote changes and complete the integrated exact
+candidate gates, publication, merge, deployment, verification and safe cleanup. The earlier CI and
+delivery holds are superseded for that integrated cycle, not retroactively for historical receipts.
+
+The observable C07-c outcome is: after interruption at any key/export/acknowledgment boundary, a fresh
+process resumes the same operation where completion is provable or exposes a **persistent
+recovery-required hold**. It must not silently replace a key, forget uncertainty, adopt an ambiguous
+file or fall back to another key. Reuse the accepted C07-a model and C07-b adapter, prefer new modules,
+and persist only public lifecycle, revision and pending-operation metadata. Material, transient manual
+passphrases, authorization context and raw errors must not enter the store or evidence.
+
+### Execution sequence and fixed boundaries
+
+- [x] Fix the persistence/coordinator contract, owned paths and focused crash/concurrency evidence.
+- [ ] Implement and independently qualify the complete disposable-fixture C07-c vertical slice.
+- [ ] Preserve the accepted local checkpoint, then refresh and reconcile the latest remote changes.
+- [ ] Review and gate one integrated candidate, merge, deploy dormant code and verify the live result.
+- [ ] Reconcile the tracker and delivery evidence; remove only provably merged, clean owned artifacts.
+
+Automatic recovery needs positive completion/ownership proof. Key publication and lifecycle commits
+are separate transactions; uncertain publication or closure must remain held across fresh processes.
+Rotation is future-encryption-only, with historical decryption keys retained and no fallback claim.
+Read-only architecture review selected the existing SQLite dependency, short immediate CAS
+transactions, durable intent and conservative persistent holds. The
+[C07-c feature contract](../features/blue-whale-bw-c07c-restart-coordination.md) fixes the shared API,
+schema, phase ordering, ownership and generated crash/concurrency evidence path.
+
+The first pure shared-contract unit is parent-verified: **20 tests pass**, raw statements, branches,
+functions and lines are **100%**, and scoped lint/whitespace checks pass. The parent inspected both
+new files, replayed the exact command and checked every raw counter. Its source SHA-256 is
+`a4e2ef960a2356b397a33341fea9c58323e41c632d4516daeaa8eb9667c97ad6`. This is a bounded dependency
+checkpoint, not C07-c acceptance. Disjoint store and coordinator implementation lanes now consume
+that frozen contract; real process-crash qualification, independent review and the local receipt
+remain owed. Parent also verified a compatible existing private SQLite binding through a closed
+in-memory probe; no installation, rebuild or qualified-toolset mutation was needed.
+
+Fixtures continue to use the previously approved private media scratch. Existing uncommitted
+C05/C06/C07 work, accepted source bindings, immutable qualification receipts, recovery snapshots and
+other sessions' dirty work must be preserved. No reset, stash, rebase or discarded edits are allowed.
+Only changed inputs require targeted requalification; do not repeat accepted historical resource runs
+or claim those receipts qualify changed bytes. The local preflight preserved all 120 dirty source,
+test and documentation files and verified 42 accepted C07-a/b, validation, tool and receipt bindings.
+
+The later deployment includes dormant code only. Live-key activation, scheduling, production
+recovery-format adoption, separate C08 recovery and public-repository cutover remain outside this
+authorization. Full BW-C07 and Blue Whale are not complete. Earlier sections below retain their
+historical scope and holds; this section is the current authorization record.
+
+## C07-c both writers runtime-paused; verified resume checkpoint (2026-11-06)
+
+The independent store lane also stopped with **`OMOS_INFERENCE_SAFETY_PAUSE`**; native inspection
+confirms both executions stopped and both sessions are idle. Parent preserved and inspected its six
+new files and independently replayed its declared commands using the verified native SQLite binding.
+The store has **23 passing tests and one failing test** across two suites. The failure is an undefined
+`assertMetadataSame` helper in the cancellation/loss path, also caught by scoped lint. Strict coverage
+fails at **80.67% statements, 77.26% branches, 98.6% functions and 87.22% lines**. This is not accepted.
+
+The scoped size, complexity and architecture checks pass for all eleven partial store/coordinator
+files, without warnings or baseline entries. Store tests also contain three host-private scratch-path
+literals; these must become explicit disposable fixture inputs before publication or full acceptance.
+Neither passing static checks nor partial functional coverage substitutes for the missing correctness,
+strict coverage, portable fixtures, real-process integration and independent review.
+
+Both interrupted source sets, command exits, raw coverage and known correction lists are retained in
+separate private reports. The shared-contract unit remains verified and unchanged. No pending runtime
+pause was cleared by another model, a replacement session, config changes or artificial progress.
+Further writer work is blocked on legitimate runtime clearance; the already authorized objective is
+unchanged. After clearance, resume the retained sessions from these files rather than repeating the
+completed contract, copying or historical qualification. No remote refresh, publication, deployment,
+live-key/schedule activation or C08 recovery occurred.
+
+The Owner selected **Continue retained sessions** in the parent. Both supported native continuation
+attempts were refused at admission with `permit-cap`: the host requires a distinct external user
+message **inside each paused specialist session**. Parent-session authorization does not satisfy that
+runtime boundary. Neither refused prompt reached a writer; no replacement session or alternative
+message transport was used to impersonate external user input. A private retained-session handoff
+contains the exact owned-path correction lists and acceptance commands for direct Owner continuation.
+
+The Owner subsequently confirmed that the client **cannot access those child sessions**, so direct
+child-session interaction is not a workable handoff. A separate read-only lane is checking installed
+host/plugin recovery interfaces and the existing local-only patch for a supported parent-authorized
+route or a precise missing capability. No paused writer is restarted, no tool-created message is
+presented as external human input, and the earlier keep-local/no-activation plugin decision remains.
+
+The Owner then instructed: **"Investigate if it was legit, if not collect evidence and send that to a
+new session to investigate and fix the issue in OMOS. Then continue BW"**. A separate read-only
+forensic lane now compares the actual two executions' model/tool events and guard progress credits;
+productive partial files alone do not prove a false pause. If a false positive is established, the
+parent will dispatch the source-bound evidence and bounded correction to a new user-owned OMOS
+session, then continue BW through supported runtime admission. No installed-plugin activation or
+safety-policy relaxation is inferred from this diagnostic handoff.
+
+Parent has reconciled the recovery-interface report against installed code and artifact hashes.
+The installed implementation already contains a parent-authorized resume path, conditional on exact
+ownership, hydrated/authorized episodes and parent recovery freshness. The observed refusal proves
+eligibility was false at that attempt, **not yet why**; a missing bridge must not be assumed without
+event/state evidence. The earlier local mutation-progress patch affects future credits and explicitly
+cannot clear an already latched pause. Both BW source sets remain preserved and unaccepted.
+
+## C07-c coordinator interrupted; partial candidate not accepted (2026-11-06)
+
+The coordinator lane stopped with **`OMOS_INFERENCE_SAFETY_PAUSE`**. Native inspection confirms the
+execution stopped and its session is idle. Parent preserved and inspected its five new files, then
+independently ran the declared commands: **24 tests across two suites pass**, but strict acceptance
+**exits 1** at **81.02% statements, 80.63% branches, 95% functions and 85.19% lines**. Scoped lint
+also exits 1 for an unused import; whitespace passes. No threshold or safeguard is waived.
+
+Parent metadata-only probes also confirm two availability gaps in the partial coordinator: it refuses
+historical decryption during a different crashed-candidate INTENT, and it blocks an unrelated
+candidate creation during an old-key decryption lease. These need causal corrections against the
+fixed per-key reservation contract, not relaxed safety or fabricated completion. Interrupted source,
+raw coverage, command exits and probe evidence are retained separately from accepted receipts.
+
+The independent store lane remains active with its own non-overlapping ownership. Coordinator
+correction, strict coverage, integrated fresh-process crash/race qualification, independent review and
+the C07-c receipt remain owed. No replacement writer, model switch, retry-chain restart or runtime
+pause bypass was used. Remote refresh and delivery still follow the accepted local checkpoint.
+
+## C07-b locally qualified — fixture adapters only (2026-11-06)
+
+The authorized local slice is complete: **126 focused tests across seven suites pass**, with raw
+**100% statements, branches, functions and lines on each of the three new backend modules**.
+Independent security review closes all six findings and approves the narrow source-cleanup delta;
+the final independent evidence audit approves bounded local C07-b acceptance with no artifact mismatch.
+Parent freshly reconciled every source/tool/evidence hash after the audit. Reviewers performed static
+read-only analysis; command execution, raw-counter verification and hashing remain explicitly parent-owned.
+
+The final same-source candidate also passes scoped source/test lint, size with no warnings or waivers,
+complexity, architecture, whitespace and documentation checks. The **global Knip gate passes with zero
+findings and zero baseline entries**. The fault entry is 632 lines and every new test/helper remains
+below 800. Corrected causal cases cover real fake-Buffer admission, branded-dependency owned cleanup,
+nested-root rejection, uncertainty/close fencing, alias/placement/nonblocking boundaries and actual
+two-worker no-replace publication. Integration verifies the actual passphrase bytes are absent from
+every decompressed legacy/plain and selective payload and completes a tiny recovered-key C06 round-trip.
+
+Frozen `c07b-candidate-20261106-r2` evidence binds **15 new source/test/helper/feature files**, six accepted
+C07-a integration bindings, twelve validation sources and six resolved tool/library identities. Earlier
+failed candidates remain historical evidence, not rewritten successes. Final `receipt.json` SHA-256:
+`935485c7ba105656712518a90bd9e3cabb14b522862c32d7707a004710010d25`.
+Source-manifest SHA-256:
+`935624dbcde97ae7fa0101aa25abf0d38afd675cf83e88d7d2b2d1d825f93de8`.
+Raw coverage SHA-256:
+`37bea50c542f97929a459d9ef939f7557ac1e4859f46b68595ab9e84fe7b6bd6`.
+
+Other 145 R9 sources/four tools, the two separately authorized export-after hashes, accepted C07-a
+bindings and all three historical receipts remain preserved. The inherited-export follow-up stays
+closed through its own exact export-only/focused requalification evidence. No new native/resource
+profile or retroactive R9/global-gate regrading is claimed for the changed export bytes.
+
+Acceptance is **dormant generated-fixture adapters and local candidate recovery records only**, not a
+live keystore, production recovery-format adoption, authentic lifecycle authority/CAS, custody proof,
+schedule activation or comprehensive memory zeroization. Full C07 and Blue Whale are not complete.
+All work remains local and uncommitted; full CI/full-suite/release gates, commit/publication/deployment,
+operational key use/activation/scheduling and C08 recovery remain held. The project is paused pending
+explicit next-slice authorization. The separate OMOS fix session does not expand these boundaries.
+
+## C07-b strict scoped coverage achieved; final evidence stabilization (2026-11-06)
+
+Parent independently passes **126 tests across seven suites** with raw **100% statements, branches,
+functions and lines on all three new modules**. The previously masked byte negatives now supply
+trusted placement assertions; genuine fake-Buffer, branded-dependency cleanup and nested-root cases
+exercise the retained guards. Independent review approves the four narrow source simplifications and
+keeps all six security findings closed. A bounded parent addition verifies generated passphrase bytes
+are absent from every decompressed legacy/plain and selective payload, alongside inventory controls.
+
+The first final static sweep found two test registration exports that Knip did not recognize through
+inline CommonJS member calls, plus a stale generated project index. The registrations now use ordinary
+named imports without changing their cases, exports, baseline or behavior; index regeneration and
+final same-source replay follow. This intermediate evidence is retained, not rewritten as a pass.
+Final static/source reconciliation, independent evidence audit and a scoped local receipt remain owed;
+no full-CI/release, publication/deployment, live keys/activation/scheduling or C08 recovery is implied.
+
+## C07-b clean test split verified; final causal/delta follow-up active (2026-11-06)
+
+Parent independently confirms **124 passing focused tests**, unchanged production during the test-only
+unit and a real clean split: the fault entry is 632 lines and all scoped test/helper files are below
+800. Strict coverage still failed. Parent probes showed that two supposedly unreachable paths were
+real malformed-Buffer and branded-dependency cases; those guards are retained and causal tests are
+being corrected rather than weakened. Ordinary nested invalid-root cases cover another path check.
+
+Only narrow, proven redundant/default fallback code was subsequently simplified by the integration
+owner, with source frozen for independent delta review. Test-only causal completion and that bounded
+review now run independently. The six earlier frozen-source findings remain closed subject to delta
+reconciliation; exact strict coverage, final static checks and source-bound evidence audit/receipt are
+still required. No milestone acceptance, waiver or operational/CI/publication/C08 authorization changed.
+
+## C07-b six frozen-source security findings closed; acceptance pending (2026-11-06)
+
+Independent review explicitly closes **R1–R6 in the frozen implementation**, with no new must-fix
+security issue. Parent verified the frozen source/contract bindings and recorded the reviewer’s
+static-only role separately from parent hashing/execution. This is not acceptance: malformed-byte
+negative tests must supply the required placement assertion to reach their intended guards; strict
+100% coverage and a clean fault-suite split remain required. The reviewer also identified only narrow,
+provably redundant guards eligible for simplification, without weakening canonicality or input checks.
+Any such production delta requires bounded independent follow-up before final evidence qualification.
+The test-only writer remains active; production is unchanged and all operational/CI/C08 holds stay.
+
+## C07-b filesystem unit parent-verified; final review/test completion active (2026-11-06)
+
+Parent inspected the namespace/ancestry/alias/nonblocking implementation and independently replayed
+the focused unit: **82 tests across four suites and scoped lint pass**. The integrated seven-suite
+run passes **111 tests**, but strict coverage still **exits 1** at **97.85% statements, 96.4% branches,
+100% functions and 98.96% lines**. The 857-line fault-test entry also still needs a clean split; a
+small aggregation wrapper alone did not resolve that soft-size finding. Neither requirement is waived.
+
+The fourteen-file public-source snapshot and parent evidence are frozen in
+`c07b-filesystem-20261106-r1`. Independent final review is checking all six security findings against
+that snapshot while a separate **test-only** lane completes meaningful coverage and clean test sizing.
+Production edits are prohibited during this parallel review; any required correction must be separately
+reconciled and re-reviewed. Scoped production size/complexity/architecture pass; final global static
+and evidence qualification remain owed. C07-b is not yet accepted. Historical receipts/bindings and
+all operational, CI/full-suite/release, publication/deployment and C08 holds remain unchanged.
+
+## C07-b publication/Buffer unit parent-verified (2026-11-06)
+
+Parent inspected actual changes and independently replayed the bounded R1/R2 command: **65 tests
+across three suites pass**, scoped lint passes, and the retained R3 recovery-result cleanup case also
+passes. The new helper covers combined unknown publication plus directory-close uncertainty, preserved
+fenced outcomes, hostile Buffer properties/species and invalid-container admission. This is focused
+unit verification, **not final security closure or C07-b acceptance**. Source-stable local evidence is
+retained in `c07b-r1-r2-20261106-r1`; no strict-coverage/global gate claim is attached to this unit.
+
+The retained writer now implements the settled detected-alias, trusted-ancestry/placement-barrier and
+nonblocking-read corrections, with causal tests and clean fault-suite splitting. Final integrated
+strict coverage, independent security closure and source-bound evidence qualification remain owed.
+The separate OMOS fix session remains outside BW ownership; all earlier operational/CI/C08 holds stay.
+
+## C07-b filesystem security repair contract settled (2026-11-06)
+
+Independent static clarification fixed the remaining detected-alias comparisons, exact trusted
+ancestor ownership/write/sticky policy, namespace revalidation barriers and nonblocking type-admission
+criteria. The feature contract records these fixed acceptance rules. Parent verified the frozen
+review bindings, a six-case pure ancestry predicate matrix and safe permissions along the approved
+fixture-media ancestry; no host permission change or live-writer read was needed. This is design
+clarification, not code verification or independent security closure. Its implementation follows the
+currently active bounded publication/Buffer unit; no overlapping writer was started.
+
+## C07-b explicitly resumed; OMOS fix delegated separately (2026-11-06)
+
+The Owner requested that the progress-credit defect be handed to a **new dedicated session with all
+evidence/findings**, then instructed **resume BW work**. The complete handoff and immutable diagnostic
+artifacts are available to the separate user-owned **Fix progress credit** session. Ordinary session
+creation failed on host agent-configuration selection; a supported fork preserving the established
+agent/model succeeded without a configuration or safeguard override. That session owns plugin source
+correction, regression coverage and independent local review—not BW files or live runtime activation.
+
+Parent verified the paused C07-b source bindings unchanged and resumed the retained fixer for a
+bounded publication-outcome/Buffer-admission security unit. A separate read-only security lane is
+settling the remaining alias, trusted-ancestry/placement and nonblocking-read repair contract against
+frozen source, not live writer files. Causal regressions and parent command replay are required after
+each writer terminal result; integrated strict coverage, final independent review and source-bound
+evidence qualification remain owed. C07-b remains unqualified, not accepted or operationally active.
+
+All existing generated-fixture, private-root, no-live-key/activation/scheduling, CI/full-suite/release,
+commit/publication/deployment and C08 recovery holds remain unchanged. The separate plugin fix is
+handed off, not claimed implemented or activated; no artificial progress or cap-reset loop is used.
+
+## C07-b second safety pause; partial repairs preserved (2026-11-05)
+
+The retained fixer's native continuation again stopped with **`OMOS_INFERENCE_SAFETY_PAUSE`**.
+Parent reconciled the actual partial source/test changes and independently replayed focused checks:
+**91 tests across seven suites pass**, scoped lint and global Knip pass, but the strict coverage
+command still **exits 1** at **98.53% statements, 97.13% branches, 100% functions and 99.68% lines**.
+No threshold, baseline or ignore was weakened. Size hard gate, complexity, architecture and whitespace
+pass; the expanded fault suite now has a 912-line soft-size warning to address cleanly during repairs.
+
+Acquired-result disposal now covers root-close failure, with passing causal tests for protected and
+recovery reads. Codec copying also improved. Those are partial repairs, **not independent security
+closure**: publisher hostile-length admission still fails, unknown publication can still be downgraded
+to false, and the reviewed alias/placement/nonblocking-read logic remains unchanged. All six findings
+remain subject to final independent closure on the corrected candidate.
+
+Current source stayed stable throughout parent checks. Source hashes, exact commands/exits, partial
+patch, logs/raw coverage, static/security reconciliation and preservation evidence are retained in
+`c07b-interrupted-20261105-r2`, not an acceptance receipt. Original R9/C07-a/export-follow-up receipts
+and their preserved source/tool bindings remain unchanged; generated material fixtures were not copied
+into evidence. C07-b remains incomplete and its todo open. No restart, model override or replacement
+writer bypassed the safety pause. Remaining repairs/review await legitimate runtime clearance; all
+operational, CI/full-suite/release, commit/publication/deployment and C08 holds remain unchanged.
+
+## C07-b independent snapshot review — six must-fix findings (2026-11-05)
+
+The independent read-only security review completed against the frozen pre-repair source, not the
+live writer's files. It found one high-priority publication-truth defect and five material/filesystem
+boundary defects: closure evidence can downgrade unknown publication to false; hostile Buffer
+properties/species can execute callbacks and leave mutable copies; root-closure failure can orphan
+acquired material; known protected/recovery aliases are not fully compared; anchored placement is not
+revalidated before success; and a nonregular requested leaf can block at open before type validation.
+
+Parent verified all frozen source bindings and reproduced the outcome-merge and hostile-Buffer issues
+with source-level probes using public dummy bytes, without reading the active writer's files. Full
+composite filesystem regressions and reconciliation against the writer's eventual changes remain
+required. Corrections are queued for the retained fixer after its active pass terminates; no live
+instruction, overlapping writer, weakened gate or acceptance claim was introduced. Independent final
+security closure remains owed even if the coverage/lint pass completes successfully.
+
+## C07-b explicit continuation; repairs and independent review resumed (2026-11-05)
+
+The Owner instructed **Continue** after the preserved safety-pause checkpoint. Parent verified all
+eleven interrupted source/contract bindings unchanged, inspected current worktree status/diff and
+used the supported native continuation of the retained fixer. The tool admitted background execution;
+no model override, safety reset, replacement writer or operational authorization expansion was used.
+
+The writer is scoped to the same new C07-b modules/tests/helpers: complete strict coverage and lint,
+and investigate owned-material cleanup at failure boundaries. In parallel, a separate read-only
+security reviewer examines a frozen, hash-bound copy of the pre-repair source and tests, not the live
+writer-owned files. Final changed files must be reconciled and reviewed before any acceptance claim.
+The candidate remains unqualified; the prior failed gate and interruption evidence are retained.
+
+Parent command replay, independent security closure and final same-source evidence audit/receipt
+remain required. Existing no-live-key, no-activation/scheduling, no-CI/full-suite/release, no-commit/
+publication/deployment and separate C08 recovery holds remain unchanged.
+
+## C07-b interrupted; candidate preserved and unqualified (2026-11-05)
+
+The implementation lane stopped with **`OMOS_INFERENCE_SAFETY_PAUSE`**, after creating the three new
+modules, five suites and two fixture/race helpers. No model override, retry-chain restart or replacement
+writer was used to bypass the pause. Partial edits and all earlier valuable work remain preserved.
+This is a runtime-blocked local candidate, **not an accepted milestone**.
+
+Parent independently inspected the artifacts and replayed the exact focused acceptance command:
+**72 tests across seven suites pass**, including the retained C07-a suites, actual worker-thread
+no-replace race and recovered-key C06/archive-exclusion integration. However, that command **exits 1**:
+aggregate coverage is **95.69% statements, 93.89% branches, 100% functions and 96.99% lines**, below the
+unchanged strict 100% requirement. Scoped lint also **exits 1** for two publication-module findings:
+unused `ROOTS` and a `let` that should be `const`. No finding is waived or grandfathered.
+
+Global Knip remains clean with zero findings/zero baseline entries. Scoped size, complexity,
+architecture and whitespace checks pass. Parent verified source stability during these checks and
+preservation of the two authorized export-after hashes, other 145 R9 sources/four tools, accepted
+C07-a source/contract/validation/tool bindings and all three historical receipts. Private interruption
+evidence is retained in `c07b-interrupted-20261105-r1`, separate from accepted historical receipts.
+Generated material fixtures were not copied into evidence; only Node/Jest caches remain in that
+run's fixture parent, with no remaining material key/temp files.
+
+After the runtime safety pause legitimately clears, scoped repair/coverage completion, independent
+security review and final source-bound evidence audit/acceptance remain owed. C07-b's todo stays open.
+No live keystore, operational activation, scheduling, CI/full-suite/release gates, commit/publication,
+deployment or C08 recovery occurred or became authorized. The inherited-export follow-up remains
+completed; its accepted receipt is unchanged.
+
+## C07-b contract fixed; fixture-only implementation active (2026-11-05)
+
+The [fixed C07-b feature/security contract](../features/blue-whale-bw-c07b-key-material.md) defines
+the five adapter methods, generated C06-compatible passphrase bytes and fingerprint, deterministic
+local candidate records, protected-root placement, recovery-root separation and archive exclusion.
+One bounded implementation lane owns only the three new modules and their new fixture/fault/
+integration tests. No existing C07-a model, archive codec, auth-protection or runtime source is in
+that lane's write scope. The inherited-export follow-up remains separately completed and evidenced.
+
+Publication must be create-only, using owned temporaries and atomic no-replace linking rather than
+replacement rename. Trusted failure evidence distinguishes verified publication, verified absence
+and an unknown outcome. Unknown closure/publication, incomplete owned cleanup or published-but-
+uncertified durability fences that adapter instance; later refusals preserve the unresolved outcome.
+Published final files are never deleted as rollback. Disposable fixture key/recovery files intentionally
+contain plaintext material; filesystem protection and best-effort buffer wiping are not a claim of
+comprehensive zeroization, authentic lifecycle state, custody proof or durable CAS.
+
+Implementation is **not yet locally qualified**. Parent replay of the exact focused acceptance command,
+strict 100% coverage on all three new modules, actual concurrent no-replace publication, real-close-
+then-throw fault evidence, legacy/plain and selective archive exclusion, a tiny recovered-key C06
+round-trip and independent security review remain owed. No new Owner decision blocks this candidate-
+only slice. Operational key custody/adoption, production recovery-format adoption, runtime activation,
+CI/full-suite/release gates, commit/publication/deployment and C08 recovery remain held.
+
+## C07-b continuation authorized; inherited export follow-up addressed (2026-11-05)
+
+The Owner instructed **"Let's pick up the next milestone and address the follow up"**. This authorizes
+the bounded inherited-export cleanup and continued local C07 construction. The next slice is being
+scoped as protected key-material/recovery adapters exercised only with generated disposable fixtures
+and private ephemeral directories—not a live keystore, runtime integration or operational activation.
+Its security/API contract is being fixed before implementation. Existing no-CI/no-deployment and
+separate C08 recovery holds remain unchanged; no production key material or live credentials are used.
+
+The two inherited Knip findings are now resolved by removing only the unused module-export entries:
+`cancelPreparedReadable` and `META_LIMIT`. Their private function/constant and all executable bodies
+remain unchanged. Exact comparison against private kickoff copies proves those two transformations;
+other 145 R9 sources/four tools and all accepted C07-a model/contract/validation/tool sources remain
+byte-identical. The original R9 and C07-a receipts/manifests remain immutable historical records.
+Their earlier global-gate failure is not retroactively rewritten as a pass.
+
+Parent-focused requalification passes **165 tests across seven suites**, raw **100% prepared-stream
+coverage**, scoped lint and the global dead-code gate with **zero findings and zero baseline entries**.
+No baseline exception, configuration suppression or dummy test consumer was added. Follow-up receipt
+`c07b-export-cleanup-20261105-r1/receipt.json` SHA-256:
+`e4bebf191301067157c5c19bbf625327674e92f468bc89abe8afe3d6d6019842`.
+This is export-only equivalence/focused behavioral evidence, not a claim that the changed source
+bytes reran the old native/resource profile. That resource evidence remains bound to its original
+R9 version. The publication-blocking follow-up is closed; full release/delivery authorization is not
+granted by a clean standalone static check.
+
+## C07-a locally qualified — dormant model only (2026-11-05)
+
+The dormant public-metadata model passes **21 focused tests across two suites**, exit 0, with raw
+**100% statements, branches, functions and lines on both new backend modules**. Independent review
+closed the revoked-proxy defect after the validator checks proxies before `Array.isArray`. Parent
+direct probes cover both collections with revoked array and non-array proxies: fixed frozen refusal,
+no replacement state, no throw and no change to the original branded state. The tests now directly
+mutate every ACK binding field, restore/resume pending state through a fresh factory, and preserve
+old decrypt-only metadata without fallback when a rotated active key is reported lost.
+
+The frozen candidate binds six model/test/contract sources, twelve validation/config sources and four
+resolved tools. Manifest SHA-256: `06da617a0c8ed014aa6c4e6f604f5821ccf89d93cb590895d18bc78228093095`.
+Raw coverage SHA-256: `5d439523d10dbcebc162504a29f22c713e09775d644766e8ccbfccd76d6a0f87`.
+Size, complexity, lint and architecture checks pass; **no new C07-a dead-code finding** is present.
+
+**The global repository dead-code gate remains failed, not waived.** It reports the unchanged R9
+exports `lib/restore-prepared-stream.js::cancelPreparedReadable` and
+`tests/helpers/blue-whale-c05a-native.js::META_LIMIT`. A private pre-C07 comparison view—tracked HEAD
+plus all 153 verified kickoff source/documentation copies, without the new C07 implementation—produces
+the exact same two findings and exit 1. Baseline/current logs and the comparison record are retained;
+no baseline exception, configuration suppression or R9 source edit was made. A separate backlog item
+requires these inherited exports to be resolved before publication with appropriate source-change
+authorization and requalification. This is scoped model validation, not a global static/release pass.
+
+All 147 R9 sources, four tools, accepted R9 receipt, and fifteen C06-a source bindings remain unchanged.
+The private `c07a-candidate-20261105-r1` directory holds exact commands, transcripts, coverage, static
+results, the independent public probe and preserved candidate receipt. Final independent evidence
+audit approved **dormant-model local C07-a acceptance only**, with no material artifact/status mismatch.
+After the review, the parent freshly reverified the six model/test/contract sources, twelve validation
+sources, four resolved tools, every linked evidence hash and all preserved R9/C06-a bindings. Hashing
+and execution remain explicitly parent-owned, not claimed as independently performed by the reviewer.
+
+Final C07-a `receipt.json` SHA-256:
+`8ce2944e73767c88fc0a2b8b9214fab5e576dbb845e1f7bdaa077b775dd56692`.
+It records scoped `acceptanceComplete: true`, while retaining
+`globalRepositoryDeadcodeGatePassed: false`, both inherited findings and their open publication
+follow-up. No global static acceptance, release pass or baseline exception is implied. The authorized
+offline-model milestone is complete; full C07 and the broader Blue Whale project are not complete.
+
+The model still implements no operational material handling, keystore, actual recovery-file format,
+live Owner authority, custody proof, durable CAS/anti-rollback, schedule or runtime activation. CI,
+full-suite/release gates, commit/publication/deployment and C08 recovery remain held.
+
+## C07-a bounded offline milestone authorized (2026-11-05)
+
+After the stocktake proposed a read-only compatibility audit followed by C07-a's threat model and
+executable key-lifecycle/recovery-acknowledgement state machine, the Owner instructed **"Let's proceed
+with the next milestone"**. This authorizes that bounded local slice, generated/ephemeral fixtures,
+focused tests and independent review—not full C07 activation or production keystore implementation.
+
+The compatibility audit compares checkout `6a181a178cc0fcb4dda4c0ddcee51a4ed59c4fcd` with observed
+current main `c782db4b5b738d40bae6653fcf04d119ca92c95f`. The parent's complete 37-path upstream diff
+has zero intersection with R9's 147 source paths or the affected backup/restore/auth-protection seams.
+All 147 sources and four resolved tools still match the accepted R9 manifest. The dirty candidate,
+accepted receipt and original C05/C06 evidence remain preserved; no checkout, rebase or recovery ran.
+New dormant pure model/tests/docs can proceed without rewriting C06 or installing dependencies.
+
+The slice will define public-metadata-only transitions, correctly bound acknowledgements, negative
+rotation/loss/replay behavior and secret-free projections/errors. Actual custody/provider choices,
+operational key persistence, runtime/router/job wiring, key activation and live-data operations remain
+separate decisions. A model acknowledgement must not silently claim verified physical custody or
+successful disaster recovery. The settled
+[C07-a feature/threat contract](../features/blue-whale-bw-c07a-key-lifecycle.md) fixes a dormant pure
+model, exact acknowledgement bindings, immutable public projections and relative revision checks.
+Protected storage/exclusion and future-only rotation policies remain frozen; their operational
+adapters are not implemented here. Factory branding and caller-supplied snapshot anchors do not prove
+durable freshness, custody or resistance to a self-consistent historical-state rewrite.
+
+The initial dormant implementation and generated-fixture tests pass 18 focused tests with strict
+100% coverage on the two new modules, plus scoped lint. Parent adversarial probing nevertheless found
+a revoked-array-proxy snapshot can throw instead of returning the fixed refusal code; it remains a
+must-fix, not waived by coverage. Independent security/correctness review is active before a bounded
+correction pass. A provider quota failure prevented the dedicated reviewer from running; review was
+rerouted to a fresh available oracle without changing model configuration or retrying the exhausted
+provider. No local acceptance or production-security claim is made at this intermediate stage.
+
+CI/full-suite/release gates, commit/publication/deployment and the separate C08 source-journal
+recovery pause remain held. C07-a does not close full C07 or the wider Blue Whale project.
+
+## C06-b R9 — locally qualified under the approved envelope (2026-11-05)
+
+The current local C06-b implementation and independent code reviews are complete. **All eight required
+resource checks pass**, and final same-source targeted acceptance passes **1,698 tests across 84 explicit
+suites**, exit 0, with raw-counter **100% statements, branches, functions and lines on all 30 backend
+modules**. Scoped size/complexity/lint checks pass with zero warnings or violations. All 147 bound
+source/test/helper/package identities and four resolved tools remain unchanged; C06-a's frozen receipt
+and all fifteen source bindings are preserved.
+
+R9 source-manifest SHA-256: `cee5a72d1ce0c4b3dcf04294feccba9c15452e59d2ca0114c997f9f090184e86`.
+Raw coverage JSON SHA-256: `4b3e9dced59ec118d0156cf39bd04cb9b453f870c1fe8efdf076a86abd5f73b5`.
+Complete resource report `c06b-ff58223cda80333f.json` SHA-256:
+`184a712d7bb17f064c37098e6743db9dfd0bb26f7107f26a7a09f14f7c6ed911`.
+
+Exact-5,000 completed authenticated preview, confirmed apply, all 4,999 payload fidelity checks and
+keyless terminal replay. Peak Node-worker RSS was **252,174,336 bytes (240.5 MiB)**, below the unchanged
+256-MiB cap; sampled FD peak was 28. Confirmed apply took **651,355.59 ms** under the approved
+900,000-ms allowance; whole supervised execution took **884,239.67 ms** under 1,200,000 ms. Preview
+took 101,646.04 ms under its unchanged 120,000-ms limit. All 5,000 entries authenticated afresh on
+both preview and apply, source inventories remained unchanged, and destination fidelity matched the
+independent source inventory. No GC, peak reset, process split or workload reduction was used.
+
+Exact-512-MiB interrupted apply/restart passed missing/wrong-key refusal, preserved partial contents,
+two distinct prepared stores at mutation admission, full resumed fidelity and keyless replay. The
+50/512-MiB RSS peaks were 181,092,352 / 203,837,440 bytes, with 22,745,088-byte growth below 64 MiB.
+Native cancellation, held-stream pressure, independent 7-Zip input, late authentication refusal and
+intentional failure cleanup passed. Every executed child group and FD set settled; cleanup completed.
+
+This qualifies only the explicitly approved Ubuntu x64/Node22 **amended timing envelope**. It does not
+pass the original 120-second apply/600-second case envelope or regrade earlier failures. The 180-second
+fixture allowance, 900-second confirmed-apply allowance and 1,200-second case allowance are limited
+to exact-5,000; all other real operations/cases retain 120/600 seconds. Memory, data, durability and
+checkpoint limits remain unchanged. Continuous measurement includes app composition, complete fixture
+generation/export and restore. The immutable source manifest remains the prevalidation freeze; the
+final receipt binds the completed gates and independent evidence audit without rewriting that snapshot.
+
+The private `c06b-current-candidate-20261105-r9` directory retains exact commands, transcripts, reports,
+source/tool/policy identities and the candidate receipt. Historical roadmap rows below remain original
+planning records; this entry supersedes their **local C06-b construction status only**, not broader
+workpackage completion, dependencies, release authorization or the operational holds. Physical power
+loss/disk-full behavior, whole-server/native-child RSS, live Owner authentication, SQLite/authority
+activation, other platforms and protected/continuity encrypted scopes remain explicitly unqualified.
+No CI pipeline, full release gate, commit, publication, deployment, C07 or C08 recovery was performed.
+
+**Final independent evidence audit approved local C06-b qualification**, with no artifact-content or
+status mismatch. After that review, the parent freshly reverified all 147 source and four tool
+identities, every linked evidence hash and the fifteen preserved C06-a source bindings. Hashing is
+explicitly parent-owned, not claimed as independently executed by the reviewer. Final R9 `receipt.json`
+SHA-256: `d068e5925fec13b7aef6d13a940d4922900a13c628fd7854ee34482044a11c52`.
+It records `acceptanceComplete: true` and `fullEightCheckPassed: true` **for this local scope only**.
+The candidate receipt, R7/R8 incomplete receipts and all earlier refusals remain preserved. C06-b's
+authorized implementation/review/local-qualification objective is complete; subsequent held work is
+not authorized by this receipt, and the broader Blue Whale project is not declared complete.
+
+## C06-b R8 amended-policy attempt — memory refusal retained (2026-11-05)
+
+Real baseline verification passed with the declared policy and new supervisor provenance. The complete
+profile then passed baseline, 1 MiB, 50 MiB and exact-512-MiB cases, but exact-5,000 authenticated preview
+peaked at **274,214,912 bytes**, above the unchanged 268,435,456-byte RSS ceiling. Preview completed in
+101,415.71 ms after all 5,000 entries authenticated and flushed. The later three checks were blocked,
+not executed failures. Report `c06b-31a9a98b67016386.json` has SHA-256
+`06ccd7ef456c6d088b73fcebc43d2d2cbf34481939997506ec6640bc2096f08d`; group quiescence, cleanup and all
+145 source/four tool identities were verified. The new apply/case timing allowance was not exercised
+to completion because memory refusal occurred before apply. Full qualification remains incomplete.
+
+A bounded read-only assessment approved composing the ordinary isolated HTTP environment before
+fixture generation, matching production startup order while retaining every measured operation.
+Implementation and causal ordering/teardown tests pass, and independent code review approved the
+bounded correction. R9 freezes 147 sources and four tools for real baseline verification followed by
+one complete eight-check run; no memory saving or qualification success is assumed before its result.
+The RSS cap, workload, continuous startup-to-exit measurement
+and no-GC/no-reset/no-process-splitting conditions remain fixed; this is not permission for another
+journal redesign, a speculative retry or a silent memory-budget increase.
+
+## C06-b exact-5,000 apply/case timing amendment authorized (2026-11-05)
+
+For the established media-disk scratch path, the Owner explicitly selected **Approve the exact-5,000
+timing amendment**. This authorizes a declared qualification allowance of **900 seconds solely for
+`entries-5000` / `fresh-key-confirmed-apply`**, and **1,200 seconds for that case's complete supervised
+execution**. The previously approved 180-second exact-5,000 fixture-generation allowance remains.
+Every other real operation retains 120 seconds and every other case retains 600 seconds.
+
+This changes test qualification timing, not production/API timeouts. RSS, heap, FD, growth and data
+ceilings, complete authentication, fixture workload, per-file durability and checkpoint recovery all
+remain unchanged. Earlier refusals remain failed history under their original envelopes.
+
+The exact-case supervision allowance requires its own narrowly scoped, reviewed C06-b boundary;
+the frozen C05 supervisor source, tool identities and prior evidence must not be rewritten. Other
+cases continue through the unchanged C05 boundary. New reports must identify the revised policy and
+the actual supervisor used. No clock scaling, measurement reset, process splitting or workload
+reduction may manufacture acceptance. Qualify supervision fault handling before rerunning exact-5,000,
+then complete the same-source eight-check profile, strict targeted acceptance and final receipt.
+CI, full-release, publication, deployment, C07 and C08 recovery holds remain unchanged.
+
+The scoped adapter is implemented and independently code-approved. Parent verification passes
+60 focused tests, including the frozen C05 tests, exact-case 620-second eligibility versus default
+refusal, UTF-8 IPC-byte limits and timeout/group-settlement faults. R8 freezes 145 sources and four
+resolved tools. A real baseline/delegation check precedes the complete eight-check run on those bytes;
+exact-5,000 is measured within that integrated run rather than duplicated in another long standalone
+attempt. No amended-policy resource success is claimed before terminal evidence is reconciled.
+
+## C06-b confirmed reuse of the established media path (2026-11-05)
+
+The Owner clarified **"You did this before, use the same path"**. The intended location is the
+already-approved private scratch directory on the media filesystem, not a request for a newly mounted
+disk. Its private ownership, 0700 permissions, real path and unchanged free-space preflight pass;
+approximately 3.7 TiB remains available. No further filesystem path or SSD cleanup action is required.
+
+The remaining issue is the previously measured exact-5,000 apply timing on that filesystem, not
+capacity. Reusing the path does not itself enlarge the 120-second real-operation or 600-second case
+limits. A separately reviewed, explicitly scoped timing-policy amendment is being proposed; it is
+not applied or accepted by this path decision. All reviewed R7 evidence and original failures remain
+preserved, and no identical failed profile has been blindly rerun.
+
+## C06-b alternate-disk request — no other suitable mount (2026-11-05)
+
+The Owner clarified that no manual space cleanup had occurred, then requested another disk. The
+assistant has freed or deleted nothing. Fresh mount/device inspection found only the original ext4
+SSD below 4 GiB free, the ext4 media HDD already outside the timing envelope, and a FAT32 USB drive
+with 27.49 GiB free. A newly generated empty USB directory remained mode 0755 after requesting and
+applying 0700, so that mount cannot enforce the qualification's required private permissions. The
+owned probe was removed; no existing USB data, filesystem, partition or mount settings were changed.
+
+No other suitable disk is currently mounted. Continue when a different persistent, permission-capable
+filesystem is mounted and its absolute path is supplied; qualify the whole isolated workspace there.
+Do not silently reformat the USB, weaken private permissions or rerun the known slow-HDD failure as
+if it were a new environment. The audited R7 candidate and all prior evidence remain preserved.
+
+## C06-b original-SSD selection — capacity preflight still blocked (2026-11-05)
+
+The Owner selected **Original SSD ready**, retaining the current timing and resource policy and
+choosing the entire isolated qualification workspace on that filesystem. Actual preflight found
+3,996,868,608 available bytes, below the unchanged 4,294,967,296-byte minimum; the frozen supervisor
+also refused with `C05_PROFILE_BLOCKED`. No resource case was admitted and no evidence was deleted.
+
+Restore at least 4 GiB available, preferably with additional headroom, without deleting preserved
+Blue Whale evidence or care data. Recheck after the external capacity action, verify the original
+pinned inputs and current R7 identities, then run exact-5,000 and the complete eight-check profile.
+The audited R7 receipt remains unchanged and incomplete; the storage selection does not authorize
+new timing, memory, durability or delivery-policy changes.
+
+## C06-b R7 checkpoint — measured timing boundary, qualification incomplete (2026-11-05)
+
+The final current-source targeted run passes **1,681 tests across 82 explicit suites**, exit 0,
+with raw-counter **100% statements, branches, functions and lines on all 30 backend modules**.
+Parent verification binds 143 source/test/helper/package identities and four resolved tools. Scoped
+size, complexity and lint checks pass with zero warnings or violations. The R7 source-manifest SHA-256
+is `ea8ed262bb5e346e31f227dd72d60f9a6e0f3fd25cbe59577ed2ed39df1b02af`; raw coverage JSON is
+`79b688f611beb756c5b691e6a72f749d55119b3935fda6327d58f797c1b6cdca`. All changes remain uncommitted,
+unpublished and undeployed; no CI pipeline or full release gate ran.
+
+**Seven independent resource checks pass on the same frozen R7 bytes:** baseline, 1 MiB, 50 MiB,
+exact-512-MiB interrupted resume, native cancellation/held-stream/late-authentication safety,
+50-to-512 growth, and intentional post-cancellation failure cleanup. Report
+`c06b-9ffcb47c8427d888.json` has SHA-256
+`f9bf61a75e79936b81c7f7fd18c210cddf8845fc3332f0517de16ab006dc8de8`. The 50/512-MiB RSS peaks are
+187,580,416 and 203,624,448 bytes, with 16,044,032-byte growth. FD peaks are 28/29, all executed child
+groups and FD sets settled, cleanup completed, and named real operations met 120 seconds.
+The seven-row report is explicitly incomplete: exact-5,000 remains required, not waived.
+
+The exact-5,000 attribution run hit the unchanged **600,133.79-ms supervised case timeout**.
+Report `c06b-1daf7d688a9c5ca4.json` has SHA-256
+`fecaa28d77f4ddd92b8ef7937e822501bb09de422a59156bb6b3b293453fc120`; its owned group and cleanup
+settled. Baseline first proved that the diagnostic wrappers captured actual journal and atomic calls.
+The final advisory progress record shows 2,432 completed streamed publications consuming 101,508 ms
+and 2,435 journal publications consuming 163,532 ms, after approximately 100,613 ms reopening and
+authenticating the archive for apply. These are wrapper wall times, not physical-I/O measurements.
+The operation was still in progress; final fidelity, complete apply and whole-case RSS are **unproven**.
+Recent sub-256-MiB snapshots do not convert this refusal into a memory qualification pass.
+
+Independent assessment recommends no further speculative performance patching or journal redesign.
+Per-file publications and checkpoints record different completed work; batching or dropping syncs
+would change approved recovery semantics. Existing synchronous work can delay JavaScript timeout or
+abort callbacks. The elapsed-time checks and independent supervisor still reject overruns; timer
+starvation is not passing evidence or a newly established cancellation regression.
+
+The remaining Owner decision is either **faster persistent qualification storage** with at least
+4 GiB free, covering generated inputs, quarantine, journals and the isolated target—not quarantine
+alone—or a separately authorized review of the **actual-operation and whole-case timing policy**,
+including explicit scope and values. The existing instruction increased only fixture setup to
+180 seconds; it does not authorize either new timing increase. Memory, data, durability and recovery
+limits remain fixed. The original faster filesystem remains just below its unchanged 4-GiB preflight;
+free-space availability is volatile and must be rechecked, without deleting preserved evidence.
+
+The private `c06b-current-candidate-20261105-r7` directory preserves the exact commands, strict/static
+reports, seven-check transcript, source/tool identities and an explicitly incomplete receipt. C06-a's
+frozen receipt and all fifteen source bindings remain unchanged. Exact-5,000 and the complete eight-check
+profile, final identity checks and accepted receipt remain owed after the decision. No C07, C08 recovery,
+live-storage adoption, publication or deployment authority follows from this checkpoint.
+
+Final evidence-only independent audit found no artifact-content mismatch and approved this as a
+**safe audited incomplete R7 checkpoint**. Hashing remained parent-owned: all 143 source and four tool
+identities, linked evidence and fifteen preserved C06-a source bindings were freshly reverified after
+the audit. R7 `receipt-pending.json` SHA-256 is
+`53b2a8632ba187b535e6180d08ee3803ba8a8dfc33604648d057fcbf2621f87f`; it explicitly retains
+`acceptanceComplete: false` and `fullEightCheckPassed: false`.
+
+## C06-b metadata-lifetime correction and apply attribution (2026-11-05)
+
+A first-flush numeric checkpoint confirmed that the large-inventory RSS peak already occurred during
+decoding/SDK closure, before the deferred flush pass. Compact quarantine stat snapshots alone did not
+qualify the case: report `c06b-b06133b354cf1dfe.json` records 288,210,944 bytes peak RSS and remains a
+failure. The snapshots retain all eight identity/size/owner/mode/timestamp fields without retaining the
+original `fs.Stats` objects; every existing fresh-stat, hash, flush and close check remains intact.
+
+The pinned SDK overlap index also retains public entries whose extraction callbacks close over internal
+reader metadata. After successful authentication, capture and owned-FD closure, the reader now releases
+only the consumed entry's `getData` and `arrayBuffer` callbacks. All metadata and overlap ranges remain.
+Real pinned-SDK tests prove pending callbacks stay usable, failed-entry callbacks remain, late
+authentication still refuses, and later overlapping ranges still reject against an earlier consumed
+entry. Independent review approved these semantics; the parent verified 96 focused tests across four
+suites at strict 100% reader/I/O coverage. This is not a resource qualification claim.
+
+The combined candidate subsequently reached `fresh-key-confirmed-apply`, but the unchanged 600-second
+supervisor cap stopped it. Report `c06b-73661ccc3a8c988b.json` has SHA-256
+`466df5787fb43900e564e3dfb2925872bdac0d5963da41dd81292bff9357c833`; the owned group and cleanup settled.
+No worker result survived, so exact prior-phase RSS/timing and final fidelity are not inferred from the
+progress marker. The case and complete eight-check qualification remain unaccepted.
+
+Bounded, advisory phase snapshots now preserve numeric last-settled/current-phase information across
+supervisor termination. A test-only counter measures the unchanged journal-record and atomic-output
+publication calls separately, with low-frequency progress updates and no raw paths, payloads, keys or
+errors. Twenty-seven harness tests pass. A fresh source-bound baseline must prove actual call capture
+before the exact-5,000 attribution run proceeds. No fsync, per-file checkpoint, real-operation deadline,
+case cap, RSS ceiling, fixture work or data-integrity condition has been removed or enlarged.
+
+## C06-b revised-policy memory checkpoint (2026-11-05)
+
+The setup-only amendment is implemented and tested. A later harness-only cleanup projects ordinary
+fixture archives to immutable path/size/hash descriptors, retaining the final manifest hash and length;
+raw manifest bytes remain only for the independent native-lifecycle check. Complete generated inputs,
+per-entry goldens, export work and continuous startup-to-exit maxRSS measurement remain unchanged.
+Fifteen focused harness/I/O tests pass. No production source changed during these two harness updates.
+
+The latest exact-5,000 attempt authenticated and flushed all 5,000 entries. Opening completed in
+100,602.12 ms and authenticated preview in 101,750.34 ms, below the unchanged 120-second real-operation
+deadline. Peak RSS was **274,001,920 bytes**, exceeding the unchanged 268,435,456-byte ceiling by
+5,566,464 bytes. FD peak was 28; the owned group and cleanup settled. Report
+`c06b-9e275ca62c71c454.json` has SHA-256
+`05c121a3ac6aec116c6b26c2a541291b29c78121551e8785b8cce7480b9d6414`.
+
+This remains a failed resource qualification. Exact-5,000 apply and full eight-check acceptance have
+not been established. Numeric checkpoints place the peak before manifest parsing/public preview
+serialization; an independent read-only investigation is examining large-inventory metadata and
+SDK lifetimes before another correction. Sources and profile inputs are frozen for that investigation.
+No memory-budget increase, forced GC, maxRSS reset, smaller workload or split measurement is authorized.
+Earlier failed reports and the explicitly incomplete R6 receipt remain preserved as historical evidence.
+
+## C06-b fixture-setup deadline amendment (2026-11-05)
+
+At the qualification checkpoint, the Owner instructed **"increase the limit"**. The bounded
+interpretation is to increase only the currently failing exact-5,000 **independent fixture-generation**
+deadline from 120 to 180 seconds. This is a declared qualification-policy revision, not a passing
+result under the original 120-second criterion and not a production/API timeout change.
+
+Real export, upload, authenticated preview, apply/resume and cleanup operation deadlines remain
+120 seconds. The whole-case 600-second cap, 256-MiB RSS ceiling, 64-MiB growth bound, heap/FD
+limits, 4-GiB scratch preflight, data quotas, authentication and durability barriers are unchanged.
+The exception applies only to `entries-5000` / `generate-independent-source-files`; every other
+case/phase retains its original limit. Reports must expose the per-phase limit and this setup-only
+override. All earlier refusals remain failed history; fresh qualification will bind the revised policy.
+
+This resumes local verification on the already-approved alternate persistent filesystem. It does not
+authorize CI, publication, deployment, key lifecycle or C08 recovery, nor enlargement of a later
+failing real-operation or memory budget without another explicit decision.
+
+## C06-b R6 checkpoint — current source verified, exact-5,000 still unqualified (2026-11-05)
+
+The current reviewed source passes **1,663 targeted tests across 78 selected suites**, exit 0, with
+raw-counter **100% statements, branches, functions and lines on all 30 backend modules**. All
+136 bound source/test/helper/package identities and four resolved tools were independently rehashed
+by the parent before and after acceptance. Scoped size/complexity checks have zero warnings or
+violations; ESLint, project metadata and documentation checks pass. No CI pipeline or full release
+gate ran, and all changes remain local, uncommitted and unpublished.
+
+The current R6 source-manifest file SHA-256 is
+`b17c0fca152e9e84c60d3d0b59a65e4b4c8064ca561bc8defd93963243cd94c0`; raw coverage JSON is
+`9bd384f574ddac1afbe8ade3c692b1cbc41992f29336cf5c5bba60059f2d4a18`.
+The private `c06b-current-candidate-20261105-r6` directory preserves the exact command, transcripts,
+reports, source/tool manifest, static evidence and explicitly incomplete receipt.
+
+Final evidence-only independent review approved this as a **safe audited incomplete candidate**,
+with no artifact-content mismatch. The reviewer did not execute hashing; the parent freshly
+reverified all 136 source and four tool identities, linked evidence hashes and fifteen preserved
+C06-a source bindings afterward. Audited R6 `receipt-pending.json` SHA-256:
+`ea1f553ddb597b2ccc2ea994e0d8c383eb112aea3b0d1c14277aaac548bac266`.
+It retains `acceptanceComplete: false` and `fullEightCheckPassed: false`.
+
+**Seven independent resource checks pass on the same R6 source bytes:** baseline, 1 MiB, 50 MiB,
+exact-512-MiB interrupted resume, native cancellation/held-stream/late-authentication safety,
+50-to-512 growth, and intentional post-cancellation failure cleanup. Their seven-row report
+`c06b-f0ac5a46ee1c566f.json` has SHA-256
+`e7c6056c7c78fa0e7acae0243d84fdff700d453b7e578b6fef15192ce5cabc0c`. The 50/512 RSS peaks are
+183,517,184 and 204,021,760 bytes; measured growth is 20,504,576 bytes. Every executed child group
+and FD set settled, cleanup completed, and named operations stayed within the unchanged limits.
+
+**This is not full eight-check acceptance.** The exact-5,000 case remains required and was explicitly
+excluded from this partial run, not waived. Its last R6 attempt exceeded 120 seconds generating the
+independent fixture before restore opened; earlier preview RSS/time refusals remain failed history,
+not evidence that the final large-entry path passes. The alternate disk has ample capacity but has
+not met this metadata-I/O envelope. The original faster filesystem still lacks the required 4 GiB.
+
+The remaining prerequisite is suitably fast persistent scratch with at least 4 GiB free, or restoration
+of that capacity on the original faster filesystem. Then run exact-5,000 and the complete unchanged
+eight-check profile on frozen R6 bytes, reverify identities and reconcile the final acceptance receipt.
+Do not lower quotas/deadlines/RSS, remove sync barriers, substitute a smaller fixture or silently move
+to RAM-backed storage. No C07, C08 recovery, live-data, publication or deployment authority follows.
+
+## C06-b alternate-disk qualification authorization (2026-11-05)
+
+The Owner explicitly selected another persistent ext4 disk for isolated qualification scratch after
+the original filesystem could not satisfy the unchanged 4-GiB free-space requirement. This authorizes
+generated test work only—not a C09 backup destination, live-data capture, adoption, deployment or CI.
+
+Before proceeding, the parent reverified all 132 frozen R5 sources, four original resolved tools and
+the exact Ubuntu x64/Node 22.22.1 runtime. The new private directory is mode 0700, owned by the current
+user and has approximately 3.7 TiB available. Generated-file checks passed exclusive 0600 creation,
+same-directory atomic rename, file/directory fsync, independent hash readback and no-follow symlink
+refusal; the tiny probe was then removed. Existing media, checkout and original evidence were untouched.
+
+Only the pinned 7-Zip binary and frozen C05b supervisor source manifest were copied. Both copies
+match their original SHA-256 identities, with private modes and no symlinks/hardlinks. The alternate
+qualification manifest binds the new tool location and filesystem provenance while retaining identical
+source bytes and all resource limits. Its SHA-256 is
+`f459d897ce86994e97795c1fa134c94a1d1c51eb75af964dd6ce861f74a1fc53`.
+
+The first complete attempt passed baseline, 1-MiB, 50-MiB and exact-512-MiB actual-job cases, including
+interrupted/restarted resume. The 50/512 peaks were 173,703,168 and 202,719,232 bytes RSS. The
+5,000-entry case then emitted stderr, which the unchanged supervisor rejected; its owned group and
+workspace cleanup were confirmed quiescent. Remaining checks were blocked, not executed failures.
+Report `c06b-8522a39bb9ffc48d.json` remains incomplete, with SHA-256
+`dfc201b8d0b1f8842b090c2f1164bb85e179816715e1d651239b773a2b03a1b0`.
+
+A selected rerun retains the same 5,000-entry workload and adds bounded, allowlisted output-class
+diagnostics without suppressing stderr or changing the supervisor. No raw messages or passphrases
+are persisted. Production source bytes and budgets remain unchanged. No qualification is claimed
+until all eight checks, settlement and final source/tool identities pass. The original capacity-blocked
+attempt remains preserved as failed admission.
+
+### Large-entry diagnosis and current qualification boundary
+
+The deadline diagnostic exposed a harness defect: returning the SuperTest request from an abort
+listener made Node EventTarget adopt its thenable and call `.then()` after `.end()`. The listener
+now returns nothing, with a causal regression; diagnostics never suppress worker output. Diagnostic
+write/randomness failures are non-throwing and bounded, so the unchanged supervisor still receives
+and rejects the original chunk even when recording the diagnostic fails.
+
+Measured input opening spent 107,663 ms of 119,905 ms in 4,576 serialized quarantine flushes before
+cancellation. A reviewed correction now flushes one owned file at a time after all entries authenticate
+and SDK/source descriptors settle, but before any verified handle returns. It retains file-data fsync,
+hash/identity verification, late ENOSPC/EIO refusal, cancellation yields and uncertainty fencing. An
+indexed ancestor check also removes quadratic inventory scans without changing path-collision rules.
+The parent verified 92 reader/flush tests at strict 100%, plus focused job/digest/instrumentation checks.
+
+The next unchanged 5,000-entry run exceeded the 120-second named-operation limit while generating
+the independent source fixture—before encrypted restore opened. The immutable C05b generator flushes
+each source file; its requirements were not changed. Report `c06b-0bd846babf253680.json` records
+120,787.97 ms, 95,121,408 bytes peak RSS, zero dataset-opening calls and confirmed group/cleanup
+settlement. This is a genuine fixture/I/O envelope refusal, not passing proof for the restore path.
+
+Current-source combined strict acceptance and the seven independent profile checks are proceeding;
+the 5,000-entry case remains explicitly unqualified. The original faster filesystem still fails the
+unchanged 4-GiB free-space requirement. No fixture, time/RSS budget, sync barrier or existing failed
+result will be weakened to manufacture completion on the alternate disk.
+
+## C06-b strict local candidate — resource admission blocked (2026-11-04)
+
+Implementation and material correctness repairs are locally reviewed. The frozen R5 candidate passes
+**1,640 tests across 76 explicitly selected suites**, exit 0, with raw-counter **100% statements,
+branches, functions and lines across all 30 collected backend modules**. The parent independently
+checked the terminal report, every raw coverage counter, all 132 bound runtime/test/helper/package
+sources and four resolved-tool hashes. Scoped size, complexity and ESLint checks pass with zero
+new size warnings or complexity violations; project metadata and documentation budgets pass.
+No coverage ignore, threshold, baseline, resource limit or workload was weakened.
+
+R5 source-manifest file SHA-256:
+`bec3119a1ff3f81805f6f979bb110773b5943200e6c4477b9efce1bf01a611ec`.
+Coverage JSON SHA-256:
+`c7b04aae5b548c30c3646cb83cbc64db54398eef6eaa80a03e6232802dd14356`.
+The private `c06b-final-candidate-20261104-r5` directory preserves the exact command, source/tool
+manifest, terminal transcript, Jest/coverage reports, static results and explicitly pending receipt.
+The C06-a R3 receipt and all fifteen original source identities remain unchanged.
+
+Final evidence-only independent review approved this as a **safe audited checkpoint**, including
+the mechanical atomic-helper extraction and private invariant cleanup. It found no material source
+delta or artifact-content mismatch. The reviewer did not execute hashing; the parent independently
+recomputed every bound source, tool and evidence hash afterward. Audited `receipt-pending.json`
+SHA-256: `f5b4bd09931c736bce947f80293d5ee570547c4c3c68c411e4cff44d1ea1e35a`.
+It explicitly records `acceptanceComplete: false` and resource qualification `passed: false`.
+
+**C06-b is not yet qualified or complete.** The complete eight-check profile was attempted, but its
+unchanged **4-GiB free-space preflight refused admission before any case executed**. The latest
+filesystem check observed 2,774,151,168 free bytes against the required 4,294,967,296 bytes.
+Report `c06b-b280cb9d5a629ec2.json` remains an incomplete, admission-blocked result. The prior
+selected 50/512-MiB successes below predate final safety repairs and are not substituted for a full
+final-source profile. A RAM-backed workspace, lowered preflight or deletion of preserved evidence is
+not an accepted workaround.
+
+The remaining path is external free-space restoration, then the unchanged eight-check profile on
+the frozen candidate, source/tool identity verification, independent evidence reconciliation and
+the final acceptance receipt. Preserve existing ciphertext, recovery records, failed-probe evidence
+and all uncommitted C05/C06 work. No CI pipeline/full-suite/release gate, commit, publication,
+deployment, C07 or separate C08 delivery/source-recovery operation ran or was authorized.
+
+## C06-b execution authorization (2026-11-04)
+
+The Owner authorized the next milestone, independent review and targeted regression tests across
+the entire session, explicitly excluding the CI pipeline. C06-b must establish encrypted
+selective-V2 preview, explicit confirmation, apply and interrupted resume through the existing
+Owner-only restore-job engine. A reader-only or preview-only checkpoint is not completion.
+
+The selected policy requires a fresh transient passphrase for each nonterminal preview, apply or
+resume. Decrypted payload staging is operation-local and removed only after owned readers and
+writers settle. Immutable ciphertext and existing private plaintext preview/manifest, registry and
+recovery metadata remain durable. Completed, durably applied result replay needs no passphrase.
+Missing or wrong material on an interrupted job must retain its lock, original authorization and
+checkpoints. Abort does not undo already-restored files.
+
+One verified-dataset reader must authenticate every entry, including unselected and authority
+payloads, and validate actual lengths/hashes and the complete normalized inventory before live
+mutation. File-backed prepared inputs must remove aggregate-buffer retention without replacing
+the existing planner/applier. Existing limits remain 5,000 total entries including manifest,
+50 MiB per entry, 512 MiB aggregate including manifest/authority, and a separate 512-MiB ciphertext
+cap. No plaintext-ZIP repacking bridge, custom cryptography, persisted-key service, new UI or
+authority activation is authorized.
+
+The dirty C05/C06-a sources were copied to a private kickoff snapshot before construction. The
+fifteen C06-a R3 source identities and receipt
+`1c446da1c6006ef6062e0cda7e67d5eadf5df57a8134abbfbdb74060cf39a643`
+were independently rechecked. Existing frozen evidence is historical evidence for those exact
+sources, not proof of the new encrypted restore path.
+
+Execution remains local and unpublished: no CI/full-suite/release gates, commit, push, merge,
+deployment, C07 or separate C08 delivery/source-recovery operations. Qualification remains pinned
+Ubuntu x64/Node22 with generated fixtures and isolated destinations; other platforms, live care data
+and real authority/database activation remain unqualified. Final C06-b evidence and review are pending.
+
+### C06-b local construction checkpoint — qualification still open
+
+The actual encrypted job API now passes focused upload, authenticated preview, explicit apply,
+interrupted restart/resume and keyless terminal replay tests. Independent reviews closed the identified
+ownership, late-authentication, fallible-prepared-read, original-authorization, abort/TTL and cancellation
+findings. Read-only preview exclusion is separate from the application mutation fence, so preview does
+not newly block care recording or the Overview. No delivery or full-gate acceptance follows.
+
+Whole-session diagnostic R2 selected 63 suites and 25 backend modules: 1,428 tests passed and four
+protected-route fault fixtures stopped at the new parser admission because they used literal non-ZIP
+placeholders. Those fixtures now use valid ZIP bytes and matching identities, retain their original
+assertions and add causal lock/preflight checks; all 44 protected-restore tests pass. Subsequent scoped
+closure passes 523 tests across 26 suites at strict 100% on the eight remaining legacy modules, and
+90 tests at strict 100% on the operation coordinator. Combined final-source acceptance remains pending.
+
+The native cancellation/pressure case passes against generated 50-MiB data and the pinned external
+7-Zip source: actual HTTP disconnect and server abort, partial plaintext progress, held-consumer
+plateau/resumption, late-authentication refusal with the damaged upload's own hash, no target mutation,
+and confirmed process/descriptor/payload cleanup. It is one selected case, not full C06-b qualification.
+
+The unchanged 256-MiB RSS gate caught excessive full-entry checksum reads. Streaming private-entry
+checksums preserve byte/hash verification and brought the selected 50-MiB preview/apply case within
+the bound at 251,158,528 bytes. Exact-512-MiB interrupted resume still failed the same resource gate at
+321,810,432 bytes. Its operating envelope is **not accepted**; bounded-memory investigation continues,
+without a budget increase, smaller workload, forced GC, heap-flag change or a replacement restore engine.
+The final receipt must bind all runtime, test/helper, package and resolved-tool identities to fresh
+strict-coverage and resource results after that correction.
+
+### C06-b streamed publication — selected memory proof (2026-11-04)
+
+The measured excess was narrowed to repeated full-entry Buffer allocation, first in preparation and
+then in publication. Streamed opaque preparation, atomic output transport and checkpoint comparison
+now reuse the existing planner/applier while retaining Buffer validation for registry, baselines, care,
+observation CAS and actual JSON/JSONL rewrites. No resource budget or workload was relaxed.
+
+The parent ran and audited two actual HTTP-job cases: 50-MiB apply peaked at **173,559,808 bytes**
+RSS and exact-512-MiB interrupted/restarted resume at **203,530,240 bytes**. Growth was
+**29,970,432 bytes**, below the unchanged 64-MiB growth ceiling. Both completed with verified fixture
+fidelity, source preservation, FD baseline and owned-group quiescence. The exact-512 case observed
+separate write/comparison prepared roots at mutation admission, retained original recovery evidence
+on wrong/missing keys, and recovered with fresh material. Full-entry payload allocations disappeared
+from the bounded numeric observations; no heap dump or transient key material was recorded.
+
+Selected report `c06b-f4aa49fe75c108f6.json`, SHA-256
+`6cf1a16b6dd8539d92d6b1ea73cf32620fbc82d3122723f5446185c3ed0f97b6`, is **two-case diagnostic
+evidence only**, not the complete eight-check qualification or a final-source acceptance receipt.
+Earlier failed RSS reports remain failed evidence. Final publication/cleanup review, all changed-module
+strict coverage and the frozen-source full profile remain owed. CI, delivery, C07 and C08 holds stay intact.
+
+## C06-a final-source API candidate — focused handoff (2026-11-04)
+
+The opt-in, file-backed AES-256 export candidate is implemented locally. Production corrections,
+independent fixture expectations, bounded output-queue logic and the actual final R3 evidence are
+independently approved, with no remaining material must-fix. The parent independently verified
+acceptance, source identities and cleanup. This is **API-only construction**, not a released capability.
+
+### Final R3 evidence
+
+Fifteen dependency/backend/test/profile sources were hashed before execution and rechecked unchanged
+afterward. Source-manifest SHA-256:
+`6125ad122c7b58de85a521c4133eae13525a88068798fb7562ac876654daea17`.
+Private `c06a-candidate-20261104-r3` preserves the manifest, exact logs and coverage data:
+
+- **447/447** selected tests across **23 suites**, exit 0, with **100% statements, branches,
+  functions and lines on all seven changed backend files**. The parent checked the actual coverage
+  counters, not just rounded table output; no threshold, baseline or ignore was weakened.
+- **9/9** explicit actual-Gaia native/resource checks, exit 0, in **154.785 seconds**.
+- Final report `c06a-4c2b75b7e009483a.json`, SHA-256
+  `2232cddbfc945bd998431f19f92762b3f7190efca41e2f33dd8b6ed6ca9c5cd2`: nine unique accepted
+  rows, zero failures, `cleanupComplete: true`, no retained workspace and `local-probe-passed`.
+  Every positive data row binds to independent fixtures; all owned process groups are quiescent.
+- The twelve C05 reviewed source hashes remain unchanged. No C06-a probe workspace remains.
+
+Final evidence-only independent review inspected the actual fifteen-source manifest, strict-coverage
+transcript, terminal native transcript and complete R3 report, explicitly without substituting R2's
+earlier queue implementation. The parent then rechecked current-source/C05/report hashes and reran
+all 36 codec regressions. Private `receipt.json` freezes the source/report/transcript identities,
+unchanged 100% coverage thresholds, independent dispositions and explicit false gate/activation/
+delivery flags. Receipt SHA-256:
+`1c446da1c6006ef6062e0cda7e67d5eadf5df57a8134abbfbdb74060cf39a643`.
+
+### Observed integrated outcome
+
+Actual `createBackupArchiveToFile()` V2 exports passed complete independent 7-Zip AES-256 listing
+and length-framed per-entry hashes against the original fixtures for:
+
+- A prepared-authority case: seven encrypted entries, including the outer manifest and two authority
+  entries. No SQLite database was opened or authority flag enabled in the application.
+- The exact **50-MiB maximum source file**.
+- Exactly **536,870,912 uncompressed bytes including the manifest**, across fifteen encrypted entries;
+  this positive workload is explicitly patterned/compressible.
+- Exactly **5,000 total entries including the manifest**, with distinct nonempty generated payloads.
+- A **511-MiB incompressible source workload plus manifest/core bytes**, below both independent caps.
+
+The calibrated incompressible aggregate case refused ciphertext/container overhead beyond the
+unchanged ZIP cap without a verified result. Actual Gaia mid-encryption cancellation after 65,717
+staged-source bytes also left no verified result, temporary archive or active reader. Known registry,
+config, retained observation and photo sources were checked before/after application I/O; no survivor
+or manifest-derived self-consistency check substitutes for the original fixture inventory.
+
+The held-consumer component witness is separate and explicit: an **8,388,608-byte incompressible
+source** plateaued at **1,769,472 bytes read**, before EOF, then resumed through the entire source and
+closed its descriptor when the consumer was released. The observed bridge buffers were 262,213
+readable and 262,144 writable bytes. These measurements establish tested backpressure, not a 64-KiB
+bound on the entire pipeline. That component's ciphertext is unpublished; actual API cancellation is
+proved separately in the same profile case.
+
+### Unchanged experimental budgets and restrictions
+
+- Peak fresh-worker Node RSS: **237,887,488 bytes (about 226.9 MiB)**, below **256 MiB**.
+- Measured patterned 50-to-512-MiB RSS difference: **19,005,440 bytes (about 18.1 MiB)**, below
+  **64 MiB**; this is a measured two-point ceiling, not asymptotic proof or every possible shape.
+- Worker FD samples peaked at **25**, with the actual inherited hard limit **64**; every worker returned
+  to baseline. Encrypted source-reader ownership peaked at one, with maximum requests **65,536 bytes**.
+- Longest named phase: **32.982 seconds**; longest supervised case: **52.644 seconds**, below the
+  unchanged **120/600-second** limits. Slower source-generation time is retained honestly.
+- Conservative logical scratch-layout bound: at most **1,627,695,725 bytes**, below the preflighted
+  **4-GiB** allowance. It is not physical allocation/page-cache high-water measurement.
+- No observed SDK worker construction, fetch or WASM activity during installed-artifact loading and
+  actual creation. No early immutable-dataset cleanup or live owned group survived acceptance.
+- Scoped ESLint, size and complexity checks passed for the seven production files, without changing
+  configuration or allowances. Major gates were not run.
+
+The [feature contract](../features/blue-whale-bw-c06a-encrypted-export.md) is authoritative for caller
+options, transient-secret handling, exclusive publication and observable uncertain/late cleanup.
+Jobs/routes/UI stay plain and unchanged; the buffered API rejects explicit encryption. Gaia encrypted
+restore remains unavailable until C06-b, and persistent keys/rotation remain C07 work. ZIP names and
+central metadata remain visible; private plaintext staging is not encrypted at rest.
+
+All changes remain **uncommitted and unpublished**. Other platforms, full-server/native-process peak
+RSS, page cache/physical scratch high-water, physical ENOSPC/power-loss and live-source/authority
+qualification remain outside this result. No major CI/full-suite/release, commit/push/PR/merge,
+deployment, source-journal recovery or separate C08 operation is authorized by these focused passes.
+**Paused at the requested hold:** local C06-a implementation, repairs, focused qualification and
+independent review are complete. No held gate or next card starts automatically; the next action
+requires the Owner's explicit scoped dispatch/green light.
+
+## C06-a local construction authorization (2026-11-04)
+
+After the proposed C06-a next card and its dependency/hold boundaries, the Owner instructed:
+“Let's go ahead and implement the next step here.” This accepts the restricted C05 recommendation
+for local C06-a construction with exact `@zip.js/zip.js@2.23.0`, not production activation or release.
+Major CI/full-suite/release gates, commit/publication/merge/deployment, source-journal recovery,
+C06-b encrypted restore, C07 key lifecycle and all separate C08 delivery/recovery holds remain intact.
+
+The bounded outcome is usable opt-in AES-256 export through the real file-backed
+`createBackupArchiveToFile()` API, reusing current V2 immutable staging and terminal publication.
+Jobs/routes/UI stay unchanged: the current deferred job path has no approved transient-secret or
+cancellation contract. The buffered compatibility API must reject encrypted mode rather than expose
+whole-archive buffering. Existing plain exports, manifest semantics, selection/exclusions, historical
+readers and all production quotas remain unchanged. Every encrypted entry includes the manifest.
+
+All twelve reviewed C05 source hashes still match the frozen receipt. The initial focused baseline
+passed 99 tests across file-backed export, stream writer, V2 staging safety and default-V2 controls.
+Only the exact approved package was installed, with lifecycle scripts/audit/funding disabled: one
+dependency/lock entry changed, no other locked package changed, and no system/native setup ran.
+The package's public CommonJS entry differs from C05's privately qualified Node-native entry. Actual
+probes observed WASM initialization on that default entry despite native-compression options; it was
+not silently substituted. Independent architecture review approved a narrow loader selecting the
+exact installed publisher-declared conditional native artifact through the public package metadata,
+with exact name/version/target checks and no fallback/global configuration changes. Its SHA-256
+`e095f12eb34a4c72887aee1b7fe0bf057dc36bdac96d0749470a7d9d3b229382` matches C05's qualified
+artifact. A generated 64-KiB probe verified independent 7-Zip fidelity with zero observed worker,
+fetch or WASM activity. This is not a public Node-native subpath API.
+
+The [C06-a API/lifecycle contract](../features/blue-whale-bw-c06a-encrypted-export.md) describes the
+implemented opt-in path and its restrictions. The first actual Gaia V2 generated export passed
+independent AES-256 listing/readback for every entry including the manifest. Plaintext regression
+controls remained green. Initial code review found lifecycle metadata, synchronous publication,
+late cleanup observability and complete authority-inventory gaps; causal repairs now cover each.
+Prepared authority fixtures exercise the real API without opening SQLite or activating authority.
+The latest correction review closed three findings and identified one remaining scratch-annotation
+propagation subcase, now repaired with an actual combined ENOSPC/read-close failure regression.
+
+A focused strict run passed **440 tests across 23 selected suites with 100% statements, branches,
+functions and lines on all seven changed backend files**, before the latest small preservation/chunk
+fixes. Those fixes add a reader-range override after the actual 1-MiB integration smoke revealed the
+SDK's larger default source request, without weakening the 64-KiB bound or changing SDK globals.
+The latest three new suites pass **89 tests**. The baseline and actual 1-MiB native smoke pass, with
+prepared authority entries and complete independent hashes; their selected report is correctly
+incomplete. No full C06 resource acceptance or final review approval is claimed yet.
+
+The production/test candidate is now frozen for a new strict focused coverage run, the complete
+actual-Gaia native/resource profile and independent correction/profile review. C05's twelve reviewed
+source hashes remain unchanged; its existing supervisor is reused through a fixed test-owned C06
+worker binding rather than creating another supervision harness. All major gates and delivery holds
+remain unchanged.
+
+### C06-a independent-evidence and held-consumer corrections
+
+The first full integrated run passed 443 selected cases at strict 100% coverage and all nine profile
+checks, but independent review correctly found its native payload expectations were derived from the
+exporter's own file records. Such a check could accept a consistently truncated staged copy. The
+test-owned binding now requires the exact original generated and known-base fixture inventory before
+native readback, includes prepared authority descriptors, and derives only the outer manifest entry
+from returned metadata. Wrong/self-consistent content, omissions, duplicate/extra entries and collisions
+have causal regressions. Independent review approved the correction.
+
+The corrected r2 run passed **445 selected tests with strict 100% coverage on all seven backend
+files** and **nine integrated checks in 104.534 seconds**. Its frozen source/report and actual receipts
+were independently reconciled. These remain descriptive evidence after a subsequent slow-consumer
+probe uncovered another basic boundary not established by fast-disk measurements: a held output
+consumer allowed the original Web adapter to read an entire 8-MiB source.
+
+The root cause is the Web adapter's count-based queue inheriting a numeric byte high-water value.
+The production producer now wraps that adapter with an explicit one-chunk Web sink, with normal
+close forwarding and safe projection before abort diagnostics. No source/cipher quota, workload,
+resource ceiling or global SDK/runtime option was relaxed. A repeat held probe plateaued at 1,769,472
+source bytes before EOF; release resumes complete source consumption and descriptor closure.
+The new unit and selected native-lifecycle regressions pass: **93 new tests** and the partial lifecycle
+profile are green. That profile also retains actual Gaia API mid-encryption cancellation.
+
+The candidate is frozen again for strict focused coverage and the complete nine-check r3 profile,
+including the held-consumer witness, alongside targeted independent output-queue review. Earlier r2
+approval is not represented as final r3 acceptance. All major gates and delivery remain held.
+
+## C05-b final-source qualification and decision report (2026-11-04)
+
+**Technical recommendation: proceed with restrictions to the Owner's C05 decision, not to production
+adoption or automatic C06 implementation.** Final supervisor code and the actual final report,
+manifest and transcripts are independently approved; the parent independently verified acceptance,
+current-source equality and cleanup. No material must-fix remains within this bounded experiment.
+
+### Frozen candidate and final focused evidence
+
+The twelve owned test/pin paths were hashed before execution and rechecked unchanged after the
+complete run. Source-manifest SHA-256:
+`f6db9555f887ffa15da49386b9b473b9a9208c8dc8e6787a523c6b7b543f6ba0`.
+Private evidence directory `c05b-reviewed-candidate-20261104-r3` preserves that manifest and the
+actual command transcripts, not reconstructed summaries:
+
+- `selected-tests.log`: **193/193** across six selected A/B unit/plain-control suites, exit 0.
+- `native-a.log`: **18/18** C05-a native safety/interoperability cases, exit 0.
+- `resource-b.log`: **12/12** C05-b checks in **298.62 seconds**, exit 0; this is the explicitly invoked
+  resource profile, not full Node/application CI or a release gate.
+- Final report `c05b-e653a9ee69401875.json`, SHA-256
+  `aa82b4e495430367d4b4fb9eb7d5a516503669fcfe38b47c3b6ffed77fae2b5c`: twelve unique accepted
+  rows, zero failures, `cleanupComplete: true`, `local-probe-passed`. Every ordinary worker records
+  owned-group quiescence. No C05-b probe workspace remains.
+
+Final evidence-only independent review reconciled those actual files and confirmed the restricted
+proceed recommendation without contradiction. The parent then rechecked all source/report hashes,
+workspace absence and all 19 C05-b unit regressions. The final private `receipt.json` freezes
+source/report/transcript identities, independent dispositions and explicit false gate/adoption/delivery
+flags. Receipt SHA-256:
+`2575c5b50331894b08e764f6749c0731cf87368be1ef4b418d9804723b842586`.
+
+### Qualification result against unchanged budgets
+
+- Largest Node kernel peak RSS: **230,461,440 bytes (about 219.8 MiB)**, below **256 MiB**, observed in
+  the 5,000-entry case. Descriptor samples peaked at **25**, all workers returned to baseline, the
+  actual inherited hard limit was **64**, and source-reader accounting peaked at **one**.
+- Measured patterned aggregate-size RSS difference, 512 MiB versus 50 MiB: **35,958,784 bytes (about
+  34.3 MiB)**, below **64 MiB**. This is a two-point measured-range ceiling, not asymptotic proof or
+  a guarantee for every valid archive shape.
+- Longest named operation: **49.719 seconds**, below **120**; longest supervised case: **163.308
+  seconds**, below **600**. Wall-time variability across runs is retained, not hidden by reporting only
+  the faster earlier measurements. Both success and expected-refusal phase durations/outcomes are
+  recorded. No ceiling was raised to accommodate the slower final run.
+- Largest conservative logical scratch-layout bound: **2,160,414,500 bytes**, below the preflighted
+  **4-GiB** allowance; this is not physical allocation/page-cache high-water measurement.
+- Exact 50-MiB single-entry, 5,000 distinct nonempty entries, 512-MiB patterned payload and 511-MiB
+  incompressible payload passed complete native listing, length-framed per-entry hashes and reverse
+  candidate authentication. The 512-MiB positive is explicitly compressible. The incompressible
+  511-MiB candidate ZIP was **535,987,918 bytes**, below the separate **536,870,912-byte ZIP cap**.
+- A legal 512-MiB incompressible payload was refused when ZIP encryption/container overhead crossed
+  that independent cap, leaving no accepted/partial archive. Metadata-only 50 MiB + 1 byte,
+  512 MiB + 1 byte and 5,001-entry attempts were independently refused before output creation.
+- Real native waiting-input cancel/timeout and mid-extraction cancel passed; the latter observed
+  65,536 plaintext bytes before refusal without verified success. The intentionally killed-worker
+  fault terminated its stopped native orphan and positively established group quiescence in
+  **405.674 ms** before cleanup. Injected no-close/unconfirmed-group and over-budget expected-refusal
+  regressions prove those paths retain incomplete evidence rather than qualifying falsely.
+
+### Decision restrictions and remaining authorization
+
+The pinned zip.js/7-Zip candidate is technically feasible within the tested **Ubuntu x64 legal shapes**
+and the declared experimental envelope. Retain all quota, authentication, metadata/path, transient
+password, bounded resource, owned cleanup and supervisor boundaries if the Owner later selects it.
+Do not treat this evidence as a production codec or a key lifecycle.
+
+Windows/WinZip, macOS/Keka, arm64, universal/target-hardware deployment budgets, complete native-process
+RSS, page cache/physical storage high-water, physical ENOSPC/power-loss durability and concurrent live
+source mutation remain unqualified. The inherited FD limit is child-only; no host configuration,
+system package, production dependency/code or live care data changed.
+
+All changes remain **local, uncommitted and unpublished**. C08 source/evidence and its separate
+delivery/recovery pause remain untouched. Major CI/full suites/release, publication, merge, deployment,
+source-journal recovery, library adoption, C06 and C07 remain held. Focused success and this technical
+recommendation are not authority to start any of them.
+**Paused at the requested hold:** local implementation, focused qualification, repairs and review are
+complete. The next step requires an explicit Owner decision/green light; no major gate or delivery
+operation runs automatically from this report.
+
+## C05-b Ubuntu resource qualification authorization (2026-11-04)
+
+Following the proposed next card, the Owner instructed: “Same as before, let's implement and ensure
+the quality but not go through gates.” This authorizes C05-b's test-only implementation, focused
+qualification, independent review and repairs, not major CI/full-suite/release gates or publication,
+merge or deployment. C08 and all runtime/library-adoption/C06/C07 holds remain unchanged.
+
+The [C05-b qualification contract](../features/blue-whale-bw-c05-ubuntu-qualification.md) freezes
+the local experimental budgets and legal workload shapes before measurement. Node RSS is capped at
+256 MiB, aggregate-size growth at 64 MiB, FDs at 128 with a child-only hard limit of 64, named operations
+at 120 seconds, complete cases at 600 seconds and working scratch at 4 GiB. These are experimental
+acceptance criteria, not approved universal deployment budgets. Budget exceedance is a legitimate stop
+finding, not a reason to raise ceilings after the fact.
+
+All eight C05-a source identities were checked against its frozen receipt and preserved privately
+before shared helper edits. The parent baseline repeated 174 selected unit/control tests and all
+18 C05-a native cases successfully. The bounded scale changes retain metadata preflight before output,
+open source readers sequentially and add explicit native-profile budgets without changing A's defaults.
+The initial 47 selected A/B unit tests pass; the baseline-only B selection intentionally records an
+**incomplete** report (one case passed, ten selected-out checks), with initialized/peak Node RSS
+104,275,968 bytes and 23 sampled FDs. It is not full C05-b acceptance.
+
+### First explicit resource run — parent verified
+
+The focused C05-b profile passed **11/11 checks in 203.85 seconds**, including all ten isolated worker
+cases and the aggregate-memory comparison. Sanitized report `c05b-c4e97e402735f71b.json` has SHA-256
+`2bf61ccadc5847153c05a9375ef4e3ef02bc6fcca2e0aa8538997393b76652a2`; it records eleven unique
+accepted rows, no failures, `cleanupComplete: true` and `local-probe-passed`. No C05-b probe workspace
+survived. The twelve owned test/pin paths have source-manifest SHA-256
+`3baa7a7425140609638a91036147f5be969ed8a1077d5542f58828dc6c4cc518` (compact JSON of sorted
+`{path, sha256}` records), preserved privately before review reconciliation.
+
+| Workload | Payload bytes / entries | Node peak RSS bytes | Complete case seconds | Independent result |
+| --- | --- | --- | --- | --- |
+| Fresh initialized baseline | 0 / 0 | 104,337,408 | 0.001 | Initialized only; not a payload proof |
+| Patterned 1 MiB | 1,048,576 / 1 | 107,081,728 | 0.139 | Native per-entry hash and reverse authenticated fidelity |
+| Patterned 50 MiB | 52,428,800 / 1 | 145,113,088 | 2.588 | Exact maximum single entry, both directions |
+| Patterned 128 MiB | 134,217,728 / 3 | 158,986,240 | 8.365 | Both directions |
+| Patterned 512 MiB | 536,870,912 / 11 | 175,054,848 | 27.364 | Exact aggregate cap, both directions; compressible |
+| Distinct nonempty entry-count boundary | 5,120,000 / 5,000 | 224,788,480 | 64.297 | Every listed entry/hash and all 5,000 reverse authentications |
+| Incompressible near-cap | 535,822,336 / 11 | 172,589,056 | 73.011 | Both directions; candidate ZIP 535,987,918 bytes |
+
+The largest observed Node peak was **224,788,480 bytes (about 214.4 MiB)**, below the frozen 256-MiB
+ceiling. RSS growth between the 50-MiB and 512-MiB patterned cases was **29,941,760 bytes (about
+28.6 MiB)**, below 64 MiB. Sampled worker FDs peaked at **25**; every worker returned to its baseline,
+and the OS-reported inherited soft/hard limit was 64. The adapter's actual reader accounting peaked
+at one. The longest named operation was 18.743 seconds (5,000-entry candidate read), below 120;
+the longest complete case was 73.011 seconds, below 600. The largest conservative logical scratch
+layout bound was 2,160,414,500 bytes, below the declared 4-GiB allowance. These are tested-shape
+observations on this host, not arbitrary archive-shape, native-RSS or universal hardware guarantees.
+
+The legal 512-MiB incompressible payload was separately refused when encryption/container overhead
+crossed the unchanged ZIP cap, with no remaining candidate output. Sparse metadata-only refusals
+independently covered 50 MiB + 1 byte, 512 MiB + 1 byte and 5,001 entries before output creation.
+Actual native waiting-input cancel/timeout and mid-extraction cancel all settled owned process close;
+the latter observed 65,536 plaintext bytes before cancellation, with no verified result. Archive/source
+preservation, case/root cleanup and FD return assertions passed.
+
+After the resource run, the parent reran **185/185** cases across the six selected A/B unit/plain-control
+suites, plus **18/18 C05-a native cases**, without changing that first resource candidate code.
+
+### Independent review repairs — final qualification pending
+
+Independent review found two material gaps despite those passing measurements: worker leader close
+did not establish descendant-group termination before cleanup, and an expected refusal could bypass
+the 120-second high-resolution elapsed-time check if its event-loop timer had not run. The first
+resource run remains descriptive evidence, not final reviewed qualification.
+
+The parent implemented always-on owned-group quiescence settlement for normal and abnormal leader
+exits, bounded confirmation, and fail-closed retention/blocking when termination is unconfirmed.
+Expected refusals now record/evaluate elapsed time on both success and error paths; budget violations
+outrank expected quota/cancel outcomes and are retained in sanitized failure evidence. Metadata-refusal
+work and native-lifecycle preparation/probes now use the same accounting.
+
+Causal unit regressions cover delayed/unconfirmed group termination, no premature settlement,
+same-group-only signals, retained roots without passed evidence, and simulated over-budget quota
+refusal before timer delivery. A new real fault case stops only the owned 7-Zip child and kills only
+its worker; the parent must terminate the surviving group and confirm quiescence before cleanup.
+That selected real scenario passed, with its partial report correctly incomplete. All **52 selected
+A/B unit tests** and **18 C05-a native cases** pass after the repairs. The unchanged budgets/workloads
+are now being rerun as a **12-check explicit resource profile**, alongside independent re-review.
+Final review approval and the proceed/stop recommendation are not yet claimed.
+
+A second full explicit run passed **12/12 in 195.067 seconds**, report
+`c05b-12f2c54a09cb2b2a.json`. The parent inspected its actual phase receipts, including timed quota
+refusals and lifecycle operations, positive owned-group quiescence and the real orphan-consumer case.
+Re-review then identified two remaining supervisor edges: watchdog rejection still depended on a
+leader `close` event, and supervised elapsed-time failure did not outrank an already expected worker
+rejection. That run remains pre-final descriptive evidence, not final reviewed qualification.
+
+Both edges are repaired in the same bounded supervisor: watchdog expiry initiates once-only bounded
+settlement without waiting for leader closure; unconfirmed termination reaches retained-root blocking
+before the outer Jest timeout. A monotonic elapsed overrun always disqualifies the case, preserving
+the underlying rejection separately. Injected no-close/live-or-inaccessible-group and 600,001-ms
+orphan-recovery regressions pass. All **55 selected A/B unit cases** and the selected real orphan
+scenario pass. The candidate is frozen for the final full focused run and independent correction
+review; no resource ceiling or workload was reduced or inflated.
+
+Final targeted independent correction review **approved the bounded test-only C05-b supervisor**,
+closed both remaining findings and found no remaining material must-fix. It inspected the final
+control flow, causal regressions, profile retention/admission and actual selected-orphan report.
+The parent re-inspected artifacts and reran all 55 selected A/B unit cases successfully. Final-source
+resource acceptance still awaits the already running frozen-candidate evidence job; this approval
+does not substitute for that result or authorize library adoption, major gates or delivery.
+
+No production dependency/code, system installation, global resource limits, source delivery journal,
+live records or C08 evidence were changed. C05-a remains an unpublished local checkpoint, not a
+delivered feature or previously adopted library.
+
+## C05-a Ubuntu candidate checkpoint — focused evidence (2026-11-04)
+
+The isolated implementation is present locally and remains **uncommitted and unpublished**. It owns
+only `tests/helpers/blue-whale-c05a*.js`, its selected unit/native-profile files, public artifact pins
+and this documentation. Production dependencies, archive readers/writers, routes and key services
+are unchanged. This is candidate feasibility evidence, not a production library selection or C05-b,
+C06 or C07 completion. All major CI/full-suite/release gates and delivery operations remain held.
+
+### Candidate and native boundary
+
+- Ubuntu 26.04.1 LTS x64, Node `v22.22.1`; private `@zip.js/zip.js@2.23.0` through the pinned,
+  self-contained `index-native.cjs`, with web workers disabled; official Linux 7-Zip `26.05`.
+- The [public artifact pins](../../tests/fixtures/blue-whale-c05a-artifacts.json) record official
+  URLs, npm integrity, tarball SHA-256, globally sorted candidate-tree digest, exact entry digest and
+  native executable digest. The opt-in profile verifies them before loading/running either artifact.
+  Missing, unverified or non-private artifacts fail `C05_PROFILE_BLOCKED`; no installation or skip.
+- Actual native password transport was proved before the matrix: creation uses bare `-p`, whereas
+  extraction/test omit `-p`. Disposable in-memory passwords travel through stdin only. Arguments,
+  allowlisted environment and bounded captured output are checked for password disclosure. No PTY,
+  plaintext password file, system package installation or production dependency change is involved.
+- ZIP names and central-directory metadata remain visible. Reports do not claim metadata secrecy or
+  an independently observed AES vendor/version; AES-256 is checked per payload by 7-Zip's listing.
+
+### Parent-verified focused results
+
+- **36 deterministic tests passed**, including existing quota derivation, lowered private limits,
+  unsafe/duplicate/symlink metadata, sanitized errors, owned-child cancellation/deadline/close,
+  artifact refusal, every-payload listing admission, descriptor closure after injected `fstat` failure,
+  unrelated-error/authentication distinction and case/root cleanup faults that cannot publish a pass.
+- **18 explicit native cases passed**: both independent interoperability directions, correct-key
+  controls before wrong-key/ciphertext/authentication-tag/truncation negatives, five hostile-metadata
+  variants, ZipCrypto refusal, real mixed-AES/plain and unexpected-entry refusal, lowered quotas and
+  foreign ownership, streaming, cancellation, source growth and preservation of primary cleanup errors.
+- The four selected plain-archive controls still pass **138 tests**; running them with the new unit
+  suite produced **174/174**. These controls are not independently counted as AES interoperability.
+- Forward acceptance compares the complete normalized payload set, exact sizes, AES-256 on every
+  payload and independently extracted SHA-256. Reverse acceptance authenticates each entry before
+  exact size/hash agreement. Generated fixtures include empty/binary/Unicode content and byte-exact
+  malformed, CRLF and non-UTF-8 JSONL. The duplicate case witnesses two entries encountered and one
+  authenticated before refusing the second normalized alias.
+- The 1-MiB input produced 21 file-backed output chunks, maximum source request/output chunk
+  **65,536 bytes**; reverse archive reads peaked at **65,557 bytes**. Output preceded source EOF and
+  a held sink blocked completion. These are small capability observations, not peak-memory,
+  full-limit, performance, hardware, arm64 or 512-MiB envelope qualification.
+- Case evidence is accepted only after case cleanup; root cleanup precedes passing-report
+  publication. Injected cleanup faults throw and persist incomplete, never passing, evidence.
+  The verified run left no probe workspaces. Private report `c05a-37aae621938f9021.json` has SHA-256
+  `654b1d228eb22d1299c07fa5ab3830f9cb058fa5e4df0da10ccb74e48e4345b4` and records 18 unique cases,
+  `local-probe-passed`, `cleanupComplete: true`, and explicit false full-gate/adoption/integration flags.
+  Its test-source manifest digest is
+  `1c9fd8e0c1fff1380a89e8b15ed191342161f9d3bc808440197f57c3700cd3a5` (SHA-256 of compact JSON
+  records `{path, sha256}`, sorted by the eight owned test/pin paths).
+
+### Independent review and authorization boundary
+
+Independent read-only review required five repairs: cleanup-aware report publication, a causal
+normalized-duplicate fixture, successful same-archive controls for authentication negatives, complete
+per-entry native listing checks without an unsupported AE-2 claim, and descriptor cleanup on reader
+setup failure. The parent implemented focused regressions and independently reran the commands above.
+Independent re-review **approved the bounded C05-a test-only slice**, closed all five findings and
+found no remaining material must-fix. It directly inspected the corrected code, causal tests and
+the 18-case sanitized report; the parent independently ran the focused commands. The review does
+not approve production adoption, a full C05 decision, major CI or delivery.
+
+After approval, the parent confirmed that the eight test/pin source hashes still match the reviewed
+manifest and repeated the final selected **174/174** and native **18/18** commands with exit status
+zero. The private `reviewed-checkpoint-20261104` evidence directory freezes the source manifest,
+focused-run transcripts and receipt. Receipt SHA-256:
+`48ff219c6d7db3cbad3fad27f790219c39171154e0ca9fb5e08433e171c364dd`.
+Its post-review native report `c05a-32a94a3d17b4d0f0.json` has SHA-256
+`0418fb2ff9f1a797e9726f9de8eb2717c683fef6801eab1e313797a3544cebdb`, 18 unique accepted cases,
+successful cleanup and no surviving probe workspaces. This is a focused experiment receipt, not a
+source-delivery/full-CI receipt.
+
+Windows/WinZip, macOS/Keka, arm64 and full operating-envelope qualification remain explicitly
+unqualified. Real interrupted native-child behavior, physical disk-full/power-loss durability and
+arbitrarily mutable live source trees are also not qualified by the injected faults/generated fixtures.
+C08 source/evidence and its separate delivery/recovery pause are untouched. No full CI,
+commit, push, PR, merge, deployment, source-journal recovery or C06/C07 dispatch occurred.
+**Paused at the requested major-CI hold**: the next action requires the Owner's explicit green light,
+not an inference from this review or the focused passes. Publication and delivery remain separately held.
+
+## C05-a Ubuntu-only implementation authorization (2026-11-04)
+
+The Owner authorized an isolated C05-a candidate/evidence implementation, independent review,
+repairs and focused tests while the delivery pipeline improves separately. Major CI/full-suite/release
+gates remain held until a later explicit green light; there is no publication, merge or deployment
+dispatch. The Owner separately approved a new private worktree/branch and pinned test-only candidate
+downloads, without system installation or production dependency changes.
+
+The blocking verification scope is amended to Ubuntu: retain the original cross-platform scope only
+if the assistant can self-validate it without requiring a physical Mac; otherwise use Ubuntu-only
+qualification. No macOS execution environment is available here, so WinZip/Windows and Keka/macOS are
+deferred/unqualified, not falsely reported as passed. The pre-existing four-tool matrix below is
+retained as historical scope. Encryption/library adoption and C06/C07 integration still require their
+existing decisions; no schedule, key service or archive format is selected.
+
+The [C05-a probe contract](../features/blue-whale-bw-c05-ubuntu-spike.md) defines generated-data
+bidirectional candidate/7-Zip fidelity, safe transient-password transport, streaming capability and
+negative/ownership/cancellation proof. Use a thin test helper and explicit profile, not another archive
+framework or recovery harness. Small-probe evidence is not full 512-MiB operating-envelope or C05-b
+qualification. Candidate APIs and password transport are being researched before the native matrix;
+no encrypted-interoperability pass or library selection is claimed by this kickoff.
+
+The new branch `spike/blue-whale-c05-ubuntu` starts from local master
+`6a181a178cc0fcb4dda4c0ddcee51a4ed59c4fcd`, independent of the unmerged C08 implementation. Shared
+remote-tracking refs were not advanced during the other delivery/CI work. The accepted C08 source
+`1e88aaaa97b492904c41c71dd5115348a5ee915d`, its separate checkpoint and worktree/evidence remain
+frozen, with its source recovery/publication/deployment pause unchanged.
+
+Parent baseline verification passed 138 cases across the existing archive-helper, streaming staging,
+file-backed export and current-default-V2 suites. These are plain-archive controls, not AES or major-CI
+acceptance. The configured implementation pool's recorded cooldown is not reset or bypassed; the
+parent owns bounded implementation and integration, with independent read-only safety/review lanes.
 
 ## BW-C20 care source-binding refresh supporting #983 (2026-10-24)
 
