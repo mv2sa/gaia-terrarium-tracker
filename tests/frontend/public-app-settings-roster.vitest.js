@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { loadApp, loadAppModules } from './helpers/load-app.js';
 let careProfileDownloadFilename;
+let addResidentRow;
 let collectResidentsForBaseline;
 let downloadCareProfileMarkdown;
+let removeResidentRow;
 let renderCareProfiles;
 let renderResidentRoster;
 let setupResidentRosterControls;
@@ -10,7 +12,7 @@ let appState;
 
 async function boot(search = '') {
   const app = await loadApp(search);
-  ({ careProfileDownloadFilename, collectResidentsForBaseline, downloadCareProfileMarkdown, renderCareProfiles, renderResidentRoster, setupResidentRosterControls } = await loadAppModules());
+  ({ addResidentRow, careProfileDownloadFilename, collectResidentsForBaseline, downloadCareProfileMarkdown, removeResidentRow, renderCareProfiles, renderResidentRoster, setupResidentRosterControls } = await loadAppModules());
   // `loadApp()` calls `vi.resetModules()`, so a stale top-level `appState` import would be a
   // different instance from the one the freshly (re)loaded app graph actually reads/writes.
   // Re-import after boot to get the same live instance `roster.js`/`terrarium-manager` use.
@@ -69,6 +71,151 @@ describe('Settings resident roster', () => {
       expect(collected.resident).toMatchObject({ id: 'mango', name: 'Mango', active: true });
       expect(collected.residents.find(r => r.id === 'picasso')).toMatchObject({ active: false });
       expect(collected.residents.find(r => r.id === 'retired')).toMatchObject({ active: false });
+    });
+
+    it('collects interleaved residents in server order while keeping primary-first and archived UI order', async () => {
+      await boot('?terrarium=gaia');
+      document.body.innerHTML = `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+          <section id="resident-roster-archived-section" hidden><div id="resident-roster-archived"></div></section>
+        </form>
+      `;
+      const baseline = {
+        context_epoch: 'a'.repeat(64),
+        primary_resident_id: 'primary',
+        residents: [
+          { id: 'archived-old', name: 'Archived old', active: false, departure_date: '2024-01-01', archive_extension: { keeper_tag: 'old' } },
+          { id: 'other', name: 'Other', species: 'Species A', active: true, profile_extension: { retained: ['one', 'two'] } },
+          { id: 'archived-new', name: 'Archived new', active: false, departure_date: '2025-01-01', archive_extension: { keeper_tag: 'new' } },
+          { id: 'primary', name: 'Primary', species: 'Species B', active: true, profile_extension: { retained: ['three'] } }
+        ]
+      };
+      const originalBaseline = JSON.parse(JSON.stringify(baseline));
+
+      renderResidentRoster(baseline);
+      expect([...document.querySelectorAll('#resident-roster > .resident-card')].map(row => row.dataset.residentId)).toEqual(['primary', 'other']);
+      expect([...document.querySelectorAll('#resident-roster-archived > .resident-card')].map(row => row.dataset.residentId)).toEqual(['archived-new', 'archived-old']);
+      document.querySelector('#resident-roster [data-resident-id="other"] [data-resident-field="name"]').value = 'Edited other';
+      document.querySelector('#resident-roster [data-resident-id="primary"] [data-resident-field="name"]').value = 'Edited primary';
+      document.querySelector('#resident-roster [data-resident-id="other"] .resident-primary').checked = true;
+
+      const collected = collectResidentsForBaseline(baseline);
+
+      expect(collected.residents.map(resident => resident.id)).toEqual(['archived-old', 'other', 'archived-new', 'primary']);
+      expect(collected.residents.find(resident => resident.id === 'other')).toMatchObject({ name: 'Edited other', profile_extension: { retained: ['one', 'two'] } });
+      expect(collected.residents.find(resident => resident.id === 'primary')).toMatchObject({ name: 'Edited primary', profile_extension: { retained: ['three'] } });
+      expect(collected.residents.find(resident => resident.id === 'archived-old')).toMatchObject({ active: false, archive_extension: { keeper_tag: 'old' } });
+      expect(collected.primary_resident_id).toBe('other');
+      expect(collected.resident).toMatchObject({ id: 'other', name: 'Edited other', active: true });
+      expect([...document.querySelectorAll('#resident-roster > .resident-card')].map(row => row.dataset.residentId)).toEqual(['primary', 'other']);
+      document.querySelectorAll('#resident-roster .resident-primary').forEach(radio => { radio.checked = false; });
+      const fallback = collectResidentsForBaseline(baseline);
+      expect(fallback.primary_resident_id).toBe('primary');
+      expect(fallback.resident).toMatchObject({ id: 'primary', name: 'Edited primary' });
+      expect(fallback.residents.map(resident => resident.id)).toEqual(['archived-old', 'other', 'archived-new', 'primary']);
+      expect(baseline).toEqual(originalBaseline);
+    });
+
+    it('keeps archived-only residents in canonical order without inventing an active primary', async () => {
+      await boot('?terrarium=gaia');
+      document.body.innerHTML = `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+          <section id="resident-roster-archived-section" hidden><div id="resident-roster-archived"></div></section>
+        </form>
+      `;
+      const baseline = {
+        context_epoch: 'b'.repeat(64),
+        primary_resident_id: null,
+        residents: [
+          { id: 'archived-b', active: false, archive_extension: { original_position: 1 } },
+          { id: 'archived-a', active: false, archive_extension: { original_position: 2 } },
+          { id: 'archived-c', active: false, archive_extension: { original_position: 3 } }
+        ]
+      };
+
+      renderResidentRoster(baseline);
+      const collected = collectResidentsForBaseline(baseline);
+
+      expect(document.querySelector('#resident-roster .empty-state')).not.toBeNull();
+      expect(document.getElementById('resident-roster-archived-section').hidden).toBe(false);
+      expect(collected.residents.map(resident => resident.id)).toEqual(['archived-b', 'archived-a', 'archived-c']);
+      expect(collected.residents.every(resident => resident.active === false)).toBe(true);
+      expect(collected.residents.map(resident => resident.archive_extension.original_position)).toEqual([1, 2, 3]);
+      expect(collected.primary_resident_id).toBeNull();
+      expect(collected.resident).toBeNull();
+    });
+
+    it('keeps no-baseline DOM order and exposes unknown IDs plus missing-row fallbacks', async () => {
+      await boot('?terrarium=gaia');
+      document.body.innerHTML = `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+      const baseline = {
+        primary_resident_id: 'second',
+        residents: [
+          { id: 'first', name: 'First', species: 'Species', active: true, legacy_extension: { kept: true } },
+          { id: 'second', name: 'Second', species: 'Species', active: true }
+        ]
+      };
+      renderResidentRoster(baseline);
+      expect(collectResidentsForBaseline(null).residents.map(resident => resident.id)).toEqual(['second', 'first']);
+
+      const firstRow = document.querySelector('#resident-roster [data-resident-id="first"]');
+      firstRow.dataset.residentId = 'unknown-current-id';
+      firstRow.querySelector('.resident-primary').checked = true;
+      const collected = collectResidentsForBaseline(baseline);
+
+      expect(collected.residents.map(resident => resident.id)).toEqual(['first', 'second', 'unknown-current-id']);
+      expect(collected.residents[0]).toMatchObject({ active: false, legacy_extension: { kept: true } });
+      expect(collected.residents[2]).toMatchObject({ id: 'unknown-current-id', active: true, name: 'First' });
+      expect(collected.primary_resident_id).toBe('unknown-current-id');
+      expect(collected.resident.id).toBe('unknown-current-id');
+    });
+
+    it('keeps dormant add/remove operations compatible with canonical save ordering', async () => {
+      await boot('?terrarium=gaia');
+      document.body.innerHTML = `
+        <form id="baseline-form">
+          <button type="button" id="btn-add-resident"></button>
+          <div id="resident-roster"></div>
+          <p id="resident-roster-status"></p>
+        </form>
+      `;
+      const baseline = {
+        primary_resident_id: 'second',
+        residents: [
+          { id: 'first', name: 'First', species: 'Species', active: true },
+          { id: 'second', name: 'Second', species: 'Species', active: true },
+          { id: 'retired', name: 'Retired', active: false }
+        ]
+      };
+      appState.currentBaseline = baseline;
+      renderResidentRoster(baseline);
+
+      await addResidentRow();
+      const addedRow = document.querySelector('#resident-roster > .resident-card:last-child');
+      const addedId = addedRow.dataset.residentId;
+      expect(collectResidentsForBaseline(baseline).residents.map(resident => resident.id)).toEqual(['first', 'second', 'retired', addedId]);
+
+      const previousConfirm = window.showConfirmDialog;
+      window.showConfirmDialog = vi.fn().mockResolvedValue(true);
+      await removeResidentRow(document.querySelector('#resident-roster [data-resident-id="first"]'));
+      const afterRemoval = collectResidentsForBaseline(baseline);
+      window.showConfirmDialog = previousConfirm;
+
+      expect(afterRemoval.residents.map(resident => resident.id)).toEqual(['first', 'second', 'retired', addedId]);
+      expect(afterRemoval.residents.find(resident => resident.id === 'first').active).toBe(false);
+      expect(afterRemoval.primary_resident_id).toBe('second');
     });
 
     it('always renders the remove button visible-but-disabled and the primary radio disabled (EV-01A2 topology lock)', async () => {

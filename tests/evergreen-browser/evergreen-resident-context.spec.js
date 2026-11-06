@@ -45,6 +45,145 @@ async function openTab(page, tabId) {
   await expect(page.locator(`#${tabId}`)).toHaveClass(/active/);
 }
 
+async function openResidentsCare(page) {
+  await openTab(page, 'tab-settings');
+  const chip = page.locator('#settings-subpage-chip-residents-care');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-current', 'page');
+}
+
+async function createResidentlessTerrarium(page, name) {
+  const response = await page.request.post('/api/terrariums', {
+    data: { name, theme: 'tropical', hasCamera: false, hasSensors: false, occupancy: 'residentless' }
+  });
+  expect(response.ok()).toBeTruthy();
+  const { created: terrariumId } = await response.json();
+  return terrariumId;
+}
+
+async function submitLifecycleModal(page, endpoint) {
+  const lifecycleModal = page.locator('#resident-lifecycle-modal');
+  const responsePromise = page.waitForResponse(response =>
+    response.url().includes(endpoint) && response.request().method() === 'POST');
+  await page.locator('#resident-lifecycle-modal-submit').click();
+  const response = await responsePromise;
+  expect(response.ok()).toBeTruthy();
+  const result = await response.json();
+  expect(result.authority).toBeDefined();
+  await expect(lifecycleModal).toBeHidden();
+  return result;
+}
+
+async function createResidentThroughUi(page, name, species, makePrimary = false) {
+  await page.locator('#btn-add-resident').click();
+  const lifecycleModal = page.locator('#resident-lifecycle-modal');
+  await expect(lifecycleModal).toBeVisible();
+  await page.locator('#lifecycle-create-name').fill(name);
+  await page.locator('#lifecycle-create-species').fill(species);
+  if (makePrimary) await page.locator('#lifecycle-create-primary').check();
+  return submitLifecycleModal(page, '/api/residents');
+}
+
+async function archiveResidentThroughUi(page, residentId, reason) {
+  await page.locator(`#resident-roster .resident-card[data-resident-id="${residentId}"] .resident-archive`).click();
+  await expect(page.locator('#resident-lifecycle-modal')).toBeVisible();
+  await page.locator('#lifecycle-archive-reason').selectOption(reason);
+  return submitLifecycleModal(page, `/api/residents/${encodeURIComponent(residentId)}/archive`);
+}
+
+async function reactivateResidentThroughUi(page, residentId, makePrimary = false) {
+  await page.locator(`#resident-roster-archived .resident-card[data-resident-id="${residentId}"] .resident-reactivate`).click();
+  await expect(page.locator('#resident-lifecycle-modal')).toBeVisible();
+  if (makePrimary) await page.locator('#lifecycle-reactivate-primary').check();
+  return submitLifecycleModal(page, `/api/residents/${encodeURIComponent(residentId)}/reactivate`);
+}
+
+async function succeedPrimaryResidentThroughUi(page, reason, name, species) {
+  await page.locator('#btn-start-succession').click();
+  await expect(page.locator('#resident-lifecycle-modal')).toBeVisible();
+  await page.locator('#lifecycle-succession-reason').selectOption(reason);
+  await page.locator('#lifecycle-succession-name').fill(name);
+  await page.locator('#lifecycle-succession-species').fill(species);
+  return submitLifecycleModal(page, '/api/residents/succession');
+}
+
+async function readBaselineData(page, terrariumId) {
+  const response = await page.request.get(`/api/baseline?terrarium=${encodeURIComponent(terrariumId)}`);
+  expect(response.ok()).toBeTruthy();
+  const body = await response.json();
+  expect(body.data).toBeDefined();
+  return body.data;
+}
+
+function residentTopology(authority) {
+  return {
+    primary_resident_id: authority.primary_resident_id,
+    residents: authority.residents.map(({ id, active, archive_reason, arrival_date, departure_date }) => ({
+      id,
+      active,
+      archive_reason: archive_reason ?? null,
+      arrival_date: arrival_date ?? null,
+      departure_date: departure_date ?? null
+    })),
+    periods: authority.periods
+  };
+}
+
+function withoutEmptyReferenceScores(resident) {
+  const copy = { ...resident };
+  if (!Object.keys(copy.reference_photo_scores || {}).length) delete copy.reference_photo_scores;
+  return copy;
+}
+
+async function saveResidentProfileAndCheckTopology(page, terrariumId, expectedAuthority, residentId, field, value) {
+  const expectedTopology = residentTopology(expectedAuthority);
+  const card = page.locator(`#resident-roster .resident-card[data-resident-id="${residentId}"]`);
+  await card.locator(`[data-resident-field="${field}"]`).fill(value);
+
+  const saveResponsePromise = page.waitForResponse(response =>
+    response.url().includes('/api/baseline') && response.request().method() === 'POST');
+  await page.locator('#btn-save-baseline').click();
+  const saveResponse = await saveResponsePromise;
+  expect(saveResponse.ok()).toBeTruthy();
+  const saveResult = await saveResponse.json();
+  expect(saveResult.data).toBeDefined();
+  expect(JSON.parse(saveResponse.request().postData()).residents.map(resident => resident.id))
+    .toEqual(expectedAuthority.residents.map(resident => resident.id));
+  expect(residentTopology(saveResult.data)).toEqual(expectedTopology);
+  expect(saveResult.data.residents.find(resident => resident.id === residentId)[field]).toBe(value);
+  expectedAuthority.residents.filter(resident => resident.active === false).forEach(resident => {
+    expect(withoutEmptyReferenceScores(saveResult.data.residents.find(saved => saved.id === resident.id)))
+      .toEqual(withoutEmptyReferenceScores(resident));
+  });
+
+  const afterSave = await readBaselineData(page, terrariumId);
+  expect(residentTopology(afterSave)).toEqual(expectedTopology);
+  await page.reload({ waitUntil: 'networkidle' });
+  await openResidentsCare(page);
+  const afterReload = await readBaselineData(page, terrariumId);
+  expect(residentTopology(afterReload)).toEqual(expectedTopology);
+  expect(afterReload.residents.find(resident => resident.id === residentId)[field]).toBe(value);
+  await expect(page.locator(`#resident-roster .resident-card[data-resident-id="${residentId}"] [data-resident-field="${field}"]`))
+    .toHaveValue(value);
+  return { saved: saveResult.data, afterSave, afterReload };
+}
+
+async function expandSettingsSection(page, selector) {
+  const toggle = page.locator(`${selector} .settings-section-toggle`);
+  await expect(toggle).toHaveAttribute('aria-expanded', /^(true|false)$/);
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+}
+
+async function switchBaselineSettingsPageWithEdits(page, subPageId) {
+  const chip = page.locator(`#settings-subpage-chip-${subPageId}`);
+  await chip.click();
+  const confirmation = page.locator('#system-dialog-modal');
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText('Your edits will stay in the form');
+  await confirmation.locator('#system-dialog-confirm').click();
+  await expect(chip).toHaveAttribute('aria-current', 'page');
+}
+
 // One shared browser context/page across every test in this file (workers: 1, fullyParallel:
 // false): the resident-less/ambiguous/unavailable terrariums built by earlier tests remain in the
 // switcher for later ones, exactly like a real keeper's growing registry.
@@ -369,4 +508,210 @@ test('an ambiguous resident context (overlapping occupancy) renders a distinct, 
   await expect(roster).toContainText('ambiguous');
   await expect(roster).toContainText('Residents & Care');
   await expect(roster).not.toContainText('No active residents');
+});
+
+test('resident details preserve canonical roster order after lifecycle and baseline saves', async () => {
+  const terrariumId = await createResidentlessTerrarium(page, 'Canonical Roster Order Synthetic');
+  const configResponse = await page.request.post(`/api/config?terrarium=${encodeURIComponent(terrariumId)}`, {
+    data: { temperatureUnit: 'c' }
+  });
+  expect(configResponse.ok()).toBeTruthy();
+
+  await page.goto(`/?terrarium=${encodeURIComponent(terrariumId)}`, { waitUntil: 'networkidle' });
+  await openResidentsCare(page);
+
+  const firstCreate = await createResidentThroughUi(page, 'Synthetic Alder', 'Synthetic gecko');
+  const firstAuthority = firstCreate.authority;
+  const firstId = firstAuthority.residents.find(resident => resident.name === 'Synthetic Alder').id;
+  expect(firstAuthority.residents.map(resident => resident.id)).toEqual([firstId]);
+  expect(firstAuthority.primary_resident_id).toBe(firstId);
+
+  const secondCreate = await createResidentThroughUi(page, 'Synthetic Birch', 'Synthetic gecko', true);
+  const secondAuthority = secondCreate.authority;
+  const secondId = secondAuthority.residents.find(resident => resident.name === 'Synthetic Birch').id;
+  expect(secondAuthority.residents.map(resident => resident.id)).toEqual([firstId, secondId]);
+  expect(secondAuthority.primary_resident_id).toBe(secondId);
+
+  await page.locator(`#resident-roster .resident-card[data-resident-id="${firstId}"] .resident-archive`).click();
+  const lifecycleModal = page.locator('#resident-lifecycle-modal');
+  await expect(lifecycleModal).toBeVisible();
+  await page.locator('#lifecycle-archive-reason').selectOption('other');
+  const archiveResult = await submitLifecycleModal(page, `/api/residents/${encodeURIComponent(firstId)}/archive`);
+  const archivedAuthority = archiveResult.authority;
+  expect(archivedAuthority.residents.find(resident => resident.id === firstId)).toMatchObject({ active: false, archive_reason: 'other' });
+  expect(archivedAuthority.primary_resident_id).toBe(secondId);
+  await expect(lifecycleModal).toBeHidden();
+
+  const thirdCreate = await createResidentThroughUi(page, 'Synthetic Cedar', 'Synthetic gecko');
+  const lifecycleAuthority = thirdCreate.authority;
+  const thirdId = lifecycleAuthority.residents.find(resident => resident.name === 'Synthetic Cedar').id;
+  expect(lifecycleAuthority.residents.map(resident => resident.id)).toEqual([firstId, secondId, thirdId]);
+  expect(lifecycleAuthority.primary_resident_id).toBe(secondId);
+  expect(lifecycleAuthority.residents.find(resident => resident.id === firstId)).toMatchObject({ active: false, archive_reason: 'other' });
+  expect(lifecycleAuthority.periods.find(period => period.resident_id === firstId && period.archive_reason === 'other')).toBeDefined();
+  expect(lifecycleAuthority.periods.find(period => period.resident_id === secondId && period.end_at === null)).toMatchObject({ primary: true });
+
+  const expectedTopology = residentTopology(lifecycleAuthority);
+  const immediatelyPersisted = await readBaselineData(page, terrariumId);
+  expect(residentTopology(immediatelyPersisted)).toEqual(expectedTopology);
+  expect(await page.locator('#resident-roster .resident-card').evaluateAll(cards => cards.map(card => card.dataset.residentId)))
+    .toEqual([secondId, thirdId]);
+  expect(await page.locator('#resident-roster-archived .resident-card').evaluateAll(cards => cards.map(card => card.dataset.residentId)))
+    .toEqual([firstId]);
+
+  const primaryCard = page.locator(`#resident-roster .resident-card[data-resident-id="${secondId}"]`);
+  await primaryCard.locator('[data-resident-field="name"]').fill('Synthetic Birch Updated');
+  await primaryCard.locator('[data-resident-field="origin"]').fill('Synthetic keeper note');
+  await primaryCard.locator('[data-resident-field="diet"]').fill('Synthetic test diet');
+
+  await switchBaselineSettingsPageWithEdits(page, 'environmental-setup');
+  await expandSettingsSection(page, '#settings-environment-targets');
+  await page.locator('#target-temp-day-min').fill('22');
+  await page.locator('#target-temp-day-max').fill('25');
+  await switchBaselineSettingsPageWithEdits(page, 'bioactive-inventory');
+  const bioactiveSwitch = page.locator('#baseline-bioactive');
+  if (!(await bioactiveSwitch.isChecked())) await bioactiveSwitch.check();
+  await expandSettingsSection(page, '#settings-cleanup-crew-section');
+  await page.locator('#cc-isopods').fill('Synthetic enclosure isopod');
+
+  const baselineSavePromise = page.waitForResponse(response =>
+    response.url().includes('/api/baseline') && response.request().method() === 'POST');
+  await page.locator('#btn-save-baseline').click();
+  const baselineSave = await baselineSavePromise;
+  expect(baselineSave.ok()).toBeTruthy();
+  const saveResult = await baselineSave.json();
+  expect(saveResult.data).toBeDefined();
+  const savedAuthority = saveResult.data;
+  const postedDraft = JSON.parse(baselineSave.request().postData());
+  expect(postedDraft.residents.map(resident => resident.id)).toEqual([firstId, secondId, thirdId]);
+  expect(residentTopology(savedAuthority)).toEqual(expectedTopology);
+  expect(withoutEmptyReferenceScores(savedAuthority.residents.find(resident => resident.id === firstId))).toEqual(
+    withoutEmptyReferenceScores(lifecycleAuthority.residents.find(resident => resident.id === firstId))
+  );
+  expect(savedAuthority.residents.find(resident => resident.id === secondId)).toMatchObject({
+    name: 'Synthetic Birch Updated',
+    origin: 'Synthetic keeper note',
+    diet: ['Synthetic test diet']
+  });
+  expect(savedAuthority.environment_targets.temperature_day.min_c).toBe(22);
+  expect(savedAuthority.environment_targets.temperature_day.max_c).toBe(25);
+  expect(savedAuthority.cleanup_crew.isopods).toContain('Synthetic enclosure isopod');
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await openResidentsCare(page);
+  const afterReload = await readBaselineData(page, terrariumId);
+  expect(residentTopology(afterReload)).toEqual(expectedTopology);
+  expect(withoutEmptyReferenceScores(afterReload.residents.find(resident => resident.id === firstId))).toEqual(
+    withoutEmptyReferenceScores(lifecycleAuthority.residents.find(resident => resident.id === firstId))
+  );
+  expect(afterReload.residents.find(resident => resident.id === secondId)).toMatchObject({
+    name: 'Synthetic Birch Updated',
+    origin: 'Synthetic keeper note',
+    diet: ['Synthetic test diet']
+  });
+  expect(afterReload.environment_targets.temperature_day.min_c).toBe(22);
+  expect(afterReload.environment_targets.temperature_day.max_c).toBe(25);
+  expect(afterReload.cleanup_crew.isopods).toContain('Synthetic enclosure isopod');
+  await expect(page.locator(`#resident-roster .resident-card[data-resident-id="${secondId}"] [data-resident-field="name"]`))
+    .toHaveValue('Synthetic Birch Updated');
+  await expect(page.locator('#resident-roster-archived .resident-card').first()).toHaveAttribute('data-resident-id', firstId);
+  await expect(page.locator('#resident-roster-archived .resident-card').first()).toContainText('Reason: Other');
+
+  const environmentalChip = page.locator('#settings-subpage-chip-environmental-setup');
+  await environmentalChip.click();
+  await expect(environmentalChip).toHaveAttribute('aria-current', 'page');
+  await expandSettingsSection(page, '#settings-environment-targets');
+  await expect(page.locator('#target-temp-day-min')).toHaveValue('22');
+  await expect(page.locator('#target-temp-day-max')).toHaveValue('25');
+  const inventoryChip = page.locator('#settings-subpage-chip-bioactive-inventory');
+  await inventoryChip.click();
+  await expect(inventoryChip).toHaveAttribute('aria-current', 'page');
+  await expandSettingsSection(page, '#settings-cleanup-crew-section');
+  await expect(page.locator('#cc-isopods')).toHaveValue('Synthetic enclosure isopod');
+
+  await openResidentsCare(page);
+  const secondProfileSave = await saveResidentProfileAndCheckTopology(
+    page, terrariumId, lifecycleAuthority, thirdId, 'origin', 'Synthetic edit after the fresh reload'
+  );
+  expect(secondProfileSave.saved.residents.find(resident => resident.id === thirdId).origin)
+    .toBe('Synthetic edit after the fresh reload');
+});
+
+test('resident details preserve canonical roster order after reactivation profile save', async () => {
+  const terrariumId = await createResidentlessTerrarium(page, 'Reactivation Roster Synthetic');
+  await page.goto(`/?terrarium=${encodeURIComponent(terrariumId)}`, { waitUntil: 'networkidle' });
+  await openResidentsCare(page);
+
+  const firstCreate = await createResidentThroughUi(page, 'Reactivation Primary', 'Synthetic gecko');
+  const firstId = firstCreate.authority.residents[0].id;
+  const secondCreate = await createResidentThroughUi(page, 'Reactivation Archived', 'Synthetic gecko');
+  const secondId = secondCreate.authority.residents.find(resident => resident.name === 'Reactivation Archived').id;
+  const thirdCreate = await createResidentThroughUi(page, 'Reactivation Companion', 'Synthetic gecko');
+  const thirdId = thirdCreate.authority.residents.find(resident => resident.name === 'Reactivation Companion').id;
+  expect(thirdCreate.authority.primary_resident_id).toBe(firstId);
+
+  const archived = await archiveResidentThroughUi(page, secondId, 'other');
+  expect(archived.authority.residents.find(resident => resident.id === secondId)).toMatchObject({ active: false, archive_reason: 'other' });
+  expect(archived.authority.primary_resident_id).toBe(firstId);
+
+  const reactivated = await reactivateResidentThroughUi(page, secondId, true);
+  const authority = reactivated.authority;
+  expect(authority.residents.map(resident => resident.id)).toEqual([firstId, secondId, thirdId]);
+  expect(authority.residents.every(resident => resident.active)).toBe(true);
+  expect(authority.primary_resident_id).toBe(secondId);
+
+  const firstPeriods = authority.periods.filter(period => period.resident_id === firstId);
+  expect(firstPeriods).toHaveLength(2);
+  expect(firstPeriods[0]).toMatchObject({ primary: true });
+  expect(firstPeriods[0].end_at).not.toBeNull();
+  expect(firstPeriods[1].primary).not.toBe(true);
+  expect(firstPeriods[1].end_at).toBeNull();
+  const reactivatedPeriods = authority.periods.filter(period => period.resident_id === secondId);
+  expect(reactivatedPeriods).toHaveLength(2);
+  expect(reactivatedPeriods[0]).toMatchObject({ archive_reason: 'other' });
+  expect(reactivatedPeriods[0].primary).not.toBe(true);
+  expect(reactivatedPeriods[0].end_at).not.toBeNull();
+  expect(reactivatedPeriods[1]).toMatchObject({ primary: true, end_at: null });
+  expect(residentTopology(await readBaselineData(page, terrariumId))).toEqual(residentTopology(authority));
+
+  const saved = await saveResidentProfileAndCheckTopology(
+    page, terrariumId, authority, secondId, 'origin', 'Synthetic profile edit after reactivation'
+  );
+  expect(saved.afterReload.primary_resident_id).toBe(secondId);
+  expect(saved.afterReload.periods).toEqual(authority.periods);
+});
+
+test('resident details preserve canonical roster order after succession profile save', async () => {
+  const terrariumId = await createResidentlessTerrarium(page, 'Succession Roster Synthetic');
+  await page.goto(`/?terrarium=${encodeURIComponent(terrariumId)}`, { waitUntil: 'networkidle' });
+  await openResidentsCare(page);
+
+  const firstCreate = await createResidentThroughUi(page, 'Succession Outgoing', 'Synthetic gecko');
+  const outgoingId = firstCreate.authority.residents[0].id;
+  const secondCreate = await createResidentThroughUi(page, 'Succession Companion', 'Synthetic gecko');
+  const companionId = secondCreate.authority.residents.find(resident => resident.name === 'Succession Companion').id;
+  expect(secondCreate.authority.primary_resident_id).toBe(outgoingId);
+
+  const succession = await succeedPrimaryResidentThroughUi(
+    page, 'other', 'Succession Incoming', 'Synthetic gecko'
+  );
+  const authority = succession.authority;
+  const incomingId = authority.residents.find(resident => resident.name === 'Succession Incoming').id;
+  expect(authority.residents.map(resident => resident.id)).toEqual([outgoingId, companionId, incomingId]);
+  expect(authority.residents.find(resident => resident.id === outgoingId)).toMatchObject({ active: false, archive_reason: 'other' });
+  expect(authority.primary_resident_id).toBe(incomingId);
+  const outgoingPeriod = authority.periods.find(period => period.resident_id === outgoingId);
+  expect(outgoingPeriod).toMatchObject({ archive_reason: 'other', primary: true });
+  expect(outgoingPeriod.end_at).not.toBeNull();
+  const companionPeriod = authority.periods.find(period => period.resident_id === companionId);
+  expect(companionPeriod.primary).not.toBe(true);
+  expect(companionPeriod.end_at).toBeNull();
+  expect(authority.periods.find(period => period.resident_id === incomingId)).toMatchObject({ primary: true, end_at: null });
+  expect(residentTopology(await readBaselineData(page, terrariumId))).toEqual(residentTopology(authority));
+
+  const saved = await saveResidentProfileAndCheckTopology(
+    page, terrariumId, authority, incomingId, 'origin', 'Synthetic profile edit after succession'
+  );
+  expect(saved.afterReload.primary_resident_id).toBe(incomingId);
+  expect(saved.afterReload.periods).toEqual(authority.periods);
 });

@@ -355,12 +355,20 @@ export function collectResidentsForBaseline(previousBaseline = appState.currentB
       active: true
     };
   });
-  const activeIds = new Set(residents.map(r => r.id));
   const previousResidents = Array.isArray(previousBaseline?.residents) ? previousBaseline.residents : [];
+  const collectedById = new Map(residents.map(resident => [resident.id, resident]));
+  const previousIds = new Set();
+  const orderedResidents = [];
   previousResidents.forEach(prev => {
-    if (prev && prev.id && !activeIds.has(prev.id)) {
-      residents.push({ ...prev, active: false });
-    }
+    if (!prev || !prev.id) return;
+    previousIds.add(prev.id);
+    // Keep saved profile edits keyed to their resident, but send every known row back in the
+    // server's canonical order rather than the primary-first DOM order. Missing rows retain the
+    // existing inactive fallback so collection never silently restores a removed resident.
+    orderedResidents.push(collectedById.get(prev.id) || { ...prev, active: false });
+  });
+  residents.forEach(resident => {
+    if (!previousIds.has(resident.id)) orderedResidents.push(resident);
   });
   // Evergreen EV-01A2 canonical null contract: with zero active resident rows (the roster's
   // topology is server-owned/immutable, so this can only happen when the server itself sent an
@@ -372,7 +380,7 @@ export function collectResidentsForBaseline(previousBaseline = appState.currentB
   const primary = primaryId ? (residents.find(r => r.id === primaryId) || null) : null;
   return {
     resident: primary ? { ...primary, active: true } : null,
-    residents,
+    residents: orderedResidents,
     primary_resident_id: primary ? (primary.id || primaryId) : null
   };
 }

@@ -177,6 +177,49 @@ test('baseline authority reads and merges protect topology and historical refere
   await service.assertRepairClear(tp); service.setRepairFence(async () => {}); await service.assertRepairClear(tp);
 });
 
+test('baseline profile merges accept unchanged multi-resident order but reject topology changes', () => {
+  const service = baselineService();
+  const tp = { baselineJsonFile: path.join(root, 'multi-resident-authority.json') };
+  const authority = {
+    schema_version: 2,
+    installation_timezone: 'UTC',
+    primary_resident_id: 'resident-b',
+    residents: [
+      { id: 'resident-a', name: 'Resident A', active: true, reference_photo_scores: { head: { recognition_namespace: 'resident-a-original' } } },
+      { id: 'resident-b', name: 'Resident B', active: true, reference_photo_scores: { head: { recognition_namespace: 'resident-b-original' } } }
+    ],
+    periods: [
+      { resident_id: 'resident-a', start_at: '2020-01-01T00:00:00.000Z', end_at: null, arrival_date: null, departure_date: null, recognition_namespace: 'period-resident-a', primary: false },
+      { resident_id: 'resident-b', start_at: '2020-02-01T00:00:00.000Z', end_at: null, arrival_date: null, departure_date: null, recognition_namespace: 'period-resident-b', primary: true }
+    ],
+    provenance: { source: 'multi-resident-profile-merge-test' }
+  };
+  authority.context_epoch = contextEpoch(authority);
+  fs.writeFileSync(tp.baselineJsonFile, JSON.stringify(authority));
+
+  const updatedResidents = [
+    { ...authority.residents[0], name: 'Updated Resident A', origin: 'Synthetic origin A' },
+    { ...authority.residents[1], name: 'Updated Resident B', origin: 'Synthetic origin B' }
+  ];
+  const merged = service.mergeAuthority(tp, fs, { residents: updatedResidents, resident: updatedResidents[1] });
+  expect(merged.authority.residents.map(resident => resident.id)).toEqual(['resident-a', 'resident-b']);
+  expect(merged.authority.residents.map(resident => resident.name)).toEqual(['Updated Resident A', 'Updated Resident B']);
+  expect(merged.authority.primary_resident_id).toBe('resident-b');
+  expect(merged.authority.periods).toEqual(authority.periods);
+  expect(merged.envelope.data.residents).toEqual(merged.authority.residents);
+
+  const topologyChanges = [
+    { residents: [...updatedResidents].reverse() },
+    { residents: [updatedResidents[0]] },
+    { residents: [updatedResidents[0], { ...updatedResidents[1], id: 'replacement-resident' }] },
+    { residents: [updatedResidents[0], { ...updatedResidents[1], active: false }] },
+    { primary_resident_id: 'resident-a' }
+  ];
+  for (const requested of topologyChanges) {
+    expect(() => service.mergeAuthority(tp, fs, requested)).toThrow(expect.objectContaining({ code: 'BASELINE_TOPOLOGY_CONFLICT' }));
+  }
+});
+
 test('authority Markdown preserves null-primary semantics and sparse keeper hardware', () => {
   const service = baselineService();
   const data = { resident: { id: 'r', dob: '2020-01-01', dob_confirmed: true }, primary_resident_id: 'r',
