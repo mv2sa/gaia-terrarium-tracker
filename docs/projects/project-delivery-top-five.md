@@ -1,11 +1,11 @@
 ---
 project: "Delivery Safety and Closeout"
 description: "Independent closeout and safer, deterministic delivery admission and capture."
-status: active
+status: complete
 availability: "not-applicable"
-availability_note: "Delivery-tooling hardening is in progress; existing source and deployment commands remain available."
-current: "Shared classified spawning restores the original inventory; 75 profile/inventory and 80 care-contract cases pass parent validation."
-next: "Finish bounded refactor review and controlled-snapshot checks, then pass full acceptance and complete reviewed source delivery."
+availability_note: "Reviewed tooling is source-merged and locally qualified; no application or image deployment is claimed."
+current: "Five fixes are source-merged and fully gated; registered native source provenance supports the independent closeout checker."
+next: "No further implementation; retain evidence and scope optional platform qualification and all held operations separately."
 updated: "2026-11-06"
 ---
 
@@ -437,3 +437,41 @@ General refusal-framework work, recovery-planner capture reduction, consumed-bef
 foreclosure policy, optional portable-receipt comparison, host/session completion delivery and old
 UI MCP-consumer cleanup remain separate. Existing backlog entries and all historical evidence are
 preserved; this project does not close them merely because related source was inspected.
+
+## Verified source delivery and independent closeout — 2026-11-06
+
+The five selected implementations are delivered through
+PR #1043, merged as
+`7bda929e3568e9c559fc26320be90baa006624e9`. The verified squash has the accepted tree
+`6965c5e486c3490f9ca930f8d520196bfde6f824` and one parent equal to the pinned source base
+`e418a5a3591dba5282f481dcac39246d72aee54e`. Source push, PR and merge report verified
+outcomes with released coordination. Merge assurance is explicitly operator-only with the existing
+`local-independent-v1` policy; no hosted review or server enforcement is fabricated.
+
+The actual default full gate, run `e6f3f3a9-40c3-49eb-b150-6e895393608b`, passes all **43**
+commands, including strict backend and expanded coverage, frontend/Python/browser checks and every
+required visual command. Its Node corpus passes **19,751 cases across 1,078 suites**, with **36
+existing opt-in skips** retained honestly. The final controlled-snapshot regression selection passes
+**232 cases across 12 suites**. Earlier failed and aborted attempts remain historical evidence, not
+alternative acceptance. No threshold, test deadline, baseline or mandatory command is weakened.
+
+Actual terminal independent review approves source head
+`a1c2f882fba6feb3c30f2de1bd90281cb9fb5763`, the accepted tree, comparison base and receipt
+fingerprint/run. The retained review artifact and source merge operation
+`42bdb5cd10663539e5410a39a0b51f29` are joined by native anchor
+`b0fe4ff653ae77b9cdc2c2f2f618306e384d26a137ce1511fb287b6367ebd072`, exported successfully
+before advancing the originating comparison ref. This is real registered source provenance for
+fresh checker qualification, not promotion of synthetic fixture receipts into operational authority.
+
+This completion changes lifecycle metadata and appends the verified source outcome; earlier body
+bytes, pending-era checklist entries and milestone narration are retained as history. The narrow
+documentation handoff and non-forced retirement of the owned clean lane are verified separately
+after this candidate is checked, independently reviewed and merged. No additional application corpus
+run is claimed for a documentation-only candidate.
+
+No application/image publication or deployment, live-data operation, host/agent configuration change,
+or unrelated worktree cleanup is included. Seven existing opt-in engine cases, actual historical
+container execution and ARM remain unqualified by these native fixtures. Allocation status is
+observational and fail-closed, not orphan reclamation or guaranteed progress under continuous writes.
+All deferred work, old unknown outcomes, receipts, approvals, unrelated worktrees and the primary
+splash-test edit remain preserved; source delivery does not lift their operational holds.
