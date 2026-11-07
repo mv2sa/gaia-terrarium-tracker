@@ -4,6 +4,8 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const { createIsolatedLivenessHarness } = require('../helpers/report-liveness-server');
 const { createReportsLiveTransport } = require('./helpers/reports-live-transport');
+const { startReportDurabilityServer } = require('../helpers/report-durability-server');
+const { createReportDurabilityFixture } = require('../helpers/report-durability-fixture');
 
 async function openReports(page, harness, transport) {
   await page.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)).+/, route => route.abort());
@@ -26,6 +28,65 @@ const latestReads = transport => reads(transport, '/api/reports/latest');
 
 test.describe('Reports production live HTTP and supervised worker liveness smoke suite', () => {
   test.setTimeout(90000);
+
+  test('preserves the exact prior download after worker failure and hydrates a second browser after actual restart without POST replay', async ({ page, browser }) => {
+    const fixture = createReportDurabilityFixture();
+    let server, transport, secondContext, stopped = true;
+    try {
+      server = await startReportDurabilityServer(fixture); stopped = false;
+      transport = await createReportsLiveTransport(server.baseURL);
+      await page.clock.install({ time: new Date(fixture.asOf) });
+      await openReports(page, fixture, transport);
+      const priorBytes = await fs.readFile(fixture.latestFile);
+      await expectExactDownload(page, fixture.prior);
+      await page.locator('#reports-timeframe').selectOption('30');
+      await server.control({ compilerFault: true });
+      const failedResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/reports');
+      await page.locator('#btn-generate-report').click();
+      expect((await failedResponse).status()).toBe(500);
+      await expect(page.locator('#reports-error')).toContainText('REPORT_GENERATION_FAILED');
+      await expect(page.locator('#reports-result')).toBeVisible();
+      await expectExactDownload(page, fixture.prior);
+      expect(await fs.readFile(fixture.latestFile)).toEqual(priorBytes);
+      expect((await server.stats()).postCount).toBe(1);
+
+      await server.control({});
+      const successResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/reports');
+      await page.locator('#btn-generate-report').click();
+      const response = await successResponse;
+      expect(response.status()).toBe(200);
+      const receipt = await response.json();
+      expect(receipt.report_id).toBe(new URL(response.url()).searchParams.get('reportId'));
+      expect(receipt.report.period.timeframe).toBe(30);
+      expect(receipt.report.sections).toHaveLength(11);
+      await expect(page.locator('#reports-status')).toContainText('Report ready and saved', { timeout: 45000 });
+      await expectExactDownload(page, receipt);
+      const savedBytes = await fs.readFile(fixture.latestFile), firstPid = server.pid;
+      expect((await server.stats()).postCount).toBe(2);
+      expect(fixture.sourceBytes()).toEqual(fixture.originalSourceBytes);
+      await page.close();
+      await transport.close(); transport = null;
+      await server.stop(); stopped = true;
+
+      server = await startReportDurabilityServer(fixture); stopped = false;
+      expect(server.pid).not.toBe(firstPid);
+      transport = await createReportsLiveTransport(server.baseURL);
+      secondContext = await browser.newContext({ acceptDownloads: true });
+      const secondPage = await secondContext.newPage();
+      await secondPage.clock.install({ time: new Date(fixture.asOf) });
+      await openReports(secondPage, fixture, transport);
+      await expectExactDownload(secondPage, receipt);
+      expect(await fs.readFile(fixture.latestFile)).toEqual(savedBytes);
+      expect((await server.stats()).postCount).toBe(0);
+      expect(posts(transport)).toHaveLength(0);
+      expect(fixture.sourceBytes()).toEqual(fixture.originalSourceBytes);
+    } finally {
+      if (secondContext) await secondContext.close();
+      if (transport) await transport.close();
+      if (!stopped) await server.stop();
+      fixture.cleanup();
+    }
+  });
 
   test('Reports workspace delivers live progressive cursor updates from real child worker without route interception', async ({ page }) => {
     // 1. Boot real isolated backend with static assets and populated V10 canonical DB

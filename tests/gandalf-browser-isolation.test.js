@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const net = require('net');
+const crypto = require('crypto');
 
 const repoRoot = path.resolve(__dirname, '..');
 const playwrightConfig = require('../playwright.config.js');
@@ -281,6 +282,28 @@ describe('Gandalf GD-02 Browser Isolation and Visual Policy', () => {
         await server.stop();
       }
     });
+
+    test('port-collision retry recreates isolated roots and preserves the requested token without exposing its bytes', async () => {
+      const occupied = http.createServer((_req, res) => { res.writeHead(503); res.end(); });
+      await new Promise(resolve => occupied.listen(0, '127.0.0.1', resolve));
+      const allocatePort = jest.fn().mockResolvedValueOnce(occupied.address().port).mockImplementation(getFreePort);
+      const token = 'synthetic-port-collision-token';
+      let server;
+      try {
+        server = await spawnIsolatedServer({ setupToken: token, allocatePort });
+        expect(allocatePort).toHaveBeenCalledTimes(2);
+        expect(isPidAlive(server.serverPid)).toBe(true);
+        const actual = fs.readFileSync(path.join(server.notesDir, 'setup-token.txt'));
+        const expectedHash = crypto.createHash('sha256').update(`${token}\n`).digest('hex');
+        expect(crypto.createHash('sha256').update(actual).digest('hex')).toBe(expectedHash);
+        for (const root of ['timelapse', 'demo-notes', 'resident-profile-authority', 'evergreen-installation-state', 'sensor-authority', 'upload-staging']) {
+          expect(fs.statSync(path.join(server.workspaceDir, root)).isDirectory()).toBe(true);
+        }
+      } finally {
+        if (server) await server.stop();
+        await new Promise(resolve => occupied.close(resolve));
+      }
+    }, 30000);
 
     test('seedTrendsWorkspace preserves live notesDir root and updates only fixture paths', () => {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gandalf-trends-seed-'));

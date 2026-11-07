@@ -4,9 +4,9 @@ description: "Deterministic reports workspace with bounded optional Gemini revie
 status: active
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "Reports 3.16.17 is deployed healthy with exact image and backward-compatibility verification; physical Owner acceptance remains pending."
-next: "Owner repeats the 365-day/all-11-sections Reports run; keep #983 open for separate Reports-device and Keeper AI acceptance."
-updated: "2026-11-03"
+current: "Reports generation fix 3.16.20 is deployed healthy; saved-report durability and real-input generation are verified; physical Owner acceptance remains pending."
+next: "Owner repeats 30-day and 365-day/all-11-section runs, downloads and independently reloads the saved report; keep #983 open for separate Keeper AI acceptance."
+updated: "2026-11-07"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -17,6 +17,181 @@ updated: "2026-11-03"
 > validation, enablement and explicit send consent. Proposal/future-tense sections below preserve
 > earlier planning, not the availability of these delivered slices. Later roadmap items and Owner
 > acceptance remain separate; this assessment is not fresh deployment verification.
+
+## 30-day generation failure and durable correction (#983, 2026-11-07)
+
+The Owner authorizes the approved scoped implementation, focused and exact integrated verification,
+independent review, necessary source and reservation PRs/merges, documentation, milestone app-only
+deployment and safe owned-lane cleanup. Physical Owner acceptance remains separate. Existing
+provider/hardware, schema/data, recovery and namespace holds remain unchanged.
+
+### Incident evidence and scope
+
+Read-only runtime inspection confirms version **3.16.19 / f2f1a0ed** and two short report HTTP 500s
+consistent with the reported attempt. The affected enclosure's previous completed 365-day snapshot
+passes the running image's full validator, and its encoded bytes remain unchanged during inspection.
+Current retained occupancy authority also validates and resolves an active context for both the
+incident instant and the inspection instant; this is not proof of unchanged historical authority bytes.
+Private evidence retains the exact metadata and sanitized operational observations, not raw care data.
+
+The originating exception remains unconfirmed. The compiler converts errors to a generic response,
+the shipped worker uses a silent logger, and error IPC discards unclassified causes. Existing healthy
+runtime and synthetic successes do not establish this incident's cause. The resident-save release
+changed no report-backend source; production resident-enabled qualification remains a relevant gap.
+
+Keep the single compiler and publication owner. Add bounded, closed-schema internal failure evidence
+before the first exception is lost, retain public contracts, and fix only the reproduced throwing path.
+Do not introduce report history, failed-attempt persistence, metadata endpoints, automatic POST retries,
+shorter-range workarounds, sampled evidence or a backup-policy change. A derived latest report remains
+excluded from backup/restore; independent Markdown download is distinct from restart durability.
+
+### Execution and acceptance
+
+| Step | State | Required evidence |
+| --- | --- | --- |
+| RF-01 Isolated reproduction | Complete | Same shipped compiler reproduces the missing resident-photo formatter; source-bound private probes preserve the prior slot and primary sources. |
+| RF-02 Safe diagnostics and targeted fix | Implemented; focused checks pass | Existing pure formatter injected; first originating classification, bounded IPC and settled parent logging implemented. Independent review/strict qualification remain. |
+| RF-03 Durable integrated regression | Focused verified | Native HTTP failure/save/restart/transport/uncertainty flow and independent-browser exact-download/restart checks pass; source bytes remain unchanged. |
+| RF-04 Independent review and exact gate | Exact acceptance pending | Production re-review approves the bounded-IPC correction; focused strict coverage and cheap checks pass. Exact integrated full acceptance and final identity review remain. |
+| RF-05 Delivery and closeout | Pending | Reviewed source/reservation merges, immutable app-only deployment, fresh compatibility/rollback evidence, verified revision/health and safe merged-lane cleanup. |
+
+The parent owns integration, contracts, documentation and acceptance. Diagnostic source and independent
+test lanes must have disjoint write ownership. Preserve unrelated primary-checkout work. The first
+writer failed to initialize twice with an Antigravity auth-vault ownership refusal and produced no
+source artifacts; no model order, authentication store or platform configuration is changed to bypass
+that refusal. Read-only runtime investigation and readiness continue independently. This is an
+infrastructure limitation, not a report root cause or acceptance result.
+
+### Root cause and focused correction evidence
+
+The failure is reproduced through the shipped compute path with the incident clock, 30-day range and
+all eleven sections. Baseline resident normalization calls `residentPhotoRelativePath` for retained
+reference-photo metadata, but the supervised worker omitted that dependency. The restricted first
+frame list initially exposed its report-model caller; adding the known baseline-resident helper to
+the private source-frame allowlist identifies `baseline-residents.js:86`. A synthetic regression then
+fails with the exact missing-function error before the fix. This is no longer an unclassified hypothesis.
+
+The correction injects the existing resident service's pure path formatter into the read-only worker,
+retaining no photo-reader or writer dependencies. All four supported reference slots, active/archived
+rosters, foreign/traversal exclusions and unchanged input data pass focused tests. No photos, care
+records, occupancy periods or primary ledgers are rewritten.
+
+The actual candidate library overlay on the existing immutable image, under the application UID with
+read-only source mounts and no network/publication, completes and fully validates the same real-input
+30-day/all-section report. The parent independently repeats that result with explicit range/section
+assertions and confirms the existing latest-slot bytes remain unchanged. Private scratch and the
+ephemeral container are retired only after observed settlement. This is focused functional causality
+evidence, not live deployment or physical Owner acceptance.
+
+The [bounded diagnostics contract](../features/report-failure-diagnostics.md) records the failure
+origin/privacy/ownership design. Focused new diagnostics and resident-photo checks pass 69 cases;
+the unchanged baseline passes 79. Native failure-to-save/restart/transport checks are being completed,
+with real directory-handle sync fault injection rather than a facade that was not exercised. No
+failed or partial test run is promoted to acceptance.
+
+Official isolated toolset provisioning is complete. New-checkout write modes were normalized only in
+owned source/metadata, preserving bytes and executable bits. That necessary mode change invalidated
+the first manifest fingerprint, so the supported retirement/re-preparation path was used rather than
+editing readiness or receipt evidence. Hook preparation and passive readiness then pass. Validation
+scratch uses an existing safe disk-backed mount; no live data permissions or user config changed.
+
+### Integrated focused qualification and review
+
+The parent passes **1,074 cases across 74 report suites**, including the complete native durability
+sequence. The initial scoped strict audit exits unsuccessfully at 99.6% statements/99.09% branches;
+that result remains partial coverage evidence, not acceptance. Focused adversarial received-JSON cases
+cover the gaps, and redundant child-level first-cause guarding is removed because compute already
+owns single notification. A final eight-suite/173-case selection passes with **100% statements,
+branches, functions and lines** across the diagnostic utility, IPC and child entry. Compute, supervisor,
+spool and worker-entry coverage from the unchanged aggregate remains complete.
+
+The new independent-browser journey passes: exact prior Markdown download after a real worker 500,
+complete 30-day save/download, actual application-process restart/new PID, then a separate browser
+context restoring the same snapshot by GET with zero POSTs. The native sequence additionally verifies
+unchanged primary bytes, lost-response read-only recovery and actual post-rename directory-handle
+sync failure remaining uncertain. These are synthetic/native and controlled-input proofs, not physical
+Owner acceptance or deployment verification.
+
+Independent review identifies an incoming-IPC resource regression introduced during diagnostics:
+normalization discarded oversized data before the received-object budget check. The correction
+reconstructs a descriptor-only closed JSON shape and charges original UTF-8/escaping/punctuation
+before discarding fields. Oversized/malformed packets cannot provide cause metadata or release
+admission before actual child exit. Production re-review approves that correction. Identity/sequence
+tests now reach those guards with valid packet shapes rather than failing earlier on an unrelated
+forbidden field. No raw-error serialization, new public code, budget relaxation or baseline exception
+is used.
+
+Helper readiness/control deadlines and parent exit/close ownership are qualified independently.
+Normal restart waits for supervisor shutdown; abnormal outcomes preserve fixtures rather than falsely
+claiming every descendant settled. Existing conservative redaction of long allowlisted codes remains a
+diagnostic-fidelity follow-up, not a reason to weaken the global redactor.
+
+Size, complexity, architecture, observation-write inventory, dead-code, coverage-ignore, documentation
+and test-hygiene checks pass. No full-gate receipt, source merge or new image is claimed at this freeze.
+
+### Exact-gate discoveries and bounded remediation
+
+The first exact attempt uses a safe but rotational scratch filesystem. Filesystem-heavy legacy
+capture, restore and coordinator cases exceed their unchanged five-second limits; a sensor-authority
+suite passes only after 574 seconds. The parent identifies the correct running owner before sending
+the supported interrupt, then confirms native terminal-aborted state, owner absence and certain
+cleanup. Its incomplete command outcomes are not acceptance. An owned unused retired toolset is
+preserved in a private, content-compared archive before reclaiming fast-disk headroom; active tools,
+live data, config and unrelated artifacts remain untouched. The same three suites pass 114 cases on
+SSD with their limits unchanged. This is evidence for storage-sensitive qualification, not a global
+timeout or CI waiver.
+
+The second SSD attempt exposes two direct assertions. Invalid custom report ranges return 500 rather
+than 400 because the newly closed IPC map check compares prototypes from different JavaScript realms.
+A foreign-realm JSON regression fails before the correction; the descriptor-only parser now accepts
+inert Object roots across realms while retaining own-field, class/accessor and original-byte bounds.
+The actual API again returns `DATA_REPORT_RANGE_INVALID` / 400. The focused strict selection passes
+175 cases with 100% on all axes after the correction.
+
+The independent isolated-server fixture also loses its seeded setup token after a first-attempt port
+collision: its failed supervisor deletes the owned workspace before exit, while the existing retry
+reuses those missing paths. A controlled occupied-port regression reproduces the token-hash mismatch
+without exposing token bytes. The fixture-only repair recreates the requested roots and token after
+the failed attempt settles and before retry, preserving the existing three-attempt limit. All 26
+isolation cases pass. Production authentication, security policy and gate deadlines are unchanged.
+
+The obsolete second attempt is safely interrupted and native cleanup is confirmed before preparing
+the corrected integrated candidate. Both failed/aborted attempts remain retained; no passing portions
+are combined into acceptance. Independent review approves the bounded corrections. A new frozen
+candidate identity and fresh exact full gate remain required before publication.
+
+### Native recovery qualification evidence
+
+The third exact attempt completes its Node corpus with **19,842 passed, one failed and 36 skipped**.
+The sole failing real case is the native source-push recovery verification-after-persist cut: its
+worker refuses before reaching the cut. The nested failure outputs from validator self-tests are not
+additional failing repository cases. The parent verifies the running owner before interrupting the
+already-failing gate and confirms terminal-aborted state and certain cleanup. This remains missing
+full acceptance, not permission to publish.
+
+A first standalone reproduction stops earlier because borrowed checkout dependencies resolve an
+unsafe group-writable Husky bridge. The qualified toolset's bridge is private and pinned; primary
+dependencies are not repaired or modified. In a verified external SSD snapshot with the qualified
+dependency copy and controlled runtime, the exact single cut case passes, followed by the entire
+16-case file through the official expanded-instrumentation diagnostic. These focused results do not
+identify the original intermittent refusal or substitute for the integrated gate.
+
+The fixture previously omitted typed source-refusal categories from its status projection. Bounded,
+fixture-only evidence now retains that category and a first fatal static stage/name/code through the
+existing injected factory, supervision and verifier boundaries. Private companion records never
+include error text, stack, cause objects, paths, credentials or care data; diagnostic failure cannot
+change the original refusal. The cut-wait failure also reports the existing bounded lifecycle
+phase/effect/witness projection. Eighteen focused privacy/noninterference cases pass. Companion reads
+use opened-file identity/permissions and a hard byte bound; the missing-native-binding refusal proves
+actual worker capture/readback, typed category and exact closed fields. All 16 native cases pass the
+official instrumented diagnostic after these corrections, and independent review approves the
+test-only delta. The originating intermittent gate refusal remains unclassified. A fresh exact gate,
+committed-head/receipt review, source delivery and deployment remain outstanding.
+
+No approval expiry, resource timeout or production recovery defect is inferred from aggregate suite
+duration. Cut waits, approval lifetime, one-push/no-replay assertions, native ownership checks and
+security guards remain unchanged. Repeated specialist initialization failures retain the same
+Antigravity vault-lock limitation; no provider, model policy or platform configuration is changed.
 
 ## Structural Reports liveness execution (#983, 2026-11-01)
 
@@ -5093,3 +5268,94 @@ Keeper AI:
    - Strict enforcement of calibration context: verification that Bioactive effective state (`Bioactive effective/on`) and configured plant inventory are required, and that the absence of either condition strictly results in zero green/plant output (complete abstention).
    - Proposed explicit measured acceptance and abstention criteria reviewed and approved by Owner prior to benchmark execution (without adopting unreviewed exact frame-count or metric thresholds in advance).
    - Rejection of automated biological growth/loss/health, biomass, disease, or animal interaction claims; raw green-mask drops treated strictly as un-attributed optical coverage discontinuities.
+
+## Reports generation durability — delivered correction (2026-11-07, #1045 / #1046)
+
+The incident-scoped engineering and app-only delivery are complete. Project Keeper AI remains active;
+physical Reports-device and separate Keeper AI acceptance remain pending, and **#983 stays open**.
+Earlier pending checkpoints above are retained as history, not current delivery status.
+
+| Incident step | Verified outcome | Evidence |
+| --- | --- | --- |
+| RF-01 Origin | Missing worker `residentPhotoRelativePath` dependency reproduced with retained inputs and a synthetic red regression. | Same 30-day/all-section compiler selection before and after the pure formatter injection. |
+| RF-02 Correction | Existing pure formatter and bounded first-origin diagnostics delivered without photo/occupancy/care rewrites or public contract changes. | Independent exact-source reviews; privacy, closed received-IPC budget and foreign-realm regressions. |
+| RF-03 Durability | Definite failure preserves a valid prior; complete save survives actual process restart; response loss reconciles without POST replay; post-rename sync remains uncertain. | Native HTTP and independent-browser exact-download/restart tests; production restart retains the prior slot byte-for-byte. |
+| RF-04 Qualification | Exact full application gate and independent committed-head review pass. | Source run `fcdda87f-48f3-4c6b-9a76-9cb06bf71eae`; fresh reservation run `24b87ef8-e9ea-44d7-8d70-25ddfbdee156`, each with all 43 commands, 19,861 Node passes and 36 existing skips. |
+| RF-05 Delivery | Reviewed source/reservation merges, dual-platform rehearsal/publication and verified app-only deployment complete. | #1045 / #1046, immutable release 3.16.20, exact deployment plan and consumed approval below. |
+
+### Source, release and independent evidence
+
+Source #1045 merges as `469ebb6e5239acbb1b87f78544a0d3ef13953f6b`, with the exact reviewed application
+tree `d867a1d1bfe9f29c55a5d0c31a5f9d0d23453caa`. Reservation #1046 merges as
+`4f3df603ef9c3d82ed85ce7eb1babedcc88a4d1f`, preserving the single canonical **3.16.20** ledger append
+bound to that application squash. Actual GitHub merge records, one-parent/tree equality, full-gate
+receipts and real terminal independent-review messages are retained privately. Source operations
+`7112e9f01065518b0b5744cf047ef30a` and `24aee36b43f83ff41b84ba46cc49cd54` settle verified/released.
+
+The initial eight-check administrative reservation evidence expires after an interrupted local
+session before PR creation; it is not extended or reused. Fresh normal full acceptance and a new
+receipt-bound review qualify the unchanged reservation. No failed/interrupted run or passing subset
+is combined into acceptance. All four required visual inventories complete: **214 / 6 / 12 / 48**
+comparisons. Hosted CI remains a manually dispatched receipt verifier, not automatic application tests;
+GitHub protection is unavailable on the private plan, so delivery honestly uses the approved
+operator-attested local-independent review policy and still rechecks returned requirements.
+
+The official non-publishing rehearsal verifies both `linux/amd64` and `linux/arm64` OCI metadata and
+cleans its disposable output/source worktree. Stock BuildKit's bundled ARM64 emulator works without
+host binfmt installation; no builder/daemon configuration or shared-image/cache pruning is performed.
+The official dual publisher and independent metadata recheck confirm both namespaces share index
+`sha256:ba8d20e73eb36b54e586ba96199060dee31a0f9edfb59b8caca5ace45d51ca37`, with AMD64 child
+`sha256:dd81992e4279080cf74b5708df77262fa7e01320670047bc51321dfc758e63b7` and ARM64 child
+`sha256:230433b483d15d3837205741d8dfb2397766b4f8183e4433932f1d49bbd2f50a`.
+
+### Production verification and rollback boundary
+
+The reviewed ordinary-CLI plan `44e6ef56bf55438c87492714c78836b29df6a101b045697361748cbb9b41f8c1`
+binds the existing ordered Compose profile, nine unchanged mount roles and 170-second health deadline.
+Actual read-only source/target compatibility proofs agree, require no migration, and have no pending
+marker/baseline/database state. Early planning refusals remain fail-closed; bounded diagnostics locate
+final live SQLite metadata revalidation, and a fresh stable capture succeeds without relaxed guards,
+paused producers, canned proof or promotion of an inert diagnostic plan.
+
+Approval `6f76a48c38b99ef2cc6f058f0478d12448f14f66f7934dd4f1dc91932e21bf51` is consumed only after
+fresh preconditions. The durable journal and independent `deploy verify` report **verified**. The
+installation runs **3.16.20 / 469ebb6e**, healthy with zero unexpected restarts, using the historical
+namespace selected by the [existing `old` repository policy](../features/evergreen-ghcr-cutover.md).
+Only the image reference changes; format 2, MTU 1280,
+provider/hardware/recovery holds and primary-data semantics remain unchanged.
+
+The prior **365-day / eleven-section** Gaia snapshot fully validates under the deployed image and
+remains exactly **3,410,103 encoded bytes**, SHA-256
+`ab35502efa2367b227dc65f9d7140e15c1cb0e3ba982b4f1953ff9292b1a6d7b`, across the production restart.
+The actual deployed compiler also completes and fully validates the retained-input **30-day / all
+eleven sections** request in **7,387 ms**, without POST/publication or replacing that saved slot.
+This is generation and preservation proof, not a newly saved production 30-day receipt.
+
+A fresh post-deployment read-only probe at **14:02 UTC** proves the retained **3.16.19 / f2f1a0ed**
+image can still read the current format-2 installation, with semantic hash
+`f266b6ef2a505bb27ca135022ecc5b1eec106c364b4285a908ac8c31ab38f268`. Rollback is **not activated**;
+its separate approval/recovery safeguards remain required. Private operational artifacts preserve
+image identities, environment hashes/preimage, mounts, review provenance and verification records.
+
+### Owner checks and remaining limitations
+
+1. Download the current saved report first if an independent copy is wanted; a successful generation
+   replaces the one latest slot, and derived reports remain excluded from backup/restore.
+2. On the Owner's normal device/browser, generate a **30-day, all-eleven-section** report. Confirm
+   authoritative saved completion and download the complete Markdown.
+3. Close and reopen Reports in an independent browser/session; reload the same saved report and
+   confirm its selection and exact downloaded content without another generation request.
+4. Repeat the **365-day, all-eleven-section** acceptance separately. If a response is uncertain, check
+   the saved report/progress first rather than replaying POST automatically.
+
+These are physical Owner checks, not claims of completed device or optional Keeper AI acceptance.
+No frame-evidence, provider, sensor/hardware, schema, data-repair, backup-policy or namespace cutover
+hold is lifted. The earlier intermittent native recovery-test refusal remains unclassified, although
+its instrumented corpus and both final full gates pass; bounded fixture diagnostics are retained.
+
+Platform follow-ups remain explicit: Antigravity vault ownership failures block specialist startup,
+and replayed completion notices/session restarts complicate orchestration. Official OpenCode and
+OpenChamber remain unmodified; only bounded parent recovery is used. Consider upstream fixes rather
+than provider-chain reordering or a host fork. Publication also reports **22 existing production npm
+advisories, including two critical**; package manifests are unchanged from 3.16.19, and unrelated
+forced dependency upgrades are not included. Dependency remediation needs its own reviewed scope.

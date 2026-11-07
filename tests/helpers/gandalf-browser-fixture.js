@@ -457,6 +457,7 @@ async function spawnIsolatedServer(options = {}) {
   const tmpBase = os.tmpdir();
   const workspaceDir = options.workspaceDir || fs.mkdtempSync(path.join(tmpBase, 'gandalf-browser-'));
   const setupToken = options.setupToken || `gandalf-token-${crypto.randomBytes(8).toString('hex')}`;
+  const allocatePort = options.allocatePort || getFreePort;
 
   const customPaths = {};
   if (options.env?.BACKUP_EXPORT_STAGING_DIR) {
@@ -489,7 +490,7 @@ async function spawnIsolatedServer(options = {}) {
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const port = await getFreePort();
+        const port = await allocatePort();
         const baseURL = `http://127.0.0.1:${port}`;
         const info = await spawnSingleServerAttempt({
           port,
@@ -538,6 +539,9 @@ async function spawnIsolatedServer(options = {}) {
         if (err.code !== 'EADDRINUSE') {
           throw err;
         }
+        // The failed supervisor removes its isolated workspace before exit. Recreate the exact
+        // requested roots/token only after that attempt has settled, before the next boot.
+        initializeWorkspaceDirectories(workspaceDir, currentSetupToken, customPaths);
       }
     }
     throw lastError || new Error(`Failed to boot isolated server after ${maxAttempts} attempts`);
