@@ -121,6 +121,8 @@ care values. They are internal execution diagnostics, not keeper-facing progress
 that arbitrary hosts can hold the largest report. A worker crash cannot publish or alter primary
 evidence; the parent retains the previous snapshot and classifies the failure.
 
+Failure origin and parent logging follow the [bounded diagnostics contract](report-failure-diagnostics.md).
+
 ## Verification and delivery
 
 Public-factory tests retain full strict backend coverage with injected execution/I/O collaborators.

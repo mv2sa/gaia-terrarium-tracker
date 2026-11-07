@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 const { execFileSync, fork } = require('child_process');
 const { waitForChildClose } = require('./delivery-waits');
+const { sourceResultDiagnostic, readRecoveryFailure, projectRecoveryFailure } = require('./source-push-recovery-failure-diagnostic');
 const { DEADLINE, raceWithDeadline, createPrivateSocketDirectory, assertSocketPath, createEffectBarrier,
   createAuthorizationBarrierServer } = require('./source-push-recovery-public-native-sockets');
 
@@ -37,7 +38,8 @@ function workerResultStatus(result) {
     lockState: typeof detail.lockState === 'string' && detail.lockState.length <= 32 ? detail.lockState : null,
     recoveryState: typeof recovery.recoveryState === 'string' && recovery.recoveryState.length <= 40
       ? recovery.recoveryState : null,
-    cleanupUncertain: typeof recovery.cleanupUncertain === 'boolean' ? recovery.cleanupUncertain : null };
+    cleanupUncertain: typeof recovery.cleanupUncertain === 'boolean' ? recovery.cleanupUncertain : null,
+    ...sourceResultDiagnostic(detail) };
 }
 function privateDirectories(root) {
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
@@ -67,7 +69,7 @@ function copySource(checkout) {
   if (fs.existsSync(path.join(targetHooks, '_'))) throw new Error('Caller-generated Husky shims were copied into the fixture.');
   const helperDir = path.join(checkout, 'tests/helpers');
   privateDirectory(helperDir);
-  for (const name of ['delivery-waits.js', 'source-push-recovery-native-proof-fixture.js']) {
+  for (const name of ['delivery-waits.js', 'source-push-recovery-native-proof-fixture.js', 'source-push-recovery-failure-diagnostic.js']) {
     const target = path.join(helperDir, name);
     fs.copyFileSync(path.join(projectRoot, 'tests/helpers', name), target);
     fs.chmodSync(target, 0o600);
@@ -115,6 +117,16 @@ function nativeIdentity(pid = process.pid) {
   return { pid: found.pid, start: found.start, group: found.group, parent: found.parent, bootId: config().bootId };
 }
 const initialConfig = config(), initialIdentity = nativeIdentity();
+const { createRecoveryFailureRecorder } = require('../../tests/helpers/source-push-recovery-failure-diagnostic');
+const failureRecorder = createRecoveryFailureRecorder(record => {
+  fs.writeFileSync(path.join(initialConfig.workerRecords, 'worker-' + process.pid + '-failure.json'),
+    JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+});
+const sourceErrors = require('./source-errors'), originalFailure = sourceErrors.failure;
+sourceErrors.failure = function observedFailure(error) {
+  failureRecorder.capture('source_operation', error);
+  return originalFailure(error);
+};
 fs.writeFileSync(path.join(initialConfig.workerRecords, 'worker-' + process.pid + '.json'),
   JSON.stringify(initialIdentity), { flag: 'wx', mode: 0o600 });
 function stopAt(stage, details = {}) {
@@ -168,7 +180,7 @@ function installCrashCuts() {
     journals.createSourceJournal = options => {
       const journal = makeJournal(options), begin = journal.beginPushRecovery;
       journal.beginPushRecovery = async input => {
-        const handle = await begin(input);
+        const handle = await failureRecorder.async('journal_begin', begin).call(journal, input);
         stopAt('before-native-binding');
         if (initial.cutPhase === 'intent-after-persist') {
           const intent = handle.intent;
@@ -181,7 +193,7 @@ function installCrashCuts() {
         if (initial.cutPhase === 'verification-after-persist') {
           const verification = handle.verification;
           handle.verification = function persistVerification(data) {
-            const result = verification.call(handle, data);
+            const result = failureRecorder.sync('verification_persist', verification).call(handle, data);
             stopAt('verification-after-persist');
             return result;
           };
@@ -282,7 +294,12 @@ function reusable(receipt, candidate) {
     receipt.fingerprint === candidate.fingerprint && receipt.candidateTree === candidate.candidateTree &&
     receipt.comparisonBase === candidate.comparisonBase;
 }
-installWorker(process, { createSourceDelivery(options) {
+installWorker(process, {
+  connectSupervision: failureRecorder.async('supervision_admission', async (...args) => {
+    const supervision = await require('../local-ci/delivery-supervision').connectSupervision(...args);
+    return { ...supervision, run: failureRecorder.async('supervision_run', supervision.run.bind(supervision)) };
+  }),
+  createSourceDelivery: failureRecorder.sync('source_factory', function createSourceDelivery(options) {
   const state = config(), candidate = state.candidate, receipt = state.receipt;
   return require('./source-operations').createSourceDelivery({ ...options,
     env: { ...process.env, HOME: state.home, XDG_CONFIG_HOME: state.xdgConfigHome },
@@ -290,8 +307,11 @@ installWorker(process, { createSourceDelivery(options) {
     receiptStoreImpl: () => ({ read: () => ({ ...receipt }) }),
     readOnlyReceiptStoreImpl: () => ({ read: () => ({ ...receipt }) }), reusableReceiptImpl: reusable,
     bootIdImpl: () => state.bootId,
+    verifyInstalledRepositoryHookImpl: failureRecorder.sync('hook_verification', require('./source-hook').verifyInstalledRepositoryHook),
+    verifyCurrentPushTerminationImpl: failureRecorder.sync('predecessor_native_proof', evidence.verifyCurrentPushTermination),
+    verifyTransferredPushTerminationImpl: failureRecorder.sync('transferred_native_proof', evidence.verifyTransferredPushTermination),
     verifyHookWitnessImpl(input) {
-      const result = require('./source-hook').verifyHookWitness(input);
+      const result = failureRecorder.sync('witness_verification', require('./source-hook').verifyHookWitness)(input);
       stopAt('witness-before-postcondition');
       return result;
     },
@@ -318,7 +338,7 @@ installWorker(process, { createSourceDelivery(options) {
       return result.trim();
     } }
   });
-} });
+}) });
 `;
 }
 
@@ -659,6 +679,12 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
   }
   function attempts() { return fs.existsSync(pushAttempts) ? JSON.parse(fs.readFileSync(pushAttempts, 'utf8')) : []; }
   function executedPush() { return fs.existsSync(pushExecuted) ? JSON.parse(fs.readFileSync(pushExecuted, 'utf8')) : null; }
+  function failureDiagnostics() {
+    try {
+      return fs.readdirSync(workerRecords).filter(name => /^worker-[0-9]+-failure\.json$/.test(name)).slice(0, 8)
+        .map(name => readRecoveryFailure(path.join(workerRecords, name)));
+    } catch (_) { return [projectRecoveryFailure(null)]; }
+  }
   function history(intentId) {
     const { createSourceJournal } = require(path.join(checkout, 'scripts/delivery/source-journal'));
     return createSourceJournal({ cwd: checkout }).readPushRecovery(intentId);
@@ -735,6 +761,7 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     planPath, approvalPath, artifactPath, planningRequests, enter, restore, plan, writeApproval,
     recoveryArgs, recover, createBarrier, attachBarrier, createAuthorizationBarrier,
     attachAuthorizationBarrier, armCut, attempts, executedPush, workerStatus: () => workerStatuses.map(status => ({ ...status })),
+    failureDiagnostics,
     history, replaceApproval, addDestinationCanary, removePredecessorBinding, observeNativeProof,
     predecessorEvidenceUnchanged, nativeEvidenceSnapshot, oldRefsUnchanged, reservation, destination, cleanup };
 }

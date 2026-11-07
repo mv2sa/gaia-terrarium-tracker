@@ -280,6 +280,15 @@ describe('public CLI and native source-push recovery composition', () => {
       }
       expect(config.nativeCurrentProofCalls).toBeGreaterThan(0);
       expect(config.nativeCurrentProofRefusals).toBeGreaterThan(0);
+      expect(value.workerStatus()[0].sourceCategory).toBe('local-state');
+      expect(value.failureDiagnostics()).toEqual([{ stage: 'predecessor_native_proof', category: 'unknown', name: 'Error', code: 'unknown' }]);
+      const originFiles = fs.readdirSync(value.workerRecords).filter(name => name.endsWith('-failure.json'));
+      expect(originFiles).toHaveLength(1);
+      const originBytes = fs.readFileSync(path.join(value.workerRecords, originFiles[0]));
+      expect(originBytes.length).toBeLessThanOrEqual(1024);
+      expect(Object.keys(JSON.parse(originBytes)).sort()).toEqual(['category', 'code', 'name', 'stage']);
+      expect(originBytes.toString()).not.toContain(value.outer);
+      expect(originBytes.toString()).not.toContain('Source termination evidence unavailable');
       expect(value.nativeEvidenceSnapshot()).toEqual(nativeAfterMutation);
     } else expect(value.predecessorEvidenceUnchanged()).toBe(true);
     expect(fs.readFileSync(value.operationPath)).toEqual(value.before.operation);
@@ -298,7 +307,8 @@ describe('public CLI and native source-push recovery composition', () => {
     let cut;
     try { cut = await waitForJsonFile(cutFile, { timeoutMs: 20000, message: `Cut ${stage} was not reached.` }); }
     catch (error) {
-      throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}`);
+      throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}; origin=${
+        JSON.stringify(value.failureDiagnostics())}; recovery=${JSON.stringify(boundedRecoveryFailure(value, plan.intentId, plan.successor.pin.head))}`);
     }
     const intentDirectory = path.join(value.predecessor.journal.registry.path, 'push-recovery-v1', plan.intentId);
     const claim = JSON.parse(fs.readFileSync(path.join(intentDirectory, 'claim.json'), 'utf8'));
