@@ -11,6 +11,21 @@ const { createFixtureLifecycleStore } = require('../../lib/backup-key-lifecycle-
 
 const NATIVE_SHA256 = 'df9fbd0d061f360d81fb51e265c53c9605020bd68219e34f33c07c85de15719a';
 const MODEL_ID = '00000000-0000-4000-8000-000000070001';
+const IDS = Object.freeze({ key1: '00000000-0000-4000-8000-000000000701',
+  key2: '00000000-0000-4000-8000-000000000702', key3: '00000000-0000-4000-8000-000000000703',
+  export1: '00000000-0000-4000-8000-000000001701', export2: '00000000-0000-4000-8000-000000001702',
+  create1: '00000000-0000-4000-8000-000000002701', exportOp1: '00000000-0000-4000-8000-000000002702',
+  ack1: '00000000-0000-4000-8000-000000002703', activate1: '00000000-0000-4000-8000-000000002704',
+  archive: '00000000-0000-4000-8000-000000002705', create2: '00000000-0000-4000-8000-000000002706',
+  exportOp2: '00000000-0000-4000-8000-000000002707', ack2: '00000000-0000-4000-8000-000000002708',
+  activate2: '00000000-0000-4000-8000-000000002709', decrypt: '00000000-0000-4000-8000-000000002710',
+  lose2: '00000000-0000-4000-8000-000000002711', consumer: '00000000-0000-4000-8000-000000002712',
+  conflict: '00000000-0000-4000-8000-000000002713', lostEncrypt1: '00000000-0000-4000-8000-000000002714',
+  lostEncrypt2: '00000000-0000-4000-8000-000000002715', create3: '00000000-0000-4000-8000-000000002716',
+  leaseCrash: '00000000-0000-4000-8000-000000002717', leaseRebase: '00000000-0000-4000-8000-000000002718',
+  raceCreate: '00000000-0000-4000-8000-000000002719', export3: '00000000-0000-4000-8000-000000001703',
+  exportOp3: '00000000-0000-4000-8000-000000002720', ack3: '00000000-0000-4000-8000-000000002721',
+  activate3: '00000000-0000-4000-8000-000000002722' });
 const REGISTRY = Object.freeze({ default_terrarium: 'habitat', terrariums: Object.freeze([
   Object.freeze({ id: 'habitat', name: 'Habitat', role: 'animal', has_camera: false, has_sensors: false })
 ]) });
@@ -253,34 +268,60 @@ async function verifyTinyArchive(fixture, keyId, operationId) {
   const archiveSize = ciphertext.length;
   const archiveSha256 = crypto.createHash('sha256').update(ciphertext).digest('hex');
   const expectedConfigSha256 = crypto.createHash('sha256').update(CONFIG_BYTES).digest('hex');
+  const expectedRegistry = Buffer.from(JSON.stringify(REGISTRY), 'utf8');
+  const expectedRegistrySha256 = crypto.createHash('sha256').update(expectedRegistry).digest('hex');
+  const protectedLeaves = fs.readdirSync(fixture.protectedRoot);
+  const recoveryLeaves = fs.readdirSync(fixture.recoveryRoot);
+  for (const leaf of protectedLeaves) validatePrivateFile(path.join(fixture.protectedRoot, leaf));
+  for (const leaf of recoveryLeaves) validatePrivateFile(path.join(fixture.recoveryRoot, leaf));
+  const databasePath = path.join(fixture.storeRoot, 'lifecycle.sqlite');
+  validatePrivateFile(databasePath);
   const status = fixture.status();
-  let verified = false;
-  let protectedMaterialAbsent = false;
+  let payloadVerified = false;
+  let actualKeyBytesAbsent = true;
+  let publicInventoryCanariesPresent = false;
+  let privateInventoryExcluded = false;
   try {
     await fixture.coordinator.withMaterial({ opId: operationId, expectedRevision: status.head.modelRevision,
       keyId, usage: 'decrypt' }, fixture.localAUTH, async material => {
-      protectedMaterialAbsent = !ciphertext.includes(material);
       const dataset = await openEncryptedRestoreDataset({ archivePath,
         expectedSha256: archiveSha256, expectedSize: archiveSize,
         passphrase: material.toString('utf8'), scratchParent: fixture.quarantineRoot });
       try {
-        const bytes = await dataset.readEntryBuffer('notes/habitat/config.json');
         const names = dataset.entries.map(entry => entry.name);
-        const digest = crypto.createHash('sha256').update(bytes).digest('hex');
-        verified = bytes.equals(CONFIG_BYTES) && digest === expectedConfigSha256 &&
-          names.includes('notes/terrariums.json') &&
-          !names.some(name => name.startsWith('notes/auth/') || name.endsWith('.key') ||
-            name.endsWith('.recovery.key'));
-        bytes.fill(0);
+        let configMatched = false;
+        let registryMatched = false;
+        for (const entry of dataset.entries) {
+          const bytes = await dataset.readEntryBuffer(entry.name);
+          actualKeyBytesAbsent = actualKeyBytesAbsent && !bytes.includes(material);
+          if (entry.name === 'notes/habitat/config.json') {
+            configMatched = bytes.equals(CONFIG_BYTES) &&
+              crypto.createHash('sha256').update(bytes).digest('hex') === expectedConfigSha256;
+          }
+          if (entry.name === 'notes/terrariums.json') {
+            registryMatched = bytes.equals(expectedRegistry) &&
+              crypto.createHash('sha256').update(bytes).digest('hex') === expectedRegistrySha256;
+          }
+          bytes.fill(0);
+        }
+        publicInventoryCanariesPresent = configMatched && registryMatched;
+        privateInventoryExcluded = !names.some(name => name.startsWith('notes/auth/') ||
+          name.endsWith('.key') || name.endsWith('.recovery.key') ||
+          protectedLeaves.some(leaf => name.endsWith(leaf)) ||
+          recoveryLeaves.some(leaf => name.endsWith(leaf)) || name.endsWith('lifecycle.sqlite'));
+        payloadVerified = publicInventoryCanariesPresent && privateInventoryExcluded && actualKeyBytesAbsent;
       } finally { await dataset.close(); }
     });
   } finally { ciphertext.fill(0); }
-  return Object.freeze({ verified, protectedMaterialAbsent,
+  return Object.freeze({ verified: payloadVerified, actualKeyBytesAbsent, publicInventoryCanariesPresent,
+    privateInventoryExcluded, protectedKeyCount: protectedLeaves.length, recoveryArtifactCount: recoveryLeaves.length,
+    lifecycleDatabasePresent: true,
     quarantineEmpty: fs.readdirSync(fixture.quarantineRoot).length === 0,
-    archiveSize, archiveSha256, plaintextSha256: expectedConfigSha256 });
+    archiveSize, sha256: archiveSha256, plaintextSha256: expectedConfigSha256,
+    registrySha256: expectedRegistrySha256 });
 }
 
-module.exports = Object.freeze({ NATIVE_SHA256, MODEL_ID, REGISTRY, CONFIG_BYTES,
+module.exports = Object.freeze({ NATIVE_SHA256, MODEL_ID, IDS, REGISTRY, CONFIG_BYTES,
   fixedError, validatePrivateDirectory, validatePrivateFile, validateNativeBinding, createCaseRoot, prepareCaseRoot,
   prepareExistingCase, makeDatabaseConstructor, openIntegrationFixture, cleanupCaseRoot,
   createTinyArchive, verifyTinyArchive });

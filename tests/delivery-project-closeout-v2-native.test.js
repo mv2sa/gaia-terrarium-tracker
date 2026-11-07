@@ -30,6 +30,7 @@ const { resolveGateToolset } = require('../scripts/local-ci/toolchain-inputs');
 const { defaultToolRoot } = require('../scripts/local-ci/toolset-profile');
 const { makeEvidenceBoundCapture, createProjectCloseoutFixture, sha256 } =
   require('./helpers/delivery-project-closeout-v2');
+const { runScenario: runOwnedScenario } = require('./helpers/delivery-project-closeout-v2-isolation');
 
 jest.setTimeout(300000);
 
@@ -101,10 +102,19 @@ function closeoutProfileRoot(snapshotRoot) {
 
 describe('project-closeout-v2 native public and hook composition', () => {
   let fixture;
-  afterEach(() => fixture?.cleanup());
+  let admittedChild = false;
+  const runScenario = (id, body) => runOwnedScenario(id, body, {
+    onAdmitted: () => { admittedChild = true; }
+  });
+  afterEach(() => {
+    if (!admittedChild) fixture?.cleanup();
+    admittedChild = false;
+    fixture = undefined;
+  });
 
-  test('public CLI/worker runs the real six-command snapshot, then a witnessed Git hook admits local-bare transport', async () => {
-    fixture = await createProjectCloseoutFixture();
+  test('public CLI/worker runs the real six-command snapshot, then a witnessed Git hook admits local-bare transport', async () =>
+    runScenario('public-cli-hook', async isolation => {
+    fixture = await createProjectCloseoutFixture({ rootParent: isolation.rootParent });
     const candidateCommit = fixture.commitCloseout();
     const rootReceiptBefore = fs.readFileSync(fixture.rootReceiptPath);
     const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
@@ -123,14 +133,18 @@ describe('project-closeout-v2 native public and hook composition', () => {
       }
     });
 
-    const originalUmask = process.umask(0o077);
+    const originalUmask = isolation.writeMask('public-set-077', 0o077);
     let cli;
     try {
+      isolation.phase('publicvalidation');
       cli = await runDelivery(['admin', 'validate', '--cwd', fixture.repoDir,
-        '--class', ACCEPTANCE_CLASS, '--scratch-parent', fixture.rootDir], { fork: forkFixtureWorker });
+        '--class', ACCEPTANCE_CLASS, '--scratch-parent', fixture.rootDir], {
+        fork: forkFixtureWorker,
+        createSupervision: isolation.createDeliverySupervision()
+      });
       expect(process.umask()).toBe(0o077);
     } finally {
-      process.umask(originalUmask);
+      isolation.writeMask('public-restore-original', originalUmask);
     }
     if (cli.exitCode !== 0 && fs.existsSync(diagnosticFile)) {
       throw new Error(`Native project closeout refusal: ${fs.readFileSync(diagnosticFile, 'utf8')}`);
@@ -169,6 +183,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
     fs.mkdirSync(configHome, { mode: 0o700 });
     const hookEnv = { PATH: '/usr/bin:/bin', HOME: fixture.rootDir, XDG_CONFIG_HOME: configHome,
       LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+    isolation.phase('Husky');
     const prepared = await prepareCheckout({ cwd: fixture.repoDir, env: hookEnv, resolveToolset: options => {
       if (options?.readOnly !== true) throw new Error('Fixture Husky toolset resolution must be read-only.');
       return toolset;
@@ -303,6 +318,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
       }
     });
     process.stderr.write('[native-closeout] starting local-bare witnessed source push\n');
+    isolation.phase('transport-review');
     const pushed = await source.push({ pin, adminEvidence: evidence.evidenceId });
     process.stderr.write('[native-closeout] local-bare witnessed source push passed\n');
     expect(pushed).toMatchObject({ ok: true, pushed: true, upToDate: false, mutated: true });
@@ -451,7 +467,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
       cwd: fixture.repoDir, candidate: capture, requiredBytes: 0
     })).toThrow(/writable/);
     expect(fs.statSync(unsafeScratch).mode & 0o777).toBe(0o772);
-  });
+  }));
 
   test('snapshot runner restores its caller mask after an owned invocation', () => {
     const runner = require.resolve('../scripts/local-ci/snapshot-runner');
@@ -465,12 +481,13 @@ describe('project-closeout-v2 native public and hook composition', () => {
     expect(child.stdout).toBe(String(0o077));
   });
 
-  test('owned v2 snapshot child runs its fixed profile under umask 022 from a 002 parent', async () => {
-    fixture = await createProjectCloseoutFixture();
+  test('owned v2 snapshot child runs its fixed profile under umask 022 from a 002 parent', async () =>
+    runScenario('owned-snapshot-mask', async isolation => {
+    fixture = await createProjectCloseoutFixture({ rootParent: isolation.rootParent });
     fixture.commitCloseout();
     const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
     const profileRoot = closeoutProfileRoot(sourceRoot);
-    const parentUmask = process.umask(0o002);
+    const parentUmask = isolation.writeMask('owned-snapshot-set-002', 0o002);
     let disposable;
     let unlock;
     try {
@@ -513,6 +530,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
       const bindingPath = path.join(path.dirname(disposable.cwd), 'project-closeout-v2-binding.json');
       fs.writeFileSync(bindingPath, canonicalJsonString(binding), { flag: 'wx', mode: 0o600 });
       unlock = receiptStore(fixture.repoDir).lock({ reclaim: false });
+      isolation.phase('publicvalidation');
       const report = await runSnapshotProcess({
         cwd: disposable.cwd,
         origin: fixture.repoDir,
@@ -539,7 +557,7 @@ describe('project-closeout-v2 native public and hook composition', () => {
     } finally {
       if (disposable) disposable.cleanup();
       if (unlock) unlock();
-      process.umask(parentUmask);
+      isolation.writeMask('owned-snapshot-restore-parent', parentUmask);
     }
-  });
+  }));
 });

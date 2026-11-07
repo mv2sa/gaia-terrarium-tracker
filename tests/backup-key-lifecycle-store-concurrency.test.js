@@ -1,6 +1,5 @@
 'use strict';
 
-const path = require('node:path');
 const { spawn } = require('node:child_process');
 const {
   makeDatabaseConstructor,
@@ -62,8 +61,8 @@ test('separate SQLite writer commits a real journal while public reads retain an
 
   const leaseRequest = request('LEASE_DECRYPT', active.state.revision,
     { keyId: uuid(101) }, uuid(61002));
-  const worker = spawn(process.execPath, [path.join(__dirname, 'helpers',
-    'backup-key-lifecycle-store-concurrency-worker.js'), created.notesDir, created.storeRoot,
+  const worker = spawn(process.execPath, [require.resolve('./helpers/backup-key-lifecycle-store-concurrency-worker'),
+    created.notesDir, created.storeRoot,
     created.modelId, JSON.stringify({ expectedStoreRevision: originalClaim.head.storeRevision,
       request: leaseRequest })], { env: childEnvironment(), stdio: ['pipe', 'pipe', 'ignore'] });
   const monitor = createChildMonitor(worker);

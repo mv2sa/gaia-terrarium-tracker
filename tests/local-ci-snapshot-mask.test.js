@@ -34,6 +34,7 @@ try {
     'scripts/release-ci/quarantined-releases.js',
     'scripts/check-project-docs.js',
     'lib/atomic-write.js',
+    'lib/atomic-write-stream.js',
     'lib/services/release-ledger.js',
     'lib/image-repository-policy.js'
   ];

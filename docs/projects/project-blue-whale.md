@@ -4,12 +4,580 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and sensor-authority code exist; retired migration tooling and held/planned recovery lanes are not current capabilities."
-current: "Latest remote e590b9e4 fetched; source work preserved; preparing a local checkpoint, integration and authoritative gate without deployment"
-next: "Merge latest remote, finish interrupted qualification, commit the integrated candidate and pass the full local gate; no push, PR or deployment"
-updated: "2026-11-06"
+current: "Native diagnostic controls pass 16 tests; close-error review finding corrected; remote integration and verified-origin native replay remain pending"
+next: "Preserve current work, merge latest remote, then targeted native/inbound checks, authoritative SSD gate and identical-tree local commit; no deploy"
+updated: "2026-11-07"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Native diagnostic controls verified; preservation before remote integration (2026-11-07)
+
+Parent replay passes **16/16 meta-tests** after the final close-error correction. A successful body
+now propagates control-channel close failure; a failed body or run preserves its exact original
+rejection, including `undefined`, even when close also fails. Admission state clears in all tested
+paths. Scoped lint, hygiene and whitespace pass. The prior protocol/privacy review remains valid
+outside that precisely corrected edge, with no raw error or fixture-data retention.
+
+The external diagnostic driver now verifies the existing private Python/source binding before
+injecting it. A local preservation checkpoint precedes the normal remote integration so valuable
+work and prior receipts are not reset or stashed. Neither an intermediate checkpoint nor the merge
+claims full-gate acceptance. Verified-origin native execution and its abort classification, targeted
+incoming report checks, the authoritative SSD gate and the identical-tree final local commit remain
+required. No push, upstream merge, deployment or runtime authority change.
+
+## Controlled native failure classified; diagnostic origin route correction active (2026-11-07)
+
+The instrumented eight-file SSD cohort completed on unchanged tree
+`584338a55ad9baad682057dec660b7b54c639946`: **98 cases pass and the two native scenarios fail**.
+Both owned Jest children close with `SIGABRT`, without either watchdog expiring. Source/dependency
+verification, outer process-group settlement and parent-canary survival pass; the disposable outer
+snapshot is cleaned, while each failed native root and bounded phase/mask witness is retained.
+No full-gate or real native-handoff acceptance follows from this run.
+
+Independent causal review proves the diagnostic driver called `snapshotEnvironment()` without
+verifying and injecting the existing Python/source binding. The normal runner adds that binding
+only after validation. Without it, native profile-root resolution falls back to the unprepared
+snapshot toolset, consistent with the early masked failure boundaries. Parent is correcting only
+the external diagnostic driver to verify private binding identity, candidate/root/origin and source
+before injecting the path. Production routing, toolset readiness and assertion gates remain unchanged.
+
+The subsequent process abort is not yet attributed to heap exhaustion or a native defect. A small
+helper lane adds finite body-failure and fatal-token observations, rethrowing the same error and
+retaining no raw messages, stack, environment or fixture payload. No heap increase, coverage change,
+timeout relaxation or case exclusion is authorized. Earlier meta/source review and C07/C20 receipts
+remain valid within their original evidence boundaries.
+
+The cached remote advanced through three report-durability commits to `f31fa03b8a2f62ec4a36f42c5627e8e2615d2372`.
+Parent verified 30 inbound paths and only the generated project index overlaps the local candidate;
+no package, toolchain, C07 profile/core or C20 admission path changed. A preservation checkpoint and
+normal local merge remain owed after the active helper writer settles, followed by affected report
+and native checks. Existing preparation is reused; no unrelated cleanup, push or deployment occurred.
+
+## Native harness source review and meta acceptance closed (2026-11-07)
+
+The retained writer completed the bounded corrections. Parent verified all seven final hashes and
+preserved the candidate files, then replayed the acceptance: **12/12 meta-tests pass**, with lint,
+hygiene, size, complexity, architecture and whitespace checks passing. Independent review closes
+all remaining source-level findings without new scope or redesign. The original real scenario
+assertions, child-local mask expectations, five-minute test envelope and four outer workers remain
+unchanged; only pre-await phase annotations moved within the original native bodies.
+
+Real native execution is now the remaining qualification boundary. Parent will exercise the original
+six-command/Husky/transport and owned-snapshot scenarios using captured Node, prepared dependencies,
+the existing SSD scratch and instrumented pooled consumers. Native phase timing, actual child map
+handoff, detached-group settlement, retained failure evidence and parent-canary survival must be
+observed rather than inferred from meta-tests. No successful native or full-gate result is asserted
+here. Earlier preparation and C07/C20/consumer evidence remain preserved; no push or deployment.
+
+## Bounded remaining correction continuation admitted (2026-11-07)
+
+The Owner supplied a fresh normal **Continue** message. Parent verified the owning host, retained
+child's idle/inbox state and unchanged seven-file partial, then supported same-child admission
+accepted only the remaining syntax, deadline/phase and executable meta-test corrections. The
+reviewed split, source binding and failure retention are retained rather than redesigned. Admission
+is not completion or native acceptance. Earlier preparation, qualification, receipts and passing
+consumer checks are preserved; no safeguard reset, replacement writer, repeated preparation, push
+or deployment occurred. Parent still owns real native/coverage validation, final review, the
+authoritative SSD gate and the identical-tree local commit.
+
+## Revised review reconciled; bounded correction checkpoint retained (2026-11-07)
+
+Independent review closes the coherent split, always-bound source admission and failed-root retention
+statically. Parsing still fails before any meta-tests execute. Remaining fixes are the duplicate
+declaration and misleading context-validator alias, deadline handling that must reserve post-CLOSE
+settlement and always clear both timers, the pre-await public-validation witness, and meaningful
+admission, termination, late-ownership, nested-registration, coverage and happy-path meta-tests.
+
+Parent exercised the actual pinned Jest/Babel JSON reporter on disposable synthetic source with the
+same fixed instrumentation arguments. One selected case passes with exit 0. The reported hash and
+all three maps match configured static expectations after exactly the harness's JSON serialization
+normalization; the raw missing-else placeholder's undefined fields serialize to empty points. No
+map IDs, locations or counters were waived, and failed diagnostic records remain preserved. This
+establishes the supported report shape for that fixture, not real native child handoff or acceptance
+of every transform. Child configuration/package binding and the full native transfer remain required.
+
+The retained writer remains safety-paused; no active writer or review lane is awaiting reconciliation.
+All unblocked review and diagnostic work is recorded. Supported same-child continuation needs a fresh
+normal parent message; its next scope is the remaining corrections, not repeated qualification or a
+new redesign. No reset, replacement, production change, gate waiver, push or deployment was performed.
+Native qualification, final review, authoritative SSD gate and the identical-tree local commit remain
+outstanding.
+
+## Revised native partial preserved; syntax and contract verification pending (2026-11-07)
+
+The retained writer stopped again with `OMOS_INFERENCE_SAFETY_PAUSE` after revising the parent
+orchestration and coverage modules and creating separate admission and child-execution modules.
+Parent preserved seven current files, verified the original native assertions and fixture seam remain
+unchanged, and independently ran the declared focused checks. File/function limits, architecture,
+test hygiene and whitespace pass. The meta-suite and lint fail on a duplicate `launchAndObserve`
+declaration; no meta-tests execute in this revised partial. Required new meta-tests have not yet been
+added, so previous seven-test evidence does not qualify the revised implementation.
+
+Independent review is checking the changed deadline, retention, admission and configured-map
+contracts before further native execution. Installed Jest argument/configuration APIs and static map
+extraction were checked without executing production source; preserved instrumented reports confirm
+the JSON reporter's map/hash shape. These checks are not a real child coverage-handoff result.
+
+No safeguard reset, replacement writer, rollback, source qualification rerun or full-gate retry was
+performed. Existing preparation, receipts and six passing independent consumer checks remain valid.
+The revised partial is not accepted, and native runtime validation, final review, authoritative SSD
+gate and the identical-tree local commit remain outstanding. No push or deployment.
+
+## Retained native correction lane admitted after restart (2026-11-07)
+
+The Owner supplied **Continue** as a fresh normal parent message after OpenChamber restarted the
+tool host. Parent verified the owning server, retained child identity, empty child inbox and unchanged
+five-file partial against its frozen evidence. Supported same-child admission accepted the six
+reviewed corrections; this records admission only, not execution, review closure or gate acceptance.
+
+The lane remains test-harness-only. Parent owns integration and independent validation; the retained
+writer owns coherent admission, child execution, coverage-map proof, bounded lifecycle and meta-test
+corrections. Original native assertions, the five-minute envelope, four outer workers, failed-evidence
+retention and in-place coverage merging remain fixed acceptance requirements. All earlier preparation,
+fixture qualification, inventory proofs, receipts and six passing consumer checks are reused rather
+than repeated. No replacement writer, safeguard reset, configuration change, push or deployment was
+performed. Real native execution, final review, authoritative SSD gate and the identical-tree local
+commit remain outstanding.
+
+## Native isolation partial review complete; fresh parent continuation required (2026-11-07)
+
+The native isolation writer stopped with `OMOS_INFERENCE_SAFETY_PAUSE`. Parent preserved its five
+partial files and replayed the scoped checks: seven meta-tests, syntax, lint, hygiene and whitespace
+pass. Real native scenarios and instrumented-child coverage handoff have not run. The main helper
+is 1,003 lines and its orchestration function exceeds 120 own lines; neither is accepted for landing.
+
+The separate six-file fixture/profile consumer run passes in the controlled SSD snapshot. It confirms
+the exact permission preconditions, copied streaming-write dependency, package-relative artifact
+path and direct profile behavior without executing the paused native scenarios. Source/dependency
+verification, owned process-group settlement, snapshot cleanup and artifact-canary survival pass.
+Those independent checks are complete and must not be restarted solely because the writer paused.
+
+Independent partial review requires six bounded corrections: prove configured instrumentation maps
+before adopting child-only coverage; start the owned deadline before preparation and bound every
+startup/termination/CLOSE stage; retain failed roots and witnesses even after confirmed settlement;
+split admission, child execution and parent orchestration into coherent budgeted modules; accept the
+exact phase enum including `Husky` and announce public validation before awaiting it; and bind complete
+source admission independently of whether coverage is collected. Meaningful negative and happy-path
+meta-tests must exercise these behaviors, not only predicate functions or always-closing fakes.
+
+Parent verified the installed Jest/Babel transform API with a private owned-cache smoke: normalized
+Jest configuration and `createScriptTransformer().transform()` produce instrumented code, and
+`readInitialCoverage()` extracts its static maps without executing the source. This provides the
+expected-map proof for child-only entries; missing or unsupported transforms must refuse. Existing
+parent counter references still require in-place merging. No dependency clone, installation,
+prepared-toolset mutation, production code execution, timeout relaxation or coverage exclusion was used.
+
+All unblocked consumer validation, partial review and API research are complete. The project is
+paused at native same-child admission, which requires a genuine fresh parent chat turn. Existing
+implementation scope remains authorized; no new scope approval or hidden-child operation is needed.
+No reset, replacement writer, model-policy change or synthetic human signal is allowed. Corrected
+meta-tests, real native/coverage validation, final review, authoritative SSD gate and identical-tree
+local commit remain owed. No push, deployment, new runtime authority, live keys, scheduling or C08 action.
+
+## SSD full-gate attempt failed; independent fixture isolation work active (2026-11-07)
+
+The authoritative SSD attempt ran on unchanged staged tree
+`cc0c77b9969db53ed049fc355dbd2937e1fc8930` and exited 1 after about 2,826.6 seconds. Its Node summary
+reports eight failed tests across seven suites, with 20,670 tests passing. The earlier C07-c and finite
+C20 fixes pass; frontend, sensor and vision runs report passing tests. No full-gate acceptance or final
+gated commit is claimed, and no push or deployment followed.
+
+The new failures expose distinct fixture problems rather than renewed C20 scope. One publisher
+artifact test mistakenly rejects a legitimate `.cache` ancestor in the verified SSD scratch path;
+parent constrains the path relative to the installed package while retaining exact version, artifact
+hash and loader identity. That file's focused run and lint/hygiene checks pass.
+
+Independent review identifies two other issues: a finite copied snapshot fixture omits the already
+reviewed eager streaming-write sibling, and two native closeout scenarios hold a process-global umask
+across asynchronous operations. The first native case's five-minute timeout is not bound to operation
+settlement, so late mask restoration can interfere with following cases. The precise same-worker
+write chronology still needs a witness; unrelated exposure/fingerprint failures alone do not prove it.
+
+A bounded test-only lane adds the missing copied file and makes three owned permission fixtures'
+requested modes explicit before their existing refusal/digest assertions. A separate read-only lane
+specifies owned-child isolation and bounded settlement for the native mask scenarios while preserving
+their real assertions, five-minute envelope and four-worker gate policy. No global mask reset, timeout
+increase, security-check weakening, runtime/source-binding expansion or unrelated cleanup is authorized.
+The next full run requires those focused checks and review to close first; prior evidence remains intact.
+
+## Finite source-binding reconciliation qualified; exact local-gate boundary (2026-11-07)
+
+The approved transition is complete within its metadata/test scope. Parent replay passes the four
+source-binding suites (**109 tests**), and the prepared-native import, allocation and care-composition
+group passes in the controlled SSD snapshot with the captured Node and dependencies. Both controlled
+groups preserve original instrumentation, worker policy and test deadlines; source/dependency
+verification, owned process-group settlement, snapshot cleanup and parent-canary survival pass.
+
+One additional existing composition canary compared current inventories to historical hashes. Parent
+verified all 14 immutable hashes against the frozen historical graph, preserved those constants and
+constrained the approved current descendant separately. Independent review closes this metadata-only
+correction and the earlier three findings, with no remaining must-fix. Real native SQLite, ticket,
+selector-origin, gateway, CLI and byte-tampering assertions remain unchanged or stronger; no baseline
+waiver, production rewrite, old-source execution, inventory-injection API or automatic closure
+adoption was introduced.
+
+All 15 current selections match their complete expected tuples. The 20 explained digest changes are
+confined to continuity (nine), reserved (six) and care (five); class/flag/citation evidence is retained.
+The 335 historical Git input/source records, global 104-entry fixture and per-selection historical
+102/104 projections retain their old SHA, size, order and meaning. Current 103/105 projections bind
+only the explicitly reviewed streaming-write descendant. The final source-bound finite qualification
+receipt is `c667abda9dab61769b867367c3f1eec3bdc966fc5678eeee4281f60da69a9317`.
+
+Global dead-code, size, complexity, architecture, coverage-ignore, test-hygiene, rename-inventory,
+documentation-budget and project-index checks pass. These are focused/source qualification records,
+not the authoritative full gate. The complete staged candidate must pass `npm run ci:all` on the
+verified existing private SSD scratch and be committed locally as the identical tree with the
+required identity. Its private exact-candidate receipt and verified local commit—not this tracker
+status—carry the final gate outcome. No successful full run is pre-asserted here.
+
+The earlier failed media-scratch runs and partial diagnostics remain preserved as failures. Prepared
+EX02 inputs and earlier C05/C06 resource receipts were not rebuilt or regraded. C07-c remains a
+disposable-fixture result, not full BW-C07, real custody, runtime authority or physical power-loss
+qualification. C20 F/I, key activation, scheduling, C08 and public-cutover holds remain, and this
+local-only closeout performs no push, PR, upstream merge or deployment.
+
+## Three inventory corrections replayed; controlled native validation pending (2026-11-07)
+
+The retained writer completed the three reviewed corrections without expanding runtime scope.
+Parent inspected the final eight changed implementation/test/data-fixture files, preserved their
+hashes and replayed the exact four-suite acceptance: **109/109 tests pass across four suites**.
+Scoped lint, hygiene and whitespace pass. Historical per-selection projections retain their 102/104
+meanings; the old global 104-entry fixture is unchanged. The import-proof helper changes only the
+one reviewed contract semantic identity; the other 18 graph identities and all checking logic remain
+unchanged. Every affected stream-byte mutation now exercises actual binding-API refusal.
+
+The additional three-suite checkout diagnostic reports 55 passing cases and nine setup failures
+before their SQLite assertions because the borrowed checkout dependency tree lacks its default
+native binding. No rebuild, installation, API workaround or assertion change was attempted. The
+already prepared EX02 dependency tree has the required binding; parent will run these suites with
+that exact tree and captured Node in the controlled SSD snapshot. This is an available validation
+path, not an external credential or provisioning blocker.
+
+Independent final review and controlled instrumented validation remain required before complete
+candidate `ci:all` and the identical-tree local commit. Existing fixture/resource evidence, historical
+canaries, source bytes outside the authorized inventory scope and every runtime hold remain preserved.
+No push, PR, deployment, live-key action, scheduling, C20 F/I or C08 recovery is performed.
+
+## Retained correction admitted; SSD strict-gate path verified (2026-11-07)
+
+The Owner sent **Continue** as a genuine new parent chat turn. Native same-child admission accepted
+the retained writer for only the three reviewed corrections below; no guard reset, replacement
+writer, model-policy change or renewed scope approval was used. Admission is not completion or
+acceptance, and parent still owns exact replay, independent review and final gated closeout.
+
+Strict validation will use the existing SSD-backed gate scratch, while private retained archives
+and report spools remain on the approved media disk. Parent verified the SSD scratch is canonical,
+caller-owned mode 0700, with trusted ancestry and a non-rotational block device; preflight reports
+about 4.55 GB available. The completed worktree-private EX02 readiness still matches the frozen
+manifest digest. No toolset preparation, unrelated cleanup, new disk request or deadline relaxation
+was performed. Gate headroom and exact candidate inputs must be rechecked at invocation.
+
+The already authorized inventory scope, historical canaries and all runtime, authority, key,
+scheduling, C08 and public-cutover holds remain unchanged. No push or deployment is included.
+
+## Partial inventory transition verified; retained writer safety-paused (2026-11-07)
+
+The bounded writer stopped with `OMOS_INFERENCE_SAFETY_PAUSE`. Parent preserved all eight partial
+artifacts and replayed the exact four-suite acceptance: **104 tests pass and five tests fail**;
+three suites pass and the care executable-closure suite remains red. Scoped lint, hygiene and
+whitespace pass. The historical 104-entry fixture remains byte-identical, and production libraries,
+routes, dependencies and the existing import-checking helper are unchanged.
+
+Independent review and parent recomputation verify all 15 current selections and their 72 digest
+fields, with 20 reviewed changes confined to continuity, reserved and care digests. Parent verifies
+all **335** distinct historical input/source SHA-and-size records directly against `e590b9e4` Git
+blobs without executing old source. Historical flags, tuples, UI overlays and prior constants remain
+preserved. These are partial static proofs, not completed transition or full-gate acceptance.
+
+Three precise corrections remain:
+
+- Project the historical appended care suffix per selection. v8/v9/v10 deduplicate two entries already
+  in their prefix, so their historical/current appended counts are 102/103; the global metadata
+  counts remain 104/105. Preserve every historical length, order and hash rather than changing the
+  old fixture.
+- Update exactly one reviewed semantic identity in the test import-proof helper: the modified
+  contract metadata. The other 18 graph identities, proof sites, origin/CLI checks and rejection
+  logic must remain unchanged. Parent explicitly adds only that helper metadata constant to the
+  retained writer's allowed correction scope under the existing Owner authorization.
+- Assert actual `SOURCE_CONTRACT_MISMATCH` refusal through the unchanged public binding API for
+  every selected category affected by stream-byte tampering, not merely differing computed digests.
+
+The project is paused only at the native continuation boundary after unblocked replay and review.
+The inventory scope is already authorized and must not be asked again. A genuine new parent chat
+turn is required before supported same-child admission; no guard reset, replacement writer, model
+change, hidden-child handoff or synthetic human signal is permitted. The final focused checks,
+independent closure review, authoritative full gate and gated local commit remain owed. No push,
+deployment, new runtime authority, C20 F/I implementation, live keys, scheduling or C08 recovery occurs.
+
+## Owner authorizes the bounded executable-inventory transition (2026-11-07)
+
+The Owner selected **Authorize bounded reconciliation** on the explicit scope page, with no added
+conditions. This permits only the existing selected C20 inventories, the newly eager streaming-write
+descendant, reviewed current source pins and affected digest tuples, corresponding tests/fixtures
+and the durable tracker. It does not authorize a production logic rewrite or reopened C20 F/I,
+runtime authority, live keys, scheduling, C08 recovery, public cutover, push or deployment.
+
+Preserve the 21-class table, selection flags, structural writer and citation evidence, historical
+inventory/byte canaries and prior receipts. Review and bind finite eager descendants explicitly;
+unknown closure must still refuse. Add omission/tampering controls and independently verify the
+resulting current tuple changes. Historical values must not be relabelled as newly qualified.
+
+Before implementation, parent preserved all nine existing implementation/test/fixture files plus
+the complete current inventories, bindings and reviewed expected tuples for all 15 selections.
+That baseline confirms 20 initial tuple mismatches in only the continuity, reserved and care
+digest fields. A read-only final recipe resolves historical-graph preservation before the bounded
+writer starts; the independent focused checks already completed are not being restarted.
+
+## Unblocked focused checks green; finite inventory scope decision pending (2026-11-07)
+
+Parent completed the bounded failure-metadata probe on the unchanged staged candidate. Both
+previously variable files pass individually, and the same six-file cohort passes with **307 observed
+cases, zero failures and zero omitted cases**. The original test deadlines, four-worker setting,
+Babel coverage and source/dependency identities remain in force. The two previously failing cases
+complete in approximately 1.9/1.1 seconds individually and 4.4/2.7 seconds in the cohort. These are
+observed timing differences, not proof that every earlier failure was caused by load. No further test
+reshaping or deadline increase followed.
+
+The probe reads raw Jest output only in private memory before the existing harness removes it and
+retains only hashed identities, status, finite timing and fixed failure categories. Parent verified
+the probe reports, source/dependency stability, child/process-group settlement, owned snapshot
+cleanup and survival of its separate artifact canary. This focused success does not relabel the
+failed authoritative gate or establish full-gate acceptance.
+
+The final source-bound C07-c profile also passes **16/16 cases with 13 crash barriers** in about
+38.2 seconds. Its current declared source hashes match; all fixture roots are cleaned. The report
+digest is `97a4a21a4bf91b5a40e45ee818e9646949609f57cb0190084b8fb60074d3f571`.
+Unchanged C05/C06 resource qualification and earlier immutable receipts were not regraded.
+
+The remaining identified integration issue is the existing C20 executable-inventory/source-binding
+transition described below. It requires explicit finite descendant binding and reviewed current
+pins/tuples while preserving historical inventories, bytes and negative canaries. Merely refreshing
+hashes would conceal the missing eager dependency. No inventory writer has started; the Owner's
+scope decision is required for this bounded cross-card transition, not renewed C20 runtime work.
+
+The project is paused at that scope boundary after the unblocked checks above. The authoritative
+full gate and final gated local commit are still owed. No push, PR, upstream merge, deployment,
+live-key activation, scheduling, authority migration or C08 recovery is implied or performed.
+
+## Full-gate failures classified; controlled focused repairs verified (2026-11-07)
+
+The second exact `ci:all` attempt exited 1 after approximately 5,791.7 seconds on unchanged staged
+tree `612340f4ea54d5b22bdeb40b543ce502037bbb11`. Its authoritative Node summary reports 26 failed
+suites and 97 failed tests, alongside 1,099 passing suites and 20,570 passing tests. This is a failed
+gate, not partial acceptance. No final gated commit, push or deployment followed.
+
+Independent diagnosis traced the delivery hook failures to the captured Node executable's ancestry,
+not the approved media-scratch ancestry. Parent verified that only this worktree's own Git-metadata
+directory had an unwanted group-write bit, then removed that bit (0775 to 0755), preserving its inode,
+ownership and all other permissions. No shared ancestor, source file, trust rule, tool binary or
+configuration was changed. The complete executable ancestry is now admitted; the prepared toolset
+was not rebuilt.
+
+Parent composed the existing candidate capture, controlled snapshot, environment and instrumented
+diagnostic APIs for focused runs. The hook/public-pipeline and encrypted-restore comparator checks
+pass with captured Node, prepared dependencies, four workers, Babel coverage and original deadlines.
+The combined C07 integration case failed when instrumented but passed as a deliberately labelled
+uninstrumented control on identical source, Node and dependency identities. That control is diagnosis,
+not a gate waiver or authoritative acceptance.
+
+The long integration case is now five explicit sequential phases with the same real SQLite, model,
+material and C06 workflow. All original assertions remain, and phase-completion guards prevent later
+effects after an earlier failure. Unknown closure or a failed phase retains the case; cleanup requires
+all five phases and every owned close to succeed. No test timeout, coverage requirement, worker count,
+production library or provider behavior was changed. Parent replay passes all five tests, and the
+controlled instrumented replay also passes. The separate long materialization comparator passes with
+its original deadlines. Both focused groups confirm process-group settlement, unchanged snapshot
+source/dependencies, successful owned cleanup and survival of a parent artifact canary.
+
+A separate finite C20 source-inventory transition remains identified, not applied. Thirty-one of 32
+reviewed file pins match; the exporter pin's actual source is `a870e09e`, whereas the older declared
+review base has different bytes. Twenty tuple fields across 13 static selections changed through
+already committed atomic-write, backup-job and dependency additions. The new eager streaming-write
+descendant also requires explicit binding in the existing selected inventories. Repair must preserve
+the 21 classes, flags, structural writer/citation evidence and historical inventory/byte canaries,
+and add omission/tampering controls rather than merely refreshing hashes. This does not reopen C20
+runtime/authority work or lift C08, key, scheduling or public-cutover holds. The bounded transition
+requires its own scope decision before an inventory writer is started.
+
+## Structure-stage repairs independently verified (2026-11-07)
+
+Parent inspected the two test-only repairs and replayed all declared focused acceptance:
+**101 tests across two suites pass**, scoped lint and whitespace pass, and the full test-hygiene
+scan checks 1,402 files with zero new violations. The 219 unchanged comparison-base findings remain
+unchanged; no baseline or exemption was written. Worker responses use bounded event waits while
+retaining early-exit/error refusal, the eight-second response deadline, actual settlement and the
+single-winner/key-integrity assertions. Held, missing and done claim outcomes are independent
+parameterized cases with unconditional exact phase-array expectations; the missing case still
+requires an empty operation list, not merely a missing first phase.
+
+Together with the precise seven-occurrence fixture inventory entry, both observed structure-stage
+failures are repaired and their focused checks pass. Production and profile source bindings, the
+prepared toolset and prior immutable evidence are unchanged. The integrated authoritative gate is
+required again for the new complete staged tree; the earlier failed run is retained as a failure,
+not relabelled as acceptance. No push or deployment is included.
+
+## First exact full-gate attempt stopped at structure checks (2026-11-07)
+
+The first authoritative `ci:all` attempt ran against staged tree
+`351b3db5ce6e6bbaa85085018141bd13efa0df28` and exited 1 after approximately 75.9 seconds. The
+candidate tree remained unchanged. This failed run creates no full-gate acceptance; later test,
+browser and visual commands are not qualified by it.
+
+The structure stage identified seven unclassified occurrences of the frozen backup wire identifier
+in the existing encrypted-restore edge fixtures, plus four test-hygiene findings in two key-lifecycle
+fault suites. Parent added one precise `test_fixture` inventory entry with expected count seven and
+a compatibility rationale. The rename checker and scoped lint then pass; no wire bytes, rename
+checker or allowed classification rules were changed. This is required fixture inventory, not a
+dead-code, coverage or complexity baseline waiver.
+
+A bounded test-only follow-up addresses the worker-response deadline's manual promise wrapper and
+three conditional assertions in the held/missing/done persistence cases. It must preserve the real
+worker race, explicit deadlines, settlement and every mode-specific expectation. No production,
+profile, package, configuration or gate-checker changes are authorized by those repairs. Their
+focused acceptance and the new complete-candidate full run must pass before local gated closeout.
+The prior fixture profile and prepared toolset remain preserved; no push or deployment occurred.
+
+## C07-c fixture qualification complete; local-only exact-gate boundary (2026-11-07)
+
+Parent inspected and froze the six completed integration/profile files, then independently replayed
+their declared acceptance: **10 tests across two suites pass**, scoped lint and whitespace pass, and
+the standalone profile completes **16/16 cases with 13 crash barriers** in approximately 43.9 seconds.
+All case roots are cleaned after confirmed child settlement; no retained case IDs or fixture roots
+remain. Source hashes are unchanged across the replay. Independent read-only review closes all four
+harness findings and reports no remaining must-fix within that six-file scope.
+
+The profile proves fresh-process create/export/ACK commit boundaries, terminal replay without
+provider/consumer repetition, persistent lease and crashed-rotation fences across fresh processes,
+permitted explicit historical decryption, two-process single-claimant execution, and the controlled
+real-journal/rebase regression. Both race participants read before claiming, only one enters the
+provider, the loser refuses, and the winner succeeds. The journal case reads while a real private
+mode-0600 SQLite journal exists, observes deletion after commit and finishes the disjoint lease
+without repeating provider work. Payload checks bind independently expected plaintext and hashes,
+public canaries and actual protected-key/recovery/SQLite exclusion, not only reported success flags.
+
+The prior combined C07-a/b/c corpus retains **274 passing tests across 15 suites** and raw 100% on
+all **11** unchanged production modules. The changed integration/profile delta is replayed separately
+above; do not describe the two runs as a single larger test run. Global Knip, file-size, complexity,
+architecture and coverage-ignore checks now pass without new baselines or exclusions. Parent also
+checks the untracked files directly: each is below 800 lines and each function is at most 120 lines.
+No production library or accepted C06 resource qualification was changed or regraded.
+
+The source-bound focused qualification receipt is
+`3e1455b2c3c423b167e4815a59f2d8b4c6456d33fc8710d48c408df8bc66df25`.
+It explicitly distinguishes focused acceptance from the authoritative full gate. The checkout's
+borrowed dependency tree lacks its default SQLite binding; its no-override diagnostic therefore
+fails honestly and is not promoted to acceptance. The separately prepared EX02 dependency opens
+real SQLite 3.53.2 with default native resolution. The final exact-candidate gate must use that
+prepared dependency tree and exercise the new tests without a host-specific binding override.
+
+The required local closeout is the complete staged candidate passing
+`npm run ci:all -- --scratch-parent <approved-private-media-scratch>`, followed by a local commit of
+that identical tree with the required author/committer identity. The private exact-candidate receipt
+and verified commit are the authority for that gate outcome; this source entry does not pre-assert a
+successful full run. Identical-tree receipt verification must not be confused with another fresh run.
+The already verified toolset is retained, not rebuilt. No push, PR, upstream merge or deployment is
+part of this closeout, and none is implied by fixture qualification.
+
+C07-c's disposable-fixture proof is not full BW-C07 completion, real key custody, Owner restoration
+acceptance or live runtime authority. Physical power loss, malicious same-UID/root mutation,
+hardware/other platforms, live keys/providers/schedules and comprehensive memory zeroization remain
+unqualified. Live-key custody/activation, scheduling, production recovery-format adoption, C08 recovery
+and public cutover retain their existing holds.
+
+## Fresh parent continuation admitted; qualification resumed (2026-11-06)
+
+The Owner sent **Continue** as a normal new message in the parent chat. The subsequent native
+same-child continuation was accepted as a background task for the retained profile session. No
+counter reset, replacement writer, model change or configuration edit was used. This confirms
+admission, not implementation completion or C07-c acceptance; parent will reconcile the terminal
+result and independently replay its exact acceptance commands.
+
+The task retains its original new integration/profile-only file ownership, including the missing
+standalone driver and meta-test, and must close the four independently reviewed harness findings
+below. Production remains frozen. The completed EX02 preparation, combined 274-test strict proof
+and settled store-harness checks remain preserved; no copying, preparation or unchanged resource
+qualification is restarted. The final authoritative local gate and gated commit remain outstanding.
+No push, PR, upstream merge, deployment, live-key activation or scheduling is authorized by this turn.
+
+## Integrated focused proof complete; native profile continuation blocked (2026-11-06)
+
+The fresh worktree-private EX02 preparation completed successfully in 319 seconds. Parent independently
+resolved the toolset read-only, verified unchanged readiness and bound its source digest to the current
+six manifest inputs. The source digest is
+`2911a2ac15a4b71fb86b7e44e0bc97f0c04b50d5d29ffde4f28643d347d5c571`; toolchain and dependency
+digests are recorded in the private preparation evidence. Preparation is complete and must not be
+repeated merely because a specialist paused. Existing toolsets and recovery snapshots remain intact.
+
+The retained profile execution stopped with `OMOS_INFERENCE_SAFETY_PAUSE`. Parent preserved its four
+partial files and independently replayed the real integration test: **one test passes**, as does scoped
+lint. The driver `tests/profiles/blue-whale-c07c.profile.js` and meta-test
+`tests/blue-whale-c07c-profile.test.js` remain absent. This partial integration exercises a fresh
+coordinator, not a fresh Node process, and does not establish process-crash safety.
+
+Parent then ran the combined C07-a/b/c diagnostic corpus: **274 tests across 15 suites pass**, with
+raw 100% statements, branches, functions and lines on all **11** key-lifecycle/material/publication
+modules. Source hashes were stable throughout; all raw coverage counters were independently checked.
+Scoped lint, file size, complexity and architecture checks pass. These are integrated focused proofs,
+not an authoritative full-gate receipt or completed C07-c qualification.
+
+Independent read-only review found four must-fix issues in the unfinished process harness:
+
+- The supervisor awaits its barrier callback without a deadline, allowing an owned child to remain
+  blocked beyond both declared time limits.
+- After a terminal result, malformed, extra or over-limit stdout and inconsistent exit/signal status
+  can escape the completion checks.
+- The post-commit ACK audit changes the original request's expected revision, proving conflict instead
+  of exact terminal replay.
+- The supervisor's metadata allowlist rejects the lease audit's fixed `lossCode` and `activationCode`.
+
+These are test-harness findings, not new production defects. Preserve the paused writer's scope and
+finish its missing driver/meta-tests plus these corrections only after supported admission. Parent
+made one separate, bounded correction to the already settled store-concurrency test: use
+`require.resolve` for its actual subprocess worker rather than a dynamically joined filename. The
+same **10** focused harness tests and lint pass afterward. No Knip baseline was added. The supported
+global dead-code check now reports only the two unfinished profile helper entrypoints, which still
+need their real driver linkage; the check remains failing, not waived.
+
+Read-only recovery inspection and parent source verification establish that a safety-paused child
+requires a genuine fresh external parent turn followed by verified parent-authorized native resume.
+An internal completion notice, synthetic prompt, counter reset, replacement writer or model change
+must not substitute. The parent owns recovery; the Owner must not be sent to a hidden child session.
+No re-arm, configuration change or coordinated-update activation was attempted. The next required
+external input is a continuation here; normal native admission must still verify eligibility.
+
+The project is paused at that boundary after the unblocked verification above. The authoritative
+`ci:all` command and final gated local commit remain outstanding because the candidate is incomplete
+and the dead-code check is not green. The existing commits are local preservation/integration
+checkpoints only. No push, PR, upstream merge, deployment, live-key activation or scheduling occurred.
+
+The Owner subsequently selected **Continue** on the parent question card. Parent attempted exactly
+one same-child native resume, but admission still refused with the loop-safety `permit-cap` category:
+that card response did not establish the external parent admission required by the host. No writer
+was started and no retry, reset or replacement followed. Recovery now requires a normal new message
+in the parent chat rather than another card response; the next native attempt remains subject to
+host verification. All prepared toolset and focused-test evidence above stays preserved.
+
+## Local checkpoint and latest-remote merge complete; gate pending (2026-11-06)
+
+Parent committed the preserved 144-file source tree as local checkpoint
+`82d4bbab4c50ab8c0b759d71f7c3935682dfe911`, then normally merged fetched `origin/master`
+`e590b9e4b061ef378355cd64ed11f216f401648f` without conflicts. The local merge commit is
+`5c8cd936098b0cf0eebdb851194952533de50d49`. Both commits use the required command-scoped Marcos
+Santanna author/committer identity; no reset, stash, rebase or discarded work was used. The generated
+index is current across 47 trackers. Incoming resident collection changes are non-visual and retain
+the existing design intent. No code was pushed, published or deployed.
+
+These are preservation/integration commits, **not an authoritative gate receipt or C07-c acceptance**.
+The interrupted profile's existing fixture helper is preserved in the checkpoint; its remaining
+worker, test entries and driver are being completed in the retained, normally admitted specialist
+session on the merged base. Production C07-c bytes remain frozen with the prior strict unit and
+independent-review proofs. A separate read-only lane is locating verified preparation artifacts and
+tool prerequisites; the actual fresh controlled-toolset preparation and full gate remain parent-owned.
+
+The final local candidate must finish the outstanding qualification, pass the repository's exact
+full local gate and be committed without any deployment or upstream publication. Older delivery
+authorization below is historical and does not override this explicit no-deploy boundary.
 
 ## Latest remote, local commit and gate authorized — no deployment (2026-11-06)
 

@@ -458,7 +458,7 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     expect(fs.existsSync(path.join(router.restoreStagingDir, 'restore.lock'))).toBe(false);
   });
 
-  test('actual route apply interruption resumes in-process and after router restart with the same durable token', async () => {
+  test.each(['in-process', 'router-restart'])('actual route apply interruption resumes via %s with the same durable token', async (recoveryMode) => {
     const archive = await protectedArchive({ media: [{ slot: 'profile', bytes: Buffer.from([0xff, 0xd8, 0xff, 1]) }] });
     const baseline = targetAuthority();
     fixtures.writeRegistry({ default_terrarium: 'forest-1', terrariums: [{ id: 'forest-1', role: 'animal' }] });
@@ -477,27 +477,19 @@ describe('EV-02 Phase 2a HTTP/job dispatch', () => {
     };
     const first = fixtures.mountedBackup(makeOverrides(phase => { if (phase === 'media:profile' && failOnce) { failOnce = false; throw new Error('simulated crash'); } }));
     const upload = await first.client.post('/api/backup/restore/jobs').attach('archive', archive.buffer, 'protected.zip');
-    expect((await first.client.post(`/api/backup/restore/jobs/${upload.body.id}/preview`).send({})).status).toBe(200);
+    expect(upload.status).toBe(201);
+    expect(upload.body).toMatchObject({ id: expect.any(String), sha256: archive.sha256 });
+    const preview = await first.client.post(`/api/backup/restore/jobs/${upload.body.id}/preview`).send({});
+    expect(preview).toMatchObject({ status: 200, body: { preview: expect.any(Object) } });
     const interrupted = await first.client.post(`/api/backup/restore/jobs/${upload.body.id}/apply`).send({ sha256: upload.body.sha256, mode: 'additive' });
     expect(interrupted).toMatchObject({ status: 500, body: { code: expect.any(String) } });
-    expect(first.router.restoreJobs.get(upload.body.id)).toMatchObject({ status: 'interrupted', protectedOperationToken: expect.any(String) });
-    const resumed = await first.client.post(`/api/backup/restore/jobs/${upload.body.id}/apply`).send({ sha256: upload.body.sha256, mode: 'additive' });
-    expect(resumed.body).toMatchObject({ success: true });
-
-    // Reset the exact product preimage, then create a second interrupted job for restart recovery.
-    fs.rmSync(path.join(fixtures.testDir, 'route-resume-profiles'), { recursive: true, force: true });
-    fs.rmSync(path.join(terrariumDir, 'residents'), { recursive: true, force: true });
-    fs.writeFileSync(baselineJsonFile, JSON.stringify(baseline)); fs.writeFileSync(baselineFile, '# initial\n'); liveAuthority = baseline;
-    failOnce = true;
-    const second = fixtures.mountedBackup(makeOverrides(phase => { if (phase === 'media:profile' && failOnce) { failOnce = false; throw new Error('restart crash'); } }));
-    const upload2 = await second.client.post('/api/backup/restore/jobs').attach('archive', archive.buffer, 'protected-2.zip');
-    expect(upload2.status).toBe(201);
-    expect((await second.client.post(`/api/backup/restore/jobs/${upload2.body.id}/preview`).send({})).status).toBe(200);
-    expect((await second.client.post(`/api/backup/restore/jobs/${upload2.body.id}/apply`).send({ sha256: upload2.body.sha256, mode: 'additive' })).status).toBe(500);
-    const token = second.router.restoreJobs.get(upload2.body.id).protectedOperationToken;
-    const restarted = fixtures.mountedBackup(makeOverrides(undefined));
-    expect(restarted.router.restoreJobs.get(upload2.body.id)).toMatchObject({ status: 'interrupted', protectedOperationToken: token });
-    const restartResume = await restarted.client.post(`/api/backup/restore/jobs/${upload2.body.id}/apply`).send({ sha256: upload2.body.sha256, mode: 'additive' });
-    expect(restartResume.body).toMatchObject({ success: true });
+    const interruptedJob = first.router.restoreJobs.get(upload.body.id);
+    expect(interruptedJob).toMatchObject({ status: 'interrupted', protectedOperationToken: expect.any(String) });
+    const token = interruptedJob.protectedOperationToken;
+    const resumeRouter = recoveryMode === 'in-process' ? first : fixtures.mountedBackup(makeOverrides(undefined));
+    expect(resumeRouter.router.restoreJobs.get(upload.body.id)).toMatchObject({ status: 'interrupted', protectedOperationToken: token });
+    const resumed = await resumeRouter.client.post(`/api/backup/restore/jobs/${upload.body.id}/apply`).send({ sha256: upload.body.sha256, mode: 'additive' });
+    expect(resumed).toMatchObject({ status: 200, body: { success: true } });
+    expect(resumeRouter.router.restoreJobs.get(upload.body.id)).toMatchObject({ status: 'applied' });
   });
 });

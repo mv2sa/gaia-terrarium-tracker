@@ -5,12 +5,122 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { auditWriterDispositions } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions');
-const { computeSourceContractBindings, assertSourceContractBindings } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
+const {
+  sourceContractInventory,
+  computeSourceContractBindings,
+  assertSourceContractBindings
+} = require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
 const {
   AUDIT_LIMITS,
   EXPECTED_REVIEWED_DIGEST_TUPLES,
   REVIEWED_SELECTION_FLAGS
 } = require('../tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data');
+const FROZEN_E590 = require('./fixtures/bw-c20-source-contract-e590.json');
+const CURRENT_INVENTORY_FIXTURE = require('./fixtures/bw-c20-care-executable-suffix-current.json');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+const DURABLE_ROOT = path.resolve(REPO_ROOT, 'tools/blue-whale/bw-c20-durable-admission');
+const FROZEN_BYTES_CACHE = new Map();
+const GIT_ENV = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' };
+const STREAM_RELATIVE = CURRENT_INVENTORY_FIXTURE.approvedDescendant.relativePath;
+const STREAM_CONTRACT_FIELD = category => `${category}ContractDigest`;
+const sha256Bytes = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const sha256Json = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function inventoryPathToRepoRelative(relative) {
+  const absolute = path.resolve(DURABLE_ROOT, relative);
+  const repoRelative = path.relative(REPO_ROOT, absolute).split(path.sep).join('/');
+  if (!repoRelative || repoRelative === '..' || repoRelative.startsWith('../') || path.isAbsolute(repoRelative)) {
+    throw new Error(`Frozen inventory path escapes repository: ${relative}`);
+  }
+  return repoRelative;
+}
+
+function readFrozenBytes(relative, expected) {
+  if (!expected || !/^[a-f0-9]{64}$/.test(expected.sha256) || !Number.isSafeInteger(expected.size) || expected.size < 0) {
+    throw new Error(`Missing or malformed frozen byte metadata for ${relative}`);
+  }
+  const cacheKey = `${relative}\0${expected.sha256}\0${expected.size}`;
+  if (FROZEN_BYTES_CACHE.has(cacheKey)) return FROZEN_BYTES_CACHE.get(cacheKey);
+
+  const absolute = path.resolve(REPO_ROOT, relative);
+  const repoRelative = path.relative(REPO_ROOT, absolute).split(path.sep).join('/');
+  if (!repoRelative || repoRelative === '..' || repoRelative.startsWith('../') || path.isAbsolute(repoRelative)) {
+    throw new Error(`Frozen source path escapes repository: ${relative}`);
+  }
+  let current = null;
+  try {
+    const stat = fs.lstatSync(absolute);
+    if (stat.isFile() && !stat.isSymbolicLink()) current = fs.readFileSync(absolute);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const matches = bytes => Buffer.isBuffer(bytes) && bytes.length === expected.size && sha256Bytes(bytes) === expected.sha256;
+  if (matches(current)) {
+    FROZEN_BYTES_CACHE.set(cacheKey, current);
+    return current;
+  }
+
+  const historical = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show', `${FROZEN_E590.historicalCommit}:${repoRelative}`], {
+    cwd: REPO_ROOT, encoding: null, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: GIT_ENV
+  });
+  if (!matches(historical)) throw new Error(`Historical Git blob does not match frozen bytes for ${repoRelative}`);
+  FROZEN_BYTES_CACHE.set(cacheKey, historical);
+  return historical;
+}
+
+function readFrozenContractBytes(relative) {
+  const repoRelative = inventoryPathToRepoRelative(relative);
+  const metadata = FROZEN_E590.inputs[repoRelative];
+  if (!metadata) throw new Error(`Source-contract input is not in the frozen e590 inventory: ${repoRelative}`);
+  return readFrozenBytes(repoRelative, metadata);
+}
+
+function readFrozenSourceBytes(relative) {
+  const metadata = FROZEN_E590.sourceFiles[relative];
+  if (!metadata) throw new Error(`Historical source file is not frozen: ${relative}`);
+  return readFrozenBytes(relative, metadata);
+}
+
+function contractDigestsFromInventory(inventory, readBytes = readFrozenContractBytes) {
+  const digests = {};
+  for (const [kind, listed] of Object.entries(inventory)) {
+    if (!Array.isArray(listed)) throw new Error(`Invalid frozen source inventory for ${kind}`);
+    const hash = crypto.createHash('sha256');
+    hash.update(`bw-c20-source-contract:${kind}:v1\n`);
+    for (const relative of [...new Set(listed)]) {
+      const bytes = readBytes(relative);
+      if (!Buffer.isBuffer(bytes)) throw new Error(`Frozen source reader did not return bytes for ${relative}`);
+      // Canonical JSON sorts the record keys as `path`, `size`.
+      const record = Buffer.from(`{"path":${JSON.stringify(relative)},"size":${bytes.length}}`, 'utf8');
+      const length = Buffer.alloc(8);
+      length.writeBigUInt64BE(BigInt(record.length));
+      hash.update(length).update(record).update(bytes);
+    }
+    digests[`${kind}ContractDigest`] = hash.digest('hex');
+  }
+  return digests;
+}
+
+function frozenCurrentInventory(selectionKey) {
+  const historical = FROZEN_E590.selections[selectionKey];
+  const additions = CURRENT_INVENTORY_FIXTURE.selectionCategories[selectionKey];
+  if (!historical || !additions) throw new Error(`Missing frozen current-selection inventory: ${selectionKey}`);
+  const inventory = Object.fromEntries(Object.entries(historical.inventory).map(([category, files]) => [category, [...files]]));
+  for (const [category, transition] of Object.entries(additions)) {
+    const files = inventory[category];
+    if (!files || files.length !== transition.historicalCount ||
+        transition.index < 0 || transition.index > files.length || files[transition.index - 1] !== transition.insertAfter) {
+      throw new Error(`Frozen insertion position does not match historical ${selectionKey}.${category}`);
+    }
+    files.splice(transition.index, 0, STREAM_RELATIVE);
+    if (files.length !== transition.currentCount || sha256Json(files) !== transition.currentSha256) {
+      throw new Error(`Frozen current inventory digest mismatch for ${selectionKey}.${category}`);
+    }
+  }
+  return inventory;
+}
 
 const PREVIOUS_REVIEWED_DIGESTS = Object.freeze({
   v6: { authContractDigest: '4ccd91c544068eb7185d9075d3d7f9f28ce24ccad072c0cd4bc99b5f47df0dc6' },
@@ -45,63 +155,67 @@ const PRIOR_CARE_DIGESTS = Object.freeze({
 });
 
 function reviewedRevisionSourceBytes(revision, expectedHashes) {
-  const root = path.resolve(__dirname, '..');
   const bytes = new Map();
-  const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' };
   for (const [file, digest] of Object.entries(expectedHashes)) {
     const blob = execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', 'show', `${revision}:${file}`], {
-      cwd: root, encoding: null, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-      env
+      cwd: REPO_ROOT, encoding: null, maxBuffer: 4 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
+      env: GIT_ENV
     });
-    expect(crypto.createHash('sha256').update(blob).digest('hex')).toBe(digest);
-    bytes.set(path.resolve(root, file), blob);
+    expect(sha256Bytes(blob)).toBe(digest);
+    bytes.set(path.resolve(REPO_ROOT, file), blob);
   }
   return bytes;
 }
 
 describe('BW-C20 Keeper source bindings canary verification', () => {
-  test('reviewed UI source transition recomputes 9152, 8614, and current tuples for all 15 static selections', () => {
-    const historical9152 = reviewedRevisionSourceBytes('9152f2692a90eaa13186067bdc47504f748ba0cc', HISTORICAL_9152_SOURCE_HASHES);
-    const previous8614 = reviewedRevisionSourceBytes('8614c0b0c3c653dba3f6e95b94b30a084615dae6', PREVIOUS_8614_SOURCE_HASHES);
-    const readWith = sourceBytes => ({
-      readSourceBytes: (_relative, absolute) => sourceBytes.get(absolute) || fs.readFileSync(absolute)
-    });
-    const changedTupleFields = [];
+  test('e590 historical inventories, source bytes, and complete tuples remain frozen', () => {
+    expect(FROZEN_E590.historicalCommit).toBe('e590b9e4b061ef378355cd64ed11f216f401648f');
+    expect(CURRENT_INVENTORY_FIXTURE.historicalCommit).toBe(FROZEN_E590.historicalCommit);
+    expect(Object.keys(FROZEN_E590.selections)).toEqual(Object.keys(REVIEWED_SELECTION_FLAGS));
 
-    for (const [key, flags] of Object.entries(REVIEWED_SELECTION_FLAGS)) {
-      const options = Object.fromEntries(flags.map(flag => [flag, true]));
-      const current = computeSourceContractBindings(options);
-      const previous = computeSourceContractBindings(options, readWith(previous8614));
-      const historical = computeSourceContractBindings(options, readWith(historical9152));
-      const currentTuple = EXPECTED_REVIEWED_DIGEST_TUPLES[key];
-      const previousTuple = { ...currentTuple, ...PREVIOUS_REVIEWED_DIGESTS[key] };
-      const historicalTuple = { ...previousTuple,
-        ...(Object.hasOwn(PRIOR_CARE_DIGESTS, key) ? { careContractDigest: PRIOR_CARE_DIGESTS[key] } : {}) };
-
-      for (const [field, expected] of Object.entries(currentTuple)) expect(current[field]).toBe(expected);
-      for (const [field, expected] of Object.entries(previousTuple)) expect(previous[field]).toBe(expected);
-      for (const [field, expected] of Object.entries(historicalTuple)) expect(historical[field]).toBe(expected);
-      for (const field of Object.keys(currentTuple).filter(field => field !== 'contractVersion')) {
-        if (previousTuple[field] !== currentTuple[field]) changedTupleFields.push(`${key}.${field}`);
-      }
-
-      const audit = auditWriterDispositions({ options });
-      expect(audit.valid).toBe(true);
-      expect(audit.selection.reviewed).toBe(true);
-      expect(audit.selection.contractDigests).toEqual(Object.fromEntries(
-        Object.entries(currentTuple).filter(([field]) => field.endsWith('ContractDigest'))
-      ));
-      expect(audit.issues).toEqual([]);
-      expect(audit.unknownClaims).toEqual([]);
-      expect(audit.evidenceLevel).toBe('static-source-audit');
-      expect(audit.limits).toEqual(AUDIT_LIMITS);
-      expect(audit.selection.careWorkflows).toEqual(current.careWorkflows || null);
-      const careFacets = audit.rows.flatMap(row => row.facets).filter(facet => facet.careWorkflow);
-      expect(careFacets.every(facet => options.careEnabled || facet.selected === false)).toBe(true);
+    for (const [file, metadata] of Object.entries(FROZEN_E590.sourceFiles)) {
+      const bytes = readFrozenSourceBytes(file);
+      expect(bytes.length).toBe(metadata.size);
+      expect(sha256Bytes(bytes)).toBe(metadata.sha256);
     }
 
-    expect(changedTupleFields.sort()).toEqual([
+    for (const [key, flags] of Object.entries(REVIEWED_SELECTION_FLAGS)) {
+      const historical = FROZEN_E590.selections[key];
+      expect(historical.flags).toEqual(flags);
+      const digests = contractDigestsFromInventory(historical.inventory);
+      expect({ contractVersion: historical.tuple.contractVersion, ...digests }).toEqual(historical.tuple);
+    }
+    expect(() => readFrozenContractBytes('../../../lib/unlisted-source-contract-input.js'))
+      .toThrow(/not in the frozen e590 inventory/);
+  });
+
+  test('9152 and 8614 UI overlays retain their reviewed historical seven-field transition on e590 inventories', () => {
+    const historical9152 = reviewedRevisionSourceBytes('9152f2692a90eaa13186067bdc47504f748ba0cc', HISTORICAL_9152_SOURCE_HASHES);
+    const previous8614 = reviewedRevisionSourceBytes('8614c0b0c3c653dba3f6e95b94b30a084615dae6', PREVIOUS_8614_SOURCE_HASHES);
+    const readWith = sourceBytes => relative => sourceBytes.get(path.resolve(REPO_ROOT, inventoryPathToRepoRelative(relative))) ||
+      readFrozenContractBytes(relative);
+    const changedFrom8614 = [];
+    const changedFrom9152 = [];
+
+    for (const [key, flags] of Object.entries(REVIEWED_SELECTION_FLAGS)) {
+      const frozen = FROZEN_E590.selections[key];
+      expect(frozen.flags).toEqual(flags);
+      const previousTuple = { ...frozen.tuple, ...(PREVIOUS_REVIEWED_DIGESTS[key] || {}) };
+      const historicalTuple = { ...previousTuple, ...(PRIOR_CARE_DIGESTS[key] ? { careContractDigest: PRIOR_CARE_DIGESTS[key] } : {}) };
+      const previousDigests = contractDigestsFromInventory(frozen.inventory, readWith(previous8614));
+      const historicalDigests = contractDigestsFromInventory(frozen.inventory, readWith(historical9152));
+      const computedPrevious = { contractVersion: frozen.tuple.contractVersion, ...previousDigests };
+      const computedHistorical = { contractVersion: frozen.tuple.contractVersion, ...historicalDigests };
+      expect(computedPrevious).toEqual(previousTuple);
+      expect(computedHistorical).toEqual(historicalTuple);
+
+      for (const field of Object.keys(frozen.tuple).filter(name => name !== 'contractVersion')) {
+        if (previousTuple[field] !== frozen.tuple[field]) changedFrom8614.push(`${key}.${field}`);
+        if (historicalTuple[field] !== previousTuple[field]) changedFrom9152.push(`${key}.${field}`);
+      }
+    }
+
+    expect(changedFrom8614.sort()).toEqual([
       'v6.authContractDigest',
       'v6_birth.authContractDigest',
       'v7.careContractDigest',
@@ -110,6 +224,89 @@ describe('BW-C20 Keeper source bindings canary verification', () => {
       'v10.careContractDigest',
       'v11_weight_preference.careContractDigest'
     ].sort());
+    expect(changedFrom9152.sort()).toEqual([
+      'v7.careContractDigest',
+      'v8.careContractDigest',
+      'v9.careContractDigest',
+      'v10.careContractDigest',
+      'v11_weight_preference.careContractDigest'
+    ].sort());
+  });
+
+  test('current 15 source tuples match an independent e590-graph plus one-descendant digest oracle', () => {
+    expect(Object.keys(CURRENT_INVENTORY_FIXTURE.selectionCategories)).toEqual(Object.keys(REVIEWED_SELECTION_FLAGS));
+    expect(CURRENT_INVENTORY_FIXTURE.historicalSuffix.entries).toEqual(FROZEN_E590.historicalCareSuffix.entries);
+    expect(CURRENT_INVENTORY_FIXTURE.historicalSuffix.moduleSha256).toBe(FROZEN_E590.historicalCareSuffix.moduleSha256);
+    expect(CURRENT_INVENTORY_FIXTURE.currentCareSuffix.entries).toEqual([
+      ...FROZEN_E590.historicalCareSuffix.entries,
+      CURRENT_INVENTORY_FIXTURE.approvedDescendant.relativePath
+    ]);
+
+    const changedTupleFields = [];
+    for (const [key, flags] of Object.entries(REVIEWED_SELECTION_FLAGS)) {
+      const options = Object.fromEntries(flags.map(flag => [flag, true]));
+      const expectedInventory = frozenCurrentInventory(key);
+      expect(sourceContractInventory(options)).toEqual(expectedInventory);
+      const currentDigests = contractDigestsFromInventory(expectedInventory, relative =>
+        fs.readFileSync(path.resolve(REPO_ROOT, inventoryPathToRepoRelative(relative))));
+      const expectedTuple = EXPECTED_REVIEWED_DIGEST_TUPLES[key];
+      const oracleTuple = { contractVersion: FROZEN_E590.selections[key].tuple.contractVersion, ...currentDigests };
+      expect(oracleTuple).toEqual(expectedTuple);
+
+      const testIo = { readSourceBytes: (_relative, absolute) => fs.readFileSync(absolute) };
+      const computed = computeSourceContractBindings(options, testIo);
+      const computedTuple = {
+        contractVersion: computed.contractVersion,
+        ...Object.fromEntries(Object.entries(computed).filter(([field]) => field.endsWith('ContractDigest')))
+      };
+      expect(computedTuple).toEqual(oracleTuple);
+
+      for (const field of Object.keys(oracleTuple).filter(name => name !== 'contractVersion')) {
+        if (oracleTuple[field] !== FROZEN_E590.selections[key].tuple[field]) changedTupleFields.push(`${key}.${field}`);
+      }
+
+      const audit = auditWriterDispositions({ options });
+      expect(audit.valid).toBe(true);
+      expect(audit.selection.reviewed).toBe(true);
+      expect(audit.selection.contractDigests).toEqual(Object.fromEntries(
+        Object.entries(expectedTuple).filter(([field]) => field.endsWith('ContractDigest'))
+      ));
+      expect(audit.issues).toEqual([]);
+      expect(audit.unknownClaims).toEqual([]);
+      expect(audit.evidenceLevel).toBe('static-source-audit');
+      expect(audit.limits).toEqual(AUDIT_LIMITS);
+      expect(audit.selection.careWorkflows).toEqual(computed.careWorkflows || null);
+      const careFacets = audit.rows.flatMap(row => row.facets).filter(facet => facet.careWorkflow);
+      expect(careFacets.every(facet => options.careEnabled || facet.selected === false)).toBe(true);
+    }
+
+    const expectedChangedTupleFields = Object.entries(CURRENT_INVENTORY_FIXTURE.selectionCategories).flatMap(([key, categories]) =>
+      Object.keys(categories).map(category => `${key}.${STREAM_CONTRACT_FIELD(category)}`));
+    expect(changedTupleFields.sort()).toEqual(expectedChangedTupleFields.sort());
+  });
+
+  test('stream-byte tampering mismatches each selected current category binding and no unrelated digest', () => {
+    for (const [key, flags] of Object.entries(REVIEWED_SELECTION_FLAGS)) {
+      const affectedCategories = Object.keys(CURRENT_INVENTORY_FIXTURE.selectionCategories[key]);
+      if (!affectedCategories.length) continue;
+      const options = Object.fromEntries(flags.map(flag => [flag, true]));
+      const readCurrent = { readSourceBytes: (_relative, absolute) => fs.readFileSync(absolute) };
+      const readTampered = { readSourceBytes: (relative, absolute) => {
+        const bytes = fs.readFileSync(absolute);
+        return relative === STREAM_RELATIVE ? Buffer.concat([bytes, Buffer.from('\n// controlled stream byte tamper\n')]) : bytes;
+      } };
+      const current = computeSourceContractBindings(options, readCurrent);
+      const tampered = computeSourceContractBindings(options, readTampered);
+      const affectedFields = new Set(affectedCategories.map(STREAM_CONTRACT_FIELD));
+      for (const field of Object.keys(current).filter(name => name.endsWith('ContractDigest'))) {
+        if (affectedFields.has(field)) expect(tampered[field]).not.toBe(current[field]);
+        else expect(tampered[field]).toBe(current[field]);
+      }
+      expect(() => assertSourceContractBindings(current, readTampered))
+        .toThrow(expect.objectContaining({ code: 'SOURCE_CONTRACT_MISMATCH' }));
+      expect(tampered.contractVersion).toBe(current.contractVersion);
+      expect(tampered.enabledCohorts).toEqual(current.enabledCohorts);
+    }
   });
 
   test.each(Object.entries(PRIOR_CARE_DIGESTS))('refreshed synthetic %s tuple passes while its prior care digest remains rejected', (key, priorCareDigest) => {

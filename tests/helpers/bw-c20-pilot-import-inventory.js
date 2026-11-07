@@ -24,7 +24,7 @@ const QUALIFIED_GRAPH = Object.freeze({
   'pilot-care-continuity-authority.js': '53ee9819131c76f878acff7a320feacf70f3d6e1769839579590bde3e31b38ac',
   'pilot-care-continuity-worker.js': '0f288605381b42b697c0a2aec9dca324e16e9f9c2d58486e94a9347b00a8d245',
   'pilot-care-preference-resolver.js': '9db24d5153d3f59d19c25e954cac898562dd30b3237c1e8ca59d81ece5e51bd5',
-  'pilot-component-authority-contract.js': 'f5ff8e69817d27f4377d9d62ad2999ab0b3b04e5cab1702872e02872edb34870',
+  'pilot-component-authority-contract.js': 'c1d12a486e2a3a440478447adf2a540b324d68ec854940f5d020d7064038491c',
   'pilot-component-authority-preferences.js': '989eb680f5339615f0459ca2995dde1155ac45b3298e44029911a11e3049f02c',
   'pilot-component-authority-proof.js': '3235e34a602ad3c93f7cce0cea7e48d5c732016fabd0b60938dc55472875b36a',
   'pilot-component-authority-session.js': '8bc254d5ada47a5f13870cbc339eac38fbb97fcb55b465d4d9bf9ba098487343',

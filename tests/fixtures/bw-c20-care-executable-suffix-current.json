@@ -1,0 +1,406 @@
+{
+  "historicalCommit": "e590b9e4b061ef378355cd64ed11f216f401648f",
+  "historicalSuffix": {
+    "modulePath": "tools/blue-whale/bw-c20-durable-admission/pilot-care-executable-source-suffix.js",
+    "moduleSha256": "67fc4aaafed4049bd8cdfa154dd4b36f08d1c2cbf96c41382b497c43bcfea3a7",
+    "moduleSize": 5222,
+    "entriesSha256": "cc7db0de4a9fd41e086ab8817deb0d19d806ce905db3aefa1b412ec02d8157a1",
+    "entries": [
+      "pilot-care-executable-source-suffix.js",
+      "pilot-snapshot-fixture.js",
+      "pilot-snapshot-capture.js",
+      "pilot-snapshot-io.js",
+      "reconstruct-snapshot.js",
+      "../../../package.json",
+      "../../../tests/helpers/dla-closure-fixture.js",
+      "../../../lib/backup-manifest-v2-validation.js",
+      "../../../lib/backup-path-policy.js",
+      "../../../lib/backup-selective-quota.js",
+      "../../../lib/backup-sensor-authority-export.js",
+      "../../../lib/backup-v2-categories.js",
+      "../../../lib/sensor-logical-authority-export-maintenance.js",
+      "../../../lib/sensor-logical-authority-export-snapshot.js",
+      "../../../lib/sensor-logical-series-v2-domain.js",
+      "../../../lib/source-ownership.js",
+      "../../../lib/arcadia-contract.json",
+      "../../../lib/archive-helper.js",
+      "../../../lib/auth-audit.js",
+      "../../../lib/auth-bootstrap.js",
+      "../../../lib/auth-recovery.js",
+      "../../../lib/auth-v2/auth-schema.js",
+      "../../../lib/auth-v2/credential-cleanup.js",
+      "../../../lib/auth-v2/runtime-ownership.js",
+      "../../../lib/auth-v2/secure-auth-db.js",
+      "../../../lib/authorization.js",
+      "../../../lib/backup-export-jobs.js",
+      "../../../lib/backup-upload-limit.js",
+      "../../../lib/beta-privacy-consent.js",
+      "../../../lib/local-auth-store.js",
+      "../../../lib/local-auth.js",
+      "../../../lib/onboarding-checklist.js",
+      "../../../lib/owner-authority-schema.js",
+      "../../../lib/owner-authority.js",
+      "../../../lib/reauth-grants.js",
+      "../../../lib/runtime-multipart.js",
+      "../../../lib/safety-acceptance.js",
+      "../../../lib/sensor-assignment-canonical.js",
+      "../../../lib/sensor-assignment-domain-queries.js",
+      "../../../lib/sensor-assignment-stored-canonical.js",
+      "../../../lib/sensor-assignment-v3-canonical.js",
+      "../../../lib/sensor-authority-config.js",
+      "../../../lib/sensor-authority-current-schema.js",
+      "../../../lib/sensor-authority-dla/archive-manifest.js",
+      "../../../lib/sensor-authority-dla/chunks-reader.js",
+      "../../../lib/sensor-authority-dla/chunks.js",
+      "../../../lib/sensor-authority-dla/errors.js",
+      "../../../lib/sensor-authority-dla/evidence.js",
+      "../../../lib/sensor-authority-dla/export-source.js",
+      "../../../lib/sensor-authority-dla/export-stage.js",
+      "../../../lib/sensor-authority-dla/export.js",
+      "../../../lib/sensor-authority-dla/index.js",
+      "../../../lib/sensor-authority-dla/open.js",
+      "../../../lib/sensor-authority-dla/restore.js",
+      "../../../lib/sensor-authority-dla/schema-ddl.js",
+      "../../../lib/sensor-authority-dla/schema-tables.js",
+      "../../../lib/sensor-authority-dla/schema.js",
+      "../../../lib/sensor-authority-dla/validate.js",
+      "../../../lib/sensor-authority-dla/validation-assignment.js",
+      "../../../lib/sensor-authority-dla/validation-chains.js",
+      "../../../lib/sensor-authority-dla/validation-content.js",
+      "../../../lib/sensor-authority-dla/validation-guard-checks.js",
+      "../../../lib/sensor-authority-dla/validation-guard-logical.js",
+      "../../../lib/sensor-authority-dla/validation-guard-state.js",
+      "../../../lib/sensor-authority-dla/validation-guards-registry.js",
+      "../../../lib/sensor-authority-dla/validation-intents.js",
+      "../../../lib/sensor-authority-dla/validation-memberships.js",
+      "../../../lib/sensor-authority-dla/validation-terrariums.js",
+      "../../../lib/sensor-authority-domain.js",
+      "../../../lib/sensor-authority-integrity.js",
+      "../../../lib/sensor-authority-schema-v10.js",
+      "../../../lib/sensor-authority-transition.js",
+      "../../../lib/sensor-fence-grant.js",
+      "../../../lib/sensor-logical-authority-export-canonical.js",
+      "../../../lib/sensor-logical-series-canonical.js",
+      "../../../lib/sensor-logical-series-v2-canonical.js",
+      "../../../lib/sensor-logical-series-v2-export.js",
+      "../../../lib/sensor-recovery-paths-allocation.js",
+      "../../../lib/sensor-recovery-paths-guards.js",
+      "../../../lib/sensor-recovery-paths-pin.js",
+      "../../../lib/sensor-recovery-paths.js",
+      "../../../lib/sensor-snapshot-paths.js",
+      "../../../lib/smtp-config.js",
+      "../../../lib/sqlite-typed-evidence.js",
+      "../bw-c20-source-proof/fragments.js",
+      "../bw-c20-source-proof/integrity.js",
+      "../bw-c20-source-proof/jsonl.js",
+      "../bw-c20-source-proof/meter.js",
+      "../bw-c20-synthetic-evaluation/meter.js",
+      "../bw-c20-synthetic-evaluation/safety.js",
+      "db-guards.js",
+      "file-native-contracts.js",
+      "pilot-auth-outbox.js",
+      "pilot-component-authority-recovery-seal.js",
+      "pilot-component-recovery-basis.js",
+      "pilot-db-process.js",
+      "pilot-file-continuity-reserved-execution.js",
+      "pilot-file-continuity-writer.js",
+      "pilot-length-policy.js",
+      "pilot-length-wire.js",
+      "pilot-recovery-source.js",
+      "qualification-command.js",
+      "qualification-evidence-identity.js",
+      "qualification-trace.js"
+    ]
+  },
+  "approvedDescendant": {
+    "relativePath": "../../../lib/atomic-write-stream.js",
+    "importer": "../../../lib/atomic-write.js",
+    "requireSpecifier": "./atomic-write-stream",
+    "categories": [
+      "continuity",
+      "reserved",
+      "care"
+    ]
+  },
+  "currentCareSuffix": {
+    "count": 105,
+    "sha256": "3392c84955acfeb9d69da87e0ed135a924e107e2d5b1dd88cebfbabbd38848a2",
+    "entries": [
+      "pilot-care-executable-source-suffix.js",
+      "pilot-snapshot-fixture.js",
+      "pilot-snapshot-capture.js",
+      "pilot-snapshot-io.js",
+      "reconstruct-snapshot.js",
+      "../../../package.json",
+      "../../../tests/helpers/dla-closure-fixture.js",
+      "../../../lib/backup-manifest-v2-validation.js",
+      "../../../lib/backup-path-policy.js",
+      "../../../lib/backup-selective-quota.js",
+      "../../../lib/backup-sensor-authority-export.js",
+      "../../../lib/backup-v2-categories.js",
+      "../../../lib/sensor-logical-authority-export-maintenance.js",
+      "../../../lib/sensor-logical-authority-export-snapshot.js",
+      "../../../lib/sensor-logical-series-v2-domain.js",
+      "../../../lib/source-ownership.js",
+      "../../../lib/arcadia-contract.json",
+      "../../../lib/archive-helper.js",
+      "../../../lib/auth-audit.js",
+      "../../../lib/auth-bootstrap.js",
+      "../../../lib/auth-recovery.js",
+      "../../../lib/auth-v2/auth-schema.js",
+      "../../../lib/auth-v2/credential-cleanup.js",
+      "../../../lib/auth-v2/runtime-ownership.js",
+      "../../../lib/auth-v2/secure-auth-db.js",
+      "../../../lib/authorization.js",
+      "../../../lib/backup-export-jobs.js",
+      "../../../lib/backup-upload-limit.js",
+      "../../../lib/beta-privacy-consent.js",
+      "../../../lib/local-auth-store.js",
+      "../../../lib/local-auth.js",
+      "../../../lib/onboarding-checklist.js",
+      "../../../lib/owner-authority-schema.js",
+      "../../../lib/owner-authority.js",
+      "../../../lib/reauth-grants.js",
+      "../../../lib/runtime-multipart.js",
+      "../../../lib/safety-acceptance.js",
+      "../../../lib/sensor-assignment-canonical.js",
+      "../../../lib/sensor-assignment-domain-queries.js",
+      "../../../lib/sensor-assignment-stored-canonical.js",
+      "../../../lib/sensor-assignment-v3-canonical.js",
+      "../../../lib/sensor-authority-config.js",
+      "../../../lib/sensor-authority-current-schema.js",
+      "../../../lib/sensor-authority-dla/archive-manifest.js",
+      "../../../lib/sensor-authority-dla/chunks-reader.js",
+      "../../../lib/sensor-authority-dla/chunks.js",
+      "../../../lib/sensor-authority-dla/errors.js",
+      "../../../lib/sensor-authority-dla/evidence.js",
+      "../../../lib/sensor-authority-dla/export-source.js",
+      "../../../lib/sensor-authority-dla/export-stage.js",
+      "../../../lib/sensor-authority-dla/export.js",
+      "../../../lib/sensor-authority-dla/index.js",
+      "../../../lib/sensor-authority-dla/open.js",
+      "../../../lib/sensor-authority-dla/restore.js",
+      "../../../lib/sensor-authority-dla/schema-ddl.js",
+      "../../../lib/sensor-authority-dla/schema-tables.js",
+      "../../../lib/sensor-authority-dla/schema.js",
+      "../../../lib/sensor-authority-dla/validate.js",
+      "../../../lib/sensor-authority-dla/validation-assignment.js",
+      "../../../lib/sensor-authority-dla/validation-chains.js",
+      "../../../lib/sensor-authority-dla/validation-content.js",
+      "../../../lib/sensor-authority-dla/validation-guard-checks.js",
+      "../../../lib/sensor-authority-dla/validation-guard-logical.js",
+      "../../../lib/sensor-authority-dla/validation-guard-state.js",
+      "../../../lib/sensor-authority-dla/validation-guards-registry.js",
+      "../../../lib/sensor-authority-dla/validation-intents.js",
+      "../../../lib/sensor-authority-dla/validation-memberships.js",
+      "../../../lib/sensor-authority-dla/validation-terrariums.js",
+      "../../../lib/sensor-authority-domain.js",
+      "../../../lib/sensor-authority-integrity.js",
+      "../../../lib/sensor-authority-schema-v10.js",
+      "../../../lib/sensor-authority-transition.js",
+      "../../../lib/sensor-fence-grant.js",
+      "../../../lib/sensor-logical-authority-export-canonical.js",
+      "../../../lib/sensor-logical-series-canonical.js",
+      "../../../lib/sensor-logical-series-v2-canonical.js",
+      "../../../lib/sensor-logical-series-v2-export.js",
+      "../../../lib/sensor-recovery-paths-allocation.js",
+      "../../../lib/sensor-recovery-paths-guards.js",
+      "../../../lib/sensor-recovery-paths-pin.js",
+      "../../../lib/sensor-recovery-paths.js",
+      "../../../lib/sensor-snapshot-paths.js",
+      "../../../lib/smtp-config.js",
+      "../../../lib/sqlite-typed-evidence.js",
+      "../bw-c20-source-proof/fragments.js",
+      "../bw-c20-source-proof/integrity.js",
+      "../bw-c20-source-proof/jsonl.js",
+      "../bw-c20-source-proof/meter.js",
+      "../bw-c20-synthetic-evaluation/meter.js",
+      "../bw-c20-synthetic-evaluation/safety.js",
+      "db-guards.js",
+      "file-native-contracts.js",
+      "pilot-auth-outbox.js",
+      "pilot-component-authority-recovery-seal.js",
+      "pilot-component-recovery-basis.js",
+      "pilot-db-process.js",
+      "pilot-file-continuity-reserved-execution.js",
+      "pilot-file-continuity-writer.js",
+      "pilot-length-policy.js",
+      "pilot-length-wire.js",
+      "pilot-recovery-source.js",
+      "qualification-command.js",
+      "qualification-evidence-identity.js",
+      "qualification-trace.js",
+      "../../../lib/atomic-write-stream.js"
+    ]
+  },
+  "selectionCategories": {
+    "v1": {},
+    "v2": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      }
+    },
+    "v3_birth": {},
+    "v3_cont_birth": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      }
+    },
+    "v4": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      },
+      "reserved": {
+        "historicalCount": 42,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 42,
+        "currentCount": 43,
+        "currentSha256": "06d1a0cbcfe43876713794cc437922797e64763c884c6a02a72fc6c2e477c236"
+      }
+    },
+    "v4_birth": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      },
+      "reserved": {
+        "historicalCount": 42,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 42,
+        "currentCount": 43,
+        "currentSha256": "06d1a0cbcfe43876713794cc437922797e64763c884c6a02a72fc6c2e477c236"
+      }
+    },
+    "v5": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      },
+      "reserved": {
+        "historicalCount": 42,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 42,
+        "currentCount": 43,
+        "currentSha256": "06d1a0cbcfe43876713794cc437922797e64763c884c6a02a72fc6c2e477c236"
+      }
+    },
+    "v5_birth": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      },
+      "reserved": {
+        "historicalCount": 42,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 42,
+        "currentCount": 43,
+        "currentSha256": "06d1a0cbcfe43876713794cc437922797e64763c884c6a02a72fc6c2e477c236"
+      }
+    },
+    "v6": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      },
+      "reserved": {
+        "historicalCount": 42,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 42,
+        "currentCount": 43,
+        "currentSha256": "06d1a0cbcfe43876713794cc437922797e64763c884c6a02a72fc6c2e477c236"
+      }
+    },
+    "v6_birth": {
+      "continuity": {
+        "historicalCount": 24,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 25,
+        "currentSha256": "a4cdc029657e49a113379ee07f6cbca88f2754c8d338bdefd3c35f4df2cd6d0e"
+      },
+      "reserved": {
+        "historicalCount": 42,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 42,
+        "currentCount": 43,
+        "currentSha256": "06d1a0cbcfe43876713794cc437922797e64763c884c6a02a72fc6c2e477c236"
+      }
+    },
+    "v7": {
+      "care": {
+        "historicalCount": 293,
+        "insertAfter": "qualification-trace.js",
+        "index": 293,
+        "currentCount": 294,
+        "currentSha256": "9f7394ea1f6504c71967044e9ae56072f440affcd8adad8da0b00508f7585ec6"
+      }
+    },
+    "v8": {
+      "care": {
+        "historicalCount": 296,
+        "insertAfter": "qualification-trace.js",
+        "index": 296,
+        "currentCount": 297,
+        "currentSha256": "36b59d8275bc8ae0268f52fce0c6831961d303c0cd58ce0500f40f8000dffaba"
+      }
+    },
+    "v9": {
+      "care": {
+        "historicalCount": 298,
+        "insertAfter": "qualification-trace.js",
+        "index": 298,
+        "currentCount": 299,
+        "currentSha256": "3d33c761065cf8695a758c8dfcd60c3cbe7396c6a3f3df117977cfeccf3f42be"
+      }
+    },
+    "v10": {
+      "continuity": {
+        "historicalCount": 43,
+        "insertAfter": "../../../lib/fs-mutation-lock.js",
+        "index": 24,
+        "currentCount": 44,
+        "currentSha256": "6cc458ccc02cfb7c4a4350c8c013b89b97a71ff1f434d48632fe9d7757e77b26"
+      },
+      "care": {
+        "historicalCount": 309,
+        "insertAfter": "qualification-trace.js",
+        "index": 309,
+        "currentCount": 310,
+        "currentSha256": "dcc5d534f845541d1de50228fde2af5a7cbe031d1ffa6120d532d8f74565942c"
+      }
+    },
+    "v11_weight_preference": {
+      "care": {
+        "historicalCount": 304,
+        "insertAfter": "qualification-trace.js",
+        "index": 304,
+        "currentCount": 305,
+        "currentSha256": "6f9e9f8ff7befc154e851c47a2cc03a7eb7b230d8911ec57e1335a2b39a64937"
+      }
+    }
+  }
+}

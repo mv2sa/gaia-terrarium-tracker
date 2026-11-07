@@ -182,32 +182,29 @@ test('unbranded, malformed, unsafe, and thrown evidence remain persistent HOLD w
   expect(successThenThrow.state.operations[0].outcome.published).toBeNull();
 });
 
-test('create failure persistence preserves a concurrently held or missing claim rather than rewriting it', async () => {
-  for (const mode of ['held', 'missing', 'done']) {
-    const fixture = makeFixture();
-    const coordinator = fixture.coordinator();
-    coordinator.initialize(context);
-    const operation = request('CREATE_CANDIDATE', { keyId: uuid(105) });
-    fixture.state.materialBehavior.createGeneratedKey = async () => {
-      const index = fixture.state.operations.findIndex(item => item.opId === operation.opId);
-      if (mode === 'missing') fixture.state.operations.splice(index, 1);
-      else fixture.state.operations[index] = parseOperation({ ...fixture.state.operations[index], phase: 'HOLD',
-        outcome: { published: null, durable: false, quiescent: false, cleanupComplete: false },
-        terminalResult: null }, fixture.modelId);
-      if (mode === 'done') {
-        const snapshot = { schemaVersion: 1, modelId: fixture.modelId, purpose: 'portable-backup',
-          revision: 1, runtimeEnabled: false, keys: [{ keyId: uuid(105), fingerprint: digest(105),
-            generation: 1, role: 'pending', reason: null }], exports: [] };
-        seedDone(fixture.state, operation, snapshot);
-      }
-      throw new Error('unbranded create failure');
-    };
-    await expectRejected(mode === 'held' ? 'RECOVERY_REQUIRED' : 'UNSETTLED',
-      coordinator.execute(operation, context));
-    if (mode === 'held') expect(fixture.state.operations[0].phase).toBe('HOLD');
-    if (mode === 'missing') expect(fixture.state.operations).toHaveLength(0);
-    if (mode === 'done') expect(fixture.state.operations[0].phase).toBe('DONE');
-  }
+test.each([
+  ['held', 'RECOVERY_REQUIRED', ['HOLD']], ['missing', 'UNSETTLED', []], ['done', 'UNSETTLED', ['DONE']]
+])('create failure preserves a concurrent %s claimant result', async (mode, expectedCode, expectedPhases) => {
+  const fixture = makeFixture();
+  const coordinator = fixture.coordinator();
+  coordinator.initialize(context);
+  const operation = request('CREATE_CANDIDATE', { keyId: uuid(105) });
+  fixture.state.materialBehavior.createGeneratedKey = async () => {
+    const index = fixture.state.operations.findIndex(item => item.opId === operation.opId);
+    if (mode === 'missing') fixture.state.operations.splice(index, 1);
+    else fixture.state.operations[index] = parseOperation({ ...fixture.state.operations[index], phase: 'HOLD',
+      outcome: { published: null, durable: false, quiescent: false, cleanupComplete: false },
+      terminalResult: null }, fixture.modelId);
+    if (mode === 'done') {
+      const snapshot = { schemaVersion: 1, modelId: fixture.modelId, purpose: 'portable-backup',
+        revision: 1, runtimeEnabled: false, keys: [{ keyId: uuid(105), fingerprint: digest(105),
+          generation: 1, role: 'pending', reason: null }], exports: [] };
+      seedDone(fixture.state, operation, snapshot);
+    }
+    throw new Error('unbranded create failure');
+  };
+  await expectRejected(expectedCode, coordinator.execute(operation, context));
+  expect(fixture.state.operations.map(operation => operation.phase)).toEqual(expectedPhases);
 });
 
 test('invalid provider identity or description metadata holds intent and never publishes or replaces', async () => {

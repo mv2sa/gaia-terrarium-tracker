@@ -31,6 +31,8 @@ describe('MediaQualityCache', () => {
     // A root readable or writable by group/other is refused.
     const exposed = path.join(tmpDir, 'exposed');
     fs.mkdirSync(exposed, { mode: 0o755 });
+    fs.chmodSync(exposed, 0o755);
+    expect(fs.statSync(exposed).mode & 0o777).toBe(0o755);
     expect(() => createMediaQualityCache({ fs, path, dbPath: path.join(exposed, 'cache.sqlite3') }))
       .toThrow('private, non-symlinked directory');
 

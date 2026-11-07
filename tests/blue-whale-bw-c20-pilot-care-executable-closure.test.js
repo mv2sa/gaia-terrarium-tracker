@@ -7,6 +7,8 @@ const childProcess = require('child_process');
 const { sourceContractInventory, computeSourceContractBindings, assertSourceContractBindings } =
   require('../tools/blue-whale/bw-c20-durable-admission/pilot-component-authority-contract');
 const expected = require('./fixtures/bw-c20-care-executable-suffix-expected.json');
+const frozenE590 = require('./fixtures/bw-c20-source-contract-e590.json');
+const currentExpected = require('./fixtures/bw-c20-care-executable-suffix-current.json');
 const { assertEagerClosure, auditEagerClosure } = require('./helpers/bw-c20-care-eager-closure');
 const { checkRelativeRequiresForProof, semanticDigest, QUALIFIED_GRAPH } = require('./helpers/bw-c20-pilot-import-inventory');
 
@@ -35,19 +37,48 @@ describe('care executable binding, separate from loader authorization', () => {
     }
     expect(suffix).toContain('../../../lib/sensor-logical-series-v2-domain.js');
     expect(suffix).toContain('../../../lib/sensor-logical-series-canonical.js');
-    expect(suffix).toHaveLength(104);
+    expect(suffix).toHaveLength(currentExpected.currentCareSuffix.count);
   });
-  test.each(Object.keys(options))('%s appends only its independently frozen suffix, preserving categories/order', version => {
+
+  test('current suffix preserves the historical 104-entry prefix and appends exactly the reviewed stream descendant', () => {
+    const historicalSuffix = currentExpected.historicalSuffix;
+    const expectedFixturePath = path.resolve(__dirname, 'fixtures/bw-c20-care-executable-suffix-expected.json');
+    const expectedFixtureBytes = fs.readFileSync(expectedFixturePath);
+    expect(crypto.createHash('sha256').update(expectedFixtureBytes).digest('hex'))
+      .toBe(frozenE590.sourceFiles['tests/fixtures/bw-c20-care-executable-suffix-expected.json'].sha256);
+    expect(historicalSuffix.entries).toEqual(frozenE590.historicalCareSuffix.entries);
+    expect(historicalSuffix.moduleSha256).toBe(frozenE590.historicalCareSuffix.moduleSha256);
+    expect(suffix.slice(0, historicalSuffix.entries.length)).toEqual(historicalSuffix.entries);
+    expect(sha(suffix.slice(0, historicalSuffix.entries.length))).toBe(expected.expectedMetadataListSha256);
+    expect(sha(suffix.slice(0, historicalSuffix.entries.length))).toBe(historicalSuffix.entriesSha256);
+    expect(suffix.slice(historicalSuffix.entries.length)).toEqual([currentExpected.approvedDescendant.relativePath]);
+    expect(suffix).toEqual(currentExpected.currentCareSuffix.entries);
+    expect(sha(suffix)).toBe(currentExpected.currentCareSuffix.sha256);
+  });
+
+  test.each(Object.keys(options))('%s appends only its independently frozen current suffix, preserving categories/order', version => {
     const inventory = sourceContractInventory(options[version]);
     const baseline = expected.selections[version];
-    expect(sha(suffix)).toBe(expected.expectedMetadataListSha256);
+    const selectionKey = version === 'v11' ? 'v11_weight_preference' : version;
+    const frozenSelection = frozenE590.selections[selectionKey];
+    expect(sha(frozenSelection.inventory.projection)).toBe(expected.sharedCategoryHashes.projection);
+    expect(sha(frozenSelection.inventory.ledger)).toBe(expected.sharedCategoryHashes.ledger);
+    expect(sha(frozenSelection.inventory.writers)).toBe(expected.sharedCategoryHashes.writers);
     expect(sha(inventory.care.slice(0, baseline.priorCareCount))).toBe(baseline.priorCareSha256);
+    const historicalProjection = frozenSelection.inventory.care.slice(baseline.priorCareCount);
+    expect(historicalProjection).toHaveLength(baseline.newSuffixCount);
+    expect(sha(historicalProjection)).toBe(baseline.newSuffixSha256);
     const appended = inventory.care.slice(baseline.priorCareCount);
-    expect(appended).toHaveLength(baseline.newSuffixCount);
-    expect(sha(appended)).toBe(baseline.newSuffixSha256);
+    const currentProjection = [...historicalProjection, currentExpected.approvedDescendant.relativePath];
+    expect(appended).toEqual(currentProjection);
+    expect(sha(appended)).toBe(sha(currentProjection));
     expect(new Set(inventory.care).size).toBe(inventory.care.length);
     for (const [category, digest] of Object.entries(expected.sharedCategoryHashes)) expect(sha(inventory[category])).toBe(digest);
-    if (version === 'v10') expect(sha(inventory.continuity)).toBe(baseline.priorContinuitySha256);
+    for (const [category, transition] of Object.entries(currentExpected.selectionCategories[selectionKey])) {
+      expect(inventory[category]).toHaveLength(transition.currentCount);
+      expect(sha(inventory[category])).toBe(transition.currentSha256);
+    }
+    if (version === 'v10') expect(sha(frozenSelection.inventory.continuity)).toBe(baseline.priorContinuitySha256);
   });
 
   test.each(Object.keys(options))('%s has no unbound recursively eager repository module', version => {
@@ -66,7 +97,8 @@ describe('care executable binding, separate from loader authorization', () => {
     ['../../../lib/sensor-authority-dla/restore.js', 'index.js'],
     ['../../../lib/sensor-authority-integrity.js', 'sensor-authority-schema-v10.js'],
     ['../../../lib/sensor-authority-current-schema.js', 'sensor-authority-schema-v10.js'],
-    ['../../../lib/sensor-authority-history-reader.js', 'sensor-authority.js']
+    ['../../../lib/sensor-authority-history-reader.js', 'sensor-authority.js'],
+    ['../../../lib/atomic-write-stream.js', 'atomic-write.js']
   ])('removing %s fails its real eager chain through %s', (removed, witness) => {
     const paths = selected(options.v11).filter(file => file !== path.resolve(durable, removed));
     const report = auditEagerClosure(paths);
@@ -74,6 +106,16 @@ describe('care executable binding, separate from loader authorization', () => {
     expect(report.edges.some(edge => edge.target === path.resolve(durable, removed) &&
       path.basename(edge.source) === witness && !edge.conditional)).toBe(true);
     expect(() => assertEagerClosure(paths)).toThrow('Unbound eager source');
+  });
+
+  test('stream descendant is required by the reviewed atomic-write edge and has no local eager dependencies', () => {
+    const stream = path.resolve(durable, currentExpected.approvedDescendant.relativePath);
+    const importer = path.resolve(durable, currentExpected.approvedDescendant.importer);
+    const importerEdges = auditEagerClosure([importer]).edges.filter(edge => edge.target === stream && !edge.conditional);
+    expect(importerEdges).toHaveLength(1);
+    expect(importerEdges[0].source).toBe(importer);
+    expect(importerEdges[0].target).toBe(stream);
+    expect(auditEagerClosure([stream]).edges.filter(edge => !edge.conditional)).toEqual([]);
   });
 
   test('an added eager import is rejected instead of automatically extending bindings', () => {

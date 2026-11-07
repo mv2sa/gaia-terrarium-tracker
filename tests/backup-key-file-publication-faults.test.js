@@ -576,32 +576,22 @@ test('real worker-thread vacancy race yields one no-replace winner, one conflict
   const workers = [0, 1].map(() => new Worker(RACE_WORKER_FILE, { workerData: { configuration, barrier } }));
   const exits = workers.map(worker => once(worker, 'exit'));
   async function response(worker) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error('bounded race worker response timeout'));
-      }, 8000);
-      worker.once('message', message => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(message);
-      });
-      worker.once('error', () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(new Error('bounded race worker failed'));
-      });
-      worker.once('exit', code => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(new Error(`bounded race worker exited: ${code}`));
-      });
-    });
+    const signal = AbortSignal.timeout(8000);
+    const message = once(worker, 'message', { signal }).then(([value]) => ({ kind: 'message', value }));
+    const earlyExit = once(worker, 'exit', { signal }).then(([code]) => ({ kind: 'exit', code }));
+    try {
+      const result = await Promise.race([message, earlyExit]);
+      if (result.kind === 'exit') throw Object.assign(new Error('bounded race worker exited before response'),
+        { code: 'C07B_WORKER_EXITED' });
+      return result.value;
+    }
+    catch (error) {
+      if (error.name === 'AbortError' || error.code === 'ABORT_ERR') {
+        throw new Error('bounded race worker response timeout');
+      }
+      if (error.code === 'C07B_WORKER_EXITED') throw error;
+      throw new Error('bounded race worker failed');
+    }
   }
   try {
     const messages = await Promise.all(workers.map(response));

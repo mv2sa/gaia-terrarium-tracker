@@ -54,7 +54,9 @@ test('default loader selects the exact installed publisher conditional artifact,
   expect(require(metadataPath).version).toBe('2.23.0');
   expect(hash(fs.readFileSync(entry))).toBe(pins.candidate.entrySha256);
   expect(loadPinnedNativeZip()).toBe(require(entry));
-  expect(entry.includes('.cache')).toBe(false);
+  const relativeEntry = path.relative(path.dirname(metadataPath), entry);
+  expect(relativeEntry).toBe('index-native.cjs');
+  expect(relativeEntry.split(path.sep)).not.toContain('.cache');
 });
 
 test.each([

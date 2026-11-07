@@ -110,5 +110,6 @@ module.exports = Object.freeze([
   'pilot-recovery-source.js',
   'qualification-command.js',
   'qualification-evidence-identity.js',
-  'qualification-trace.js'
+  'qualification-trace.js',
+  '../../../lib/atomic-write-stream.js'
 ]);
