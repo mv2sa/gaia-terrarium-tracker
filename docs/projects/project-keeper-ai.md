@@ -4,8 +4,8 @@ description: "Deterministic reports workspace with bounded optional Gemini revie
 status: active
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "Resident-photo formatter omission is reproduced and fixed; real-input 30-day generation validates without publication; integrated qualification is active."
-next: "Complete native/browser durability and privacy checks, independent review and exact full acceptance, then deliver app-only and close out; keep #983 open."
+current: "Reports generation fix 3.16.20 is deployed healthy; saved-report durability and real-input generation are verified; physical Owner acceptance remains pending."
+next: "Owner repeats 30-day and 365-day/all-11-section runs, downloads and independently reloads the saved report; keep #983 open for separate Keeper AI acceptance."
 updated: "2026-11-07"
 ---
 
@@ -5268,3 +5268,94 @@ Keeper AI:
    - Strict enforcement of calibration context: verification that Bioactive effective state (`Bioactive effective/on`) and configured plant inventory are required, and that the absence of either condition strictly results in zero green/plant output (complete abstention).
    - Proposed explicit measured acceptance and abstention criteria reviewed and approved by Owner prior to benchmark execution (without adopting unreviewed exact frame-count or metric thresholds in advance).
    - Rejection of automated biological growth/loss/health, biomass, disease, or animal interaction claims; raw green-mask drops treated strictly as un-attributed optical coverage discontinuities.
+
+## Reports generation durability — delivered correction (2026-11-07, #1045 / #1046)
+
+The incident-scoped engineering and app-only delivery are complete. Project Keeper AI remains active;
+physical Reports-device and separate Keeper AI acceptance remain pending, and **#983 stays open**.
+Earlier pending checkpoints above are retained as history, not current delivery status.
+
+| Incident step | Verified outcome | Evidence |
+| --- | --- | --- |
+| RF-01 Origin | Missing worker `residentPhotoRelativePath` dependency reproduced with retained inputs and a synthetic red regression. | Same 30-day/all-section compiler selection before and after the pure formatter injection. |
+| RF-02 Correction | Existing pure formatter and bounded first-origin diagnostics delivered without photo/occupancy/care rewrites or public contract changes. | Independent exact-source reviews; privacy, closed received-IPC budget and foreign-realm regressions. |
+| RF-03 Durability | Definite failure preserves a valid prior; complete save survives actual process restart; response loss reconciles without POST replay; post-rename sync remains uncertain. | Native HTTP and independent-browser exact-download/restart tests; production restart retains the prior slot byte-for-byte. |
+| RF-04 Qualification | Exact full application gate and independent committed-head review pass. | Source run `fcdda87f-48f3-4c6b-9a76-9cb06bf71eae`; fresh reservation run `24b87ef8-e9ea-44d7-8d70-25ddfbdee156`, each with all 43 commands, 19,861 Node passes and 36 existing skips. |
+| RF-05 Delivery | Reviewed source/reservation merges, dual-platform rehearsal/publication and verified app-only deployment complete. | #1045 / #1046, immutable release 3.16.20, exact deployment plan and consumed approval below. |
+
+### Source, release and independent evidence
+
+Source #1045 merges as `469ebb6e5239acbb1b87f78544a0d3ef13953f6b`, with the exact reviewed application
+tree `d867a1d1bfe9f29c55a5d0c31a5f9d0d23453caa`. Reservation #1046 merges as
+`4f3df603ef9c3d82ed85ce7eb1babedcc88a4d1f`, preserving the single canonical **3.16.20** ledger append
+bound to that application squash. Actual GitHub merge records, one-parent/tree equality, full-gate
+receipts and real terminal independent-review messages are retained privately. Source operations
+`7112e9f01065518b0b5744cf047ef30a` and `24aee36b43f83ff41b84ba46cc49cd54` settle verified/released.
+
+The initial eight-check administrative reservation evidence expires after an interrupted local
+session before PR creation; it is not extended or reused. Fresh normal full acceptance and a new
+receipt-bound review qualify the unchanged reservation. No failed/interrupted run or passing subset
+is combined into acceptance. All four required visual inventories complete: **214 / 6 / 12 / 48**
+comparisons. Hosted CI remains a manually dispatched receipt verifier, not automatic application tests;
+GitHub protection is unavailable on the private plan, so delivery honestly uses the approved
+operator-attested local-independent review policy and still rechecks returned requirements.
+
+The official non-publishing rehearsal verifies both `linux/amd64` and `linux/arm64` OCI metadata and
+cleans its disposable output/source worktree. Stock BuildKit's bundled ARM64 emulator works without
+host binfmt installation; no builder/daemon configuration or shared-image/cache pruning is performed.
+The official dual publisher and independent metadata recheck confirm both namespaces share index
+`sha256:ba8d20e73eb36b54e586ba96199060dee31a0f9edfb59b8caca5ace45d51ca37`, with AMD64 child
+`sha256:dd81992e4279080cf74b5708df77262fa7e01320670047bc51321dfc758e63b7` and ARM64 child
+`sha256:230433b483d15d3837205741d8dfb2397766b4f8183e4433932f1d49bbd2f50a`.
+
+### Production verification and rollback boundary
+
+The reviewed ordinary-CLI plan `44e6ef56bf55438c87492714c78836b29df6a101b045697361748cbb9b41f8c1`
+binds the existing ordered Compose profile, nine unchanged mount roles and 170-second health deadline.
+Actual read-only source/target compatibility proofs agree, require no migration, and have no pending
+marker/baseline/database state. Early planning refusals remain fail-closed; bounded diagnostics locate
+final live SQLite metadata revalidation, and a fresh stable capture succeeds without relaxed guards,
+paused producers, canned proof or promotion of an inert diagnostic plan.
+
+Approval `6f76a48c38b99ef2cc6f058f0478d12448f14f66f7934dd4f1dc91932e21bf51` is consumed only after
+fresh preconditions. The durable journal and independent `deploy verify` report **verified**. The
+installation runs **3.16.20 / 469ebb6e**, healthy with zero unexpected restarts, using the historical
+namespace selected by the [existing `old` repository policy](../features/evergreen-ghcr-cutover.md).
+Only the image reference changes; format 2, MTU 1280,
+provider/hardware/recovery holds and primary-data semantics remain unchanged.
+
+The prior **365-day / eleven-section** Gaia snapshot fully validates under the deployed image and
+remains exactly **3,410,103 encoded bytes**, SHA-256
+`ab35502efa2367b227dc65f9d7140e15c1cb0e3ba982b4f1953ff9292b1a6d7b`, across the production restart.
+The actual deployed compiler also completes and fully validates the retained-input **30-day / all
+eleven sections** request in **7,387 ms**, without POST/publication or replacing that saved slot.
+This is generation and preservation proof, not a newly saved production 30-day receipt.
+
+A fresh post-deployment read-only probe at **14:02 UTC** proves the retained **3.16.19 / f2f1a0ed**
+image can still read the current format-2 installation, with semantic hash
+`f266b6ef2a505bb27ca135022ecc5b1eec106c364b4285a908ac8c31ab38f268`. Rollback is **not activated**;
+its separate approval/recovery safeguards remain required. Private operational artifacts preserve
+image identities, environment hashes/preimage, mounts, review provenance and verification records.
+
+### Owner checks and remaining limitations
+
+1. Download the current saved report first if an independent copy is wanted; a successful generation
+   replaces the one latest slot, and derived reports remain excluded from backup/restore.
+2. On the Owner's normal device/browser, generate a **30-day, all-eleven-section** report. Confirm
+   authoritative saved completion and download the complete Markdown.
+3. Close and reopen Reports in an independent browser/session; reload the same saved report and
+   confirm its selection and exact downloaded content without another generation request.
+4. Repeat the **365-day, all-eleven-section** acceptance separately. If a response is uncertain, check
+   the saved report/progress first rather than replaying POST automatically.
+
+These are physical Owner checks, not claims of completed device or optional Keeper AI acceptance.
+No frame-evidence, provider, sensor/hardware, schema, data-repair, backup-policy or namespace cutover
+hold is lifted. The earlier intermittent native recovery-test refusal remains unclassified, although
+its instrumented corpus and both final full gates pass; bounded fixture diagnostics are retained.
+
+Platform follow-ups remain explicit: Antigravity vault ownership failures block specialist startup,
+and replayed completion notices/session restarts complicate orchestration. Official OpenCode and
+OpenChamber remain unmodified; only bounded parent recovery is used. Consider upstream fixes rather
+than provider-chain reordering or a host fork. Publication also reports **22 existing production npm
+advisories, including two critical**; package manifests are unchanged from 3.16.19, and unrelated
+forced dependency upgrades are not included. Dependency remediation needs its own reviewed scope.
