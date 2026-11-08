@@ -9,6 +9,7 @@ const {
   unlinkExportJobFile
 } = require('../../lib/backup-export-jobs');
 const { createRestoreApplyEngine, restoreLegacyPathRewritesFromRequest } = require('../../lib/restore-apply');
+const { writeFileAtomicFromStream } = require('../../lib/atomic-write');
 const {
   resolveRestoreStagingDir,
   assertRestoreStagingDirSafe,
@@ -30,6 +31,7 @@ const {
 } = require('../../lib/restore-jobs');
 const { registerRestoreJobRoutes } = require('../../lib/restore-job-routes');
 const { classifyRestoreManifest, buildProtectedRestorePreview } = require('../../lib/restore-protected-preview');
+const { sweepRestoreAttempts } = require('../../lib/restore-job-attempts');
 
 function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
   const {
@@ -57,6 +59,8 @@ function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
   assertRestoreStagingDirSafe(restoreStagingDir, notesDir);
   ensureRestoreStagingDir(restoreStagingDir);
   assertRestoreStagingDirSafe(restoreStagingDir, notesDir);
+  const attemptCleanup = sweepRestoreAttempts(restoreStagingDir, fs);
+  if (!attemptCleanup.cleanupComplete) deps.logger?.error('[backup/restore/jobs] Uncertain operation staging retained for review.');
   const parseRestoreJobUpload = providedParseRestoreJobUpload || createRestoreJobUploadMiddleware({ stagingDir: restoreStagingDir, runtimeLifecycle: deps.runtimeLifecycle });
   const restoreApplyEngine = createRestoreApplyEngine({
     readZipEntryBuffer,
@@ -69,6 +73,7 @@ function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
     assertNoSymlinkPathComponents,
     assertNotAuthProtectedPath,
     writeFileAtomic,
+    writeFileAtomicFromStream: deps.writeFileAtomicFromStream || ((file, readable, opts) => writeFileAtomicFromStream(fs, file, readable, opts)),
     generateBaselineMarkdown,
     installationTimezone,
     fs,
@@ -92,7 +97,7 @@ function initializeRestoreJobsInfrastructure(deps, { notesDir }) {
 function attachRestoreJobRoutes(router, deps, restoreState) {
   const { fs, crypto, notesDir, registryFile, buildRestorePreview, readBackupManifest, loadRegistry, saveRegistry, mutateRegistryDurably, getRegistryTerrariums, getTerrariumPathsStrict, cameraConfigurationValidation, RestorePreviewError, logger, env, setIntervalFn, nowFn, installationTimezone, evergreenCutover, protectedResidentProfileGroup, generateBaselineMarkdown, persistBaseline, protectedRestoreApply, protectedRestoreFault } = deps;
   const { restoreStagingDir, parseRestoreJobUpload, restoreApplyEngine, restoreJobs, restoreLockState } = restoreState;
-  const { cleanupRestoreJobs, restoreJobCleanupTimer, restoreApplyInFlight } = registerRestoreJobRoutes(router, {
+  const { cleanupRestoreJobs, restoreJobCleanupTimer, restoreApplyInFlight, restoreOperationInFlight } = registerRestoreJobRoutes(router, {
     runtimeLifecycle: deps.runtimeLifecycle,
     clearIntervalFn: deps.clearIntervalFn,
     beforeMutation: () => router.onRestoreMutation?.(),
@@ -154,6 +159,7 @@ function attachRestoreJobRoutes(router, deps, restoreState) {
   router.restoreJobCleanupTimer = restoreJobCleanupTimer;
   router.restoreStagingDir = restoreStagingDir;
   router.restoreApplyInFlight = restoreApplyInFlight;
+  router.restoreOperationInFlight = restoreOperationInFlight;
   router.restoreBlocked = () => {
     if (restoreLockState.activeJobId || restoreApplyInFlight.size ||
         [...restoreJobs.values()].some(job => ['applying', 'interrupted', 'aborting'].includes(job.status))) return true;

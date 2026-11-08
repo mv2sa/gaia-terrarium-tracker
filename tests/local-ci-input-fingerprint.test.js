@@ -14,12 +14,16 @@ const input = (id, file, kind = 'file', exclusions) => ({ id, path: file, kind, 
 const capture = (inputs, options = {}) => fingerprintInputs({ inputs, allowedRoots: [a, b], ...options });
 test('stable order, logical identities, content and modes determine digest, not capture timestamps', () => {
   fs.writeFileSync(path.join(a, 'z'), 'z'); fs.writeFileSync(path.join(a, 'x'), 'x');
+  fs.chmodSync(path.join(a, 'x'), 0o644);
+  expect(fs.statSync(path.join(a, 'x')).mode & 0o777).toBe(0o644);
   const inputs = [input('tree', a, 'tree'), input('alias', path.join(a, 'x'))];
   const one = capture(inputs);
   expect(capture([...inputs].reverse())).toEqual(one);
   fs.utimesSync(path.join(a, 'x'), new Date(0), new Date(0)); expect(capture(inputs)).toEqual(one);
   expect(capture([input('renamed', a, 'tree')]).digest).not.toBe(one.digest);
-  fs.chmodSync(path.join(a, 'x'), 0o600); expect(capture(inputs).digest).not.toBe(one.digest);
+  fs.chmodSync(path.join(a, 'x'), 0o600);
+  expect(fs.statSync(path.join(a, 'x')).mode & 0o777).toBe(0o600);
+  expect(capture(inputs).digest).not.toBe(one.digest);
 });
 test('synthetic writer, reader, and effect trace volatility without dropping qualified inputs', () => {
   const policy = path.join(a, 'nss-policy.json'), writer = path.join(a, 'writer.js');

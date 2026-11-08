@@ -168,7 +168,8 @@ const CONTINUITY_FILES = Object.freeze(['pilot-file-continuity.js', 'file-contin
   'pilot-component-bootstrap-continuity.js', 'pilot-component-authority-continuity.js',
   'pilot-component-authority-continuity-bridge.js', 'pilot-file-continuity-operation.js', 'pilot-file-continuity-noops.js',
   'pilot-component-seed-files.js', 'pilot-component-bootstrap-verify.js', '../../../lib/services/keeper-continuity.js',
-  '../../../lib/keeper-continuity-schema.js', '../../../lib/atomic-write.js', '../../../lib/fs-mutation-lock.js']);
+  '../../../lib/keeper-continuity-schema.js', '../../../lib/atomic-write.js', '../../../lib/fs-mutation-lock.js',
+  '../../../lib/atomic-write-stream.js']);
 const BIRTH_FILES = Object.freeze(['pilot-component-authority-birth.js', 'pilot-component-authority-birth-bridge.js',
   'pilot-file-cohort-preference.js', 'pilot-file-cohort-workflow-gates.js', 'pilot-file-cohort-care-entries.js',
   'pilot-file-cohort-members.js', 'pilot-component-authority-session.js', 'pilot-component-authority-crypto.js',
@@ -194,7 +195,8 @@ const RESERVED_FILES = Object.freeze(['pilot-file-continuity-reserved.js', 'pilo
   'file-journal.js', 'pilot-component-authority-process.js', 'pilot-component-authority-proof.js',
   'pilot-file-continuity.js', 'pilot-component-authority-continuity.js',
   'pilot-component-authority-continuity-bridge.js', '../../../lib/services/keeper-continuity.js',
-  '../../../lib/keeper-continuity-schema.js', '../../../lib/atomic-write.js', '../../../lib/fs-mutation-lock.js']);
+  '../../../lib/keeper-continuity-schema.js', '../../../lib/atomic-write.js', '../../../lib/fs-mutation-lock.js',
+  '../../../lib/atomic-write-stream.js']);
 const AUTH_FILES = Object.freeze(['pilot-auth-outbox.js', 'pilot-auth-custody.js', 'pilot-auth-factory.js',
   'pilot-component-authority-session.js', 'pilot-component-authority-crypto.js',
   'pilot-auth-recovery.js', 'pilot-auth-source-binding.js', 'pilot-auth-recovery-authorization.js',

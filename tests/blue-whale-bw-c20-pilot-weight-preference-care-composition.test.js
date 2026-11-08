@@ -59,6 +59,8 @@ const LEGACY_INVENTORY_HASHES = Object.freeze({
   v10: '1cf88d514f05cf1709e49dafd86daf93f55fd971b4005f20edc385e3e67514c3'
 });
 const executableSuffixExpectations = require('./fixtures/bw-c20-care-executable-suffix-expected.json');
+const historicalSourceContracts = require('./fixtures/bw-c20-source-contract-e590.json');
+const currentSourceSuffix = require('./fixtures/bw-c20-care-executable-suffix-current.json');
 
 describe('BW-C20 v11 native care ticket and preference composition', () => {
   let scratchRoot;
@@ -239,7 +241,17 @@ describe('BW-C20 v11 native care ticket and preference composition', () => {
         lengthEnabled: true, lengthPreferenceEnabled: true }
     };
     for (const [selection, options] of Object.entries(legacyOptions)) {
-      const inventory = sourceContractInventory(options);
+      const inventory = historicalSourceContracts.selections[selection].inventory;
+      const currentInventory = sourceContractInventory(options);
+      expect(Object.keys(currentInventory)).toEqual(Object.keys(inventory));
+      for (const [category, files] of Object.entries(currentInventory)) {
+        const approved = currentSourceSuffix.selectionCategories[selection][category];
+        const descendant = currentSourceSuffix.approvedDescendant.relativePath;
+        expect(approved ? files.filter(file => file !== descendant) : files).toEqual(inventory[category]);
+        expect(files.filter(file => file === descendant)).toHaveLength(approved ? 1 : 0);
+        expect(crypto.createHash('sha256').update(JSON.stringify(files)).digest('hex'))
+          .toBe(approved ? approved.currentSha256 : crypto.createHash('sha256').update(JSON.stringify(inventory[category])).digest('hex'));
+      }
       const canonical = Object.fromEntries(Object.entries(inventory).sort(([a], [b]) => a.localeCompare(b))
         .map(([name, files]) => [name, [...files].filter(file => {
           if (name !== 'care') return true;

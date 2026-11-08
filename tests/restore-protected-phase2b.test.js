@@ -534,7 +534,13 @@ describe('EV-02 Phase 2b concrete transaction', () => {
 
 describe('EV-02 Phase 2b route safety', () => {
   const fixtures = createRoutesBackupFixtures('temp_routes_ev02_phase2b');
-  beforeEach(() => fixtures.resetFixtures());
+  let plainFixture;
+  beforeEach(async () => {
+    fixtures.resetFixtures();
+    // Keep route-state fault probes behind valid archive admission. A literal
+    // non-ZIP placeholder would stop at the parser rather than the intended guard.
+    plainFixture = await fixtures.archiveFor({ files: [], terrariums: [] });
+  });
   afterAll(() => fixtures.cleanTestDir());
 
   test('protected re-preview replays the frozen public preview without replacing plan or sidecar', async () => {
@@ -545,8 +551,9 @@ describe('EV-02 Phase 2b route safety', () => {
     const job = { id: 'frozen-job', status: 'previewed', sha256: 'a'.repeat(64), size: 1, createdAt: 1, previewedAt: 2,
       filesWritten: [], protectedPlan: fakePlan, protectedPublicPreview: fakePreview };
     router.restoreJobs.set(job.id, job);
-    const paths = restoreJobPaths(router.restoreStagingDir, job.id); fs.writeFileSync(paths.uploadPath, 'x');
-    job.sha256 = sha256Hex(Buffer.from('x')); fakePlan.archive_sha256 = job.sha256; fakePreview.confirmation_hash = job.sha256;
+    const paths = restoreJobPaths(router.restoreStagingDir, job.id); fs.writeFileSync(paths.uploadPath, plainFixture.buffer);
+    job.sha256 = plainFixture.sha256; job.size = plainFixture.buffer.length;
+    fakePlan.archive_sha256 = job.sha256; fakePreview.confirmation_hash = job.sha256;
     const before = JSON.stringify(job.protectedPlan);
     const response = await client.post(`/api/backup/restore/jobs/${job.id}/preview`).send({});
     expect(response.status).toBe(200); expect(response.body.preview).toEqual(fakePreview);
@@ -585,10 +592,10 @@ describe('EV-02 Phase 2b route safety', () => {
   test('protected route rejects invalid mode, missing sidecar plan, preflight tamper, and abort cleanup failure safely', async () => {
     const { client, router } = fixtures.mountedBackup();
     const uploadPathFor = id => restoreJobPaths(router.restoreStagingDir, id).uploadPath;
-    const base = { status: 'previewed', sha256: sha256Hex(Buffer.from('x')), size: 1, createdAt: 1, previewedAt: 2, filesWritten: [] };
+    const base = { status: 'previewed', sha256: plainFixture.sha256, size: plainFixture.buffer.length, createdAt: 1, previewedAt: 2, filesWritten: [] };
 
     const invalidMode = { ...base, id: 'mode-job', protectedPlan: { archive_scope: 'protected_resident_profile', archive_sha256: base.sha256 } };
-    router.restoreJobs.set(invalidMode.id, invalidMode); fs.writeFileSync(uploadPathFor(invalidMode.id), 'x');
+    router.restoreJobs.set(invalidMode.id, invalidMode); fs.writeFileSync(uploadPathFor(invalidMode.id), plainFixture.buffer);
     expect((await client.post(`/api/backup/restore/jobs/${invalidMode.id}/apply`).send({ sha256: base.sha256, mode: 'overwrite' }))).toMatchObject({ status: 400 });
 
     // Planless protected bytes are rejected before lock acquisition.
@@ -601,7 +608,7 @@ describe('EV-02 Phase 2b route safety', () => {
 
     const tampered = { ...base, id: 'tampered-job', protectedPlan: { version: 1, archive_scope: 'protected_resident_profile',
       archive_sha256: base.sha256, plan_hash: 'bad', subject: { terrarium_id: 'forest', resident_id: 'fern' } }, protectedSidecar: { name: 'missing', files: {} } };
-    router.restoreJobs.set(tampered.id, tampered); fs.writeFileSync(uploadPathFor(tampered.id), 'x');
+    router.restoreJobs.set(tampered.id, tampered); fs.writeFileSync(uploadPathFor(tampered.id), plainFixture.buffer);
     expect((await client.post(`/api/backup/restore/jobs/${tampered.id}/apply`).send({ sha256: base.sha256, mode: 'additive' }))).toMatchObject({ status: 409 });
   });
 
@@ -614,9 +621,11 @@ describe('EV-02 Phase 2b route safety', () => {
     const unsupported = makeJob('unsupported'); router.restoreJobs.set(unsupported.id, unsupported); fs.writeFileSync(restoreJobPaths(router.restoreStagingDir, unsupported.id).uploadPath, archive.buffer);
     expect((await client.post(`/api/backup/restore/jobs/${unsupported.id}/apply`).send({ sha256: baseHash, mode: 'additive' }))).toMatchObject({ status: 409 });
 
-    const locked = makeJob('locked'); router.restoreJobs.set(locked.id, locked); fs.writeFileSync(restoreJobPaths(router.restoreStagingDir, locked.id).uploadPath, 'x'); locked.sha256 = sha256Hex(Buffer.from('x'));
+    const locked = makeJob('locked', { sha256: plainFixture.sha256, size: plainFixture.buffer.length });
+    router.restoreJobs.set(locked.id, locked); fs.writeFileSync(restoreJobPaths(router.restoreStagingDir, locked.id).uploadPath, plainFixture.buffer);
     router.restoreLockState.activeJobId = 'other-job';
-    expect((await client.post(`/api/backup/restore/jobs/${locked.id}/apply`).send({ sha256: locked.sha256, mode: 'additive' }))).toMatchObject({ status: 409 });
+    expect((await client.post(`/api/backup/restore/jobs/${locked.id}/apply`).send({ sha256: locked.sha256, mode: 'additive' })))
+      .toMatchObject({ status: 409, body: { code: 'RESTORE_LOCKED' } });
     router.restoreLockState.activeJobId = null;
   });
 
@@ -673,19 +682,20 @@ describe('EV-02 Phase 2b route safety', () => {
       crypto: { randomUUID: () => '00000000-0000-4000-8000-000000000099', randomBytes: () => Buffer.alloc(24, 7) },
       protectedRestoreApply
     });
-    const makeJob = id => ({ id, status: 'previewed', sha256: sha256Hex(Buffer.from('x')), size: 1, createdAt: 1,
+    const makeJob = id => ({ id, status: 'previewed', sha256: plainFixture.sha256, size: plainFixture.buffer.length, createdAt: 1,
       previewedAt: 2, filesWritten: [], protectedPlan: { version: 1, archive_scope: 'protected_resident_profile',
-        archive_sha256: sha256Hex(Buffer.from('x')), plan_hash: 'b'.repeat(64), subject: { terrarium_id: 'forest', resident_id: 'fern' } },
+        archive_sha256: plainFixture.sha256, plan_hash: 'b'.repeat(64), subject: { terrarium_id: 'forest', resident_id: 'fern' } },
       protectedSidecar: { name: `restore-protected-${id}.d`, files: {} } });
     const install = id => {
       const job = makeJob(id); router.restoreJobs.set(id, job);
-      fs.writeFileSync(restoreJobPaths(router.restoreStagingDir, id).uploadPath, 'x');
+      fs.writeFileSync(restoreJobPaths(router.restoreStagingDir, id).uploadPath, plainFixture.buffer);
       return job;
     };
 
     let job = install('preflight-failure');
     let response = await client.post(`/api/backup/restore/jobs/${job.id}/apply`).send({ sha256: job.sha256, mode: 'additive' });
     expect(response).toMatchObject({ status: 409, body: { code: 'RESTORE_PROTECTED_SIDECAR_MISMATCH' } });
+    expect(protectedRestoreApply.preflight).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(response.body)).not.toContain('/private');
 
     behavior = 'apply'; job = install('archive-mismatch'); job.protectedPlan.archive_sha256 = '0'.repeat(64);

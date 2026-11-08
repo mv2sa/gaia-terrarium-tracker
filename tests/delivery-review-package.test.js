@@ -364,6 +364,8 @@ describe('delivery review-package', () => {
 
   test('refuses unsafe workspace mode permissions or unsafe file permissions', () => {
     fs.mkdirSync(workspaceDir, 0o777);
+    fs.chmodSync(workspaceDir, 0o777);
+    expect(fs.statSync(workspaceDir).mode & 0o777).toBe(0o777);
     expect(() => packageReview({
       workspace: workspaceDir,
       terminalMessageFile: exportFile,
@@ -373,7 +375,9 @@ describe('delivery review-package', () => {
     })).toThrow(/DELIVERY_INPUT/);
 
     fs.chmodSync(workspaceDir, 0o700);
+    expect(fs.statSync(workspaceDir).mode & 0o777).toBe(0o700);
     fs.chmodSync(exportFile, 0o666);
+    expect(fs.statSync(exportFile).mode & 0o777).toBe(0o666);
     expect(() => packageReview({
       workspace: workspaceDir,
       terminalMessageFile: exportFile,

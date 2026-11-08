@@ -28,7 +28,14 @@ const GIT_ENV = Object.freeze({
 
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 
-function tempRoot() {
+function tempRoot(rootParent) {
+  if (rootParent !== undefined) {
+    const { assertOwnedFixtureParent } = require('./delivery-project-closeout-v2-isolation');
+    assertOwnedFixtureParent(rootParent);
+    const directory = fs.mkdtempSync(path.join(rootParent, 'local-ci-snapshot-test-'));
+    fs.chmodSync(directory, 0o700);
+    return directory;
+  }
   // Nested snapshots must not inherit the outer checkout's installed dependencies.
   // The fixture owns and removes this existing helper's freshly private directory.
   return snapshotFixtureDirectory().directory;
@@ -136,9 +143,10 @@ function trackerText() {
 async function createProjectCloseoutFixture({
   sourceRoot = path.resolve(__dirname, '../..'),
   registerHistoricalAnchor = true,
-  sourceFiles
+  sourceFiles,
+  rootParent
 } = {}) {
-  const rootDir = tempRoot();
+  const rootDir = tempRoot(rootParent);
   const repoDir = path.join(rootDir, 'repo');
   fs.mkdirSync(repoDir, { mode: 0o700 });
   copyWorkingTree(sourceRoot, repoDir, sourceFiles);
