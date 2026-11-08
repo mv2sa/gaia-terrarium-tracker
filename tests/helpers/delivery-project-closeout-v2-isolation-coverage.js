@@ -5,6 +5,10 @@ const path = require('path');
 const vm = require('vm');
 const { createRequire } = require('module');
 const { isDeepStrictEqual } = require('util');
+const { EXPANDED_COVERAGE_GLOBS } = require('../../scripts/local-ci/node-coverage');
+const { coverageInventory } = require('../../scripts/local-ci/node-coverage-inventory');
+const { ELIGIBLE_FILE, LOADED_FILE, MAX_MANIFEST_BYTES, SCENARIOS, readPrivateBytes } =
+  require('./delivery-project-closeout-v2-isolation-admission');
 
 const MAX_COVERAGE_BYTES = 128 * 1024 * 1024;
 const MAX_COVERAGE_FILES = 10000;
@@ -39,8 +43,8 @@ function packageIdentity(jestRequire, root, name) {
   throw new Error('Owned Babel transform package identity is unavailable.');
 }
 
-async function createBabelExpectedMapProvider({ sourceRoot, jestBin, childArgs, ownedRoot,
-  execPath, babelEnvSha256, fsImpl = fs } = {}) {
+async function createBabelExpectedMapProvider({ sourceRoot, jestBin, childArgs, ownedRoot, scenarioId,
+  sourceEntries, execPath, babelEnvSha256, fsImpl = fs } = {}) {
   if (!safePath(sourceRoot) || fsImpl.realpathSync(sourceRoot) !== sourceRoot ||
       !safePath(jestBin) || fsImpl.realpathSync(jestBin) !== jestBin ||
       !safePath(ownedRoot) || !Array.isArray(childArgs) ||
@@ -56,20 +60,40 @@ async function createBabelExpectedMapProvider({ sourceRoot, jestBin, childArgs, 
   const cacheDirectory = path.join(ownedRoot, 'jest-cache');
   if (projectConfig.rootDir !== sourceRoot || projectConfig.cacheDirectory !== cacheDirectory ||
       globalConfig.rootDir !== sourceRoot || globalConfig.coverageProvider !== 'babel' ||
+      globalConfig.testResultsProcessor !== path.join(sourceRoot, 'tests/helpers/delivery-project-closeout-v2-isolation-result-processor.js') ||
       globalConfig.collectCoverage !== true || !Array.isArray(globalConfig.collectCoverageFrom) ||
-      JSON.stringify(globalConfig.collectCoverageFrom) !== JSON.stringify(require('../../scripts/local-ci/node-coverage').EXPANDED_COVERAGE_GLOBS) ||
+      globalConfig.collectCoverageFrom.length !== 0 ||
       globalConfig.coverageDirectory !== path.join(ownedRoot, 'coverage')) {
     throw new Error('Owned Babel coverage configuration differs from the native child.');
   }
+  const eligibleFiles = coverageInventory(sourceRoot, fsImpl, { configs: [projectConfig],
+    globalConfig: { ...globalConfig, collectCoverageFrom: [...EXPANDED_COVERAGE_GLOBS] } }, jestBin);
+  if (!Array.isArray(sourceEntries)) throw new Error('Owned full-inventory source identity is unavailable.');
+  const sourceByPath = new Map(sourceEntries.map(entry => [entry.path, entry]));
+  const eligibleManifest = eligibleFiles.map(file => {
+    const source = sourceByPath.get(file);
+    if (!source || !/^[a-f0-9]{64}$/.test(source.sha256 || '')) throw new Error('Owned eligible source SHA is unavailable.');
+    return { path: file, sha256: source.sha256 };
+  });
+  if (!eligibleManifest.length || eligibleManifest.length !== eligibleFiles.length ||
+      eligibleManifest.some((entry, index) => entry.path !== eligibleFiles[index])) {
+    throw new Error('Owned eligible source manifest is malformed.');
+  }
+  if (!SCENARIOS[scenarioId]) throw new Error('Owned coverage scenario is invalid.');
+  const eligibleManifestBytes = Buffer.from(`${JSON.stringify({ version: 1, scenarioId, entries: eligibleManifest })}\n`);
+  const eligibleManifestSha256 = sha256(eligibleManifestBytes);
   const versionNames = ['jest-cli', 'jest-config', '@jest/transform', 'babel-jest', '@babel/core',
     'babel-plugin-istanbul', 'istanbul-lib-instrument'];
   const versions = Object.fromEntries(versionNames.map(name => [name, packageIdentity(jestRequire, sourceRoot, name)]));
-  const configString = JSON.stringify({ projectConfig, globalConfig });
+  const configString = JSON.stringify({ projectConfig, globalConfig,
+    parentEligibility: { collectCoverageFrom: EXPANDED_COVERAGE_GLOBS, eligibleSourceCount: eligibleFiles.length,
+      eligibleManifestSha256 } });
   const configStringSha256 = sha256(configString);
   const normalizedConfig = JSON.stringify({ configStringSha256, argv, versions,
     execPath, nodeVersion: process.version, babelEnvSha256, instrumentationMode: 'babel-instrumented-v1' });
   const binding = { mode: 'babel-instrumented-v1', configSha256: sha256(normalizedConfig), configStringSha256,
-    nodeVersion: process.version, execPath, babelEnvSha256, versions };
+    nodeVersion: process.version, execPath, babelEnvSha256, eligibleManifestSha256,
+    eligibleSourceCount: eligibleManifest.length, versions };
   const { createScriptTransformer } = jestRequire('@jest/transform');
   const { readInitialCoverage } = jestRequire('istanbul-lib-instrument');
   const cacheFS = new Map();
@@ -98,8 +122,11 @@ async function createBabelExpectedMapProvider({ sourceRoot, jestBin, childArgs, 
         throw new Error('Owned Babel transform package changed.');
       }
     }
+    const currentFiles = coverageInventory(sourceRoot, fsImpl, { configs: [projectConfig],
+      globalConfig: { ...globalConfig, collectCoverageFrom: [...EXPANDED_COVERAGE_GLOBS] } }, jestBin);
+    if (JSON.stringify(currentFiles) !== JSON.stringify(eligibleFiles)) throw new Error('Owned eligible source inventory changed.');
   }
-  return { binding, expectedFor, assertCurrent };
+  return { binding, expectedFor, assertCurrent, eligibleManifest, eligibleManifestBytes };
 }
 
 function readCoverageFile(coveragePath) {
@@ -140,6 +167,51 @@ function readCoverageFile(coveragePath) {
   return map;
 }
 
+function parseBoundManifest(file, root, expectedHash, maxBytes = MAX_MANIFEST_BYTES, fsImpl = fs) {
+  const bytes = readPrivateBytes(file, { expectedRoot: root, maxBytes, fsImpl });
+  let document;
+  try { document = JSON.parse(bytes.toString('utf8')); }
+  catch (_) { throw new Error('Owned coverage manifest is malformed.'); }
+  if (!Buffer.from(`${JSON.stringify(document)}\n`).equals(bytes) || sha256(bytes) !== expectedHash) {
+    throw new Error('Owned coverage manifest digest differs.');
+  }
+  return document;
+}
+
+function validManifestEntries(document, expectedCount, permitted) {
+  if (!isRecord(document) || Object.keys(document).sort().join(',') !== 'entries,scenarioId,version' ||
+      document.version !== 1 || typeof document.scenarioId !== 'string' || !Array.isArray(document.entries) ||
+      document.entries.length !== expectedCount) throw new Error('Owned coverage manifest shape is invalid.');
+  const result = new Map();
+  let prior = '';
+  for (const entry of document.entries) {
+    if (!isRecord(entry) || Object.keys(entry).sort().join(',') !== 'path,sha256' ||
+        typeof entry.path !== 'string' || path.isAbsolute(entry.path) || entry.path.includes('\\') ||
+        entry.path.split('/').some(part => !part || part === '.' || part === '..' || part === '.git') ||
+        prior && entry.path <= prior || !/^[a-f0-9]{64}$/.test(entry.sha256 || '') ||
+        permitted && permitted.get(entry.path) !== entry.sha256) throw new Error('Owned coverage manifest entry is invalid.');
+    prior = entry.path;
+    result.set(entry.path, entry.sha256);
+  }
+  return result;
+}
+
+function readEligibleManifest(root, scenarioId, binding, fsImpl = fs) {
+  const document = parseBoundManifest(path.join(root, ELIGIBLE_FILE), root,
+    binding.eligibleManifestSha256, MAX_MANIFEST_BYTES, fsImpl);
+  if (document.scenarioId !== scenarioId) throw new Error('Owned eligible manifest scenario differs.');
+  return validManifestEntries(document, binding.eligibleSourceCount);
+}
+
+function readLoadedManifest(root, scenarioId, eligible, completion, fsImpl = fs) {
+  if (!completion || !Number.isSafeInteger(completion.loadedCount) || completion.loadedCount < 0 ||
+      !/^[a-f0-9]{64}$/.test(completion.loadedSha256 || '')) throw new Error('Owned loaded manifest completion binding is invalid.');
+  const document = parseBoundManifest(path.join(root, LOADED_FILE), root,
+    completion.loadedSha256, MAX_MANIFEST_BYTES, fsImpl);
+  if (document.scenarioId !== scenarioId) throw new Error('Owned loaded manifest scenario differs.');
+  return validManifestEntries(document, completion.loadedCount, eligible);
+}
+
 function validateLocation(value) {
   if (!isRecord(value) || !exactKeys(value, ['start', 'end'])) return false;
   const point = item => isRecord(item) && exactKeys(item, ['line', 'column']) &&
@@ -155,6 +227,35 @@ function locationWithinSource(value, lines) {
     if (point.line > lines.length || point.column > lines[point.line - 1].length) return false;
   }
   return true;
+}
+
+function exactOwnKeys(value, names) {
+  try {
+    if (!isRecord(value)) return false;
+    const keys = Reflect.ownKeys(value);
+    return keys.length === names.length && keys.every(key => typeof key === 'string') &&
+      keys.sort().join('\0') === [...names].sort().join('\0');
+  } catch (_) { return false; }
+}
+
+function hasUndefinedPosition(point) {
+  try {
+    if (!exactOwnKeys(point, ['line', 'column'])) return false;
+    return ['line', 'column'].every(key => {
+      const descriptor = Object.getOwnPropertyDescriptor(point, key);
+      return descriptor && Object.hasOwn(descriptor, 'value') && descriptor.enumerable && descriptor.value === undefined;
+    });
+  } catch (_) { return false; }
+}
+
+function isImplicitLocationShape(value) {
+  try {
+    if (!exactOwnKeys(value, ['start', 'end'])) return false;
+    const descriptors = ['start', 'end'].map(key => Object.getOwnPropertyDescriptor(value, key));
+    if (descriptors.some(descriptor => !descriptor || !Object.hasOwn(descriptor, 'value') || !descriptor.enumerable)) return false;
+    const points = descriptors.map(descriptor => descriptor.value);
+    return points.every(point => exactOwnKeys(point, [])) || points.every(hasUndefinedPosition);
+  } catch (_) { return false; }
 }
 
 function validateEntry(entry, file, sourceText) {
@@ -187,9 +288,9 @@ function validateEntry(entry, file, sourceText) {
             !isRecord(mapped) || typeof mapped.type !== 'string' || mapped.type.length > 32 ||
             !locationWithinSource(mapped.loc, lines) || !Array.isArray(mapped.locations) || mapped.locations.length !== value.length ||
             value.some(count => !safeInteger(count)) || mapped.locations.some(location =>
-              !locationWithinSource(location, lines) && !(isRecord(location) && exactKeys(location, ['start', 'end']) &&
-                isRecord(location.start) && isRecord(location.end) && !Object.keys(location.start).length &&
-                !Object.keys(location.end).length))) throw new Error('Owned child branch counter is invalid.');
+              !locationWithinSource(location, lines) && !isImplicitLocationShape(location))) {
+          throw new Error('Owned child branch counter is invalid.');
+        }
       }
     }
   }
@@ -248,12 +349,14 @@ function expectedEntryMatches(entry, file, sourceText, expectedMapProvider) {
   }
 }
 
-function prepareMerge({ outerCoverage, childCoverage, root, sourceManifest, expectedMapProvider }) {
+function prepareMerge({ outerCoverage, childCoverage, root, sourceManifest, eligibleManifest,
+  loadedManifest, expectedMapProvider }) {
   if (!isRecord(outerCoverage) || !isRecord(childCoverage) || !(sourceManifest instanceof Map) ||
-      !safePath(root) || fs.realpathSync(root) !== root || Object.keys(childCoverage).length > MAX_COVERAGE_FILES) {
+      !(eligibleManifest instanceof Map) || !(loadedManifest instanceof Map) || !safePath(root) ||
+      fs.realpathSync(root) !== root || Object.keys(childCoverage).length > MAX_COVERAGE_FILES) {
     throw new Error('Owned coverage merge context is invalid.');
   }
-  const plans = [], seen = new Set();
+  const plans = [], seen = new Set(), childEligible = new Map();
   for (const [key, entry] of Object.entries(childCoverage)) {
     if (!safePath(key) || !isRecord(entry) || !safePath(entry.path)) throw new Error('Owned child coverage path is malformed.');
     const resolvedKey = path.resolve(root, key), resolvedPath = path.resolve(root, entry.path);
@@ -261,6 +364,13 @@ function prepareMerge({ outerCoverage, childCoverage, root, sourceManifest, expe
     seen.add(resolvedPath);
     const sourceText = validateCoveragePath(resolvedPath, root, sourceManifest);
     validateEntry(entry, resolvedPath, sourceText);
+    const relative = path.relative(root, resolvedPath).split(path.sep).join('/');
+    if (!eligibleManifest.has(relative)) continue;
+    const expectedSha = eligibleManifest.get(relative);
+    if (expectedSha !== sourceManifest.get(relative)?.sha256 || loadedManifest.get(relative) !== expectedSha) {
+      throw new Error('Owned eligible coverage and loaded-source inventories differ.');
+    }
+    childEligible.set(relative, expectedSha);
     const current = outerCoverage[resolvedPath];
     if (current === undefined) {
       expectedEntryMatches(entry, resolvedPath, sourceText, expectedMapProvider);
@@ -289,6 +399,10 @@ function prepareMerge({ outerCoverage, childCoverage, root, sourceManifest, expe
       additions.b[id] = values.map((value, index) => sum(current.b[id][index], value));
     }
     plans.push({ absolute: resolvedPath, current, additions });
+  }
+  if (childEligible.size !== loadedManifest.size || [...loadedManifest].some(([file, hash]) =>
+    childEligible.get(file) !== hash || eligibleManifest.get(file) !== hash)) {
+    throw new Error('Owned loaded-source and coverage artifact key sets differ.');
   }
   return plans;
 }
@@ -325,4 +439,5 @@ function manifestFromEntries(entries) {
   return manifest;
 }
 
-module.exports = { readCoverageFile, mergeExecutedCoverage, manifestFromEntries, createBabelExpectedMapProvider };
+module.exports = { readCoverageFile, mergeExecutedCoverage, manifestFromEntries, createBabelExpectedMapProvider,
+  readEligibleManifest, readLoadedManifest };

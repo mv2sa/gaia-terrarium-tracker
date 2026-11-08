@@ -1,13 +1,25 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { spawn } = require('child_process');
 const { snapshotFixtureDirectory } = require('./local-ci-snapshot-fixture');
-const admission = require('./delivery-project-closeout-v2-isolation-admission');
-const childApi = require('./delivery-project-closeout-v2-isolation-child');
-const coverageApi = require('./delivery-project-closeout-v2-isolation-coverage');
+const {
+  ADMISSION_ENV, ADMISSION_FILE, CACHE_DIRECTORY, CAPTURED_EXEC_PATH, COVERAGE_DIRECTORY, ELIGIBLE_FILE,
+  INTERNAL_MARKER, JEST_CONFIG_FILE, MARKER_ENV, PHASES: ADMISSION_PHASES, PROCESSOR_RELATIVE,
+  SCENARIOS, SOURCE_RELATIVE, assertOutsideSourceAndTmp, assertOwnedFixtureParent, bootIdentity,
+  captureSourceIdentity, createPrivateJestConfig, expectedJestArguments, isRecord, makeAdmission,
+  makeChildEnvironment, readPrivateBytes, readScenarioAdmission, resolveJestBinary, safePath,
+  scenarioFor, testNamePattern, validateAdmissionContext, validateAdmissionShape, validateChildCommand,
+  validateMarkerEnvironment, validatePrivateOwnedRoot, writePrivateFile
+} = require('./delivery-project-closeout-v2-isolation-admission');
+const {
+  COMPLETION_MARKER, FAILURE_CATEGORIES, FAILURE_MARKER, MASK_MARKER, PHASE_MARKER,
+  composeDeliverySupervision, runAdmittedScenario, writeOwnedMask } = require('./delivery-project-closeout-v2-isolation-child');
+const {
+  createBabelExpectedMapProvider, manifestFromEntries, mergeExecutedCoverage, readCoverageFile,
+  readEligibleManifest, readLoadedManifest
+} = require('./delivery-project-closeout-v2-isolation-coverage');
+const { classifiedError, decodeJestOutput, runStage, safeFailureEvidence } = require('./delivery-project-closeout-v2-isolation-validation');
 const supervision = require('../../scripts/local-ci/delivery-supervision');
 
 const WORK_BUDGET_MS = 280000;
@@ -18,7 +30,7 @@ const MAX_WITNESS_BYTES = 64 * 1024;
 const MAX_MARKER_LINE_BYTES = 4096;
 const MAX_BODY_FAILURES = 1;
 const WITNESS_FILE = 'witness.jsonl';
-const PHASES = new Set(admission.PHASES);
+const PHASES = new Set(ADMISSION_PHASES);
 const MASK_NAMES = new Set(['public-set-077', 'public-restore-original',
   'owned-snapshot-set-002', 'owned-snapshot-restore-parent']);
 const BODY_PHASES = new Set(['fixture', 'publicvalidation', 'Husky', 'transport-review']);
@@ -44,7 +56,6 @@ const ORIGINAL_MARKERS = new Map([
 ]);
 
 const monotonicNs = () => process.hrtime.bigint().toString();
-const isRecord = admission.isRecord;
 
 function createDeadline(nowNsImpl = () => process.hrtime.bigint()) {
   const started = nowNsImpl();
@@ -152,7 +163,7 @@ function recordGroupObservation(record, state, deps = {}) {
 }
 
 function preflightOwnedTermination(state, deps = {}) {
-  const identity = deps.identityImpl || supervision.identity, boot = deps.bootIdentityImpl || admission.bootIdentity;
+  const identity = deps.identityImpl || supervision.identity, boot = deps.bootIdentityImpl || bootIdentity;
   const child = state.childIdentity;
   if (!child || !Number.isSafeInteger(child.pid) || child.pid < 2 || child.bootId !== state.parent.bootId) return false;
   const rootGroup = state.groups.get(child.pid);
@@ -176,7 +187,7 @@ function preflightOwnedTermination(state, deps = {}) {
 function captureChildIdentity(state, deps = {}) {
   if (state.childIdentity || !Number.isSafeInteger(state.child?.pid) || state.child.pid < 2) return Boolean(state.childIdentity);
   const identity = (deps.identityImpl || supervision.identity)(state.child.pid);
-  const bootId = (deps.bootIdentityImpl || admission.bootIdentity)();
+  const bootId = (deps.bootIdentityImpl || bootIdentity)();
   if (identity.pid !== state.child.pid || identity.parent !== state.parent.pid || identity.group !== state.child.pid || bootId !== state.parent.bootId ||
       !/^\d+$/.test(identity.start || '')) throw new Error('Owned child process incarnation is invalid.');
   state.childIdentity = { pid: identity.pid, start: identity.start, bootId };
@@ -222,13 +233,13 @@ async function prepareOwnedRun(state, deps, deadline) {
   const fsImpl = deps.fsImpl || fs, sourceRoot = fsImpl.realpathSync(deps.sourceRoot || path.resolve(__dirname, '../..'));
   state.sourceRoot = sourceRoot;
   const rootHandle = (deps.createRoot || snapshotFixtureDirectory)();
-  if (!rootHandle || !admission.safePath(rootHandle.directory)) throw new Error('Owned fixture root was not created.');
+  if (!rootHandle || !safePath(rootHandle.directory)) throw new Error('Owned fixture root was not created.');
   state.root = fsImpl.realpathSync(rootHandle.directory);
-  state.rootIdentity = admission.validatePrivateOwnedRoot(state.root, undefined, fsImpl);
+  state.rootIdentity = validatePrivateOwnedRoot(state.root, undefined, fsImpl);
   state.witness = createWitnessWriter(path.join(state.root, WITNESS_FILE), fsImpl);
-  admission.assertOutsideSourceAndTmp(state.root, sourceRoot, (deps.env || process.env).TMPDIR);
+  assertOutsideSourceAndTmp(state.root, sourceRoot, (deps.env || process.env).TMPDIR);
   assertWorkAvailable(deadline);
-  const source = admission.captureSourceIdentity(sourceRoot,
+  const source = captureSourceIdentity(sourceRoot,
     { sourceIdentityImpl: deps.sourceIdentityImpl || require('../../scripts/local-ci/candidate-inputs').sourceIdentity, fsImpl });
   state.source = source;
   const env = deps.env || process.env;
@@ -236,30 +247,40 @@ async function prepareOwnedRun(state, deps, deadline) {
   if (outerCoverage !== undefined && outerCoverage !== null && !isRecord(outerCoverage)) throw new Error('Outer Istanbul map is malformed.');
   state.outerCoverage = outerCoverage;
   state.coverageEnabled = outerCoverage !== undefined && outerCoverage !== null;
-  state.execPath = deps.execPath || admission.CAPTURED_EXEC_PATH;
-  if (state.execPath !== admission.CAPTURED_EXEC_PATH) throw new Error('Captured Node executable identity differs.');
-  state.jestBin = deps.jestBin || admission.resolveJestBinary(sourceRoot, fsImpl);
-  if (!admission.safePath(state.jestBin) || fsImpl.realpathSync(state.jestBin) !== state.jestBin) {
+  state.execPath = deps.execPath || CAPTURED_EXEC_PATH;
+  if (state.execPath !== CAPTURED_EXEC_PATH) throw new Error('Captured Node executable identity differs.');
+  state.jestBin = deps.jestBin || resolveJestBinary(sourceRoot, fsImpl);
+  if (!safePath(state.jestBin) || fsImpl.realpathSync(state.jestBin) !== state.jestBin) {
     throw new Error('Prepared Jest executable is invalid.');
   }
   const parentIdentity = (deps.identityImpl || supervision.identity)(process.pid);
   state.parent = { pid: parentIdentity.pid, start: parentIdentity.start,
-    bootId: (deps.bootIdentityImpl || admission.bootIdentity)() };
+    bootId: (deps.bootIdentityImpl || bootIdentity)() };
   state.babelEnvSha256 = typeof env.BABEL_ENV === 'string'
     ? crypto.createHash('sha256').update(env.BABEL_ENV).digest('hex') : null;
+  createPrivateDirectory(path.join(state.root, CACHE_DIRECTORY), fsImpl);
+  createPrivateDirectory(path.join(state.root, COVERAGE_DIRECTORY), fsImpl);
+  const jestConfig = await createPrivateJestConfig({ scenarioId: state.scenarioId,
+    sourceRoot, sourcePath: source.sourcePath, ownedRoot: state.root, jestBin: state.jestBin,
+    coverageEnabled: state.coverageEnabled, fsImpl });
+  state.jestConfigSha256 = jestConfig.configSha256;
   if (state.coverageEnabled) {
-    createPrivateDirectory(path.join(state.root, admission.CACHE_DIRECTORY), fsImpl);
-    createPrivateDirectory(path.join(state.root, admission.COVERAGE_DIRECTORY), fsImpl);
-    const partial = { scenarioId: state.scenarioId, sourcePath: source.sourcePath, ownedRoot: state.root, coverageBinding: {} };
-    const args = admission.expectedJestArguments(partial);
-    state.expectedCoverage = await coverageApi.createBabelExpectedMapProvider({ sourceRoot, jestBin: state.jestBin,
-      childArgs: args, ownedRoot: state.root, execPath: state.execPath, babelEnvSha256: state.babelEnvSha256 });
+    const partial = { scenarioId: state.scenarioId, sourceRoot, sourcePath: source.sourcePath,
+      ownedRoot: state.root, coverageBinding: {} };
+    const args = expectedJestArguments(partial);
+    state.expectedCoverage = await createBabelExpectedMapProvider({ sourceRoot, jestBin: state.jestBin,
+      childArgs: args, ownedRoot: state.root, scenarioId: state.scenarioId, sourceEntries: source.entries,
+      execPath: state.execPath, babelEnvSha256: state.babelEnvSha256 });
+    writePrivateFile(path.join(state.root, ELIGIBLE_FILE),
+      state.expectedCoverage.eligibleManifestBytes, 0o600, fsImpl);
+    state.eligibleManifest = state.expectedCoverage.eligibleManifest;
   }
   assertWorkAvailable(deadline);
-  state.admission = admission.makeAdmission({ scenarioId: state.scenarioId, source, root: state.root,
+  state.admission = makeAdmission({ scenarioId: state.scenarioId, source, root: state.root,
     rootIdentity: state.rootIdentity, parent: state.parent, execPath: state.execPath, jestBin: state.jestBin,
+    jestConfigSha256: state.jestConfigSha256,
     coverageBinding: state.expectedCoverage?.binding || null, babelEnvSha256: state.babelEnvSha256 });
-  admission.writePrivateFile(path.join(state.root, admission.ADMISSION_FILE),
+  writePrivateFile(path.join(state.root, ADMISSION_FILE),
     `${JSON.stringify(state.admission)}\n`, 0o600, fsImpl);
   state.witness.append({ kind: 'admission', scenarioId: state.scenarioId,
     sourceSha256: state.admission.testSha256, sourceIdentity: state.admission.sourceIdentity,
@@ -279,7 +300,7 @@ function createPrivateDirectory(directory, fsImpl = fs) {
 
 function createMarkerCollector(state, fail) {
   let buffer = '';
-  const protocolPrefixes = [childApi.PHASE_MARKER, childApi.MASK_MARKER, childApi.FAILURE_MARKER];
+  const protocolPrefixes = [PHASE_MARKER, MASK_MARKER, FAILURE_MARKER, COMPLETION_MARKER];
   function recordMask(line) {
     const match = /^@@CLOSEOUT_MASK:v1:([a-z0-9-]+):([0-7]{3}):([0-7]{3}):(\d+):(\d+)$/u.exec(line);
     if (!match) return fail();
@@ -296,23 +317,45 @@ function createMarkerCollector(state, fail) {
     if (!match) return fail();
     const [, pidText, scenarioId, phase, category] = match, pid = Number(pidText);
     if (!Number.isSafeInteger(pid) || pid !== state.child?.pid || scenarioId !== state.scenarioId ||
-        !BODY_PHASES.has(phase) || phase !== state.currentPhase || !childApi.FAILURE_CATEGORIES.has(category) ||
-        state.bodyFailureCount >= MAX_BODY_FAILURES) return fail();
+        !BODY_PHASES.has(phase) || phase !== state.currentPhase || !FAILURE_CATEGORIES.has(category) ||
+        state.bodyFailureCount >= MAX_BODY_FAILURES || state.bodyComplete || state.scenarioComplete) return fail();
     state.bodyFailureCount++;
     state.bodyFailure = { pid, scenarioId, phase, category };
     state.witness.append({ kind: 'body-failure', ...state.bodyFailure, monotonicNs: monotonicNs() });
+  }
+  function recordCompletion(line) {
+    const match = /^@@CLOSEOUT_COMPLETE:v1:(\d{1,12}):([a-z0-9-]+):(body|scenario):(\d{1,5}):(-|[a-f0-9]{64})$/u.exec(line);
+    if (!match) return fail();
+    const [, pidText, scenarioId, boundary, countText, hash] = match, pid = Number(pidText), loadedCount = Number(countText);
+    const coverageEnabled = Boolean(state.admission?.coverageBinding);
+    if (!Number.isSafeInteger(pid) || pid !== state.child?.pid || scenarioId !== state.scenarioId ||
+        !Number.isSafeInteger(loadedCount) || loadedCount > (state.admission?.coverageBinding?.eligibleSourceCount || 0) ||
+        coverageEnabled && !/^[a-f0-9]{64}$/.test(hash) || !coverageEnabled && (loadedCount !== 0 || hash !== '-') ||
+        boundary === 'body' && (state.bodyComplete || state.scenarioComplete || state.bodyFailure) ||
+        boundary === 'scenario' && (!state.bodyComplete || state.scenarioComplete || state.bodyFailure)) return fail();
+    const completion = { pid, scenarioId, loadedCount, loadedSha256: hash };
+    if (boundary === 'body') {
+      state.bodyComplete = true;
+      state.completion.body = completion;
+    } else {
+      if (state.completion.body.loadedCount !== loadedCount || state.completion.body.loadedSha256 !== hash) return fail();
+      state.scenarioComplete = true;
+      state.completion.scenario = completion;
+    }
+    state.witness.append({ kind: `${boundary}-complete`, ...completion, monotonicNs: monotonicNs() });
   }
   function recordLine(raw) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
     const fatal = fatalCategoryForLine(line);
     if (fatal) return recordFatalCategory(state, fatal, fail);
-    if (line.startsWith(childApi.FAILURE_MARKER)) return recordBodyFailure(line);
-    if (line.startsWith(childApi.PHASE_MARKER)) {
-      const phase = line.slice(childApi.PHASE_MARKER.length);
+    if (line.startsWith(FAILURE_MARKER)) return recordBodyFailure(line);
+    if (line.startsWith(COMPLETION_MARKER)) return recordCompletion(line);
+    if (line.startsWith(PHASE_MARKER)) {
+      const phase = line.slice(PHASE_MARKER.length);
       if (!PHASES.has(phase) || phase === 'childstartup' || phase === 'closing') return fail();
       return recordPhase(state, phase);
     }
-    if (line.startsWith(childApi.MASK_MARKER)) return recordMask(line);
+    if (line.startsWith(MASK_MARKER)) return recordMask(line);
     const originalPhase = ORIGINAL_MARKERS.get(line);
     if (originalPhase) recordPhase(state, originalPhase);
   }
@@ -332,8 +375,9 @@ function createMarkerCollector(state, fail) {
       }
     },
     finish() {
-      if (buffer.startsWith(childApi.PHASE_MARKER) || buffer.startsWith(childApi.MASK_MARKER)) fail();
-      else if (buffer.startsWith(childApi.FAILURE_MARKER)) fail();
+      if (buffer.startsWith(PHASE_MARKER) || buffer.startsWith(MASK_MARKER) ||
+          buffer.startsWith(COMPLETION_MARKER)) fail();
+      else if (buffer.startsWith(FAILURE_MARKER)) fail();
       else if (fatalCategoryForLine(buffer)) recordFatalCategory(state, fatalCategoryForLine(buffer), fail);
       else if (ORIGINAL_MARKERS.has(buffer)) recordPhase(state, ORIGINAL_MARKERS.get(buffer));
       buffer = '';
@@ -342,7 +386,7 @@ function createMarkerCollector(state, fail) {
 }
 
 function validateMaskWitness(scenarioId, masks, pid) {
-  const expected = admission.SCENARIOS[scenarioId].expectedMasks;
+  const expected = SCENARIOS[scenarioId].expectedMasks;
   if (masks.length !== expected.length || masks.some((event, index) => event.name !== expected[index] || event.pid !== pid)) {
     throw new Error('Owned child mask witness is incomplete.');
   }
@@ -353,29 +397,37 @@ function validateMaskWitness(scenarioId, masks, pid) {
 }
 
 function summarizeJestReport(report, scenarioId, sourcePath) {
-  const fullName = admission.scenarioFor(scenarioId).fullName;
+  const fullName = scenarioFor(scenarioId).fullName;
   if (!isRecord(report) || report.success !== true || !Array.isArray(report.testResults) ||
       report.testResults.length !== 1 || !Number.isSafeInteger(report.numPassedTests) ||
       !Number.isSafeInteger(report.numFailedTests) || !Number.isSafeInteger(report.numPendingTests)) {
-    throw new Error('Owned child Jest report is malformed.');
+    throw classifiedError('malformed-summary', 'Owned child Jest report is malformed.');
   }
+  if (Object.hasOwn(report, 'coverageMap')) throw classifiedError('raw-fields', 'Owned Jest report was not thinned.');
   const file = report.testResults[0];
   if (!isRecord(file) || file.name !== sourcePath || !Array.isArray(file.assertionResults)) {
-    throw new Error('Owned child Jest file identity differs.');
+    throw classifiedError('file-identity', 'Owned child Jest file identity differs.');
+  }
+  if (file.testExecError || file.failureMessage || Array.isArray(file.console) && file.console.length) {
+    throw classifiedError('raw-fields', 'Owned child Jest file retained raw diagnostic fields.');
+  }
+  for (const test of file.assertionResults) {
+    if (Object.hasOwn(test || {}, 'actual') || Object.hasOwn(test || {}, 'expected') ||
+        Object.hasOwn(test || {}, 'stack') || Array.isArray(test?.failureMessages) && test.failureMessages.length) {
+      throw classifiedError('raw-fields', 'Owned child Jest assertion retained raw failure data.');
+    }
   }
   const selected = file.assertionResults.filter(test => test?.fullName === fullName);
   const executed = file.assertionResults.filter(test => ['passed', 'failed'].includes(test?.status));
   if (selected.length !== 1 || selected[0].status !== 'passed' || executed.length !== 1 ||
       executed[0] !== selected[0] || report.numPassedTests !== 1 || report.numFailedTests !== 0 ||
-      report.numRuntimeErrorTestSuites !== 0) throw new Error('Owned child did not execute exactly one passing selected case.');
+      report.numRuntimeErrorTestSuites !== 0) throw classifiedError('exact-case',
+    'Owned child did not execute exactly one passing selected case.');
   return { selectedCount: 1, executedCount: 1, passedCount: 1, pendingCount: report.numPendingTests, status: 'passed' };
 }
 
 function parseJestOutput(output, scenarioId, sourcePath) {
-  const bytes = Buffer.isBuffer(output) ? output : Buffer.from(String(output));
-  if (!bytes.length || bytes.length > MAX_JEST_OUTPUT_BYTES) throw new Error('Owned child Jest output exceeded its bound.');
-  try { return summarizeJestReport(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)), scenarioId, sourcePath); }
-  catch (_) { throw new Error('Owned child Jest result frame is invalid.'); }
+  return summarizeJestReport(decodeJestOutput(output, MAX_JEST_OUTPUT_BYTES), scenarioId, sourcePath);
 }
 
 function validatePhaseWitness(scenarioId, phases) {
@@ -475,8 +527,8 @@ async function launchAndObserve(state, deps, deadline, budgets) {
     state.watchdogFired = true;
     return { kind: 'work-expired' };
   }
-  const env = admission.makeChildEnvironment(state.admission, state.supervision.control, deps.env || process.env);
-  const args = admission.expectedJestArguments(state.admission);
+  const env = makeChildEnvironment(state.admission, state.supervision.control, deps.env || process.env);
+  const args = expectedJestArguments(state.admission);
   const child = (deps.spawnImpl || spawn)(state.execPath, [state.jestBin, ...args], {
     cwd: state.sourceRoot, env, detached: true, stdio: ['ignore', 'pipe', 'pipe']
   });
@@ -513,46 +565,78 @@ async function settleOwnedRun(state, deps, deadline, budgets) {
 }
 
 async function validateOwnedResult(state, deps, deadline) {
-  if (!state.closeSeen || state.cleanup !== 'confirmed' || state.watchdogFired || state.hardExpired || state.protocolFailure ||
-      state.bodyFailure || state.fatalCategory ||
-      deadline.hardExpired() || state.closeAtMs >= WORK_BUDGET_MS || state.closeInfo.code !== 0 || state.closeInfo.signal !== null) {
-    throw new Error('Owned child settlement or exit did not qualify.');
-  }
-  const report = parseJestOutput(state.stdout, state.scenarioId, state.admission.sourcePath);
-  validateMaskWitness(state.scenarioId, state.masks, state.child.pid);
-  validatePhaseWitness(state.scenarioId, state.phases);
-  const actual = admission.captureSourceIdentity(state.sourceRoot, {
-    sourceIdentityImpl: deps.sourceIdentityImpl || require('../../scripts/local-ci/candidate-inputs').sourceIdentity,
-    fsImpl: deps.fsImpl || fs
+  const checked = (stage, classification, action) => runStage(state, stage, classification, action);
+  checked('settlement', 'settlement', () => {
+    if (!state.closeSeen || state.cleanup !== 'confirmed' || state.watchdogFired || state.hardExpired || state.protocolFailure ||
+        state.bodyFailure || state.fatalCategory || !state.bodyComplete || !state.scenarioComplete ||
+        !state.completion.body || !state.completion.scenario ||
+        deadline.hardExpired() || state.closeAtMs >= WORK_BUDGET_MS || state.closeInfo.code !== 0 || state.closeInfo.signal !== null) {
+      throw new Error('Owned child settlement or exit did not qualify.');
+    }
   });
-  if (actual.sourceIdentity.candidateTree !== state.source.sourceIdentity.candidateTree ||
-      actual.sourceIdentity.sourceDigest !== state.source.sourceIdentity.sourceDigest ||
-      actual.testSha256 !== state.admission.testSha256) throw new Error('Owned candidate source identity changed.');
+  const reportDocument = checked('json-decode', 'invalid-json',
+    () => decodeJestOutput(state.stdout, MAX_JEST_OUTPUT_BYTES));
+  const report = checked('summary-validation', 'malformed-summary',
+    () => summarizeJestReport(reportDocument, state.scenarioId, state.admission.sourcePath));
+  checked('child-witness', 'child-witness', () => {
+    validateMaskWitness(state.scenarioId, state.masks, state.child.pid);
+    validatePhaseWitness(state.scenarioId, state.phases);
+  });
+  const actual = checked('source-identity', 'source-identity', () => {
+    const source = captureSourceIdentity(state.sourceRoot, {
+      sourceIdentityImpl: deps.sourceIdentityImpl || require('../../scripts/local-ci/candidate-inputs').sourceIdentity,
+      fsImpl: deps.fsImpl || fs
+    });
+    if (source.sourceIdentity.candidateTree !== state.source.sourceIdentity.candidateTree ||
+        source.sourceIdentity.sourceDigest !== state.source.sourceIdentity.sourceDigest ||
+        source.testSha256 !== state.admission.testSha256) throw new Error('Owned candidate source identity changed.');
+    return source;
+  });
   let coverage = { mergedFiles: 0 };
   if (state.coverageEnabled) {
-    state.expectedCoverage.assertCurrent();
-    const mapPath = path.join(state.root, admission.COVERAGE_DIRECTORY, 'coverage-final.json');
-    const childCoverage = coverageApi.readCoverageFile(mapPath);
-    coverage = coverageApi.mergeExecutedCoverage({ outerCoverage: state.outerCoverage, childCoverage,
-      root: state.sourceRoot, sourceManifest: coverageApi.manifestFromEntries(actual.entries),
-      expectedMapProvider: state.expectedCoverage.expectedFor });
-    state.expectedCoverage.assertCurrent();
+    checked('source-config', 'source-config', () => state.expectedCoverage.assertCurrent());
+    const eligibleManifest = checked('eligible-manifest', 'eligible-manifest', () =>
+      readEligibleManifest(state.root, state.scenarioId, state.admission.coverageBinding, deps.fsImpl || fs));
+    const loadedManifest = checked('loaded-manifest', 'loaded-manifest', () =>
+      readLoadedManifest(state.root, state.scenarioId, eligibleManifest, state.completion.body, deps.fsImpl || fs));
+    const mapPath = path.join(state.root, COVERAGE_DIRECTORY, 'coverage-final.json');
+    const childCoverage = checked('map-read', 'map-read', () => readCoverageFile(mapPath));
+    coverage = checked('merge-map-compatibility', 'map-compatibility', () => {
+      const merged = mergeExecutedCoverage({ outerCoverage: state.outerCoverage, childCoverage,
+        root: state.sourceRoot, sourceManifest: manifestFromEntries(actual.entries),
+        eligibleManifest, loadedManifest, expectedMapProvider: state.expectedCoverage.expectedFor });
+      state.witness.append({ kind: 'coverage-boundary', eligibleSourceCount: eligibleManifest.size,
+        loadedEligibleCount: loadedManifest.size, artifactFileCount: Object.keys(childCoverage).length,
+        mergedFileCount: merged.mergedFiles, configSha256: state.admission.coverageBinding.configSha256,
+        monotonicNs: monotonicNs() });
+      return merged;
+    });
+    checked('final-source-config', 'source-config', () => state.expectedCoverage.assertCurrent());
   }
-  if (deadline.hardExpired()) throw new Error('Owned result validation exceeded the final envelope.');
+  checked('result-boundary', 'evidence-write', () => state.witness.append({ kind: 'result-boundary',
+    selectedCount: report.selectedCount, status: report.status, sourceSha256: state.admission.testSha256,
+    monotonicNs: monotonicNs() }));
+  checked('final-envelope', 'final-envelope', () => {
+    if (deadline.hardExpired()) throw new Error('Owned result validation exceeded the final envelope.');
+  });
   return { report, coverage };
 }
 
 function safeEvidence(state) {
   return Object.freeze({ version: 1, scenarioId: state.scenarioId,
     ...(state.admission ? { sourceSha256: state.admission.testSha256, sourceIdentity: state.admission.sourceIdentity } : {}),
+    ...safeFailureEvidence(state),
     watchdogFired: state.watchdogFired === true, hardExpired: state.hardExpired === true,
     closeSeen: state.closeSeen === true,
+    bodyComplete: state.bodyComplete === true, scenarioComplete: state.scenarioComplete === true,
     exitCode: Number.isSafeInteger(state.closeInfo?.code) ? state.closeInfo.code : null,
     signal: typeof state.closeInfo?.signal === 'string' && /^SIG[A-Z0-9]+$/.test(state.closeInfo.signal)
       ? state.closeInfo.signal : null,
     cleanup: state.cleanup || 'unstarted',
     ...(state.bodyFailure ? { bodyFailure: { ...state.bodyFailure } } : {}),
     ...(state.fatalCategory ? { fatalCategory: state.fatalCategory } : {}),
+    ...(state.completion.body ? { loadedBoundary: { count: state.completion.body.loadedCount,
+      sha256: state.completion.body.loadedSha256 } } : {}),
     phaseWitness: state.phases.map(event => ({ ...event })),
     maskWrites: state.masks.map(event => ({ ...event })),
     registeredGroupCount: state.groups.size });
@@ -568,7 +652,7 @@ function failureFromState(state, reason) {
 
 function removeOwnedRoot(state, fsImpl = fs) {
   const root = state.root;
-  admission.validatePrivateOwnedRoot(root, { dev: state.rootIdentity.dev, ino: state.rootIdentity.ino }, fsImpl);
+  validatePrivateOwnedRoot(root, { dev: state.rootIdentity.dev, ino: state.rootIdentity.ino }, fsImpl);
   fsImpl.rmSync(root, { recursive: true, force: false });
 }
 
@@ -585,11 +669,14 @@ async function finishOrRetain(state, result, reason, deps, deadline, budgets) {
   if (success) {
     try {
       const summary = Object.freeze({ version: 1, scenarioId: state.scenarioId,
-        fullName: admission.scenarioFor(state.scenarioId).fullName,
+        fullName: scenarioFor(state.scenarioId).fullName,
         exitCode: state.closeInfo.code, closeSeen: true, cleanup: state.cleanup,
         sourceSha256: state.admission.testSha256, sourceIdentity: state.admission.sourceIdentity,
         selectedCount: result.report.selectedCount, executedCount: result.report.executedCount,
         passedCount: result.report.passedCount, coverageMergedFiles: result.coverage.mergedFiles,
+        bodyComplete: state.bodyComplete, scenarioComplete: state.scenarioComplete,
+        ...(state.completion.body ? { loadedBoundary: { count: state.completion.body.loadedCount,
+          sha256: state.completion.body.loadedSha256 } } : {}),
         phaseWitness: state.phases.map(event => ({ ...event })), maskWrites: state.masks.map(event => ({ ...event })),
         registeredGroupCount: state.groups.size, watchdogFired: false });
       state.witness.append({ kind: 'complete', scenarioId: state.scenarioId, sourceSha256: state.admission.testSha256,
@@ -610,16 +697,17 @@ async function runOwnedNativeScenario(scenarioId, dependencies = {}) {
   const deadline = createDeadline(dependencies.nowNsImpl);
   const state = { scenarioId, phases: [], masks: [], groups: new Map(), stdout: Buffer.alloc(0), stdoutBytes: 0,
     watchdogFired: false, hardExpired: false, closeSeen: false, cleanup: 'unstarted',
-    bodyFailureCount: 0, fatalRecordCount: 0, currentPhase: 'childstartup' };
+    bodyFailureCount: 0, fatalRecordCount: 0, bodyComplete: false, scenarioComplete: false,
+    completion: { body: null, scenario: null }, currentPhase: 'childstartup' };
   const budgets = createBudgetSignals(deadline, state, dependencies);
   let reason = 'did-not-qualify', result = null;
   try {
     try {
-      if (admission.validateMarkerEnvironment(dependencies.env || process.env)) {
+      if (validateMarkerEnvironment(dependencies.env || process.env)) {
         reason = 'recursion-refused';
         throw new Error('Owned child admission cannot recursively launch another Jest child.');
       }
-      admission.scenarioFor(scenarioId);
+      scenarioFor(scenarioId);
       const prepared = await raceWithSignals(prepareOwnedRun(state, dependencies, deadline),
         [budgets.workExpired, budgets.hardExpired]);
       if (prepared.kind !== 'value') {
@@ -663,36 +751,36 @@ async function runOwnedNativeScenario(scenarioId, dependencies = {}) {
 }
 
 async function runScenario(scenarioId, body, options = {}) {
-  const record = admission.readScenarioAdmission(scenarioId, options.admissionOptions || {});
+  const record = readScenarioAdmission(scenarioId, options.admissionOptions || {});
   if (!record) return runOwnedNativeScenario(scenarioId, options.parentDependencies || {});
   options.onAdmitted?.(record);
-  return childApi.runAdmittedScenario(record, body);
+  return runAdmittedScenario(record, body);
 }
 
 function createMarkerCollectorForTest(state, fail) { return createMarkerCollector(state, fail); }
 
 module.exports = {
-  MARKER_ENV: admission.MARKER_ENV,
-  ADMISSION_ENV: admission.ADMISSION_ENV,
-  INTERNAL_MARKER: admission.INTERNAL_MARKER,
-  SOURCE_RELATIVE: admission.SOURCE_RELATIVE,
-  PHASE_MARKER: childApi.PHASE_MARKER,
-  MASK_MARKER: childApi.MASK_MARKER,
+  MARKER_ENV,
+  ADMISSION_ENV,
+  INTERNAL_MARKER,
+  SOURCE_RELATIVE,
+  PHASE_MARKER,
+  MASK_MARKER,
   WATCHDOG_MS: WORK_BUDGET_MS,
   HARD_ENVELOPE_MS,
   MAX_JEST_OUTPUT_BYTES,
-  SCENARIOS: admission.SCENARIOS,
-  testNamePattern: admission.testNamePattern,
-  validateAdmissionShape: admission.validateAdmissionShape,
-  validateAdmissionContext: admission.validateAdmissionContext,
-  validateMarkerEnvironment: admission.validateMarkerEnvironment,
-  expectedJestArguments: admission.expectedJestArguments,
-  validateChildCommand: admission.validateChildCommand,
-  readPrivateBytes: admission.readPrivateBytes,
-  readScenarioAdmission: admission.readScenarioAdmission,
-  assertOwnedFixtureParent: admission.assertOwnedFixtureParent,
-  writeOwnedMask: childApi.writeOwnedMask,
-  captureSourceIdentity: admission.captureSourceIdentity,
+  SCENARIOS,
+  testNamePattern,
+  validateAdmissionShape,
+  validateAdmissionContext,
+  validateMarkerEnvironment,
+  expectedJestArguments,
+  validateChildCommand,
+  readPrivateBytes,
+  readScenarioAdmission,
+  assertOwnedFixtureParent,
+  writeOwnedMask,
+  captureSourceIdentity,
   parseJestOutput,
   summarizeJestReport,
   settlementDecision: ({ closeSeen, exitCode, signal, cleanup }) =>
@@ -700,11 +788,13 @@ module.exports = {
   shouldRemoveOwnedRoot: ({ validatedSuccess, closeSeen, cleanup, watchdogFired, hardExpired }) =>
     validatedSuccess === true && closeSeen === true && cleanup === 'confirmed' &&
     watchdogFired !== true && hardExpired !== true,
-  composeDeliverySupervision: childApi.composeDeliverySupervision,
-  mergeExecutedCoverage: coverageApi.mergeExecutedCoverage,
-  createBabelExpectedMapProvider: coverageApi.createBabelExpectedMapProvider,
+  composeDeliverySupervision,
+  mergeExecutedCoverage,
+  createBabelExpectedMapProvider,
   createMarkerCollectorForTest,
   validatePhaseWitness,
+  safeEvidenceForTest: safeEvidence,
+  validateOwnedResultForTest: validateOwnedResult,
   runOwnedNativeScenario,
   runScenario
 };

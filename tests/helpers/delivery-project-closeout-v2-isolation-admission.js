@@ -3,9 +3,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createRequire } = require('module');
 const { sourceIdentity } = require('../../scripts/local-ci/candidate-inputs');
 const supervision = require('../../scripts/local-ci/delivery-supervision');
-const { EXPANDED_COVERAGE_GLOBS } = require('../../scripts/local-ci/node-coverage');
 
 const MARKER_ENV = 'PROJECT_CLOSEOUT_V2_OWNED_CHILD';
 const ADMISSION_ENV = 'PROJECT_CLOSEOUT_V2_OWNED_ADMISSION';
@@ -14,7 +14,13 @@ const SOURCE_RELATIVE = 'tests/delivery-project-closeout-v2-native.test.js';
 const ADMISSION_FILE = 'admission.json';
 const COVERAGE_DIRECTORY = 'coverage';
 const CACHE_DIRECTORY = 'jest-cache';
+const JEST_CONFIG_FILE = 'jest-config.json';
+const ELIGIBLE_FILE = 'eligible-coverage.json';
+const LOADED_FILE = 'loaded-coverage.json';
+const PROCESSOR_RELATIVE = 'tests/helpers/delivery-project-closeout-v2-isolation-result-processor.js';
 const MAX_ADMISSION_BYTES = 8192;
+const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
+const MAX_JEST_CONFIG_BYTES = 1024 * 1024;
 const CAPTURED_EXEC_PATH = process.execPath;
 const PHASES = Object.freeze(['childstartup', 'fixture', 'publicvalidation', 'Husky', 'transport-review', 'closing']);
 const SCENARIOS = Object.freeze({
@@ -80,11 +86,14 @@ function validateSourceIdentity(value) {
 
 function validateCoverageBinding(value) {
   if (value === null) return;
-  if (!exactKeys(value, ['mode', 'configSha256', 'configStringSha256', 'nodeVersion', 'execPath', 'babelEnvSha256', 'versions']) ||
+  if (!exactKeys(value, ['mode', 'configSha256', 'configStringSha256', 'nodeVersion', 'execPath', 'babelEnvSha256',
+    'eligibleManifestSha256', 'eligibleSourceCount', 'versions']) ||
       value.mode !== 'babel-instrumented-v1' || !/^[a-f0-9]{64}$/.test(value.configSha256 || '') ||
       !/^[a-f0-9]{64}$/.test(value.configStringSha256 || '') ||
       typeof value.nodeVersion !== 'string' || value.nodeVersion.length > 64 || !safePath(value.execPath) ||
       value.babelEnvSha256 !== null && !/^[a-f0-9]{64}$/.test(value.babelEnvSha256 || '') ||
+      !/^[a-f0-9]{64}$/.test(value.eligibleManifestSha256 || '') ||
+      !Number.isSafeInteger(value.eligibleSourceCount) || value.eligibleSourceCount < 1 ||
       !isRecord(value.versions) || !Object.keys(value.versions).length ||
       Object.entries(value.versions).some(([name, version]) => !/^[a-z0-9@/.-]+$/.test(name) ||
         !exactKeys(version, ['version', 'packageSha256']) || typeof version.version !== 'string' ||
@@ -95,8 +104,8 @@ function validateCoverageBinding(value) {
 
 function validateAdmissionShape(admission, expectedScenarioId) {
   const keys = ['version', 'scenarioId', 'fullName', 'sourceRoot', 'sourcePath', 'sourceRelative',
-    'testSha256', 'sourceIdentity', 'ownedRoot', 'ownedRootDev', 'ownedRootIno', 'parent', 'execPath',
-    'jestBin', 'jestSha256', 'babelEnvSha256', 'coverageBinding'];
+      'testSha256', 'sourceIdentity', 'ownedRoot', 'ownedRootDev', 'ownedRootIno', 'parent', 'execPath',
+    'jestBin', 'jestSha256', 'jestConfigSha256', 'babelEnvSha256', 'coverageBinding'];
   if (!exactKeys(admission, keys) || admission.version !== 1) throw new Error('Owned child admission is malformed.');
   const scenario = scenarioFor(admission.scenarioId);
   if (expectedScenarioId !== undefined && admission.scenarioId !== expectedScenarioId) {
@@ -109,6 +118,7 @@ function validateAdmissionShape(admission, expectedScenarioId) {
       admission.ownedRootDev < 0 || !Number.isSafeInteger(admission.ownedRootIno) || admission.ownedRootIno < 0 ||
       !/^[a-f0-9]{64}$/.test(admission.testSha256 || '') || !safePath(admission.execPath) ||
       !safePath(admission.jestBin) || !/^[a-f0-9]{64}$/.test(admission.jestSha256 || '') ||
+      !/^[a-f0-9]{64}$/.test(admission.jestConfigSha256 || '') ||
       admission.babelEnvSha256 !== null && !/^[a-f0-9]{64}$/.test(admission.babelEnvSha256 || '')) {
     throw new Error('Owned child admission identity is invalid.');
   }
@@ -143,13 +153,37 @@ function validateAdmissionContext(record, expectedScenarioId, context = {}) {
   return record;
 }
 
-function expectedJestArguments(admission) {
+function baseJestArguments(admission, coverageEnabled = Boolean(admission.coverageBinding)) {
   const args = ['--runInBand', '--runTestsByPath', admission.sourcePath, '--testNamePattern',
-    testNamePattern(admission.scenarioId), '--silent', '--json', `--cacheDirectory=${path.join(admission.ownedRoot, CACHE_DIRECTORY)}`];
-  if (!admission.coverageBinding) return [...args, '--coverage=false'];
+    testNamePattern(admission.scenarioId), '--silent', '--json',
+    `--cacheDirectory=${path.join(admission.ownedRoot, CACHE_DIRECTORY)}`];
+  if (!coverageEnabled) return [...args, '--coverage=false'];
   return [...args, '--coverage', '--coverageProvider=babel',
-    `--collectCoverageFrom=${JSON.stringify(EXPANDED_COVERAGE_GLOBS)}`, '--coverageThreshold={}',
+    '--collectCoverageFrom=[]', '--coverageThreshold={}',
     `--coverageDirectory=${path.join(admission.ownedRoot, COVERAGE_DIRECTORY)}`, '--coverageReporters=json', '--seed=42'];
+}
+
+function expectedJestArguments(record) {
+  return [`--config=${path.join(record.ownedRoot, JEST_CONFIG_FILE)}`, ...baseJestArguments(record)];
+}
+
+async function createPrivateJestConfig({ scenarioId, sourceRoot, sourcePath, ownedRoot, jestBin,
+  coverageEnabled, fsImpl = fs } = {}) {
+  const args = baseJestArguments({ scenarioId, sourcePath, ownedRoot, coverageBinding: coverageEnabled ? {} : null }, coverageEnabled);
+  const jestRequire = createRequire(jestBin);
+  const parsed = await jestRequire('jest-cli').buildArgv(args);
+  const { readInitialOptions, readConfig } = jestRequire('jest-config');
+  const { config: initialConfig } = await readInitialOptions(undefined, { packageRootOrConfig: sourceRoot });
+  const config = { ...initialConfig, rootDir: sourceRoot,
+    cacheDirectory: path.join(ownedRoot, CACHE_DIRECTORY),
+    coverageDirectory: path.join(ownedRoot, COVERAGE_DIRECTORY),
+    testResultsProcessor: path.join(sourceRoot, PROCESSOR_RELATIVE) };
+  const bytes = Buffer.from(`${JSON.stringify(config)}\n`);
+  if (bytes.length > MAX_JEST_CONFIG_BYTES) throw new Error('Owned Jest config exceeded its bound.');
+  const configPath = path.join(ownedRoot, JEST_CONFIG_FILE);
+  writePrivateFile(configPath, bytes, 0o600, fsImpl);
+  await readConfig({ ...parsed, config: configPath }, sourceRoot);
+  return { configPath, configSha256: sha256(bytes) };
 }
 
 function validateChildCommand(admission, { argv = process.argv, execPath = process.execPath,
@@ -215,6 +249,23 @@ function validatePrivateOwnedRoot(root, expected, fsImpl = fs) {
   return stat;
 }
 
+function readPrivateJestConfig(record, fsImpl = fs) {
+  const file = path.join(record.ownedRoot, JEST_CONFIG_FILE);
+  const bytes = readPrivateBytes(file, { expectedRoot: record.ownedRoot, maxBytes: MAX_JEST_CONFIG_BYTES, fsImpl });
+  if (sha256(bytes) !== record.jestConfigSha256) throw new Error('Owned Jest config digest differs.');
+  let config;
+  try { config = JSON.parse(bytes.toString('utf8')); }
+  catch (_) { throw new Error('Owned Jest config is malformed.'); }
+  if (!Buffer.from(`${JSON.stringify(config)}\n`).equals(bytes) || !isRecord(config) ||
+      config.rootDir !== record.sourceRoot ||
+      config.testResultsProcessor !== path.join(record.sourceRoot, PROCESSOR_RELATIVE) ||
+      config.cacheDirectory !== path.join(record.ownedRoot, CACHE_DIRECTORY) ||
+      config.coverageDirectory !== path.join(record.ownedRoot, COVERAGE_DIRECTORY)) {
+    throw new Error('Owned Jest config binding differs.');
+  }
+  return config;
+}
+
 function readScenarioAdmission(expectedScenarioId, { env = process.env, fsImpl = fs,
   identityImpl = supervision.identity, bootIdentityImpl = () => bootIdentity(fsImpl),
   sourceIdentityImpl = sourceIdentity, testPath = path.resolve(__dirname, '../delivery-project-closeout-v2-native.test.js'),
@@ -240,6 +291,7 @@ function readScenarioAdmission(expectedScenarioId, { env = process.env, fsImpl =
       admission.jestSha256 !== sha256(fsImpl.readFileSync(binary)) || fsImpl.realpathSync(process.cwd()) !== sourceRoot) {
     throw new Error('Owned child admission source or root identity differs.');
   }
+  readPrivateJestConfig(admission, fsImpl);
   const parent = identityImpl(admission.parent.pid);
   if (process.ppid !== admission.parent.pid || parent.start !== admission.parent.start ||
       bootIdentityImpl() !== admission.parent.bootId) throw new Error('Owned child parent incarnation differs.');
@@ -264,12 +316,13 @@ function activateAdmission(admission) {
 
 function clearAdmission() { activeAdmission = null; }
 
-function makeAdmission({ scenarioId, source, root, rootIdentity, parent, execPath, jestBin, coverageBinding, babelEnvSha256 }) {
+function makeAdmission({ scenarioId, source, root, rootIdentity, parent, execPath, jestBin,
+  jestConfigSha256, coverageBinding, babelEnvSha256 }) {
   const admission = { version: 1, scenarioId, fullName: scenarioFor(scenarioId).fullName,
     sourceRoot: source.sourceRoot, sourcePath: source.sourcePath, sourceRelative: SOURCE_RELATIVE,
     testSha256: source.testSha256, sourceIdentity: source.sourceIdentity, ownedRoot: root,
     ownedRootDev: rootIdentity.dev, ownedRootIno: rootIdentity.ino, parent, execPath, jestBin,
-    jestSha256: sha256(fs.readFileSync(jestBin)), babelEnvSha256, coverageBinding };
+    jestSha256: sha256(fs.readFileSync(jestBin)), jestConfigSha256, babelEnvSha256, coverageBinding };
   validateAdmissionShape(admission, scenarioId);
   return admission;
 }
@@ -333,10 +386,11 @@ function assertOutsideSourceAndTmp(root, sourceRoot, inheritedTmp) {
 
 module.exports = {
   MARKER_ENV, ADMISSION_ENV, INTERNAL_MARKER, SOURCE_RELATIVE, ADMISSION_FILE,
-  COVERAGE_DIRECTORY, CACHE_DIRECTORY, CAPTURED_EXEC_PATH, PHASES, SCENARIOS, isRecord, sha256,
+  COVERAGE_DIRECTORY, CACHE_DIRECTORY, ELIGIBLE_FILE, LOADED_FILE, JEST_CONFIG_FILE, PROCESSOR_RELATIVE, MAX_MANIFEST_BYTES,
+  CAPTURED_EXEC_PATH, PHASES, SCENARIOS, isRecord, sha256,
   safePath, scenarioFor, testNamePattern, bootIdentity, captureSourceIdentity, validateAdmissionShape,
   validateAdmissionContext, validateCoverageBinding, expectedJestArguments, validateChildCommand, validateMarkerEnvironment,
   readPrivateBytes, validatePrivateOwnedRoot, readScenarioAdmission, assertOwnedFixtureParent,
   activateAdmission, clearAdmission, makeAdmission, writePrivateFile, makeChildEnvironment,
-  resolveJestBinary, assertOutsideSourceAndTmp
+  resolveJestBinary, assertOutsideSourceAndTmp, createPrivateJestConfig, readPrivateJestConfig
 };

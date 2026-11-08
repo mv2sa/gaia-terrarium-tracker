@@ -1,13 +1,18 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 const { spawnSync } = require('child_process');
-const admission = require('./delivery-project-closeout-v2-isolation-admission');
+const {
+  CAPTURED_EXEC_PATH, ELIGIBLE_FILE, LOADED_FILE, MAX_MANIFEST_BYTES, SCENARIOS, activateAdmission, bootIdentity,
+  clearAdmission, isRecord, readPrivateBytes, sha256, validateAdmissionShape, writePrivateFile
+} = require('./delivery-project-closeout-v2-isolation-admission');
 const supervision = require('../../scripts/local-ci/delivery-supervision');
 
 const PHASE_MARKER = '@@CLOSEOUT_PHASE:v1:';
 const MASK_MARKER = '@@CLOSEOUT_MASK:v1:';
 const FAILURE_MARKER = '@@CLOSEOUT_FAILURE:v1:';
+const COMPLETION_MARKER = '@@CLOSEOUT_COMPLETE:v1:';
 const CHILD_PHASES = new Set(['fixture', 'publicvalidation', 'Husky', 'transport-review']);
 const MASK_NAMES = new Set(['public-set-077', 'public-restore-original',
   'owned-snapshot-set-002', 'owned-snapshot-restore-parent']);
@@ -44,9 +49,81 @@ function emitBodyFailure(record, phase, error, write = value => process.stderr.w
   const scenarioId = record?.scenarioId;
   const validPhase = CHILD_PHASES.has(phase) ? phase : 'fixture';
   const category = failureCategory(error);
-  if (!admission.SCENARIOS[scenarioId] || !FAILURE_CATEGORIES.has(category)) return;
+  if (!SCENARIOS[scenarioId] || !FAILURE_CATEGORIES.has(category)) return;
   const frame = `${FAILURE_MARKER}${process.pid}:${scenarioId}:${validPhase}:${category}\n`;
   try { write(frame); } catch (_) { /* never replace the same original test error */ }
+}
+
+function emitCompletion(record, boundary, loaded = null, write = value => process.stderr.write(value)) {
+  if (!['body', 'scenario'].includes(boundary) || !SCENARIOS[record?.scenarioId]) return;
+  const count = loaded?.count || 0, hash = loaded ? loaded.sha256 : '-';
+  if (!Number.isSafeInteger(count) || count < 0 || count > 10000 ||
+      loaded === null && count !== 0 || loaded !== null && !/^[a-f0-9]{64}$/.test(hash)) return;
+  try { write(`${COMPLETION_MARKER}${process.pid}:${record.scenarioId}:${boundary}:${count}:${hash}\n`); }
+  catch (_) { /* completion metadata never changes the real test result */ }
+}
+
+function readEligibleManifest(record, fsImpl = fs) {
+  const file = path.join(record.ownedRoot, ELIGIBLE_FILE);
+  const bytes = readPrivateBytes(file, { expectedRoot: record.ownedRoot,
+    maxBytes: MAX_MANIFEST_BYTES, fsImpl });
+  let document;
+  try { document = JSON.parse(bytes.toString('utf8')); }
+  catch (_) { throw new Error('Owned eligible source manifest is malformed.'); }
+  if (!Buffer.from(`${JSON.stringify(document)}\n`).equals(bytes) || !isRecord(document) ||
+       Object.keys(document).sort().join(',') !== 'entries,scenarioId,version' || document.version !== 1 ||
+       document.scenarioId !== record.scenarioId ||
+      !Array.isArray(document.entries) || document.entries.length !== record.coverageBinding.eligibleSourceCount ||
+      sha256(bytes) !== record.coverageBinding.eligibleManifestSha256) {
+    throw new Error('Owned eligible source manifest binding differs.');
+  }
+  let previous = '';
+  const eligible = new Map();
+  for (const entry of document.entries) {
+    if (!isRecord(entry) || Object.keys(entry).sort().join(',') !== 'path,sha256' ||
+        typeof entry.path !== 'string' || path.isAbsolute(entry.path) || entry.path.includes('\\') ||
+        entry.path.split('/').some(part => !part || part === '.' || part === '..' || part === '.git') ||
+        (previous && entry.path <= previous) || !/^[a-f0-9]{64}$/.test(entry.sha256 || '')) {
+      throw new Error('Owned eligible source manifest entry is invalid.');
+    }
+    previous = entry.path;
+    eligible.set(entry.path, entry.sha256);
+  }
+  return eligible;
+}
+
+function collectLoadedEligible(record, eligible, cacheKeys = () => Object.keys(require.cache), fsImpl = fs) {
+  const keys = cacheKeys();
+  if (!Array.isArray(keys) || keys.length > 100000 || keys.some(key => typeof key !== 'string')) {
+    throw new Error('Owned Jest loaded-module inventory is invalid.');
+  }
+  const loaded = new Map();
+  for (const key of keys) {
+    if (typeof key !== 'string' || !path.isAbsolute(key) || path.normalize(key) !== key ||
+        !key.startsWith(record.sourceRoot + path.sep)) continue;
+    const relative = path.relative(record.sourceRoot, key).split(path.sep).join('/');
+    const expectedSha = eligible.get(relative);
+    if (!expectedSha) continue;
+    const stat = fsImpl.lstatSync(key);
+    if (!stat.isFile() || stat.isSymbolicLink() || fsImpl.realpathSync(key) !== key ||
+        sha256(fsImpl.readFileSync(key)) !== expectedSha || loaded.has(relative)) {
+      throw new Error('Owned Jest loaded-source identity differs.');
+    }
+    loaded.set(relative, expectedSha);
+  }
+  return [...loaded].sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+    .map(([sourcePath, hash]) => ({ path: sourcePath, sha256: hash }));
+}
+
+function writeLoadedEligible(record, cacheKeysImpl, fsImpl = fs) {
+  if (!record.coverageBinding) return null;
+  const eligible = readEligibleManifest(record, fsImpl);
+  const document = { version: 1, scenarioId: record.scenarioId,
+    entries: collectLoadedEligible(record, eligible, cacheKeysImpl, fsImpl) };
+  const bytes = Buffer.from(`${JSON.stringify(document)}\n`);
+  if (bytes.length > MAX_MANIFEST_BYTES) throw new Error('Owned loaded-source manifest exceeded its bound.');
+  writePrivateFile(path.join(record.ownedRoot, LOADED_FILE), bytes, 0o600, fsImpl);
+  return { count: document.entries.length, sha256: sha256(bytes) };
 }
 
 function writeOwnedMask(name, value) {
@@ -63,7 +140,7 @@ function writeOwnedMask(name, value) {
 }
 
 function validGroup(group, bootId) {
-  return admission.isRecord(group) && Number.isSafeInteger(group.pid) && group.pid >= 2 &&
+  return isRecord(group) && Number.isSafeInteger(group.pid) && group.pid >= 2 &&
     group.pgid === group.pid && group.bootId === bootId && /^\d+$/.test(group.start || '');
 }
 
@@ -72,7 +149,7 @@ function registerGroupsSynchronously(groups, control, spawnSyncImpl = spawnSync)
   if (!groups.length) return;
   const input = Buffer.from(JSON.stringify(groups));
   if (input.length > 4096) throw new Error('Nested owned group list exceeded its bound.');
-  const result = spawnSyncImpl(admission.CAPTURED_EXEC_PATH, [__filename, '--register-groups'], {
+  const result = spawnSyncImpl(CAPTURED_EXEC_PATH, [__filename, '--register-groups'], {
     cwd: process.cwd(), env: { ...process.env, ...supervision.bridgeEnvironment(control) }, input,
     encoding: 'utf8', stdio: ['pipe', 'ignore', 'ignore'], timeout: supervision.POLICY.startupMs,
     killSignal: 'SIGKILL', maxBuffer: 4096
@@ -84,11 +161,11 @@ function composeDeliverySupervision({ control, admissionRecord = activeAdmission
   createSupervisionImpl = supervision.createSupervision, spawnSyncImpl = spawnSync,
   isObservationImpl = supervision.isSupervisionObservation } = {}) {
   if (!admissionRecord) throw new Error('Owned child supervision admission is unavailable.');
-  admission.validateAdmissionShape(admissionRecord);
+  validateAdmissionShape(admissionRecord);
   const outerControl = control || supervision.bridgeFromEnvironment();
   const seen = new Map();
   return async options => {
-    if (!admission.isRecord(options)) throw new Error('Owned delivery supervision options are invalid.');
+    if (!isRecord(options)) throw new Error('Owned delivery supervision options are invalid.');
     const originalObservation = options.onObservation;
     const onObservation = function observeAndRegister(record) {
       const returned = typeof originalObservation === 'function' ? originalObservation(record) : undefined;
@@ -117,7 +194,7 @@ async function runAdmittedScenario(record, body, dependencies = {}) {
   const controller = dependencies.control || supervision.bridgeFromEnvironment();
   const client = await (dependencies.connectSupervisionImpl || supervision.connectSupervision)(controller);
   activeAdmission = record;
-  admission.activateAdmission(record);
+  activateAdmission(record);
   let currentPhase = 'fixture';
   const emit = dependencies.writeMarkerImpl || (value => process.stderr.write(value));
   const emitFailure = dependencies.writeFailureImpl || emit;
@@ -125,14 +202,19 @@ async function runAdmittedScenario(record, body, dependencies = {}) {
   const context = Object.freeze({ rootParent: record.ownedRoot, phase, writeMask: writeOwnedMask,
     createDeliverySupervision: () => composeDeliverySupervision({ control: controller }) });
   let runFailed = false, runFailure, result;
+  let loadedManifest = null;
   try {
     result = await client.run(async () => {
       phase('fixture');
-      try { return await body(context); }
+      let bodyResult;
+      try { bodyResult = await body(context); }
       catch (error) {
         emitBodyFailure(record, currentPhase, error, emitFailure);
         throw error;
       }
+      loadedManifest = writeLoadedEligible(record, dependencies.loadedCacheKeysImpl, dependencies.fsImpl || fs);
+      emitCompletion(record, 'body', loadedManifest, emit);
+      return bodyResult;
     });
   } catch (error) {
     runFailed = true;
@@ -141,10 +223,11 @@ async function runAdmittedScenario(record, body, dependencies = {}) {
     let closeFailed = false, closeFailure;
     try { await client.close(); }
     catch (error) { closeFailed = true; closeFailure = error; }
-    try { admission.clearAdmission(); } finally { activeAdmission = null; }
+    try { clearAdmission(); } finally { activeAdmission = null; }
     if (runFailed) throw runFailure;
     if (closeFailed) throw closeFailure;
   }
+  emitCompletion(record, 'scenario', loadedManifest, emit);
   return result;
 }
 
@@ -153,16 +236,16 @@ async function registerGroupsEntrypoint() {
     const input = fs.readFileSync(0);
     if (!input.length || input.length > 4096) throw new Error('Nested owned group input is invalid.');
     const groups = JSON.parse(input.toString('utf8'));
-    const boot = admission.bootIdentity();
+    const boot = bootIdentity();
     if (!Array.isArray(groups) || groups.length > MAX_GROUPS || groups.some(group =>
-      !admission.isRecord(group) || Object.keys(group).sort().join(',') !== 'bootId,pgid,pid,start' || !validGroup(group, boot))) {
+      !isRecord(group) || Object.keys(group).sort().join(',') !== 'bootId,pgid,pid,start' || !validGroup(group, boot))) {
       throw new Error('Nested owned group list is invalid.');
     }
     const client = await supervision.connectSupervision(supervision.bridgeFromEnvironment());
     try {
       for (const group of groups) {
         const current = supervision.identity(group.pid);
-        if (current.start !== group.start || current.group !== group.pgid || admission.bootIdentity() !== group.bootId) {
+        if (current.start !== group.start || current.group !== group.pgid || bootIdentity() !== group.bootId) {
           throw new Error('Nested owned group incarnation changed.');
         }
         await client.registerGroup(group.pid);
@@ -174,6 +257,8 @@ async function registerGroupsEntrypoint() {
 
 if (require.main === module && process.argv[2] === '--register-groups') registerGroupsEntrypoint();
 
-module.exports = { PHASE_MARKER, MASK_MARKER, FAILURE_MARKER, FAILURE_CATEGORIES,
-  writeOwnedMask, emitPhase, failureCategory, emitBodyFailure, composeDeliverySupervision,
-  runAdmittedScenario, registerGroupsSynchronously };
+// Internal call graph: runAdmittedScenario -> emitters, writeLoadedEligible -> collectLoadedEligible,
+// composeDeliverySupervision -> registerGroupsSynchronously.
+module.exports = { PHASE_MARKER, MASK_MARKER, FAILURE_MARKER, COMPLETION_MARKER, FAILURE_CATEGORIES,
+  writeOwnedMask, failureCategory, readEligibleManifest, writeLoadedEligible,
+  composeDeliverySupervision, runAdmittedScenario };

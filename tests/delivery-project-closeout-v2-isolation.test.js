@@ -1,17 +1,23 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const { EventEmitter } = require('events');
-const { PassThrough } = require('stream');
+const fs = require('fs'), path = require('path');
+const { createRequire } = require('module'), { spawnSync } = require('child_process');
+const { EventEmitter } = require('events'), { PassThrough } = require('stream');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 const isolation = require('./helpers/delivery-project-closeout-v2-isolation');
-const admission = require('./helpers/delivery-project-closeout-v2-isolation-admission');
-const childApi = require('./helpers/delivery-project-closeout-v2-isolation-child');
-const coverageApi = require('./helpers/delivery-project-closeout-v2-isolation-coverage');
+const {
+  ADMISSION_ENV, ADMISSION_FILE, CACHE_DIRECTORY, COVERAGE_DIRECTORY, ELIGIBLE_FILE, INTERNAL_MARKER,
+  JEST_CONFIG_FILE, MARKER_ENV, PROCESSOR_RELATIVE, assertOwnedFixtureParent, captureSourceIdentity,
+  createPrivateJestConfig, expectedJestArguments, makeAdmission: makeAdmissionRecord, readPrivateBytes, resolveJestBinary,
+  testNamePattern, writePrivateFile } = require('./helpers/delivery-project-closeout-v2-isolation-admission');
+const {
+  COMPLETION_MARKER, FAILURE_MARKER, MASK_MARKER, PHASE_MARKER, composeDeliverySupervision,
+  failureCategory, readEligibleManifest, runAdmittedScenario, writeLoadedEligible } = require('./helpers/delivery-project-closeout-v2-isolation-child');
+const { createBabelExpectedMapProvider, mergeExecutedCoverage, readCoverageFile } = require('./helpers/delivery-project-closeout-v2-isolation-coverage');
+const processJestResults = require('./helpers/delivery-project-closeout-v2-isolation-result-processor'), { coverageInventory } = require('../scripts/local-ci/node-coverage-inventory');
+const { EXPANDED_COVERAGE_GLOBS } = require('../scripts/local-ci/node-coverage');
 
-const nativeFile = path.join(path.resolve(__dirname, '..'), isolation.SOURCE_RELATIVE);
-const sourceRoot = path.resolve(__dirname, '..');
+const sourceRoot = path.resolve(__dirname, '..'), nativeFile = path.join(sourceRoot, isolation.SOURCE_RELATIVE);
 const sha256 = value => require('crypto').createHash('sha256').update(value).digest('hex');
 const { MAX_JEST_OUTPUT_BYTES, runOwnedNativeScenario } = isolation;
 
@@ -25,7 +31,7 @@ function identityFixture(root, overrides = {}) {
 function coverageBinding(babelEnvSha256 = currentBabelEnvHash()) {
   return { mode: 'babel-instrumented-v1', configSha256: 'c'.repeat(64), configStringSha256: 'e'.repeat(64),
     nodeVersion: process.version,
-    execPath: process.execPath, babelEnvSha256,
+    execPath: process.execPath, babelEnvSha256, eligibleManifestSha256: 'f'.repeat(64), eligibleSourceCount: 1,
     versions: { 'jest-config': { version: '30.4.0', packageSha256: 'd'.repeat(64) } } };
 }
 
@@ -35,25 +41,31 @@ function currentBabelEnvHash() {
 
 function makeAdmission(rootHandle, scenarioId = 'public-cli-hook', withCoverage = false, sourceOverride = {}) {
   const root = fs.realpathSync(rootHandle.directory);
-  const source = admission.captureSourceIdentity(sourceRoot,
+  const source = captureSourceIdentity(sourceRoot,
     { sourceIdentityImpl: () => identityFixture(sourceRoot, sourceOverride) });
-  return admission.makeAdmission({ scenarioId, source, root, rootIdentity: fs.lstatSync(root),
+  const configBytes = Buffer.from(`${JSON.stringify({ rootDir: sourceRoot,
+    testResultsProcessor: path.join(sourceRoot, PROCESSOR_RELATIVE),
+    cacheDirectory: path.join(root, CACHE_DIRECTORY),
+    coverageDirectory: path.join(root, COVERAGE_DIRECTORY) })}\n`);
+  writePrivateFile(path.join(root, JEST_CONFIG_FILE), configBytes);
+  return makeAdmissionRecord({ scenarioId, source, root, rootIdentity: fs.lstatSync(root),
     parent: { pid: process.ppid, start: '778899', bootId: 'b'.repeat(36) },
-    execPath: process.execPath, jestBin: admission.resolveJestBinary(sourceRoot),
+    execPath: process.execPath, jestBin: resolveJestBinary(sourceRoot),
+    jestConfigSha256: sha256(configBytes),
     coverageBinding: withCoverage ? coverageBinding() : null, babelEnvSha256: currentBabelEnvHash() });
 }
 
 function writeAdmission(root, record) {
-  const file = path.join(root, admission.ADMISSION_FILE);
+  const file = path.join(root, ADMISSION_FILE);
   if (fs.existsSync(file)) fs.unlinkSync(file);
-  admission.writePrivateFile(file, `${JSON.stringify(record)}\n`);
+  writePrivateFile(file, `${JSON.stringify(record)}\n`);
   return file;
 }
 
 function readerOptions(record, file, sourceIdentityImpl = () => identityFixture(sourceRoot)) {
-  const env = { [admission.MARKER_ENV]: admission.INTERNAL_MARKER, [admission.ADMISSION_ENV]: file };
+  const env = { [MARKER_ENV]: INTERNAL_MARKER, [ADMISSION_ENV]: file };
   if (typeof process.env.BABEL_ENV === 'string') env.BABEL_ENV = process.env.BABEL_ENV;
-  const argv = [process.execPath, record.jestBin, ...admission.expectedJestArguments(record)];
+  const argv = [process.execPath, record.jestBin, ...expectedJestArguments(record)];
   return { env, argv, cwd: record.sourceRoot, testPath: nativeFile, execPath: process.execPath,
     jestBin: record.jestBin, sourceIdentityImpl,
     identityImpl: pid => ({ pid, start: record.parent.start }),
@@ -174,7 +186,7 @@ function fakeRuntime({ scenarioId, rootHandle, clock, cleanup = 'confirmed', clo
     expect(args).toContain('--runInBand');
     expect(args).toContain('--runTestsByPath');
     expect(args).toContain(path.join(sourceRoot, isolation.SOURCE_RELATIVE));
-    expect(args).toContain(admission.testNamePattern(scenarioId));
+    expect(args).toContain(testNamePattern(scenarioId));
     expect(options.detached).toBe(true);
     resolveStarted();
     const child = new EventEmitter();
@@ -195,9 +207,11 @@ function fakeRuntime({ scenarioId, rootHandle, clock, cleanup = 'confirmed', clo
         : [['owned-snapshot-set-002', '022', '002'], ['owned-snapshot-restore-parent', '002', '022']];
       const phases = ['fixture', ...(scenarioId === 'public-cli-hook'
         ? ['publicvalidation', 'Husky', 'transport-review'] : ['publicvalidation'])];
-      child.stderr.write(`${phases.map(phase => `${childApi.PHASE_MARKER}${phase}\n`).join('')}`);
+      child.stderr.write(`${phases.map(phase => `${PHASE_MARKER}${phase}\n`).join('')}`);
       child.stderr.write(masks.map(([name, oldMask, newMask], index) =>
-        `${childApi.MASK_MARKER}${name}:${oldMask}:${newMask}:${childPid}:${BigInt(index + 1)}\n`).join(''));
+        `${MASK_MARKER}${name}:${oldMask}:${newMask}:${childPid}:${BigInt(index + 1)}\n`).join(''));
+      child.stderr.write(`${COMPLETION_MARKER}${childPid}:${scenarioId}:body:0:-\n` +
+        `${COMPLETION_MARKER}${childPid}:${scenarioId}:scenario:0:-\n`);
       child.stdout.end(JSON.stringify(jestReport(scenarioId)));
       child.stderr.end();
       let ended = 0;
@@ -232,7 +246,7 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
         });
         expect(() => isolation.readScenarioAdmission('owned-snapshot-mask', options)).toThrow(/foreign/);
         fs.unlinkSync(file);
-        admission.writePrivateFile(file, '{}\n');
+        writePrivateFile(file, '{}\n');
         expect(() => isolation.readScenarioAdmission('public-cli-hook', options)).toThrow(/malformed/);
         writeAdmission(root.directory, record);
         expect(() => isolation.readScenarioAdmission('public-cli-hook', { ...options,
@@ -252,25 +266,25 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
   test('malformed private files, links, marker-only admission and recursion fail closed', async () => {
     const root = snapshotFixtureDirectory();
     try {
-      const file = path.join(root.directory, admission.ADMISSION_FILE);
+      const file = path.join(root.directory, ADMISSION_FILE);
       fs.writeFileSync(file, '{bad}\n', { mode: 0o600 });
       fs.chmodSync(file, 0o600);
-      expect(() => admission.readPrivateBytes(file, { expectedRoot: root.directory })).not.toThrow();
+      expect(() => readPrivateBytes(file, { expectedRoot: root.directory })).not.toThrow();
       const link = path.join(root.directory, 'admission-link.json');
       fs.symlinkSync(file, link);
-      expect(() => admission.readPrivateBytes(link, { expectedRoot: root.directory })).toThrow(/path/);
+      expect(() => readPrivateBytes(link, { expectedRoot: root.directory })).toThrow(/path/);
       fs.unlinkSync(link);
       const hardlink = path.join(root.directory, 'admission-hardlink.json');
       fs.linkSync(file, hardlink);
-      expect(() => admission.readPrivateBytes(file, { expectedRoot: root.directory })).toThrow(/unsafe/);
+      expect(() => readPrivateBytes(file, { expectedRoot: root.directory })).toThrow(/unsafe/);
       fs.unlinkSync(hardlink);
     } finally { fs.rmSync(root.directory, { recursive: true, force: true }); }
     expect(isolation.validateMarkerEnvironment({})).toBe(false);
-    expect(() => isolation.validateMarkerEnvironment({ [admission.MARKER_ENV]: admission.INTERNAL_MARKER })).toThrow(/malformed/);
+    expect(() => isolation.validateMarkerEnvironment({ [MARKER_ENV]: INTERNAL_MARKER })).toThrow(/malformed/);
     const spawn = jest.fn();
     await expect(runOwnedNativeScenario('public-cli-hook', { env: {
-      [admission.MARKER_ENV]: admission.INTERNAL_MARKER,
-      [admission.ADMISSION_ENV]: '/tmp/fake/admission.json'
+      [MARKER_ENV]: INTERNAL_MARKER,
+      [ADMISSION_ENV]: '/tmp/fake/admission.json'
     }, spawnImpl: spawn })).rejects.toThrow(/recursion-refused/);
     expect(spawn).not.toHaveBeenCalled();
   });
@@ -292,12 +306,69 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     expect(() => isolation.parseJestOutput(Buffer.alloc(MAX_JEST_OUTPUT_BYTES + 1), id, nativeFile)).toThrow(/bound/);
   });
 
+  test('the fixed results processor keeps real failed/passed status and removes raw payloads', () => {
+    const sentinel = 'RAW_RESULT_SENTINEL:/private/source.js:fixture-payload';
+    const raw = { success: false, numFailedTestSuites: 1, numFailedTests: 1, numPassedTestSuites: 0,
+      numPassedTests: 0, numPendingTestSuites: 0, numPendingTests: 0, numRuntimeErrorTestSuites: 0,
+      numTodoTests: 0, numTotalTestSuites: 1, numTotalTests: 1, coverageMap: { secret: sentinel },
+      testResults: [{ testFilePath: nativeFile, numFailingTests: 1, numPassingTests: 0, numPendingTests: 0,
+        failureMessage: sentinel, testExecError: { message: sentinel }, console: [{ message: sentinel }],
+        perfStats: { start: 1, end: 2, runtime: 1 }, testResults: [{
+          fullName: isolation.SCENARIOS['public-cli-hook'].fullName, status: 'failed', invocations: 1,
+          failureMessages: [sentinel], actual: sentinel, expected: sentinel, stack: sentinel
+        }] }] };
+    const safe = processJestResults(raw);
+    expect(safe.success).toBe(false);
+    expect(safe.numFailedTests).toBe(1);
+    expect(safe.testResults[0].testResults[0]).toMatchObject({
+      fullName: isolation.SCENARIOS['public-cli-hook'].fullName, status: 'failed', invocations: 1
+    });
+    expect(JSON.stringify(safe)).not.toContain(sentinel);
+    expect(JSON.stringify(safe)).not.toContain('coverageMap');
+    const passed = processJestResults({ ...raw, success: true, numFailedTestSuites: 0, numFailedTests: 0,
+      numPassedTestSuites: 1, numPassedTests: 1,
+      testResults: [{ ...raw.testResults[0], failureMessage: undefined, testExecError: undefined,
+        numFailingTests: 0, numPassingTests: 1, testResults: [{
+          fullName: isolation.SCENARIOS['public-cli-hook'].fullName, status: 'passed', invocations: 1
+        }] }] });
+    expect(passed.success).toBe(true);
+    expect(passed.testResults[0].testResults[0].status).toBe('passed');
+  });
+
+  test('the fixed Jest processor preserves real status while removing raw failures and coverageMap', () => {
+    const sentinel = 'RAW_FAILURE_SENTINEL:/private/source.js:animal-payload';
+    const raw = { success: false, numFailedTestSuites: 1, numFailedTests: 1, numPassedTestSuites: 0,
+      numPassedTests: 0, numPendingTestSuites: 0, numPendingTests: 0, numRuntimeErrorTestSuites: 0,
+      numTodoTests: 0, numTotalTestSuites: 1, numTotalTests: 1, coverageMap: { secret: sentinel },
+      testResults: [{ testFilePath: nativeFile, numFailingTests: 1, numPassingTests: 0, numPendingTests: 0,
+        failureMessage: sentinel, testExecError: { message: sentinel }, console: [{ message: sentinel }],
+        perfStats: { start: 1, end: 2, runtime: 1 }, testResults: [{
+          fullName: isolation.SCENARIOS['public-cli-hook'].fullName, status: 'failed', invocations: 1,
+          failureMessages: [sentinel], actual: sentinel, expected: sentinel, stack: sentinel
+        }] }] };
+    const safe = processJestResults(raw);
+    expect(safe.success).toBe(false);
+    expect(safe.numFailedTests).toBe(1);
+    expect(safe.testResults[0].testResults[0]).toMatchObject({
+      fullName: isolation.SCENARIOS['public-cli-hook'].fullName, status: 'failed', invocations: 1
+    });
+    expect(JSON.stringify(safe)).not.toContain(sentinel);
+    expect(JSON.stringify(safe)).not.toContain('coverageMap');
+    const passed = processJestResults({ ...raw, success: true, numFailedTestSuites: 0, numFailedTests: 0,
+      numPassedTestSuites: 1, numPassedTests: 1,
+      testResults: [{ ...raw.testResults[0], failureMessage: undefined, testExecError: undefined,
+        numFailingTests: 0, numPassingTests: 1, testResults: [{ fullName: isolation.SCENARIOS['public-cli-hook'].fullName,
+          status: 'passed', invocations: 1 }] }] });
+    expect(passed.success).toBe(true);
+    expect(passed.testResults[0].testResults[0].status).toBe('passed');
+  });
+
   test('the successful public marker protocol captures exact Husky and transport phases', () => {
     const witness = [], failures = [];
     const state = { scenarioId: 'public-cli-hook', child: { pid: 41001 }, masks: [],
       phases: [{ phase: 'childstartup', monotonicNs: '1' }], witness: { append: event => witness.push(event) } };
     const collector = isolation.createMarkerCollectorForTest(state, () => failures.push(true));
-    collector.write(`${childApi.PHASE_MARKER}fixture\n${childApi.PHASE_MARKER}publicvalidation\n` +
+    collector.write(`${PHASE_MARKER}fixture\n${PHASE_MARKER}publicvalidation\n` +
       '[native-closeout] public six-command snapshot passed\n' +
       '[native-closeout] pinned Husky fixture is ready\n' +
       '[native-closeout] starting local-bare witnessed source push\n' +
@@ -313,7 +384,7 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
       'childstartup', 'fixture', 'publicvalidation', 'Husky', 'transport-review', 'closing'
     ]));
     expect(witness.every(event => ['phase', 'mask'].includes(event.kind))).toBe(true);
-    collector.write(`${childApi.PHASE_MARKER}not-a-phase\n`);
+    collector.write(`${PHASE_MARKER}not-a-phase\n`);
     expect(failures).toHaveLength(1);
   });
 
@@ -324,23 +395,23 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     const frames = [], client = { run: fn => fn(), close: () => {} };
     let caught;
     try {
-      await childApi.runAdmittedScenario(record, async context => {
+      await runAdmittedScenario(record, async context => {
         context.phase('publicvalidation');
         throw error;
       }, { control, connectSupervisionImpl: async () => client,
         writeMarkerImpl: frame => frames.push(frame), writeFailureImpl: frame => frames.push(frame) });
     } catch (failure) { caught = failure; }
     expect(caught).toBe(error);
-    const failureFrame = frames.find(frame => frame.startsWith(childApi.FAILURE_MARKER));
-    expect(failureFrame).toBe(`${childApi.FAILURE_MARKER}${process.pid}:public-cli-hook:publicvalidation:filesystem-enoent\n`);
+    const failureFrame = frames.find(frame => frame.startsWith(FAILURE_MARKER));
+    expect(failureFrame).toBe(`${FAILURE_MARKER}${process.pid}:public-cli-hook:publicvalidation:filesystem-enoent\n`);
     expect(frames.join('')).not.toMatch(/SECRET_SENTINEL|private\/path|care-data|expected=/);
-    expect(childApi.failureCategory(Object.assign(new Error('x'), { name: 'AssertionError' }))).toBe('assertion');
-    expect(childApi.failureCategory(new Error('unclassified'))).toBe('unknown');
+    expect(failureCategory(Object.assign(new Error('x'), { name: 'AssertionError' }))).toBe('assertion');
+    expect(failureCategory(new Error('unclassified'))).toBe('unknown');
 
     const sameError = new Error('another sentinel');
     caught = null;
     try {
-      await childApi.runAdmittedScenario(record, async () => { throw sameError; }, {
+      await runAdmittedScenario(record, async () => { throw sameError; }, {
         control, connectSupervisionImpl: async () => client, writeMarkerImpl: () => {},
         writeFailureImpl: () => { throw new Error('writer fault'); }
       });
@@ -356,21 +427,21 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     const client = { run: fn => fn(), close: () => { throw closeError; } };
     const dependencies = { control, connectSupervisionImpl: async () => client,
       writeMarkerImpl: () => {}, writeFailureImpl: () => {} };
-    await expect(childApi.runAdmittedScenario(record, async () => 'completed', dependencies)).rejects.toBe(closeError);
-    expect(() => admission.assertOwnedFixtureParent(record.ownedRoot)).toThrow(/requires an admitted/);
+    await expect(runAdmittedScenario(record, async () => 'completed', dependencies)).rejects.toBe(closeError);
+    expect(() => assertOwnedFixtureParent(record.ownedRoot)).toThrow(/requires an admitted/);
 
     const bodyError = new Error('body-error-sentinel');
-    await expect(childApi.runAdmittedScenario(record, async () => { throw bodyError; }, dependencies)).rejects.toBe(bodyError);
-    expect(() => admission.assertOwnedFixtureParent(record.ownedRoot)).toThrow(/requires an admitted/);
+    await expect(runAdmittedScenario(record, async () => { throw bodyError; }, dependencies)).rejects.toBe(bodyError);
+    expect(() => assertOwnedFixtureParent(record.ownedRoot)).toThrow(/requires an admitted/);
 
     const undefinedRun = { ...client, run: () => Promise.reject(undefined) };
     let rejected = false, rejection;
-    try { await childApi.runAdmittedScenario(record, async () => 'unused', { ...dependencies,
+    try { await runAdmittedScenario(record, async () => 'unused', { ...dependencies,
       connectSupervisionImpl: async () => undefinedRun }); }
     catch (error) { rejected = true; rejection = error; }
     expect(rejected).toBe(true);
     expect(rejection).toBeUndefined();
-    expect(() => admission.assertOwnedFixtureParent(record.ownedRoot)).toThrow(/requires an admitted/);
+    expect(() => assertOwnedFixtureParent(record.ownedRoot)).toThrow(/requires an admitted/);
     fs.rmSync(root.directory, { recursive: true, force: true });
   });
 
@@ -379,7 +450,7 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
       phases: [{ phase: 'publicvalidation', monotonicNs: '1' }], masks: [], groups: new Map(),
       bodyFailureCount: 0, currentPhase: 'publicvalidation', witness: { append: event => events.push(event) } };
     const collector = isolation.createMarkerCollectorForTest(state, () => failures.push(true));
-    const frame = `${childApi.FAILURE_MARKER}41001:public-cli-hook:publicvalidation:assertion\n`;
+    const frame = `${FAILURE_MARKER}41001:public-cli-hook:publicvalidation:assertion\n`;
     collector.write(Buffer.from(frame.slice(0, 17)));
     collector.write(Buffer.from(frame.slice(17)));
     collector.finish();
@@ -392,16 +463,16 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     const foreign = { ...state, bodyFailureCount: 0, bodyFailure: undefined,
       witness: { append: event => events.push(event) } };
     const refuse = isolation.createMarkerCollectorForTest(foreign, () => failures.push(true));
-    refuse.write(`${childApi.FAILURE_MARKER}41002:public-cli-hook:publicvalidation:assertion\n`);
+    refuse.write(`${FAILURE_MARKER}41002:public-cli-hook:publicvalidation:assertion\n`);
     expect(failures).toHaveLength(2);
     const malformed = isolation.createMarkerCollectorForTest({ ...foreign, bodyFailureCount: 0 },
       () => failures.push(true));
-    malformed.write(`${childApi.FAILURE_MARKER}41001:other-case:publicvalidation:raw-secret\n`);
+    malformed.write(`${FAILURE_MARKER}41001:other-case:publicvalidation:raw-secret\n`);
     expect(failures).toHaveLength(3);
     expect(JSON.stringify(events)).not.toContain('raw-secret');
     const oversize = isolation.createMarkerCollectorForTest({ ...foreign, child: { pid: 41001 }, bodyFailureCount: 0 },
       () => failures.push(true));
-    oversize.write(`${childApi.FAILURE_MARKER}41001:public-cli-hook:publicvalidation:assertion:${'x'.repeat(5000)}\n`);
+    oversize.write(`${FAILURE_MARKER}41001:public-cli-hook:publicvalidation:assertion:${'x'.repeat(5000)}\n`);
     expect(failures).toHaveLength(4);
 
     const fatalState = { ...state, phases: [], masks: [], bodyFailureCount: 0, bodyFailure: undefined,
@@ -428,7 +499,7 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
       const observation = { type: 'registered', registrationSealed: false,
         supervisor: { pid: process.pid, start: '1', bootId: group.bootId },
         owner: { pid: 41001, start: '90000', bootId: group.bootId }, groups: [group] };
-      const wrap = childApi.composeDeliverySupervision({ admissionRecord: record, control,
+      const wrap = composeDeliverySupervision({ admissionRecord: record, control,
         isObservationImpl: () => true,
         spawnSyncImpl: () => { order.push('registered'); return { status: 0, signal: null }; },
         createSupervisionImpl: async options => {
@@ -442,7 +513,7 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
       expect(wrapped.bind).toBe(bind);
 
       const refusalOrder = [];
-      const denied = childApi.composeDeliverySupervision({ admissionRecord: record, control,
+      const denied = composeDeliverySupervision({ admissionRecord: record, control,
         isObservationImpl: () => true, spawnSyncImpl: () => ({ status: 1, signal: null }),
         createSupervisionImpl: async options => {
           try { options.onObservation(observation); refusalOrder.push('ack'); }
@@ -457,14 +528,16 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
     const source = privateSource(), hash = 'd'.repeat(40);
     try {
       const manifest = new Map([['lib/fixture.js', { sha256: sha256(source.bytes) }]]);
+      const eligibleManifest = new Map([['lib/fixture.js', sha256(source.bytes)]]);
+      const loadedManifest = new Map([['lib/fixture.js', sha256(source.bytes)]]);
       const expected = configuredMaps(source.file), provider = (file, text) =>
         file === source.file && sha256(text) === sha256(source.bytes) ? expected : null;
       const outerEntry = executedEntry(source.file, { statement: 1, fn: 1, branch: [1, 0], hash });
       const childEntry = executedEntry(source.file, { statement: 2, fn: 3, branch: [2, 1], hash });
       const outer = { [source.file]: outerEntry };
       const refs = { s: outerEntry.s, f: outerEntry.f, b: outerEntry.b, branches: outerEntry.b[0] };
-      expect(coverageApi.mergeExecutedCoverage({ outerCoverage: outer, childCoverage: { [source.file]: childEntry },
-        root: source.root, sourceManifest: manifest })).toEqual({ mergedFiles: 1 });
+      expect(mergeExecutedCoverage({ outerCoverage: outer, childCoverage: { [source.file]: childEntry },
+        root: source.root, sourceManifest: manifest, eligibleManifest, loadedManifest })).toEqual({ mergedFiles: 1 });
       expect(outerEntry.s).toBe(refs.s);
       expect(outerEntry.f).toBe(refs.f);
       expect(outerEntry.b).toBe(refs.b);
@@ -474,19 +547,22 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
       expect(outerEntry.b[0]).toEqual([3, 1]);
 
       const adopted = {};
-      expect(coverageApi.mergeExecutedCoverage({ outerCoverage: adopted, childCoverage: { [source.file]: childEntry },
-        root: source.root, sourceManifest: manifest, expectedMapProvider: provider })).toEqual({ mergedFiles: 1 });
+      expect(mergeExecutedCoverage({ outerCoverage: adopted, childCoverage: { [source.file]: childEntry },
+        root: source.root, sourceManifest: manifest, eligibleManifest, loadedManifest,
+        expectedMapProvider: provider })).toEqual({ mergedFiles: 1 });
       expect(adopted[source.file].s[0]).toBe(2);
       const incompatible = executedEntry(source.file, { statementEnd: 2, hash });
-      expect(() => coverageApi.mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: incompatible },
-        root: source.root, sourceManifest: manifest, expectedMapProvider: provider })).toThrow(/maps differ/);
-      expect(() => coverageApi.mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: childEntry },
-        root: source.root, sourceManifest: manifest })).toThrow(/independent map provider/);
-      expect(() => coverageApi.mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: { ...childEntry, hash: 'e'.repeat(40) } },
-        root: source.root, sourceManifest: manifest, expectedMapProvider: provider })).toThrow(/hash differs/);
-      expect(() => coverageApi.mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: childEntry },
+      expect(() => mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: incompatible },
+        root: source.root, sourceManifest: manifest, eligibleManifest, loadedManifest,
+        expectedMapProvider: provider })).toThrow(/maps differ/);
+      expect(() => mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: childEntry },
+        root: source.root, sourceManifest: manifest, eligibleManifest, loadedManifest })).toThrow(/independent map provider/);
+      expect(() => mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: { ...childEntry, hash: 'e'.repeat(40) } },
+        root: source.root, sourceManifest: manifest, eligibleManifest, loadedManifest,
+        expectedMapProvider: provider })).toThrow(/hash differs/);
+      expect(() => mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [source.file]: childEntry },
         root: source.root, sourceManifest: new Map([['lib/fixture.js', { sha256: 'f'.repeat(64) }]]),
-        expectedMapProvider: provider })).toThrow(/SHA differs/);
+        eligibleManifest, loadedManifest, expectedMapProvider: provider })).toThrow(/SHA differs/);
     } finally { fs.rmSync(source.handle.directory, { recursive: true, force: true }); }
   });
 
@@ -499,8 +575,10 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
       const provider = (candidate, text) => candidate === file && sha256(text) === sha256(source.bytes) ? expected : null;
       const arbitrary = { path: file, hash, s: { 0: 1 }, f: { 0: 1 }, b: {}, statementMap: { 0: point },
         fnMap: { 0: { name: 'invented', decl: point, loc: point, line: 1 } }, branchMap: {} };
-      expect(() => coverageApi.mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [file]: arbitrary },
+      expect(() => mergeExecutedCoverage({ outerCoverage: {}, childCoverage: { [file]: arbitrary },
         root: source.root, sourceManifest: new Map([['lib/fixture.js', { sha256: sha256(source.bytes) }]]),
+        eligibleManifest: new Map([['lib/fixture.js', sha256(source.bytes)]]),
+        loadedManifest: new Map([['lib/fixture.js', sha256(source.bytes)]]),
         expectedMapProvider: provider })).toThrow(/maps differ/);
     } finally { fs.rmSync(source.handle.directory, { recursive: true, force: true }); }
   });
@@ -508,19 +586,31 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
   test('the expected-map provider is bound to the exact child Babel config and owned cache', async () => {
     const root = snapshotFixtureDirectory();
     try {
-      for (const name of [admission.CACHE_DIRECTORY, admission.COVERAGE_DIRECTORY]) {
+      for (const name of [CACHE_DIRECTORY, COVERAGE_DIRECTORY]) {
         const directory = path.join(root.directory, name);
         fs.mkdirSync(directory, { mode: 0o700 });
         fs.chmodSync(directory, 0o700);
       }
-      const partial = { scenarioId: 'public-cli-hook', sourcePath: nativeFile,
-        ownedRoot: root.directory, coverageBinding: {} };
-      const jestBin = admission.resolveJestBinary(sourceRoot);
-      const provider = await coverageApi.createBabelExpectedMapProvider({ sourceRoot, jestBin,
-        childArgs: admission.expectedJestArguments(partial), ownedRoot: root.directory,
+      const jestBin = resolveJestBinary(sourceRoot);
+      const preparedConfig = await createPrivateJestConfig({ scenarioId: 'public-cli-hook',
+        sourceRoot, sourcePath: nativeFile, ownedRoot: root.directory, jestBin, coverageEnabled: true });
+      const partial = { scenarioId: 'public-cli-hook', sourceRoot, sourcePath: nativeFile,
+        ownedRoot: root.directory, coverageBinding: {}, jestConfigSha256: preparedConfig.configSha256 };
+      const childArgs = expectedJestArguments(partial), jestRequire = createRequire(jestBin);
+      const argv = await jestRequire('jest-cli').buildArgv(childArgs);
+      const { projectConfig, globalConfig } = await jestRequire('jest-config').readConfig(argv, sourceRoot);
+      const eligible = coverageInventory(sourceRoot, fs, { configs: [projectConfig],
+        globalConfig: { ...globalConfig, collectCoverageFrom: [...EXPANDED_COVERAGE_GLOBS] } }, jestBin);
+      const sourceEntries = eligible.map(file => ({ path: file, sha256: sha256(fs.readFileSync(path.join(sourceRoot, file))) }));
+      const provider = await createBabelExpectedMapProvider({ sourceRoot, jestBin,
+        childArgs, ownedRoot: root.directory, scenarioId: partial.scenarioId, sourceEntries,
         execPath: process.execPath, babelEnvSha256: currentBabelEnvHash() });
       const file = path.join(sourceRoot, 'scripts/delivery/project-closeout-profile.js');
       const expected = provider.expectedFor(file, fs.readFileSync(file, 'utf8'));
+      writePrivateFile(path.join(root.directory, ELIGIBLE_FILE), provider.eligibleManifestBytes);
+      const manifestRecord = { ...partial, coverageBinding: provider.binding };
+      expect(writeLoadedEligible(manifestRecord, () => [file]).count).toBe(1);
+      expect(() => readEligibleManifest({ ...manifestRecord, scenarioId: 'owned-snapshot-mask' })).toThrow(/binding differs/);
       expect(expected.path).toBe(file);
       expect(expected.hash).toMatch(/^[a-f0-9]{40}$/);
       expect(expected.gcv).toBe('__coverage__');
@@ -528,6 +618,92 @@ describe('project-closeout-v2 owned-child isolation harness', () => {
       expect(provider.binding.configSha256).toMatch(/^[a-f0-9]{64}$/);
       expect(provider.binding.execPath).toBe(process.execPath);
       provider.assertCurrent();
+    } finally { fs.rmSync(root.directory, { recursive: true, force: true }); }
+  });
+
+  test('pinned Jest loaded-only coverage transfers one loaded eligible file and leaves the unloaded parent zero intact', async () => {
+    const root = snapshotFixtureDirectory(), scriptDirectory = path.join(root.directory, 'scripts');
+    const coverageDirectory = path.join(root.directory, 'coverage'), cacheDirectory = path.join(root.directory, 'jest-cache');
+    try {
+      for (const directory of [scriptDirectory, coverageDirectory, cacheDirectory]) {
+        fs.mkdirSync(directory, { mode: 0o700 });
+        fs.chmodSync(directory, 0o700);
+      }
+      const loaded = path.join(scriptDirectory, 'loaded.js'), unloaded = path.join(scriptDirectory, 'unloaded.js');
+      const helper = path.join(root.directory, 'helper.js'), suite = path.join(root.directory, 'suite.test.js');
+      const configFile = path.join(root.directory, 'jest.config.json');
+      const loadedBytes = Buffer.from('module.exports = value => value + 1;\n');
+      const unloadedBytes = Buffer.from('module.exports = value => value * 2;\n');
+      const helperBytes = Buffer.from('module.exports = value => value + 1;\n');
+      const suiteBytes = Buffer.from("const add = require('./scripts/loaded'); const helper = require('./helper'); " +
+        "test('loaded module', () => expect(add(helper(1))).toBe(3));\n");
+      const config = { rootDir: root.directory, roots: [root.directory], testEnvironment: 'node',
+        testMatch: ['**/suite.test.js'], testPathIgnorePatterns: ['/node_modules/'],
+        transform: { '^.+\\.js$': path.join(sourceRoot, 'node_modules/babel-jest') },
+        cacheDirectory, collectCoverage: true, collectCoverageFrom: [], coverageProvider: 'babel',
+        coverageDirectory, coverageReporters: ['json'] };
+      fs.writeFileSync(loaded, loadedBytes, { mode: 0o600 });
+      fs.writeFileSync(unloaded, unloadedBytes, { mode: 0o600 });
+      fs.writeFileSync(helper, helperBytes, { mode: 0o600 });
+      fs.writeFileSync(suite, suiteBytes, { mode: 0o600 });
+      fs.writeFileSync(configFile, JSON.stringify(config), { mode: 0o600 });
+      const jestBin = resolveJestBinary(sourceRoot);
+      const args = [jestBin, '--config', configFile, '--runInBand', '--runTestsByPath', suite,
+        '--coverage', '--coverageProvider=babel', '--collectCoverageFrom=[]', '--coverageThreshold={}',
+        `--coverageDirectory=${coverageDirectory}`, '--coverageReporters=json', `--cacheDirectory=${cacheDirectory}`];
+      const env = { PATH: '/usr/bin:/bin', HOME: root.directory, TMPDIR: path.join(root.directory, 'tmp'),
+        LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', CI: '1' };
+      fs.mkdirSync(env.TMPDIR, { mode: 0o700 });
+      const child = spawnSync(process.execPath, args, { cwd: root.directory, env, timeout: 20000,
+        killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'ignore'] });
+      expect(child.error).toBeUndefined();
+      expect(child.status).toBe(0);
+
+      const jestRequire = createRequire(jestBin), argv = await jestRequire('jest-cli').buildArgv(args.slice(1));
+      const { projectConfig, globalConfig } = await jestRequire('jest-config').readConfig(argv, root.directory);
+      const transformer = await jestRequire('@jest/transform').createScriptTransformer({ ...projectConfig, cwd: root.directory }, new Map());
+      const readInitialCoverage = jestRequire('istanbul-lib-instrument').readInitialCoverage;
+      const transformOptions = { isInternalModule: false, supportsDynamicImport: false, supportsExportNamespaceFrom: false,
+        supportsStaticESM: false, supportsTopLevelAwait: false, collectCoverage: true,
+        collectCoverageFrom: globalConfig.collectCoverageFrom, coverageProvider: globalConfig.coverageProvider,
+        globalRootDir: globalConfig.rootDir };
+      const expectedFor = (file, bytes) => {
+        const initial = readInitialCoverage(transformer.transform(file, transformOptions, bytes.toString('utf8')).code);
+        expect(initial).not.toBeNull();
+        return initial;
+      };
+      const entryFromInitial = initial => JSON.parse(JSON.stringify({ path: initial.path, hash: initial.hash,
+        s: initial.coverageData.s, f: initial.coverageData.f, b: initial.coverageData.b,
+        statementMap: initial.coverageData.statementMap, fnMap: initial.coverageData.fnMap,
+        branchMap: initial.coverageData.branchMap }));
+      const outer = { [loaded]: entryFromInitial(expectedFor(loaded, loadedBytes)),
+        [unloaded]: entryFromInitial(expectedFor(unloaded, unloadedBytes)) };
+      const unloadedStatements = outer[unloaded].s, unloadedFunctions = outer[unloaded].f;
+      const coveragePath = path.join(coverageDirectory, 'coverage-final.json');
+      const childCoverage = readCoverageFile(coveragePath);
+      expect(Object.keys(childCoverage)).toContain(loaded);
+      expect(Object.keys(childCoverage)).not.toContain(unloaded);
+      expect(Object.keys(childCoverage)).toContain(helper);
+      const loadedSha = sha256(loadedBytes), unloadedSha = sha256(unloadedBytes);
+      const sourceManifest = new Map([['scripts/loaded.js', { sha256: loadedSha }],
+        ['scripts/unloaded.js', { sha256: unloadedSha }], ['suite.test.js', { sha256: sha256(suiteBytes) }],
+        ['helper.js', { sha256: sha256(helperBytes) }],
+        ['jest.config.json', { sha256: sha256(fs.readFileSync(configFile)) }]]);
+      const merged = mergeExecutedCoverage({ outerCoverage: outer, childCoverage,
+        root: root.directory, sourceManifest,
+        eligibleManifest: new Map([['scripts/loaded.js', loadedSha], ['scripts/unloaded.js', unloadedSha]]),
+        loadedManifest: new Map([['scripts/loaded.js', loadedSha]]), expectedMapProvider: expectedFor });
+      expect(merged.mergedFiles).toBe(1);
+      expect(Object.values(outer[loaded].s).some(count => count > 0)).toBe(true);
+      expect(outer[unloaded].s).toBe(unloadedStatements);
+      expect(outer[unloaded].f).toBe(unloadedFunctions);
+      expect(Object.values(outer[unloaded].s).every(count => count === 0)).toBe(true);
+      expect(outer[helper]).toBeUndefined();
+      const extraLoaded = new Map([['scripts/loaded.js', loadedSha], ['scripts/unloaded.js', unloadedSha]]);
+      expect(() => mergeExecutedCoverage({ outerCoverage: {}, childCoverage,
+        root: root.directory, sourceManifest, eligibleManifest: new Map([['scripts/loaded.js', loadedSha],
+          ['scripts/unloaded.js', unloadedSha]]), loadedManifest: extraLoaded,
+        expectedMapProvider: (file, text) => expectedFor(file, Buffer.from(text)) })).toThrow(/inventories differ|key sets differ/);
     } finally { fs.rmSync(root.directory, { recursive: true, force: true }); }
   });
 

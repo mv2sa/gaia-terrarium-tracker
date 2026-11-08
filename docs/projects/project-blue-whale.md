@@ -4,12 +4,110 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and sensor-authority code exist; retired migration tooling and held/planned recovery lanes are not current capabilities."
-current: "Native diagnostic controls pass 16 tests; close-error review finding corrected; remote integration and verified-origin native replay remain pending"
-next: "Preserve current work, merge latest remote, then targeted native/inbound checks, authoritative SSD gate and identical-tree local commit; no deploy"
-updated: "2026-11-07"
+current: "C07-c qualification is retained; 26 harness controls and real coverage merge pass; final exact full gate remains the delivery boundary"
+next: "Pass full SSD gate, commit/push the exact passing tree and merge reviewed PR into remote master; verify merged SHA and scoped cleanup"
+updated: "2026-11-08"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## Static import edges repaired without a baseline exemption (2026-11-08)
+
+The first final-candidate full gate stopped in the structural stage after 77.9 seconds: Knip
+reported 69 isolation-helper exports against a zero-entry baseline. The Node/native and visual
+stages did not establish acceptance, and no full-gate receipt or publication followed that failure.
+
+Parent reproduced the findings and traced a CommonJS namespace member-edge analysis blind spot.
+Consumers now use explicit named bindings; only unconsumed implementation exports were removed,
+with their internal call paths retained. No Knip configuration, ignore, baseline or gate was changed.
+Direct private-config/binding contract assertions bring the focused corpus to **26/26 tests** across
+three suites. Parent dead-code, lint, hygiene, size, complexity, architecture and whitespace checks
+all pass, including **zero Knip findings and zero baseline entries**.
+
+Parent compared the coverage validator, exact implicit-location predicates and merge function ASTs
+with the preceding reviewed candidate: their bodies are unchanged by the mechanical import repair.
+The existing instrumented in-place merge proof remains applicable to that behavior; the complete
+exact-candidate gate is still required for original-scenario and final aggregate acceptance. Earlier
+failed evidence, qualified source/tool inputs and all operational holds remain preserved.
+
+## Instrumented coverage merge proved; final gate remains required (2026-11-08)
+
+Parent verified **25/25 focused harness controls** and scoped lint, test hygiene, size, complexity
+and whitespace checks. Independent read-only review closes the final isolation helper/meta-test
+delta without findings. The existing native assertions, four outer workers, 300,000-ms outer
+envelope, 280,000-ms owned-work budget and 299,000-ms settlement envelope remain unchanged.
+
+The actual instrumented parent/child parity probe isolated a valid Istanbul producer shape:
+implicit branch locations retain own `line`/`column` properties with undefined values in memory,
+while JSON transport leaves empty point objects. The merge validator now recognizes only these two
+exact representations. Mixed, partial, accessor, hidden, extra-key and invalid-coordinate forms
+remain refused; source SHA, configured map/hash agreement, cardinality and numeric bounds remain
+mandatory. Live maps and statement/function/branch counter references are not replaced.
+
+The corrected instrumented probe proves a real in-place merge, matching original parent/configured/
+child hashes and verified counter additions. Its immutable diagnostic report has SHA-256
+`15c8e5af235adca4252f89cdfb2b5f3c37651fdd27f9839cff62c179269953c0`; the safe parity report has
+SHA-256 `1f1b72fa66950aabb57eda2dcb2bf5d2f0a6b6d54d8081cbca2abb31d5bf4387`.
+Source/runtime bindings, process settlement and the outside survival canary pass. Both newly owned
+child and outer scratch are cleaned, with outer absence independently verified. Earlier failed
+evidence and recovery data remain preserved; only the separately authorized generated-cache
+archival was performed on historical failed fixtures.
+
+Earlier original owned-snapshot and public-workflow bodies completed within their unchanged budgets,
+but their failed handoffs are **not retroactively promoted to passes**. The parity probe is a cheap
+instrumentation-boundary proof, not a native workflow or full-gate receipt. The final integrated
+`npm run ci:all` must exercise the original scenarios and all blocking corpus, coverage and visual
+commands before identical-tree commit and reviewed remote-master merge. This ledger does not
+pre-assert that gate result.
+
+Remote freshness was checked again: `origin/master` remains
+`f31fa03b8a2f62ec4a36f42c5627e8e2615d2372`, already normally integrated. All 17 declared C07-c profile
+source hashes and all nine C20 receipt source hashes remain exact; the existing 16-case/13-barrier
+profile and 15 complete C20 selections are reused without requalification or repinning. Prepared
+toolchain/dependency identities are unchanged. Deployment, live keys, custody/activation, scheduling,
+production recovery-format adoption, C20 F/I, C08 recovery and public cutover remain excluded.
+
+## Remote-master delivery clarified; loaded coverage controls pass (2026-11-07)
+
+The Owner clarified that completion means the work is committed and merged into remote `master`,
+not stopped at a local preservation checkpoint. Git branch publication and reviewed merge are now
+authorized after the required exact-candidate gate and applicable checks. Deployment, live keys,
+scheduling, C20 F/I, C08 adoption and broader pipeline policy/live-capture holds remain unchanged.
+
+After an interrupted specialist compaction, parent completed the bounded configuration/export and
+manifest-reader fixes directly. All **19/19 isolation meta-tests** pass, including the pinned Jest
+loaded/unloaded-source transfer and exact producer-to-reader scenario refusal. Scoped lint, hygiene,
+file/function limits, architecture and whitespace pass. The private child configuration is built
+from initial options, then normalized from its actual file; its configured processor is checked in
+Jest's normalized global configuration. No maps, source fences, counters, deadlines or thresholds
+were weakened to make the checks pass.
+
+Exact owned-snapshot and public-workflow probes remain runtime acceptance boundaries. Their external
+wrappers have passed parent syntax, hash and bounded stub-contract checks, but have not run against
+the new candidate. Existing incoming freshness and C07/C20 qualification remain preserved. Full SSD
+gate, identical-tree commit, reviewed remote merge, merged-SHA verification and safe cleanup are
+still required; no successful native or full-gate result is pre-asserted here.
+
+## Second remote integration preserved source qualification (2026-11-07)
+
+Parent preserved the 34-path candidate in local checkpoint
+`634b47a331d844fc3d2c82f76cf599d56b77ff10`, fetched successfully and normally merged the current
+remote head `f31fa03b8a2f62ec4a36f42c5627e8e2615d2372` in
+`6f89ea912f56b601584716e7a360f1e40aae079e`. The generated index auto-merged and remains current.
+Author and committer identities match the required noreply identity; no reset, stash, rebase or
+discarded edits were used. These are preservation/integration commits, not final-gate acceptance.
+
+The 30 inbound report-durability paths change no prepared-toolset input, C07 profile/core path or
+C20 admission source. Parent verified every declared source hash in the existing C07-c profile and
+all nine source hashes in the finite C20 receipt; all 15 current C20 tuples still match. The existing
+16-case/13-barrier fixture qualification and historical canaries are reused, not re-executed or
+repinned. The bounded diagnostic meta-suite passes 16 tests with corrected close-error precedence.
+
+Targeted incoming report/Gandalf/source-push tests and verified-origin native/coverage checks remain
+required on the merged candidate. The diagnostic driver now matches the normal runner's verified
+Python/source binding contract. Prior native aborts remain failures until corrected execution proves
+otherwise. Full SSD gate and the identical-tree final local commit remain outstanding; no push,
+upstream merge, deployment, live-key action or runtime authority change.
 
 ## Native diagnostic controls verified; preservation before remote integration (2026-11-07)
 
