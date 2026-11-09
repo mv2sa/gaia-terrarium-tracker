@@ -125,14 +125,60 @@ async function openStableStyleGuide(page, viewportSize, captureHeight) {
   await expect(overviewLink.locator('img')).toHaveCSS('width', `${headerTarget.width}px`);
   const mean = page.locator('[data-style-guide-overview-mean]');
   await expect(mean.locator('.overview-readings dt')).toHaveText(['24 hrs Temperature Mean', '24 hrs Humidity Mean']);
-  await expect(mean.locator('[data-summary-metric="temperature"]')).toContainText('2 of 3 selected probes contributing · 50% selected probe-time coverage');
+  await expect(mean.locator('.overview-mean-values .overview-mean-value')).toHaveText(['24°C', 'Unavailable']);
+  await expect(mean.locator('.overview-mean-values .overview-mean-qualifier > span')).toHaveText(['Partial history', 'Unavailable']);
+  for (const value of await mean.locator('.overview-mean-value, .overview-mean-qualifier > span').all()) await expect(value).toBeVisible();
   await expect(mean.locator('[data-summary-metric="humidity"] dd')).toHaveText('Unavailable');
-  await expect(mean.locator('.overview-mean-range')).toHaveText('Selected-probe 24-hour means: lowest 20°C (lower); highest 28°C (upper). Not observation extremes.');
-  await expect(mean).toContainText('Different probes may cover different hours');
-  await expect(mean.locator('.overview-mean-period')).toContainText('Synthetic Demo sensor history');
-  expect(await mean.locator('time').evaluateAll(times => times.map(time => time.dateTime))).toEqual(['2026-07-09T12:00:00Z', '2026-07-10T12:00:00Z']);
-  await expect(mean.locator('details')).not.toHaveAttribute('open');
-  await expect(mean.locator('details summary')).toHaveText('Probe coverage & exclusions');
+  const meanDetails = mean.locator('.overview-summary-details > details.overview-summary-detail');
+  await expect(meanDetails).toHaveCount(5);
+  expect(await meanDetails.evaluateAll(details => details.map(detail => detail.dataset.overviewDetail)))
+    .toEqual(['sources', 'temperature', 'humidity', 'methodology', 'coverage']);
+  await expect(meanDetails.locator(':scope > summary')).toHaveText(['Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions']);
+  await expect(mean.locator('.overview-mean-details')).toHaveCount(1);
+  await expect(mean.locator('.overview-mean-details')).toHaveAttribute('data-overview-detail', 'coverage');
+  for (const detail of await meanDetails.all()) {
+    await expect(detail).toHaveJSProperty('open', false);
+    await expect(detail.locator('.overview-summary-detail-body')).toBeHidden();
+  }
+  await expect(mean.locator('.overview-mean-period, .overview-mean-range, .overview-mean-limitation')).toHaveCount(3);
+  for (const copy of await mean.locator('.overview-mean-period, .overview-mean-range, .overview-mean-limitation').all()) await expect(copy).toBeHidden();
+  for (const detail of await meanDetails.all()) {
+    const summary = detail.locator(':scope > summary');
+    expect((await summary.boundingBox()).height, 'Overview disclosures retain 44px touch targets').toBeGreaterThanOrEqual(44);
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(detail).toHaveJSProperty('open', true);
+    await expect(detail.locator('.overview-summary-detail-body')).toBeVisible();
+    const key = await detail.getAttribute('data-overview-detail');
+    if (key === 'sources') {
+      await expect(detail.locator('.overview-mean-period')).toContainText('Synthetic Demo sensor history');
+      await expect(detail.locator('.overview-mean-period')).toBeVisible();
+      expect(await detail.locator('time').evaluateAll(times => times.map(time => time.dateTime))).toEqual(['2026-07-09T12:00:00Z', '2026-07-10T12:00:00Z']);
+    } else if (key === 'temperature') {
+      await expect(detail).toContainText('2 of 3 selected probes contributing · 50% selected probe-time coverage');
+      await expect(detail.locator('.overview-mean-range')).toHaveText('Selected-probe 24-hour means: lowest 20°C (lower); highest 28°C (upper). Not observation extremes.');
+      await expect(detail.locator('.overview-mean-range')).toBeVisible();
+    } else if (key === 'humidity') {
+      await expect(detail).toContainText('Unavailable · 0 of 3 selected probes contributing · 0% selected probe-time coverage');
+      await expect(detail).toContainText('Selected-probe 24-hour mean range unavailable.');
+    } else if (key === 'methodology') {
+      await expect(detail).toContainText('Different probes may cover different hours');
+      await expect(detail.locator('.overview-mean-limitation')).toBeVisible();
+      await expect(detail.locator('h5, ul')).toHaveCount(0);
+    } else {
+      await expect(detail.locator('h5')).toHaveText(['24 hrs Temperature Mean', '24 hrs Humidity Mean']);
+      await expect(detail.locator('li')).toHaveText(['lower · 20°C · 75% coverage · 18 of 24 h supported · Incomplete coverage',
+        'upper · 28°C · 75% coverage · 18 of 24 h supported · Incomplete coverage',
+        'shelter · Unavailable · 0% coverage · 0 of 24 h supported · Selected probe unavailable',
+        'All three selected probes · Unavailable · 0% coverage · No supported history']);
+      for (const probe of await detail.locator('li').all()) await expect(probe).toBeVisible();
+    }
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await expect(detail).toHaveJSProperty('open', false);
+    await expect(detail.locator('.overview-summary-detail-body')).toBeHidden();
+  }
   await expect(mean).not.toContainText('Live probe');
 }
 
@@ -173,25 +219,49 @@ async function expectReportsGuide(page, name) {
   else expect(rangeBounds.x).toBeLessThan(contextBounds.x);
   const switches = reports.locator('.reports-section-choices input[type="checkbox"].switch-input[role="switch"]');
   await expect(switches).toHaveCount(11);
+  const sections = reports.locator('.reports-sections-disclosure');
+  const sectionsSummary = sections.locator(':scope > summary');
+  const sectionsCount = sections.locator('.reports-sections-count');
+  await expect(sections).toHaveCount(1);
+  await expect(sections).toHaveJSProperty('open', false);
+  await expect(sectionsCount).toHaveText('11/11 selected');
+  await expect(sectionsCount).toBeVisible();
+  await expect(sectionsCount).toHaveAttribute('aria-live', 'polite');
+  await expect(sectionsCount).toHaveAttribute('aria-atomic', 'true');
+  await expect(sections.locator('legend')).toHaveClass('visually-hidden');
+  await expect(sections.locator('legend')).toHaveText('Include sections');
+  for (const control of await switches.all()) await expect(control).toBeHidden();
+  await sectionsSummary.focus();
+  await expect(sectionsSummary).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sections).toHaveJSProperty('open', true);
+  for (const control of await switches.all()) {
+    await expect(control).toBeVisible();
+    await expect(control).toBeChecked();
+  }
   expect(await switches.evaluateAll(inputs => inputs.map(input => input.labels[0].querySelector('span').textContent)))
     .toEqual(['Targets', 'Schedules', 'Residents', 'Care profiles', 'Notes', 'Weights', 'Resident lengths', 'Sensors', 'Plants', 'Cleanup crew', 'Substrate']);
   await expect(reports.locator('.reports-section-choices .switch-state[aria-hidden="true"]')).toHaveCount(11);
   const sensors = reports.getByRole('switch', { name: 'Sensors', exact: true }), notes = reports.getByRole('switch', { name: 'Notes', exact: true });
   await expect(sensors).toBeChecked();
-  await expect(notes).not.toBeChecked();
+  await expect(notes).toBeChecked();
   await sensors.focus();
   await page.keyboard.press('Space');
   await expect(sensors).not.toBeChecked();
-  await expect(notes).not.toBeChecked();
+  await expect(notes).toBeChecked();
+  await expect(sectionsCount).toHaveText('10/11 selected');
   expect(await sensors.evaluate(input => getComputedStyle(input.parentElement.querySelector('.switch-state'), '::after').content)).toBe('"Off"');
   await page.keyboard.press('Space');
   await expect(sensors).toBeChecked();
+  await expect(sectionsCount).toHaveText('11/11 selected');
   await notes.focus();
   await page.keyboard.press('Space');
-  await expect(notes).toBeChecked();
-  await expect(sensors).toBeChecked();
-  await page.keyboard.press('Space');
   await expect(notes).not.toBeChecked();
+  await expect(sensors).toBeChecked();
+  await expect(sectionsCount).toHaveText('10/11 selected');
+  await page.keyboard.press('Space');
+  await expect(notes).toBeChecked();
+  await expect(sectionsCount).toHaveText('11/11 selected');
   await expect(reports.locator('.reports-source-status [data-report-source-state="partial"]')).toHaveText('Partial evidence');
   await expect(reports.locator('.reports-source-status [data-report-source-state="unavailable"]')).toHaveText('Unavailable');
   await expect(reports.locator('.reports-section-inventory, .reports-details, .reports-section-text, .reports-markdown-text, .reports-saved-change, .reports-table-scroll')).toHaveCount(0);
@@ -322,6 +392,7 @@ async function expectReportsGuide(page, name) {
   await expect(generalDisclosures).toHaveCount(2);
   await expect(generalDisclosures.locator(':scope > summary')).toHaveText(['About saved targets', 'About climate comparisons']);
   for (const control of [
+    sectionsSummary,
     ...await disclosures.locator(':scope > summary').all(),
     ...await reports.locator('.reports-section-choices .form-check').all(),
     timeframe,
@@ -345,6 +416,12 @@ async function expectReportsGuide(page, name) {
     await page.keyboard.press('Enter');
     await expect(disclosure).toHaveJSProperty('open', false);
   }
+  await sectionsSummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(sections).toHaveJSProperty('open', false);
+  await expect(sectionsCount).toHaveText('11/11 selected');
+  await expect(sectionsCount).toBeVisible();
+  for (const control of await switches.all()) await expect(control).toBeHidden();
   await reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true }).focus();
   await expect(reports.getByRole('button', { name: 'Download Markdown (.md)', exact: true })).toBeFocused();
   expect(await reports.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

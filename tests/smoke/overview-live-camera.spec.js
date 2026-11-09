@@ -9,7 +9,7 @@ const media = { id: 'fixture', thumbnail_url: '/assets/brand/gaia-compact.svg', 
 // is OK and carries bytes, and the server-side JPEG validation already owns format truth.
 const liveFrame = fs.readFileSync(path.join(__dirname, '..', '..', 'public/assets/brand/gaia-compact.svg'));
 
-function overviewPayload() {
+function overviewPayload(snapshotMedia = media) {
   return {
     scope: 'installation',
     checked_at: stamp,
@@ -19,18 +19,32 @@ function overviewPayload() {
       terrarium: enclosure,
       sensors: { status: 'available', source: 'pi', checked_at: stamp, live_basis: 'live', observed_at: stamp, probes: [{ series_id: 'upper', recorded_label: 'upper', label: 'Upper ledge', purpose: 'Canopy', observed_at: stamp, timestamp_basis: 'source_payload', freshness: 'fresh', temperature_c: 28, humidity_pct: 67 }] },
       targets: { status: 'available', source: 'saved_baseline', values: {} },
-      camera: { status: 'available', source: 'pi', checked_at: stamp, source_time: stamp, timestamp_basis: 'filesystem_mtime', freshness: 'fresh', media }
+      camera: { status: 'available', source: 'pi', checked_at: stamp, source_time: stamp, timestamp_basis: 'filesystem_mtime', freshness: 'fresh', media: snapshotMedia }
     }]
   };
 }
 
-async function installFixture(page, { liveMode = 'ok' } = {}) {
+async function installFixture(page, { liveMode = 'ok', snapshotMode } = {}) {
   const errors = [];
   const liveRequests = [];
+  const originalRequests = [];
+  let releaseSnapshot;
+  const snapshotGate = snapshotMode === 'delayed' ? new Promise(resolve => { releaseSnapshot = resolve; }) : null;
+  const snapshotMedia = snapshotMode ? { thumbnail_url: '/__test/overview-preview.svg', original_url: '/__test/overview-original.svg' } : media;
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:\/\/(?!(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)).+/, route => route.abort('blockedbyclient'));
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.route('https://fonts.gstatic.com/**', route => route.fulfill({ contentType: 'font/woff2', body: Buffer.alloc(0) }));
+  if (snapshotMode) {
+    await page.route('**/__test/overview-preview.svg', async route => {
+      if (snapshotGate) await snapshotGate;
+      return route.fulfill({ status: snapshotMode === 'error' ? 404 : 200, contentType: 'image/svg+xml', body: snapshotMode === 'error' ? '' : liveFrame });
+    });
+    await page.route('**/__test/overview-original.svg', route => {
+      originalRequests.push(route.request().url());
+      return route.fulfill({ contentType: 'image/svg+xml', body: liveFrame });
+    });
+  }
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
@@ -48,11 +62,59 @@ async function installFixture(page, { liveMode = 'ok' } = {}) {
     if (url.pathname === '/api/setup-checks') return json({ live_checks_performed: true, overall_status: 'ok', global_checks: [], terrariums: [] });
     if (url.pathname === '/api/onboarding-checklist') return json({ summary: { status: 'complete', complete: 1, total: 1 }, items: [{ id: 'done', complete: true, status: 'complete' }] });
     if (url.pathname === '/api/caretaker-note') return json({ note: '' });
-    if (url.pathname === '/api/overview') return json(overviewPayload());
+    if (url.pathname === '/api/overview') return json(overviewPayload(snapshotMedia));
     return json({});
   });
-  return { errors, liveRequests };
+  return { errors, liveRequests, originalRequests, releaseSnapshot: () => releaseSnapshot?.() };
 }
+
+for (const width of [320, 390, 820, 1280]) {
+  test(`Overview delayed thumbnail has an opaque accessible frame and stable settled geometry at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ reducedMotion: 'reduce' });
+    const fixture = await installFixture(page, { snapshotMode: 'delayed' });
+    await page.goto('/?tab=tab-overview&date=2026-07-10', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    const card = page.locator('.overview-card').first(), preview = card.locator('[data-overview-preview-state]');
+    await expect(preview).toHaveAttribute('data-overview-preview-state', 'loading');
+    await expect(preview).toHaveAccessibleName(/Open photo:.*Example live enclosure camera preview/);
+    await expect(preview.locator('img')).toHaveAttribute('alt', 'Example live enclosure camera preview');
+    await expect(preview.locator('img')).toHaveCSS('visibility', 'hidden');
+    await expect(preview.locator('[data-overview-preview-placeholder]')).toBeVisible();
+    const measurements = [];
+    for (const scale of [100, 200]) {
+      await page.evaluate(value => { document.documentElement.style.fontSize = `${value}%`; }, scale);
+      measurements.push({ scale, height: (await card.locator('.overview-camera-media').boundingBox()).height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    expect(fixture.originalRequests).toEqual([]); expect(fixture.liveRequests).toEqual([]);
+    fixture.releaseSnapshot();
+    await expect(preview).toHaveAttribute('data-overview-preview-state', 'ready');
+    await expect(preview.locator('[data-overview-preview-placeholder]')).toBeHidden();
+    await expect(preview.locator('img')).toHaveCSS('visibility', 'visible');
+    for (const { scale, height } of measurements) {
+      await page.evaluate(value => { document.documentElement.style.fontSize = `${value}%`; }, scale);
+      expect(Math.abs((await card.locator('.overview-camera-media').boundingBox()).height - height)).toBeLessThanOrEqual(1);
+    }
+    expect(fixture.originalRequests).toEqual([]); expect(fixture.errors).toEqual([]);
+  });
+}
+
+test('Overview failed thumbnail keeps the same original-photo action and never fetches a full-resolution fallback', async ({ page }) => {
+  const fixture = await installFixture(page, { snapshotMode: 'error' });
+  await page.goto('/?tab=tab-overview&date=2026-07-10', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#app-loading-splash')).toBeHidden();
+  const preview = page.locator('.overview-card [data-overview-preview-state]').first();
+  await expect(preview).toHaveAttribute('data-overview-preview-state', 'unavailable');
+  await expect(preview.locator('.evidence-thumbnail-error')).toBeVisible();
+  await expect(preview).toHaveAccessibleName(/Open photo:/);
+  await expect(preview.locator('img')).toHaveAttribute('src', '/__test/overview-preview.svg');
+  expect(fixture.originalRequests).toEqual([]);
+  await preview.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('#lightbox')).toBeVisible();
+  await expect.poll(() => fixture.originalRequests.length).toBe(1);
+  await page.keyboard.press('Escape'); await expect(page.locator('#lightbox')).toBeHidden();
+  expect(fixture.errors).toEqual([]);
+});
 
 test('Overview live camera stays off until activated, then activates, stops, and falls back', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

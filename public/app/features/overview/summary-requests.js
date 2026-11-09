@@ -1,5 +1,6 @@
 import { summarySelection, validateSensorSummary } from './summary-contract.js';
-import { summaryMarkup, summaryPending, summarySignature } from './summary-markup.js';
+import { summaryMarkup, summaryPending, summaryUnavailable, summarySignature, updateSummaryContent, refreshingSummary, settleRefreshingSummary } from './summary-markup.js';
+import { overviewContext } from './render-state.js';
 
 const lanes = new WeakMap();
 const DEADLINE_MS = 30000;
@@ -11,7 +12,7 @@ function laneFor(ctx) {
   return lanes.get(ctx);
 }
 function scopeOf(ctx) {
-  return JSON.stringify([ctx.state.evidenceEpoch || 0, ctx.state.activeTerrarium, ctx.state.selectedDate, ctx.state.demoModeActive, ctx.state.demoTerrariumId]);
+  return overviewContext(ctx);
 }
 function configOf(ctx, id) {
   return ctx.state.currentConfigTerrarium === id ? JSON.stringify(ctx.state.currentConfig?.overviewSensor) : undefined;
@@ -38,7 +39,7 @@ function announce(lane, scope, selection, slot, signature, message) {
 }
 
 function unavailable(slot, message, retry = false) {
-  slot.querySelector('[data-summary-content]').innerHTML = summaryPending(message);
+  updateSummaryContent(slot, summaryUnavailable(message));
   slot.dataset.summaryState = 'unavailable';
   slot.setAttribute('aria-busy', 'false');
   const button = slot.querySelector('[data-summary-retry]');
@@ -55,7 +56,10 @@ function enqueue(ctx, page, slot, timezone, force = false) {
   }
   if (lane.jobs.get(slot)?.page === page) return;
   const scope = scopeOf(ctx), config = configOf(ctx, selection.id), completed = lane.completed.get(slot);
-  if (!force && completed?.scope === scope && completed.config === config && sameSelection(completed.selection, selection)) return;
+  const retained = completed?.scope === scope && completed.config === config && sameSelection(completed.selection, selection);
+  // An append can interrupt a refresh during its two paint frames, before a job exists.
+  // Such a slot still needs acquisition; only genuinely settled completed slots may skip it.
+  if (!force && retained && slot.dataset.summaryState !== 'refreshing' && (completed.page === page || page.append)) return;
   if (lane.queue.length >= QUEUE_LIMIT) {
     unavailable(slot, '24-hour summary unavailable while other enclosures are loading. Retry this summary.', true);
     return;
@@ -63,6 +67,7 @@ function enqueue(ctx, page, slot, timezone, force = false) {
   const controller = new AbortController();
   const job = { page, slot, selection, scope, config, controller, timezone, done: false };
   const fail = (message, retry = false) => {
+    lane.completed.delete(slot);
     unavailable(slot, message, retry);
     announce(lane, scope, selection, slot, `unavailable:${message}`, message);
   };
@@ -82,8 +87,11 @@ function enqueue(ctx, page, slot, timezone, force = false) {
     if (job.done) return;
     // Aborting a page can retain old cards during append. Leave no endless loading slot behind;
     // the new generation immediately schedules these unfinished cards again.
-    if (slot.isConnected && lane.jobs.get(slot) === job && slot.dataset.summaryState === 'loading') {
-      unavailable(slot, '24-hour summary interrupted. Refresh Overview to try again.');
+    if (slot.isConnected && lane.jobs.get(slot) === job && slot.dataset.summaryState === 'refreshing' && retained) {
+      if (!page.reacquiring) settleRefreshingSummary(slot, completed.status);
+    } else if (slot.isConnected && lane.jobs.get(slot) === job && slot.dataset.summaryState === 'loading') {
+      if (page.reacquiring && scopeOf(ctx) === scope) updateSummaryContent(slot, summaryPending());
+      else unavailable(slot, '24-hour summary interrupted. Refresh Overview to try again.');
     }
     cleanup();
     controller.abort();
@@ -99,7 +107,7 @@ function enqueue(ctx, page, slot, timezone, force = false) {
       const query = new URLSearchParams({ terrarium: selection.id, selection: selection.key });
       const response = await ctx.deps.fetch(`/api/overview/sensor-summary?${query}`, { signal: controller.signal });
       if (!current()) {
-        if (!job.done && page.current() && slot.isConnected && lane.jobs.get(slot) === job && slot.dataset.summaryState === 'loading') {
+        if (!job.done && page.current() && slot.isConnected && lane.jobs.get(slot) === job && slot.getAttribute('aria-busy') === 'true') {
           fail('24-hour summary unavailable. The saved selection or view changed; refresh Overview.');
         }
         await disposeUnusedResponse(response);
@@ -119,10 +127,10 @@ function enqueue(ctx, page, slot, timezone, force = false) {
         fail('24-hour summary unavailable. The historical response could not be validated.');
         return;
       }
-      slot.querySelector('[data-summary-content]').innerHTML = summaryMarkup(ctx, data, timezone);
+      updateSummaryContent(slot, summaryMarkup(ctx, data, timezone));
       slot.dataset.summaryState = data.status;
       slot.setAttribute('aria-busy', 'false');
-      lane.completed.set(slot, { scope, selection, config });
+      lane.completed.set(slot, { scope, selection, config, page, status: data.status });
       announce(lane, scope, selection, slot, summarySignature(data), '24-hour selected-probe means updated.');
       const button = slot.querySelector('[data-summary-retry]');
       // Do not remove the focused retry control when its request succeeds.
@@ -135,7 +143,7 @@ function enqueue(ctx, page, slot, timezone, force = false) {
       if (current()) fail('24-hour summary unavailable. Retry to read historical sensor support.', true);
     } finally {
       if (!job.done) {
-        if (page.current() && slot.isConnected && lane.jobs.get(slot) === job && slot.dataset.summaryState === 'loading') {
+        if (page.current() && slot.isConnected && lane.jobs.get(slot) === job && slot.getAttribute('aria-busy') === 'true') {
           fail('24-hour summary unavailable. The saved selection or view changed; refresh Overview.');
         }
         cleanup();
@@ -147,18 +155,52 @@ function enqueue(ctx, page, slot, timezone, force = false) {
     }
   };
   lane.jobs.set(slot, job);
-  slot.dataset.summaryState = 'loading';
-  slot.setAttribute('aria-busy', 'true');
-  slot.querySelector('[data-summary-content]').innerHTML = summaryPending();
+  if (retained) refreshingSummary(slot);
+  else {
+    slot.dataset.summaryState = 'loading';
+    slot.setAttribute('aria-busy', 'true');
+    updateSummaryContent(slot, summaryPending());
+  }
   const button = slot.querySelector('[data-summary-retry]');
   if (!button.hidden) button.setAttribute('aria-disabled', 'true');
   slot.querySelector('[data-summary-announcement]').textContent = '';
   page.signal.addEventListener('abort', cancel, { once: true });
   job.timer = setTimeout(() => {
-    if (current() && slot.dataset.summaryState === 'loading') fail('24-hour summary timed out. Latest readings and camera evidence remain available.', true);
+    if (current() && slot.getAttribute('aria-busy') === 'true') fail('24-hour summary timed out. Latest readings and camera evidence remain available.', true);
     cleanup(); controller.abort(); pump(ctx);
   }, DEADLINE_MS);
   lane.queue.push(job);
+}
+
+export function markOverviewSummariesRefreshing(ctx, root) {
+  for (const slot of root.querySelectorAll('[data-overview-summary]')) {
+    if (hasCommittedOverviewSummary(ctx, slot)) refreshingSummary(slot);
+  }
+}
+
+export function hasCommittedOverviewSummary(ctx, slot) {
+  const completed = laneFor(ctx).completed.get(slot);
+  return !!completed && ['available', 'partial'].includes(completed.status)
+    && ['available', 'partial', 'refreshing'].includes(slot.dataset.summaryState)
+    && completed.scope === scopeOf(ctx) && completed.config === configOf(ctx, completed.selection.id)
+    && completed.selection.key === slot.dataset.summaryKey
+    && completed.selection.id === slot.closest('[data-enclosure]')?.dataset.enclosure;
+}
+
+export function settleOverviewSummaryRefresh(ctx, root) {
+  const lane = laneFor(ctx);
+  for (const slot of root.querySelectorAll('[data-overview-summary]')) {
+    const completed = lane.completed.get(slot);
+    if (slot.dataset.summaryState === 'loading' && !lane.jobs.has(slot)) {
+      unavailable(slot, '24-hour summary interrupted. Refresh Overview to try again.');
+      continue;
+    }
+    if (!completed || slot.dataset.summaryState !== 'refreshing') continue;
+    settleRefreshingSummary(slot, completed.status);
+    const message = slot.querySelector('[data-summary-message]');
+    message.hidden = false;
+    message.textContent = 'Refresh unavailable · showing the previous calculation window.';
+  }
 }
 
 function pump(ctx) {

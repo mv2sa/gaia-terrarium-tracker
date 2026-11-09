@@ -54,11 +54,60 @@ describe('Reports controls and scope', () => {
     expect([...element('reports-timeframe').options].map(option => option.value)).toEqual(['3', '7', '14', '30', '90', '365', 'custom']);
     expect(element('reports-timeframe').value).toBe('30');
     expect(element('reports-sections').querySelectorAll('input:checked')).toHaveLength(11);
+    expect(element('reports-sections-disclosure').open).toBe(false);
+    expect(element('reports-sections-count').textContent).toBe('11/11 selected');
+    expect(element('reports-sections').closest('details')).toBe(element('reports-sections-disclosure'));
+    for (const id of ['btn-generate-report', 'btn-reload-report']) expect(element(id).closest('details')).toBeNull();
     expect(element('reports-custom-range').hidden).toBe(true);
     expect(element('reports-form').textContent).toContain('Reports use retained records.');
     expect(element('reports-generation-help')).toBeNull();
     expect(element('btn-generate-report').hasAttribute('aria-describedby')).toBe(false);
     expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+  });
+
+  it('opens and closes as display only, without form edits, stored preferences or requests', async () => {
+    await Promise.resolve();
+    const disclosure = element('reports-sections-disclosure');
+    const store = vi.spyOn(Storage.prototype, 'setItem');
+    const latest = ctx.deps.requestLatestReport.mock.calls.length;
+    const formChange = vi.fn();
+    element('reports-form').addEventListener('change', formChange);
+    const before = { generation: ctx.state.reportsView.generation, snapshot: ctx.state.reportsView.snapshot,
+      range: element('reports-timeframe').value, choices: [...element('reports-sections').querySelectorAll('input')].map(input => input.checked) };
+    for (const open of [true, false, true, false]) {
+      disclosure.open = open;
+      disclosure.dispatchEvent(new Event('toggle'));
+    }
+    expect(store).not.toHaveBeenCalled();
+    expect(formChange).not.toHaveBeenCalled();
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(latest);
+    expect(ctx.state.reportsView.generation).toBe(before.generation);
+    expect(ctx.state.reportsView.snapshot).toBe(before.snapshot);
+    expect(element('reports-timeframe').value).toBe(before.range);
+    expect([...element('reports-sections').querySelectorAll('input')].map(input => input.checked)).toEqual(before.choices);
+  });
+
+  it('retains edits when open, sends checked preferences when closed, and accepts all sections off', async () => {
+    const disclosure = element('reports-sections-disclosure');
+    disclosure.open = true;
+    change('chk-report-notes', false);
+    expect(disclosure.open).toBe(true);
+    expect(element('reports-sections-count').textContent).toBe('10/11 selected');
+    disclosure.open = false;
+    submit();
+    await vi.waitFor(() => expect(ctx.state.reportsView.busy).toBe(false));
+    expect(ctx.deps.requestReport.mock.calls.at(-1)[0].sections.notes).toBe(false);
+    for (const input of element('reports-sections').querySelectorAll('input')) change(input.id, false);
+    expect(disclosure.open).toBe(false);
+    expect(element('reports-sections-count').textContent).toBe('0/11 selected');
+    expect(element('btn-generate-report').disabled).toBe(false);
+    submit();
+    await vi.waitFor(() => expect(ctx.state.reportsView.busy).toBe(false));
+    expect(Object.values(ctx.deps.requestReport.mock.calls.at(-1)[0].sections)).toEqual(Array(11).fill(false));
+    enterReports(ctx);
+    expect(element('reports-sections-count').textContent).toBe('0/11 selected');
+    expect(disclosure.open).toBe(false);
   });
 
   it('keeps eleven independently labeled native switches with CSS-synced state and a square recovery acknowledgment', async () => {
@@ -108,14 +157,17 @@ describe('Reports controls and scope', () => {
     expect(ctx.state.reportsView.scopeId).toBe('custom-enclosure');
     expect(ctx.deps.syncReportsScopeToUrl).not.toHaveBeenCalled();
     expect(element('chk-report-residents').checked).toBe(false);
+    expect(element('reports-sections-count').textContent).toBe('9/11 selected');
     expect(element('chk-report-lengths').checked).toBe(true);
     change('chk-report-weights', false);
     ctx.state.activeTerrarium = 'orchard';
     enterReports(ctx);
     expect(element('chk-report-notes').checked).toBe(true);
+    expect(element('reports-sections-count').textContent).toBe('11/11 selected');
     ctx.state.activeTerrarium = 'custom-enclosure';
     enterReports(ctx);
     expect(element('chk-report-weights').checked).toBe(false);
+    expect(element('reports-sections-count').textContent).toBe('8/11 selected');
     expect(ctx.deps.requestReport).not.toHaveBeenCalled();
   });
 

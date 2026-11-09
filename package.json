@@ -136,6 +136,12 @@
     ],
     "coverageDirectory": "coverage",
     "testEnvironment": "node",
+    "sandboxInjectedGlobals": [
+      "Object",
+      "Array",
+      "JSON",
+      "Math"
+    ],
     "setupFiles": ["<rootDir>/tests/jest-setup.js"],
     "testPathIgnorePatterns": [
       "/node_modules/",

@@ -233,40 +233,199 @@ test('mobile app keeps a dark canvas while index.css is delayed', async ({}, tes
   }
 });
 
-test('splash stays visible while the app module is delayed and exposes a retry after module failure', async ({ page }) => {
+test('splash stays visible while the app module is delayed and exposes a retry after module failure', async ({ page }, testInfo) => {
   let releaseModule;
   let notifyModuleRequested;
   let notifyModuleAborted;
+  let nodeAbortCompletedAtMs = null;
+  let nodeAlertObservedAtMs = null;
+  let browserObservation = null;
+  let browserHandoffMs = null;
   const moduleRequested = new Promise(resolve => { notifyModuleRequested = resolve; });
   const moduleReleased = new Promise(resolve => { releaseModule = resolve; });
   const moduleAborted = new Promise(resolve => { notifyModuleAborted = resolve; });
-  await page.route('**/app.js', async route => {
-    notifyModuleRequested();
-    await moduleReleased;
-    await route.abort('failed');
-    notifyModuleAborted();
-  });
+  const readHandoffProbe = () => {
+    const probe = globalThis.__firstPaintHandoffProbe;
+    if (!probe) return { status: 'unavailable', reason: 'probe-not-installed' };
+    const reasons = new Set(['missing-target', 'not-pending', 'observer-unavailable', 'observer-install-failed']);
+    const status = ['observed', 'invalid-precondition', 'unavailable'].includes(probe.status) ? probe.status : 'unavailable';
+    const reason = reasons.has(probe.reason) ? probe.reason
+      : probe.resourceErrorAtMs === null ? 'resource-error-not-observed'
+        : probe.failedDomAtMs === null ? 'failed-dom-transition-not-observed' : null;
+    const finiteTime = value => Number.isFinite(value) ? value : null;
+    return {
+      status,
+      reason,
+      resourceErrorTrusted: probe.resourceErrorTrusted === true,
+      resourceErrorAtMs: finiteTime(probe.resourceErrorAtMs),
+      beforeDataState: ['loading', 'failed'].includes(probe.beforeDataState) ? probe.beforeDataState : 'other',
+      beforeSplashHidden: probe.beforeSplashHidden === true,
+      beforeShellReady: probe.beforeShellReady === true,
+      failedDomAtMs: finiteTime(probe.failedDomAtMs),
+      failedDataState: probe.failedDataState === 'failed' ? 'failed' : 'other',
+      failedShellReady: probe.failedShellReady === true,
+      failedSplashHidden: probe.failedSplashHidden === true
+    };
+  };
 
-  const navigation = page.goto('/', { waitUntil: 'commit' });
-  await moduleRequested;
-  await expect(page.locator('#app-loading-splash')).toBeVisible();
-  await expect(page.locator('.app-header')).toBeHidden();
+  try {
+    await page.route('**/app.js', async route => {
+      notifyModuleRequested();
+      await moduleReleased;
+      await route.abort('failed');
+      notifyModuleAborted();
+    });
 
-  releaseModule();
-  await moduleAborted;
-  const failedAt = Date.now();
-  await navigation;
-  // On a heavily loaded runner under parallel suite execution, allow up to 10s for the browser to
-  // process the network abort, fire the script error event, and update the splash failure state.
-  await expect(page.getByRole('alert')).toContainText('did not finish loading', { timeout: 10_000 });
-  const revealedAfterFailureMs = Date.now() - failedAt;
-  await expect(page.getByRole('button', { name: 'Reload workspace' })).toBeVisible();
-  await expect(page.locator('#app-loading-splash')).toHaveCSS('opacity', '1');
-  await expect(page.locator('.app-header')).toBeVisible();
-  // Error/fail-safe handoff must stay immediate and never wait out the normal-success minimum
-  // visible duration (MIN_VISIBLE_MS = 1500) below. On a heavily loaded runner, allow sufficient
-  // scheduling margin (1400ms) to ensure the failure path never waited for normal success (1500ms).
-  expect(revealedAfterFailureMs).toBeLessThan(1400);
+    await page.addInitScript(() => {
+      const probe = {
+        status: 'waiting',
+        reason: null,
+        resourceErrorTrusted: false,
+        resourceErrorAtMs: null,
+        beforeDataState: null,
+        beforeSplashHidden: null,
+        beforeShellReady: null,
+        failedDomAtMs: null,
+        failedDataState: null,
+        failedShellReady: null,
+        failedSplashHidden: null
+      };
+      globalThis.__firstPaintHandoffProbe = probe;
+
+      document.addEventListener('error', event => {
+        if (event.target?.id !== 'app-module' || probe.resourceErrorAtMs !== null) return;
+        const splash = document.getElementById('app-loading-splash');
+        const body = document.body;
+        const eventTimeMs = performance.now();
+        probe.resourceErrorTrusted = event.isTrusted === true;
+        probe.resourceErrorAtMs = Number.isFinite(eventTimeMs) ? eventTimeMs : null;
+        if (!splash || !body) {
+          probe.status = 'unavailable';
+          probe.reason = 'missing-target';
+          return;
+        }
+
+        const state = splash.getAttribute('data-state');
+        probe.beforeDataState = state === 'loading' || state === 'failed' ? state : state === null ? null : 'other';
+        probe.beforeSplashHidden = splash.hidden === true;
+        probe.beforeShellReady = body.classList.contains('app-shell-ready');
+        if (probe.beforeDataState !== 'loading' || probe.beforeSplashHidden || probe.beforeShellReady) {
+          probe.status = 'invalid-precondition';
+          probe.reason = 'not-pending';
+          return;
+        }
+        if (typeof MutationObserver !== 'function') {
+          probe.status = 'unavailable';
+          probe.reason = 'observer-unavailable';
+          return;
+        }
+
+        let observer;
+        try {
+          observer = new MutationObserver(mutations => {
+            const currentState = splash.getAttribute('data-state');
+            const shellReady = body.classList.contains('app-shell-ready');
+          const failedStateMutation = mutations.some(mutation => mutation.target === splash
+            && mutation.attributeName === 'data-state');
+          if (!failedStateMutation || currentState !== 'failed' || !shellReady) return;
+          const failedTimeMs = performance.now();
+          probe.failedDomAtMs = Number.isFinite(failedTimeMs) ? failedTimeMs : null;
+          probe.failedDataState = 'failed';
+          probe.failedShellReady = true;
+          probe.failedSplashHidden = splash.hidden === true;
+          probe.status = 'observed';
+          observer.disconnect();
+          });
+          observer.observe(splash, { attributes: true, attributeFilter: ['data-state'] });
+          observer.observe(body, { attributes: true, attributeFilter: ['class'] });
+          probe.status = 'observing';
+        } catch {
+          try { observer?.disconnect(); } catch {}
+          probe.status = 'unavailable';
+          probe.reason = 'observer-install-failed';
+        }
+      }, true);
+    });
+
+    const navigation = page.goto('/', { waitUntil: 'commit' });
+    await moduleRequested;
+    await expect(page.locator('#app-loading-splash')).toBeVisible();
+    await expect(page.locator('.app-header')).toBeHidden();
+
+    releaseModule();
+    await moduleAborted;
+    nodeAbortCompletedAtMs = Date.now();
+    await navigation;
+    // Keep the existing liveness bound: a failed shell remains visible and actionable.
+    await expect(page.getByRole('alert')).toContainText('did not finish loading', { timeout: 10_000 });
+    nodeAlertObservedAtMs = Date.now();
+    browserObservation = await page.evaluate(readHandoffProbe);
+    if (!browserObservation || typeof browserObservation !== 'object') {
+      browserObservation = { status: 'unavailable', reason: 'probe-read-unavailable' };
+    }
+    browserHandoffMs = Number.isFinite(browserObservation.resourceErrorAtMs) && Number.isFinite(browserObservation.failedDomAtMs)
+      ? browserObservation.failedDomAtMs - browserObservation.resourceErrorAtMs
+      : null;
+
+    await expect(page.getByRole('button', { name: 'Reload workspace' })).toBeVisible();
+    await expect(page.locator('#app-loading-splash')).toHaveCSS('opacity', '1');
+    await expect(page.locator('.app-header')).toBeVisible();
+
+    expect(browserObservation.status).toBe('observed');
+    expect(browserObservation.resourceErrorTrusted).toBe(true);
+    expect(browserObservation.beforeDataState).toBe('loading');
+    expect(browserObservation.beforeSplashHidden).toBe(false);
+    expect(browserObservation.beforeShellReady).toBe(false);
+    expect(browserObservation.failedDataState).toBe('failed');
+    expect(browserObservation.failedShellReady).toBe(true);
+    expect(browserObservation.failedSplashHidden).toBe(false);
+    expect(Number.isFinite(browserHandoffMs)).toBe(true);
+    expect(browserHandoffMs).toBeGreaterThanOrEqual(0);
+    // Compare only two timestamps from the same browser-document performance clock. The separate
+    // Node route-abort-to-alert elapsed value below is diagnostic and is not this handoff budget.
+    expect(browserHandoffMs).toBeLessThan(1400);
+  } finally {
+    if (!browserObservation) {
+      try { browserObservation = await page.evaluate(readHandoffProbe); }
+      catch { browserObservation = { status: 'unavailable', reason: 'page-or-context-destroyed' }; }
+    }
+    if (!browserObservation || typeof browserObservation !== 'object') {
+      browserObservation = { status: 'unavailable', reason: 'probe-read-unavailable' };
+    }
+    const nodeAbortToAlertMs = Number.isFinite(nodeAbortCompletedAtMs) && Number.isFinite(nodeAlertObservedAtMs)
+      ? nodeAlertObservedAtMs - nodeAbortCompletedAtMs
+      : null;
+    const diagnostic = {
+      schemaVersion: 1,
+      kind: 'first-paint-handoff',
+      diagnosticOnly: true,
+      qualification: 'not-a-runtime-verdict',
+      browserClock: 'performance.now within this document',
+      browser: {
+        status: browserObservation.status,
+        reason: browserObservation.reason || null,
+        resourceErrorTrusted: browserObservation.resourceErrorTrusted,
+        resourceErrorAtMs: browserObservation.resourceErrorAtMs,
+        beforeDataState: browserObservation.beforeDataState,
+        beforeSplashHidden: browserObservation.beforeSplashHidden,
+        beforeShellReady: browserObservation.beforeShellReady,
+        failedDataState: browserObservation.failedDataState,
+        failedShellReady: browserObservation.failedShellReady,
+        failedSplashHidden: browserObservation.failedSplashHidden,
+        failedDomAtMs: browserObservation.failedDomAtMs,
+        resourceErrorToFailedDomMs: Number.isFinite(browserHandoffMs) ? browserHandoffMs : null
+      },
+      nodeClock: 'Node Date.now; separate from browser performance clock',
+      node: {
+        abortCompletedAtMs: Number.isFinite(nodeAbortCompletedAtMs) ? nodeAbortCompletedAtMs : null,
+        alertObservedAtMs: Number.isFinite(nodeAlertObservedAtMs) ? nodeAlertObservedAtMs : null,
+        abortToAlertElapsedMs: Number.isFinite(nodeAbortToAlertMs) && nodeAbortToAlertMs >= 0 ? nodeAbortToAlertMs : null
+      }
+    };
+    try {
+      await testInfo.attach('boot-state-diagnostic', { body: JSON.stringify(diagnostic), contentType: 'application/json' });
+    } catch {}
+  }
 });
 
 test('larger splash remains fully usable in short landscape', async ({ page }, info) => {

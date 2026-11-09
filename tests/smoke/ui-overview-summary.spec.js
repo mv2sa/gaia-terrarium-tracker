@@ -1,5 +1,6 @@
 const { expect, test } = require('./smoke-server-fixture');
 const { startComposedFixture } = require('../helpers/ex03-composed-fixture');
+const fs = require('fs/promises');
 
 const DAY = 86400000, KEY = 'a'.repeat(64);
 function item(id) {
@@ -31,8 +32,9 @@ async function fonts(page) {
 
 async function mount(page) {
   const requests = [], errors = [];
-  let release;
-  const held = new Promise(resolve => { release = resolve; });
+  let release, held;
+  const holdSummary = () => { held = new Promise(resolve => { release = resolve; }); };
+  holdSummary();
   page.on('pageerror', error => errors.push(error.message));
   await fonts(page);
   await page.route('**/api/overview?*', route => route.fulfill({ json: { scope: 'real', timezone: 'UTC', items: [item('fern'), item('dune')], next_cursor: null } }));
@@ -58,18 +60,67 @@ async function mount(page) {
     await overview.loadOverview(ctx);
   });
   await page.addStyleTag({ url: '/css/22-overview-timeline.css' });
-  return { requests, errors, release };
+  return { requests, errors, release: () => release(), holdSummary };
 }
 
-for (const width of [320, 390, 1440]) {
-  test(`deferred means preserve latest evidence, keyboard disclosures and responsive geometry at ${width}px`, async ({ page }, info) => {
+function measureCard(card) {
+  return card.evaluate(element => {
+    const bounds = selector => { const box = element.querySelector(selector).getBoundingClientRect(); return { top: box.top + scrollY, height: box.height }; };
+    return { summary: bounds('[data-overview-summary]'), disclosures: bounds('.overview-summary-details'),
+      camera: bounds('.overview-camera'), links: bounds('.overview-card-links') };
+  });
+}
+
+async function settleGeometry(card) {
+  return card.evaluate(async element => {
+    const readFooter = () => ({ height: element.querySelector('.overview-card-links').getBoundingClientRect().height,
+      rootFontSize: getComputedStyle(document.documentElement).fontSize,
+      buttons: [...element.querySelectorAll('.overview-card-links .btn')].map(button => {
+        const style = getComputedStyle(button);
+        return { fontSize: style.fontSize, padding: style.padding, lineHeight: style.lineHeight,
+          transitionProperty: style.transitionProperty, transitionDuration: style.transitionDuration };
+      }) });
+    const before = readFooter();
+    // Scaling the root starts the shared buttons' finite font-size/padding transitions, even
+    // with reduced-motion card reveals. Measure result states, not an arbitrary animation frame.
+    await document.fonts.ready;
+    const twoFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await twoFrames();
+    const animations = element.getAnimations({ subtree: true }).filter(animation =>
+      Number.isFinite(animation.effect?.getComputedTiming().endTime));
+    const finite = animations.map(animation => ({ property: animation.transitionProperty || animation.animationName || 'animation',
+      duration: animation.effect.getComputedTiming().endTime, state: animation.playState }));
+    await Promise.allSettled(animations.map(animation => animation.finished));
+    await twoFrames();
+    return { before, finite, after: readFooter(), fonts: document.fonts.status };
+  });
+}
+
+function expectStableGeometry(before, after) {
+  for (const key of Object.keys(before)) {
+    expect(Math.abs(after[key].top - before[key].top), `${key} top`).toBeLessThanOrEqual(1);
+    expect(Math.abs(after[key].height - before[key].height), `${key} height`).toBeLessThanOrEqual(1);
+  }
+}
+
+for (const width of [320, 390, 820, 1440]) {
+  for (const scale of [100, 200]) {
+  test(`deferred means preserve latest evidence, keyboard disclosures and closed geometry at ${width}px / ${scale}% text`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 }); await page.emulateMedia({ reducedMotion: 'reduce' });
     const fixture = await mount(page);
     const card = page.locator('[data-enclosure="fern"]'), region = card.locator('[data-overview-summary]');
     await expect(region).toContainText('24 hrs Temperature Mean');
     await expect(region).toContainText('24 hrs Humidity Mean');
-    await expect(region.locator('dd')).toHaveText(['Unavailable', 'Unavailable']);
+    await expect(region.locator('dd')).toHaveText(['Loading…', 'Loading…']);
+    await expect(region).not.toContainText('Unavailable');
     await expect(region).not.toContainText(/84|99%|Live probe/);
+    await page.evaluate(value => { document.documentElement.style.fontSize = `${value}%`; }, scale);
+    const details = region.locator('details');
+    await expect(details).toHaveCount(5);
+    await expect(details.locator('summary')).toHaveText(['Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions']);
+    for (const detail of await details.all()) await expect(detail).not.toHaveAttribute('open');
+    const scaleSettlement = await settleGeometry(card);
+    const pendingGeometry = await measureCard(card);
     const all = card.locator('.overview-probe-disclosure summary');
     await all.focus(); await page.keyboard.press('Enter');
     await expect(card.locator('.overview-probe-disclosure')).toHaveAttribute('open');
@@ -85,18 +136,49 @@ for (const width of [320, 390, 1440]) {
     await expect(all).toBeFocused();
     await expect(card.locator('.overview-probe-disclosure')).toHaveAttribute('open');
     await expect(region.locator('dd')).toHaveText(['24°C', '70% RH']);
+    // Closing manually opened All probes makes this a pending/settled closed-state measurement.
+    await all.focus(); await page.keyboard.press('Enter');
+    await settleGeometry(card);
+    const settledGeometry = await measureCard(card);
+    expectStableGeometry(pendingGeometry, settledGeometry);
+    const initialRequests = fixture.requests.map(url => url.searchParams.get('terrarium')).sort();
+    fixture.holdSummary();
+    await page.evaluate(() => window.__summaryFixture.overview.loadOverview(window.__summaryFixture.ctx, { background: true }));
+    await expect(region).toHaveAttribute('data-summary-state', 'refreshing');
+    await expect(region.locator('[data-summary-phase]')).toHaveText('Refreshing');
+    await expect(region.locator('[data-summary-phase]')).toBeVisible();
+    await expect(region.locator('[data-summary-metric="temperature"]')).toContainText('Partial history');
+    await expect(region.locator('[data-summary-metric="humidity"]')).toContainText('Partial history');
+    await settleGeometry(card);
+    const refreshingGeometry = await measureCard(card);
+    expectStableGeometry(settledGeometry, refreshingGeometry);
+    expect(await region.locator('time').evaluateAll(times => times.map(time => time.dateTime))).toEqual(['2026-07-09T12:00:00Z', '2026-07-10T12:00:00Z']);
+    fixture.release(); await expect(region).toHaveAttribute('data-summary-state', 'partial');
+    await settleGeometry(card);
+    const refreshedGeometry = await measureCard(card);
+    expectStableGeometry(settledGeometry, refreshedGeometry);
+    const geometryPath = info.outputPath('overview-closed-geometry.json');
+    await fs.writeFile(geometryPath, JSON.stringify({ width, scale, scaleSettlement,
+      pendingGeometry, settledGeometry, refreshingGeometry, refreshedGeometry }, null, 2));
+    await info.attach('overview-closed-geometry', { path: geometryPath, contentType: 'application/json' });
     await expect(region).toContainText('2 of 3 selected probes contributing · 50% selected probe-time coverage');
     await expect(region).toContainText('lowest 20°C (Upper ledge); highest 28°C (Lower ledge)');
     await expect(region).toContainText('Different probes may cover different hours');
-    const details = region.locator('details'), summary = details.locator('summary');
-    await expect(details).not.toHaveAttribute('open');
-    await summary.focus(); await page.keyboard.press('Space');
-    await expect(details).toHaveAttribute('open');
-    await expect(details).toContainText('Shelter · Unavailable · 0% coverage');
-    expect((await summary.boundingBox()).height).toBeGreaterThanOrEqual(44);
-    for (const scale of [100, 200]) {
-      await page.evaluate(value => { document.documentElement.style.fontSize = `${value}%`; }, scale);
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    for (const key of ['sources', 'temperature', 'humidity', 'methodology', 'coverage']) {
+      const detail = region.locator(`[data-overview-detail="${key}"]`), summary = detail.locator('summary');
+      await expect(detail).not.toHaveAttribute('open');
+      await summary.focus(); await page.keyboard.press(key === 'humidity' ? 'Space' : 'Enter');
+      await expect(detail).toHaveAttribute('open');
+      expect((await summary.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
+    const methodology = region.locator('[data-overview-detail="methodology"]');
+    await expect(methodology).toContainText('equal weight');
+    await expect(methodology.locator('ul')).toHaveCount(0);
+    const coverage = region.locator('[data-overview-detail="coverage"]');
+    await expect(coverage).toContainText('Shelter · Unavailable · 0% coverage');
+    // Independent disclosures all remain open and intentionally grow the card on user request.
+    for (const detail of await details.all()) await expect(detail).toHaveAttribute('open');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const geometry = await region.evaluate(element => ({
         viewport: innerWidth, pageWidth: document.documentElement.scrollWidth,
         widths: [element, ...element.querySelectorAll('*')].filter(node => node.clientWidth > 0 && !node.closest('.visually-hidden'))
@@ -107,13 +189,48 @@ for (const width of [320, 390, 1440]) {
         expect(bounds.right).toBeLessThanOrEqual(width + 1);
       }
       expect(geometry.pageWidth).toBeLessThanOrEqual(geometry.viewport);
-    }
     expect(fixture.requests.every(url => url.searchParams.get('selection') === KEY)).toBe(true);
-    expect(fixture.requests.map(url => url.searchParams.get('terrarium')).sort()).toEqual(['dune', 'fern']);
+    expect(initialRequests).toEqual(['dune', 'fern']);
+    expect(fixture.requests.map(url => url.searchParams.get('terrarium')).sort()).toEqual(['dune', 'dune', 'fern', 'fern']);
     expect(fixture.errors).toEqual([]);
-    await page.screenshot({ path: info.outputPath(`overview-means-${width}.png`), fullPage: true, animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath(`overview-means-${width}-${scale}.png`), fullPage: true, animations: 'disabled' });
   });
+  }
 }
+
+test('same-context refresh keeps historical values, actual old window and disclosure focus; a new epoch starts closed', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const fixture = await mount(page); fixture.release();
+  const region = page.locator('[data-enclosure="fern"] [data-overview-summary]');
+  await expect(region).toHaveAttribute('data-summary-state', 'partial');
+  const sources = region.locator('[data-overview-detail="sources"]');
+  const humidity = region.locator('[data-overview-detail="humidity"]');
+  const coverage = region.locator('[data-overview-detail="coverage"]');
+  await sources.locator('summary').click(); await humidity.locator('summary').click();
+  await coverage.locator('summary').focus(); await page.keyboard.press('Space');
+  fixture.holdSummary();
+  await page.evaluate(() => window.__summaryFixture.overview.loadOverview(window.__summaryFixture.ctx, { background: true }));
+  await expect(region).toHaveAttribute('data-summary-state', 'refreshing');
+  await expect(region.locator('dd')).toHaveText(['24°C', '70% RH']);
+  await expect(region).toContainText('Refreshing');
+  await expect(sources).toHaveAttribute('open'); await expect(humidity).toHaveAttribute('open');
+  await expect(coverage).toHaveAttribute('open'); await expect(coverage.locator('summary')).toBeFocused();
+  expect(await region.locator('time').evaluateAll(times => times.map(time => time.dateTime))).toEqual(['2026-07-09T12:00:00Z', '2026-07-10T12:00:00Z']);
+  fixture.release(); await expect(region).toHaveAttribute('data-summary-state', 'partial');
+  await expect(coverage).toHaveAttribute('open'); await expect(coverage.locator('summary')).toBeFocused();
+  fixture.holdSummary();
+  await page.evaluate(async () => {
+    const pagingUrl = new URL('/app/features/evidence/paging.js', location.href).href;
+    const { invalidateEvidenceViews } = await import(pagingUrl);
+    const { ctx, overview } = window.__summaryFixture;
+    invalidateEvidenceViews(ctx); ctx.state.activeTerrarium = 'new-context';
+    await overview.loadOverview(ctx);
+  });
+  await expect(region.locator('dd')).toHaveText(['Loading…', 'Loading…']);
+  for (const detail of await region.locator('details').all()) await expect(detail).not.toHaveAttribute('open');
+  fixture.release(); await expect(region).toHaveAttribute('data-summary-state', 'partial');
+  expect(fixture.errors).toEqual([]);
+});
 
 test('native Response streams retain summary capacity until unused-body cancellation settles', async ({ page }) => {
   await fonts(page);

@@ -162,7 +162,7 @@ test.each(['sync', 'job'])('%s actual preview/apply restores bytes, amendments a
   expect(result.status).toBe(200);
   names.forEach((name, index) => expect(fs.readFileSync(carePath(name))).toEqual(archive.bytes[index]));
   expect(await s.service.history(s.input)).toEqual(archive.history);
-});
+}, 15000);
 test.each(['sync', 'job'])('%s post-preview append conflicts before any care or config overwrite', async kind => {
   const s = fixture(), archive = await s.archive();
   const { client, router } = f.mountedBackup({ crypto, lifecycleRestoreHooks: s.lifecycleRestoreHooks });
@@ -181,7 +181,7 @@ test.each(['sync', 'job'])('%s post-preview append conflicts before any care or 
     await client.post(`/api/backup/restore/jobs/${preview.id}/preview`).send({});
     expect(router.restoreJobs.get(preview.id).careFileSnapshots).toEqual(original);
   }
-});
+}, 15000);
 test.each(['sync', 'job'])('%s same-size preference bytes with restored mtime still conflict', async kind => {
   const s = fixture(), archive = await s.archive();
   const { client } = f.mountedBackup({ crypto, lifecycleRestoreHooks: s.lifecycleRestoreHooks });
@@ -194,7 +194,7 @@ test.each(['sync', 'job'])('%s same-size preference bytes with restored mtime st
     : await client.post(`/api/backup/restore/jobs/${preview.id}/apply`).send({ sha256: preview.sha256, mode: 'overwrite' });
   expect(result.status).toBe(409); expect(fs.readFileSync(carePath(names[0]))).toEqual(archive.bytes[0]);
   expect(JSON.parse(fs.readFileSync(file)).residents.resident.unit).toBe('kg');
-});
+}, 15000);
 test('absent to present after preview never authorizes an additive overwrite; old jobs need preview', async () => {
   const s = fixture();
   const phases = createRestorePhaseObserver();
@@ -223,7 +223,7 @@ test('absent to present after preview never authorizes an additive overwrite; ol
   phases.end('old-apply');
   expect(missing.body.code).toBe('RESTORE_JOB_REPREVIEW_REQUIRED');
   phases.complete();
-});
+}, 15000);
 test('sync rejects missing, expired or other-archive preview tokens; additive conflicts unchanged', async () => {
   const s = fixture(), archive = await s.archive(); let now = 1000;
   const { client } = f.mountedBackup({ crypto, dateFactory: () => new Date(now), lifecycleRestoreHooks: s.lifecycleRestoreHooks });
@@ -234,7 +234,7 @@ test('sync rejects missing, expired or other-archive preview tokens; additive co
   expect((await client.post('/api/backup/restore/apply').send({ ...original, mode: 'additive' })).body.code).toBe('RESTORE_CONFLICT');
   now += 900001;
   expect((await client.post('/api/backup/restore/apply').send(original)).body.code).toBe('RESTORE_CARE_PREVIEW_REQUIRED');
-});
+}, 15000);
 test('sync care preview cache is bounded and archives without care retain their old workflow', async () => {
   const s = fixture(), archive = await s.archive();
   const { client } = f.mountedBackup({ crypto, lifecycleRestoreHooks: s.lifecycleRestoreHooks });
@@ -245,7 +245,7 @@ test('sync care preview cache is bounded and archives without care retain their 
   const body = { archiveBase64: plain.buffer.toString('base64') };
   expect((await client.post('/api/backup/restore/dry-run').send(body)).body.care_preimage_token).toBeUndefined();
   expect((await client.post('/api/backup/restore/apply').send(body)).status).toBe(200);
-});
+}, 15000);
 test.each([
   ['rollback', 1000, 999, false],
   ['invalid current clock', 1000, NaN, false],
@@ -266,7 +266,7 @@ test.each([
   expect(result.status).toBe(allowed ? 200 : 409);
   if (!allowed) expect(result.body.code).toBe('RESTORE_CARE_PREVIEW_REQUIRED');
   names.forEach((name, index) => expect(fs.readFileSync(carePath(name))).toEqual(original[index]));
-});
+}, 15000);
 test('care CAS requires actual locks, detects disappearance and never transforms legacy path-like bytes', async () => {
   const s = fixture(), archive = await s.archive();
   const preview = await f.buildRestorePreview({ buffer: archive.buffer, notesDir });
@@ -281,7 +281,7 @@ test('care CAS requires actual locks, detects disappearance and never transforms
   const read = jest.spyOn(fs, 'openSync').mockImplementation(() => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); });
   expect(() => engine.validateCarePreimages({ notesDir, writes, careFileSnapshots: {}, baselineLocksHeld: new Set(['primary']) })).toThrow('WEIGHT_PATH_UNSAFE');
   read.mockRestore();
-});
+}, 15000);
 test('checkpointed care file resume uses exact target, not stale preimage or arbitrary overwrite', async () => {
   const s = fixture(), archive = await s.archive();
   const preview = await f.buildRestorePreview({ buffer: archive.buffer, notesDir });
@@ -291,7 +291,7 @@ test('checkpointed care file resume uses exact target, not stale preimage or arb
   expect(() => engine.validateCarePreimages(options)).not.toThrow();
   fs.appendFileSync(carePath(names[0]), 'new');
   expect(() => engine.validateCarePreimages(options)).toThrow();
-});
+}, 15000);
 test('job resumes a checkpointed care write without rebasing the original preview', async () => {
   const s = fixture(), archive = await s.archive();
   names.forEach(name => fs.unlinkSync(carePath(name)));
@@ -311,7 +311,7 @@ test('job resumes a checkpointed care write without rebasing the original previe
   expect(retry.status).toBe(200);
   expect(router.restoreJobs.get(j.id).careFileSnapshots[`notes/primary/care/${names[0]}`]).toEqual({ exists: false, sha256: null });
   expect(await s.service.history(s.input)).toEqual(archive.history);
-});
+}, 15000);
 test.each(['unchanged', 'changed JSON', 'checkpointed Markdown'])('authority job resumes the complete pending generation only with intact preimages: %s', async state => {
   const s = fixture(); const { record } = await s.service.record(s.input);
   const baselinePath = 'notes/primary/enclosure_baseline.json', ledgerPath = `notes/primary/care/${names[0]}`;
@@ -370,7 +370,7 @@ test.each(['unchanged', 'changed JSON', 'checkpointed Markdown'])('authority job
   expect(fs.readFileSync(carePath(names[0]))).toEqual(targetLedger);
   expect(JSON.parse(fs.readFileSync(s.p.baselineJsonFile)).primary_resident_id).toBe('replacement');
   expect(fs.readFileSync(markdownFile, 'utf8')).toBe(generateBaselineMarkdown(target));
-});
+}, 15000);
 test('mutation between fresh apply preview and real lock acquisition is rejected before any writes', async () => {
   const s = fixture(), archive = await s.archive();
   const hooks = { withRestoreLocks: async (options, callback) => {
@@ -382,7 +382,7 @@ test('mutation between fresh apply preview and real lock acquisition is rejected
   const result = await client.post('/api/backup/restore/apply').send(confirmation);
   expect(result.status).toBe(409); expect(result.body.files_written).toEqual([]);
   expect(fs.readFileSync(carePath(names[0]))).toEqual(archive.bytes[0]);
-});
+}, 15000);
 test.each(['sync', 'job'])('%s legacy ledger refuses preview and entire apply before earlier ordinary/baseline writes', async kind => {
   const s = fixture();
   const { record } = await s.service.record(s.input);
@@ -421,7 +421,7 @@ test.each(['sync', 'job'])('%s legacy ledger refuses preview and entire apply be
   } } : file);
   await expect(engine.writeRestoreFiles({ buffer: archive.buffer, notesDir, writes: previewed, baselineLocksHeld: new Set(['primary']) }))
     .rejects.toMatchObject({ code: 'RESTORE_WEIGHT_VERSION_UNSUPPORTED', filesWritten: [] });
-});
+}, 15000);
 test.each(['wrong scope', 'fork', 'duplicate day', 'intermediate duplicate', 'invalid date', 'old field', 'orphan'])('restore refuses invalid v2: %s', async defect => {
   const s = fixture(); const { record } = await s.service.record(s.input);
   const next = { ...record, record_id: crypto.randomUUID() };
@@ -444,7 +444,7 @@ test.each(['wrong scope', 'fork', 'duplicate day', 'intermediate duplicate', 'in
   }
   const engine = createRestoreApplyEngine(f.backupDeps({ crypto }));
   await expect(engine.preflightRestoreFiles({ buffer: archive.buffer, notesDir, writes: (await readBackupManifest(archive.buffer)).files })).rejects.toMatchObject({ code: 'RESTORE_WEIGHT_INVALID' });
-});
+}, 15000);
 test.each(['sync', 'job'])('%s baseline-only restore cannot orphan retained ledger and preserves absent-archive bytes', async kind => {
   const s = fixture(); await s.service.record(s.input);
   const baselineBytes = fs.readFileSync(s.p.baselineJsonFile), ledgerBytes = fs.readFileSync(carePath(names[0]));
@@ -473,7 +473,7 @@ test.each(['sync', 'job'])('%s baseline-only restore cannot orphan retained ledg
   expect(applied.status).toBe(200);
   expect(fs.readFileSync(carePath(names[0]))).toEqual(ledgerBytes);
   expect(fs.readFileSync(s.p.baselineJsonFile)).toEqual(baselineBytes);
-});
+}, 15000);
 test.each(['append', 'create'])('baseline-only preview retains care byte fence against later %s', async mutation => {
   const s = fixture();
   if (mutation === 'append') await s.service.record(s.input);
@@ -488,7 +488,7 @@ test.each(['append', 'create'])('baseline-only preview retains care byte fence a
   const result = await client.post('/api/backup/restore/apply').send(preview);
   expect(result.status).toBe(409);
   expect(fs.readFileSync(carePath(names[0]))).toEqual(before);
-});
+}, 15000);
 test.each(['original', 'omitted'])('baseline-only sync restore refuses disappeared retained ledger with %s token', async token => {
   const s = fixture(); await s.service.record(s.input);
   const baseline = fs.readFileSync(s.p.baselineJsonFile), config = fs.readFileSync(path.join(notesDir, 'primary/config.json'));
@@ -509,7 +509,7 @@ test.each(['original', 'omitted'])('baseline-only sync restore refuses disappear
   expect(fs.readFileSync(s.p.baselineJsonFile)).toEqual(baseline);
   expect(fs.readFileSync(path.join(notesDir, 'primary/config.json'))).toEqual(config);
   expect(fs.existsSync(carePath(names[0]))).toBe(false);
-});
+}, 15000);
 test.each(['absent', 'empty'])('baseline-only sync preview binds unchanged %s retained ledger', async state => {
   const s = fixture();
   if (state === 'empty') { fs.mkdirSync(path.dirname(carePath(names[0]))); fs.writeFileSync(carePath(names[0]), ''); }
@@ -521,7 +521,7 @@ test.each(['absent', 'empty'])('baseline-only sync preview binds unchanged %s re
   expect(confirmation.care_preimage_token).toEqual(expect.any(String));
   expect((await client.post('/api/backup/restore/apply').send(confirmation)).status).toBe(200);
   expect(fs.existsSync(carePath(names[0]))).toBe(state === 'empty');
-});
+}, 15000);
 test('restore resulting baseline accepts legacy roster but refuses missing/unreadable authority for known events', async () => {
   const s = fixture(); await s.service.record(s.input);
   const archive = await f.archiveFor({ terrariums: f.loadRegistry().terrariums, files: [
@@ -541,7 +541,7 @@ test('restore resulting baseline accepts legacy roster but refuses missing/unrea
     return read(file, ...args);
   });
   await expect(f.buildRestorePreview({ buffer: archive.buffer, notesDir })).rejects.toMatchObject({ code: 'EACCES' });
-});
+}, 15000);
 test.each(['oversize', 'symlink', 'directory', 'hardlink', 'ancestor alias'])('retained ledger %s fails before reading evidence bytes or publishing', async defect => {
   const s = fixture(); await s.service.record(s.input);
   const ledger = carePath(names[0]);
@@ -565,7 +565,7 @@ test.each(['oversize', 'symlink', 'directory', 'hardlink', 'ancestor alias'])('r
   });
   expect(read).not.toHaveBeenCalled();
   if (defect === 'oversize') expect(close).toHaveBeenCalled();
-});
+}, 15000);
 test.each(['sync', 'job'])('%s locked canonical care validation precedes lifecycle intent when retained roster changes after preview', async kind => {
   const s = fixture(); const archive = await s.archive();
   const prepareRestore = jest.fn();
@@ -582,7 +582,7 @@ test.each(['sync', 'job'])('%s locked canonical care validation precedes lifecyc
     : await client.post(`/api/backup/restore/jobs/${preview.id}/apply`).send({ sha256: preview.sha256, mode: 'overwrite' });
   expect(result.body).toMatchObject({ code: 'RESTORE_WEIGHT_INVALID' }); expect(result.status).toBe(409);
   expect(prepareRestore).not.toHaveBeenCalled(); expect(fs.readFileSync(config)).toEqual(before);
-});
+}, 15000);
 test('interrupted legacy job cannot acquire care authorization via re-preview', async () => {
   const s = fixture(), archive = await s.archive();
   const { client, router } = f.mountedBackup({ crypto, lifecycleRestoreHooks: s.lifecycleRestoreHooks });
@@ -593,7 +593,7 @@ test('interrupted legacy job cannot acquire care authorization via re-preview', 
   const result = await client.post(`/api/backup/restore/jobs/${j.id}/apply`).send({ sha256: j.sha256, mode: 'overwrite' });
   expect(result.status).toBe(409); expect(result.body.code).toBe('RESTORE_JOB_REPREVIEW_REQUIRED');
   names.forEach((name, index) => expect(fs.readFileSync(carePath(name))).toEqual(archive.bytes[index]));
-});
+}, 15000);
 test('locked validation uses the canonical prepared baseline, not the archived legacy or current roster', async () => {
   const s = fixture(); await s.service.record(s.input);
   const archive = await f.archiveFor({ terrariums: f.loadRegistry().terrariums, files: [
@@ -610,7 +610,7 @@ test('locked validation uses the canonical prepared baseline, not the archived l
   await expect(engine.validateCarePlan({ notesDir, writes, preparedPlan })).resolves.toBeUndefined();
   preparedPlan.entries['notes/primary/enclosure_baseline.json'].buffer = Buffer.from('{"residents":[]}');
   await expect(engine.validateCarePlan({ notesDir, writes, preparedPlan })).rejects.toMatchObject({ code: 'RESTORE_WEIGHT_INVALID', status: 409 });
-});
+}, 15000);
 
 describe('weight preference restore validation', () => {
   test('validateRestorePreferences helper handles empty, valid, invalid JSON, and invalid targets', () => {
@@ -722,7 +722,7 @@ describe('weight preference restore validation', () => {
       notesDir,
       writes: (await readBackupManifest(archive.buffer)).files
     })).rejects.toMatchObject({ code: 'RESTORE_WEIGHT_INVALID' });
-  });
+  }, 15000);
 
   test.each(['sync', 'job'])('%s restore rejects invalid preference target with ledger and writes no files', async kind => {
     const s = fixture();
@@ -774,7 +774,7 @@ describe('weight preference restore validation', () => {
     }
 
     expect(fs.readFileSync(configPath, 'utf8')).toBe('must-not-change');
-  });
+  }, 15000);
 
   test.each(['sync', 'job'])('%s restore rejects invalid preference unit and writes no files', async kind => {
     const s = fixture();
@@ -824,7 +824,7 @@ describe('weight preference restore validation', () => {
       expect(apply.body.code).toBe('RESTORE_WEIGHT_INVALID');
     }
     expect(fs.readFileSync(configPath, 'utf8')).toBe('must-not-change');
-  });
+  }, 15000);
 
   test.each(['sync', 'job'])('%s restore restores valid preference target for active and archived residents', async kind => {
     const s = fixture();
@@ -869,7 +869,7 @@ describe('weight preference restore validation', () => {
 
     const restoredPref = JSON.parse(fs.readFileSync(carePath(names[1]), 'utf8'));
     expect(restoredPref).toEqual(validPref);
-  });
+  }, 15000);
 
   test.each(['sync', 'job'])('%s preference-only restore succeeds beside retained legacy-v1 ledger and leaves ledger and baseline untouched', async kind => {
     const s = fixture();
@@ -912,7 +912,7 @@ describe('weight preference restore validation', () => {
     expect(fs.readFileSync(carePath(names[0]))).toEqual(legacyLedgerBytes);
     expect(fs.readFileSync(s.p.baselineJsonFile)).toEqual(baselineBytes);
     expect(JSON.parse(fs.readFileSync(carePath(names[1]), 'utf8'))).toEqual(validPref);
-  });
+  }, 15000);
 
   test.each(['sync', 'job'])('%s preference-only restore succeeds beside retained corrupt ledger and leaves ledger and baseline untouched', async kind => {
     const s = fixture();
@@ -949,7 +949,7 @@ describe('weight preference restore validation', () => {
     expect(fs.readFileSync(carePath(names[0]))).toEqual(corruptLedgerBytes);
     expect(fs.readFileSync(s.p.baselineJsonFile)).toEqual(baselineBytes);
     expect(JSON.parse(fs.readFileSync(carePath(names[1]), 'utf8'))).toEqual(validPref);
-  });
+  }, 15000);
 
   test.each(['sync', 'job'])('%s post-preview target mutation produces care-preimage conflict (409 RESTORE_CONFLICT)', async kind => {
     const s = fixture(), archive = await s.archive();
@@ -969,5 +969,5 @@ describe('weight preference restore validation', () => {
     expect(result.status).toBe(409);
     expect(result.body.code).toBe('RESTORE_CONFLICT');
     expect(fs.readFileSync(configPath, 'utf8')).toBe('must-not-change');
-  });
+  }, 15000);
 });

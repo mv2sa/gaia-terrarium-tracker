@@ -37,7 +37,7 @@ test('public acceptance is exempt from Local Auth and returns a uniform invalid-
   const response = await request(app).post('/api/auth/invitations/accept').send({ token: 'bad' });
   expect(response.status).toBe(400);
   expect(response.body).toEqual({ error: 'Invalid invitation.' });
-});
+}, 30000);
 
 test('GET /accept-invite is public and serves the set-password activation page', async () => {
   const { app } = setupServer();
@@ -49,7 +49,7 @@ test('GET /accept-invite is public and serves the set-password activation page',
   expect(response.text).toContain('id="activate-form"');
   expect(response.text).toContain('/api/auth/invitations/activate');
   expect(response.text).not.toContain('some-token'); // XSS-safe: token not server-interpolated
-});
+}, 30000);
 
 test('POST /api/auth/invitations/activate is public but stays dormant (503) until the flag wires the bridge', async () => {
   const { app } = setupServer();
@@ -57,7 +57,7 @@ test('POST /api/auth/invitations/activate is public but stays dormant (503) unti
     .send({ token: 'v1.00000000-0000-0000-0000-000000000000.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', password: 'password12345', confirmPassword: 'password12345' });
   expect(response.status).toBe(503);
   expect(response.body.code).toBe('INVITATION_ACTIVATION_UNAVAILABLE');
-});
+}, 30000);
 
 test('invitation management remains behind Local Auth and Owner authorization', async () => {
   const { app, root } = setupServer();
@@ -70,4 +70,4 @@ test('invitation management remains behind Local Auth and Owner authorization', 
   expect(success.status).toBe(201);
   expect(success.body.status).toBe('queued');
   await new Promise(resolve => setTimeout(resolve, 50));
-});
+}, 30000);

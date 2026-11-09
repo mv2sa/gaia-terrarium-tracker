@@ -484,3 +484,41 @@ test('snapshot end verification rejects changing the pinned HEAD even when sourc
     expect(() => snapshot.verify()).toThrow('Snapshot inputs changed');
   } finally { snapshot.cleanup(); }
 });
+
+test('capture measurements count source rereads without changing identity or writing inputs', () => {
+  const status = git('status', '--porcelain');
+  const baseline = capture();
+  let time = 0n;
+  const metricsClock = () => { time += 1000000n; return time; };
+  const measured = capture({ metricsClock });
+  const sourceBytes = ['.gitignore', 'source.js'].reduce((sum, name) =>
+    sum + fs.readFileSync(path.join(root, name)).length, 0);
+
+  expect(measured.fingerprint).toBe(baseline.fingerprint);
+  expect(measured.captureMetrics).toMatchObject({
+    schemaVersion: 1,
+    durationUnit: 'ms',
+    captureCount: 1,
+    phases: {
+      sourceBefore: { status: 'completed', timingStatus: 'available', durationMs: 1 },
+      toolset: { status: 'completed', timingStatus: 'available', durationMs: 1 },
+      sourceAfter: { status: 'completed', timingStatus: 'available', durationMs: 1 }
+    },
+    source: {
+      inspectionPassCount: 2,
+      inspections: { status: 'available', files: 4, bytes: sourceBytes * 2 },
+      uniqueContent: { status: 'available', files: 2, bytes: sourceBytes }
+    }
+  });
+  expect(JSON.stringify(measured.captureMetrics)).not.toContain(root);
+  expect(JSON.stringify(measured.captureMetrics)).not.toContain('source.js');
+  expect(git('status', '--porcelain')).toBe(status);
+
+  const invalidClock = capture({ metricsClock: () => { throw new Error('private clock detail'); } });
+  expect(invalidClock.fingerprint).toBe(baseline.fingerprint);
+  expect(invalidClock.captureMetrics.phases.sourceBefore).toMatchObject({
+    status: 'completed', timingStatus: 'unknown', durationMs: null
+  });
+  expect(JSON.stringify(invalidClock.captureMetrics)).not.toContain('private clock detail');
+  expect(git('status', '--porcelain')).toBe(status);
+});

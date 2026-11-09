@@ -221,7 +221,16 @@ describe('resident-notes enclosure-wide decide integrity', () => {
   });
 
   test('(e) concurrency test: concurrent revisions serialize into linear chain without forks or quarantine', async () => {
-    const s = setup({ lock: async (_dir, fn) => fn() });
+    const queues = new Map();
+    const lock = async (key, work) => {
+      const previous = queues.get(key) || Promise.resolve();
+      const next = previous.then(work);
+      queues.set(key, next.catch(() => {}));
+      return next;
+    };
+    // This verifies revision ordering under the injected serialization contract,
+    // not the filesystem lock's acquisition/busy behavior.
+    const s = setup({ lock });
     await s.service.create({
       request: {},
       query: { terrarium: s.p.terrariumId, resident_id: 'res-active' },

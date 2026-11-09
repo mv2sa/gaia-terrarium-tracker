@@ -30,6 +30,7 @@ const { resolveGateToolset } = require('../scripts/local-ci/toolchain-inputs');
 const { defaultToolRoot } = require('../scripts/local-ci/toolset-profile');
 const { makeEvidenceBoundCapture, createProjectCloseoutFixture, sha256 } =
   require('./helpers/delivery-project-closeout-v2');
+const { closeoutFixtureSourceFiles } = require('./helpers/delivery-project-closeout-v2-source');
 const { runScenario: runOwnedScenario } = require('./helpers/delivery-project-closeout-v2-isolation');
 
 jest.setTimeout(300000);
@@ -114,11 +115,12 @@ describe('project-closeout-v2 native public and hook composition', () => {
 
   test('public CLI/worker runs the real six-command snapshot, then a witnessed Git hook admits local-bare transport', async () =>
     runScenario('public-cli-hook', async isolation => {
-    fixture = await createProjectCloseoutFixture({ rootParent: isolation.rootParent });
-    const candidateCommit = fixture.commitCloseout();
-    const rootReceiptBefore = fs.readFileSync(fixture.rootReceiptPath);
     const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
     const profileRoot = closeoutProfileRoot(sourceRoot);
+    fixture = await createProjectCloseoutFixture({ sourceRoot,
+      sourceFiles: closeoutFixtureSourceFiles(sourceRoot), rootParent: isolation.rootParent });
+    const candidateCommit = fixture.commitCloseout();
+    const rootReceiptBefore = fs.readFileSync(fixture.rootReceiptPath);
     const remoteFixture = path.join(fixture.rootDir, 'remote-ref.json');
     writeRemoteFixture(remoteFixture, fixture.sourceCommit);
     const diagnosticFile = path.join(fixture.rootDir, 'native-refusal.json');
@@ -483,10 +485,11 @@ describe('project-closeout-v2 native public and hook composition', () => {
 
   test('owned v2 snapshot child runs its fixed profile under umask 022 from a 002 parent', async () =>
     runScenario('owned-snapshot-mask', async isolation => {
-    fixture = await createProjectCloseoutFixture({ rootParent: isolation.rootParent });
-    fixture.commitCloseout();
     const sourceRoot = fs.realpathSync(path.resolve(__dirname, '..'));
     const profileRoot = closeoutProfileRoot(sourceRoot);
+    fixture = await createProjectCloseoutFixture({ sourceRoot,
+      sourceFiles: closeoutFixtureSourceFiles(sourceRoot), rootParent: isolation.rootParent });
+    fixture.commitCloseout();
     const parentUmask = isolation.writeMask('owned-snapshot-set-002', 0o002);
     let disposable;
     let unlock;

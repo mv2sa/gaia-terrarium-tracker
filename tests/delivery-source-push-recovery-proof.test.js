@@ -10,6 +10,7 @@ const { verifyCurrentPushTermination, verifyTransferredPushTermination } = requi
 const { domainHash } = require('../scripts/delivery/source-push-recovery-codec');
 const { startNativeProofFixture } = require('./helpers/source-push-recovery-native-proof-fixture');
 const { waitForChildClose } = require('./helpers/delivery-waits');
+const { ordinaryProcStat, terminalProcStat } = require('./helpers/native-proc-stat-fixture');
 
 const pin = { repo: 'owner/repo', head: 'a'.repeat(40), tree: 'b'.repeat(40), branch: 'feature',
   base: 'master', baseOid: 'c'.repeat(40) };
@@ -62,8 +63,8 @@ async function stopFixture() {
   }
   fixture = undefined;
 }
-async function completeNativeFixture(extraGroups = 0) {
-  fixture = await startNativeProofFixture({ root, requestId, pin, acceptance, extraGroups });
+async function completeNativeFixture(extraGroups = 0, fixtureOptions = {}) {
+  fixture = await startNativeProofFixture({ root, requestId, pin, acceptance, extraGroups, ...fixtureOptions });
   const journal = createSourceJournal({ cwd: root });
   const predecessor = journal.inspectCurrentPush(fixture.operation.operationId);
   const terminal = await fixture.terminate();
@@ -73,7 +74,8 @@ async function completeNativeFixture(extraGroups = 0) {
   const closed = await childClosed;
   expect(closed.code).toBe(0);
   const proof = verifyCurrentPushTermination({ cwd: root, operationId: fixture.operation.operationId });
-  return { journal, predecessor, operation: fixture.operation, proof: proof.proof };
+  return { journal, predecessor, operation: fixture.operation, proof: proof.proof,
+    distinctRolePids: fixture.distinctRolePids };
 }
 function loadTransferredVerifier(view, intentId) {
   // Only the future C-owned typed historical view is stubbed; journal reads/status and native checks stay real.
@@ -90,8 +92,8 @@ function loadTransferredVerifier(view, intentId) {
   });
   return require('../scripts/delivery/source-supervision-evidence').verifyTransferredPushTermination;
 }
-async function transferredFixture() {
-  const native = await completeNativeFixture();
+async function transferredFixture(fixtureOptions = {}) {
+  const native = await completeNativeFixture(0, fixtureOptions);
   const registry = path.join(root, '.git', 'delivery-source-v1');
   const oldScope = path.join(registry, `${scopeId(pin)}.lock`);
   fs.unlinkSync(path.join(oldScope, 'owner.json'));
@@ -118,7 +120,74 @@ async function transferredFixture() {
     nativeProofSha256: native.proof.sha256, successorBinding: successor.bindingDigest, claimSha256: makeHash('5'),
     releasePolicy: 'verified-successor-only', predecessorEffect: 'unknown', attribution: 'unproven' };
   return { ...native, journal, successor, intentId, plan,
-    view: { intentId, plan, claim, handoff, successor, reservation: reservationFor(successor, stateDir) } };
+     view: { intentId, plan, claim, handoff, successor, reservation: reservationFor(successor, stateDir) } };
+}
+
+function protectedPids(proof) {
+  return [...new Set([proof.supervisor.pid, proof.owner.pid, ...proof.groups.map(value => value.pid),
+    ...proof.coordinators.map(value => value.pid)])];
+}
+function expectDistinctRoleProof(native) {
+  const { group, coordinator } = native.distinctRolePids;
+  expect(group).toEqual(expect.any(Number));
+  expect(coordinator).toEqual(expect.any(Number));
+  expect(group).not.toBe(coordinator);
+  const groupIdentity = native.proof.groups.find(value => value.pid === group);
+  const coordinatorIdentity = native.proof.coordinators.find(value => value.pid === coordinator);
+  expect(groupIdentity).toMatchObject({ pid: group, pgid: group });
+  expect(coordinatorIdentity).toMatchObject({ pid: coordinator, pgid: native.operation.owner.pid });
+  expect(native.proof.coordinators.some(value => value.pid === group)).toBe(false);
+  expect(native.proof.groups.some(value => value.pid === coordinator)).toBe(false);
+}
+
+function installProcView({ firstScanPids = [], secondScanPids = [], readScripts = {}, bootDrift = false } = {}) {
+  const procPath = '/proc', bootPath = '/proc/sys/kernel/random/boot_id';
+  const originalRead = fs.readFileSync.bind(fs), originalReadDir = fs.readdirSync.bind(fs);
+  const originalBoot = originalRead(bootPath, 'utf8');
+  const injectedNames = new Set([...firstScanPids, ...secondScanPids].map(String));
+  const readCounts = new Map();
+  let procScans = 0, bootReads = 0;
+  jest.spyOn(fs, 'readdirSync').mockImplementation((target, ...args) => {
+    const entries = originalReadDir(target, ...args);
+    if (target !== procPath) return entries;
+    procScans++;
+    const selected = procScans === 1 ? firstScanPids : procScans === 2 ? secondScanPids : [];
+    return [...entries.filter(entry => !injectedNames.has(String(entry))), ...selected.map(String)];
+  });
+  jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+    if (file === bootPath) {
+      bootReads++;
+      return bootDrift && bootReads > 1 ? `${'0'.repeat(36)}\n` : originalBoot;
+    }
+    const match = /^\/proc\/(\d+)\/stat$/.exec(file);
+    if (match) {
+      const pid = Number(match[1]), count = (readCounts.get(pid) || 0) + 1;
+      readCounts.set(pid, count);
+      const script = readScripts[pid] || readScripts[String(pid)] || [];
+      if (count <= script.length) {
+        const action = script[count - 1];
+        if (typeof action === 'function') return action({ file, args, originalRead, count });
+        if (action instanceof Error) throw action;
+        if (action !== null && action !== undefined) return action;
+      }
+    }
+    return originalRead(file, ...args);
+  });
+  return { get procScans() { return procScans; }, get bootReads() { return bootReads; },
+    readCount(pid) { return readCounts.get(pid) || 0; } };
+}
+
+function absenceReadScript(pid, code = 'ENOENT', onConfirmation) {
+  const script = [terminalProcStat(pid)];
+  if (code === 'ESRCH') script.push(() => {
+    onConfirmation?.();
+    throw Object.assign(new Error('controlled procfs ESRCH fault'), { code: 'ESRCH' });
+  });
+  else if (onConfirmation) script.push(({ file, args, originalRead }) => {
+    onConfirmation();
+    return originalRead(file, ...args);
+  });
+  return script;
 }
 
 beforeEach(async () => setupRepo());
@@ -255,4 +324,240 @@ test('transferred proof refuses when the committed successor is no longer curren
   const verifier = loadTransferredVerifier(transferred.view, transferred.intentId);
   expect(() => verifier({ cwd: root, intentId: transferred.intentId,
     successorOperationId: transferred.successor.operationId })).toThrow();
+});
+
+describe('bounded terminal proc-stat disappearance proof', () => {
+  const candidatePid = Number.MAX_SAFE_INTEGER;
+
+  function currentProof(native, signal) {
+    return () => verifyCurrentPushTermination({ cwd: root, operationId: native.operation.operationId, signal });
+  }
+
+  function transferredProof(transferred) {
+    const verifier = loadTransferredVerifier(transferred.view, transferred.intentId);
+    return () => verifier({ cwd: root, intentId: transferred.intentId,
+      successorOperationId: transferred.successor.operationId });
+  }
+
+  function expectAccommodatedBoundary(scan, proof, { extraBootReads = 0, extraOwnerStatReads = 0 } = {}) {
+    expect(scan.procScans).toBe(3);
+    expect(scan.bootReads).toBe(3 + extraBootReads);
+    expect(scan.readCount(candidatePid)).toBe(2);
+    for (const pid of protectedPids(proof)) {
+      expect(scan.readCount(pid)).toBe(pid === proof.owner.pid ? 3 + extraOwnerStatReads : 3);
+    }
+  }
+
+  test.each([
+    ['ENOENT', 'native missing-file read'],
+    ['ESRCH', 'controlled filesystem-read seam (simulated ESRCH)']
+  ])('returns the identical current proof after one terminal sample and %s absence via %s', async (code) => {
+    const native = await completeNativeFixture(0, { distinctRoles: true });
+    expectDistinctRoleProof(native);
+    const scan = installProcView({ firstScanPids: [candidatePid],
+      readScripts: { [candidatePid]: absenceReadScript(candidatePid, code) } });
+    const verified = currentProof(native)();
+    expect(verified.predecessor).toEqual(native.predecessor);
+    expect(verified.proof).toEqual(native.proof);
+    expectAccommodatedBoundary(scan, native.proof);
+  });
+
+  test.each([
+    ['ENOENT', 'native missing-file read'],
+    ['ESRCH', 'controlled filesystem-read seam (simulated ESRCH)']
+  ])('returns the identical transferred proof after one terminal sample and %s absence via %s', async (code) => {
+    const transferred = await transferredFixture({ distinctRoles: true });
+    expectDistinctRoleProof(transferred);
+    const verify = transferredProof(transferred);
+    const scan = installProcView({ firstScanPids: [candidatePid],
+      readScripts: { [candidatePid]: absenceReadScript(candidatePid, code) } });
+    expect(verify()).toEqual(transferred.proof);
+    // Two journal.status fences scan both records, adding four boot reads and two predecessor-owner stat reads.
+    expectAccommodatedBoundary(scan, transferred.proof, { extraBootReads: 4, extraOwnerStatReads: 2 });
+  });
+
+  test.each(['supervisor', 'owner', 'group-only', 'coordinator-only'])
+  ('never accommodates a terminal-shaped protected %s identity', async role => {
+    const native = await completeNativeFixture(0, { distinctRoles: true });
+    expectDistinctRoleProof(native);
+    const rolePids = { supervisor: native.proof.supervisor.pid, owner: native.proof.owner.pid,
+      'group-only': native.distinctRolePids.group, 'coordinator-only': native.distinctRolePids.coordinator };
+    const selectedPid = rolePids[role];
+    const scan = installProcView({ readScripts: { [selectedPid]: [terminalProcStat(selectedPid)] } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.readCount(selectedPid)).toBe(1);
+    expect(scan.procScans).toBe(0);
+  });
+
+  const returnedConfirmations = [
+    { label: 'undefined', kind: 'undefined' },
+    { label: 'reused identity with a different start time', kind: 'reused' },
+    { label: 'live identity', kind: 'live' },
+    { label: 'dead identity', kind: 'dead' },
+    { label: 'group-zero identity', kind: 'group-zero' },
+    { label: 'unrelated identity', kind: 'unrelated' }
+  ];
+  test.each(returnedConfirmations)('refuses any returned confirmation, including $label', async ({ kind }) => {
+    const native = await completeNativeFixture();
+    let confirmation;
+    if (kind === 'reused') confirmation = ordinaryProcStat(candidatePid, { group: 19001, start: '54321' });
+    if (kind === 'live') confirmation = ordinaryProcStat(candidatePid, { group: native.operation.owner.pid, state: 'S' });
+    if (kind === 'dead') confirmation = ordinaryProcStat(candidatePid, { group: 0, state: 'Z' });
+    if (kind === 'group-zero') confirmation = ordinaryProcStat(candidatePid, { group: 0, state: 'S' });
+    if (kind === 'unrelated') confirmation = ordinaryProcStat(candidatePid, { group: 19002, state: 'S' });
+    const scan = installProcView({ firstScanPids: [candidatePid], readScripts: {
+      [candidatePid]: kind === 'undefined' ? [terminalProcStat(candidatePid)]
+        : [terminalProcStat(candidatePid), confirmation]
+    } });
+    let identityCalls = 0;
+    if (kind === 'undefined') {
+      const supervision = require('../scripts/local-ci/delivery-supervision');
+      const originalIdentity = supervision.identity;
+      jest.spyOn(supervision, 'identity').mockImplementation(pid => {
+        if (pid === candidatePid && ++identityCalls === 2) return undefined;
+        return originalIdentity(pid);
+      });
+    }
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.procScans).toBe(1);
+    expect(scan.readCount(candidatePid)).toBe(kind === 'undefined' ? 1 : 2);
+    expect(identityCalls).toBe(kind === 'undefined' ? 2 : 0);
+  });
+
+  test('refuses a caller-created ENOENT thrown by the confirming identity call', async () => {
+    const native = await completeNativeFixture();
+    const supervision = require('../scripts/local-ci/delivery-supervision');
+    const originalIdentity = supervision.identity;
+    const forged = Object.assign(new Error('caller-created absence'), { code: 'ENOENT' });
+    let identityCalls = 0;
+    const scan = installProcView({ firstScanPids: [candidatePid],
+      readScripts: { [candidatePid]: [terminalProcStat(candidatePid)] } });
+    jest.spyOn(supervision, 'identity').mockImplementation(pid => {
+      if (pid === candidatePid && ++identityCalls === 2) throw forged;
+      return originalIdentity(pid);
+    });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(identityCalls).toBe(2);
+    expect(scan.readCount(candidatePid)).toBe(1);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test('refuses a second persistent terminal-shaped read without another accommodation', async () => {
+    const native = await completeNativeFixture();
+    const scan = installProcView({ firstScanPids: [candidatePid], readScripts: {
+      [candidatePid]: [terminalProcStat(candidatePid), terminalProcStat(candidatePid)]
+    } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test('refuses malformed terminal-like input before attempting confirmation', async () => {
+    const native = await completeNativeFixture();
+    const malformed = terminalProcStat(candidatePid, { comm: 'terminal\x01worker' });
+    const scan = installProcView({ firstScanPids: [candidatePid],
+      readScripts: { [candidatePid]: [malformed] } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.readCount(candidatePid)).toBe(1);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test.each(['EACCES', 'EIO'])('refuses a controlled %s confirmation read error', async code => {
+    const native = await completeNativeFixture();
+    const fault = Object.assign(new Error(`controlled ${code} procfs-read fault`), { code });
+    const scan = installProcView({ firstScanPids: [candidatePid], readScripts: {
+      [candidatePid]: [terminalProcStat(candidatePid), fault]
+    } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test('stops the stale enumeration and refuses a second anomalous PID in the fresh pass', async () => {
+    const native = await completeNativeFixture();
+    const secondPid = candidatePid - 1;
+    const scan = installProcView({ firstScanPids: [candidatePid, secondPid], secondScanPids: [secondPid],
+      readScripts: { [candidatePid]: absenceReadScript(candidatePid), [secondPid]: [terminalProcStat(secondPid)] } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.procScans).toBe(2);
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.readCount(secondPid)).toBe(1);
+  });
+
+  test('refuses directory reappearance before reading another incarnation of the accommodated PID', async () => {
+    const native = await completeNativeFixture();
+    const scan = installProcView({ firstScanPids: [candidatePid], secondScanPids: [candidatePid],
+      readScripts: { [candidatePid]: [terminalProcStat(candidatePid), null,
+        ordinaryProcStat(candidatePid, { group: 19003, state: 'S', start: '54322' })] } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.procScans).toBe(2);
+    expect(scan.readCount(candidatePid)).toBe(2);
+  });
+
+  test('refuses a protected group-only PID returning before the fresh directory scan', async () => {
+    const native = await completeNativeFixture(0, { distinctRoles: true });
+    expectDistinctRoleProof(native);
+    const protectedPid = native.distinctRolePids.group;
+    const scan = installProcView({ firstScanPids: [candidatePid], readScripts: {
+      [candidatePid]: absenceReadScript(candidatePid),
+      [protectedPid]: [null, ordinaryProcStat(protectedPid, { group: protectedPid, state: 'S', start: '54323' })]
+    } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.readCount(protectedPid)).toBe(2);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test('rechecks the boot identity after confirmation and refuses boot drift', async () => {
+    const native = await completeNativeFixture();
+    const scan = installProcView({ firstScanPids: [candidatePid], bootDrift: true,
+      readScripts: { [candidatePid]: absenceReadScript(candidatePid) } });
+    expect(currentProof(native)).toThrow('Source termination evidence unavailable.');
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.bootReads).toBe(2);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test('checks cancellation immediately after the confirming read', async () => {
+    const native = await completeNativeFixture(), controller = new AbortController();
+    const scan = installProcView({ firstScanPids: [candidatePid], readScripts: {
+      [candidatePid]: absenceReadScript(candidatePid, 'ENOENT', () => controller.abort())
+    } });
+    expect(currentProof(native, controller.signal)).toThrow('Source termination evidence unavailable.');
+    expect(controller.signal.aborted).toBe(true);
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test('transferred proof refuses persistent terminal input through the public verifier', async () => {
+    const transferred = await transferredFixture();
+    const verify = transferredProof(transferred);
+    const scan = installProcView({ firstScanPids: [candidatePid], readScripts: {
+      [candidatePid]: [terminalProcStat(candidatePid), terminalProcStat(candidatePid)]
+    } });
+    expect(verify).toThrow('Source termination evidence unavailable.');
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.procScans).toBe(1);
+  });
+
+  test('fresh strict scan refuses an authentic surviving unregistered protected-group member', async () => {
+    fixture = await startNativeProofFixture({ root, requestId, pin, acceptance, leaveUnregisteredMember: true,
+      hideUnregisteredMember: true });
+    const operationId = fixture.operation.operationId, memberPid = fixture.unregisteredPid;
+    expect((await fixture.terminate()).cleanup).toBe('confirmed');
+    const childClosed = waitForChildClose(fixture.child);
+    await fixture.close();
+    expect((await childClosed).code).toBe(0);
+    const { identity } = require('../scripts/local-ci/delivery-supervision');
+    expect(identity(memberPid).group).toBe(fixture.workerPid);
+
+    // Controlled stale-enumeration seam: the real member is hidden only from pass zero,
+    // then reintroduced into pass one with its unmodified /proc stat read.
+    const scan = installProcView({ firstScanPids: [candidatePid], secondScanPids: [memberPid],
+      readScripts: { [candidatePid]: absenceReadScript(candidatePid) } });
+    expect(() => verifyCurrentPushTermination({ cwd: root, operationId })).toThrow('Source termination evidence unavailable.');
+    expect(scan.procScans).toBe(2);
+    expect(scan.readCount(candidatePid)).toBe(2);
+    expect(scan.readCount(memberPid)).toBe(1);
+  });
 });

@@ -176,21 +176,29 @@ test.each([false, true])('rejects matching encrypted file/ancestor inventories i
   expect(fs.readdirSync(fixture.scratchParent)).toEqual([]);
 });
 
-test('shared parent directories and textual filename prefixes are not file/ancestor collisions', async () => {
-  const names = ['notes/habitat/photos/item.jpg', 'notes/habitat/photos/item.jpg-other/child.jpg',
-    ...Array.from({ length: 128 }, (_, i) => `notes/habitat/photos/shared/generated-${i}.jpg`)];
-  const added = names.map((name, i) => ({ name, bytes: Buffer.from(`independent payload ${i}`) }));
-  const options = await rewriteSmallFixture(fixture, rows => {
-    const manifestRow = rows.find(row => row.name === 'backup-manifest.json');
-    const manifest = JSON.parse(manifestRow.bytes);
-    for (const row of added) manifest.files.push({ path: row.name, category: 'uploads', terrarium_id: 'habitat',
-      size: row.bytes.length, sha256: sha256(row.bytes), transform: 'verbatim' });
-    manifestRow.bytes = Buffer.from(JSON.stringify(manifest));
-    return [...rows, ...added];
+describe('shared parent inventory fixture', () => {
+  let options;
+  let added;
+
+  beforeEach(async () => {
+    const names = ['notes/habitat/photos/item.jpg', 'notes/habitat/photos/item.jpg-other/child.jpg',
+      ...Array.from({ length: 128 }, (_, i) => `notes/habitat/photos/shared/generated-${i}.jpg`)];
+    added = names.map((name, i) => ({ name, bytes: Buffer.from(`independent payload ${i}`) }));
+    options = await rewriteSmallFixture(fixture, rows => {
+      const manifestRow = rows.find(row => row.name === 'backup-manifest.json');
+      const manifest = JSON.parse(manifestRow.bytes);
+      for (const row of added) manifest.files.push({ path: row.name, category: 'uploads', terrarium_id: 'habitat',
+        size: row.bytes.length, sha256: sha256(row.bytes), transform: 'verbatim' });
+      manifestRow.bytes = Buffer.from(JSON.stringify(manifest));
+      return [...rows, ...added];
+    });
   });
-  const source = await openEncryptedRestoreDataset(options);
-  try { for (const row of added) expect(await source.readEntryBuffer(row.name)).toEqual(row.bytes); }
-  finally { expect((await source.close()).cleanupComplete).toBe(true); }
+
+  test('shared parent directories and textual filename prefixes are not file/ancestor collisions', async () => {
+    const source = await openEncryptedRestoreDataset(options);
+    try { for (const row of added) expect(await source.readEntryBuffer(row.name)).toEqual(row.bytes); }
+    finally { expect((await source.close()).cleanupComplete).toBe(true); }
+  });
 });
 
 test('corruption injected after descriptor admission is rejected before a stream is handed out', async () => {

@@ -314,6 +314,61 @@ async function analyzeTraceFile({
     }
   }
 
+  function handleMarker(marker) {
+    if (expectedMarkers.size > 0 && !expectedMarkers.has(marker.key)) {
+      unexpectedMarkerDetected = true;
+      partitionStatus = 'INCOMPLETE';
+    }
+
+    if (marker.eventType === 'start') {
+      const sCount = (startCounts.get(marker.key) || 0) + 1;
+      startCounts.set(marker.key, sCount);
+
+      if (startedMarkers.has(marker.key) || completedMarkers.has(marker.key) || sCount > 1) {
+        reusedMarkerDetected = true;
+        partitionStatus = 'INCOMPLETE';
+      }
+      startedMarkers.add(marker.key);
+
+      if (currentMarkerKey !== null) {
+        overlappingDetected = true;
+        partitionStatus = 'INCOMPLETE';
+        unclosedPhases.push(currentMarkerKey);
+        flushPhase(currentMarkerKey);
+      } else {
+        flushUnassigned();
+      }
+      currentMarkerKey = marker.key;
+      phasesSeen.push(marker.phaseName);
+      if (!phaseAccums[currentMarkerKey]) {
+        phaseAccums[currentMarkerKey] = createAttributionAccumulator();
+        phaseLines[currentMarkerKey] = [];
+      }
+    } else if (marker.eventType === 'end') {
+      const eCount = (endCounts.get(marker.key) || 0) + 1;
+      endCounts.set(marker.key, eCount);
+
+      if (!currentMarkerKey || currentMarkerKey !== marker.key) {
+        mismatchedEnd = true;
+        partitionStatus = 'INCOMPLETE';
+      }
+      if (completedMarkers.has(marker.key) || eCount > 1) {
+        repeatedCompletedPair = true;
+        partitionStatus = 'INCOMPLETE';
+      }
+      if (!startedMarkers.has(marker.key)) {
+        mismatchedEnd = true;
+        partitionStatus = 'INCOMPLETE';
+      }
+
+      completedMarkers.add(marker.key);
+      if (currentMarkerKey) {
+        flushPhase(currentMarkerKey);
+      }
+      currentMarkerKey = null;
+    }
+  }
+
   const stream = fs.createReadStream(traceFile);
   const rl = readline.createInterface({
     input: stream,
@@ -365,7 +420,11 @@ async function analyzeTraceFile({
           ambiguousCrossPhaseResume = true;
           normalizedTraceStatus = 'INCOMPLETE';
         }
-        dispatchCompletedLine(completedLine, start.markerKey);
+        const completedPidMatch = completedLine.match(/^(?:\[pid\s+(\d+)\]\s+|(\d+)\s+)?(.*)$/);
+        const completedRest = completedPidMatch ? completedPidMatch[3] : completedLine;
+        const completedMarker = parseMarkerFromLine(completedRest);
+        if (completedMarker) handleMarker(completedMarker);
+        else dispatchCompletedLine(completedLine, start.markerKey);
       }
       continue;
     }
@@ -373,58 +432,7 @@ async function analyzeTraceFile({
     // Check for phase marker
     const marker = parseMarkerFromLine(rest);
     if (marker) {
-      if (expectedMarkers.size > 0 && !expectedMarkers.has(marker.key)) {
-        unexpectedMarkerDetected = true;
-        partitionStatus = 'INCOMPLETE';
-      }
-
-      if (marker.eventType === 'start') {
-        const sCount = (startCounts.get(marker.key) || 0) + 1;
-        startCounts.set(marker.key, sCount);
-
-        if (startedMarkers.has(marker.key) || completedMarkers.has(marker.key) || sCount > 1) {
-          reusedMarkerDetected = true;
-          partitionStatus = 'INCOMPLETE';
-        }
-        startedMarkers.add(marker.key);
-
-        if (currentMarkerKey !== null) {
-          overlappingDetected = true;
-          partitionStatus = 'INCOMPLETE';
-          unclosedPhases.push(currentMarkerKey);
-          flushPhase(currentMarkerKey);
-        } else {
-          flushUnassigned();
-        }
-        currentMarkerKey = marker.key;
-        phasesSeen.push(marker.phaseName);
-        if (!phaseAccums[currentMarkerKey]) {
-          phaseAccums[currentMarkerKey] = createAttributionAccumulator();
-          phaseLines[currentMarkerKey] = [];
-        }
-      } else if (marker.eventType === 'end') {
-        const eCount = (endCounts.get(marker.key) || 0) + 1;
-        endCounts.set(marker.key, eCount);
-
-        if (!currentMarkerKey || currentMarkerKey !== marker.key) {
-          mismatchedEnd = true;
-          partitionStatus = 'INCOMPLETE';
-        }
-        if (completedMarkers.has(marker.key) || eCount > 1) {
-          repeatedCompletedPair = true;
-          partitionStatus = 'INCOMPLETE';
-        }
-        if (!startedMarkers.has(marker.key)) {
-          mismatchedEnd = true;
-          partitionStatus = 'INCOMPLETE';
-        }
-
-        completedMarkers.add(marker.key);
-        if (currentMarkerKey) {
-          flushPhase(currentMarkerKey);
-        }
-        currentMarkerKey = null;
-      }
+      handleMarker(marker);
       continue;
     }
 

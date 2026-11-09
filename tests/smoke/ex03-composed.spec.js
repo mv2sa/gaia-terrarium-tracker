@@ -231,7 +231,7 @@ test('authenticated composed shared mean save reaches Overview; unavailable sour
   expect(config.overviewSensor).toEqual({ mode: 'mean', selectedProbe: null, meanProbes: [{ terrarium: 'fern-house', label: 'Canopy' }, { terrarium: 'fern-house', label: 'Forest floor' }] });
   await page.locator('[data-tab="tab-overview"]').click();
   const card = page.locator('[data-enclosure="fern-house"]');
-  await expect(card).toContainText('24 hrs Temperature Mean');
+  await expect(card.locator('[data-summary-metric="temperature"]')).toContainText('24 hrs Temperature Mean');
   const actual = await (await context.request.get('/api/overview')).json();
   const overview = actual.items.find(item => item.terrarium.id === 'fern-house').sensors.overview;
   const selectionKey = overview.summary_key;
@@ -248,19 +248,25 @@ test('authenticated composed shared mean save reaches Overview; unavailable sour
   expect(Date.parse(summary.window.end_at) - Date.parse(summary.window.start_at)).toBe(86400000);
   expect(summary.metrics.temperature.expected).toBe(2);
   expect(summary.metrics.humidity.expected).toBe(2);
-  for (const [metric, index, label] of [
-    [summary.metrics.temperature, 0, '24 hrs Temperature Mean'],
-    [summary.metrics.humidity, 1, '24 hrs Humidity Mean']
+  for (const [metric, name, label] of [
+    [summary.metrics.temperature, 'temperature', '24 hrs Temperature Mean'],
+    [summary.metrics.humidity, 'humidity', '24 hrs Humidity Mean']
   ]) {
     expect(metric).toMatchObject({ status: 'unavailable', value: null, count: 0, expected: 2,
       supported_ms: 0, expected_ms: 2 * 86400000, coverage_pct: 0 });
     expect(metric.contributors).toHaveLength(2);
     expect(metric.contributors.map(contributor => contributor.label)).toEqual(['Canopy', 'Forest floor']);
     expect(metric.contributors.every(contributor => contributor.value === null && contributor.supported_ms === 0 && contributor.coverage_pct === 0 && contributor.reason === 'missing_probe')).toBe(true);
-    const metricView = card.locator('.overview-mean-metric').nth(index);
+    const metricView = card.locator(`[data-summary-metric="${name}"]`);
     await expect(metricView).toContainText(label);
-    await expect(metricView).toContainText(`${metric.count} of ${metric.expected}`);
     await expect(metricView).toContainText('Unavailable');
+    const metricDetails = card.locator(`[data-overview-detail="${name}"]`);
+    await expect(metricDetails).not.toHaveAttribute('open', '');
+    await metricDetails.locator('summary').click();
+    await expect(metricDetails).toHaveAttribute('open', '');
+    const detailBody = metricDetails.locator('.overview-summary-detail-body');
+    await expect(detailBody).toBeVisible();
+    await expect(detailBody).toContainText(`${metric.count} of ${metric.expected}`);
   }
   expect((await context.request.get('/api/sensors/latest?terrarium=dune-house&format=v2')).status()).toBe(503);
   const missing = { mode: 'mean', selectedProbe: null, meanProbes: [{ terrarium: 'dune-house', label: 'Saved missing probe' }] };

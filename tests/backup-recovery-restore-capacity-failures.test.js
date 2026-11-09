@@ -459,7 +459,7 @@ describe('Oracle and Security Review Regressions (Items 1-7)', () => {
       // 1MiB free (1,000,000 bytes)
       let freeBytes = 1000000n;
       const fakeFs = {
-        statSync: () => ({ dev: 101n }),
+        statSync: (p) => ({ dev: 101n, ino: p === stagingDir ? 1n : 2n, isDirectory: () => true }),
         lstatSync: (p) => {
           if (p === uploadFile) return { isSymbolicLink: () => false, isFile: () => true };
           if (p === stagingDir || p === destDir) return { isSymbolicLink: () => false, isDirectory: () => true };
@@ -595,7 +595,7 @@ describe('Oracle and Security Review Regressions (Items 1-7)', () => {
       fs.writeFileSync(uploadFile, 'uploaded');
 
       const fakeFs = {
-        statSync: () => ({ dev: 101n }),
+        statSync: (p) => ({ dev: 101n, ino: p === stagingDir ? 1n : 2n, isDirectory: () => true }),
         lstatSync: (p) => {
           if (p === uploadFile || p === stagingDir || p === destDir) return { isSymbolicLink: () => false, isFile: () => p === uploadFile, isDirectory: () => p !== uploadFile };
           // app-data-format.json does not exist!

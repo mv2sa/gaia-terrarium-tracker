@@ -19,15 +19,23 @@ const {
 } = require('./project-closeout-store');
 const {
   MODE,
+  PROFILE_FAILURE_RECORD_NAME,
+  PROFILE_COMMAND_IDS,
   buildProjectCloseoutBinding,
   validateProjectCloseoutBinding,
   validateProjectCloseoutReport
 } = require('./project-closeout-profile');
+const { assertExclusiveTarget, readPrivateRegularFile } = require('./admin-store-private');
 const {
   deriveCheckerClosure,
   ensureNativeQualification,
   verifyNativeQualification
 } = require('./project-closeout-qualification');
+const {
+  attachFailureDiagnostic,
+  projectFailureDiagnostic,
+  projectFailureDiagnosticFrom
+} = require('./failure-diagnostic');
 
 const MAX_PROJECT_CLOSEOUT_LIFETIME_MS = 3600000;
 const OID_40 = /^[a-f0-9]{40}$/;
@@ -36,6 +44,56 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 function fail(message) {
   throw new Error(message || 'Project closeout v2 validation is unavailable.');
+}
+
+function readSettledSnapshotFailureDiagnostic(cwd, binding, consumerState, error, slotAvailable) {
+  if (!consumerState || consumerState.registered < 1 || consumerState.registered !== consumerState.released ||
+      error?.cleanupUnknown === true || slotAvailable !== true || !path.isAbsolute(cwd) || path.resolve(cwd) !== cwd) return null;
+  const file = path.join(path.dirname(cwd), PROFILE_FAILURE_RECORD_NAME);
+  try {
+    const { text } = readPrivateRegularFile(file, { maxBytes: 4096 });
+    const value = JSON.parse(text);
+    if (canonicalJsonString(value) !== text) return null;
+    const diagnostic = projectFailureDiagnostic(value, {
+      expectedDomain: 'project-closeout-v2',
+      expectedStage: 'profile-command',
+      expectedRunId: binding.validationRunId,
+      commandIds: PROFILE_COMMAND_IDS
+    });
+    return diagnostic && ['unknown', 'fixed-command-failed'].includes(diagnostic.cause) && diagnostic.commandId &&
+      diagnostic.cleanupCertain === false ? diagnostic : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function markCleanupUnknown(error) {
+  try {
+    if (error && (typeof error === 'object' || typeof error === 'function')) error.cleanupUnknown = true;
+  } catch (_) { /* Preserve the primary exception even when it is immutable. */ }
+}
+
+function cleanupIsCertain(context, error) {
+  const state = context.state, consumers = state.consumerState;
+  return error?.cleanupUnknown !== true && state.retainLock !== true && state.disposable === null && state.unlock === null &&
+    Boolean(consumers && consumers.registered > 0 && consumers.registered === consumers.released);
+}
+
+function finalizeFailureDiagnostic(context, error) {
+  const diagnostic = projectFailureDiagnosticFrom(error, {
+    expectedDomain: 'project-closeout-v2',
+    expectedStage: 'profile-command',
+    expectedRunId: context.validationRunId,
+    commandIds: PROFILE_COMMAND_IDS
+  });
+  if (!diagnostic) return;
+  attachFailureDiagnostic(error, { ...diagnostic, cleanupCertain: cleanupIsCertain(context, error) }, {
+    expectedDomain: 'project-closeout-v2',
+    expectedStage: 'profile-command',
+    expectedRunId: context.validationRunId,
+    commandIds: PROFILE_COMMAND_IDS,
+    replaceSamePrimary: true
+  });
 }
 
 function clockValue(now) {
@@ -141,6 +199,7 @@ async function validateProjectCloseoutCandidate(options = {}) {
   context.commonDir = path.resolve(context.git.text(['rev-parse', '--path-format=absolute', '--git-common-dir']));
   context.store = createProjectCloseoutStore({ commonDir: context.commonDir, fsImpl: context.fsImpl });
   context.state.unlock = context.receiptStoreImpl(cwd).lock({ reclaim: false });
+  let result, primaryFailure;
   try {
     context.startedAt = clockValue(context.now);
     context.boot = context.bootIdImpl();
@@ -201,13 +260,24 @@ async function validateProjectCloseoutCandidate(options = {}) {
       checkerDigest: context.baseClosure.digest
     });
     const report = await executeSnapshotProfile(context);
-    return await publishEvidence(context, report);
+    result = await publishEvidence(context, report);
   } catch (error) {
-    await cleanupKnownSnapshot(context, error);
-    throw error;
-  } finally {
-    if (!context.state.retainLock && context.state.unlock) releaseGateLock(context.state);
+    primaryFailure = error;
+    try { await cleanupKnownSnapshot(context, error); }
+    catch (_) { markCleanupUnknown(error); context.state.retainLock = true; }
   }
+  if (!context.state.retainLock && context.state.unlock) {
+    try { releaseGateLock(context.state); }
+    catch (cleanupError) {
+      if (!primaryFailure) primaryFailure = cleanupError;
+      else markCleanupUnknown(primaryFailure);
+    }
+  }
+  if (primaryFailure) {
+    finalizeFailureDiagnostic(context, primaryFailure);
+    throw primaryFailure;
+  }
+  return result;
 }
 
 async function executeSnapshotProfile(context) {
@@ -221,16 +291,34 @@ async function executeSnapshotProfile(context) {
   const snapshotCandidate = { ...initialCandidate, checkerDigest: baseClosure.digest };
   validateProjectCloseoutBinding(binding, { candidate: snapshotCandidate, mode: MODE });
   store.writeExclusiveFile(bindingPath, canonicalJsonString(binding), 65536);
-  const report = await context.runSnapshotProcessImpl({
-    cwd: state.disposable.cwd,
-    origin: cwd,
-    candidate: snapshotCandidate,
-    signal: context.signal || new AbortController().signal,
-    mode: MODE,
-    adminBinding: binding,
-    adminBindingPath: bindingPath,
-    registerConsumer: snapshotConsumer(state.unlock, state.consumerState)
-  });
+  const failurePath = path.join(path.dirname(state.disposable.cwd), PROFILE_FAILURE_RECORD_NAME);
+  try {
+    assertExclusiveTarget(failurePath, { fsImpl: context.fsImpl });
+    state.failureDiagnosticSlotAvailable = true;
+  } catch (_) {
+    state.failureDiagnosticSlotAvailable = false;
+  }
+  let report;
+  try {
+    report = await context.runSnapshotProcessImpl({
+      cwd: state.disposable.cwd,
+      origin: cwd,
+      candidate: snapshotCandidate,
+      signal: context.signal || new AbortController().signal,
+      mode: MODE,
+      adminBinding: binding,
+      adminBindingPath: bindingPath,
+      registerConsumer: snapshotConsumer(state.unlock, state.consumerState)
+    });
+  } catch (error) {
+    const diagnostic = readSettledSnapshotFailureDiagnostic(state.disposable.cwd, binding, state.consumerState, error,
+      state.failureDiagnosticSlotAvailable);
+    if (diagnostic) attachFailureDiagnostic(error, diagnostic, {
+      expectedDomain: 'project-closeout-v2', expectedStage: 'profile-command',
+      expectedRunId: binding.validationRunId, commandIds: PROFILE_COMMAND_IDS
+    });
+    throw error;
+  }
   if (!state.consumerState.registered || state.consumerState.registered !== state.consumerState.released) {
     state.retainLock = true;
     const error = new Error('Project closeout v2 snapshot consumer termination was not confirmed.');

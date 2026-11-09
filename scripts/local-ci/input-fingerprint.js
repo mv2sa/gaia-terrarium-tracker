@@ -13,14 +13,72 @@ function failure(category) {
 function identity(stat) {
   return [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
 }
-function inside(root, target) {
-  const relative = path.relative(root, target);
-  return relative === '' || (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative));
-}
 function relativeExclusion(value) {
   return typeof value === 'string' && value.length > 0 && !path.isAbsolute(value) &&
     !value.includes('\\') && !value.includes('\0') && !/[?*\[\]{}]/.test(value) &&
     value.split('/').every(part => part && part !== '.' && part !== '..');
+}
+
+// Native realpath optimization trust boundary:
+// Built-in FS reference capture assumes a controlled module load where default Node.js
+// fs functions are not pre-mocked. If any captured or current function is a mock
+// (e.g. _isMockFunction) or overridden, native execution is strictly disabled.
+const defaultNativeRealpathSync = fs.realpathSync?.native;
+const DEFAULT_FS_FUNCTIONS = [
+  'realpathSync',
+  'lstatSync',
+  'readlinkSync',
+  'openSync',
+  'fstatSync',
+  'readSync',
+  'closeSync',
+  'readdirSync'
+];
+const DEFAULT_FS_REFS = Object.freeze(
+  Object.fromEntries(DEFAULT_FS_FUNCTIONS.map(name => [name, fs[name]]))
+);
+
+const capturedMockDetected = Boolean(
+  defaultNativeRealpathSync?._isMockFunction ||
+  DEFAULT_FS_FUNCTIONS.some(name => DEFAULT_FS_REFS[name]?._isMockFunction)
+);
+
+let isGlibcLinuxX64 = false;
+try {
+  isGlibcLinuxX64 = process.platform === 'linux' &&
+    process.arch === 'x64' &&
+    Boolean(process.report?.getReport?.()?.header?.glibcVersionRuntime);
+} catch (_) {
+  isGlibcLinuxX64 = false;
+}
+
+function checkCanonical(fsImpl, target) {
+  if (
+    fsImpl === fs &&
+    isGlibcLinuxX64 &&
+    !capturedMockDetected &&
+    defaultNativeRealpathSync &&
+    !defaultNativeRealpathSync._isMockFunction &&
+    fs.realpathSync?.native === defaultNativeRealpathSync
+  ) {
+    let unmocked = true;
+    for (const name of DEFAULT_FS_FUNCTIONS) {
+      const fn = fs[name];
+      if (fn !== DEFAULT_FS_REFS[name] || fn?._isMockFunction) {
+        unmocked = false;
+        break;
+      }
+    }
+    if (unmocked) {
+      try {
+        const nativeResult = defaultNativeRealpathSync(target);
+        if (nativeResult === target) {
+          return target;
+        }
+      } catch (_) {}
+    }
+  }
+  return fsImpl.realpathSync(target);
 }
 
 /** Closed-manifest capture. files counts logical regular-file occurrences (aliases included),
@@ -33,6 +91,7 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs, gro
   let entries = 0;
   let files = 0;
   let bytes = 0;
+  let readBuffer = null;
   const contents = new Map();
   const active = new Map();
   const checks = [];
@@ -41,7 +100,12 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs, gro
     const roots = [...new Set(allowedRoots.map(root => path.resolve(root)))];
     // Roots themselves must be canonical: otherwise an apparent allowed root could silently
     // redirect the entire capture outside the declared union before checking any link edge.
-    if (roots.some(root => fsImpl.realpathSync(root) !== root || !fsImpl.lstatSync(root).isDirectory())) throw failure('ROOTS_INVALID');
+    if (roots.some(root => checkCanonical(fsImpl, root) !== root || !fsImpl.lstatSync(root).isDirectory())) throw failure('ROOTS_INVALID');
+    const rootEntries = roots.map((root, index) => ({
+      root,
+      prefix: root.endsWith(path.sep) ? root : root + path.sep,
+      index
+    })).sort((a, b) => b.root.length - a.root.length || a.index - b.index);
     if (Object.keys(limits).some(key => !Object.hasOwn(DEFAULT_LIMITS, key)) ||
         Object.values(bounds).some(value => !Number.isSafeInteger(value) || value < 0)) throw failure('LIMITS_INVALID');
     if (!Array.isArray(inputs) || !inputs.length) throw failure('MANIFEST_INVALID');
@@ -79,7 +143,7 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs, gro
         groupContents.set(name, new Set());
       }
     }
-    const assertAllowed = target => { if (!roots.some(root => inside(root, target))) throw failure('ROOT_ESCAPE'); };
+    const assertAllowed = target => { if (!rootEntries.some(entry => target === entry.root || target.startsWith(entry.prefix))) throw failure('ROOT_ESCAPE'); };
     let currentGroups = null;
     const emit = value => {
       const line = JSON.stringify(value) + '\n';
@@ -102,9 +166,9 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs, gro
     // parent instead of the link destination's parent. Simple relative ../ links remain
     // supported when every traversed component stays in the explicit root union.
     function resolve(target, logical, trace, depth = 0, links = new Set()) {
-      const root = roots.filter(root => target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep))
-        .sort((a, b) => b.length - a.length)[0];
-      if (!root) throw failure('ROOT_ESCAPE');
+      const match = rootEntries.find(entry => target === entry.root || target.startsWith(entry.prefix));
+      if (!match) throw failure('ROOT_ESCAPE');
+      const root = match.root;
       const parts = target.slice(root.length).split(path.sep).filter(Boolean);
       let current = root;
       for (let index = 0; index <= parts.length; index++) {
@@ -131,7 +195,7 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs, gro
     }
 
     function regular(file, stat, logical) {
-      if (fsImpl.realpathSync(file) !== file) throw failure('UNSTABLE');
+      if (checkCanonical(fsImpl, file) !== file) throw failure('UNSTABLE');
       files++;
       if (currentGroups) {
         for (const name of currentGroups) {
@@ -155,16 +219,16 @@ function fingerprintInputs({ inputs, allowedRoots, limits = {}, fsImpl = fs, gro
         if (!before.isFile() || identity(before) !== identity(stat)) throw failure('UNSTABLE');
         if (!Number.isSafeInteger(before.size) || before.size < 0 || before.size > bounds.bytes - bytes) throw failure('BYTE_LIMIT');
         const content = crypto.createHash('sha256');
-        const buffer = Buffer.alloc(CHUNK_BYTES);
+        if (!readBuffer) readBuffer = Buffer.alloc(CHUNK_BYTES);
         let position = 0;
         while (true) {
-          const size = fsImpl.readSync(fd, buffer, 0, buffer.length, position);
-          if (!Number.isSafeInteger(size) || size < 0 || size > buffer.length) throw failure('READ_INVALID');
+          const size = fsImpl.readSync(fd, readBuffer, 0, readBuffer.length, position);
+          if (!Number.isSafeInteger(size) || size < 0 || size > readBuffer.length) throw failure('READ_INVALID');
           if (size === 0) break;
           if (size > bounds.bytes - bytes) throw failure('BYTE_LIMIT');
-          content.update(buffer.subarray(0, size)); bytes += size; position += size;
+          content.update(readBuffer.subarray(0, size)); bytes += size; position += size;
         }
-        if (position !== before.size || identity(fsImpl.fstatSync(fd)) !== identity(before) || identity(fsImpl.lstatSync(file)) !== identity(before) || fsImpl.realpathSync(file) !== file) throw failure('UNSTABLE');
+        if (position !== before.size || identity(fsImpl.fstatSync(fd)) !== identity(before) || identity(fsImpl.lstatSync(file)) !== identity(before) || checkCanonical(fsImpl, file) !== file) throw failure('UNSTABLE');
         const digest = content.digest('hex');
         contents.set(file, { identity: identity(before), digest });
         emit(['content', logical, digest]);

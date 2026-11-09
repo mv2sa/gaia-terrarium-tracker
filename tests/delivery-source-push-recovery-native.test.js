@@ -10,7 +10,8 @@ const { createSourcePushRecoveryStore } = require('../scripts/delivery/source-pu
 const { verifyCurrentPushTermination, verifyTransferredPushTermination } = require('../scripts/delivery/source-supervision-evidence');
 const policy = require('../scripts/delivery/source-push-recovery-policy');
 const { startNativeProofFixture } = require('./helpers/source-push-recovery-native-proof-fixture');
-const { startNativeRecoveryTransition } = require('./helpers/source-push-recovery-native-transition-fixture');
+const { startNativeRecoveryTransition, retainBaseFailureStage, setBaseFailureStage } =
+  require('./helpers/source-push-recovery-native-transition-fixture');
 const { waitForChildClose } = require('./helpers/delivery-waits');
 
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -83,7 +84,9 @@ async function createBaseFixture() {
   const oldSupervisorClose = waitForChildClose(nativeFixture.child);
   await nativeFixture.close();
   if ((await oldSupervisorClose).code !== 0) throw new Error('Old native supervisor failed to close.');
+  setBaseFailureStage('base-fixture-proof');
   const currentProof = verifyCurrentPushTermination({ cwd, operationId: nativeFixture.operation.operationId });
+  setBaseFailureStage('base-fixture-setup');
   const journalDetails = currentProof.predecessor.journal;
   const store = createSourcePushRecoveryStore({ commonDir: common, registryDir: journalDetails.registry.path,
     storeDir: journalDetails.store.path });
@@ -173,8 +176,18 @@ function assertPredecessorEvidence(baseValue) {
   expect(treeBytes(baseValue.oldNativePath)).toEqual(baseValue.before.oldNative);
   expect(fs.readFileSync(baseValue.refFile)).toEqual(baseValue.before.oldRef);
 }
+function emitFailedNativeObservation() {
+  try {
+    const diagnostic = transition?.nativeDiagnostics();
+    if (diagnostic) process.stderr.write(`[native-verifier-failed-test] ${JSON.stringify(diagnostic)}\n`, () => {});
+  } catch (_) { /* Diagnostic transport must not replace the original assertion or refusal. */ }
+}
 
-beforeEach(async () => { base = await createBaseFixture(); });
+beforeEach(async () => {
+  setBaseFailureStage('base-fixture-setup');
+  try { base = await createBaseFixture(); }
+  catch (error) { retainBaseFailureStage(); throw error; }
+});
 afterEach(async () => {
   if (transition && transition.child.exitCode === null && transition.child.signalCode === null) {
     try { await transition.terminate(); } catch (_) { /* Teardown only targets this test's supervisor. */ }
@@ -266,19 +279,24 @@ test('current-proof refusal for a reused recorded supervisor PID leaves approval
 });
 
 test.each(['missing-binding', 'substitute-binding'])('refused transferred proof retains the successor (%s)', async fault => {
-  const first = await beginTransition(fault);
-  expect(first.phase).toBe('transferred');
-  const refused = await transition.waitForPhase('intent-refused');
-  expect(refused.approvalConsumed).toBe(true);
-  expect(refused.effects).toBe(0);
-  expect(refused.recovery.recoveryState).toBe('rejected-blocked');
-  expect(refused.recovery.lockState).toBe('successor-current');
-  const committed = base.journal.readPushRecovery(base.plan.intentId);
-  expect(committed.successor.outcome).toBe('rejected');
-  expect(committed.reservation.operationId).toBe(base.execution.operationId);
-  const ownerPath = path.join(base.plan.journal.registry.path, `${base.plan.journal.scopeId}.lock`, 'owner.json');
-  expect(JSON.parse(fs.readFileSync(ownerPath, 'utf8')).operationId).toBe(base.execution.operationId);
-  assertPredecessorEvidence(base);
+  try {
+    const first = await beginTransition(fault);
+    expect(first.phase).toBe('transferred');
+    const refused = await transition.waitForPhase('intent-refused');
+    expect(refused.approvalConsumed).toBe(true);
+    expect(refused.effects).toBe(0);
+    expect(refused.recovery.recoveryState).toBe('rejected-blocked');
+    expect(refused.recovery.lockState).toBe('successor-current');
+    const committed = base.journal.readPushRecovery(base.plan.intentId);
+    expect(committed.successor.outcome).toBe('rejected');
+    expect(committed.reservation.operationId).toBe(base.execution.operationId);
+    const ownerPath = path.join(base.plan.journal.registry.path, `${base.plan.journal.scopeId}.lock`, 'owner.json');
+    expect(JSON.parse(fs.readFileSync(ownerPath, 'utf8')).operationId).toBe(base.execution.operationId);
+    assertPredecessorEvidence(base);
+  } catch (error) {
+    emitFailedNativeObservation();
+    throw error;
+  }
 });
 
 test.each(['operation-raw-reformat', 'native-chain-reformat'])('changed old proof inputs refuse before claim (%s)', async mutation => {

@@ -607,4 +607,153 @@ describe('BW-C20 Streaming Trace Analysis and Evidence Recovery', () => {
     expect(result.phaseAttributions.unassigned.sourceReadsBytes).toBe(11); // 5 + 3 + 3
     expect(result.rootNodeOverall.sourceReadsBytes).toBe(29); // 7 + 11 + 11
   });
+
+  async function analyzeSyntheticTrace(name, traceLines, phases) {
+    const traceFile = path.join(tmpRoot, name);
+    fs.writeFileSync(traceFile, `${traceLines.join('\n')}\n`);
+    return analyzeTraceFile({ traceFile, roles: { sourceBoundaries: ['/source'] }, phases });
+  }
+
+  function markerOpenLines(occurrenceIndex, phase, eventType, {
+    prefix = '17 ', split = false, flags = 'O_RDONLY', result = null
+  } = {}) {
+    const markerPath = `/control/.marker-bnd-${occurrenceIndex}-${phase}-${eventType}.marker`;
+    const openCall = `${prefix}openat(AT_FDCWD, "${markerPath}", ${flags}`;
+    const returnValue = result || `=4<${markerPath}>`;
+    const duration = ' <0.000123>';
+    if (split) return [`${openCall} <unfinished ...>`, `${prefix}<... openat resumed>) ${returnValue}${duration}`];
+    return [`${openCall}) ${returnValue}${duration}`];
+  }
+
+  function threePhaseMarkerTrace({ splitStart = false, splitEnd = false, prefix = '17 ' } = {}) {
+    return [
+      ...markerOpenLines(0, 'capture', 'start', { prefix, split: splitStart }),
+      `${prefix}pread64(5</source/data>, "payload", 7, 0) = 7 <0.000123>`,
+      ...markerOpenLines(0, 'capture', 'end', { prefix, split: splitEnd }),
+      ...markerOpenLines(1, 'nested', 'start', { prefix }),
+      `${prefix}fsync(5</source/data>) = 0 <0.000123>`,
+      ...markerOpenLines(1, 'nested', 'end', { prefix }),
+      ...markerOpenLines(2, 'capture', 'start', { prefix }),
+      `${prefix}pread64(5</source/data>, "payload", 11, 0) = 11 <0.000123>`,
+      ...markerOpenLines(2, 'capture', 'end', { prefix })
+    ];
+  }
+
+  function expectThreePhaseReads(result) {
+    const root = result.rootNodeOverall;
+    const phases = result.phaseAttributions;
+    expect(result.measurementStatus).toBe('COMPLETE');
+    expect(result.normalizedTraceStatus).toBe('COMPLETE');
+    expect(result.partitionStatus).toBe('COMPLETE');
+    expect(root.status).toBe('COMPLETE');
+    expect(root.sourceReadsBytes).toBe(18);
+    expect(root.sourceReadsCount).toBe(2);
+    expect(phases['0:capture'].sourceReadsBytes).toBe(7);
+    expect(phases['0:capture'].sourceReadsCount).toBe(1);
+    expect(phases['1:nested'].sourceReadsBytes).toBe(0);
+    expect(phases['1:nested'].sourceReadsCount).toBe(0);
+    expect(phases['2:capture'].sourceReadsBytes).toBe(11);
+    expect(phases['2:capture'].sourceReadsCount).toBe(1);
+    return [result.measurementStatus, result.normalizedTraceStatus, result.partitionStatus,
+      root.status, root.sourceReadsBytes, root.sourceReadsCount,
+      ...['0:capture', '1:nested', '2:capture'].flatMap(key => [
+        phases[key].sourceReadsBytes, phases[key].sourceReadsCount
+      ])];
+  }
+
+  test('13. Split marker opens preserve known three-phase payload attribution', async () => {
+    const phases = [
+      { occurrenceIndex: 0, phase: 'capture' }, { occurrenceIndex: 1, phase: 'nested' },
+      { occurrenceIndex: 2, phase: 'capture' }
+    ];
+    const control = await analyzeSyntheticTrace('resumed-marker-plain.trace', threePhaseMarkerTrace(), phases);
+    const controlReads = expectThreePhaseReads(control);
+    for (const [name, options] of [
+      ['split-start', { splitStart: true }],
+      ['split-end', { splitEnd: true, prefix: '[pid 17] ' }],
+      ['split-both', { splitStart: true, splitEnd: true, prefix: '' }]
+    ]) {
+      const result = await analyzeSyntheticTrace(`resumed-marker-${name}.trace`,
+        threePhaseMarkerTrace(options), phases);
+      expect(expectThreePhaseReads(result)).toEqual(controlReads);
+    }
+  });
+
+  test('14. Orphan, mismatched PID/syscall resumes and unfinished tails fail closed', async () => {
+    const phases = [{ occurrenceIndex: 0, phase: 'capture' }];
+    const start = markerOpenLines(0, 'capture', 'start');
+    const end = markerOpenLines(0, 'capture', 'end');
+    const unfinishedRead = '17 pread64(5</source/data>, <unfinished ...>';
+    const resumedRead = '17 <... pread64 resumed>"payload", 7, 0) = 7 <0.000123>';
+    const cases = {
+      'orphan-resume': [resumedRead],
+      'wrong-syscall': [unfinishedRead, '17 <... read resumed>"payload", 7) = 7 <0.000123>'],
+      'wrong-pid': [unfinishedRead, '[pid 18] <... pread64 resumed>"payload", 7, 0) = 7 <0.000123>'],
+      'unfinished-tail': [unfinishedRead]
+    };
+    for (const [name, middle] of Object.entries(cases)) {
+      const traceLines = [...start, ...middle, ...end];
+      const result = await analyzeSyntheticTrace(`resume-${name}.trace`, traceLines, phases);
+      expect(result.normalizedTraceStatus).toBe('INCOMPLETE');
+      expect(result.partitionStatus).toBe('COMPLETE');
+      expect(result.measurementStatus).toBe('INCOMPLETE');
+      expect(result.rootNodeOverall.sourceReadsBytes).toBeNull();
+      expect(result.phaseAttributions['0:capture'].sourceReadsBytes).toBeNull();
+    }
+  });
+
+  test('15. Failed, unknown, and write-only/create marker opens are not boundaries', async () => {
+    const phases = [{ occurrenceIndex: 0, phase: 'capture' }];
+    const payload = '17 pread64(5</source/data>, "payload", 7, 0) = 7 <0.000123>';
+    const invalidOpens = [
+      ['failed-start', 'start', { result: '= -1 ENOENT (No such file or directory)' }, undefined],
+      ['unknown-start', 'start', { result: '= ?' }, undefined],
+      ['create-start', 'start', { flags: 'O_WRONLY|O_CREAT, 0600' }, undefined],
+      ['failed-end', 'end', { result: '= -1 ENOENT (No such file or directory)' }, null],
+      ['unknown-end', 'end', { result: '= ?' }, null],
+      ['create-end', 'end', { flags: 'O_WRONLY|O_CREAT, 0600' }, null]
+    ];
+    for (const [name, eventType, options, expectedPhaseBytes] of invalidOpens) {
+      const invalid = markerOpenLines(0, 'capture', eventType, { ...options, split: true });
+      const valid = markerOpenLines(0, 'capture', eventType === 'start' ? 'end' : 'start');
+      const traceLines = eventType === 'start'
+        ? [...invalid, payload, ...valid]
+        : [...valid, payload, ...invalid];
+      const result = await analyzeSyntheticTrace(`invalid-marker-${name}.trace`, traceLines, phases);
+
+      expect(result.normalizedTraceStatus).toBe('COMPLETE');
+      expect(result.partitionStatus).toBe('INCOMPLETE');
+      expect(result.measurementStatus).toBe('INCOMPLETE');
+      expect(result.rootNodeOverall.sourceReadsBytes).toBeNull();
+      const expectedPhase = expectedPhaseBytes === undefined
+        ? undefined : expect.objectContaining({ sourceReadsBytes: expectedPhaseBytes });
+      expect(result.phaseAttributions['0:capture']).toEqual(expectedPhase);
+    }
+  });
+
+  test('16. Cross-phase resumes stay ambiguous and attributed to the observed start phase', async () => {
+    const traceLines = [
+      ...markerOpenLines(0, 'capture', 'start'),
+      '18 pread64(5</source/data>, <unfinished ...>',
+      ...markerOpenLines(0, 'capture', 'end'),
+      ...markerOpenLines(1, 'nested', 'start'),
+      '17 pread64(5</source/data>, "eleven_byte", 11, 0) = 11 <0.000123>',
+      ...markerOpenLines(1, 'nested', 'end'),
+      '18 <... pread64 resumed>"payload", 7, 0) = 7 <0.000123>'
+    ];
+    const result = await analyzeSyntheticTrace('cross-phase-resume.trace', traceLines, [
+      { occurrenceIndex: 0, phase: 'capture' },
+      { occurrenceIndex: 1, phase: 'nested' }
+    ]);
+
+    expect(result.partitionStatus).toBe('COMPLETE');
+    expect(result.normalizedTraceStatus).toBe('INCOMPLETE');
+    expect(result.measurementStatus).toBe('INCOMPLETE');
+    expect(result.rootNodeOverall.sourceReadsBytes).toBeNull();
+    expect(result.rootNodeOverall.sourceReadsCount).toBe(2);
+    expect(result.phaseAttributions['0:capture'].sourceReadsBytes).toBeNull();
+    expect(result.phaseAttributions['0:capture'].sourceReadsCount).toBe(1);
+    expect(result.phaseAttributions['1:nested'].sourceReadsBytes).toBeNull();
+    expect(result.phaseAttributions['1:nested'].sourceReadsCount).toBe(1);
+  });
 });

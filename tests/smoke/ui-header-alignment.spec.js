@@ -4,6 +4,8 @@ const { bundleCss } = require('../../scripts/build-css');
 const { expect, test } = require('./smoke-server-fixture');
 
 const LONG_NAME = 'North Conservatory Cloud Forest Habitat With An Exceptionally Long Enclosure Name';
+const UNBROKEN_NAME = 'NorthConservatoryCloudForestHabitatWithAnExceptionallyLongUnbrokenEnclosureName';
+const NAMES = [LONG_NAME, UNBROKEN_NAME, 'Meadow'];
 const ENCLOSURES = [
   { id: 'header-cloud-forest', name: LONG_NAME, icon: '🌿', has_camera: false, has_sensors: false },
   { id: 'header-meadow', name: 'Meadow', icon: '🌱', has_camera: false, has_sensors: false }
@@ -66,14 +68,15 @@ async function openHeader(page, { single = false } = {}) {
   return errors;
 }
 
-async function settleHeader(page, scale = 1, date = false) {
-  await page.evaluate(({ scale, date }) => {
+async function settleHeader(page, scale = 1, date = false, name) {
+  await page.evaluate(({ scale, date, name }) => {
     document.documentElement.style.fontSize = `${scale * 100}%`;
     document.querySelector('.date-picker-container').hidden = !date;
     document.querySelector('.terrarium-switcher-label').textContent = date ? 'Current enclosure' : 'Timeline & Settings enclosure';
+    if (name) document.querySelector('#terrarium-logo-name').textContent = name;
     window.scrollTo(0, 0);
     window.dispatchEvent(new Event('resize'));
-  }, { scale, date });
+  }, { scale, date, name });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.evaluate(() => Promise.all(document.getAnimations()
     .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
@@ -85,12 +88,25 @@ async function headerMetrics(page) {
     const element = selector => document.querySelector(selector);
     const rect = selector => element(selector).getBoundingClientRect().toJSON();
     const visible = selector => element(selector).getClientRects().length > 0;
+    const copyRect = selector => {
+      const range = document.createRange();
+      range.selectNodeContents(element(selector));
+      return range.getBoundingClientRect().toJSON();
+    };
+    const centerX = box => (box.left + box.right) / 2;
     const header = rect('.app-header');
     const mark = rect('.app-header-brand-mark');
     const label = visible('.terrarium-switcher-label') ? rect('.terrarium-switcher-label') : null;
     const name = rect('#terrarium-logo-name');
     const emoji = rect('.logo-emoji');
     const subtitle = rect('.logo-text p');
+    const context = rect('.header-enclosure-context');
+    const chevron = visible('.terrarium-picker-chevron') ? rect('.terrarium-picker-chevron') : null;
+    // The name's clipped box is its visible extent, unlike a Range that includes
+    // the hidden suffix. Include the caret, never the absolute trigger's padding.
+    const heading = [emoji, name, chevron].filter(Boolean);
+    const headingCenter = (Math.min(...heading.map(box => box.left)) + Math.max(...heading.map(box => box.right))) / 2;
+    const subtitleRow = window.innerWidth > 768 ? context : rect('.header-enclosure-row');
     // Measure the actual copy line boxes, not .header-enclosure-context or the
     // overlaid 44px button. Desktop keeps its subtitle beside the brand mark.
     const copy = [label, name, emoji].filter(Boolean);
@@ -100,12 +116,15 @@ async function headerMetrics(page) {
     const headerStyle = getComputedStyle(element('.app-header'));
     const rootStyle = getComputedStyle(document.documentElement);
     const nameStyle = getComputedStyle(element('#terrarium-logo-name'));
-    const contents = ['.app-header-brand-mark', '#terrarium-logo-name', '.logo-emoji', '.logo-text p', '.terrarium-switcher-label', '.status-item', '#date-select']
+    const contents = ['.app-header-brand-mark', '#terrarium-logo-name', '.logo-emoji', '.terrarium-picker-chevron', '.logo-text p', '.terrarium-switcher-label', '.status-item', '#date-select']
       .filter(visible).map(selector => ({ selector, ...rect(selector) }));
     const nav = rect('.sidebar-nav');
     return {
       header, nav, mark, name, emoji, label, subtitle, contents,
       trigger: rect('#terrarium-picker-trigger'),
+      headingCenterOffset: headingCenter - centerX(context),
+      labelCenterOffset: label ? centerX(copyRect('.terrarium-switcher-label')) - headingCenter : null,
+      subtitleCenterOffset: centerX(copyRect('.logo-text p')) - centerX(subtitleRow),
       copyCenterOffset: (copyTop + copyBottom - mark.top - mark.bottom) / 2,
       headerPosition: headerStyle.position,
       stickyTop: parseFloat(getComputedStyle(element('.control-panel')).top),
@@ -117,6 +136,7 @@ async function headerMetrics(page) {
       nameEllipsis: nameStyle.textOverflow,
       nameWhiteSpace: nameStyle.whiteSpace,
       nameClipping: nameStyle.overflow,
+      nameTextAlign: nameStyle.textAlign,
       contextTransform: getComputedStyle(element('.header-enclosure-context')).transform,
       titleTransform: getComputedStyle(element('.terrarium-logo-title')).transform,
       contentHitTesting: contents.every(box => {
@@ -142,6 +162,11 @@ function expectAlignment(metrics, viewport, label) {
   expect(Math.abs(metrics.header.left + metrics.header.right - viewport.width), `${label}: centered header`).toBeLessThanOrEqual(0.5);
   expect(metrics.header.width, `${label}: header no wider than visible navigation`).toBeLessThanOrEqual(metrics.nav.width + 0.5);
   expect(Math.abs(metrics.copyCenterOffset), `${label}: visible label/name line boxes centered on mark`).toBeLessThanOrEqual(1.5);
+  expect(Math.abs(metrics.headingCenterOffset), `${label}: visible emoji/name/chevron centered in text column`).toBeLessThanOrEqual(0.5);
+  if (metrics.label) {
+    expect(Math.abs(metrics.labelCenterOffset), `${label}: visible label centered over heading composition`).toBeLessThanOrEqual(0.5);
+  }
+  expect(Math.abs(metrics.subtitleCenterOffset), `${label}: subtitle copy centered in its row`).toBeLessThanOrEqual(0.5);
   expect(metrics.contextTransform).toBe('none');
   expect(metrics.titleTransform).toBe('none');
   expect(metrics.mark.width).toBeGreaterThanOrEqual(72);
@@ -157,6 +182,7 @@ function expectAlignment(metrics, viewport, label) {
   expect(metrics.nameEllipsis).toBe('ellipsis');
   expect(metrics.nameWhiteSpace).toBe('nowrap');
   expect(metrics.nameClipping).toBe('hidden');
+  expect(metrics.nameTextAlign, `${label}: truncation retains the name prefix`).toBe('start');
   for (const [index, box] of metrics.contents.entries()) {
     expect(box.left, `${label}: ${box.selector} left`).toBeGreaterThanOrEqual(metrics.header.left);
     expect(box.right, `${label}: ${box.selector} right`).toBeLessThanOrEqual(metrics.header.right);
@@ -185,18 +211,18 @@ for (const viewport of VIEWPORTS) {
     expect(destination.searchParams.get('date')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     await expect(logo.locator('img')).toHaveAttribute('alt', '');
     await expect(page.locator('#terrarium-picker-trigger')).toHaveAccessibleName(`Timeline & Settings enclosure ${LONG_NAME}`);
-    for (const scale of [1, 2]) {
-      for (const date of [false, true]) {
-        await settleHeader(page, scale, date);
-        const metrics = await headerMetrics(page);
-        expectAlignment(metrics, viewport, `${viewport.width}px, ${scale * 100}% text, date=${date}`);
-        expect(viewport.width > 1280 || metrics.nameOverflow,
-          'at widths up to 1280px the long name is ellipsized without losing its accessible name').toBe(true);
+    for (const name of NAMES) {
+      for (const scale of [1, 2]) {
+        for (const date of [false, true]) {
+          await settleHeader(page, scale, date, name);
+          const metrics = await headerMetrics(page);
+          expectAlignment(metrics, viewport, `${viewport.width}px, ${scale * 100}% text, date=${date}, name=${name}`);
+          await expect(page.locator('#terrarium-picker-trigger')).toHaveAccessibleName(`${date ? 'Current enclosure' : 'Timeline & Settings enclosure'} ${name}`);
+          expect(name === 'Meadow' || viewport.width > 1280 || metrics.nameOverflow,
+            'at widths up to 1280px long names are ellipsized without losing their accessible identity').toBe(true);
+        }
       }
     }
-    await settleHeader(page);
-    await page.evaluate(() => { document.querySelector('#terrarium-logo-name').textContent = 'Meadow'; });
-    expectAlignment(await headerMetrics(page), viewport, `${viewport.width}px short name`);
     expect(errors).toEqual([]);
   });
 }
@@ -208,7 +234,8 @@ test('header-owned picker remains below all content and keyboard reachable at mo
     await settleHeader(page, viewport.width === 320 ? 2 : 1, true);
     const trigger = page.locator('#terrarium-picker-trigger');
     const panel = page.locator('#terrarium-picker-panel');
-    await trigger.click();
+    await trigger.focus();
+    await page.keyboard.press('Enter');
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('option')).toHaveCount(2);
     const geometry = await page.evaluate(() => {
@@ -238,6 +265,32 @@ test('header-owned picker remains below all content and keyboard reachable at mo
     await expect(page.locator('#date-select')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(trigger).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('option', { selected: true })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(panel.getByRole('option').nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('#terrarium-switcher')).toHaveValue(ENCLOSURES[1].id);
+    await expect(page.locator('#terrarium-logo-name')).toHaveText(ENCLOSURES[1].name);
+    await settleHeader(page, viewport.width === 320 ? 2 : 1, true);
+    expectAlignment(await headerMetrics(page), viewport, `${viewport.width}px keyboard-selected enclosure`);
+    await page.keyboard.press('Enter');
+    await expect(panel.getByRole('option', { selected: true })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('#terrarium-switcher')).toHaveValue(ENCLOSURES[1].id);
+    await expect(page.locator('#terrarium-logo-name')).toHaveText(ENCLOSURES[1].name);
+    await expect(panel.getByRole('option', { includeHidden: true }).nth(1)).toHaveAttribute('aria-selected', 'true');
+    expect(new URL(page.url()).searchParams.get('terrarium')).toBe(ENCLOSURES[1].id);
+    // Restore the starting selection for the next viewport through native keys.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#terrarium-switcher')).toHaveValue(ENCLOSURES[0].id);
   }
   expect(errors).toEqual([]);
 });

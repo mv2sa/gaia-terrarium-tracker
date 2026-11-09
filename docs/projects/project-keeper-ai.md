@@ -1,12 +1,12 @@
 ---
 project: "Keeper AI"
 description: "Deterministic reports workspace with bounded optional Gemini review."
-status: active
+status: paused
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "Reports generation fix 3.16.20 is deployed healthy; saved-report durability and real-input generation are verified; physical Owner acceptance remains pending."
-next: "Owner repeats 30-day and 365-day/all-11-section runs, downloads and independently reloads the saved report; keep #983 open for separate Keeper AI acceptance."
-updated: "2026-11-07"
+current: "Owner paused before the next full gate. Three controlled scheduling diagnostics pass; full acceptance and delivery remain unestablished."
+next: "Await explicit resume; preserve evidence, remove temporary diagnostic affordances before final source, and complete authorized delivery gates."
+updated: "2026-11-08"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -17,6 +17,180 @@ updated: "2026-11-07"
 > validation, enablement and explicit send consent. Proposal/future-tense sections below preserve
 > earlier planning, not the availability of these delivered slices. Later roadmap items and Owner
 > acceptance remain separate; this assessment is not fresh deployment verification.
+
+## Owner usability and grounded care execution (#1049, 2026-11-07)
+
+The Owner authorizes the six-item implementation through focused and exact integrated verification,
+independent review, necessary PRs/merges, documentation, app-only milestone deployment and safe
+owned-lane cleanup. Existing source/data, provider, hardware, recovery and platform holds remain.
+The independent usability milestone precedes the separate Care Profiles capability. The
+[usability contract](../features/keeper-ai-usability.md) and
+[care contract](../features/keeper-ai-care-profiles.md) hold feature-specific requirements.
+
+| Item | Current evidence and outstanding acceptance |
+| --- | --- |
+| B01 preparation failure | Closed six-reason diagnostics and action-local draft-preserving recovery implemented; 48 backend and 329 Reports tests pass. The exact Owner incident code remains unobserved; browser recovery and normal preparation pass with synthetic data. |
+| I02 Reports controls | Eleven native switches remain selected according to existing scoped preferences under a closed disclosure; closed/all-off payload and zero-side-effect browser checks pass. |
+| B03 Overview loading | Distinct Loading/Unavailable states and scoped thumbnail veil implemented. The two enlarged-text failures were 300ms font-transition measurement races; native settling retains the 1px gate. Parent rerun passes 11 browser cases with zero measured pending/settled/refresh drift. |
+| I04 Overview details | Four new closed detail sections plus the separate Probe coverage & exclusions control are implemented. Parent rerun passes 80 focused unit checks, including pre-job append and uncommitted refresh truth; both review findings are corrected. |
+| I05 header centering | Text-column/subtitle centering passes desktop, tablet, narrow/large-text, ultrawide and short-landscape geometry and keyboard checks; logo/picker/status/date behavior is preserved. |
+| F06 Care Profiles | Implemented in an isolated lane. Parent verifies 53 Keeper suites / 1,141 tests and strict 100% coverage of all collected new/shared backend paths; pre-rebase frontend and three-size native browser checks pass. Independent security/compatibility review approves. Post-rebase full acceptance, live Gemini and Owner checks remain. |
+
+Only three Reports style-guide goldens changed after independent image comparison; all 16 focused
+visual tests pass, while the partial canonical command correctly refuses complete inventory
+acceptance. The final gate must execute the full visual inventory. No threshold was relaxed.
+Independent usability review approves the inspected candidate but final exact-head review remains;
+its two changed-path refresh findings were promoted to must-fix acceptance work, not deferred.
+
+The first heavy exact run passed 20,827 Node tests and strict/expanded backend coverage but failed
+two frontend cases, so it created no acceptance receipt and did not start downstream browser gates.
+The pending-history assertion now expects Loading, and foreground fleet failure/deadline stops
+live-camera feeds and pauses automatic monitor restart while retaining recorded evidence; background
+failure preserves live reads. Parent rerun passes 79 focused cases and all 200 frontend files /
+3,641 tests (statements/branches/functions/lines 95.22/88.62/97.22/98.23%). Final independent delta
+review and the exact full gate remain required; partial evidence does not authorize delivery.
+
+The next exact run passed all 3,641 frontend tests and the six report-liveness profiles, including
+the annual 843,264-event fixtures, but failed five Node cases in four unchanged gate/isolation/auth
+suites. It created no receipt and did not start the eight downstream browser/visual commands.
+Isolated reproduction passed the three timeout cases; the two native-isolation cases refused
+admission before launch under the focused runner, which lacks the coordinator's controlled snapshot.
+That refusal is not native acceptance or a reproduction of the full-run watchdog/child-exit failure.
+The complete gate is being rerun without concurrent heavy care checks; no deadline, assertion,
+coverage threshold or protected check is waived, and held pipeline/recovery work is untouched.
+
+The isolated rerun cleared those five failures but encountered one unchanged backup-capture quota
+test timeout. A reviewed test-only correction removes two unnecessary native snapshots and service
+constructions from already-mocked missing-manifest refusals. Paired test doubles avoid opening a
+writable fixture database; source-byte identity and all five setup/cleanup call counts are asserted.
+The native quota/positive controls, all refusal outcomes and the 5,000 ms deadline are unchanged.
+Parent validation passes 42 tests (one existing skipped case), strict 100% coverage of all three
+capture modules and a 3,968 ms quota-case measurement. No production backup/schema behavior or
+operational hold changed. The exact integrated gate remains the delivery requirement.
+
+### Delivery gate scope decision (2026-11-08)
+
+The subsequent exact run passed the corrected backup case but failed two unchanged timing cases:
+encrypted-dataset namespace materialization at the default 5-second test budget and the native
+public-closeout composition at its 280-second work watchdog. It passed 20,825 Node cases, the
+frontend stage and report-liveness profiles; eight browser/visual commands remained unstarted and
+no full receipt was issued. This is not evidence of an application feature regression or permission
+to bypass any gate.
+
+Read-only real-toolset profiling took 26,452 ms. Its two full fingerprints took 10,928 and 11,172 ms;
+qualification accounting covered 55,726 files and 2,293,710,549 bytes. The native proof repeats
+candidate/toolset capture across integrity fences. No fixed CPU/memory quota or OOM was found in
+the inspected process ancestry. These measurements identify a concrete cost center, not the exact
+cause of every timeout.
+
+Further work is a separate CI/native-performance qualification scope, not another feature patch.
+Owner scope approval is required before expanding into traversal/discovery/orchestration changes.
+Keep current deadlines, fresh-content integrity fences, coverage, cleanup and protected checks.
+All source changes remain local; no source PR/merge, release reservation, publication or deployment
+has occurred. Held source recovery, backup/data, hardware, signing and namespace operations remain
+held. The approved UI/care delivery objective remains owed once exact acceptance can be established.
+
+The Owner subsequently authorized isolated CI performance qualification and measured traversal,
+native-discovery or qualification-orchestration fixes. Keep fresh content hashes, integrity fences,
+coverage, existing deadlines, cleanup and protected checks; no client forks, model/configuration
+changes or held-operation recovery are authorized. Work stays in a separate external worktree and
+integrates through reviewed, pinned changes at a deliberate checkpoint. Local source checkpoints
+are continuity records, not a full-gate receipt, release or deployment acceptance.
+
+The isolated CI candidate retains invocation-local read-buffer reuse, precomputed root matching,
+and guarded native canonical-path checks under the controlled Linux/x64/glibc loader. Manual path
+traversal, fresh hashes, all filesystem observations, identity fences and resource limits remain.
+Matched warm comparisons preserve every capture/group digest, count and classification/execution
+identity. The two large fingerprint calls average 23,905.5 ms before and 21,622 ms after (about 9.5%
+lower); total qualification savings are smaller and variable. Cold-to-warm timings do not establish
+a twofold optimization.
+
+A temporary fixed-file, instrumented native diagnostic passed under the original per-scenario
+280-second work and 299-second hard deadlines. Its staged tree was
+`462a0dff060cc85d2f13e4c873743d05d777bee4`; the complete native-file command took 328,644 ms.
+Before/after snapshot verification and origin recapture passed, and the driver observed positively
+confirmed transitive termination before releasing consumers, cleaning scratch and unlocking.
+The diagnostic explicitly reported no full run, receipt publication or authority. Its temporary
+runner mode, profile and unit-test files were removed before the CI checkpoint; qualification
+evidence is retained privately. The permanent candidate then passed 157 focused tests, strict 100%
+fingerprint coverage and static checks.
+
+CI checkpoint `316c47424a94ab7638db6783ebf4c7db9b39720e` is locally integrated into the UI lane as
+`f3d4e0863780b09832c77fbe915a6b226867b44c`, after UI checkpoint
+`ceed6c51ea6165abc3f438903b11a76083faac79`. This is source continuity, not delivery. The complete
+integrated gate must still establish acceptance; no source PR/merge, release or rollout is claimed.
+Production encrypted-restore code remains unchanged. Its real diagnostic retained all 133 fsyncs,
+verified all 130 added payloads and confirmed cleanup; variable opening timings do not authorize
+mocking durability, reducing the namespace control or changing production restore behavior.
+
+The first complete UI+CI gate (`83323679-6e70-4905-8d98-7bfe2981e17c`, tree
+`acc0956e8dae07474cc89dc30e8067f246fd7277`) failed: 20,834 Node cases passed, 21 cases across
+eight suites failed, and 36 existing cases were skipped. Failures comprise 17 default-deadline
+test/hook timeouts, one native closeout watchdog refusal and three observation-lock child exits.
+The frontend and six report-liveness profiles passed; eight downstream browser/visual commands
+were not started. The coordinator reports certain cleanup and no full receipt. The isolated native
+qualification does not substitute for this failed integrated run.
+
+Failure classification and CI orchestration review are active before another full run or code
+change. A subsequent read-only host measurement found high I/O pressure, with no CPU throttling
+or OOM in the inspected ancestry. That supports a contention hypothesis but does not establish the
+cause of every failure, including the observation-lock child exits. Focused Keeper/auth/append-lock
+reproduction retains all deadlines and concurrency assertions. No source publication, deployment,
+production restore change or operational-hold release is authorized by these partial results.
+
+All eight failing test files are unchanged from the baseline; Keeper preparation-feedback changes
+are the only feature-adjacent production delta among the failure paths. The append workers reported
+`OBSERVATION_LOCK_BUSY` at their existing bounded acquisition limit, not a torn-row assertion.
+Focused four-file reproduction passed Keeper acceptance and concurrent append-lock tests but still
+timed out in the two auth/report lifecycle suites. Serial execution of those two complete suites
+then passed all 16 tests, with the previously failing cases measured at 4,670 ms and 2,274 ms under
+their unchanged 5,000 ms limits. These results localize scheduling sensitivity; they do not create
+full acceptance or prove that one scheduling change resolves every failure.
+
+The next bounded diagnostic compares the complete native file alone, a fixed native/append-lock/
+restore-publication/Keeper cohort, and its complete non-native companion files on one frozen
+integrated candidate. The existing four-worker instrumentation, native watchdogs, inner stress
+concurrency, fresh source checks and transitive cleanup remain. Temporary diagnostic selectors are
+fixed internal modes, not persistent public options, and must be removed before the final source
+commit. Any permanent scheduling repair must follow causal evidence, independent review and the
+complete source-bound gate; partial outcomes cannot be combined into a release receipt.
+
+All three controlled conditions passed on the same integrated temporary tree
+`e5e68c8eadc5de2a9040fa6d48a7a86746b8f4c7`: native-alone took 299,149 ms, the fixed cohort
+285,058 ms, and the companion files 45,826 ms. Parent validation confirms identical candidate
+identity, closed non-authority flags, source recapture and transitive cleanup. The cohort did not
+degrade, so these results do not justify a permanent native-suite scheduling partition or establish
+complete acceptance. A best-effort I/O-priority preflight was permitted, but no priority-wrapped
+qualification or host configuration change was performed.
+
+The Owner then requested a pause before the next full gate. No gate is running and no subsequent
+full run, publication or deployment has begun. Local changes and private evidence remain preserved;
+temporary diagnostic source must be removed before final committed-source qualification. The
+remaining UI and care delivery objective is paused, not completed, and all operational holds remain.
+
+Care qualification also found and corrected a legacy-state read-order defect: new tool-token
+accounting was validated before missing legacy fields were normalized. Genuine old serialized state
+now keeps its report receipt, enablement and usage without a disk rewrite on read; malformed values
+remain rejected. Mandatory authority epochs, original workspace identity, async repair clearance,
+HIGH/key/model/native-cap receipt binding, source/widget validation and manual Save boundaries have
+regressions. The final 1,141-test scoped run includes the existing Keeper report corpus and has no
+uncovered statements, branches, functions or lines in its thirteen collected backend paths.
+Native browser checks prove scriptless Search Suggestions with isolated external popups, exact
+two-operation/four-status-read accounting, and manual draft/Save/comparison journeys at three sizes.
+Neither mocked provider transport nor Chromium viewport checks establish live Gemini behavior or
+physical Android/tablet/foldable Owner acceptance.
+
+The Owner selected Google Search grounding, one species per explicit action and HIGH care thinking,
+without an application token cap, while preserving the existing shared daily HTTP-call ceiling.
+After reviewing the terms, the Owner interpreted explicit individual-result copy/save and intended
+profile sharing as permitted and authorized that limited use. This is not written Google permission
+or a legal certification. Native source/presentation qualification, attribution, no automatic
+collection/crawling, manual Save, no assignment/target changes and no report-contract weakening
+remain required.
+
+No production change is claimed at this stage. The prior production identity is 3.16.20 /
+`469ebb6e5239acbb1b87f78544a0d3ef13953f6b`; physical Owner and native Gemini acceptance are separate
+from synthetic tests and healthy deployment. Unrelated primary-checkout work remains untouched.
 
 ## 30-day generation failure and durable correction (#983, 2026-11-07)
 

@@ -1,0 +1,1716 @@
+---
+project: "Pipeline Strengthening"
+description: "Closed failure diagnostics, inactive reservation qualification and controlled capture evidence."
+status: active
+availability: "not-applicable"
+availability_note: "Inactive implementation is reviewed and scoped-qualified; browser-boundary verification and exact full acceptance remain pending."
+current: "All 58 probe-free browser cases and four visual commands pass; source is reviewed and scoped-qualified. Exact full CI and the local commit remain pending."
+next: "Freeze final source; verify all 43 commands, full smoke, fresh coverage, exact receipt and cleanup, then one local commit; other holds remain."
+updated: "2026-11-09"
+---
+
+# Pipeline Strengthening
+
+## Objective and authority
+
+Strengthen failure diagnosis, qualification efficiency and capture correctness without weakening
+privacy, data integrity, authorization, coverage, deadlines or existing refusal behavior.
+
+The Owner authorizes implementation in an isolated external worktree, proportionate focused and
+integrated verification, independent review and local commits. The Owner separately approved the
+substantive historical/current/fresh reservation-v2 contract for **inactive implementation**.
+Neither decision authorizes policy activation, source publication, application/image publication,
+deployment, live capture, checkpointing, writer/service pausing, data rewriting or user-config edits.
+
+The originating thread retains its jobs, native-isolation/umask/coverage-transfer repairs and
+fixtures. Its checkpoints are frozen reference evidence, not authority to control or replay jobs.
+Reports delivery, resident-save recovery, host completion transport and broad cleanup are excluded.
+
+## Steps
+
+- [x] Verify a clean external checkout, preserve unrelated user work and establish the focused baseline.
+- [x] Implement producer-attested diagnostics and strictly bounded worker/CLI propagation.
+- [x] Implement inactive reservation-v2 and deciding adversarial evidence without changing public admission.
+- [x] Establish disposable common-cut controls and safe capture/execution measurements.
+- [x] Reconcile deterministic/native evidence and independent review against the integrated artifacts.
+- [ ] Pass the unchanged integrated gate and commit the verified local candidate; retain all separate holds.
+
+## Contracts and ownership
+
+- [Failure and measurement contract](../features/pipeline-strengthening.md).
+- [Inactive release-reservation-v2](../features/release-reservation-v2.md).
+- [Common-cut capture qualification](../features/delivery-capture-common-cut.md).
+
+One integration owner owns contracts, reconciliation, documentation and final verification.
+Diagnostic production/projection, new reservation-v2 leaves, capture metrics and new disposable
+fixtures have disjoint write scopes. Shared verifier closures are qualified only after those
+production changes stabilize. Expensive qualification is serialized; runners have distinct owned
+scratch and reports. Separate worktrees do not imply separate disks, refs or tool resources.
+
+Existing completed delivery projects remain historical records. This project does not reopen their
+operational authority or substitute new evidence for their completed acceptance.
+
+## Baseline ledger
+
+The implementation branch starts at the verified local/remote default commit
+`f31fa03b8a2f62ec4a36f42c5627e8e2615d2372`. The primary checkout remains on its default branch;
+its unrelated splash modification is preserved. No existing worktree or operational journal is changed.
+
+Initial readiness refuses before execution because the new lane lacks generated hook components.
+Only this lane's pinned private toolset and generated hook payloads are prepared. Shared Git hook
+configuration is unchanged. An unqualified, lane-owned provisioning cache is discarded; no runtime
+input, retained evidence or unrelated data is pruned.
+
+Read-only resolution verifies 55,612 logical files and 2,285,072,399 content bytes, including
+21,929 dependency files and 267,712,270 dependency bytes. This is input accounting, not a savings
+claim or full acceptance.
+
+The subsequent task-aware readiness run passes all 28 selected structural, lint and native commands,
+then returns `DIAGNOSTIC_IMPACT_UNASSESSED` for the unchanged candidate. The refusal is retained;
+readiness and a full receipt are not claimed. Cleanup is positively confirmed. Recorded phase
+durations are capture 28.196 s, snapshot 29.079 s, initial verification 3.213 s, execution 68.584 s,
+final verification 3.180 s, recapture 28.294 s and cleanup 0.633 s. These aggregate phases do not
+isolate hashing, child body execution or coverage transformation.
+
+## Frozen cross-session regression
+
+The referenced controlled cohort belongs to candidate tree
+`584338a55ad9baad682057dec660b7b54c639946`, not this lane's baseline. Its frozen native source hash
+and bounded retained probe hash match the supplied manifest. The recorded cohort has 100 cases,
+98 passing and two native failures with SIGABRT; neither native watchdog expires. Source/dependency
+verification, outer settlement and parent-canary survival pass in that historical evidence.
+
+Read-only inspection corroborates the diagnostic driver calling `snapshotEnvironment()` directly,
+without the coordinator-owned Python source binding that normal `runSnapshotProcess()` verifies
+and injects. This establishes an early prerequisite/setup defect, **not the subsequent SIGABRT
+cause**. Heap exhaustion, legitimate refusal and a repaired fatal outcome are not inferred.
+
+Unpublished fixture changes are not copied from a moving checkout. Any necessary integration uses
+an owner-reviewed pinned commit/snapshot and invalidates only affected source-bound evidence.
+Private evidence remains outside committed documentation.
+
+## Verification and closeout
+
+### Capture measurement component
+
+Parent artifact inspection confirms source-before/source-after observations, both toolset
+fingerprint traversals and administrative freshness captures remain. Metrics are outside candidate
+fingerprints and persisted evidence. Discovery/native-closure inspection counts are unobserved;
+their durations are measured. No caching or measured savings is claimed.
+
+The first focused run retains one failure: a new test omits the root expected by `captureToolset()`.
+A three-line fixture-only correction supplies that root without changing production, assertions
+or deadlines. The parent's corrected five-suite selection passes **111 cases**, exit 0; scoped
+production ESLint and whitespace checks pass. This is component evidence, not integrated acceptance.
+
+### Native reproducer preflight component
+
+The first five-suite selection passes 142 cases but does not establish real prepared-tool layout:
+inspection identifies that the initial verifier rejects qualified npm/npx aliases. The bounded
+repair admits only the exact prepared targets with protected-file and identity checks. The observation
+is explicitly path validation, not independent content qualification.
+
+Parent hardening prevents a caller-thrown error from spoofing an internal refusal and leaking its
+payload. A deterministic integer timestamp replaces tolerance in the restored-metadata alias control;
+the exact equality assertion remains. The parent's two-suite selection under command-scoped mask
+022 passes **35 cases**, exit 0, including real native body/coverage-report boundary controls.
+Scoped source ESLint and whitespace pass. Final outer-coordinator replay remains required.
+
+Focused commands use the existing Node wrapper and owning diagnostic, reservation, capture and
+source-admission suites. Native replay must match the real execution envelope, not merely injected
+seams. Existing checks for project metadata, documentation size, Markdown and whitespace remain.
+
+After final production changes and independent review, run the unchanged full coordinator once
+for the integrated candidate. Retain and diagnose failures rather than retrying to obtain green.
+A materially repaired candidate requires fresh affected proof and exact integrated acceptance.
+
+Local commit is the requested delivery boundary. This project does not imply a PR, merge,
+reservation activation, genuine merged checker bootstrap, deployment or physical Owner acceptance.
+Unmerged work remains in its owned lane; cleanup never discards it.
+
+## Owner pause checkpoint
+
+The Owner explicitly pauses work. Pending diagnostic specialist execution is cancelled without
+rollback or replacement. All partial integration changes, private component changes and failure
+evidence are retained. No commit, publication, activation, deployment or shared cleanup occurs.
+
+Capture measurements have 111 passing focused cases and final reproducer preflight has 35. These
+do not establish integrated acceptance. The diagnostic review's three refusal/cleanup findings
+remain unverified. V2 component syntax and explicit lint pass, but its last focused unit run has
+49 passing, 12 timed-out and two deferred native cases; final fixture cleanup is not revalidated.
+The private component may contain newer v2 fixture repairs than the integration checkout. Resume
+must reconcile those owned differences rather than overwrite either copy or repeat completed work.
+
+Independent native kernel inspection confirms the user's temporary-filesystem block quota is
+exhausted. Neither metadata inventory/deletion nor quota adjustment is approved; the Owner pauses
+instead of answering that operational choice. All remaining verification and commit work await
+explicit resumption. No internal completion notice or model retry revokes this pause.
+
+## Explicit resumption and current evidence
+
+The Owner subsequently said **Continue**, ending the pause above. All separate operational,
+publication, activation and user-configuration holds remain. No delivery commit exists yet.
+
+Parent verification passes **144 diagnostic cases** with the original throws and nonzero refusals
+preserved. The corrected disposable common-cut fixture passes **3 suites / 54 cases**, including
+all 11 new controls, through the actual Node wrapper under mask 022. Native SQLite array values
+retain strict equality after realm-local construction; synchronous probe routing is restored in
+`finally`; timestamp and uncommitted WAL controls use deterministic native inputs. These results
+do not claim production cross-root acquisition or live capture authority.
+
+V2 verified immutable blob and pure closure memoization are bounded and request-local. The later
+one-shot prefetch uses fresh qualification records only as hints; qualification verdicts and all
+mutable source, runtime, review, availability, clock, boot and lineage fences remain fresh.
+The seven-suite unit selection has **72 passing cases, three 5-second timeouts and two deferred
+native cases**. The remaining timing failures and real native controls are not accepted evidence.
+The intended Markdown-only failed closeout fixture has been corrected but needs native replay.
+
+Writable fsync/read canaries now pass on both private SSD scratch and the temporary filesystem.
+The quota was relieved outside this session; no shared deletion, quota or mount change was made.
+Integration contains newer prefetch changes than its private component; both copies and failed
+evidence remain preserved. Final independent review, unchanged full-gate acceptance and the
+requested local commit remain owed.
+
+### Active correction ownership
+
+The corrected native closeout replay still returns the required nonzero refusal, but its expected
+diagnostic is absent. Its failure is retained and is not accepted as a successful boundary test.
+Early structural checks also identify three oversized new v2 functions and four new dead-code
+findings; documentation, size, architecture, test hygiene and JavaScript lint otherwise pass.
+
+Parallel corrections have disjoint ownership. The retained diagnostic lane
+`ses_e48fd96c2ffeS7CW1orhZEKZMw` owns only diagnostic/profile artifacts in a private exact-tree
+component; the retained prefetch lane `ses_e48fd9675ffe3wDOTGcnYkPNZ2` owns the dependency reader
+and v2 fixtures/tests; `ses_e47c3edbeffeWNhpCuI4LwZcLr` owns only production v2 core/operation
+helper extraction. The integration owner makes the two static phase-helper references visible
+to dead-code analysis and owns all reconciliation. Root snapshot-dependent checks wait for the
+writers to settle; component evidence is never substituted for final integrated acceptance.
+
+Independent read-only review `ses_e47c262d6ffeI4F17lKMWbfqYe` covers the settled capture,
+execution-envelope, native-phase and common-cut components. V2 and diagnostic integration review
+remains separate and waits for their final artifacts.
+
+The scoped review approves all 16 settled artifacts without findings. Parent inspection confirms
+the fingerprint/identity fields exclude metrics, the execution preflight remains non-authorizing,
+and the active-WAL fixture keeps a real spilled uncommitted tail hidden from its private reader.
+Focused replay uses a frozen private copy whose 16 reviewed files are byte-identical to integration;
+that replay remains pending and is not a full-gate receipt.
+
+Parent diff inspection and independent syntax, ESLint and complexity execution accept the helper
+extraction in the v2 core/operation files. All three over-cap findings are resolved without moving
+checks across awaited work, cleanup or final issuance. Behavioral v2 acceptance remains pending.
+
+The frozen scoped replay subsequently passes **7 suites / 133 cases**, exit 0, under mask 022
+through the existing Node wrapper. Parent before/after SHA-256 checks confirm all 16 reviewed
+source files remain identical in integration and the frozen copy. This preserves the independent
+review and focused evidence without claiming full-inventory coverage or a full-run receipt.
+
+## Recovery, native boundary and approved upstream integration
+
+The tool-host process was replaced while two launched jobs and a test run still had pending
+bookkeeping. Parent inspection found no active or queued execution for those retained sessions
+on the owning and default native servers and no orphaned test or writer process in the owned
+scopes. Only the abandoned handles were cancelled; partial files, prior passing evidence and
+safety/provider policy were preserved. Supported retained-session recovery returned fresh results.
+No restart-transport fix, monitoring loop or user-configuration change was introduced.
+
+Independent review approves the 17 inactive v2 artifacts without blocking findings. It identifies
+one optional duplicate test, not a waiver of the remaining execution gates. The actual closeout
+worker/CLI boundary passes the parent's native replay: **1 suite / 1 case**, exit 0, **107.226 s**.
+The fixed Markdown lint failure preserves the original transport exception, produces only the
+bounded current diagnostic, ignores a stale occupied slot and issues no evidence or receipt.
+That proof is scoped to the tested pre-rebase candidate, not the final integrated release gate.
+
+The Owner explicitly requests a remote pull/rebase. Integration advances from the original
+`f31fa03b` baseline to `753b60a23963fa27296fa0f64acb781af98b12fb`. All 52 owned pipeline paths
+are preserved and restored; the generated project index and fingerprint test retain both upstream
+and pipeline changes. The primary checkout's unrelated splash bytes remain untouched. A private
+preservation stash remains available until integrated closeout; no task delivery commit is created.
+
+The imported dependency is pinned `@zip.js/zip.js` version **2.23.0**. The old worktree-private
+toolset is retained through the supported retirement operation and a fresh one is prepared from
+the already verified Node 22.22.1 archive. No readiness record is edited, shared cache is pruned,
+or operational hold is lifted.
+
+The latest full v2 unit selection has **78 passing cases, two 5-second timeouts and two deferred
+native cases**. A later focused index-allocation/source-preservation canary passes, but both
+timing cases still fail. The first validation/verification chain and the two genuinely fresh
+validations remain intact in separate tests, with setup and cleanup visible and original limits
+unchanged. Final native v2 controls, public inactive-admission/legacy regressions and exact full
+acceptance remain owed.
+
+## Reconciled controls, timing correction and current qualification
+
+This section supersedes the pending timing and native-control statements above; historical failures
+and their private artifacts are retained. The approved scope remains items **1, 2, 4 and 5**. Item
+**3**, originating-session repairs, publication, activation and deployment remain excluded.
+
+The parent post-rebase diagnostic/stable selection passes **12 suites / 277 cases** and the legacy
+and public-admission selection passes **11 suites / 279 cases**. The two production-shaped v2
+native controls pass separately through the real snapshot runner: positive **193.189 s**, negative
+**88.031 s**. They preserve their original **300,000 ms** budgets. The native fixture projects the
+owner's exact manifest permission modes without changing bytes or relaxing resolver checks.
+These are scoped proofs, not a final exact-candidate receipt or genuine production qualification.
+
+Verified immutable Git blob/closure memoization, fixed-root frontier prefetch and bounded syntax
+analysis remain detached and request-local. Runtime/toolset hashing reuse is deferred. The cold
+fixture blueprint loads only the verified required graph and manifests; each validation still
+uses fresh production Git queries and qualification fences. Blueprint objects are realm-local,
+and private-index/source-byte, inode, mode and SHA-256 checks remain. Independent scoped reviews
+approve the parser/cache, fixture/native-mode and intrinsic-binding deltas without blocking findings.
+
+Pass-through measurement of the failing cold paired case records **3.387 s** of setup and
+**1.985 s** of validation 1; validation 2 had not started when the original five-second timer
+expired. Read-only A/B analysis isolates repeated Jest global-proxy intrinsic lookups in the AST
+walkers, with identical graph output, parse counts and native Git calls. Local intrinsic bindings
+preserve traversal and validation semantics; neither a moved setup cost nor a pre-warmed request
+qualifies later evidence.
+
+The Owner explicitly approves Jest's documented `sandboxInjectedGlobals` for `Object`, `Array`,
+`JSON`, `Buffer` and `Math`, and **10,000 ms only for the new two-fresh-validations integration
+case**. The [feature contract](../features/pipeline-strengthening.md) records both decisions.
+Four-worker concurrency, other unit timeouts, production/native budgets, every assertion and all
+coverage requirements remain unchanged. Independent review approves the Jest configuration delta.
+The latest default-wrapper v2 unit selection passes **7 suites / 87 cases**, with the two native
+controls deferred to integrated replay, in **37.146 s**. Three bounded randomized core attempts
+with seed **42**, four workers and both causal cases pass; this is diagnostic repeat evidence only.
+
+Refreshing the manifest-bound toolset first fails closed on undeclared relocatable `better-sqlite3`
+source-build objects. The parent verifies the retained prebuild archive and its exact qualified
+Node ABI **127** x86-64 loadable payload, then seeds only that archive into a fresh private npm
+provisioning cache. Supported retirement and the unchanged normal npm lifecycle prepare the new
+toolset successfully. No build objects are deleted, readiness records edited or ELF classification
+weakened. Independent payload/hash/header checks confirm the expected prebuild and absence of
+source-build artifacts.
+
+The first independent full read-only toolset resolution reaches its outer **180,000 ms** command
+timeout without a qualification result. Parent ownership inspection confirms that verifier has
+settled; no acceptance is inferred and it is not duplicated while live. Qualification diagnosis,
+final cheap checks, exact `npm run ci:all -- --scratch-parent` acceptance on private SSD scratch,
+and the authorized local commit remain the closeout boundary. The primary checkout's unrelated
+splash bytes and the rebase preservation stash remain intact. No local fixture, review or commit
+enables v2 admission or bootstraps actual merged-checker authority.
+
+### Independent refreshed-toolset qualification
+
+The subsequent bounded read-only resolution completes with exit **0** in **42.557 s**, using the
+same prepared toolset and unchanged checks. Parent inspection verifies its structured result,
+empty error output and successful discovery, preliminary fingerprint, native closure, combined
+fingerprint and drift phases. The authoritative capture has **55,726 logical files** and
+**2,293,775,053 content bytes**, including **22,043 dependency files / 276,414,924 dependency
+bytes**, **430 native runtime seeds** and **27 classified payloads**. Both full fingerprint passes
+remain; no runtime/hash reuse, readiness edit or qualification shortcut is introduced.
+
+This completed capture resolves the outstanding qualification requirement. It does not establish
+which phase consumed the earlier interrupted command, a performance guarantee or full acceptance.
+The final affected documentation, size, complexity, dead-code, architecture, test-hygiene,
+JavaScript and Markdown checks also pass. The exact integrated gate and local commit remain next;
+their private receipt is outside the candidate it certifies.
+
+### Integrated compatibility failure and narrow correction
+
+The first integrated candidate is tree `27aecca1e5bb97d07daa70417fe1f7b69c242792`, with run
+`1f9c414e-70c7-47ae-8022-521707819e0d`. Parent verification binds the failed run record and
+retained evidence to that exact tree, source fingerprint and qualified toolset. The **33 recorded
+early command outcomes pass**, but the full corpus does not complete. The coordinator records
+terminal failure, clean cleanup and no acceptance receipt; the partial commands are not promoted
+to full acceptance. The outer log writer also exits with `SIGPIPE`, so the retained output is
+incomplete and no completed test-corpus verdict is inferred from it.
+
+The retained real Jest trace independently identifies a deterministic configuration incompatibility:
+`archiver` loads `readable-stream`, whose CommonJS module declares `Buffer` lexically. The five-name
+Jest injection adds a wrapper parameter of the same name and prevents that module from compiling.
+The earlier v2-only selection did not import this dependency. No library bytes, transforms or
+backup/restore behavior are changed to hide the failure.
+
+The Owner explicitly chooses to **exclude only `Buffer`** from `sandboxInjectedGlobals`, retaining
+`Object`, `Array`, `JSON` and `Math`. Normal `Buffer` availability, every assertion, four-worker
+concurrency, the approved single-case timeout and all other deadlines remain. Real archive
+compatibility must pass before fresh manifest-bound toolset preparation and the next exact full
+gate. Long-run output is retained directly in an owned private file rather than depending on a
+live presentation pipe; this is command-level evidence handling, not a transport implementation
+or authority change. All failed evidence and the original frozen candidate remain preserved.
+
+Parent inspection and execution accept the new real archive regression: **1 suite / 1 case**, exit
+**0**, **0.593 s**, through the default four-worker Node wrapper. It imports installed `archiver`
+and `yauzl`, observes native stream completion and decodes exactly one fixed entry with exact
+payload bytes. Owned stream cleanup, a fixed fixture date and a bounded in-memory ZIP remain.
+Explicit repository core-rule lint and test hygiene pass without ignores or assertion changes.
+This proves archive compatibility under the four-name configuration, not full-corpus acceptance;
+fresh manifest-bound toolset preparation, scoped correction review and the exact gate remain owed.
+
+The subsequent independent three-file review approves the four-global configuration, its feature
+contract and real archive regression without findings. Parent staged-source and syntax checks
+confirm the reviewed artifacts remain unchanged; the passing focused regression is reused rather
+than rerun during preparation. Refreshed-toolset qualification and exact integrated acceptance
+remain separate requirements.
+
+### Refreshed qualification and remaining timing failures
+
+The four-global toolset is independently requalified with exit **0**, preserving both fingerprint
+passes, all **55,726 files / 2,293,775,053 bytes** and native classification of **430 runtime
+seeds / 27 payloads**. Its current toolchain and dependency digests are distinct from the prior
+generation; no old-generation qualification is substituted for this capture.
+
+The subsequent nine-suite focused selection has **149 passing cases**, **7 five-second timeouts**
+and **2 deferred native cases**, exit **1**, in **240.655 s**. The real archive regression passes
+and the prior `Buffer` parse collision is absent. Six timeouts occur in the new v2 core fixture
+tests; one occurs in the unchanged resident-weight restore preimage test. The approved ten-second
+paired-validation case passes. The chained randomized repeat does not start after this failure,
+and no passing full-corpus or full-gate receipt is inferred.
+
+The plain-Node qualification capture takes **161.657 s**: discovery **1.135 s**, preliminary
+fingerprint **36.959 s**, native closure **3.645 s** and combined fingerprint **119.750 s**.
+The prior equal-sized capture's combined pass took **11.324 s**. A bounded kernel observation
+also records substantial I/O stall pressure, including **38.60% full I/O pressure over five
+minutes**, without low available memory at the observation time. This establishes environmental
+contention and timing uncertainty, not a proven cause for every individual timeout.
+
+Further changes require separating real Git/private-record fixture costs and appropriate test
+classification from host pressure. Runtime hashing remains uncached; production/native deadlines,
+four-worker concurrency, all assertions and separate operational holds remain. No originating
+job is paused or controlled, and no shared scratch or host setting is changed to obtain green.
+
+### Owner-approved fixture-backed integration class
+
+Read-only architectural assessment and the parent's AST audit identify **14 test declarations**
+that construct the fenced v2 fixture and exercise the production validator/verifier. Their work
+includes real Git history and refs, private journal/anchor publication and native child ownership;
+the synthetic profile label does not make this pure unit work. The pure classifier and the two
+actual eight-command native tests are outside this class.
+
+The Owner selects the bounded integration-class proposal with the explicit condition **15 seconds
+instead of 10**. All 14 declarations receive explicit **15,000 ms** test arguments, including the
+paired case previously approved at 10,000 ms. No suite/global timeout, wrapper abstraction, worker
+change or assertion edit is introduced. The pure classifier remains at **5,000 ms**, native
+controls at **300,000 ms**, and every other suite's deadline remains unchanged. The imported
+restore preimage control is retained as-is; its failure cannot be cleared by this class change.
+
+Production expiry remains one hour and all clock, boot, ownership, qualification and evidence
+fences remain. Fifteen seconds is an Owner-approved bounded framework budget, not a demonstrated
+latency guarantee. The exact nine-file selection must now pass before the predeclared randomized
+repeats and full gate; any remaining restore or settlement failure still blocks the local commit.
+
+Independent review approves the explicit 15-second classification and synchronized feature/tracker
+contracts without findings. Parent syntax and AST checks again verify all 17 declarations retain
+identical bodies and assertions, with exactly 14 integration, one pure-classifier and two native
+budget assignments.
+
+The exact nine-file replay then passes **155 cases**, including all new non-native v2 and archive
+controls, with **1 unchanged restore timeout** and **2 deferred native cases**, exit **1**, in
+**106.188 s**. This timeout is the job-based real preview/apply lifecycle case; the previously
+timed-out unchanged-preimage case passes. The restore suite's budget remains untouched. The
+predeclared repeats do not start after this red selection, and no full acceptance is claimed.
+The separately owed native controls can proceed, but the inherited restore control and exact full
+gate remain delivery requirements. Any wider deadline or source change needs separate approval.
+
+### Current native proof and approved restore-test scope
+
+Both native v2 controls pass on the four-global, current-qualified toolset and reviewed core
+candidate: positive **210.416 s**, negative **100.152 s**, exit **0** for each. Parent inspection
+confirms the real fixed eight-command profile, canonical outcomes and source/tool/environment
+binding assertions finish; the real project-docs refusal issues neither v2 nor v1/full evidence.
+Both framework deadlines remain **300,000 ms**. These focused results are not full acceptance.
+
+The inherited restore audit finds **33 declarations**: **30 filesystem/ZIP/in-process HTTP
+integration declarations**, with lifecycle locks, preview/apply, multipart and interruption/resume
+work; and **3 pure unit declarations** for phase observations and preference validation. There is
+no five-second operation-duration assertion. Existing fake-clock care-token expiry, immediate
+lock-busy semantics, stale-lock handling and the one-MiB preference cap are distinct contracts.
+
+The Owner explicitly extends this lane's scope to give the 30 restore integration declarations
+explicit **15,000 ms** framework arguments. The three pure declarations remain at **5,000 ms**;
+parameterized sync/job arms retain the same bodies and shared integration budget. No production
+behavior, body, assertion, data limit, token/lock deadline, global timeout or other suite changes
+are authorized. The original restore source and AST declaration hashes are retained for exact
+budget-only comparison. The native controls finish before any such source edit; exact combined
+validation, the predeclared repeats and full-gate acceptance remain required.
+
+Parent reconstruction verifies the restore file is byte-for-byte the original source plus only
+the 30 explicit deadline arguments; all 33 declarations retain identical callees, tables, titles,
+callback bodies and assertions. Parent focused execution passes **68 cases**, exit **0**, in
+**14.730 s**. Syntax and test hygiene pass with no new findings. This resolves the isolated restore
+control, but the exact combined selection, randomized repeats, scoped review and full gate still
+require their own successful completion; no focused report is promoted to a receipt.
+
+### Final focused reconciliation before candidate freeze
+
+Independent review approves the exact 30-of-33 restore budget classification and synchronized
+contracts without findings. Parent source reconstruction again verifies only the approved
+deadline arguments change; pure cases, all assertions and production/data/lock limits remain.
+
+The final exact nine-file default-wrapper selection passes **9 suites / 156 cases**, exit **0**,
+in **66.166 s**. Only the two separately qualified native controls are excluded. The predeclared
+core repeat then completes all **3 attempts**, with seed **42**, **4 workers** and both causal
+cases passing each time; suite durations are **10.305 s**, **13.772 s** and **9.980 s**. Its verdict
+is **ALL_PASSED_DIAGNOSTIC_ONLY**, not a full receipt. Parent checks verify the approved source
+hashes, all **56 staged owned paths**, the pinned comparison base and untouched primary splash.
+
+All scoped writers and reviews are reconciled. Preserve the failed snapshots, logs, ledgers and
+rebase backup. Freeze the integrated candidate and run exact `npm run ci:all` on private SSD scratch
+with the existing command manifest, thresholds, concurrency and native deadlines. Final receipt
+publication and local commit remain external closeout steps; no publication, activation, deployment
+or genuine merged-checker qualification is implied by these local controls.
+
+## Owner hold before further full CI
+
+The Owner explicitly says **Stop before running the full CI**. No full gate is running or restarted,
+and no local delivery commit is created. Existing publication, deployment, activation and live-data
+holds remain. Scoped implementation, native controls, combined tests, repeats and reviews remain
+recorded above; they are not promoted to full acceptance.
+
+The attempted full run for tree `e3ec1f45d609ea63c0f84b8e12fa7842a6766b48` is interrupted. Its
+recorded owner and consumer processes, including their process groups, no longer exist; its stale
+running journal, lock, owned snapshot and partial output are retained for supported recovery.
+Frontend output records **199 suites / 3,570 cases passed**. The complete Node corpus and full
+gate do not establish acceptance, and no receipt is published.
+
+Read-only diagnosis identifies five reviewed care-contract digest mismatches for v7–v11. Parent
+baseline reconstruction verifies that the existing pins match `753b60a2`, and **`package.json` is
+the only changed input** in those care inventories. The restore test is absent from their reviewed
+hash and native-citation sets. The audit's fail-closed selection and reference suppression are
+preserved; no claim, assertion, tuple, source-admission or qualification rule is weakened.
+
+Any five-field digest refresh requires explicit Owner scope approval and independent requalification
+of that package-only transition. Full CI requires a separate release of this hold. Preserve the
+source-bound diagnostic report, interrupted-run records, failed evidence, rebase backup and the
+primary checkout's unrelated splash bytes. A paused lane does not authorize clearing locks,
+discarding snapshots, changing other jobs or publishing source.
+
+## Combined-candidate pre-CI readiness
+
+The Owner appoints this session integration owner and authorizes importing C08-b and the
+bugs/improvements worktrees. Frozen source patches bring **22 C08-b paths** and **58 bug paths**,
+including its six uncommitted edits, into the existing pipeline worktree. Both source worktrees
+remain unchanged. The only overlap is the generated project index, rebuilt from all three
+canonical trackers. Parent byte/mode and source-status checks preserve all existing non-index
+pipeline content and the primary splash edit. The combined source initially has **136 staged paths**.
+
+Independent composition review approves the shared fingerprint, native-profile, snapshot, capture
+and capacity interfaces without findings. Cheap structural, architecture, dead-code, design,
+HTML-drift, JavaScript, Markdown and test-hygiene checks pass; the six focused composition suites
+pass **161 cases**, exit **0**, in **6.182 s**. These are diagnostic checks, not full acceptance.
+
+The Owner separately approves reviewing and refreshing the five stale care digest pins. Independent
+pre-edit requalification verifies that **only `package.json`** changed in every affected inventory,
+only its four-global Jest setting differs from the baseline, and all other digest/version fields,
+reviewed source/test citations and audit constraints remain unchanged. Parent updates exactly
+five digest string values, preserving every other byte and comment of the metadata file.
+
+The focused pilot writer-dispositions audit then passes **63 cases**, exit **0**, in **4.898 s**,
+including positive selection and negative/mutant/claim-refusal controls. The refresh is static
+source-reference maintenance only: no care-writer, native-admission, source-publication, deployment
+or checker-activation authority is created. The metadata file is the **137th staged changed path**.
+
+The candidate is ready for one combined full-CI attempt. Full CI itself remains explicitly held;
+no current receipt, local commit, publication or deployment is claimed. The old interrupted own
+gate lock is retained with its original owner and consumer dead; use the repository's validated
+recovery when starting an authorized run, never force-clear it. Preserve all failed and original
+handoff evidence. A passing focused audit is not permission to start the held full gate.
+
+The Owner subsequently says **Go ahead and run the CI**, releasing the full-CI hold for one
+combined candidate. Source publication, deployment, policy activation and live operations remain
+held. Parent preflight verifies every ready-candidate byte, mode and size, the pinned comparison
+base and primary splash. The old full-gate owner and registered consumer identities and process
+groups are absent; the repository's guarded recovery may adopt that stale worktree-local lock.
+No manual lock deletion, skipped command, receipt editing or broader authority is introduced.
+
+## Combined CI failure and causal repair
+
+The first authorized attempt stops at the cheap structural barrier because the invocation omits
+the previously reviewed `DESIGN_REVIEWED=1` assertion. No expensive test corpus runs. The parent
+checks the documented environment propagation and focused design checker before correcting the
+invocation on the unchanged source tree. The failed record is retained, not relabelled as acceptance.
+
+The corrected full run on tree `03b2b915eb5490399b135f78d919ba223ca1b0c5`, run
+`3c05b942-a09d-4e0c-ab5c-604be1a342b8`, finishes with exit **1**. The Node corpus records
+**1,152 passing suites, 2 failing suites and 9 skipped suites; 21,112 passing tests, 3 failing
+tests and 36 skipped tests**, in **2,719.548 s**. The coordinator records terminal failure and
+clean cleanup, with no remaining gate lock or acceptance receipt. Partial success does not
+authorize the requested local commit.
+
+One failure is the exact uncatalogued signal-forwarding child spawn in
+`scripts/local-ci/native-qualification-profile.js`. A single source-ownership entry now describes
+its closed diagnostic-mode/test-file dispatch, approved Node executable and lack of receipt or
+admission authority. The parent inspects the exact catalog delta, runs syntax checks and passes
+all **66 source-ownership cases** without changing the existing helper or cancellation propagation.
+
+The other two failures are not timeouts. One actual pass-through native-positive probe, using
+expanded Babel coverage, four workers and checkout-local `TMPDIR`, observes two successful
+candidate captures followed by the unchanged scratch guard refusing an ancestor containing
+installed dependencies. The old native tests choose `os.tmpdir()`, which full CI deliberately
+places beneath the outer checkout and its `node_modules`. The probe retains the original error
+and nonzero outcome; no profile launches afterward, and source and index hashes remain unchanged.
+
+The bounded repair selects `path.resolve(__dirname, '../..')` as the inner snapshot parent in
+both native controls and removes their now-unused `os` import. Every assertion, fixture fence,
+four-worker setting and **300,000 ms** native deadline remains. Production scratch validation and
+the lane's checkout-local temporary directory are not weakened. Both native controls still need
+post-repair execution under that actual coverage and temporary-directory boundary.
+
+The catalog is included in the care source-contract inventory. Its two new source-data lines
+therefore invalidate the five package-qualified care digest pins again; the earlier package-only
+approval does not cover this transition. Independent catalog-specific review and explicit scoped
+Owner approval are pending. No pin, care-writer rule, native admission, source-publication policy
+or genuine qualification claim is changed implicitly. Preserve both failed CI records, the probe,
+source handoffs, rebase backup and unrelated primary splash while completing the remaining checks.
+
+### Repaired native acceptance and catalog-specific review
+
+The parent's post-repair run passes both actual native controls: positive **178.662 s** and
+negative **84.097 s**, exit **0**, with **19 unselected cases**. It uses expanded Babel coverage,
+four workers, seed **42**, command-scoped mask **022**, `CI=1`, `DESIGN_REVIEWED=1` and a unique
+checkout-local `TMPDIR`, with no observer. Both original **300,000 ms** caps and every assertion
+remain. The positive completes the fixed eight-command profile; the negative reaches the real
+project-docs refusal without publishing v2 or v1/full evidence.
+
+Parent inspection of the JSON result and the installed Jest's normalized configuration verifies
+that the coverage map contains exactly all **754 eligible expanded source entries**. All **138**
+staged candidate files retain their bytes, modes and sizes; index, tree, HEAD and comparison base
+remain unchanged throughout this run. This closes the targeted native defect on provisional tree
+`effb3aeccc5cef71560c5261ac312faff24bc5ff`, not the complete release gate or its coverage verdict.
+
+Independent review approves the precise diagnostic catalog entry and the legitimacy of its static
+five-pin transition without findings. Parent read-only execution verifies **355 source files** and
+all **15 selection tuples**: versus the package-qualified view, only `lib/source-ownership.js`
+changes in the affected care inventories; cumulatively versus `753b60a2`, only that catalog and
+the previously approved package manifest change. Exactly five `careContractDigest` values differ.
+All other tuple fields, reviewed hashes, structural/native citations, selection flags, claim
+limits and refusal rules remain unchanged.
+
+The catalog-only pin refresh is **not applied**. Its independent review and successful parent
+recomputation are not Owner approval, native-writer qualification or admission authority. No
+execution remains active. This lane pauses solely for explicit approval of those five reviewed
+digest-string replacements; after that decision, focused audit and the already-authorized repaired
+combined CI remain owed before the requested local commit. Separate publication, deployment,
+activation, live-data and shared-cleanup holds remain intact.
+
+### Scoped approval and repaired-candidate freeze
+
+The Owner selects **Approve five-pin refresh**, explicitly covering only the five independently
+requalified catalog-bound `careContractDigest` strings, focused verification and continuation of
+the already-authorized repaired combined CI/local commit. This ends the decision pause above;
+publication, deployment, activation and live operations remain held.
+
+The parent applies exactly those five reviewed replacements. Raw-byte reconstruction against the
+preserved package-qualified metadata proves every other byte and comment unchanged. Production
+digest computation now matches all **15** selected tuples, with all reviewed source hashes,
+structural/native citations, selection flags, limits and refusal logic preserved. The final metadata
+SHA-256 is `78e742a330ff63d57e81832c520e3335c57be7d671d37c22d2b3c7c786231c5d`.
+
+The focused pilot writer-dispositions audit passes **63 cases**, exit **0**, in **5.089 s**;
+source-ownership acceptance passes **66 cases**, exit **0**, in **2.246 s**. Syntax, size,
+complexity and whitespace checks pass. These results retain the positive selection and adversarial
+claim/refusal controls, but are not a full acceptance receipt or genuine native-writer qualification.
+
+Freeze the complete repaired candidate before the next full run. Preserve its exact source,
+comparison base, dependency/tool identities, all blocking command/coverage/visual requirements
+and direct private output. The completed full-gate receipt and subsequent local-commit evidence
+belong outside the source candidate they certify; no passing outcome is pre-written in this ledger.
+
+## Subsequent full-corpus timing failures and integration headroom
+
+The repaired full run on tree `88d683697e777526c28a6b5869c81d1fc99b0fe7`, run
+`c8ec8fc5-43e9-4a92-b85d-7a2d633256a8`, finishes with exit **1**, clean cleanup and no receipt
+or surviving gate lock. All **138** frozen source files, index, HEAD and comparison base remain
+unchanged. All earlier corrections pass in the actual corpus: source ownership, the five reviewed
+care pins and both native v2 controls. The native core suite completes in **370.657 s** without
+changing either case's **300,000 ms** deadline.
+
+The Node corpus records **1,151 passing suites, 3 failing suites and 9 skipped suites; 21,112
+passing tests, 3 failing tests and 36 skipped tests**, in **2,765.992 s**. Exactly **35** commands
+complete: **34 pass** and only Node `test` fails. Browser and visual commands are not reached;
+neither their acceptance nor a complete 43-command run is claimed. Failed output and both
+hash-verified raw coverage/inventory artifacts are retained privately, along with the prior failure.
+
+The new failures are the existing default **5,000 ms** deadlines in `delivery-admin-lineage`,
+`backup-recovery-capture-safety` and `server-invitations`; all three files are unchanged from
+`753b60a2` during that run. Independent source audits and parent inspection distinguish real
+Git/private-store/child workflows, SQLite capture/cleanup and full-server HTTP/authentication
+from pure unit work. None asserts a five-second product latency requirement. Fixture hook time
+is distinct from a test-body deadline. A deferred mail log and possible post-timeout teardown
+contamination do not establish the primary cause, and host contention is not assumed as fact.
+
+The Owner says **Make sure they have head room, time out is a very common failure, feels flaky**.
+Within these three audited files, the parent applies the established explicit **15,000 ms**
+integration class to **14 declarations / 18 cases**: lineage **7 / 10**, capture safety **3 / 4**,
+and invitations **4 / 4**. Original source copies and exact AST/raw-byte reconstruction verify
+that only those 14 timeout arguments change. Every callback, table, title, assertion, fixture,
+cleanup operation and the invitation's **50 ms** wait remain byte-identical. Pure cases elsewhere,
+native deadlines, coverage, four workers and all production expiry/latency/ownership rules remain.
+
+No additional care-pin refresh is needed: parent inventory checks show these three test files are
+outside every source-contract inventory, reviewed hash, structural pin and native-citation set.
+Independent review and one bounded instrumented cohort remain required before another full gate.
+Use the existing diagnostic runner rather than a new persistent harness; focused headroom evidence
+does not replace final exact-candidate acceptance, and no incomplete test becomes a passing result
+merely because its framework budget changes. Publication, activation, deployment and live-data
+operations remain held.
+
+### Measured cold-server exception to the 15-second class
+
+The single controlled four-file cohort on tree `71800b0bedb598b0cfea2c93d980eb90189900fa`
+returns exit **1** with **38 passing cases, 1 failing case and no unselected cases**. The first
+`server-invitations` public-acceptance case reaches its framework timeout and reports **16.805 s**;
+this is a failed duration, not successful operation latency. The other **17** newly classified
+integration cases pass with a maximum reported duration of **1.358 s**. Both native controls
+also pass, at **167.162 s** and **82.104 s**, within their unchanged **300,000 ms** limits.
+
+Parent verification confirms all **141** source files, index, tree, HEAD and base unchanged.
+Owned process groups are positively settled and snapshot source/dependency integrity verifies.
+The failed snapshot is retained intentionally, rather than deleted or promoted to acceptance.
+The diagnostic's successful-run coverage inspection is not reached after nonzero Jest, so no
+coverage-policy verdict, whole-corpus success or receipt is inferred.
+
+Following the Owner's headroom direction, only the four full-server `server-invitations` test
+declarations are refined to explicit **30,000 ms** framework arguments. The real Git/SQLite
+lineage and capture declarations retain **15,000 ms**; all other approved classes, native caps,
+production limits and assertions remain. The first server case includes cold module loading and
+initialization; this class gives that complete test path room without moving work outside its
+timer, prewarming the server, or claiming a separately measured compilation cause. The same
+four-file cohort must establish actual successful duration and remaining margin before full CI.
+
+### Successful measured headroom and final pre-gate readiness
+
+The refined four-file controlled cohort on tree `149f1a9b1ebc546e61e92a44d54487e6a4d3978f`
+passes **39 cases**, with **0 failures and 0 unselected cases**, exit **0**. Its end-to-end
+diagnostic duration is **344.361 s**. It uses the qualified runtime, verified copied source and
+dependencies, actual Python source binding, checkout-local lane scratch, expanded Babel coverage,
+four workers, seed **42** and no observer. The normalized eligible inventory matches all **754**
+coverage-map entries exactly; this remains selected diagnostic evidence, not aggregate acceptance.
+
+Measured conservative headroom for the newly classified integration cases is:
+
+- Git lineage: **10 cases**, maximum reported **1.311 s** against **15 s**, leaving **13.689 s**.
+- SQLite capture safety: **4 cases**, maximum **0.988 s** against **15 s**, leaving **14.012 s**.
+- Full-server invitations: **4 cases**, maximum **16.467 s** against **30 s**, leaving **13.533 s**.
+
+The native positive and negative controls pass at **164.749 s** and **84.729 s**, with their
+original **300,000 ms** caps. Parent inspection verifies all **141** source files, full modes,
+sizes, index, tree, HEAD and comparison base unchanged during execution. Owned groups are
+positively settled, snapshot source/dependency integrity verifies, and the successful owned
+snapshot is cleaned. The failed 15-second attempt and all earlier failure evidence remain retained.
+
+Jest-reported durations can include fixture-hook costs, so these margins are conservative cohort
+observations, not a product latency promise or a guarantee under every future host workload.
+Freeze the reviewed source and factual readiness ledger, then run the unchanged full coordinator
+on the complete candidate. All **43** blocking commands, actual coverage, visual inventories,
+fresh identity checks and a published receipt remain required before the authorized local commit.
+
+A read-only evaluation of the previous failed full-run map identifies only the async-close safety
+path's missing strict-backend statement/branch counters in `capture-phases.js`. That specific
+capture-failure control now completes its exact aggregate-error and error-code assertions in the
+passing cohort. The old map is diagnostic only; no aggregate acceptance is borrowed from it.
+The final full run must independently establish the unchanged **100%** strict-backend contract.
+
+## Remaining legacy native-evidence framework deadline
+
+The next full run on tree `3de79c37945049608a8e96ab28248532ffb103b8`, run
+`82a44f63-e9fe-49a2-b5ee-59a4acea2fe6`, returns exit **1**, clean cleanup and no receipt or gate
+lock. Parent verification preserves all **141** source files, modes, sizes, index, HEAD and base.
+All earlier repaired suites pass in the actual corpus, including the Git/SQLite **15-second**,
+full-server **30-second** and original native **300-second** classes.
+
+The Node corpus passes **21,114 cases** with **1 failure and 36 skipped cases**; **1,153 suites
+pass, 1 fails and 9 are skipped**, in **2,157.561 s**. Again **34 of 35** completed commands pass,
+with only Node `test` failing before browser/visual stages. The sole failure is the existing
+**5,000 ms** default on the native-evidence sanitizer case. Despite its name, that case executes
+the complete real scale-16 SQLite/multiprocess/SIGKILL evidence workflow before checking privacy.
+
+The retained map's read-only diagnostic evaluation now meets all unchanged coverage thresholds,
+including **100%** strict backend. This is not a Node-policy or full-gate acceptance receipt:
+Jest still returns nonzero, and final exact-candidate evidence remains mandatory.
+
+The Owner's integration-headroom direction is applied consistently to this newly exposed legacy
+fixture family: all **8 declarations / 8 cases** in `blue-whale-bw-c20-durable-native-evidence`
+receive explicit **15,000 ms** framework arguments. The full file uses real temporary filesystem
+or native database/process fixtures; none asserts five-second product latency. Scope is timeout
+arguments only, preserving every privacy, byte-preservation, arbitrary-terrarium, mode, ownership,
+native signal and blocked/held-disposition assertion.
+
+Independent dependency audit and parent checks place this top-level test outside all 15 care
+inventories, static reviewed hashes, native citations and the default qualification provenance
+roots. No pin refresh or qualification claim is created. Production full-matrix scales
+**128 / 512 / 2048** remain separate from this scale-16 companion evidence. Verify the expanded
+**47-case** instrumented cohort and its measured margins before another full-gate attempt; no
+unchanged retry, coverage waiver or source-publication/deployment authority is introduced.
+
+### Expanded cohort acceptance
+
+The five-file controlled cohort on tree `943d1bef8b2beb8935c4b05f7789f1344caaf416` passes
+**47 cases**, with **0 failures and 0 unselected cases**, exit **0**, in **332.411 s** end to end.
+Its unchanged qualified runtime, real Python binding, copied source/dependencies, private lane
+scratch, expanded Babel provider, four workers and seed **42** remain. All **754** normalized
+eligible coverage entries match the actual map; no observer, source mock or reduced concurrency
+is used.
+
+The **26** integration cases now show these conservative measured margins:
+
+- Git lineage: **10 cases**, maximum **2.252 s / 15 s**, leaving **12.748 s**.
+- SQLite capture safety: **4 cases**, maximum **0.939 s / 15 s**, leaving **14.061 s**.
+- Full-server invitations: **4 cases**, maximum **13.649 s / 30 s**, leaving **16.351 s**.
+- Native-evidence fixtures: **8 cases**, maximum **1.722 s / 15 s**, leaving **13.278 s**.
+
+The original native reservation controls also pass at **165.229 s** and **78.139 s**, preserving
+their **300,000 ms** caps. All **142** candidate source files, modes, sizes, index, tree, HEAD and
+comparison base remain unchanged during execution. Owned groups settle, source/dependency
+verification succeeds and the successful owned snapshot is cleaned. Every failed run and retained
+failure snapshot remains preserved. These are cohort observations, not a whole-corpus performance
+guarantee or receipt; all **43** blocking full-CI commands remain the final acceptance boundary.
+
+## Legacy fixture failures and final correction acceptance
+
+The next full run on tree `69aee6b790bc3706acf6743b47f9fc6df51065ce`, run
+`f4234f94-6b1f-4d9e-877d-2acab6fa6761`, returns exit **1**, clean cleanup and no receipt or gate
+lock. All **142** frozen source files, modes, sizes, index, HEAD and comparison base remain exact.
+The earlier integration-headroom and native-control repairs pass in the actual corpus. Node records
+**21,112 passing tests, 3 failing tests and 36 skipped tests; 1,151 passing suites, 3 failing suites
+and 9 skipped suites**, in **2,788.130 s**. Only Node fails among **35 completed commands / 34
+passing commands**; browser and visual stages are not reached. The failed run, raw coverage and
+inventory, direct output and every earlier failure remain retained privately.
+
+The three new failures occur in otherwise unchanged legacy tests: a **60,000 ms** composite
+restore-test timeout, a disconnect fixture's pre-final-sweep process assertion, and a retention
+fixture's expected inode-substitution refusal. These are distinct contracts, not grounds for
+blanket deadline increases or relaxed cleanup and identity assertions.
+
+### Deterministic identity and authoritative completion boundaries
+
+The retention fixture previously deleted and recreated a directory without guaranteeing a new
+inode. It now renames the original outside the scratch/prune tree but inside the owned test root,
+keeps that inode alive, creates the replacement and asserts its different device/inode identity.
+The original foreign-mode and identity-substitution refusals remain. Production identity checks
+are unchanged; no production safety defect or filesystem-stat exemption is introduced. Parent
+focused execution passes all **33 cases**, and both subsequent controlled cohorts preserve them.
+
+A bounded native trace distinguishes stdout EOF from delivery of the root process's actual exit
+event. The observed root is already a zombie at the pre-sweep sample, both nested consumers are
+absent, and the snapshot's original cancellation rejection explicitly reports known cleanup.
+The historical false process assertion is not reproduced, and no production cleanup bug is
+claimed. The persistent disconnect fixture subscribes immediately after fork to actual root exit
+and the existing stdout drain, then awaits both before its original pre-final-sweep sample.
+The exit wait uses the existing finite startup deadline; the missing close event is not awaited.
+
+The hook's settlement marker now reports cleanup known only after a normal return or an original
+rejection with explicit `cleanupUnknown === false`. It still writes a false marker on uncertainty,
+preserves the same rejection and nonzero cancellation behavior, and adds one marker assertion.
+All **77 original assertion chains** and the **20-second test, 3-second runtime, 100 ms term and
+1,000 ms kill** values remain. No production or shared wait-helper code changes.
+
+### Isolated restore failure scenarios, without increased limits
+
+Two controlled **98-case** diagnostics pass with source/index/helper identities preserved and
+owned process groups and successful snapshots cleaned. The second trace retains every coarse
+operation span without overflow: **22 calls**, including the fixture and all **21 preview/restore
+scenario operations**, settle within a **5,406.24 ms** composite body, with no pending work.
+The seven materialization calls total **4,670.71 ms**, maximum **994.23 ms**. These measurements
+do not establish the cause of the historical full-corpus 60-second timeout.
+
+The persistent correction splits that ten-scenario matrix into ten independently timed cases in
+`tests/materialize-evidence-archive-edges.test.js`, retaining the first **19** declarations in
+`tests/materialize-edges.test.js`. Each new case creates its own sandbox and fixture inside its
+test timer. The interruption/resume pair stays together, as do the exact fault injections,
+cleanup calls and rejection checks. All **56 original assertion chains** and **21 scenario
+operations** remain in order. Both files retain the **60,000 ms** framework limit; the shared
+**120,000 ms per-operation** recovery limit is unchanged. No prewarming, production caching or
+deadline padding is introduced, and every temporary trace import and private path is removed.
+
+### Reviewed, probe-free final cohort
+
+Independent review approves all four final fixture files without blocking or follow-up findings.
+Parent syntax, full assertion-chain audits, complete timing inventories and the unchanged first
+19 declaration bodies pass. Effective Node/Jest lint adds no findings; the new file is clean.
+Size, whitespace and test hygiene pass without new baselines, ignores or rule changes. These
+top-level test-only corrections do not alter the reviewed care inventories or require new pins.
+
+The final five-file cohort on tree `1c7f2691d3f7be478256d16cef25707d1467cab8` passes **107 cases**,
+with **0 failures and 0 unselected cases**, exit **0**, in **332.326 s** end to end. It contains
+supervision **24**, remaining materialize **19**, split materialize **10**, retention **33** and
+native reservation core **21** cases. The new split's maximum reported case duration is
+**2.984 s** against its unchanged **60-second** limit. Qualified tools, actual Python binding,
+copied source/dependencies, checkout-local scratch, expanded Babel coverage, four workers and
+seed **42** remain; all **754** eligible entries match the actual coverage map, with no observer
+or temporary probe. All **146** source files, modes, sizes, index, HEAD and comparison base stay
+exact. Owned groups settle, snapshot integrity verifies and the successful owned snapshot is cleaned.
+
+This is selected diagnostic evidence, not aggregate coverage acceptance or a full-gate receipt.
+Freeze the factual ledger and generated index, then run the unchanged **43-command** coordinator
+on the combined candidate. Verify every blocking command, all four visual inventories, fresh
+coverage and source/dependency/tool/environment/base/boot identity, receipt and cleanup before
+the single authorized local commit. Its actual acceptance and commit evidence remain outside
+the source they certify. Publication, master merge, deployment, activation, live-data operations,
+shared cleanup and user-configuration changes remain held; reservation-v2 remains inactive.
+
+## Full Node acceptance and repaired browser journeys
+
+The subsequent full run on tree `efccced00b7cbb7a000c2ee36138d6f20e899e7e`, run
+`10cd6a85-a0e9-4100-8fa2-fdd0c40ad964`, reaches browser execution but returns exit **1**.
+Parent verification preserves all **146** frozen source files, modes, sizes, index, HEAD and
+comparison base. The terminal journal reports clean cleanup, with no remaining lock or receipt.
+All failed evidence and earlier archives remain preserved; partial success is not a local-commit
+or publication authorization.
+
+### Complete Node corpus and fresh coverage policy pass
+
+The Node corpus passes **21,124 tests**, with **36 skipped tests** and no failures, across
+**1,155 passing suites / 9 skipped suites**, in **1,866.600 s**. All earlier headroom, native
+reservation, restore split, retention identity and supervision corrections pass in the actual
+corpus. The fresh map and policy cover **556 strict-backend files at 100%** statements, branches,
+functions and lines. Reviewed glue also reaches 100%; the **754-file** expanded aggregate reaches
+**95.05% statements, 92.98% branches, 97.36% functions and 96.57% lines**, passing unchanged limits.
+Parent independent map re-evaluation corroborates the fresh policy.
+
+All **35 early commands** pass, including the serial Reports liveness profile, frontend build and
+coverage, and Python checks. These are actual command results for the named candidate, not an
+overall receipt or reusable coverage proof for subsequent source changes.
+
+### Browser failures follow moved controls, not longer operations
+
+Smoke records **344 passing cases, 10 failures and 1 skipped case**. The other browser commands
+pass: Arcadia **2**, Evergreen **15** and owner journeys **7** cases. Exactly **39 commands**
+complete, **38 passing**, with only smoke failing; the four visual commands are not reached.
+
+Six failures still assert supporting Overview contribution counts, coverage or extrema inside
+the compact mean nodes, although the approved interface now places them in independent native
+metric disclosures. Four failures attempt to uncheck Reports switches inside the approved,
+initially closed Include sections disclosure. Their visibility waits expire at the unchanged
+45-second framework limit; increasing that limit would not correct the user path.
+
+The bounded repair changes only five smoke specifications. Overview journeys retain compact
+labels, values and partial qualifications, scope every metric to its intended enclosure, open
+the actual Temperature/Humidity details, and check the same contribution, coverage and extrema
+values in the visible detail bodies. Reports journeys open Include sections before changing its
+switches and reopen it after full-document navigation. Idle/dirty guards, no automatic generation,
+unknown-result refusal, the exact saved Markdown download, per-enclosure section preferences,
+GET-503 saved-cohort preservation, viewports and all original deadlines remain.
+
+No product, layout, shared helper, configuration, baseline, timeout or care pin changes. There
+is no forced click, programmatic disclosure opening, hidden-text bypass, retry or skipped check.
+Independent review approves all five files without findings. Parent syntax, effective lint,
+assertion/expected-value preservation, timing/skip-control inventories and test hygiene pass.
+
+### Source-bound focused browser acceptance
+
+The five-spec replay on tree `88cf08ea43fd16c27bcf04552bf9b1425f0d5c5e` discovers and passes
+exactly **62 cases**, with **0 failures, skipped cases, retries, flaky outcomes or report errors**,
+exit **0**, in **181.643 s**. Counts are composed Overview **5**, feedback **17**, idle Overview
+**11**, Reports progress **19** and resident lengths **10**. The maximum reported case duration
+is **14.947 s**, within its unchanged **45-second** framework limit. Actual configuration remains
+**four workers, one execution per case and zero retries**.
+
+The existing qualified snapshot, copied source/dependencies, actual Python source binding and
+checkout-local browser environment remain. Parent inspection verifies every listed native test
+executes once and passes, and all **151** source files, modes, sizes, index, HEAD, base and private
+driver bytes stay exact. Owned groups and the log's finish/file-close settle positively, snapshot
+integrity verifies, and the successful owned snapshot is cleaned. This diagnostic publishes no
+receipt and does not replace the required fresh combined full gate.
+
+### Front-load current-tree visual evidence
+
+Read-only impact inspection and the parent's independent AST inventory confirm **49 registered
+visual cases**, split **29 / 1 / 6 / 13** across the four canonical commands. The imported Reports
+style-guide change supplies three updated baselines. The changed compact Overview is captured by
+the EX03 section with three unchanged baseline images; Arcadia page captures may also expose the
+changed shared header with six unchanged images. No current native pixel mismatch is established
+by source inspection, and the earlier four-command receipt belongs to a different source tree.
+
+Run the four canonical visual commands unchanged before another expensive corpus. Preserve their
+native inventories and per-command failure artifacts before later commands rotate output. Any
+actual difference needs source-grounded visual review rather than blanket regeneration, tolerance
+changes or a missing-inventory waiver. Only after the final visual/source corrections settle may
+the exact **43-command** full gate establish a current receipt for the single authorized local
+commit. All separate publication, master-merge, deployment, activation, live-data, shared-cleanup
+and user-configuration holds remain; reservation-v2 stays inactive.
+
+## Current native visual acceptance and wrapper reconciliation
+
+All four unchanged canonical visual commands return exit **0** on tree
+`265d9d954ea45832a26c23e8b92ef5cab26ae723`, with their normal single-worker configuration,
+custom reporters, existing baselines and unchanged tolerances:
+
+- Standard: **29 cases / 214 comparisons**, **270.293 s**.
+- Arcadia: **1 case / 6 comparisons**, **15.027 s**.
+- Evergreen: **6 cases / 12 comparisons**, **59.570 s**.
+- Settings: **13 cases / 48 comparisons**, **112.496 s**.
+
+The native inventories cover all **49 registered cases / 280 comparisons**, with **0 failed
+comparisons** and no missing, duplicate, malformed or unknown records. Each native report marks
+complete inventory and successful execution. No current screenshot mismatch is established and
+no additional baseline, tolerance, source, selector or design change is needed from this replay.
+
+The private observer wrapper nevertheless exits **1** because it incorrectly expects the native
+report's role to be `visual`. The unchanged producer contract uses **`visual-full`** for canonical
+commands; `visual` is the pure validator's mode, not the report role. Parent source inspection
+and independent revalidation of all four saved native reports establish that mismatch precisely.
+Each saved report is byte-identical to the report inside the retained snapshot, and its execution
+identities match the registry captured before the run. The original wrapper refusal is not edited,
+relabelled as a passing wrapper run, or converted into a full-gate receipt.
+
+All **151** source files, modes, sizes, index, HEAD, comparison base and driver bytes remain
+exact throughout the **503.268 s** replay. Owned process groups and log finish/file-close settle,
+and source/dependency verification succeeds. The wrapper's rejected diagnostic, raw inventories,
+artifacts and owned snapshot remain retained; snapshot deletion is not claimed. The independently
+verified native command evidence is reused without an unchanged rerun merely to obtain green.
+
+This closes the current four-command visual preflight, not exact combined acceptance. Freeze this
+factual ledger and generated index, then run all **43** full-gate commands, including these four
+visual inventories again, with fresh coverage and source/dependency/tool/environment/base/boot
+fences. Only a current successful receipt and confirmed cleanup permit the single authorized
+local commit. Preserve all failed evidence, source worktrees, six dirty source edits, primary
+splash and rebase backup; all separate publication, master-merge, deployment, activation,
+live-data, shared-cleanup and user-configuration holds remain.
+
+## Trace completeness refusal and preserved counterexample
+
+The next full run on tree `d47a27cd62595efc301ef91766119c5a5db4f7ea`, run
+`5f8436ea-ba8c-4279-bfde-915e369c0d69`, returns exit **1**, clean cleanup and no receipt or
+remaining lock. All **151** frozen source files, modes, sizes, index, HEAD and comparison base
+stay exact. Exactly **35 commands / 34 passing commands** complete; only Node fails. Reports
+liveness, frontend and Python pass; browser and visual stages are not reached in this attempt.
+Their previously verified focused results remain scoped evidence, not a replacement receipt.
+
+Node records **21,123 passing tests, 1 failure and 36 skipped tests; 1,154 passing suites,
+1 failure and 9 skipped suites**, in **2,410.061 s**. The sole failure is the unchanged native
+qualification-trace case: workflow success passes, but measurement is **INCOMPLETE** rather than
+**COMPLETE**. The later exact root **7 / 11-byte** and independent nested **13-byte** assertions
+are not reached. This is a measurement-integrity assertion, not a framework timeout. The retained
+failed map independently meets coverage thresholds; neither that map nor prior Node success
+overrides the current failed test.
+
+The original test cleanup removed the worker's raw trace, so the historical refusal reason cannot
+be recovered from that run. Read-only review verifies that worker success and measurement
+completeness intentionally differ: normalization, partition, attribution, counter and execution
+guards must all succeed. Unknown byte totals remain null; none is converted into an observed zero.
+
+### One preserved native diagnostic, without changed assertions
+
+A temporary top-level test observer transparently retains the existing analysis and result before
+the original assertions and cleanup. Independent review and parent checks verify the same
+promise/value/error semantics, all **27 original assertion chains**, declarations, conditional
+tool availability, worker arguments and every limit. It copies only three fixed synthetic
+artifacts into private **0700 / 0600** storage under a **64 MiB** cap, with identity, containment,
+link, descriptor and hash checks. It changes no production code, qualification or care pin.
+
+The single four-file diagnostic passes **58 cases**, no failures or skipped cases, exit **0**,
+in **71.676 s**, through the qualified snapshot, actual Python binding, Babel, four workers and
+seed **42**. The native target takes **135 ms** and completes the original **7 / 11 / 13-byte**
+checks. All **754** eligible entries match the actual map. The observer retains all three raw
+artifacts, **103,660 bytes**, with complete normalization, partition and counter integrity.
+All **152** temporary-candidate files, index, HEAD, base and helper/controller bytes remain exact;
+owned groups and the successful snapshot are cleaned. The preserved causal artifacts remain.
+
+This invocation does **not reproduce the historical refusal**. Recorder completeness is distinct
+from measurement completeness, and omitted descriptive fields remain unobserved, not zero-valued.
+The temporary test is then restored byte-for-byte from its immutable original; all observer
+references are removed from the working tree and index. The original **151-path** source tree is
+recovered, with the instrumented source and patch retained privately. No full run is retried merely
+to obtain green and no local commit is created.
+
+### Deterministic parser discrepancy and authority boundary
+
+A separate pure-parser counterexample changes only the representation of one successful start
+marker `openat`: a normal line becomes a matched unfinished/resumed pair. Payload reads and the
+three declared phase pairs remain identical. The normal stream analysis is **COMPLETE**, with
+root reads **18 bytes** and the expected **7 / 11-byte** phase attribution. The split-marker
+stream normalizes completely but loses the first phase boundary, reports an incomplete partition
+and correctly withholds byte totals as null. Independent normalization followed by the existing
+in-memory partition recognizes the same split marker and preserves **7 / 11 bytes**.
+
+This establishes a deterministic streaming/in-memory discrepancy, not the cause of the historical
+full-run refusal. Final independent evidence review remains before proposing a production change.
+No measurement rule, unknown-tail refusal, timeout, source boundary or data limit is relaxed.
+
+Parent recomputation verifies all **15** current digest tuples and all five CARE audit selections.
+The top-level diagnostic test is outside their care inventories and default provenance, but
+`qualification-trace-stream.js` is a direct input to **all five CARE selectors, v7 through v11**.
+A production stream repair would therefore invalidate five separately approved care digests and
+default qualification provenance. The prior package/catalog refresh approval does not cover that
+new source transition. No parser repair or pin update has been applied; the applicable separate
+Owner, independent-review and qualification decision remains required before that boundary.
+
+Preserve all failures, private traces, source worktrees, six dirty source edits, primary splash
+and rebase backup. Exact **43-command** acceptance and the single authorized local commit remain
+owed; publication, master merge, deployment, activation, live-data operations, shared cleanup,
+user configuration and item **3** remain held.
+
+### Independent evidence review and bounded decision pause
+
+Independent review confirms the counterexample is supported strace grammar with correct ordering:
+the payload read follows successful marker completion, with no intervening phase transition that
+would justify ambiguity. The preserved native trace also contains a genuine unfinished/resumed
+`openat` pair. The deterministic defect is therefore established independently of the still
+unreproduced historical failure. A bounded repair should recognize normal and reconstructed
+completed marker opens through the same classification, without a replacement measurement engine.
+
+Only the existing stream parser and its focused regression file are proposed. Required controls
+cover split start/end/both markers, descriptor annotations, durations and supported PID prefixes;
+exact **7 / 11 / 18-byte** equivalence; orphan, mismatched and unresolved resumes; failed/unknown
+marker returns and write-only creation events; and existing cross-phase, duplicate, overlap,
+missing/extra-marker, source-read and unknown-FD refusals. Original pending-call bounds, successful
+read-only marker rules, observed-start payload attribution and null-on-incomplete behavior remain.
+
+The remaining Owner decision is one conditional approval for that narrow repair and regressions,
+independent semantic review, controlled fixture qualification, and replacement of only the five
+independently recomputed `careContractDigest` strings. All other metadata, selection flags,
+citations, inventories, limits and refusal rules must remain unchanged. Any additional required
+change returns to the Owner rather than being absorbed into that approval. This does not authorize
+live care writers, a held full-scale qualification matrix, admission activation or deployment.
+
+The project pauses only for this source/qualification transition decision. All unblocked cleanup
+and evidence review are complete: temporary observers are absent from source and index, records
+are retained privately, and no parser or pin change has been applied. No broader Owner stop is
+inferred. The exact full gate and local commit remain pending; every separate operational and
+publication hold stays binding.
+
+### Owner approval of the bounded resumed-marker transition
+
+The Owner selects **Approve bounded repair**, ending only the decision pause above. The approval
+covers the existing stream parser, its focused regressions, final-code freeze, independent semantic
+review, controlled fixture qualification, and replacement of only the five independently recomputed
+`careContractDigest` strings. All other metadata bytes, flags, citations, inventories, limits and
+refusal rules must remain unchanged; any additional required change returns to the Owner.
+
+The proposed implementation and regression lanes have disjoint ownership and one integration
+owner. Original parser, regression file and metadata bytes are preserved, and all 15 pre-change
+digest tuples and their source inventories are bound before editing. The integration owner keeps
+pin writes gated on reviewed, qualified final code rather than refreshing the currently valid
+pins speculatively.
+
+This continues the already-authorized exact full-CI and single local-commit objective. It does not
+authorize live care writers, a held full-scale qualification matrix, admission activation, source
+publication, master merge, deployment, live-data operations, shared cleanup or user-config changes.
+It also does not establish the lost historical trace as the cause of the earlier CI failure.
+
+### Qualified resumed-marker repair and five-digest transition
+
+The production repair factors the existing marker handling into one local handler and reuses it
+for normal and successfully reconstructed resumed calls. Independent semantic review and parent
+AST comparison verify that the moved marker block is unchanged, as are finalization and exports.
+The existing marker predicate is not broadened. PID/syscall pairing, pending and line bounds,
+cross-phase ambiguity, observed-start payload attribution, malformed-marker and attribution
+refusals, and null-on-incomplete behavior remain. The frozen production SHA-256 is
+`712bde14ce2455b1742e8eef769ed937673e33709f5e28ccb000c6a62e198fa0`.
+
+Four regression declarations preserve every original **14** case body and add independent known
+**7 / 0 / 11-byte** phase expectations and **18-byte** root totals, plain-control equivalence,
+split start/end/both markers, descriptor annotations, durations and numeric/bracketed/unprefixed
+resumes. Negative cases preserve orphan, mismatched PID/syscall, unfinished tail, failed/unknown
+marker return, write-only creation and cross-phase refusals. The final cross-phase fixture uses
+a separate TID for its pending payload and matching resume, with intervening marker/read calls
+remaining on the original thread. Independent review identified that two-label correction; parent
+verification proves no other code or assertion changed. Final test SHA-256 is
+`60e34b526fd0a60bf3d634846e535bfd88329e00ae61c8e803b8fa6f1e23e49c`.
+
+Syntax, effective lint without new findings, complexity, dead-code, architecture, test hygiene,
+size and whitespace pass. The test stays below the soft cap at **759 lines**, with no new
+baseline, ignore, timeout, skip or rule waiver.
+
+The final clean four-file qualification on tree `f4ba70671afd0231de5db9c9012475f0ca89075f` passes
+**62 cases**, with **0 failures or skipped cases**, exit **0**, in **76.018 s**. The unchanged
+real native **7 / 11 / 13-byte** case passes in **101 ms**. Qualified copied source/dependencies,
+actual Python binding, checkout-local scratch, Babel, four workers, seed **42** and all **754**
+eligible map entries remain. Every **153** candidate file, mode, size, index, HEAD, base and
+controller byte stays exact; owned groups, source/dependency verification and successful snapshot
+cleanup are confirmed. No temporary observer or old captured case qualifies the new code.
+
+Independent source-contract recomputation verifies all **15** inventories and their exact order.
+The **334-file** union has one changed member, the stream parser; the other **333** files retain
+their hashes, sizes and modes. Only the five selected CARE digests differ from the before-state;
+the other ten tuples and all non-CARE fields, versions, envelopes, cohorts and workflows remain.
+
+After those review, freeze and fixture gates, the integration owner replaces exactly the five
+approved `careContractDigest` strings. Raw before/after reconstruction proves every other byte
+and comment unchanged, with the same **34,565-byte** metadata file. All **15** production bindings
+now match metadata, and all 15 static disposition audits are valid with no unknown claims or
+workflow-status promotion. The metadata SHA-256 is
+`6ba4ca93328525d052017f044bf1432733229262a211f6ce599b0b8519e070c5`.
+The focused positive, mutant and claim-refusal disposition suite passes **63 cases**, exit **0**,
+in **4.895 s**. Final independent mutation review remains before the next candidate freeze.
+
+This is the approved source-reference transition and controlled fixture proof, not real care-writer
+admission, full-scale qualification, policy activation, a reconstructed historical failure or
+full-gate acceptance. Preserve the final code and all evidence, complete exact **43-command**
+validation, verify its current receipt and cleanup, then create the single authorized local
+commit. All separate operational and publication holds remain.
+
+Final independent mutation review approves the exact five-string transition. Fresh raw-byte
+reconstruction has **0 differing bytes** against the preserved before-file plus those five
+substitutions; all comments and every other metadata byte remain. Independent current-source
+computation confirms all **15** bindings, inventory ordering and static disposition audits, with
+no unknown claims or issues. The qualified production, corrected regression and final metadata
+hashes above remain unchanged. No care-workflow status, qualification authority or operational
+permission is promoted.
+
+All scoped implementation, review and qualification prerequisites are complete. Freeze the final
+**153-path** candidate, preserve source worktrees and failed evidence, then require fresh exact
+**43-command** acceptance and receipt verification before the already-authorized single local
+commit. Passing scoped evidence is not substituted for that final gate, and its actual outcome
+and commit identity must be recorded outside the source candidate they certify.
+
+## Native source-recovery refusal on the reviewed candidate
+
+Full run `e28f3dd6-a0ea-4444-8f4c-efc775bd5949` on frozen tree
+`a82d299c36a3d2dea9017a97e7cf5af8685641d2` returns exit **1**. Parent verification confirms
+all **153** candidate files, full modes, sizes, index, HEAD and comparison base unchanged.
+The journal is terminal failed with clean cleanup, no remaining gate lock and no receipt.
+Exactly **35 commands** complete, **34 passing**; only the Node command fails. Browser and visual
+stages are not reached, and earlier scoped browser/visual proofs do not replace exact acceptance.
+
+Node reports **21,127 passing cases, 1 failure and 36 skipped cases**, with **1,154 passing suites,
+1 failed suite and 9 skipped suites**, in **2,068.68 s**. Both the repaired qualification trace
+and stream suites pass. The sole failed suite is the public CLI/native source-push recovery
+composition: its positive case reaches the effect-barrier deadline after the real worker already
+settles with `DELIVERY_OPERATION_REFUSED`, rejected-blocked recovery and a successor-held
+reservation. No push attempt, executed push, destination advance or witness is observed.
+The barrier deadline is the reported symptom, not evidence that increasing a timeout repairs it.
+
+The retained passive diagnostic binds the refusal to the unchanged verifier source and
+`strictAbsence.proc-enumeration-read-error` during `verify-transferred`. Its causal identity call
+has a nonempty string read, valid parent and nonzero start fields, an invalid group field and
+state class **X**, with no captured read error or errno. It reports a process outside the recorded
+root set, but its process-group membership remains unknown; this is not proof of unrelatedness
+or safe absence. The raw group value is deliberately not retained, so an invalid-group flag must
+not be restated as a particular numeric group value. Aggregate capture is incomplete while the
+individual causal observation is complete and source-verified; that distinction remains explicit.
+
+The failed evidence slot is archived, hashed and compared byte-for-byte before any later run can
+replace it. Existing source worktrees, six dirty handoff edits, primary splash, rebase backup,
+earlier failures, parser repair and exact five-pin transition remain preserved. Read-only lanes
+now investigate the verifier's causal path, observation limits, authoritative native semantics,
+existing regressions and approval/source-closure boundaries. No new guard behavior, diagnostic
+policy, pin refresh, timeout, retry or passing receipt is introduced by this diagnosis.
+
+The local commit remains blocked on genuine exact **43-command** acceptance. Publication, master
+merge, deployment, activation, live-data operations, service/writer pauses, shared cleanup,
+user-config changes and excluded item **3** remain held.
+
+## Remaining encrypted-job integration framework deadline
+
+Full run `5a0e2845-c114-493d-9345-f4a026d66083` on frozen tree
+`e1de448ee910e6995ff13b729fa50b98a47670bb` returns exit **1**, clean cleanup and no remaining
+lock or receipt. Parent verification confirms all **159** source files, full modes, sizes, index,
+HEAD and comparison base unchanged. Exactly **35 commands / 34 passing commands** complete;
+only Node fails, before browser/visual stages.
+
+Node reports **21,236 passing tests, 1 failure and 36 skipped tests; 1,154 passing suites,
+1 failed suite and 9 skipped suites**, in **1,941.613 s**. All repaired native source-recovery,
+supervision, observation and resumed-marker suites pass in the actual corpus. The sole failure
+is the unchanged encrypted-job authority-aware interrupted-resume case at Jest's default
+**5,000 ms** framework deadline. The retained failure establishes that framework timeout, not a
+failed integrity assertion, a production operation limit or the cause of the historical delay.
+All failure evidence is archived, hashed and compared before its slot can be replaced.
+
+### Bounded encrypted-job family headroom
+
+Every case in `restore-encrypted-jobs.test.js` runs the existing real encrypted-fixture setup,
+with native archive/crypto, HTTP and filesystem work; the interrupted-resume path additionally
+uses file-backed authority comparison and epoch retention. Even its plain validation cases
+inherit that native setup. No case asserts five-second product latency.
+
+The Owner's existing integration-headroom direction is applied consistently to this homogeneous
+family: only the third Jest argument on **14 declarations / 19 expanded cases** becomes
+**15,000 ms**. There is no global timeout, wrapper, prewarming or work moved outside its timer.
+Parent removes those arguments and verifies the entire program AST identical to its preserved
+before-file, including all hooks, bodies, titles, tables, assertions, cleanup, cancellation/TTL
+and lock checks, data/entry limits and production-operation rules. Effective Node/Jest lint adds
+no findings; syntax and whitespace pass. The test-file SHA-256 is
+`7e93b359ba6bcdf006afe6c2424c0542c00a9e43cbf3445abb8fca55c965a3d7`.
+
+Parent recomputation keeps all **15** existing source-contract bindings exact and places this
+top-level test outside every inventory. No CARE digest, production/native source, observer,
+capacity implementation or other deadline changes. Independent review and a controlled four-file
+cohort remain required: encrypted jobs **19**, plain jobs **53**, encrypted datasets **79** and
+restore capacity **20**, **171** cases total. Retain four-worker Babel/seed-42 execution, real
+tool/source/Python bindings, actual case-duration margins, snapshot integrity and owned cleanup.
+This is not another full-gate attempt or permission to substitute focused success for all **43**
+commands and a fresh receipt. The local commit and all separate operational/publication holds remain.
+
+### Encrypted-job cohort acceptance and measured headroom
+
+Independent review approves the exact timer-only family change without material or follow-up
+findings. Parent verification confirms the same reviewed file hash and complete AST/body/hook
+preservation; syntax, effective lint without new findings, whitespace, test hygiene, size,
+documentation and staged-context checks pass. No CARE/source pin or production change is needed.
+
+The controlled four-file cohort on tree `bca15b975adb44bcf911649ef07fa580104f98b3` passes
+**171 / 171 cases**, **0 failures or skipped cases**, exit **0**, in **74.866 s**. All **19**
+encrypted-job cases pass; their maximum reported duration is **551 ms / 15,000 ms**, leaving
+**14,449 ms** conservative observed margin. The previously timed-out authority-aware
+interrupted-resume case passes in **238 ms**. These measurements do not identify the cause
+of the historical corpus delay or guarantee latency under every future workload.
+
+Qualified copied source/dependencies, actual Python binding, private checkout-local scratch,
+Babel, four workers, seed **42** and all **754** eligible coverage entries remain. The exact
+**19 / 53 / 79 / 20** file inventory passes, the critical case executes once, and parent
+verification preserves all **160** source files, modes, sizes, index, HEAD, base and controller
+bytes. Owned groups settle, snapshot source/dependency integrity verifies, and the successful
+snapshot is cleaned. Every failed full/focused/private-wrapper record and retained snapshot
+remains preserved; no focused report is promoted into a full receipt.
+
+The reviewed native **210-case** proof and earlier scoped browser/visual proofs remain valid
+because their source is unchanged. Freeze only factual final readiness, then require a fresh exact
+**43-command** run, current coverage policy and all four visual inventories, source/tool/environment/
+base/boot-bound receipt and clean terminal state before the single authorized local commit.
+Record actual acceptance and commit facts outside the source they certify. All publication,
+master-merge, deployment, activation, live-data/service, shared-cleanup, user-config and item **3**
+holds remain binding.
+
+## Full Node acceptance and five retained smoke failures
+
+Full run `7d7263ae-e1d8-48ec-80a1-38e12886b5ed` on frozen tree
+`db972393503aaa0170f6e539649d370e7059b982` reaches browser execution but returns exit **1**.
+Parent verification preserves all **160** source files, modes, sizes, index, HEAD and base.
+The journal is terminal failed with clean cleanup, no remaining gate lock and no receipt.
+Exactly **39 commands / 38 passing commands** complete; only smoke fails, before visual stages.
+
+Node passes **21,237 tests**, with **36 skipped tests** and no failures, across **1,155 passing
+suites / 9 skipped suites**, in **2,246.306 s**. Parent directly validates the fresh policy:
+**556** strict-backend files reach **100%** statements, branches, functions and lines; reviewed
+glue reaches 100%; the **754-file** expanded aggregate reaches **95.06% statements, 92.99%
+branches, 97.36% functions and 96.58% lines**. All unchanged thresholds pass with zero policy
+errors. Reports liveness, frontend, Python and the other three browser commands also pass.
+
+Smoke reports **349 passing, 5 failing and 1 already-skipped case / 355 total**, in **510.263 s**:
+short-landscape Timeline header startup, intentional module-failure handoff timing, Reports
+refresh startup, Trends first-frame visibility, and the trusted-interaction idle boundary.
+These are distinct recorded failures, not permission to hide a failed splash, change expected
+URL behavior, add retries/skips, lower workers or relax the **1,400 ms** failure-handoff guard or
+**1,500 ms** normal splash minimum.
+
+### Original trace evidence and diagnosis limits
+
+The failed run is archived, hashed and compared. All five original error contexts and trace ZIPs
+are retained under the existing command-scoped browser evidence, not the top-level last-run
+marker. A bounded filesystem walk confirms the artifacts after an ignored-directory glob lookup
+misses them; no gate-retention defect is established and no lost historical exception is invented.
+
+Independent extraction and parent verification show **46**, **40** and **33** app-module
+`ERR_NETWORK_CHANGED` errors in the header, Reports-reload and Trends failures respectively.
+Reports POST/latest/download succeeds before its reload failure. The failed module waves precede
+the failed shell/hidden card, so neither header geometry nor chart rendering is established as
+the first fault. Trace clocks correlate the header and Trends waves closely, but a host or
+test-harness network cause still requires investigation; no production retry or host change is made.
+
+The first-paint trace instead records the intentional `app.js` abort with `ERR_FAILED` and an
+approximately **4,715 ms** trace gap before the failure alert, consistent with the **4,877 ms**
+Node-side observation. It does not isolate actual browser error-event delivery from DOM handoff;
+the product latency assertion remains binding. The idle trace has **151 successful app responses**
+and no console errors, with the selected date present in captured frames. The null-date
+transition and exact fake-clock boundary remain unobserved, so a universal root is not claimed.
+
+Read-only design diagnosis confirms that failed boot must remain visibly failed; Trends has no
+native disclosure to open, and its inactive tab can hide the existing cards. Idle reload removes
+the URL date before navigation completes, so a zero load-event count does not prove the reload
+path never started. Temporary passive page observations are prepared before choosing repairs:
+browser-clock ready/failed/resource events, splash/tab state and trusted interaction/focus times,
+with fixed bounded, non-throwing, privacy-safe attachment capture. Original specs, assertions and
+product sources are not writable in that diagnostic preparation, and the temporary helper must
+be archived and removed with exact fixture restoration before final acceptance.
+
+All six identified boot-path candidates are outside all **15** reviewed source-contract inventories
+and existing bindings remain exact; no CARE refresh is indicated. That is not blanket authority
+for other source changes. The controlled replay must use the existing qualified four-worker,
+45-second framework, zero-retry, single-run browser path with exact discovery/run identities and
+retained evidence, not an unchanged full-CI retry. Network investigation is read-only and grants
+no service pause, namespace change, unsupported browser build or platform modification. The
+single local commit remains gated on complete exact **43-command** acceptance; all publication,
+master-merge, deployment, activation, live-data/service, shared-cleanup, user-config and item **3**
+holds remain.
+
+### Passive browser replay, observation limits and exact restoration
+
+The temporary page observer and private retention controller pass independent passivity/privacy
+review, parent syntax/effective lint and bounded synthetic retention controls. Original server,
+workspace, supervision and cleanup logic is preserved; original specs, assertions and product
+sources are unchanged. Static case inventory and actual discovery agree on **34 / 4 / 7 / 11 / 2**
+cases across the five selected files, **58** total, with no added skips or retries.
+
+The single controlled replay on temporary tree `89ff07f8dec023dc94e68404f88d11240d45d0b0` passes
+**58 / 58 cases**, exit **0**, in **292.592 s**, with four workers, **45,000 ms** framework timeout,
+retries **0** and repeatEach **1**. Exact discovery/run IDs, per-file counts, statuses and all
+**162** temporary candidate inputs, modes, sizes, index, HEAD, base and controller bytes are
+parent-verified. Logs and owned groups settle, snapshot integrity verifies and successful owned
+cleanup completes. All **58** observer attachments and the raw list/run/log plus browser evidence
+are retained privately; the retention manifest, every copied hash and the **1,436,715-byte**
+payload are independently checked. This is diagnostic evidence, not a full receipt.
+
+The five historical failures do not reproduce in this invocation. That is not proof of their
+cause or a repaired host. No `ERR_NETWORK_CHANGED` request failure is captured among the normal
+fixture pages observed in this run; manual pages are excluded from that claim. Network-manager,
+VPN, Docker and interface ownership remain unproven, and no host or service change is made.
+
+Observation completeness is deliberately separate from case success. **46** normal-page
+attachments are marked unavailable because the early document observer reaches a bounded mutation
+inspection limit; **12** manually created pages are explicitly unobserved. None is promoted to a
+complete transcript. The first-paint record still contains an actual module resource-error event
+followed by an actual failed splash/body-ready state in the same document, approximately **0.2 ms**
+apart on the browser performance clock. This is a narrow positive observation, not reconstruction
+of the historical **4,877 ms** Node measurement or proof that error delivery was prompt then.
+
+Both idle-case payloads belong to the successful reload document. The earlier trusted activity,
+exact-boundary focus and URL transition are therefore not retained by the per-document recorder;
+their timing remains unobserved. A more complicated broad observer or another unchanged replay
+is not treated as the default next step. Read-only application/test and supported clock-API
+analysis now seeks the smallest deterministic boundary check while preserving **<1,400 ms**
+failure handoff, **at least 1,500 ms** normal splash visibility and strict **>12 hours** idle
+eligibility, visible failed boot, trusted activity and the one-millisecond-over positive control.
+
+After execution settles, the exact instrumented sources and patch are archived. The fixture is
+restored from its explicit before-file, including original mode, and only the owned temporary
+helper is removed. Parent syntax, whitespace and all seven before-file hashes/modes verify;
+the exact probe-free index tree `f243e537ce470f5682932927eb3c0e7f4e258187` is recovered with
+**160** staged paths and no unstaged or untracked sources before subsequent ledger updates.
+All original failure archives, source worktrees, six dirty handoff edits, primary splash and
+rebase backup remain preserved. Exact full acceptance, the local commit and every separate
+operational/publication hold remain unchanged.
+
+### Independent native diagnosis and separate policy boundary
+
+Independent review and parent source/projection checks establish the immediate failure path:
+the shared identity parser successfully reads proc text but rejects its group field; the strict
+absence enumeration accepts only actual `ENOENT` or `ESRCH` errors, so it correctly refuses that
+unclassified identity failure. The transferred proof does not return, and the worker rejects
+before any source effect. The retained fence does not distinguish the first from the second
+stable-proof absence scan. Extending the effect-barrier deadline would not repair this refusal.
+
+Both the production parser and the passive projection accept safe integer group values **at
+least zero**. Therefore the rejected group is not known to be zero; zero would have passed those
+predicates. The causal nonempty read, valid parent/start and invalid group isolate the failed
+reported identity predicate, but neither a particular negative token nor complete proc framing
+was retained. The observer's null returned-identity fields reflect a throw before a returned
+identity object; its separate same-read state **X** and invalid-group projection remain usable.
+
+The bounded export deliberately prioritizes refusals and matching summaries, dropping successful
+records if necessary and marking the aggregate truncated/incomplete. Parent validation through
+the actual diagnostic projector accepts this record. The causal observation and matching summary
+are complete and source-verified; zero invalid sidecars or missing summaries are reported.
+That supports narrow causal diagnosis, not a complete verifier transcript or acceptance proof.
+
+Primary upstream Linux sources independently verify a legitimate proc teardown possibility:
+`do_task_stat` initializes `pgid` to **-1**, replaces it only after acquiring the task signal
+handler, and prints it signed. Task-state and start-time fields are sampled independently; the
+signal-handler lock can race with release clearing the handler. This is verified in upstream
+Linux **6.12** and **7.0**, while the same-boot host reports **7.0.0-42-generic**. Upstream source
+is not attestation of that distribution's exact running binary, nor does it recover this run's
+omitted numeric token. Linux's **X** state alone is not proof of proc or process-group absence.
+
+A possible bounded repair would keep the shared identity API strict and allow only an exactly
+validated terminal teardown shape at the enumeration boundary to select a fixed same-PID
+disappearance confirmation. All protected PIDs remain excluded; only genuine `ENOENT`/`ESRCH`
+may establish disappearance. Persistent anomalies, any returned incarnation, malformed or live
+identities and permission/I/O errors still refuse. Protected-identity and complete group scans,
+both stable-proof passes, boot/source/manifest/current-reservation and expected-proof checks
+must remain. This is a proposed proof-policy change, not existing authorization or a guaranteed
+repair of the historical event. Globally skipping dead states or unknown groups is rejected.
+
+Such a change is outside the earlier passive diagnostic and parser/five-digest approval. It would
+require exact production/focused-test scope, independent safety review, affected observer source
+hash and fence-map requalification, controlled native proof and fresh exact-candidate acceptance.
+Parent recomputation confirms the verifier, shared identity and observation helper are absent
+from every one of the **15** reviewed source-contract inventories; existing CARE pins still match
+and no further CARE refresh is implicated by those files. That does not preserve unrelated
+candidate, native-profile, source-ownership or observation evidence automatically.
+
+All unblocked diagnosis, read-only acceptance and evidence preservation are complete. No
+production, test, observer schema, pin, timeout or transport change has been applied. The project
+pauses for the separate Owner decision on native-absence policy or evidence-only scope; full CI
+and the local commit remain owed but blocked, and every unrelated hold remains binding.
+
+### Owner approval of the bounded native-disappearance repair
+
+The Owner selects **Approve bounded guard repair**, ending only the native-policy decision pause.
+Shared identity acceptance must remain strict. Only an exactly validated terminal teardown shape
+may trigger one fixed same-PID confirmation, never for a protected PID. Only genuine `ENOENT` or
+`ESRCH` may permit continuation; returned identities, persistent anomalies, malformed data,
+unknown/live states and permission/I/O errors still refuse. Complete protected-PID and group
+checks and both stable-proof passes remain required.
+
+The approved scope is the native verifier, narrowly required shape classification, focused
+adversarial tests and affected observer hash/fence bindings. Independent safety review,
+controlled native qualification and the already-authorized **43-command** gate remain required
+before one local commit. Existing CARE pins must remain unchanged. If the exact shape or safety
+cannot be established, retain the refusal and return for a decision rather than expanding scope.
+
+The integration owner preserves source/test/contract before-files and requests a finite
+implementation contract before assigning disjoint production and test writers. The repair must
+reuse the existing proof and verification paths, not introduce another recovery engine,
+transport, runner mode or unbounded retry mechanism. The historical omitted group token remains
+unknown. This approval grants no live recovery, publication, master merge, deployment, activation,
+live-data operation, service/writer pause, shared cleanup, user-configuration or item **3** authority.
+
+### Frozen production repair and independent safety review
+
+The two-file production implementation preserves the original single proc read, ordinary identity
+predicate, returned fields, read Error object and parse-error messages. Only actual read exceptions
+and exact terminal parse failures can mint private weakly held witnesses. The closed consuming
+helper is one-shot and PID-bound, inspects no caller Error properties, and invalidates abandoned
+eligibility on the next identity invocation, including invalid input. Native absence requires a
+non-Proxy native Error with an own data errno. No raw proc text or public Error metadata is added.
+
+The guard keeps the complete supervisor/owner/group/coordinator protected set and requires branded
+absence. At most one non-protected exact terminal candidate can receive one confirmation, followed
+by a fresh strict boot/protected-PID/group scan with no second accommodation. Persistent anomalies,
+returned values, reappearance and cancellation still refuse. Parent byte comparison verifies the
+entire suffix from proof construction through stable and transferred proof fences and exports is
+unchanged, including both absence calls and all three manifest captures.
+
+Parent static reconciliation catches and corrects an initial numeric-field signedness table before
+qualification: kernel-emitted unsigned time/RSS counters cannot select the terminal profile when
+negative, while signed child-guest time retains its proper range. The final field table is checked
+against upstream Linux 7.0 emission, not a second self-consistent production-generated fixture.
+The frozen identity source SHA-256 is
+`121a28c503e255cf79f480793cb91922cf18e379c93b2d46ea9dd1457a72e214`; the native verifier SHA-256 is
+`4f212c413dd02b2df652d9db187495252d573342b5bfc1893e188d6a3885c629`.
+
+An independent security reviewer approves those exact source hashes with no material or follow-up
+findings, conditional on test reconciliation, observer requalification and runtime acceptance.
+The reviewer is read-only and did not implement or design the repair. Its subprocess tool is denied
+by policy; parent independently executes both syntax checks, actual effective repository ESLint,
+whitespace and the production-only complexity gate, all exit **0**, and verifies frozen bytes and
+the unchanged proof suffix. This is source-level safety approval, not passing native behavior.
+
+The deterministic/adversarial test writer remains active with disjoint ownership. A read-only audit
+maps observer hash and fence bindings against the frozen verifier before a separate binding update.
+The controlled six-file qualifier is prepared from the already reviewed runner, with only selected
+files, critical public-native case identity and diagnostic purpose changed. No runtime, candidate
+capture or full-CI retry occurs under active writers; exact counts are frozen only after their
+artifacts settle. Existing CARE pins and all operational holds remain unchanged.
+
+### Reconciled test matrix, observer bindings and first focused execution
+
+The test lane preserves all **17** original supervision and **8** original proof declaration
+bodies, including assertions and timers, verified by parent Acorn comparison. Independent
+proc-stat input construction, exact selector/64-bit boundaries, native-error provenance,
+one-shot/stale/forged witnesses and current/transferred proof controls are added. Default-off
+fixture roles use a genuine separate registered process group and coordinator, with actual
+ready/close events and reaping before binding rather than forged sealed inventories.
+
+The observer now pins the reviewed verifier hash and exact source lines. New mixed proc-entry
+and membership/reappearance branches receive truthful combined fixed labels, not more specific
+causes the line cannot prove. Unmapped pre-read, confirmation and reappearance fences remain
+unclassified without stale proc metadata. Historical version-1 labels remain readable only as
+non-authorizing projections. Parent comparison verifies that only binding constants, source-line
+mapping and the explicitly narrowed producer classification predicate change: all observation
+keys, budgets, sequence, completeness, pass-through and privacy logic remain. The actual retained
+`e28f3dd6` record round-trips through the new projector without inventing its missing raw value.
+
+Independent final security review approves the frozen production, test and binding matrix with
+no material findings, conditional on execution. Parent independently verifies reviewed hashes,
+syntax and effective lint without new findings; two new test-only const findings are corrected.
+Static case inventory independently resolves all **210** selected cases: supervision **97**,
+proof **40**, observation **30**, native recovery **6**, public native **16**, evidence **21**.
+The critical public positive is uniquely bound to its exact file and full name. Inventory is not
+runtime evidence.
+
+The first parent focused execution returns **133 passing and 4 failing cases** across the two
+supervision/proof suites, exit **1**, in **28.245 s**. The unchanged observer selection separately
+passes **30 / 30**, exit **0**, in **0.905 s**. All **159** source files, modes, sizes, index,
+HEAD and base remain exact during both runs, and failed logs/source copies remain retained.
+The four failures are fixture expectations, not accepted evidence of production failure:
+
+- The all-double-space stat input is incorrectly expected to pass ordinary identity. A parent
+  pure control executes the actual preserved old identity function and current identity against
+  identical input: both reject with the original message after one read, without terminal
+  eligibility. The new test must retain that existing rejection.
+- A native filesystem Error is not an instance of Jest's realm-local Error constructor.
+  The correction checks native Error identity through `util.types`, retaining identical-object,
+  errno, single-read and one-shot witness assertions; no VM intrinsic or production rule changes.
+- Both transferred positive cases return the expected proof, then fail a strict-only boot count.
+  Their two authentic journal-status scans each inspect two records, adding four boot reads and
+  two predecessor-owner stat reads. Exact total expectations must include those outer fences,
+  not relax, skip or remove the inner three-scan and confirming-read checks.
+
+The cheap structural barrier otherwise passes complexity, architecture, test hygiene, size,
+documentation budgets and project metadata. Dead-code analysis identifies exactly two unused
+exports in the new input serializer; they are removed from its export list without removing
+their internally used implementations or weakening a baseline. These bounded test-only
+corrections are in progress. Frozen production and observer behavior remain unchanged; reuse the
+valid observer result, rerun affected focused cases, reconcile the mechanical review delta and
+qualify the complete controlled cohort before any fresh full-CI attempt or local commit.
+
+### Corrected focused acceptance and final native-cohort readiness
+
+The exact test-only correction is independently reviewed and approved: original spacing rejection
+is retained, the real native Error is checked across realms without losing object-identity or
+single-read checks, transferred counters include the two authentic two-record journal-status
+fences, and only the two unused serializer exports are removed. Internal serializer bodies,
+production code, observer behavior, native fixture and all original tests/timers remain unchanged.
+
+Parent reruns the affected two-file selection: **137 / 137 cases pass**, exit **0**, in
+**25.638 s**, with all **159** source files, modes, sizes, index, HEAD and base unchanged.
+The unchanged **30-case** observer pass remains valid evidence and is not needlessly rerun.
+Dead-code checking now has **0 findings**, with no baseline waiver. All failed focused logs and
+the exact pre-correction sources are preserved.
+
+Final corrected supervision-test SHA-256 is
+`89c23d4163048ea8239693952768b5395af56515a71bcc3c141faa9004c95ab5`, proof-test SHA-256 is
+`172ccb0f0b684e8652749078bb47108055f62f7c0e30b5dfc6905b138ee970e0`, and serializer SHA-256 is
+`0abf68def1a905b66873aad51e9408b6a904f9905085cc0622034fd67e8ba3b9`.
+The reviewed production hashes and exact CARE metadata remain unchanged. Freeze the complete
+candidate and require all **210** predeclared cases through the real controlled snapshot,
+qualified runtime/dependencies and Python binding, unchanged coverage/concurrency/native limits,
+critical public-positive execution and positively known cleanup. These focused results still
+publish neither a full-gate receipt nor operational authority.
+
+### Controlled native qualification and final full-gate readiness
+
+The final six-file controlled qualification on tree
+`d38d365f7d9850d32c828509efb8b81a2967b653` passes **210 / 210 cases**, with **0 failures or
+skipped cases**, exit **0**, in **161.942 s**. Per-file counts match the predeclared
+**97 / 40 / 30 / 6 / 16 / 21** inventory. The critical real public-CLI/native positive executes
+and passes in **9.408 s**, not merely as a selected or skipped declaration. All case durations
+are present and occurrence identities are unique.
+
+The qualified runtime, copied source/dependencies, actual Python binding, checkout-local scratch,
+Babel provider, four workers, seed **42** and exact **754-entry** expanded coverage map remain.
+Parent verification confirms every **159** source file, mode, size, index, HEAD, base and private
+controller byte unchanged throughout the run. Owned groups settle, snapshot source/dependency
+verification succeeds and the successful owned snapshot is cleaned. Independent source, matrix,
+binding and finite correction reviews remain valid; no production or assertion change follows
+those reviews. Existing CARE metadata is unchanged.
+
+Two earlier disposable-controller attempts remain failed evidence, not product failures or
+acceptance. The first retains no usable case summary because its inherited private projector
+could not accept more than **200** rows. The next records all **210** tests passing but its
+name-only IDs collide for two pre-existing same-title parameter cases. Both failed records and
+snapshots remain preserved. The final controller derives its exact bound from the declared
+inventory and gives only the statically verified pair distinct occurrence identities; unexpected,
+missing or excess repetitions still refuse. Pure preflights reject extra/omitted/failed cases and
+a missing critical positive. Product source, test titles, assertions, coverage and native limits
+are not changed to repair private evidence accounting, and cleanup is not waived.
+
+All scoped native-repair implementation and qualification prerequisites are complete. Preserve
+the frozen reviewed code, source worktrees, six dirty handoff edits, primary splash, rebase backup
+and every failure. Update only factual readiness before final candidate freeze, then require
+fresh **43-command** acceptance, all four visual inventories, unchanged coverage policy, exact
+receipt identity and clean unlocked terminal state before the single authorized local commit.
+Record actual acceptance and commit facts outside the candidate they certify. Publication,
+master merge, deployment, admission activation, live-data/service operations, shared cleanup,
+user-config changes and excluded item **3** remain held.
+
+## Browser-boundary test corrections after the passive probe
+
+No product or host change is justified by the retained evidence. The bounded follow-up changes
+only `first-paint.spec.js` and `ui-idle-return.spec.js`; parent checks place both outside every
+one of the **15** reviewed source-contract inventories and preserve all current CARE bindings.
+The original temporary shared observer remains removed and its fixture remains byte-restored.
+
+### Same-document first-paint failure measurement
+
+The module-abort case now records a real, trusted `#app-module` resource-error event and the
+actual failed splash/body-ready DOM transition on the same document's performance clock. The
+page-local observer targets only those known attributes, not the document's SVG/parser subtree.
+Missing events or mutations, invalid pending state, non-finite times, a hidden failed splash or
+an untrusted event refuse. The **<1,400 ms** failure-handoff bound remains, along with the
+**at least 1,500 ms** normal-success negative control, unchanged route/abort barriers, ten-second
+visible-alert liveness check, retry button, opacity and header-visibility assertions. The old
+Node abort-to-alert elapsed value remains separately labelled diagnostic data, not a browser
+handoff clock or an explanation of the historical delay.
+
+Parent Acorn comparison preserves the other three complete case bodies, all four titles,
+top-level constants and original route callback. Independent semantic review approves the exact
+test hash `51c45fd22f26ce41a9d43d357a6a2923f66ec26779be4049d81dcd77b4275b4d`, conditional on runtime.
+A parent synthetic-DOM control executes the actual recorder, projection, assertion block and
+inline production failsafe: normal failure is accepted, an in-memory **1,500 ms** delayed-failure
+mutant is rejected by the unchanged bound, and missing/untrusted events, unavailable observation
+and an already-failed precondition all refuse. No tracked product or test mutation is used for
+those controls, and they do not substitute for real browser visibility and event verification.
+
+### Paused trusted-activity clock reference
+
+The installed Playwright **1.61.1** injected clock is present in its bundled source. Parent and
+read-only research verify that each automatic `Date.now()` synchronizes elapsed real time; two
+document listeners for one trusted key may therefore read different milliseconds. A controlled
+source-level example using the actual app bind function and decoded clock methods produces a
+**2 ms** app/test reference difference: nominal test equality is already **43,200,002 ms** idle
+for the app. This proves an admissible counterexample, not the historical failure's exact cause.
+Pausing before the key removes that skew; an in-memory `>=` product-comparison mutant still fails
+the exact-equality expectation. Production retains its strict **>12 hours** rule unchanged.
+
+Both existing idle cases now pause at a safely future point before real trusted Tab input, assert
+the actual event and page clock, and dispatch focus with before/after time samples in one page
+evaluation at exact equality. All original **1,000 ms** negative drains, the **1,500 ms** blocker-
+cancellation drain, reload counts and URL/date/query/fragment assertions remain. After the negative
+drain, another genuine trusted Tab establishes a fresh observed epoch for a literal **one
+millisecond over** positive check; the old sequence otherwise observed **1,001 ms** over its
+earlier epoch. No backwards time, Date-only fixed-time override, private app timestamp mutation,
+extra page, arbitrary sleep, retry or framework-timeout change is introduced.
+
+Parent syntax, effective Node/browser lint, whitespace and assertion audits pass. Both titles,
+setup helpers and the twelve-hour constant remain; all old functional assertions are preserved
+or strengthened, and original timer-drain counts match. The idle test hash is
+`ada55b6ae79c2b3e428db77506bcbb579af36bafe3cff9a988d361b0a43dcead`. Tiny closed scalar diagnostics
+held in the test process survive reload without shared production instrumentation. Independent
+idle review approves that exact hash without material findings, conditional on execution. The
+controlled **six-case** path remains required: all four first-paint declarations
+plus both idle declarations, not a filtered three-case substitute. Four workers, **45,000 ms**,
+retries **0**, repeatEach **1**, exact discovery/run identities, source/tool/Python integrity,
+retention and owned cleanup remain deciding conditions before smoke, all four visual commands and
+the final exact **43-command** acceptance and single local commit. Every separate hold remains.
+
+### Six-case browser-boundary acceptance
+
+The qualified two-file cohort on tree `77307e55bc52caecfc185383eb37df918781043e` passes all
+**six cases / zero skipped, failed or flaky cases**, exit **0**, in **68.734 s**. Discovery and
+execution agree on the exact four first-paint and two idle identities. The prescribed four
+workers, **45,000 ms** framework limit, retries **0** and repeatEach **1** are verified, not inferred.
+
+The real trusted module error reaches the observed failed DOM state in approximately **0.1 ms**
+on the same browser clock, below the unchanged **1,400 ms** bound. The normal-success **1,500 ms**
+control executes and passes. The separate Node abort-to-alert diagnostic is **246 ms** and is not
+used as the app-handoff clock or a claim about the historical delay.
+
+Both idle journeys capture trusted activity at the paused reference, exact **43,200,000 ms**
+equality with the date retained, the full original negative drains, and an exact **43,200,001 ms**
+eligible return after the renewed trusted epoch. The blocker journey also verifies its complete
+**1,500 ms** cancellation drain. Each reloads once, and the original query/fragment-preservation
+assertions pass. The three closed scalar diagnostic attachments survive reload in retained raw
+output; all retention files and hashes are checked, totalling **255,748 bytes**.
+
+All **162** source files, modes, sizes, index, HEAD, base and controller bytes remain exact during
+execution. Logs and owned groups settle, copied-source/dependency integrity verifies, and the
+successful snapshot is cleaned. Independent semantic reviews and source-level refusal controls
+remain valid. No product, host, baseline, tolerance, retry or operational rule changes are made.
+The historical module-network waves remain unattributed; this scoped success does not erase the
+failed full run or publish a full receipt. Continue with the four canonical visual inventories,
+then the exact **43-command** candidate run, including the complete smoke corpus, before the one
+authorized local commit. Every separate publication, deployment, activation and live-operation hold
+remains binding.
+
+### Final probe-free browser and visual readiness
+
+On tree `eec877d22716b2e8e7b119dc754e029d57307a84`, all four canonical visual commands pass
+with **49 registered and executed cases / 280 comparisons**, exit **0**, in **508.040 s**.
+Per-command inventories are **29 / 214**, **1 / 6**, **6 / 12** and **13 / 48** cases/comparisons.
+Parent validates the exact native JSON hashes, file ownership/modes and complete current registry:
+no failed, missing, duplicate, unknown or malformed comparisons. No baseline, tolerance, image,
+product or reporter change is introduced. The reused private runner's known expected-role label
+is corrected to the actual `visual-full` reporter contract before execution; its validator still
+uses the native `visual` mode and all failure/complete-inventory checks remain. Pure refusal
+controls and independent review cover that one private-literal change.
+
+The subsequent probe-free replay of the five original failure files passes **58 / 58 cases**,
+zero skipped, failed or flaky cases, exit **0**, in **277.336 s**, on the identical tree.
+Discovery and execution again agree on **34 / 4 / 7 / 11 / 2** identities with four workers,
+**45,000 ms**, retries **0** and repeatEach **1**. The first-paint error-to-failed-DOM interval
+is approximately **0.2 ms**; its separate Node abort-to-alert diagnostic is **833 ms**. Both idle
+journeys again capture exact **43,200,000 ms** negative and **43,200,001 ms** positive boundaries,
+trusted paused activity, retained timer drains and one reload. The normal-success minimum and
+all original failed-shell, URL and lifecycle assertions execute and pass.
+
+Both invocations preserve every **162** source file, full mode, size, index, HEAD, base and
+controller byte. Owned logs and groups settle, copied-source/dependency integrity verifies,
+and successful snapshots are cleaned. Native visual inventories and browser raw list/run/log,
+plus the three local timing attachments, remain privately hash-verified; no shared temporary
+observer is reintroduced. All independent reviews, strict refusal controls and static gates remain
+valid because only factual ledger/index readiness changes after qualification.
+
+The historical `ERR_NETWORK_CHANGED` waves remain unattributed; these passes are not a host fix,
+historical-causality claim or replacement receipt. Original source worktrees, six dirty handoff
+edits, primary splash, rebase backup and all failed evidence remain. Freeze final factual readiness
+once more, then require the actual unchanged **43-command** full gate: complete smoke corpus,
+fresh strict/expanded coverage, all four visual inventories, source/tool/environment/base/boot-bound
+receipt and clean unlocked terminal state. Only that acceptance permits the single local commit.
+Record actual acceptance and commit facts outside the source they certify. Publication, master
+merge, deployment, admission activation, live-data/service operations, shared cleanup, user-config
+changes and excluded item **3** remain held.

@@ -26,6 +26,7 @@ const { repository } = require('./source-state');
 const { checkReleaseAvailability: defaultCheckReleaseAvailability, readGateSnapshots,
   sameGateBytes, verifyGateSnapshots, makeGit } = require('./admin-acceptance-private');
 const { DUAL_IMAGE_REPOSITORIES } = require('../../lib/services/release-ledger');
+const { createAdmissionCaptureMetrics } = require('../local-ci/capture-metrics');
 
 const MAX_ADMIN_LIFETIME_MS = 3600000;
 const MAX_ROOT_LIFETIME_MS = 86400000;
@@ -41,6 +42,22 @@ function fail(message) {
 
 function checkCancelled(signal) {
   if (signal?.aborted) fail('Administrative validation cancelled.');
+}
+
+function captureCandidateOptions(capture, cwd, metricsClock) {
+  const request = { cwd };
+  if (capture === defaultCaptureCandidate && metricsClock !== undefined) request.metricsClock = metricsClock;
+  return request;
+}
+
+function captureAdminCandidate(context, phase) {
+  return context.captureMetrics.measureAsync(phase, () => context.captureCandidateImpl(
+    captureCandidateOptions(context.captureCandidateImpl, context.cwd, context.metricsClock)));
+}
+
+function captureAdminCandidateSynchronously(context, phase) {
+  return context.captureMetrics.measureSync(phase, () => captureSynchronously(
+    context.captureCandidateImpl, context.cwd, context.metricsClock));
 }
 
 function clockValue(now) {
@@ -318,6 +335,8 @@ async function validateAdminCandidate(options = {}) {
     readHistoricalMergeProofImpl: options.readHistoricalMergeProofImpl || defaultReadHistoricalMergeProof,
     checkAvailabilityImpl: options.checkAvailabilityImpl || defaultCheckReleaseAvailability,
     now: options.now || (() => Date.now()),
+    metricsClock: options.metricsClock,
+    captureMetrics: createAdmissionCaptureMetrics('admission', { clock: options.metricsClock }),
     bootIdImpl: options.bootIdImpl || defaultBootId,
     uuidImpl: options.uuidImpl || (() => crypto.randomUUID()),
     predecessorOperationId: options.predecessorOperationId || null,
@@ -347,7 +366,7 @@ async function validateAdminCandidate(options = {}) {
     context.initialGate = readGateSnapshots({ store: context.store, gitDir: context.gitDir });
     assertRootWindow({ anchor: context.anchor, snapshots: context.initialGate,
       boot: context.boot, time: context.startedAt });
-    context.initialCandidate = await context.captureCandidateImpl({ cwd });
+    context.initialCandidate = await captureAdminCandidate(context, 'initialCandidate');
     checkCancelled(context.signal);
     if (context.scratchParent) validateScratchParent(context.scratchParent, {
       cwd, candidate: context.initialCandidate, requiredBytes: 0
@@ -454,7 +473,7 @@ async function cleanKnownSnapshotOnFailure(context, error) {
 async function publishCandidateEvidence(context, report) {
   const { cwd, anchor, initialCandidate, acceptanceClass } = context;
   checkCancelled(context.signal);
-  const observedCandidate = await context.captureCandidateImpl({ cwd });
+  const observedCandidate = await captureAdminCandidate(context, 'publicationCandidate');
   if (!compareCandidate(initialCandidate, observedCandidate)) fail('Qualified origin candidate drifted during profile execution.');
   assertCandidateComponents(observedCandidate, anchor);
   const observedAt = clockValue(context.now);
@@ -469,7 +488,7 @@ async function publishCandidateEvidence(context, report) {
   assertCandidateState({ git: context.git, cwd, candidate: observedCandidate, expectedBase: context.expectedBase });
   verifyContextPredecessor(context);
   checkCancelled(context.signal);
-  const lastCandidate = captureSynchronously(context.captureCandidateImpl, cwd);
+  const lastCandidate = captureAdminCandidateSynchronously(context, 'evidenceFenceCandidate');
   if (!compareCandidate(initialCandidate, lastCandidate)) fail('Qualified candidate changed at the evidence issue fence.');
   assertCandidateComponents(lastCandidate, anchor);
   const endedAt = clockValue(context.now);
@@ -480,7 +499,8 @@ async function publishCandidateEvidence(context, report) {
   assertCandidateState({ git: context.git, cwd, candidate: lastCandidate, expectedBase: context.expectedBase });
   verifyContextPredecessor(context);
   checkCancelled(context.signal);
-  return writeEvidence(context, report, lastCandidate, finalAvailability, endedAt);
+  return { ...writeEvidence(context, report, lastCandidate, finalAvailability, endedAt),
+    captureMetrics: context.captureMetrics.snapshot() };
 }
 
 function verifyContextPredecessor(context) {
@@ -548,8 +568,8 @@ function releaseGateLock(state) {
   }
 }
 
-function captureSynchronously(capture, cwd) {
-  const candidate = capture({ cwd });
+function captureSynchronously(capture, cwd, metricsClock) {
+  const candidate = capture(captureCandidateOptions(capture, cwd, metricsClock));
   if (candidate && typeof candidate.then === 'function') fail('Final candidate capture must be synchronous.');
   return candidate;
 }
@@ -605,6 +625,7 @@ function verifyAdminAcceptance(options = {}) {
     bootIdImpl = defaultBootId, receiptStoreImpl = defaultReceiptStore,
     createSourceJournalImpl = defaultCreateSourceJournal, signal
   } = options;
+  const captureMetrics = createAdmissionCaptureMetrics('verification', { clock: options.metricsClock });
   checkCancelled(signal);
   if (!candidate || !HASH_64.test(evidenceId || '')) fail('A locally captured candidate and evidence ID are required.');
   const git = makeGit(cwd, gitImpl);
@@ -621,7 +642,8 @@ function verifyAdminAcceptance(options = {}) {
     assertOriginPaths({ cwd, gitDir, commonDir, anchor, git });
     const snapshots = readGateSnapshots({ store, gitDir });
     assertRootWindow({ anchor, snapshots, boot: firstBoot, time: firstAt });
-    const freshCandidate = captureSynchronously(captureCandidateImpl, cwd);
+    const freshCandidate = captureMetrics.measureSync('freshCandidate', () =>
+      captureSynchronously(captureCandidateImpl, cwd, options.metricsClock));
     assertSameQualifiedCandidate(candidate, freshCandidate);
     assertEvidenceCandidate({ evidence, anchor, candidate: freshCandidate, git, cwd });
     let callbackResult;
@@ -633,7 +655,8 @@ function verifyAdminAcceptance(options = {}) {
         fail('Outgoing candidate validation refused administrative acceptance.');
       }
     }
-    const verifiedCandidate = captureSynchronously(captureCandidateImpl, cwd);
+    const verifiedCandidate = captureMetrics.measureSync('outgoingFenceCandidate', () =>
+      captureSynchronously(captureCandidateImpl, cwd, options.metricsClock));
     assertSameQualifiedCandidate(freshCandidate, verifiedCandidate);
     const verifiedEvidence = store.readEvidence(evidenceId);
     const verifiedAnchor = store.readAnchor(anchor.anchorId);
@@ -657,7 +680,8 @@ function verifyAdminAcceptance(options = {}) {
       verifyPredecessorSync({ evidence, anchor, store, journal, git });
     }
     checkCancelled(signal);
-    return { valid: true, evidence, anchor, verifiedCandidate, authority: false };
+    return { valid: true, evidence, anchor, verifiedCandidate, authority: false,
+      captureMetrics: captureMetrics.snapshot() };
   } finally {
     unlock();
   }

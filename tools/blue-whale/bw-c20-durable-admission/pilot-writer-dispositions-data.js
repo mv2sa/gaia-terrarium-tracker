@@ -295,21 +295,21 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: '6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4',
-    careContractDigest: 'e7cb6752191077cb0ca13d1fd586a9e3ee8129ffbc46da29fdff93f21dc1ce58' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
+    careContractDigest: '96bcbf95267f0b7785788b1f729c247eb33c8d5b0a58da36f96283c64e526045' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
   },
   v8: {
     contractVersion: 8,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: '6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4',
-    careContractDigest: 'd9ef9b331607e6ff9967be0df22dc737c4dd26f0e8480c99f06b245023904149' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
+    careContractDigest: '6943bdf3a7f9c28aa227b14eb358b635785ee722770809410a31dfe43dbb717e' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
   },
   v9: {
     contractVersion: 9,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: '6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4',
-    careContractDigest: '8ce1ff639e1e29d10c07442ad49c27b00c7b6a6a2cb9ab5a95c8f9fa5e2b11cf' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
+    careContractDigest: '9bf1f5b84f8f4a31655874e72bdbab3ddb2407f94e1556f9feaac4e5347fca31' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
   },
   v10: {
     contractVersion: 10,
@@ -317,14 +317,14 @@ const EXPECTED_REVIEWED_DIGEST_TUPLES = Object.freeze({
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: '6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4',
     continuityContractDigest: 'b7b4590552915ba7aa160db9958f9ac5afd937f01ae60ba54193d0da4a16dc1b',
-    careContractDigest: 'f7bb960a020d4afa3a38c839d425ac64c2356b49f1a5d5e4e233f8cd844315e0' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
+    careContractDigest: '7e81e110d1f2b13d0b3365eea08a3cdc33ea4f7984982816edd54c199c75e53f' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
   },
   v11_weight_preference: {
     contractVersion: 11,
     projectionContractDigest: 'd0a14cb47bc525e3ba3d602d1df103a3c09785e7abfb386ae97074adabcfe917',
     ledgerContractDigest: '5e452fd236cb85e1e705191891ce986da074f5f451aece3c7f534b804b04e6fc',
     writersContractDigest: '6e189f308b20dd656683d508ef94b36b3197b8384fb59e95e76277df769014f4',
-    careContractDigest: '0eaf6eb0494c07967421df61b034da2485da5285bad2a98618423ce5cf16dc29' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
+    careContractDigest: '4bb8a63c825f89f5eac4625e0cc99abc782662d719d8f68b5196d4303aab9d9f' // reviewed UI source-closure transition only; no care writer/workflow or native-admission qualification
   }
 });
 

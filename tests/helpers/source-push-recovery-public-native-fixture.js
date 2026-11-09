@@ -7,6 +7,9 @@ const os = require('os');
 const { execFileSync, fork } = require('child_process');
 const { waitForChildClose } = require('./delivery-waits');
 const { sourceResultDiagnostic, readRecoveryFailure, projectRecoveryFailure } = require('./source-push-recovery-failure-diagnostic');
+const { verifyCurrentPushTerminationWithObservation, createNativeVerifierObservationDirectory,
+  readNativeVerifierDiagnostics, createNativeVerifierDiagnosticEmitter, NATIVE_STACK_BOOTSTRAP_SOURCE } =
+  require('./source-push-recovery-native-observation-transport');
 const { DEADLINE, raceWithDeadline, createPrivateSocketDirectory, assertSocketPath, createEffectBarrier,
   createAuthorizationBarrierServer } = require('./source-push-recovery-public-native-sockets');
 
@@ -69,7 +72,9 @@ function copySource(checkout) {
   if (fs.existsSync(path.join(targetHooks, '_'))) throw new Error('Caller-generated Husky shims were copied into the fixture.');
   const helperDir = path.join(checkout, 'tests/helpers');
   privateDirectory(helperDir);
-  for (const name of ['delivery-waits.js', 'source-push-recovery-native-proof-fixture.js', 'source-push-recovery-failure-diagnostic.js']) {
+  for (const name of ['delivery-waits.js', 'source-push-recovery-native-proof-fixture.js',
+    'source-push-recovery-failure-diagnostic.js', 'source-push-recovery-native-observation.js',
+    'source-push-recovery-native-observation-transport.js']) {
     const target = path.join(helperDir, name);
     fs.copyFileSync(path.join(projectRoot, 'tests/helpers', name), target);
     fs.chmodSync(target, 0o600);
@@ -102,7 +107,7 @@ function provisionOwnedHuskyWiring(checkout) {
 }
 
 function workerBootstrap(configPath) {
-  return `'use strict';
+  return `${NATIVE_STACK_BOOTSTRAP_SOURCE}
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -218,22 +223,15 @@ function installCrashCuts() {
 }
 installCrashCuts();
 const evidence = require('./source-supervision-evidence');
-const verifyCurrent = evidence.verifyCurrentPushTermination;
-evidence.verifyCurrentPushTermination = input => {
-  const state = config();
-  if (state.observeNativeProof !== true) return verifyCurrent(input);
-  state.nativeCurrentProofCalls = (state.nativeCurrentProofCalls || 0) + 1;
-  try {
-    const result = verifyCurrent(input);
-    state.nativeCurrentProofPasses = (state.nativeCurrentProofPasses || 0) + 1;
-    fs.writeFileSync(configPath, JSON.stringify(state), { mode: 0o600 });
-    return result;
-  } catch (error) {
-    state.nativeCurrentProofRefusals = (state.nativeCurrentProofRefusals || 0) + 1;
-    fs.writeFileSync(configPath, JSON.stringify(state), { mode: 0o600 });
-    throw error;
-  }
-};
+const supervision = require('../local-ci/delivery-supervision');
+const nativeObservation = require('../../tests/helpers/source-push-recovery-native-observation-transport');
+const nativeObserver = nativeObservation.createNativeVerifierWorkerObserverFromConfig({
+  evidenceModule: evidence, supervisionModule: supervision, initialConfig,
+  observationDirectory: process.env.PROJECT_CLOSEOUT_NATIVE_OBSERVATION_DIR,
+  configPath, nativeStackProvenance
+});
+const verifyCurrent = input => nativeObserver.verifyCurrentPushTermination(input);
+const verifyTransferred = input => nativeObserver.verifyTransferredPushTermination(input);
 function barrier(state, args) {
   return new Promise((resolve, reject) => {
     const socket = net.createConnection(state.barrierSocket);
@@ -308,8 +306,9 @@ installWorker(process, {
     readOnlyReceiptStoreImpl: () => ({ read: () => ({ ...receipt }) }), reusableReceiptImpl: reusable,
     bootIdImpl: () => state.bootId,
     verifyInstalledRepositoryHookImpl: failureRecorder.sync('hook_verification', require('./source-hook').verifyInstalledRepositoryHook),
-    verifyCurrentPushTerminationImpl: failureRecorder.sync('predecessor_native_proof', evidence.verifyCurrentPushTermination),
-    verifyTransferredPushTerminationImpl: failureRecorder.sync('transferred_native_proof', evidence.verifyTransferredPushTermination),
+     verifyCurrentPushTerminationImpl: failureRecorder.sync('predecessor_native_proof', verifyCurrent),
+     verifyTransferredPushTerminationImpl: failureRecorder.sync('transferred_native_proof', input =>
+       nativeObserver.verifyTransferredPushTermination(input)),
     verifyHookWitnessImpl(input) {
       const result = failureRecorder.sync('witness_verification', require('./source-hook').verifyHookWitness)(input);
       stopAt('witness-before-postcondition');
@@ -414,6 +413,7 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
   const hookWitness = path.join(outer, 'hook-witness.json');
   const workerRecords = path.join(outer, 'workers');
   for (const directory of [checkout, inputs, output, xdgConfigHome, workerRecords]) privateDirectory(directory);
+  const emitNativeVerifierDiagnostics = createNativeVerifierDiagnosticEmitter(workerRecords);
   const hookSetup = copySource(checkout);
   const workerPath = path.join(checkout, 'scripts/delivery/cli-worker.js');
   fs.copyFileSync(workerPath, path.join(path.dirname(workerPath), 'cli-worker-core.js'));
@@ -421,6 +421,11 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
   const hookPath = path.join(checkout, 'scripts/delivery/delivery-hook-entry.js');
   fs.copyFileSync(hookPath, path.join(path.dirname(hookPath), 'delivery-hook-entry-core.js'));
   writePrivate(hookPath, Buffer.from(hookBootstrap(configPath)));
+  const verifierSourcePath = path.join(checkout, 'scripts/delivery/source-supervision-evidence.js');
+  const verifierSourceSha256 = hash(fs.readFileSync(verifierSourcePath));
+  if (verifierSourceSha256 !== hash(fs.readFileSync(path.join(projectRoot, 'scripts/delivery/source-supervision-evidence.js')))) {
+    throw new Error('Cloned native verifier source differs from its test origin.');
+  }
 
   execFileSync('/usr/bin/git', ['init', '-q', '--bare', '--initial-branch=master', bareRemote], { cwd: outer, env: gitEnv });
   execFileSync('/usr/bin/git', ['init', '-q', '--initial-branch=master'], { cwd: checkout, env: gitEnv });
@@ -473,18 +478,21 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     sourceDigest: hash('synthetic source digest'), policyDigest: hash('synthetic policy digest') };
   const receipt = { version: 1, status: 'passed', runId: acceptance.runId, bootId,
     fingerprint: acceptance.fingerprint, candidateTree: tree, comparisonBase: baseOid };
-
   const predecessorRequestId = crypto.randomBytes(16).toString('hex');
+  const setupObservationDirectory = createNativeVerifierObservationDirectory(workerRecords, 'fixture-setup');
   const { startNativeProofFixture } = require(path.join(checkout, 'tests/helpers/source-push-recovery-native-proof-fixture'));
   const { waitForChildClose } = require(path.join(checkout, 'tests/helpers/delivery-waits'));
   const { createSourceJournal } = require(path.join(checkout, 'scripts/delivery/source-journal'));
   let predecessorNative, predecessor, proof, supervisorClosing;
+  let nativeRootPids = [], nativeRootIdentities = [];
   let terminationAttempted = false, terminationConfirmed = false, closeRequested = false;
   try {
     predecessorNative = await startNativeProofFixture({ root: checkout, requestId: predecessorRequestId,
       pin: predecessorPin, acceptance: { runId: 'predecessor-run', fingerprint: hash('predecessor receipt'),
         candidateTree: predecessorTree, comparisonBase: baseOid } });
     predecessor = createSourceJournal({ cwd: checkout }).inspectCurrentPush(predecessorNative.operation.operationId);
+    nativeRootPids = [predecessorNative.child.pid, predecessorNative.workerPid]
+      .filter(pid => Number.isSafeInteger(pid) && pid > 1);
     terminationAttempted = true;
     const terminal = await predecessorNative.terminate();
     terminationConfirmed = terminal.cleanup === 'confirmed';
@@ -494,8 +502,14 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     await predecessorNative.close();
     const closed = await supervisorClosing;
     if (closed.code !== 0 || closed.signal) throw new Error('Predecessor native supervisor did not close.');
-    const { verifyCurrentPushTermination } = require(path.join(checkout, 'scripts/delivery/source-supervision-evidence'));
-    proof = verifyCurrentPushTermination({ cwd: checkout, operationId: predecessorNative.operation.operationId });
+    proof = verifyCurrentPushTerminationWithObservation({ checkout,
+      operationId: predecessorNative.operation.operationId, sourceSha256: verifierSourceSha256,
+      recordedRootPids: nativeRootPids, recordedRootIdentities: nativeRootIdentities,
+      observationDirectory: setupObservationDirectory });
+    try {
+      nativeRootIdentities = [proof.proof.supervisor, proof.proof.owner]
+        .map(({ pid, pgid, start }) => ({ pid, pgid, start }));
+    } catch (_) { nativeRootIdentities = []; }
   } catch (error) {
     if (predecessorNative && predecessorNative.child.exitCode === null && predecessorNative.child.signalCode === null) {
       const closing = supervisorClosing || waitForChildClose(predecessorNative.child,
@@ -517,14 +531,15 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
       }
     }
     if (predecessorNative && !terminationConfirmed) {
+      emitNativeVerifierDiagnostics();
       throw new Error('Predecessor native termination remains uncertain; preserving fixture state.');
     }
+    emitNativeVerifierDiagnostics();
     if (predecessorNative && require(path.join(checkout, 'scripts/local-ci/delivery-supervision'))
       .groupAlive(predecessorNative.workerPid)) {
       throw new Error('Owned predecessor process group remained after failed fixture setup cleanup.');
     }
-    fs.rmSync(outer, { recursive: true, force: true });
-    throw error;
+    throw error; // Preserve failed native roots and journals for the fixture owner.
   }
 
   const common = predecessor.journal.common.path;
@@ -560,7 +575,9 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
   const planPath = path.join(output, 'plan.json'), approvalPath = path.join(inputs, 'approval.json');
   const config = { checkout, bare: bareRemote, bareRemote, home, xdgConfigHome, repo,
     owner: 'recovery-owner', pin, candidate, acceptance, receipt, bootId, destinationSha: null,
-    pushAttempts, pushExecuted, hookWitness, workerRecords, barrierSocket: null, authorizationBarrierSocket: null,
+    pushAttempts, pushExecuted, hookWitness, workerRecords, nativeRootPids, nativeRootIdentities,
+    nativeVerifierSourceSha256: verifierSourceSha256,
+    barrierSocket: null, authorizationBarrierSocket: null,
     cutPhase: null, cutFile: null, remoteRequests: [] };
   writePrivate(configPath, Buffer.from(JSON.stringify(config)));
 
@@ -625,8 +642,12 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     const controller = new AbortController();
     const observeFork = (...args) => {
       // Preserve the actual CLI worker fork and options; this only retains its owned handle
-      // so failed test teardown can cancel and await that exact process.
-      const child = fork(...args);
+      // and supplies a private test-only sidecar directory to that exact worker.
+      const observationDirectory = createNativeVerifierObservationDirectory(workerRecords, 'cli-worker');
+      const forwarded = [...args], options = forwarded[2] || {};
+      forwarded[2] = { ...options, env: { ...(options.env || process.env),
+        PROJECT_CLOSEOUT_NATIVE_OBSERVATION_DIR: observationDirectory } };
+      const child = fork(...forwarded);
       ownedWorkers.add(child);
       child.once('spawn', () => {
         try {
@@ -685,6 +706,7 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
         .map(name => readRecoveryFailure(path.join(workerRecords, name)));
     } catch (_) { return [projectRecoveryFailure(null)]; }
   }
+  function nativeFailureDiagnostics() { return readNativeVerifierDiagnostics(workerRecords); }
   function history(intentId) {
     const { createSourceJournal } = require(path.join(checkout, 'scripts/delivery/source-journal'));
     return createSourceJournal({ cwd: checkout }).readPushRecovery(intentId);
@@ -716,41 +738,43 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     catch (_) { return '0'.repeat(head.length); }
   }
   async function cleanup() {
-    const pending = [...activeRecoveries];
-    for (const operation of pending) operation.controller.abort();
-    const pendingSettlement = Promise.allSettled(pending.map(operation => operation.promise));
-    const completed = await raceWithDeadline(pendingSettlement.then(() => true), 10000);
-    if (completed === DEADLINE) {
-      const { identity } = require(path.join(checkout, 'scripts/local-ci/delivery-supervision'));
-      for (const child of [...ownedWorkers]) {
-        if (child.exitCode !== null || child.signalCode !== null) continue;
-        const owned = workerIdentities.get(child);
-        if (!owned || owned.pid !== child.pid) throw new Error('Cannot verify recovery worker identity for teardown.');
-        let current;
-        try { current = identity(child.pid); }
-        catch (error) {
-          if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error;
-        }
-        if (current && (current.pid !== owned.pid || current.start !== owned.start || current.group !== owned.group ||
-            current.parent !== owned.parent || owned.bootId !== bootId)) {
-          throw new Error('Recovery worker identity changed before teardown.');
-        }
-        const recordPath = path.join(workerRecords, `worker-${child.pid}.json`);
-        if (current && fs.existsSync(recordPath)) {
-          const record = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
-          if (record.pid !== owned.pid || record.start !== owned.start || record.group !== owned.group ||
-              record.parent !== owned.parent || record.bootId !== owned.bootId) {
-            throw new Error('Recovery worker record does not match the owned process.');
+    try {
+      const pending = [...activeRecoveries];
+      for (const operation of pending) operation.controller.abort();
+      const pendingSettlement = Promise.allSettled(pending.map(operation => operation.promise));
+      const completed = await raceWithDeadline(pendingSettlement.then(() => true), 10000);
+      if (completed === DEADLINE) {
+        const { identity } = require(path.join(checkout, 'scripts/local-ci/delivery-supervision'));
+        for (const child of [...ownedWorkers]) {
+          if (child.exitCode !== null || child.signalCode !== null) continue;
+          const owned = workerIdentities.get(child);
+          if (!owned || owned.pid !== child.pid) throw new Error('Cannot verify recovery worker identity for teardown.');
+          let current;
+          try { current = identity(child.pid); }
+          catch (error) {
+            if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error;
           }
+          if (current && (current.pid !== owned.pid || current.start !== owned.start || current.group !== owned.group ||
+              current.parent !== owned.parent || owned.bootId !== bootId)) {
+            throw new Error('Recovery worker identity changed before teardown.');
+          }
+          const recordPath = path.join(workerRecords, `worker-${child.pid}.json`);
+          if (current && fs.existsSync(recordPath)) {
+            const record = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+            if (record.pid !== owned.pid || record.start !== owned.start || record.group !== owned.group ||
+                record.parent !== owned.parent || record.bootId !== owned.bootId) {
+              throw new Error('Recovery worker record does not match the owned process.');
+            }
+          }
+          const closed = waitForChildClose(child, { timeoutMs: 10000, message: 'Owned recovery worker did not close.' });
+          if (current) child.kill('SIGKILL');
+          await closed;
         }
-        const closed = waitForChildClose(child, { timeoutMs: 10000, message: 'Owned recovery worker did not close.' });
-        if (current) child.kill('SIGKILL');
-        await closed;
+        const settled = await raceWithDeadline(pendingSettlement.then(() => true), 10000);
+        if (settled === DEADLINE) throw new Error('Recovery operations did not settle after owned-worker cleanup.');
       }
-      const settled = await raceWithDeadline(pendingSettlement.then(() => true), 10000);
-      if (settled === DEADLINE) throw new Error('Recovery operations did not settle after owned-worker cleanup.');
-    }
-    if (ownedWorkers.size) throw new Error('Owned recovery workers remained after teardown.');
+      if (ownedWorkers.size) throw new Error('Owned recovery workers remained after teardown.');
+    } finally { emitNativeVerifierDiagnostics(); }
     restore();
     fs.rmSync(outer, { recursive: true, force: true });
   }
@@ -761,9 +785,8 @@ async function buildSourcePushRecoveryPublicNativeFixture(socketDirectory) {
     planPath, approvalPath, artifactPath, planningRequests, enter, restore, plan, writeApproval,
     recoveryArgs, recover, createBarrier, attachBarrier, createAuthorizationBarrier,
     attachAuthorizationBarrier, armCut, attempts, executedPush, workerStatus: () => workerStatuses.map(status => ({ ...status })),
-    failureDiagnostics,
+    failureDiagnostics, nativeFailureDiagnostics,
     history, replaceApproval, addDestinationCanary, removePredecessorBinding, observeNativeProof,
     predecessorEvidenceUnchanged, nativeEvidenceSnapshot, oldRefsUnchanged, reservation, destination, cleanup };
 }
-
 module.exports = { createSourcePushRecoveryPublicNativeFixture };

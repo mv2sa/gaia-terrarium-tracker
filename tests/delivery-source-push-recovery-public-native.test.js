@@ -33,7 +33,13 @@ function boundedRecoveryFailure(value, intentId, successorHead) {
     reservationOwnedBySuccessor: Boolean(successorId && history?.reservation?.operationId === successorId),
     attempts: value.attempts().length, executedPush: value.executedPush() !== null,
     destinationAdvanced: value.destination() === successorHead,
-    witnessPresent: fs.existsSync(path.join(value.outer, 'hook-witness.json')) };
+    witnessPresent: fs.existsSync(path.join(value.outer, 'hook-witness.json')),
+    nativeVerifier: value.nativeFailureDiagnostics() };
+}
+function emitFailedNativeObservation(value) {
+  try {
+    process.stderr.write(`[native-verifier-failed-test] ${JSON.stringify(value.nativeFailureDiagnostics())}\n`);
+  } catch (_) { /* Diagnostic transport must not mask the primary barrier or cut failure. */ }
 }
 async function fixture() {
   const value = await createSourcePushRecoveryPublicNativeFixture();
@@ -100,6 +106,7 @@ describe('public CLI and native source-push recovery composition', () => {
       let event;
       try { event = await barrier.wait(); }
       catch (error) {
+        emitFailedNativeObservation(value);
         throw new Error(`${error.message} bounded recovery=${JSON.stringify(
           boundedRecoveryFailure(value, plan.intentId, plan.successor.pin.head))}`);
       }
@@ -172,7 +179,9 @@ describe('public CLI and native source-push recovery composition', () => {
       let effect;
       try { effect = await barrier.wait(); }
       catch (error) {
-        throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}`);
+        emitFailedNativeObservation(value);
+        throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}; native verifier=${JSON.stringify(
+          value.nativeFailureDiagnostics())}`);
       }
       expect(effect.kind).toBe('push');
       expect(value.attempts()).toHaveLength(1);
@@ -210,7 +219,9 @@ describe('public CLI and native source-push recovery composition', () => {
       let readers;
       try { readers = await authorization.wait(); }
       catch (error) {
-        throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}`);
+        emitFailedNativeObservation(value);
+        throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}; native verifier=${JSON.stringify(
+          value.nativeFailureDiagnostics())}`);
       }
       expect(readers).toHaveLength(2);
       expect(readers.every(item => item.kind === 'before-guard-authorization' && item.endpoint === 'user')).toBe(true);
@@ -232,8 +243,9 @@ describe('public CLI and native source-push recovery composition', () => {
       let push;
       try { push = await effect.wait(); }
       catch (error) {
+        emitFailedNativeObservation(value);
         throw new Error(`No push event after authorization release: ${error.message}; worker status=${
-          JSON.stringify(value.workerStatus())}`);
+          JSON.stringify(value.workerStatus())}; native verifier=${JSON.stringify(value.nativeFailureDiagnostics())}`);
       }
       expect(push.kind).toBe('push');
       expect(value.attempts()).toHaveLength(1);
@@ -276,12 +288,20 @@ describe('public CLI and native source-push recovery composition', () => {
     if (refusal === 'predecessor-binding-absent') {
       const config = JSON.parse(fs.readFileSync(value.configPath, 'utf8'));
       if (!Number.isSafeInteger(config.nativeCurrentProofCalls)) {
-        throw new Error(`Native proof counter is missing; worker status=${JSON.stringify(value.workerStatus())}`);
+        throw new Error(`Native proof counter is missing; worker status=${JSON.stringify(value.workerStatus())}; native verifier=${
+          JSON.stringify(value.nativeFailureDiagnostics())}`);
       }
       expect(config.nativeCurrentProofCalls).toBeGreaterThan(0);
       expect(config.nativeCurrentProofRefusals).toBeGreaterThan(0);
       expect(value.workerStatus()[0].sourceCategory).toBe('local-state');
       expect(value.failureDiagnostics()).toEqual([{ stage: 'predecessor_native_proof', category: 'unknown', name: 'Error', code: 'unknown' }]);
+      const native = value.nativeFailureDiagnostics();
+      expect(native.captureComplete).toBe(true);
+      expect(native.observations).toEqual(expect.arrayContaining([
+        expect.objectContaining({ context: 'cli-worker', operation: 'verify-current', outcome: 'threw',
+          fence: expect.objectContaining({ function: 'readVerifiedChain', site: 'readVerifiedChain.chain-match', line: 114 }),
+          procObservation: null })
+      ]));
       const originFiles = fs.readdirSync(value.workerRecords).filter(name => name.endsWith('-failure.json'));
       expect(originFiles).toHaveLength(1);
       const originBytes = fs.readFileSync(path.join(value.workerRecords, originFiles[0]));
@@ -306,9 +326,11 @@ describe('public CLI and native source-push recovery composition', () => {
     const pending = value.recover();
     let cut;
     try { cut = await waitForJsonFile(cutFile, { timeoutMs: 20000, message: `Cut ${stage} was not reached.` }); }
-    catch (error) {
+      catch (error) {
+      emitFailedNativeObservation(value);
       throw new Error(`${error.message} worker status=${JSON.stringify(value.workerStatus())}; origin=${
-        JSON.stringify(value.failureDiagnostics())}; recovery=${JSON.stringify(boundedRecoveryFailure(value, plan.intentId, plan.successor.pin.head))}`);
+          JSON.stringify(value.failureDiagnostics())}; recovery=${JSON.stringify(boundedRecoveryFailure(value, plan.intentId,
+            plan.successor.pin.head))}`);
     }
     const intentDirectory = path.join(value.predecessor.journal.registry.path, 'push-recovery-v1', plan.intentId);
     const claim = JSON.parse(fs.readFileSync(path.join(intentDirectory, 'claim.json'), 'utf8'));

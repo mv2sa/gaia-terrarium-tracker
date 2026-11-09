@@ -50,7 +50,8 @@ function snapshotEnvironment(candidate, origin, cwd) {
 function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath }) {
   const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
   const projectCloseoutV2Mode = mode === 'admin-project-closeout-v2';
-  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode && !projectCloseoutV2Mode) {
+  const diagnosticMode = ['diagnostic-native-closeout-v2', 'diagnostic-native-cohort-v1', 'diagnostic-native-companions-v1'].includes(mode);
+  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode && !projectCloseoutV2Mode && !diagnosticMode) {
     throw new Error('Invalid snapshot runner mode.');
   }
   if (!adminMode && !projectCloseoutV2Mode && (adminBinding !== undefined || adminBindingPath !== undefined)) {
@@ -154,6 +155,11 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
         cleanupConfirmed = true;
         if (failure || code !== 0 || signal.aborted) throw failure || new Error('Snapshot runner failed.');
         const result = JSON.parse(output);
+        if (diagnosticMode) {
+          const { validateNativeDiagnosticResult } = require('./native-qualification-profile');
+          validateNativeDiagnosticResult(result, mode);
+          return result;
+        }
         if (!Array.isArray(result.commands) || !result.commands.length || result.commands.some(id => typeof id !== 'string') ||
             new Set(result.commands).size !== result.commands.length) throw new Error('Invalid snapshot command manifest.');
         return result;

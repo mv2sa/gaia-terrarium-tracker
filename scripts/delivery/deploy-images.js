@@ -3,6 +3,7 @@
 const { parseStrictJson, validateImageIndex } = require('../release-ci/verify-dual-image');
 const { verifyImageMetadata } = require('../release-ci/release-source');
 const { fail, hash, imageReference } = require('./deploy-policy');
+const { attachFailureDiagnostic, createFailureDiagnostic, observedFailureStatus } = require('./failure-diagnostic');
 
 function metadata(image) {
   const env = Object.fromEntries((image.Config?.Env || []).map(item => item.split(/=(.*)/s).slice(0, 2)));
@@ -46,7 +47,8 @@ function runtimeIdentity(container, local, expected) {
   }
   return true;
 }
-function createImages(docker) {
+function createImages(docker, failureContext = {}) {
+  const runId = failureContext?.runId;
   async function inspect(spec) {
     imageReference(spec.ref);
     const index = spec.ref.split('@')[1];
@@ -60,16 +62,47 @@ function createImages(docker) {
     const manifest = parseStrictJson(manifestRaw);
     if (manifest.schemaVersion !== 2 || !['application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'].includes(manifest.mediaType) ||
         !/^sha256:[a-f0-9]{64}$/.test(manifest.config?.digest)) fail('DEPLOY_IMAGE');
-    const local = (JSON.parse(await docker(['image', 'inspect', spec.ref])))[0];
-    const [os, architecture] = spec.platform.split('/');
-    if (!local || local.Os !== os || local.Architecture !== architecture ||
-        !(local.RepoDigests || []).includes(spec.ref)) fail('DEPLOY_IMAGE');
-    const found = metadata(local);
-    verifyImageMetadata({ metadata: found, version: spec.version || found.version, revision: spec.revision || found.revision });
-    if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(found.version) || !/^[a-f0-9]{40}$/.test(found.revision)) fail('DEPLOY_IMAGE');
-    const identity = { ref: spec.ref, platform: spec.platform, index, child, config: manifest.config.digest,
-      version: found.version, revision: found.revision, dataFormat: found.appDataFormatVersion };
-    localIdentity(local, identity);
+    let cause = 'unknown';
+    let local, found, identity;
+    try {
+      const inspected = JSON.parse(await docker(['image', 'inspect', spec.ref]));
+      if (Array.isArray(inspected) && inspected.length === 0) {
+        cause = 'local-image-missing';
+        fail('DEPLOY_IMAGE');
+      }
+      if (!Array.isArray(inspected) || !inspected[0]) {
+        cause = 'local-image-identity-invalid';
+        fail('DEPLOY_IMAGE');
+      }
+      cause = 'local-image-identity-invalid';
+      local = inspected[0];
+      const [os, architecture] = spec.platform.split('/');
+      if (local.Os !== os || local.Architecture !== architecture || !(local.RepoDigests || []).includes(spec.ref)) fail('DEPLOY_IMAGE');
+      found = metadata(local);
+      verifyImageMetadata({ metadata: found, version: spec.version || found.version, revision: spec.revision || found.revision });
+      if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(found.version) || !/^[a-f0-9]{40}$/.test(found.revision)) fail('DEPLOY_IMAGE');
+      identity = { ref: spec.ref, platform: spec.platform, index, child, config: manifest.config.digest,
+        version: found.version, revision: found.revision, dataFormat: found.appDataFormatVersion };
+      localIdentity(local, identity);
+    } catch (error) {
+      const status = observedFailureStatus(error);
+      const diagnostic = createFailureDiagnostic({
+        domain: 'image-deployment',
+        stage: 'local-image-inspection',
+        cause,
+        runId,
+        outcome: status.outcome,
+        exitCode: status.exitCode,
+        signal: status.signal,
+        cleanupCertain: false
+      }, { expectedDomain: 'image-deployment', expectedStage: 'local-image-inspection', expectedRunId: runId });
+      if (diagnostic) attachFailureDiagnostic(error, diagnostic, {
+        expectedDomain: 'image-deployment',
+        expectedStage: 'local-image-inspection',
+        expectedRunId: runId
+      });
+      throw error;
+    }
     return identity;
   }
   return { inspect };

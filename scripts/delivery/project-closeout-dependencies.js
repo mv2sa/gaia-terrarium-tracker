@@ -1,9 +1,12 @@
 'use strict';
 
 const path = require('path');
+const crypto = require('crypto');
 const { builtinModules } = require('module');
 const acorn = require('acorn');
 const { domainHash } = require('./project-closeout-store');
+const objectValues = Object.values;
+const arrayIsArray = Array.isArray;
 
 const CHECKER_ROOTS = Object.freeze([
   'scripts/check-project-docs.js',
@@ -165,7 +168,11 @@ function staticSpecifier(node) {
 }
 
 function parseScriptDependencies(source, file = 'checker.js') {
-  const ast = parseAst(source, file), dependencies = [];
+  return dependencyListFromAst(parseAst(source, file));
+}
+
+function dependencyListFromAst(ast) {
+  const dependencies = [];
   const add = (specifier, kind) => {
     if (typeof specifier !== 'string' || !specifier || specifier.includes('\0')) fail('Checker module specifier is malformed.');
     dependencies.push({ specifier, kind });
@@ -210,8 +217,8 @@ function parseScriptDependencies(source, file = 'checker.js') {
           isRequireResolver(node.right) || memberName(node.right) === 'require')) {
       fail('Checker replaces the module loader dynamically.');
     }
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) value.forEach(child => { if (child && typeof child.type === 'string') visit(child); });
+    for (const value of objectValues(node)) {
+      if (arrayIsArray(value)) value.forEach(child => { if (child && typeof child.type === 'string') visit(child); });
       else if (value && typeof value.type === 'string') visit(value);
     }
   }
@@ -233,8 +240,8 @@ function parseGeneratedDependencies(source, ast) {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'Literal' && typeof node.value === 'string') inspectText(node.value);
     if (node.type === 'TemplateElement') inspectText(node.value?.cooked || '');
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) value.forEach(child => { if (child && typeof child.type === 'string') visit(child); });
+    for (const value of objectValues(node)) {
+      if (arrayIsArray(value)) value.forEach(child => { if (child && typeof child.type === 'string') visit(child); });
       else if (value && typeof value.type === 'string') visit(value);
     }
   }
@@ -266,8 +273,8 @@ function findArrayInitializer(ast, name) {
       }
       result = node.init.elements;
     }
-    for (const value of Object.values(node)) {
-      if (Array.isArray(value)) value.forEach(child => { if (child && typeof child.type === 'string') visit(child); });
+    for (const value of objectValues(node)) {
+      if (arrayIsArray(value)) value.forEach(child => { if (child && typeof child.type === 'string') visit(child); });
       else if (value && typeof value.type === 'string') visit(value);
     }
   }
@@ -362,7 +369,52 @@ function generatedEdges(file, source, ast) {
   return inventory.map(item => ({ ...item, kind: 'import' }));
 }
 
+function analyzeCheckerSource(source, file) {
+  const ast = parseAst(source, file);
+  return { dependencies: dependencyListFromAst(ast), generated: generatedEdges(file, source, ast) };
+}
+
+function createCheckerDependencyReader(limits = {}) {
+  const maximum = { entries: 1024, bytes: 4 * 1024 * 1024 };
+  if (!limits || Object.getPrototypeOf(limits) !== Object.prototype ||
+      Reflect.ownKeys(limits).some(key => typeof key !== 'string' || !Object.hasOwn(maximum, key))) {
+    fail('Checker dependency-analysis budget is invalid.');
+  }
+  const budget = Object.fromEntries(Object.entries(maximum).map(([key, cap]) => {
+    const descriptor = Object.getOwnPropertyDescriptor(limits, key);
+    if (descriptor && !Object.hasOwn(descriptor, 'value')) fail('Checker dependency-analysis budget is invalid.');
+    const value = descriptor?.value === undefined ? cap : descriptor.value;
+    if (!Number.isSafeInteger(value) || value < 0 || value > cap) fail('Checker dependency-analysis budget is invalid.');
+    return [key, value];
+  }));
+  const products = new Map();
+  let retainedBytes = 0;
+  const readAnalysis = (source, file) => {
+    const sourceBytes = Buffer.isBuffer(source) ? Buffer.from(source) : null;
+    const text = sourceBytes ? sourceBytes.toString('utf8') : source;
+    if (typeof text !== 'string' || typeof file !== 'string' || !file ||
+        Buffer.from(text, 'utf8').toString('utf8') !== text ||
+        sourceBytes && !Buffer.from(text, 'utf8').equals(sourceBytes)) fail('Checker source is not valid UTF-8.');
+    const key = JSON.stringify([file, crypto.createHash('sha256').update(text, 'utf8').digest('hex')]);
+    if (products.has(key)) return structuredClone(products.get(key));
+    const product = analyzeCheckerSource(text, file);
+    const bytes = Buffer.byteLength(key) + Buffer.byteLength(JSON.stringify(product));
+    if (products.size < budget.entries && retainedBytes + bytes <= budget.bytes) {
+      products.set(key, structuredClone(product)); retainedBytes += bytes;
+    }
+    return structuredClone(product);
+  };
+  return Object.freeze({
+    parseScriptDependencies(source, file = 'checker.js') { return readAnalysis(source, file).dependencies; },
+    deriveCheckerClosure({ git, tree }) { return deriveCheckerClosureWithReader({ git, tree }, readAnalysis); }
+  });
+}
+
 function deriveCheckerClosure({ git, tree }) {
+  return deriveCheckerClosureWithReader({ git, tree }, analyzeCheckerSource);
+}
+
+function deriveCheckerClosureWithReader({ git, tree }, readAnalysis) {
   const manifest = sortedTree(git.nulText(['ls-tree', '-r', '-z', tree]));
   const optionalConfig = readOptionalConfig(manifest);
   const pinned = parsePackageManifests(manifest, git);
@@ -376,8 +428,9 @@ function deriveCheckerClosure({ git, tree }) {
     }
     entries.set(file, { path: file, mode: entry.mode, type: entry.type, oid: entry.oid });
     if (!/\.(?:js|cjs|mjs)$/.test(file)) continue;
-    const source = readBlobText(git, entry), ast = parseAst(source, file);
-    const dependencies = [...parseScriptDependencies(source, file), ...generatedEdges(file, source, ast)];
+    const source = readBlobText(git, entry);
+    const analysis = readAnalysis(source, file);
+    const dependencies = [...analysis.dependencies, ...analysis.generated];
     for (const dependency of dependencies) {
       validateSpecifier(dependency.specifier);
       if (isBuiltin(dependency.specifier)) continue;
@@ -408,5 +461,5 @@ function deriveCheckerClosure({ git, tree }) {
   return { manifest, closure };
 }
 
-module.exports = { CHECKER_ROOTS, parseScriptDependencies, resolveRelativeModule, isBuiltin,
+module.exports = { CHECKER_ROOTS, parseScriptDependencies, createCheckerDependencyReader, resolveRelativeModule, isBuiltin,
   validateExternal, deriveCheckerClosure };

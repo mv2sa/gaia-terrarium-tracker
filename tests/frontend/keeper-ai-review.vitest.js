@@ -44,7 +44,7 @@ beforeEach(() => {
   api = createKeeperApi({ apiPathForTerrarium: (path, scope) => `${path}?terrarium=${encodeURIComponent(scope)}`, fetch: vi.fn(async (url, init) => {
     const path = new URL(url, 'http://localhost').pathname;
     requests.push({ url, ...init, body: init.body ? JSON.parse(init.body) : undefined });
-    if (fail && path.endsWith(fail.path)) return { ok: false, status: fail.status || 400, json: async () => ({ code: fail.code, message: '<script>private raw provider text</script>', rejection: fail.rejection }) };
+    if (fail && path.endsWith(fail.path)) return { ok: false, status: fail.status || 400, json: async () => ({ code: fail.code, message: '<script>private raw provider text</script>', rejection: fail.rejection, preparation: fail.preparation }) };
     if (pending && path.endsWith(pending.path)) {
       const override = await pending.promise;
       if (override) return override;
@@ -94,6 +94,111 @@ async function postTurnStatusGate(followup = false) {
 }
 
 describe('Keeper AI API-wired review', () => {
+  it.each([
+    ['saved_report_changed', 'The saved report changed'],
+    ['saved_report_missing', 'The saved report is no longer available'],
+    ['saved_report_unavailable', 'The saved report could not be read'],
+    ['settings_changed', 'AI settings changed'],
+    ['restore_changed', 'The workspace was restored'],
+    ['workspace_changed', 'The workspace changed'],
+    [undefined, 'could not be matched'],
+    ['PRIVATE_UNSAFE_REASON', 'could not be matched']
+  ])('keeps a preparation %s failure action-local and preserves the custom question, preset and notes choice', async (reason, copy) => {
+    await enterKeeperReview(ctx);
+    fail = { path: '/prepare', status: 409, code: 'SNAPSHOT_MISMATCH', preparation: { reason, private: 'PRIVATE_SENTINEL' } };
+    el('keeper-preset').value = 'custom'; el('keeper-preset').dispatchEvent(new Event('change'));
+    el('keeper-question').value = 'What do the recorded gaps mean?'; el('keeper-include-notes').checked = true;
+    el('keeper-prepare').focus();
+    const pinned = c.snapshot;
+    submit('keeper-prepare-form'); await settle();
+    expect(el('keeper-error').closest('form')).toBe(el('keeper-prepare-form'));
+    expect(el('keeper-error').querySelector('[data-keeper-outcome]').textContent).toBe('Could not prepare review.');
+    expect(el('keeper-error').textContent).toContain(copy);
+    expect(el('keeper-error').textContent).toContain('Nothing was sent to Google.');
+    expect(el('keeper-error').textContent).not.toMatch(/review has ended|expired|private|PRIVATE_/);
+    expect(el('keeper-error').querySelector('details').open).toBe(false);
+    expect(el('keeper-question').value).toBe('What do the recorded gaps mean?');
+    expect(el('keeper-preset').value).toBe('custom');
+    expect(el('keeper-include-notes').checked).toBe(true);
+    expect(el('keeper-custom-field').hidden).toBe(false);
+    expect(el('keeper-prepare').disabled).toBe(false);
+    expect(document.activeElement).toBe(el('keeper-prepare'));
+    expect(ctx.state.keeperReview.prepared).toBeUndefined();
+    expect(el('keeper-manifest').hidden).toBe(true);
+    expect(c.snapshot).toBe(pinned);
+    expect(requests.map(request => request.method)).toEqual(['GET', 'POST']);
+    expect(requests.some(request => request.url.includes('/turn'))).toBe(false);
+    expect(storageSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(['CONTEXT_EXPIRED', 'SNAPSHOT_MISMATCH', 'CONTEXT_CHANGED', 'RESPONSE_INVALID', 'TIMEOUT', 'REQUEST_FAILED'])('labels old-server or transport preparation failure %s without ending a nonexistent review', async code => {
+    await enterKeeperReview(ctx);
+    fail = { path: '/prepare', code };
+    el('keeper-preset').value = 'missing'; el('keeper-preset').dispatchEvent(new Event('change'));
+    el('keeper-question').value = 'A retained custom draft';
+    el('keeper-include-notes').checked = true;
+    submit('keeper-prepare-form'); await settle();
+    expect(el('keeper-error').querySelector('[data-keeper-outcome]').textContent).toBe('Could not prepare review.');
+    expect(el('keeper-error').textContent).not.toMatch(/This review has ended|response could not|private/);
+    expect(el('keeper-question').value).toBe('A retained custom draft');
+    expect(el('keeper-preset').value).toBe('missing');
+    expect(el('keeper-include-notes').checked).toBe(true);
+    expect(requests).toHaveLength(2);
+  });
+
+  it.each(['success', 'failure', 'scope-change'])('reloads a stale saved report once on explicit action, with no review retry (%s)', async result => {
+    const gate = deferred();
+    const reload = vi.fn(() => gate.promise);
+    controller.abort(); controller = new AbortController();
+    bindKeeperReview(ctx, { ...reviewPorts(), reloadSavedReport: reload }, { signal: controller.signal });
+    await enterKeeperReview(ctx);
+    fail = { path: '/prepare', status: 409, code: 'SNAPSHOT_MISMATCH', preparation: { reason: 'saved_report_changed' } };
+    el('keeper-preset').value = 'custom'; el('keeper-preset').dispatchEvent(new Event('change'));
+    el('keeper-question').value = 'Keep this question'; el('keeper-include-notes').checked = true;
+    submit('keeper-prepare-form'); await settle();
+    const button = document.querySelector('[data-keeper-reload-report]');
+    expect(button.textContent).toBe('Reload saved report');
+    button.click(); button.click(); await settle();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(reload).toHaveBeenCalledWith({ scopeId: 'orchard', signal: expect.any(AbortSignal) });
+    expect(button.disabled).toBe(true);
+    submit('keeper-prepare-form'); await settle();
+    expect(requests.filter(request => request.url.includes('/prepare'))).toHaveLength(1);
+    if (result === 'scope-change') {
+      c = { ...c, scopeId: 'other', epoch: 2 }; invalidateKeeperReview(ctx, { reason: 'scope' });
+      expect(reload.mock.calls[0][0].signal.aborted).toBe(true);
+    } else if (result === 'success') {
+      c.snapshot = structuredClone(c.snapshot); keeperSnapshotChanged(ctx);
+    }
+    gate.resolve(result !== 'failure'); await settle();
+    if (result === 'scope-change') expect(el('keeper-working').hidden).toBe(true);
+    else {
+      expect(el('keeper-question').value).toBe('Keep this question');
+      expect(el('keeper-preset').value).toBe('custom');
+      expect(el('keeper-include-notes').checked).toBe(true);
+      expect(el('keeper-prepare').disabled).toBe(false);
+      if (result === 'success') expect(el('keeper-working').textContent).toContain('Saved report reloaded.');
+      else expect(el('keeper-error').textContent).toContain('Could not reload saved report.');
+    }
+    expect(requests.some(request => request.url.includes('/turn'))).toBe(false);
+    expect(storageSpy).not.toHaveBeenCalled();
+  });
+
+  it('continues to clear the question, notes and conversation when an existing review expires on a turn', async () => {
+    await generate();
+    el('keeper-question').value = 'Private question'; el('keeper-include-notes').checked = true;
+    el('keeper-followup').value = 'Private follow-up';
+    fail = { path: '/turn', status: 410, code: 'CONTEXT_EXPIRED' };
+    submit('keeper-followup-form'); await settle();
+    expect(ctx.state.keeperReview.prepared).toBeNull();
+    expect(el('keeper-question').value).toBe('');
+    expect(el('keeper-followup').value).toBe('');
+    expect(el('keeper-include-notes').checked).toBe(false);
+    expect(el('keeper-preset').value).toBe('overview');
+    expect(el('keeper-transcript').textContent).toBe('');
+    expect(el('keeper-error').textContent).toContain('This review has ended.');
+  });
+
   it('keeps a pending follow-up and its busy state beside the composer, then appends the response chronologically without focusing the card top', async () => {
     await generate();
     const gate = deferred(); pending = { path: '/turn', ...gate };

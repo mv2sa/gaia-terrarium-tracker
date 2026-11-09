@@ -5,17 +5,18 @@ import { latestFailureMessage } from './errors.js';
 
 // Hydration never generates. A separate identity plus workspace guards prevent
 // a late GET from replacing a newer POST, even through A → B → A navigation.
-export async function loadLatestReport(ctx) {
+export async function loadLatestReport(ctx, { signal } = {}) {
   const view = ctx.state.reportsView;
+  if (signal?.aborted) return false;
   if (view.pending) return checkPendingReport(ctx);
   if (view.ports?.isReviewBusy?.()) {
     const status = ctx.deps.document.getElementById('reports-snapshot-status');
     status.textContent = 'An AI review is in progress. Wait or end that review before reloading the saved report.';
     status.hidden = false;
-    return;
+    return false;
   }
   if (view.busy || view.scopeBlocked || view.scopeId !== ctx.state.activeTerrarium
-    || !view.ports || !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId && scope.role !== 'reference')) return;
+    || !view.ports || !ctx.state.terrariumsRegistry.some(scope => scope.id === view.scopeId && scope.role !== 'reference')) return false;
   view.latestCancel?.();
   const identity = (view.latestIdentity || 0) + 1;
   view.latestIdentity = identity;
@@ -36,14 +37,15 @@ export async function loadLatestReport(ctx) {
   status.textContent = 'Checking saved report…';
   status.hidden = false;
   const deadline = setTimeout(cancel, 30000);
+  signal?.addEventListener('abort', cancel, { once: true });
   updateReportControls(ctx);
   try {
     const snapshot = await Promise.race([view.ports.requestLatestReport({ scopeId, signal: controller.signal }), interrupted]);
-    if (!current()) return;
+    if (!current()) return false;
     if (controller.signal.aborted) throw new Error('LATEST_TIMEOUT');
     if (view.ports.isReviewBusy?.()) {
       status.textContent = 'An AI review started while loading. Its pinned snapshot has not changed. Reload after the review finishes if needed.';
-      return;
+      return false;
     }
     validateSnapshot(snapshot, scopeId, { latest: true });
     if (snapshot.status === 'absent') {
@@ -56,18 +58,21 @@ export async function loadLatestReport(ctx) {
       publishSnapshot(ctx, snapshot);
       status.textContent = 'Latest saved snapshot loaded. Its dates and selections may differ from the controls above.';
     }
-    if (!current()) return;
+    if (!current()) return false;
     view.saveUncertain = false;
     reload.textContent = 'Reload saved report';
     doc.getElementById('btn-generate-report').textContent = 'Generate report';
     doc.getElementById('btn-generate-report').disabled = false;
     doc.getElementById('reports-error').hidden = true;
+    return true;
   } catch (error) {
-    if (!current()) return;
+    if (!current()) return false;
     status.textContent = latestFailureMessage(error);
     if (view.result) status.textContent += ' The snapshot already shown is still available to download.';
     if (view.saveUncertain) status.textContent += ' The result of the earlier request is still unconfirmed. Any snapshot shown may not be the latest saved report.';
+    return false;
   } finally {
+    signal?.removeEventListener('abort', cancel);
     clearTimeout(deadline);
     controller.abort();
     if (view.latestCancel === cancel) view.latestCancel = null;

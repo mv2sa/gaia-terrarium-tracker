@@ -5,6 +5,7 @@
   --evidence-media-width: 240px;
   --evidence-surface: rgba(5, 13, 5, 0.48);
   --evidence-loading-mark-size: 128px;
+  --overview-preview-surface: #050d05;
 }
 
 .evidence-view-heading {
@@ -87,7 +88,7 @@
 [data-reading-cohort] { display: grid; gap: var(--space-2); }
 .reading-display-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .reading-display-actions .btn { flex: 1; min-height: var(--touch-target-min); }
-.overview-mean-metric { padding-block: var(--space-3); border-bottom: var(--space-hairline) solid var(--card-border); }
+.overview-mean-metric { padding-block: var(--space-3); border-bottom: var(--space-hairline) solid var(--card-border); min-width: 0; }
 .overview-mean-metric .overview-readings { grid-template-columns: 1fr; }
 .overview-historical-summary { min-width: 0; overflow-wrap: anywhere; }
 .overview-historical-summary .overview-readings dd { font-size: var(--text-xl); }
@@ -97,6 +98,23 @@
 .overview-mean-details ul { padding-inline-start: var(--space-5); margin-block: var(--space-2) var(--space-4); }
 .overview-mean-details h5 { color: var(--text-primary); font-size: var(--text-sm); }
 .overview-historical-summary > .btn { min-height: var(--touch-target-min); margin-block: var(--space-3); }
+.overview-mean-qualifier { min-height: 1.6em; }
+/* Reserve only each value's naturally wrapped fallback, not a fixed-height blank card.
+   At 200% text on a narrow phone, Unavailable can use two lines; pending and actual means
+   share that same value geometry. Generated guides are hidden from sight and accessibility. */
+.overview-mean-metric dd:has(.overview-mean-value), .overview-mean-qualifier:has(> span) { display: grid; }
+.overview-mean-metric dd:has(.overview-mean-value)::before { content: 'Unavailable'; visibility: hidden; grid-area: 1 / 1; }
+.overview-mean-qualifier:has(> span)::before { content: 'History pending'; visibility: hidden; grid-area: 1 / 1; }
+.overview-mean-value, .overview-mean-qualifier > span { grid-area: 1 / 1; }
+.overview-summary-progress { margin-block: var(--space-2); }
+.overview-summary-progress[hidden] { display: none; }
+.overview-summary-details { margin-top: var(--space-2); }
+.overview-summary-detail { border-bottom: var(--space-hairline) solid var(--card-border); }
+.overview-summary-detail > summary { font-size: var(--text-base); color: var(--section-heading-color); overflow-wrap: anywhere; }
+.overview-summary-detail-body { padding-block: var(--space-1) var(--space-3); }
+.overview-summary-detail-body > p + p, .overview-summary-detail-body h5 { margin-top: var(--space-3); }
+.overview-summary-detail-body h5 { font-size: var(--text-sm); color: var(--text-primary); }
+.overview-summary-detail-body .overview-mean-period { margin-top: var(--space-2); }
 
 .overview-card-heading {
   display: flex;
@@ -169,6 +187,18 @@
 .overview-camera-frame[hidden] { display: none; }
 .overview-camera-frame > .evidence-media { width: 100%; height: 100%; }
 .overview-camera-frame .evidence-media img { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
+/* A solid, Overview-only veil prevents broken-image/alt-text paint until a thumbnail settles.
+   The original-photo button retains its accessible name throughout; the 16:10 frame never moves. */
+.overview-camera-snapshot [data-overview-preview-state] { overflow: hidden; }
+.overview-camera-snapshot [data-overview-preview-state="loading"] img { visibility: hidden; }
+.overview-preview-placeholder,
+.overview-camera-snapshot [data-overview-preview-state] .evidence-thumbnail-error {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: var(--space-3); background: var(--overview-preview-surface); color: var(--text-secondary);
+  font-size: var(--text-sm); line-height: 1.6; text-align: center;
+}
+.overview-preview-placeholder[hidden],
+.overview-camera-snapshot [data-overview-preview-state] .evidence-thumbnail-error[hidden] { display: none; }
 .overview-live-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-3); min-height: var(--touch-target-min); }
 .overview-live-meta { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
 .overview-live-indicator { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); border: var(--space-hairline) solid color-mix(in srgb, var(--accent-neon) 60%, transparent); background: color-mix(in srgb, var(--accent-neon) 16%, transparent); color: var(--accent-neon); font: 700 var(--text-xs) var(--font-family); letter-spacing: 0.08em; flex: 0 0 auto; }
@@ -255,6 +285,7 @@ body:has(.header-scrolls, .picker-reflow) .control-panel { position: static; }
 
 @media (prefers-reduced-motion: no-preference) {
   .overview-card, .timeline-entry { animation: evidence-reveal var(--duration-card) var(--ease-decelerate) both; }
+  .overview-card[data-overview-retained] { animation: none; }
   @keyframes evidence-reveal { from { opacity: 0; transform: translateY(var(--space-2)); } to { opacity: 1; transform: translateY(0); } }
   .evidence-loading-branded .evidence-loading-mark { animation: evidence-loading-breathe var(--duration-badge-pulse) var(--ease-in-out) infinite; }
   @keyframes evidence-loading-breathe { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }

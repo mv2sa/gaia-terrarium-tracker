@@ -350,9 +350,36 @@ describe('stageApplicationRecoveryDataset negative & boundary validations', () =
     await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots, limits: { maxTotalBytes: 50 } }))
       .rejects.toMatchObject({ code: expect.stringMatching(/^(?:QUOTA_EXCEEDED|BACKUP_V2_LIMIT_EXCEEDED)$/) });
 
-    const mockStage = entries => ({ stageSelectiveBackupDataset: async () => ({ entries, cleanup: async () => {} }) });
-    await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots, ports: mockStage([{ name: 'sensor-authority/manifest.json', filePath: path.join(roots.A, 'sensor-authority.sqlite'), size: 10, sha256: 'a'.repeat(64) }]) })).rejects.toMatchObject({ code: 'MANIFEST_MISSING' });
-    await expect(stageApplicationRecoveryDataset({ ...makeParams(baseDir), sourcePaths: roots, ports: mockStage([{ name: 'backup-manifest.json', content: '{}' }]) })).rejects.toMatchObject({ code: 'AUTHORITY_MANIFEST_MISSING' });
+    const sourceDbPath = path.join(roots.A, 'sensor-authority.sqlite');
+    const sourceDbBytesBefore = fs.readFileSync(sourceDbPath);
+    const snapshotCloseSpy = jest.fn(async () => {});
+    const openSnapshotSpy = jest.fn(async ({ dbPath }) => ({ name: dbPath, close: snapshotCloseSpy }));
+    const serviceCloseSpy = jest.fn(async () => {});
+    const manifestOnlyService = jest.fn(() => ({ close: serviceCloseSpy }));
+    const datasetCleanupSpy = jest.fn(async () => {});
+    const mockStage = entries => ({
+      openSensorAuthorityStoreSnapshotReadOnlyV10: openSnapshotSpy,
+      stageSelectiveBackupDataset: async () => ({ entries, cleanup: datasetCleanupSpy })
+    });
+
+    await expect(stageApplicationRecoveryDataset({
+      ...makeParams(baseDir, { createSensorAuthorityService: manifestOnlyService }),
+      sourcePaths: roots,
+      ports: mockStage([{ name: 'sensor-authority/manifest.json', filePath: sourceDbPath, size: 10, sha256: 'a'.repeat(64) }])
+    })).rejects.toMatchObject({ code: 'MANIFEST_MISSING' });
+
+    await expect(stageApplicationRecoveryDataset({
+      ...makeParams(baseDir, { createSensorAuthorityService: manifestOnlyService }),
+      sourcePaths: roots,
+      ports: mockStage([{ name: 'backup-manifest.json', content: '{}' }])
+    })).rejects.toMatchObject({ code: 'AUTHORITY_MANIFEST_MISSING' });
+
+    for (const spy of [openSnapshotSpy, manifestOnlyService, serviceCloseSpy, snapshotCloseSpy, datasetCleanupSpy]) {
+      expect(spy).toHaveBeenCalledTimes(2);
+    }
+    expect(openSnapshotSpy).toHaveBeenNthCalledWith(1, expect.objectContaining({ dbPath: sourceDbPath }));
+    expect(openSnapshotSpy).toHaveBeenNthCalledWith(2, expect.objectContaining({ dbPath: sourceDbPath }));
+    expect(fs.readFileSync(sourceDbPath)).toEqual(sourceDbBytesBefore);
 
     await expect(stageApplicationRecoveryDataset({
       ...makeParams(baseDir), sourcePaths: roots, limits: { maxTotalBytes: 700 },

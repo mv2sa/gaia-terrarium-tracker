@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clientContractError, createKeeperApi, sanitizeServerRejection } from '../../public/app/features/keeper-ai/api.js';
-import { keeperError, limitsText, manifestHtml, turnHtml, usageText, validatePrepared, validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
+import { clientContractError, createKeeperApi, sanitizeServerPreparation, sanitizeServerRejection } from '../../public/app/features/keeper-ai/api.js';
+import { keeperError, keeperPreparationError, limitsText, manifestHtml, turnHtml, usageText, validatePrepared, validateTurn } from '../../public/app/features/keeper-ai/presentation.js';
 import { evidenceHtml } from '../../public/app/features/keeper-ai/evidence.js';
 import { createDemoKeeperApi } from '../../public/app/features/keeper-ai/demo.js';
 import { report, snapshot } from './helpers/reports-test-context.js';
@@ -22,6 +22,42 @@ const REJECTIONS = [
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('Keeper API bounded response handling', () => {
+  it.each(['saved_report_changed', 'saved_report_missing', 'saved_report_unavailable', 'settings_changed', 'restore_changed', 'workspace_changed'])('allows only the static preparation reason %s on prepare 409 SNAPSHOT_MISMATCH', async reason => {
+    const raw = 'RAW_SENTINEL_PRIVATE_CONTEXT';
+    const payload = { code: 'SNAPSHOT_MISMATCH', message: raw, preparation: { reason, error: raw, path: raw, question: raw } };
+    let error;
+    try { await apiWith(async () => ({ ok: false, status: 409, json: async () => payload })).prepare({ scopeId: 'orchard', body: {} }); }
+    catch (caught) { error = caught; }
+    expect(error.preparation).toEqual({ reason });
+    expect(Object.keys(error.preparation)).toEqual(['reason']);
+    expect(Object.isFrozen(error.preparation)).toBe(true);
+    expect(error.preparation).not.toBe(payload.preparation);
+    expect(JSON.stringify(error)).not.toContain(raw);
+    expect(keeperPreparationError(error).message).not.toContain(raw);
+    expect(keeperPreparationError(error).message).toContain('Your question and notes choice are unchanged.');
+  });
+
+  it.each([undefined, null, [], 'RAW_SENTINEL', {}, { reason: 'RAW_SENTINEL' }, { reason: 'Saved_report_changed' },
+    { reason: '__proto__' }, { reason: {} }, { reason: ['saved_report_changed'] }, Object.create({ reason: 'saved_report_changed' })])('drops unknown or unsafe preparation metadata %j', async preparation => {
+    let error;
+    try { await apiWith(async () => ({ ok: false, status: 409, json: async () => ({ code: 'SNAPSHOT_MISMATCH', preparation }) })).prepare({ scopeId: 'orchard', body: {} }); }
+    catch (caught) { error = caught; }
+    expect(sanitizeServerPreparation(preparation)).toBeUndefined();
+    expect(error).not.toHaveProperty('preparation');
+    expect(keeperPreparationError(error)).toMatchObject({ reload: true });
+    expect(keeperPreparationError(error).message).toContain('could not be matched');
+    expect(keeperPreparationError(error).message).not.toContain('RAW_SENTINEL');
+  });
+
+  it.each([['prepare', 400, 'SNAPSHOT_MISMATCH'], ['prepare', 409, 'CONTEXT_CHANGED'], ['turn', 409, 'SNAPSHOT_MISMATCH'],
+    ['status', 409, 'SNAPSHOT_MISMATCH'], ['test', 409, 'SNAPSHOT_MISMATCH']])('does not attach preparation metadata to %s %s/%s', async (method, status, code) => {
+    const api = apiWith(async () => ({ ok: false, status, json: async () => ({ code, preparation: { reason: 'saved_report_changed' } }) }));
+    let error;
+    try { await api[method]({ scopeId: 'orchard', reviewId: 'review', body: {}, question: 'Question' }); }
+    catch (caught) { error = caught; }
+    expect(error).not.toHaveProperty('preparation');
+  });
+
   it('loads saved choices through an unscoped, no-store GET without a provider refresh', async () => {
     const catalog = { models: [], cached: true };
     const fetch = vi.fn(async () => ({ ok: true, json: async () => catalog }));

@@ -35,7 +35,7 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
     await expectVisualComparison(section, 'visual:ex03-evidence:section', `ex03-evidence-${name}.png`, { animations: 'disabled', maxDiffPixelRatio: 0.005 });
     // The approved baseline is the quiet collapsed state. Prove the temporal truth
     // is still reachable by keyboard without introducing another screenshot baseline.
-    const details = section.locator('.photo-details');
+    const details = section.locator('.overview-camera > .photo-details');
     await expect(details.locator('p').first()).toBeHidden();
     await expect(section.getByText('Older source time', { exact: true })).toBeVisible();
     await details.locator('summary').focus();
@@ -45,5 +45,22 @@ for (const [name, width] of [['mobile', 390], ['tablet', 820], ['desktop', 1280]
     await expect(details).toContainText('File modified');
     await expect(details).toContainText('Checked · 10 Jul 2026, 12:00 PM UTC');
     expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const means = page.locator('[data-style-guide-overview-mean]');
+    await expect(means.locator('.overview-summary-detail')).toHaveCount(5);
+    await expect(means.locator('.overview-summary-detail > summary')).toHaveText(['Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions']);
+    for (const detail of await means.locator('.overview-summary-detail').all()) await expect(detail).not.toHaveAttribute('open');
+    await expect(means.locator('[data-summary-metric="temperature"]')).toContainText('Partial history');
+    await expect(means.locator('[data-summary-metric="humidity"] dd')).toHaveText('Unavailable');
+    for (const key of ['sources', 'temperature', 'humidity', 'methodology', 'coverage']) {
+      const detail = means.locator(`[data-overview-detail="${key}"]`);
+      await detail.locator('summary').focus(); await page.keyboard.press('Enter');
+      await expect(detail).toHaveAttribute('open');
+    }
+    await expect(means.locator('[data-overview-detail="sources"]')).toContainText('24 elapsed hours');
+    const methodology = means.locator('[data-overview-detail="methodology"]');
+    await expect(methodology).toContainText('equal weight');
+    await expect(methodology.locator('ul')).toHaveCount(0);
+    await expect(means.locator('[data-overview-detail="coverage"]')).toContainText('Probe coverage & exclusions');
+    expect(await means.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 }

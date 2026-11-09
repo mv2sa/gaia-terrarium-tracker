@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindOverview, loadOverview, overviewCard } from '../../public/app/features/overview/index.js';
 import { stopLiveCameraFeeds } from '../../public/app/features/overview/index.js';
-import { syncLiveMonitorMode } from '../../public/app/features/overview/live-camera.js';
+import { scheduleMonitorFromGrid, syncLiveMonitorMode } from '../../public/app/features/overview/live-camera.js';
 import { stopOverviewLivePoll } from '../../public/app/features/overview/live-poll.js';
+import { invalidateEvidenceViews } from '../../public/app/features/evidence/paging.js';
 import { evidenceFixture, enclosure, response, stamp } from './evidence-fixture.js';
 
 const page = items => ({ scope: 'installation', checked_at: stamp, timezone: 'UTC', items, next_cursor: null });
@@ -16,10 +17,27 @@ function cameraItem(id = 'arbitrary-a', overrides = {}) {
 
 const okFrame = () => ({ ok: true, status: 200, blob: async () => new Blob(['frame'], { type: 'image/jpeg' }) });
 const errFrame = (code, status) => ({ ok: false, status, json: async () => ({ code, status: 'unavailable' }) });
+const contexts = new Set();
+const historicalItem = () => {
+  const item = cameraItem();
+  item.sensors.overview = { mode: 'mean', summary_key: 'a'.repeat(64), mean_probes: [{ terrarium: item.terrarium.id, label: 'Upper ledge' }] };
+  return item;
+};
+function historicalSummary(item) {
+  const pair = item.sensors.overview.mean_probes[0], day = 86400000;
+  const metric = (value, unit) => ({ value, unit, status: 'available', count: 1, expected: 1,
+    supported_ms: day, expected_ms: day, coverage_pct: 100, min: value, max: value, min_probe: pair, max_probe: pair,
+    contributors: [{ ...pair, value, supported_ms: day, coverage_pct: 100, reason: null }], excluded: [] });
+  return { contract_version: 'overview-sensor-summary-v1', terrarium_id: item.terrarium.id, selection_key: item.sensors.overview.summary_key,
+    method: 'equal_probe_supported_time_means', status: 'available', source: 'server_sensor_authority',
+    window: { start_at: '2026-07-09T12:00:00Z', end_at: stamp, duration_ms: day },
+    metrics: { temperature: metric(28, 'C'), humidity: metric(67, '%RH') } };
+}
 
 function liveFixture({ items = [cameraItem()], live = okFrame, role = 'owner', isIdle = () => false, intervalMs = 8 } = {}) {
   stopLiveCameraFeeds();
   const ctx = evidenceFixture();
+  contexts.add(ctx);
   ctx.actions.stopLiveCameraFeeds = stopLiveCameraFeeds;
   ctx.deps.stopLiveCameraFeeds = stopLiveCameraFeeds;
   let liveCalls = 0;
@@ -73,6 +91,10 @@ afterEach(() => {
   // Clear module-level monitor/fallback state so one test's failed tile cannot leak into the next.
   syncLiveMonitorMode(false);
   stopOverviewLivePoll();
+  // Retire deferred Overview paint frames as well as live feeds before jsdom's next fixture.
+  for (const ctx of contexts) invalidateEvidenceViews(ctx, { scopeChanged: false });
+  contexts.clear();
+  vi.useRealTimers();
   URL.createObjectURL = originalCreate;
   URL.revokeObjectURL = originalRevoke;
   document.body.classList.remove('modal-open');
@@ -470,16 +492,21 @@ describe('overview live camera — lifecycle teardown', () => {
     expect(card.querySelector('[data-overview-live-status]').hidden).toBe(true);
   });
 
-  it('stops live polling when overview fails and clears the grid (Fix 1)', async () => {
+  it.each(['HTTP failure', 'transport rejection', 'deadline'])('retains recorded cards/history but stops live polling after a foreground Overview %s', async failure => {
+    vi.useFakeTimers();
     let overviewShouldFail = false;
-    const items = [cameraItem('arbitrary-a')];
+    const items = [historicalItem()];
     stopLiveCameraFeeds();
     const ctx = evidenceFixture();
+    contexts.add(ctx);
     let liveCalls = 0;
     const fetchMock = vi.fn(async (url, init = {}) => {
       const target = String(url);
+      if (target.startsWith('/api/overview/sensor-summary?')) return response(historicalSummary(items[0]));
       if (target.startsWith('/api/overview')) {
         if (overviewShouldFail) {
+          if (failure === 'transport rejection') throw new Error('Enclosure check unavailable');
+          if (failure === 'deadline') return new Promise(() => {});
           return { ok: false, status: 500, json: async () => ({ error: 'Overview failed' }) };
         }
         return response(page(items));
@@ -495,20 +522,61 @@ describe('overview live camera — lifecycle teardown', () => {
     ctx.deps.fetch = fetchMock;
     ctx.deps.currentRole = vi.fn(() => 'owner');
     ctx.deps.isIdle = () => false;
-    ctx.deps.liveFrameIntervalMs = 5;
+    ctx.deps.liveFrameIntervalMs = 10000;
 
     bindOverview(ctx);
+    stopOverviewLivePoll();
     await loadOverview(ctx);
+    await vi.advanceTimersByTimeAsync(40);
+    const retainedCard = cardFor('arbitrary-a'), historical = retainedCard.querySelector('[data-overview-summary]');
+    expect(historical.dataset.summaryState).toBe('available');
+    expect([...historical.querySelectorAll('details > summary')].map(control => control.textContent)).toEqual([
+      'Sources & timing', 'Temperature details', 'Humidity details', 'Methodology', 'Probe coverage & exclusions'
+    ]);
+    expect([...historical.querySelectorAll('details')].every(detail => !detail.open)).toBe(true);
+    historical.querySelector('[data-overview-detail="coverage"]').open = true;
     cardFor('arbitrary-a').querySelector('[data-overview-live]').click();
-    await vi.waitFor(() => expect(ctx.deps.fetch.liveCalls()).toBeGreaterThanOrEqual(1));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.deps.fetch.liveCalls()).toBeGreaterThanOrEqual(1);
+    // A saved monitor-mode wall is also prevented from auto-restarting this retained tile.
+    syncLiveMonitorMode(true);
 
-    // Now trigger an overview failure that clears the grid
+    // Retaining useful recorded evidence must not retain its active live transport.
     overviewShouldFail = true;
-    await loadOverview(ctx);
+    const failed = loadOverview(ctx);
+    if (failure === 'deadline') await vi.advanceTimersByTimeAsync(30000);
+    await failed;
 
+    expect(cardFor('arbitrary-a')).toBe(retainedCard);
+    expect(retainedCard.querySelector('[data-overview-summary]')).toBe(historical);
+    expect([...historical.querySelectorAll('dd')].map(value => value.textContent)).toEqual(['28°C', '67% RH']);
+    expect(historical.querySelector('[data-overview-detail="coverage"]').open).toBe(true);
+    expect(retainedCard.querySelector('[data-overview-snapshot-frame]').hidden).toBe(false);
+    expect(retainedCard.querySelector('[data-overview-live-frame]').hidden).toBe(true);
+    expect(retainedCard.querySelector('[data-overview-live]').getAttribute('aria-pressed')).toBe('false');
+    expect(document.getElementById('overview-status').getAttribute('role')).toBe('alert');
     const callsAfterFailure = ctx.deps.fetch.liveCalls();
-    await sleep(40);
+    // Even monitor scheduling cannot silently resume a foreground-failed view.
+    scheduleMonitorFromGrid(ctx);
+    await vi.advanceTimersByTimeAsync(30000);
     expect(ctx.deps.fetch.liveCalls()).toBe(callsAfterFailure);
+  });
+
+  it('keeps a useful retained live view running after a background Overview failure', async () => {
+    vi.useFakeTimers();
+    const ctx = liveFixture({ intervalMs: 10000 });
+    bindOverview(ctx); stopOverviewLivePoll(); await loadOverview(ctx);
+    const retained = cardFor('arbitrary-a'); retained.querySelector('[data-overview-live]').click();
+    await vi.advanceTimersByTimeAsync(0);
+    const originalFetch = ctx.deps.fetch.getMockImplementation();
+    ctx.deps.fetch.mockImplementation((url, init) => String(url).startsWith('/api/overview')
+      ? response({}, 500) : originalFetch(url, init));
+    await loadOverview(ctx, { background: true });
+    const callsAfterFailure = ctx.deps.fetch.liveCalls();
+    expect(cardFor('arbitrary-a')).toBe(retained);
+    expect(retained.querySelector('[data-overview-live-frame]').hidden).toBe(false);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(ctx.deps.fetch.liveCalls()).toBeGreaterThan(callsAfterFailure);
   });
 
   it('stops live polling on tab switch via tab-url-controller', async () => {

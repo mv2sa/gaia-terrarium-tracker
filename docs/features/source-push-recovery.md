@@ -209,6 +209,37 @@ Neither accepts a skip-current/historical-authorization Boolean. The first requi
 current; the second reads retained typed recovery history, requires the successor current and repeats
 the strict native absence/proof checks.
 
+### Bounded proc teardown compatibility
+
+Shared `identity(pid)` acceptance remains strict: a negative or otherwise invalid group does not
+become a returned identity, and group zero retains its existing acceptance. The original proc read
+and ordinary returned fields remain. A module-private, one-shot witness may classify that same
+read without adding raw proc text or new public Error properties. A witness is PID-bound, consumed
+even on a wrong-PID attempt, and invalidated by the next identity invocation.
+
+Only a fully validated, conservative Linux terminal profile is eligible: matching canonical PID
+and stat framing, printable ASCII command name of at most 64 characters, exactly 50 post-command
+fields, one final LF, canonical signed/unsigned numeric bounds, state `X`, positive start time and
+the exact unavailable-signal-handler defaults, including group/session `-1` and parent/thread
+count zero. Other layouts, encodings, malformed fields or dead-state tokens alone are not eligible.
+The 4 KiB check bounds added classifier work, not the existing read's bytes or allocation.
+
+`consumeProcStatReadWitness(error,pid)` exposes only a closed terminal/absence classification,
+not an authorization token or generic parser. Native absence requires the actual stat-read
+exception, a non-Proxy native Error and an own data `ENOENT`/`ESRCH` code; copied objects, getters,
+Proxy traps and caller-created errno substitutes do not supply a read witness. Trusted same-UID
+filesystem and module behavior remain part of the existing process-view boundary.
+
+Each strict-absence check permits at most one terminal candidate outside its complete protected
+PID set to receive one confirming read. Only genuine native disappearance permits a fresh complete
+scan; any returned incarnation, persistent anomaly, malformed identity, permission/I/O error or
+uncertainty refuses. That second scan rechecks boot, every protected identity and all group
+membership, allows no further accommodation, and refuses candidate-PID reappearance. Cancellation
+remains checked around reads and scans. Both original stable-proof absence checks and all manifest,
+chain, current-reservation and expected-proof fences remain; a complete proof therefore has at
+most two confirmations and four scans. No sleep, recursive retry, timer extension or broad dead-
+process exemption is introduced. This does not resolve an unknown predecessor remote effect.
+
 The existing journal closure supplies a narrow private facade to the recovery journal leaf:
 `inspectCurrentPush`, `assertCurrentPredecessor`, `underAllocationGuard`, `prepareSuccessor`,
 `claimIntent`, `persistInputs`, `persistSuccessor`, `persistHandoff`, `replaceReservation`,

@@ -24,8 +24,8 @@ export function sensorReadings(ctx, sensors, timezone) {
   const liveBasis = sensors.live_basis;
   let primary;
   if (mean) {
-    primary = summaryShell(selection);
+    primary = summaryShell(selection, sensors, timezone);
   } else primary = matched ? `<ul class="overview-probes">${probeMarkup(ctx, selected, timezone, liveBasis)}</ul>` : `<p class="evidence-missing">${pair ? `Selected probe ${e(pair.label)} unavailable.` : legacy ? 'No latest probe readings available.' : 'No selected probe reading available.'} ${e(sourceLabel(selection?.status || sensors.status))}. Historical data has not been substituted.</p>`;
   const others = legacy ? probes.slice(1) : probes;
-  return primary + (others.length ? `<details class="overview-probe-disclosure"><summary>${legacy ? `${others.length} more named ${others.length === 1 ? 'probe' : 'probes'}` : `All probes (${others.length})`}</summary><ul class="overview-probes">${others.map(probe => probeMarkup(ctx, probe, timezone, liveBasis)).join('')}</ul></details>` : '');
+  return primary + (others.length ? `<details class="overview-probe-disclosure" data-overview-detail="all-probes"><summary>${legacy ? `${others.length} more named ${others.length === 1 ? 'probe' : 'probes'}` : `All probes (${others.length})`}</summary><ul class="overview-probes">${others.map(probe => probeMarkup(ctx, probe, timezone, liveBasis)).join('')}</ul></details>` : '');
 }

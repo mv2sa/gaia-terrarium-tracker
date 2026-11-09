@@ -4,12 +4,89 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and sensor-authority code exist; retired migration tooling and held/planned recovery lanes are not current capabilities."
-current: "C07-c qualification is retained; 26 harness controls and real coverage merge pass; final exact full gate remains the delivery boundary"
-next: "Pass full SSD gate, commit/push the exact passing tree and merge reviewed PR into remote master; verify merged SHA and scoped cleanup"
+current: "C08-b implemented and independently reviewed; 175 focused capacity tests and strict two-module coverage pass; source delivery remains held"
+next: "Obtain explicit full-gate/source-delivery authorization for C08-b; C09 and operational activation remain separately held"
 updated: "2026-11-08"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## C08-b locally qualified; full-gate delivery remains held (2026-11-08)
+
+The reusable `assessFutureAllocations` port is implemented in the existing shared capacity helper,
+and existing manual restore admission consumes it without adopting a destination writer, engine or
+new quota framework. Every participating filesystem observation is sampled and reverified; pools
+retain exact decimal metrics, justified future phase peaks and truthful uncertainty. Restore-specific
+errors, allocation-role priority, lock/checkpoint ownership and runtime `ENOSPC` safeguards remain.
+The detailed API and evidence boundaries are in the
+[C08 capacity contract](../features/blue-whale-bw-c08-capacity-preflight.md).
+
+Parent corrected-candidate acceptance passed **175 tests across nine capacity suites**, with strict
+**100% statements, branches, functions and lines** for both changed backend modules. The previously
+passing seven-suite resource/export/materializer group contains **119 tests**; the eight affected
+materializer/manual tests were independently rerun after the source corrections and pass. These
+focused runs publish no full-gate receipt and do not replace required release acceptance.
+
+Independent settled-source re-review **approves** the code, tests and feature contract, closing all
+three initially reproduced findings. Parent independently reproduced the corrected fault boundaries,
+lower-bound preservation and upload/scratch refusal priority. Reviewed production SHA-256 values are
+`0d2aa3e80080f3222982afda3e9c9c18c1b99ca2467b2d05ffb8becf0353c576` for the shared helper and
+`708f3b006d945a172cfb6016d1aacbe9d9e00b1798f16251154b8a0dc26e6df3` for restore capacity.
+The helper is 788 lines and the new pool suite 758; no budget, baseline or test deadline was raised.
+
+The reviewer also identified a nonblocking premise improvement: the destination member/pool tie test
+used 50 available bytes, so only the pooled minimum was insufficient. Parent strengthened both
+readings to 20 bytes, making member and pool simultaneously insufficient, and the focused test still
+reports the pooled 61-byte requirement. This changes only test input; reviewed production and feature
+contract hashes are unchanged. Earlier failed iterations and review evidence remain retained rather
+than retroactively promoted to passes.
+
+This is an independently reviewed, locally qualified source checkpoint under the Owner's local
+commit authorization, not a shipped C08-b capability or complete Blue Whale acceptance. Tracker/index
+reconciliation includes the retained #1048 merge below rather than reopening C07-c or running a
+paperwork-only release loop. Full gates, source publication/merge and deployment are not authorized
+by this checkpoint. C09 destination/fault-domain qualification, C20 F/I, live data, engine/format
+adoption, custody/activation, scheduling, retention/GC, hardware/trust and public cutover stay separate.
+
+## C08-b local implementation admitted; #1048 delivery reconciled (2026-11-08)
+
+The Owner selected the bounded reusable destination/shared-filesystem capacity card and authorized
+implementation, rebase against `origin/master`, independent review and local commit. The isolated
+`feat/blue-whale-c08b-capacity` branch starts at fetched `origin/master`
+`753b60a23963fa27296fa0f64acb781af98b12fb`; its initial rebase is already current. The unrelated
+primary-checkout loading-splash edit and the separately blocked older C08 worktree remain untouched.
+
+PR [#1048](https://github.com/mv2sa/terrarium-tracker/pull/1048) is merged at that exact commit.
+Parent Git inspection confirms committed tree `5221047a7d48a3f862e496e301596582c0330e50`, matching the
+independently reviewed passing tree in the retained handoff. The authoritative baseline full gate
+passed all 43 exact commands, including 20,814 Node tests, the original native closeout scenarios,
+coverage policy and all four blocking visual inventories (280 comparisons). This reconciles delivery
+wording; it does not rerun qualification, relabel earlier failures or reopen C07-c.
+
+C08-a remains the delivered manual restore-admission card recorded below. C08-b now owns the shared
+non-throwing assessment and reuse of that assessment by existing restore admission; its implementation
+and focused acceptance are not yet claimed complete at this admission checkpoint. Resource/quota
+owners, preview/apply phases, durable checkpoints, lock ownership and runtime disk-full handling stay.
+
+Parent independently ran the initial candidate's nine-suite capacity group: **170 tests passed**,
+with strict **100% statements, branches, functions and lines** for both changed modules. Seven
+resource/quota/materializer suites passed **119 tests**. Production lint, zero-finding dead-code,
+size, complexity, architecture, test hygiene, coverage-ignore, observation-write and whitespace
+checks also passed. These are focused diagnostics, not an exact full-gate receipt.
+
+Independent source review nevertheless requested three bounded corrections, all reproduced by the
+parent with injected in-memory observations: an unexpected later-member sampling fault discarded
+earlier valid insufficiency, an exceptional optional estimate discarded its valid lower bound, and
+alphabetical pool IDs changed restore failure-phase priority. The source lane owns local fault
+containment, proof-preservation tests and restoration of `destination -> upload -> scratch` refusal
+priority. The initial passes do not cover those failures; corrected acceptance and settled-source
+re-review remain required before local commit. No legacy export contract or operational hold changes.
+
+C09 still consumes completed C08 and owns actual local/NAS destination writing and fault-domain
+qualification. Capture/repository operating-envelope work, C20 F/I, engine/format adoption, live-data
+access/restore, key custody/activation, scheduling, retention/GC, hardware/trust rollout, deployment
+and public cutover remain separate. Full release gates and source publication are not admitted by
+this local implementation/review/commit instruction; retained operational holds are unchanged.
 
 ## Static import edges repaired without a baseline exemption (2026-11-08)
 

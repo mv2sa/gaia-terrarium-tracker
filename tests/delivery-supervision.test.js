@@ -3,12 +3,14 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { EventEmitter } = require('events');
+const util = require('util');
+const { EventEmitter, once } = require('events');
 const { fork, spawn, execFileSync } = require('child_process');
 const { createSupervision, bridgeEnvironment, identity, POLICY,
-  isConfirmedTerminationObservation, validateControlParent } = require('../scripts/local-ci/delivery-supervision');
+  isConfirmedTerminationObservation, validateControlParent, consumeProcStatReadWitness } = require('../scripts/local-ci/delivery-supervision');
 const { operation } = require('../scripts/delivery/cli-process');
 const { waitForChildMessage, waitForChildClose, waitForReadableEnd, waitForJsonFile } = require('./helpers/delivery-waits');
+const { FIELD, ordinaryProcStat, serializeProcStat, terminalFields, terminalProcStat } = require('./helpers/native-proc-stat-fixture');
 const modulePath = name => JSON.stringify(path.resolve(__dirname, '../scripts', name));
 function running(pid) {
   try { return !['Z', 'X'].includes(identity(pid).state); } catch (_) { return false; }
@@ -54,19 +56,29 @@ describe('cleanup capability and real Git hook detached group ownership', () => 
       const { runPrePush } = require(${modulePath('local-ci/pre-push.js')});
       const { runSnapshotProcess } = require(${modulePath('local-ci/snapshot-process.js')});
       const controller = new AbortController();
+      let snapshotCleanupKnown = false;
       process.on('SIGTERM', () => controller.abort());
       (async () => {
         const supervision = await connectSupervision(bridgeFromEnvironment(), { signal: controller.signal });
         try { await runPrePush({ supervision,
           captureCandidateImpl: async () => ({ candidateTree: ${JSON.stringify(tree)}, fingerprint: 'fixture' }),
           contextChecksImpl: async () => ({ ok: true }),
-          ensureFullGateImpl: async ({ signal }) => runSnapshotProcess({ cwd: ${JSON.stringify(snapshot)},
-            origin: ${JSON.stringify(repo)}, mode: 'inspect', signal,
-            candidate: { execution: { node: ${JSON.stringify(process.execPath)}, browserRoot: ${JSON.stringify(root)} },
-              environment: { PATH: '/usr/bin:/bin' } } })
+          ensureFullGateImpl: async ({ signal }) => {
+            try {
+              const result = await runSnapshotProcess({ cwd: ${JSON.stringify(snapshot)},
+                origin: ${JSON.stringify(repo)}, mode: 'inspect', signal,
+                candidate: { execution: { node: ${JSON.stringify(process.execPath)}, browserRoot: ${JSON.stringify(root)} },
+                  environment: { PATH: '/usr/bin:/bin' } } });
+              snapshotCleanupKnown = true;
+              return result;
+            } catch (error) {
+              snapshotCleanupKnown = error?.cleanupUnknown === false;
+              throw error;
+            }
+          }
         }); } finally { supervision.close(); }
       })().catch(() => { process.exitCode = 1; }).finally(() => {
-        require('fs').writeFileSync(${JSON.stringify(hookStoppedFile)}, JSON.stringify({snapshotClosed:true}));
+        require('fs').writeFileSync(${JSON.stringify(hookStoppedFile)}, JSON.stringify({snapshotClosed:snapshotCleanupKnown}));
       });
     `);
     fs.writeFileSync(path.join(repo, '.git/hooks/pre-push'), `#!/bin/sh\nexec '${process.execPath}' '${hookScript}'\n`, { mode: 0o700 });
@@ -86,13 +98,17 @@ describe('cleanup capability and real Git hook detached group ownership', () => 
     if (kind === 'disconnect') {
       supervision = await createSupervision({ rootPid: () => child?.pid, termMs: 100, killMs: 1000,
         requestId: 'a'.repeat(32), onObservation });
-      // Deliberate IPC loss can lose Node's child-close notification. Observe a
-      // real root-owned pipe EOF instead, then independently check native PIDs
-      // and registered groups; never substitute a settling sleep for evidence.
+      // Deliberate IPC loss can lose Node's child-close notification. Observe
+      // native exit and the owned pipe drain, then independently check PIDs and
+      // registered groups; never substitute a settling sleep for evidence.
       child = fork(worker, [], { cwd: repo, detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: [],
         env: { PATH: '/usr/bin:/bin', HOME: root } });
       child.stderr.resume();
-      closed = waitForReadableEnd(child.stdout, { message: 'Root output-drain deadline.' });
+      closed = Promise.all([
+        waitForReadableEnd(child.stdout, { message: 'Root output-drain deadline.' }),
+        once(child, 'exit', { signal: AbortSignal.timeout(POLICY.startupMs) })
+      ]);
+      void closed.catch(() => {});
       child.send({ version: 1, requestId: 'a'.repeat(32), type: 'start', action: 'source', method: 'push', options: { cwd: repo }, control: supervision.control });
     } else {
       pending = operation('source', { cwd: repo, signal: controller.signal }, 'push', {
@@ -118,7 +134,8 @@ describe('cleanup capability and real Git hook detached group ownership', () => 
     if (kind === 'disconnect') {
       const hookStopped = waitForJsonFile(hookStoppedFile, { message: 'Hook snapshot-close marker deadline.' });
       child.disconnect();
-      await hookStopped;
+      const hookMarker = await hookStopped;
+      expect(hookMarker.snapshotClosed).toBe(true);
       await closed;
       stoppedBeforeFinalSweep = [child.pid, ...pids].every(pid => !running(pid));
       outcome = { ok: false, ...await supervision.terminate() };
@@ -418,5 +435,336 @@ describe('cleanup capability and real Git hook detached group ownership', () => 
       expect(child.listenerCount('error')).toBe(0);
       expect(jest.getTimerCount()).toBe(0);
     } finally { jest.useRealTimers(); }
+  });
+
+  describe('private one-shot proc-stat read witnesses', () => {
+    function inspectStat(pid, text) {
+      const target = `/proc/${pid}/stat`, originalRead = fs.readFileSync.bind(fs), reads = [];
+      const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+        if (file === target) { reads.push({ file, args }); return text; }
+        return originalRead(file, ...args);
+      });
+      let value, error;
+      try { value = identity(pid); } catch (caught) { error = caught; }
+      return { value, error, reads, spy };
+    }
+
+    function terminalInput(pid, changes = {}) {
+      const comm = changes.comm === undefined ? 'terminal (worker)' : changes.comm;
+      const fields = changes.fields || terminalFields();
+      return serializeProcStat({ pid, comm, fields, ...changes });
+    }
+
+    it('keeps ordinary identity keys, one read and group zero unchanged', () => {
+      const pid = 78101, result = inspectStat(pid, ordinaryProcStat(pid, { parent: 0, group: 0, start: '77' }));
+      expect(result.error).toBeUndefined();
+      expect(result.value).toEqual({ pid, parent: 0, group: 0, start: '77', state: 'S' });
+      expect(Object.keys(result.value).sort()).toEqual(['group', 'parent', 'pid', 'start', 'state']);
+      expect(result.reads).toHaveLength(1);
+      expect(result.reads[0].args).toEqual(['utf8']);
+    });
+
+    it('preserves the original terminal parse error while minting one exact witness from one read', () => {
+      const pid = 78102, fields = terminalFields();
+      fields[FIELD.flags] = '18446744073709551615';
+      fields[FIELD.childUserTime] = '-9223372036854775808';
+      const result = inspectStat(pid, terminalInput(pid, { comm: 'node (worker) (nested)', fields }));
+      expect(result.value).toBeUndefined();
+      expect(result.error).toBeInstanceOf(Error);
+      expect(result.error.message).toBe('Unavailable process identity.');
+      expect(result.reads).toHaveLength(1);
+      expect(result.reads[0].args).toEqual(['utf8']);
+      const properties = Reflect.ownKeys(result.error);
+      expect(consumeProcStatReadWitness(result.error, pid)).toBe('terminal-teardown');
+      expect(Reflect.ownKeys(result.error)).toEqual(properties);
+      expect(consumeProcStatReadWitness(result.error, pid)).toBeNull();
+    });
+
+    it('accepts a printable comm at the exact 64-character boundary', () => {
+      const pid = 78103, result = inspectStat(pid, terminalProcStat(pid, { comm: 'x'.repeat(64) }));
+      expect(result.error?.message).toBe('Unavailable process identity.');
+      expect(result.reads).toHaveLength(1);
+      expect(consumeProcStatReadWitness(result.error, pid)).toBe('terminal-teardown');
+    });
+
+    const invalidTerminalSelectors = [
+      { label: 'lowercase state', mutate: ({ fields }) => { fields[FIELD.state] = 'x'; } },
+      { label: 'ordinary live state', mutate: ({ fields }) => { fields[FIELD.state] = 'S'; } },
+      { label: 'parent default', mutate: ({ fields }) => { fields[FIELD.parent] = '1'; } },
+      { label: 'process-group default', mutate: ({ fields }) => { fields[FIELD.group] = '-2'; } },
+      { label: 'session default', mutate: ({ fields }) => { fields[FIELD.session] = '1'; } },
+      { label: 'tty-number default', mutate: ({ fields }) => { fields[FIELD.tty] = '1'; } },
+      { label: 'foreground-tty-group default', mutate: ({ fields }) => { fields[FIELD.foreground] = '-2'; } },
+      { label: 'thread-count default', mutate: ({ fields }) => { fields[FIELD.threads] = '1'; } },
+      { label: 'interval-timer default', mutate: ({ fields }) => { fields[FIELD.intervalTimer] = '1'; } },
+      { label: 'RSS-limit default', mutate: ({ fields }) => { fields[FIELD.rssLimit] = '1'; } },
+      { label: 'ignored-mask default', mutate: ({ fields }) => { fields[FIELD.ignored] = '1'; } },
+      { label: 'caught-mask default', mutate: ({ fields }) => { fields[FIELD.caught] = '1'; } },
+      { label: 'swap-field default', mutate: ({ fields }) => { fields[FIELD.swaps] = '1'; } },
+      { label: 'child-swap-field default', mutate: ({ fields }) => { fields[FIELD.childSwaps] = '1'; } },
+      { label: 'zero start time', mutate: ({ fields }) => { fields[FIELD.start] = '0'; } },
+      { label: 'negative start time', mutate: ({ fields }) => { fields[FIELD.start] = '-1'; } },
+      { label: 'noncanonical start time', mutate: ({ fields }) => { fields[FIELD.start] = '01'; } },
+      { label: 'start-time overflow', mutate: ({ fields }) => { fields[FIELD.start] = '18446744073709551616'; } },
+      { label: 'numeric plus sign', mutate: ({ fields }) => { fields[FIELD.parent] = '+0'; } },
+      { label: 'numeric leading zero', mutate: ({ fields }) => { fields[FIELD.parent] = '00'; } },
+      { label: 'numeric exponent', mutate: ({ fields }) => { fields[FIELD.flags] = '1e0'; } },
+      { label: 'unsigned negative zero', mutate: ({ fields }) => { fields[FIELD.flags] = '-0'; } },
+      { label: 'negative user time', mutate: ({ fields }) => { fields[FIELD.userTime] = '-1'; } },
+      { label: 'negative system time', mutate: ({ fields }) => { fields[FIELD.systemTime] = '-1'; } },
+      { label: 'negative RSS', mutate: ({ fields }) => { fields[FIELD.rss] = '-1'; } },
+      { label: 'unsigned overflow', mutate: ({ fields }) => { fields[FIELD.flags] = '18446744073709551616'; } },
+      { label: 'signed positive overflow', mutate: ({ fields }) => { fields[FIELD.childUserTime] = '9223372036854775808'; } },
+      { label: 'signed negative overflow', mutate: ({ fields }) => { fields[FIELD.childUserTime] = '-9223372036854775809'; } },
+      { label: 'child guest-time positive overflow', mutate: ({ fields }) => { fields[FIELD.childGuestTime] = '9223372036854775808'; } },
+      { label: 'child guest-time negative overflow', mutate: ({ fields }) => { fields[FIELD.childGuestTime] = '-9223372036854775809'; } },
+      { label: 'wrong requested PID', mutate: ({ pid, changes }) => { changes.prefix = `${pid + 1} (terminal (worker))`; } },
+      { label: 'noncanonical PID frame', mutate: ({ pid, changes }) => { changes.prefix = `0${pid} (terminal (worker))`; } },
+      { label: 'missing PID-open-parenthesis frame', mutate: ({ pid, changes }) => { changes.prefix = `${pid} terminal (worker))`; } },
+      { label: 'extra space in PID frame', mutate: ({ pid, changes }) => { changes.prefix = `${pid}  (terminal (worker))`; } },
+      { label: 'missing final separator', mutate: ({ changes }) => { changes.separator = ''; } },
+      { label: 'noncanonical numeric spacing', mutate: ({ changes }) => { changes.fieldSeparator = '  '; } },
+      { label: 'minus-zero process group remains ordinary', expectedSuccess: true, expectedGroup: -0, expectedStart: '12345',
+        mutate: ({ fields }) => { fields[FIELD.group] = '-0'; } },
+      { label: 'tab numeric spacing', mutate: ({ changes }) => { changes.fieldSeparator = '\t'; } },
+      { label: 'short post-comm field count', mutate: ({ fields }) => { fields.pop(); } },
+      { label: 'long post-comm field count', mutate: ({ fields }) => { fields.push('0'); } },
+      { label: 'control character in comm', mutate: ({ changes }) => { changes.comm = 'terminal\x1fworker'; } },
+      { label: 'DEL in comm', mutate: ({ changes }) => { changes.comm = 'terminal\x7fworker'; } },
+      { label: 'non-ASCII comm', mutate: ({ changes }) => { changes.comm = 'terminal-é'; } },
+      { label: 'comm longer than 64 characters', mutate: ({ changes }) => { changes.comm = 'x'.repeat(65); } },
+      { label: 'missing final LF', mutate: ({ changes }) => { changes.lineEnding = ''; } },
+      { label: 'multiple final LFs', mutate: ({ changes }) => { changes.lineEnding = '\n\n'; } },
+      { label: 'trailing data', mutate: ({ changes }) => { changes.suffix = ' junk'; } },
+      { label: 'classifier input above 4 KiB', mutate: ({ changes }) => { changes.suffix = ` ${'x'.repeat(4096)}`; } }
+    ];
+
+    it.each(invalidTerminalSelectors)('keeps the original identity behavior when the selector changes at $label',
+    ({ mutate, expectedSuccess = false, expectedGroup, expectedStart }) => {
+      const pid = 78200, fields = terminalFields(), changes = { pid, comm: 'terminal (worker)', fields };
+      mutate({ pid, fields, changes });
+      const result = inspectStat(pid, terminalInput(pid, changes));
+      expect(result.value === undefined).toBe(!expectedSuccess);
+      expect(result.error?.message).toBe(expectedSuccess ? undefined : 'Unavailable process identity.');
+      expect(result.error ? consumeProcStatReadWitness(result.error, pid) : null).toBeNull();
+      expect(result.value?.pid).toBe(expectedSuccess ? pid : undefined);
+      expect(result.value?.parent).toBe(expectedSuccess ? 0 : undefined);
+      expect(result.value?.group).toBe(expectedSuccess ? expectedGroup : undefined);
+      expect(result.value?.start).toBe(expectedSuccess ? expectedStart : undefined);
+      expect(result.value?.state).toBe(expectedSuccess ? 'X' : undefined);
+      expect(Object.keys(result.value || {}).sort()).toEqual(expectedSuccess
+        ? ['group', 'parent', 'pid', 'start', 'state'] : []);
+      expect(result.reads).toHaveLength(1);
+    });
+
+    it.each([
+      { label: 'maximum unsigned field', index: FIELD.flags, value: '18446744073709551615' },
+      { label: 'maximum user time', index: FIELD.userTime, value: '18446744073709551615' },
+      { label: 'maximum system time', index: FIELD.systemTime, value: '18446744073709551615' },
+      { label: 'maximum RSS', index: FIELD.rss, value: '18446744073709551615' },
+      { label: 'maximum signed field', index: FIELD.childUserTime, value: '9223372036854775807' },
+      { label: 'minimum signed field', index: FIELD.childUserTime, value: '-9223372036854775808' },
+      { label: 'maximum child guest time', index: FIELD.childGuestTime, value: '9223372036854775807' },
+      { label: 'minimum child guest time', index: FIELD.childGuestTime, value: '-9223372036854775808' },
+      { label: 'maximum start-time field', index: FIELD.start, value: '18446744073709551615' }
+    ])('accepts the canonical 64-bit $label boundary', ({ index, value }) => {
+      const pid = 78201, fields = terminalFields();
+      fields[index] = value;
+      const result = inspectStat(pid, terminalInput(pid, { fields }));
+      expect(result.error?.message).toBe('Unavailable process identity.');
+      expect(result.reads).toHaveLength(1);
+      expect(consumeProcStatReadWitness(result.error, pid)).toBe('terminal-teardown');
+    });
+
+    it.each(['valid identity', 'invalid input', 'read failure'])('invalidates an abandoned terminal witness on the next %s identity call', mode => {
+      const pid = 78202, stale = inspectStat(pid, terminalProcStat(pid));
+      expect(stale.error.message).toBe('Unavailable process identity.');
+      stale.spy.mockRestore();
+      const nextPid = pid + 1;
+      let nextValue, caught, expectedCaught, readCount = 0;
+      if (mode === 'valid identity') {
+        const next = inspectStat(nextPid, ordinaryProcStat(nextPid));
+        nextValue = next.value;
+        readCount = next.reads.length;
+      } else if (mode === 'invalid input') {
+        try { identity(1); } catch (error) { caught = error; expectedCaught = error; }
+      } else {
+        const fault = Object.assign(new Error('controlled I/O failure'), { code: 'EIO' });
+        const originalRead = fs.readFileSync.bind(fs);
+        const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+          if (file === `/proc/${nextPid}/stat`) throw fault;
+          return originalRead(file, ...args);
+        });
+        try { identity(nextPid); } catch (error) { caught = error; }
+        expectedCaught = fault;
+        readCount = spy.mock.calls.length;
+      }
+      expect(nextValue?.pid).toBe(mode === 'valid identity' ? nextPid : undefined);
+      expect(caught).toBe(expectedCaught);
+      expect(caught?.message).toBe(mode === 'invalid input' ? 'Invalid process identity.'
+        : mode === 'read failure' ? 'controlled I/O failure' : undefined);
+      expect(readCount).toBe(mode === 'invalid input' ? 0 : 1);
+      expect(consumeProcStatReadWitness(stale.error, pid)).toBeNull();
+    });
+
+    it('consumes a terminal witness on a wrong-PID attempt and never accepts a copied error', () => {
+      const pid = 78203, result = inspectStat(pid, terminalProcStat(pid));
+      const copy = Object.assign(new Error(result.error.message), { code: 'ENOENT' });
+      expect(consumeProcStatReadWitness(copy, pid)).toBeNull();
+      expect(consumeProcStatReadWitness(result.error, pid + 1)).toBeNull();
+      expect(consumeProcStatReadWitness(result.error, pid)).toBeNull();
+    });
+
+    it('brands only the identical actual missing-read Error once and leaves its properties untouched', () => {
+      const pid = Number.MAX_SAFE_INTEGER, target = `/proc/${pid}/stat`;
+      const originalRead = fs.readFileSync.bind(fs);
+      let error, readError;
+      const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+        if (file === target) {
+          try { return originalRead(file, ...args); } catch (caught) { readError = caught; throw caught; }
+        }
+        return originalRead(file, ...args);
+      });
+      try { identity(pid); } catch (caught) { error = caught; }
+      expect(util.types.isNativeError(error)).toBe(true);
+      expect(error).toBe(readError);
+      expect(error.code).toBe('ENOENT');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(`/proc/${pid}/stat`, 'utf8');
+      const properties = Reflect.ownKeys(error);
+      expect(consumeProcStatReadWitness(error, pid)).toBe('absent');
+      expect(Reflect.ownKeys(error)).toEqual(properties);
+      expect(consumeProcStatReadWitness(error, pid)).toBeNull();
+    });
+
+    it('consumes an actual absence witness on a wrong-PID attempt', () => {
+      const pid = Number.MAX_SAFE_INTEGER;
+      let error;
+      try { identity(pid); } catch (caught) { error = caught; }
+      expect(error?.code).toBe('ENOENT');
+      expect(consumeProcStatReadWitness(error, pid + 1)).toBeNull();
+      expect(consumeProcStatReadWitness(error, pid)).toBeNull();
+    });
+
+    it('invalidates an unconsumed native absence witness when the next identity call begins', () => {
+      const missingPid = Number.MAX_SAFE_INTEGER;
+      let stale;
+      try { identity(missingPid); } catch (error) { stale = error; }
+      expect(stale?.code).toBe('ENOENT');
+      const nextPid = missingPid - 1, next = inspectStat(nextPid, ordinaryProcStat(nextPid));
+      expect(next.value.pid).toBe(nextPid);
+      expect(consumeProcStatReadWitness(stale, missingPid)).toBeNull();
+    });
+
+    it('refuses permission errors and rethrows the exact original object without reading its code getter', () => {
+      const pid = 78204, target = `/proc/${pid}/stat`, originalRead = fs.readFileSync.bind(fs);
+      let getterCalls = 0;
+      const fault = new Error('controlled permission fault');
+      Object.defineProperty(fault, 'code', { get() { getterCalls++; throw new Error('code getter invoked'); } });
+      const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+        if (file === target) throw fault;
+        return originalRead(file, ...args);
+      });
+      let caught;
+      try { identity(pid); } catch (error) { caught = error; }
+      expect(caught).toBe(fault);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(getterCalls).toBe(0);
+      expect(consumeProcStatReadWitness(caught, pid)).toBeNull();
+    });
+
+    it('rethrows a plain ENOENT-shaped read object without branding absence', () => {
+      const pid = 78207, target = `/proc/${pid}/stat`, originalRead = fs.readFileSync.bind(fs);
+      const fault = { code: 'ENOENT' };
+      const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+        if (file === target) throw fault;
+        return originalRead(file, ...args);
+      });
+      let caught;
+      try { identity(pid); } catch (error) { caught = error; }
+      expect(caught).toBe(fault);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(consumeProcStatReadWitness(caught, pid)).toBeNull();
+    });
+
+    it('rethrows an Error with an inherited ENOENT getter without invoking it or branding absence', () => {
+      const pid = 78208, target = `/proc/${pid}/stat`, originalRead = fs.readFileSync.bind(fs);
+      const fault = new Error('inherited ENOENT code');
+      const inheritedPrototype = Object.create(Error.prototype);
+      let getterCalls = 0;
+      Object.defineProperty(inheritedPrototype, 'code', { get() { getterCalls++; return 'ENOENT'; } });
+      Object.setPrototypeOf(fault, inheritedPrototype);
+      const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+        if (file === target) throw fault;
+        return originalRead(file, ...args);
+      });
+      let caught;
+      try { identity(pid); } catch (error) { caught = error; }
+      expect(caught).toBe(fault);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(getterCalls).toBe(0);
+      expect(consumeProcStatReadWitness(caught, pid)).toBeNull();
+    });
+
+    it('does not treat an inherited ENOENT data property as an own read witness', () => {
+      const pid = 78209, target = `/proc/${pid}/stat`, originalRead = fs.readFileSync.bind(fs);
+      const fault = new Error('inherited ENOENT data code');
+      const inheritedPrototype = Object.create(Error.prototype);
+      Object.defineProperty(inheritedPrototype, 'code', { value: 'ENOENT' });
+      Object.setPrototypeOf(fault, inheritedPrototype);
+      const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+        if (file === target) throw fault;
+        return originalRead(file, ...args);
+      });
+      let caught;
+      try { identity(pid); } catch (error) { caught = error; }
+      expect(caught).toBe(fault);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(Object.prototype.hasOwnProperty.call(caught, 'code')).toBe(false);
+      expect(consumeProcStatReadWitness(caught, pid)).toBeNull();
+    });
+
+    it('does not inspect Proxy traps or caller-created errno when consuming a witness', () => {
+      const pid = 78205, result = inspectStat(pid, terminalProcStat(pid));
+      const copy = Object.assign(new Error('caller-created errno'), { code: 'ENOENT' });
+      let traps = 0, getterCalls = 0;
+      const proxy = new Proxy(result.error, {
+        get() { traps++; throw new Error('proxy get trap invoked'); },
+        getOwnPropertyDescriptor() { traps++; throw new Error('proxy descriptor trap invoked'); },
+        getPrototypeOf() { traps++; throw new Error('proxy prototype trap invoked'); },
+        ownKeys() { traps++; throw new Error('proxy keys trap invoked'); }
+      });
+      const accessor = {};
+      Object.defineProperty(accessor, 'code', { get() { getterCalls++; throw new Error('accessor invoked'); } });
+      expect(consumeProcStatReadWitness(proxy, pid)).toBeNull();
+      expect(consumeProcStatReadWitness(accessor, pid)).toBeNull();
+      expect(consumeProcStatReadWitness(copy, pid)).toBeNull();
+      expect(consumeProcStatReadWitness(new Error('ordinary error'), pid)).toBeNull();
+      expect(traps).toBe(0);
+      expect(getterCalls).toBe(0);
+      expect(consumeProcStatReadWitness(result.error, pid)).toBe('terminal-teardown');
+    });
+
+    it('rethrows a Proxy read error without evaluating any Proxy trap', () => {
+      const pid = 78206, target = `/proc/${pid}/stat`, originalRead = fs.readFileSync.bind(fs);
+      const originalError = new Error('controlled Proxy read failure');
+      let traps = 0;
+      const proxy = new Proxy(originalError, {
+        get() { traps++; throw new Error('proxy get trap invoked'); },
+        getOwnPropertyDescriptor() { traps++; throw new Error('proxy descriptor trap invoked'); },
+        getPrototypeOf() { traps++; throw new Error('proxy prototype trap invoked'); },
+        ownKeys() { traps++; throw new Error('proxy keys trap invoked'); }
+      });
+      const spy = jest.spyOn(fs, 'readFileSync').mockImplementation((file, ...args) => {
+        if (file === target) throw proxy;
+        return originalRead(file, ...args);
+      });
+      let caught;
+      try { identity(pid); } catch (error) { caught = error; }
+      expect(caught).toBe(proxy);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(consumeProcStatReadWitness(caught, pid)).toBeNull();
+      expect(traps).toBe(0);
+    });
   });
 });

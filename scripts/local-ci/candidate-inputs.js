@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { resolveGateToolset } = require('./toolchain-inputs');
+const { createCandidateCaptureMetrics } = require('./capture-metrics');
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const SCRATCH_POLICY_ID = 'private-per-run-v1';
@@ -40,7 +41,7 @@ function gateEnvironment(input = process.env) {
   return env;
 }
 
-function sourceIdentity(cwd) {
+function sourceIdentity(cwd, recordSourceRead) {
   const entries = git(cwd, ['ls-files', '--stage', '-z']).split('\0').filter(Boolean).map(line => {
     const match = /^(\d+) ([a-f0-9]+) (\d)\t([\s\S]+)$/.exec(line);
     if (!match || match[3] !== '0' || !['100644', '100755', '120000'].includes(match[1])) {
@@ -57,6 +58,7 @@ function sourceIdentity(cwd) {
     const stat = fs.lstatSync(file);
     const actualMode = stat.isSymbolicLink() ? '120000' : stat.isFile() ? (stat.mode & 0o111 ? '100755' : '100644') : '';
     const bytes = stat.isSymbolicLink() ? Buffer.from(fs.readlinkSync(file)) : fs.readFileSync(file);
+    try { if (typeof recordSourceRead === 'function') recordSourceRead(bytes.length); } catch (_) { /* Measurement is non-authoritative. */ }
     if (stat.isSymbolicLink()) {
       const target = path.resolve(path.dirname(file), bytes.toString());
       if (path.isAbsolute(bytes.toString()) || !target.startsWith(cwd + path.sep)) throw new Error('Candidate symlink escapes checkout.');
@@ -73,41 +75,51 @@ function sourceIdentity(cwd) {
 }
 
 function captureCandidate({ cwd = process.cwd(), env = process.env, resolveToolset = resolveGateToolset,
-  toolchain, dependencies } = {}) {
+  toolchain, dependencies, metricsClock } = {}) {
+  const captureMetrics = createCandidateCaptureMetrics({ clock: metricsClock });
   cwd = fs.realpathSync(cwd);
   if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) throw new Error('Run the gate from the checkout root.');
-  const source = sourceIdentity(cwd);
-  const head = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-  const comparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
-  let tools;
-  // Compatibility for hook unit-test callbacks only. There is no CLI/env seam
-  // for injected identities, and execution requires the complete toolset API.
-  if (toolchain && dependencies) {
-    const environment = gateEnvironment(env);
-    tools = { toolchainDigest: toolchain(environment).digest, dependencyDigest: dependencies(), environment };
-  } else {
-    try { tools = resolveToolset({ cwd, readOnly: true }); } catch (error) {
+  let source, head, comparisonBase;
+  captureMetrics.measure('sourceBefore', () => {
+    source = sourceIdentity(cwd, captureMetrics.sourceReader('sourceBefore'));
+    captureMetrics.recordSourceSnapshot('sourceBefore', source.sourceDigest);
+    head = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+    comparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
+  });
+  const tools = captureMetrics.measure('toolset', () => {
+    // Compatibility for hook unit-test callbacks only. There is no CLI/env seam
+    // for injected identities, and execution requires the complete toolset API.
+    if (toolchain && dependencies) {
+      const environment = gateEnvironment(env);
+      return { toolchainDigest: toolchain(environment).digest, dependencyDigest: dependencies(), environment };
+    }
+    const resolveOptions = { cwd, readOnly: true };
+    if (resolveToolset === resolveGateToolset && metricsClock !== undefined) resolveOptions.metricsClock = metricsClock;
+    try { return resolveToolset(resolveOptions); } catch (error) {
       throw new Error(`Controlled gate toolset unavailable: ${error.message}. Prepare explicitly: node scripts/local-ci/toolset-prepare.js --node-distribution /absolute/path/to/pinned-node-archive`);
     }
-  }
-  const finalSource = sourceIdentity(cwd);
-  let finalHead, finalComparisonBase;
-  try {
-    if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) {
+  });
+  let finalSource, finalHead, finalComparisonBase;
+  captureMetrics.measure('sourceAfter', () => {
+    finalSource = sourceIdentity(cwd, captureMetrics.sourceReader('sourceAfter'));
+    captureMetrics.recordSourceSnapshot('sourceAfter', finalSource.sourceDigest);
+    try {
+      if (git(cwd, ['rev-parse', '--show-toplevel']).trim() !== cwd) {
+        throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
+      }
+      finalHead = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
+      finalComparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
+    } catch (error) {
+      if (error.message === 'Candidate source, index, HEAD, or comparison base changed during toolset resolution.') throw error;
       throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
     }
-    finalHead = git(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']).trim();
-    finalComparisonBase = git(cwd, ['rev-parse', '--verify', 'origin/master^{commit}']).trim();
-  } catch (error) {
-    if (error.message === 'Candidate source, index, HEAD, or comparison base changed during toolset resolution.') throw error;
-    throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
-  }
-  if (finalSource.candidateTree !== source.candidateTree ||
-      finalSource.sourceDigest !== source.sourceDigest ||
-      finalHead !== head ||
-      finalComparisonBase !== comparisonBase) {
-    throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
-  }
+    if (finalSource.candidateTree !== source.candidateTree ||
+        finalSource.sourceDigest !== source.sourceDigest ||
+        finalHead !== head ||
+        finalComparisonBase !== comparisonBase) {
+      throw new Error('Candidate source, index, HEAD, or comparison base changed during toolset resolution.');
+    }
+  });
   const { dependencyDigest, toolchainDigest } = tools || {};
   const environment = tools?.environment && { ...tools.environment };
   if (environment) {
@@ -122,7 +134,8 @@ function captureCandidate({ cwd = process.cwd(), env = process.env, resolveTools
     dependencyDigest, toolchainDigest, environmentDigest: digest(JSON.stringify({ environment,
       scratchPolicy: SCRATCH_POLICY_ID, executionPolicy: EXECUTION_POLICY_ID })) };
   return { ...result, head: finalHead, fingerprint: digest(JSON.stringify(result)), environment,
-    execution: tools?.execution, dependencyRoot: tools?.dependencyRoot, accounting: tools?.accounting };
+    execution: tools?.execution, dependencyRoot: tools?.dependencyRoot, accounting: tools?.accounting,
+    captureMetrics: captureMetrics.snapshot(tools) };
 }
 
 function compareCandidate(first, second) { return Boolean(first && second && first.fingerprint === second.fingerprint); }

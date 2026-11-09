@@ -331,7 +331,7 @@ describe('assertMaterializeCapacity', () => {
 
       // Shared dev id '999'
       const fakeFs = {
-        statSync: () => ({ dev: 999n }),
+        statSync: (p) => ({ dev: 999n, ino: p === stagingDir ? 1n : 2n, isDirectory: () => true }),
         lstatSync: (p) => {
           if (p === stagingDir || p === destDir) return { isSymbolicLink: () => false, isDirectory: () => true };
           const err = new Error('ENOENT');
@@ -380,7 +380,7 @@ describe('assertMaterializeCapacity', () => {
 
       // Separate dev ids: 101 vs 202
       const fakeFs = {
-        statSync: (p) => ({ dev: p.includes('staging') ? 101n : 202n }),
+        statSync: (p) => ({ dev: p.includes('staging') ? 101n : 202n, ino: p.includes('staging') ? 1n : 2n, isDirectory: () => true }),
         lstatSync: (p) => {
           if (p === stagingDir || p === destDir) return { isSymbolicLink: () => false, isDirectory: () => true };
           const err = new Error('ENOENT');
@@ -416,7 +416,7 @@ describe('assertMaterializeCapacity', () => {
       const destDir = makeTempDir('dest-full-');
 
       const fakeFs = {
-        statSync: (p) => ({ dev: p.includes('staging') ? 101n : 202n }),
+        statSync: (p) => ({ dev: p.includes('staging') ? 101n : 202n, ino: p.includes('staging') ? 1n : 2n, isDirectory: () => true }),
         lstatSync: (p) => {
           if (p === stagingDir || p === destDir) return { isSymbolicLink: () => false, isDirectory: () => true };
           const err = new Error('ENOENT');
@@ -459,7 +459,7 @@ describe('assertMaterializeCapacity', () => {
       const destDir = makeTempDir('dest-full2-');
 
       const fakeFs = {
-        statSync: (p) => ({ dev: p.includes('staging') ? 101n : 202n }),
+        statSync: (p) => ({ dev: p.includes('staging') ? 101n : 202n, ino: p.includes('staging') ? 1n : 2n, isDirectory: () => true }),
         lstatSync: (p) => {
           if (p === stagingDir || p === destDir) return { isSymbolicLink: () => false, isDirectory: () => true };
           const err = new Error('ENOENT');
@@ -507,7 +507,7 @@ describe('assertMaterializeCapacity', () => {
       fs.writeFileSync(uploadFile, 'existing-upload-content');
 
       const fakeFs = {
-        statSync: () => ({ dev: 999n }),
+        statSync: (p) => ({ dev: 999n, ino: p === stagingDir ? 1n : 2n, isDirectory: () => true }),
         lstatSync: (p) => {
           if (p === uploadFile) return { isSymbolicLink: () => false, isFile: () => true };
           return { isSymbolicLink: () => false, isDirectory: () => true };

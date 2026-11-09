@@ -1,19 +1,25 @@
 const node = (ctx, id) => ctx.deps.document.getElementById(id);
 
-export function renderReviewError(ctx, message) {
+export function renderReviewError(ctx, message, { outcome: outcomeText, recovery } = {}) {
   const document = ctx.deps.document, target = node(ctx, 'keeper-error');
   target.replaceChildren(); target.hidden = !message;
   if (!message) return;
   const outcome = document.createElement('span'), details = document.createElement('details');
   outcome.dataset.keeperOutcome = '';
-  outcome.textContent = /daily provider request limit/i.test(message) ? 'Daily request limit reached.'
+  outcome.textContent = outcomeText || (/daily provider request limit/i.test(message) ? 'Daily request limit reached.'
     : /review has ended|review has expired/i.test(message) ? 'This review has ended.'
       : /access|account or enclosure/i.test(message) ? 'Review access unavailable.'
-        : /response/i.test(message) ? 'Response could not be shown.' : 'Review could not complete.';
+         : /response/i.test(message) ? 'Response could not be shown.' : 'Review could not complete.');
   details.className = 'keeper-disclosure';
   const summary = document.createElement('summary'), copy = document.createElement('p');
   summary.textContent = 'Failure details'; copy.textContent = message;
   details.append(summary, copy); target.append(outcome, details);
+  if (recovery) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'btn secondary';
+    button.dataset.keeperReloadReport = ''; button.textContent = 'Reload saved report';
+    target.append(button);
+  }
 }
 
 export function actionViewport(ctx, action) {

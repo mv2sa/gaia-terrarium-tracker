@@ -64,6 +64,7 @@ import { appState } from './app/app-state.js';
 import { appContext } from './app/runtime-context.js';
 import { currentRole, fetchAuthRole } from './app/features/auth/role.js';
 import { createKeeperApi } from './app/features/keeper-ai/api.js';
+import { loadLatestReport as loadLatestReportForKeeper } from './app/features/reports/latest.js';
 import { canUseKeeperProvider, keeperIdentityKey } from './app/features/keeper-ai/identity.js';
 import { createDemoKeeperApi, routeKeeperReviewApi } from './app/features/keeper-ai/demo.js';
 import { initKeeperReview, bindKeeperReview, enterKeeperReview, invalidateKeeperReview, keeperSnapshotChanged } from './app/features/keeper-ai/review.js';
@@ -334,7 +335,12 @@ const getKeeperReportContext = () => ({ snapshot: appState.reportsView?.snapshot
 const keeperApi = createKeeperApi({ fetch: (...args) => window.fetch(...args), apiPathForTerrarium });
 const keeperReviewApi = routeKeeperReviewApi(keeperApi, createDemoKeeperApi(getKeeperReportContext), () => appState.demoModeActive);
 const keeperReviewPorts = { api: keeperReviewApi, getReportContext: getKeeperReportContext, getActiveTabId,
-  canUseProvider: () => canUseKeeperProvider(appState.auth), getIdentityKey: () => keeperIdentityKey(appState.auth) };
+  canUseProvider: () => canUseKeeperProvider(appState.auth), getIdentityKey: () => keeperIdentityKey(appState.auth),
+  reloadSavedReport: async ({ scopeId, signal }) => {
+    const view = appState.reportsView;
+    if (scopeId !== appState.activeTerrarium || scopeId !== view?.scopeId || view.pending) return false;
+    return loadLatestReportForKeeper(appContext, { signal });
+  } };
 function loadKeeperSettings() {
   if (getActiveTabId() !== 'tab-settings' || appState.activeSettingsSubPage !== 'data-support') return;
   return loadKeeperSettingsFeature(appContext);

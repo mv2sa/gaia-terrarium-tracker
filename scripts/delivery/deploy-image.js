@@ -15,11 +15,12 @@ const policy = require('./deploy-policy');
 const { PROOF_VERSION } = require('./deploy-probe-semantics');
 const { validateJournal } = require('./deploy-journal');
 const { validateReview } = require('./deploy-review');
+const { projectFailureDiagnosticFrom } = require('./failure-diagnostic');
 
 const POLICY = 'internal-image-only-v2';
 const SAFE_ERROR = 'Image deployment refused; inspect bound state and prerequisites before explicit recovery.';
 const IMPLEMENTATION_FILES = ['deploy-image.js', 'deploy-policy.js', 'deploy-storage.js', 'deploy-compose.js', 'deploy-probe.js',
-  'deploy-sqlite-snapshot.js', 'deploy-probe-semantics.js', 'deploy-images.js', 'deploy-runtime.js', 'deploy-review.js', 'deploy-journal.js', 'deploy-mounts.js', 'deploy-mount-metadata.py',
+  'deploy-sqlite-snapshot.js', 'deploy-probe-semantics.js', 'deploy-images.js', 'failure-diagnostic.js', 'deploy-runtime.js', 'deploy-review.js', 'deploy-journal.js', 'deploy-mounts.js', 'deploy-mount-metadata.py',
   '../check-compose-env.js', '../compose-sensor-recovery-profile.js', '../release-ci/verify-dual-image.js', '../release-ci/release-source.js',
   '../../lib/atomic-write.js', '../../lib/app-data-format-marker-core.js'];
 
@@ -46,10 +47,10 @@ function createImageDeployment(deps = {}) {
   const dockerFor = request => args => command('docker', ['--context', request.context, ...args], request.installation);
   const paths = state => ({ plan: path.join(state, 'deployment-plan.json'), approval: path.join(state, 'deployment-approval.json'),
     rollback: path.join(state, 'rollback-approval.json'), journal: path.join(state, 'deployment-journal.json'), backup: path.join(state, 'environment.preimage') });
-  function services(request) {
+  function services(request, failureContext = {}) {
     const docker = dockerFor(request);
     const compose = createCompose({ storage, docker });
-    const probe = createProbe({ storage, docker, probeInstallation: deps.probeInstallation, fsImpl: fs });
+    const probe = createProbe({ storage, docker, probeInstallation: deps.probeInstallation, fsImpl: fs, failureContext });
     const fetchVersion = deps.fetchVersion || (async url => JSON.parse(await command('curl', [
       '--disable', '--fail', '--silent', '--show-error', '--max-time', '5', '--proto', '=http,https', '--', url
     ], request.installation)));
@@ -60,7 +61,7 @@ function createImageDeployment(deps = {}) {
       collectMetadata: deps.collectMetadata,
       measureContainer: deps.measureContainer
     });
-    return { docker, compose, probe, images: createImages(docker),
+    return { docker, compose, probe, images: createImages(docker, failureContext),
       mountBoundary,
       runtime: createRuntime({ docker, compose, fetchVersion, now, sleep, mountBoundary, measureContainer: deps.measureContainer }) };
   }
@@ -110,7 +111,7 @@ function createImageDeployment(deps = {}) {
     for (const file of request.composeFiles) storage.safe(path.join(request.installation, file));
     storage.safe(path.join(request.installation, '.env'), false, true);
   }
-  function load(input) {
+  function load(input, failureContext = {}) {
     storage.root(input.stateDir, true);
     const saved = storage.json(paths(input.stateDir).plan);
     const request = policy.request(saved.plan.request);
@@ -127,7 +128,7 @@ function createImageDeployment(deps = {}) {
     if (policy.hash(sourceProof) !== policy.hash(saved.plan.compatibility.source) ||
         policy.hash(targetProof) !== policy.hash(saved.plan.compatibility.target)) policy.fail('DEPLOY_PLAN');
     installation(request);
-    return { ...saved, request, svc: services(request), files: paths(input.stateDir) };
+    return { ...saved, request, svc: services(request, failureContext), files: paths(input.stateDir) };
   }
   function profileHashes(request) { return request.composeFiles.map(file => ({ file, hash: storage.fileHash(path.join(request.installation, file)) })); }
   function implementationHash() {
@@ -144,8 +145,8 @@ function createImageDeployment(deps = {}) {
     return storage.lock(request.installation, () => storage.lock(request.stateDir, action),
       { privateMode: false, name: '.delivery-image.lock' });
   }
-  async function boundLock(input, action) {
-    const bound = load(input);
+  async function boundLock(input, action, failureContext = {}) {
+    const bound = load(input, failureContext);
     await guardState(bound.request, bound.svc);
     return installationLock(bound.request, action);
   }
@@ -251,15 +252,15 @@ function createImageDeployment(deps = {}) {
         state: { running: container.State?.Running, startedAt: container.State?.StartedAt || null,
           finishedAt: container.State?.FinishedAt || null, health: container.State?.Health?.Status } }), proofs };
   }
-  async function plan(input) {
+  async function plan(input, failureContext = {}) {
     const request = policy.request(input);
     installation(request);
-    await guardState(request, services(request));
+    await guardState(request, services(request, failureContext));
     return installationLock(request, async () => {
       const files = paths(request.stateDir);
       if (fs.existsSync(files.plan) || fs.existsSync(files.journal) || fs.existsSync(files.approval)) policy.fail('DEPLOY_EXISTING_STATE');
       const plannedImplementationHash = implementationHash();
-      const svc = services(request);
+      const svc = services(request, failureContext);
       const daemonIdentity = await daemon(request, svc.docker);
       const before = storage.read(path.join(request.installation, '.env'), true);
       const baseline = await svc.compose.render(request, before, false);
@@ -289,9 +290,9 @@ function createImageDeployment(deps = {}) {
       return saved;
     });
   }
-  async function approve(input) {
+  async function approve(input, failureContext = {}) {
     return boundLock(input, async () => {
-      const bound = load(input), rollback = input.scope === 'image-rollback-app';
+      const bound = load(input, failureContext), rollback = input.scope === 'image-rollback-app';
       if (!['image-only-app', 'image-rollback-app', 'image-resume-source', 'image-resume-target'].includes(input.scope)) policy.fail('DEPLOY_APPROVAL');
       const assertions = await attest(input, bound);
       let backward = null, observation = null;
@@ -317,11 +318,11 @@ function createImageDeployment(deps = {}) {
       return { planHash: bound.planHash, approvalId: approval.approvalId, scope: approval.scope, attestationOnly: true,
         reviewSha256: assertions.reviewSha256, reviewerSession: assertions.reviewerSession, ownerSession: assertions.ownerSession,
         trust: assertions.trust };
-    });
+    }, failureContext);
   }
-  async function apply(input) {
+  async function apply(input, failureContext = {}) {
     return boundLock(input, async () => {
-      const bound = load(input), { request, plan: data, svc, files } = bound;
+      const bound = load(input, failureContext), { request, plan: data, svc, files } = bound;
       if (fs.existsSync(files.journal)) policy.fail('DEPLOY_EXISTING_STATE');
       const baseline = await current(bound, data.source, data.environment.before, data.render.before);
       await svc.runtime.inspect(request, baseline.rendered, data.source, { expectedMounts: data.mounts, mountBoundary: svc.mountBoundary });
@@ -350,10 +351,10 @@ function createImageDeployment(deps = {}) {
       await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(actual.rendered), protectedPaths: getProtectedPaths(request) });
       journal('verified');
       return { planHash: bound.planHash, phase: 'verified', ...result };
-    });
+    }, failureContext);
   }
-  async function verify(input) {
-    const bound = load(input);
+  async function verify(input, failureContext = {}) {
+    const bound = load(input, failureContext);
     const existing = journal(bound);
     if (['apply-intent', 'environment-intent'].includes(existing.phase)) policy.fail('DEPLOY_RECOVERY_STATE');
     const rollback = ['rolled-back', 'rollback-intent', 'resume-source-intent'].includes(existing.phase);
@@ -375,10 +376,10 @@ function createImageDeployment(deps = {}) {
       format: image.dataFormat
     };
   }
-  async function recover(input) {
-    if (input.mode === 'verify') return verify(input);
+  async function recover(input, failureContext = {}) {
+    if (input.mode === 'verify') return verify(input, failureContext);
     return boundLock(input, async () => {
-      const bound = load(input), { plan: data, request, svc, files } = bound;
+      const bound = load(input, failureContext), { plan: data, request, svc, files } = bound;
       if (['resume-source', 'resume-target'].includes(input.mode)) {
         const scope = `image-${input.mode}`;
         const observed = await observeRecovery(bound, scope);
@@ -443,12 +444,18 @@ function createImageDeployment(deps = {}) {
       await svc.mountBoundary.assertCurrent({ expected: data.mounts, descriptors: svc.mountBoundary.describe(restored.rendered), protectedPaths: getProtectedPaths(request) });
       storage.save(files.journal, { ...existing, phase: 'rolled-back', rollbackApprovalId: input.approvalId });
       return { planHash: bound.planHash, phase: 'rolled-back', verified: true };
-    });
+    }, failureContext);
   }
   const wrap = fn => async input => {
-    try { return { ok: true, ...await fn(input) }; }
+    const failureContext = { runId: crypto.randomUUID() };
+    try { return { ok: true, ...await fn(input, failureContext) }; }
     catch (error) {
-      return { ok: false, code: /^DEPLOY_[A-Z_]+$/.test(error.deployCode) ? error.deployCode : 'DEPLOY_FAILED', message: SAFE_ERROR };
+      const diagnostic = projectFailureDiagnosticFrom(error, {
+        expectedRunId: failureContext.runId,
+        expectedDomain: 'image-deployment'
+      });
+      return { ok: false, code: /^DEPLOY_[A-Z_]+$/.test(error?.deployCode) ? error.deployCode : 'DEPLOY_FAILED', message: SAFE_ERROR,
+        ...(diagnostic ? { failureDiagnostic: diagnostic } : {}) };
     }
   };
   return { plan: wrap(plan), approve: wrap(approve), apply: wrap(apply), verify: wrap(verify), recover: wrap(recover) };

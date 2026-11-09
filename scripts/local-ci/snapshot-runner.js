@@ -19,7 +19,8 @@ async function execute(mode) {
 async function executeWithMode(mode) {
   const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
   const projectCloseoutV2Mode = mode === PROJECT_CLOSEOUT_V2_MODE;
-  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode && !projectCloseoutV2Mode) {
+  const diagnosticMode = ['diagnostic-native-closeout-v2', 'diagnostic-native-cohort-v1', 'diagnostic-native-companions-v1'].includes(mode);
+  if (!['inspect', 'run', 'delivery-preflight', 'delivery-ready'].includes(mode) && !adminMode && !projectCloseoutV2Mode && !diagnosticMode) {
     throw new Error('Invalid snapshot runner mode.');
   }
   const { STAGE_ORDER, ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
@@ -30,6 +31,13 @@ async function executeWithMode(mode) {
   const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
   if (process.env.EX02_PYTHON_SNAPSHOT !== bindingPath || binding.root !== cwd || binding.version !== 1) {
     throw new Error('Missing coordinator Python source binding.');
+  }
+  if (diagnosticMode) {
+    if (process.env.EX02_ADMIN_PROFILE_BINDING !== undefined || process.env.EX02_PROJECT_CLOSEOUT_V2_BINDING !== undefined) {
+      throw new Error('Administrative binding in diagnostic runner is forbidden.');
+    }
+    const { executeNativeQualificationDiagnostic } = require('./native-qualification-profile');
+    return executeNativeQualificationDiagnostic({ cwd, baseEnv: { ...process.env }, mode });
   }
   if (mode === 'delivery-preflight') {
     const { executeDeliveryPreflight } = require('./delivery-preflight-profile');
@@ -162,8 +170,9 @@ if (require.main === module) {
     // Detailed command output is already inherited; protocol diagnostics do not
     // serialize exception paths or arbitrary provider/environment content.
     process.exitCode = 1;
-      if (['run', 'delivery-preflight', 'delivery-ready', 'admin-release-reservation-v1',
-        'admin-project-closeout-v1', PROJECT_CLOSEOUT_V2_MODE].includes(process.argv[2])) terminateGroup();
+      if (['run', 'delivery-preflight', 'delivery-ready',
+        'diagnostic-native-closeout-v2', 'diagnostic-native-cohort-v1', 'diagnostic-native-companions-v1',
+        'admin-release-reservation-v1', 'admin-project-closeout-v1', PROJECT_CLOSEOUT_V2_MODE].includes(process.argv[2])) terminateGroup();
   };
   process.stdout.on('error', fail);
   process.stderr.on('error', fail);

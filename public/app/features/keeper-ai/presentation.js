@@ -1,4 +1,4 @@
-import { clientContractError, sanitizeServerRejection, validLimits, validRemainingFollowups } from './api.js';
+import { clientContractError, sanitizeServerPreparation, sanitizeServerRejection, validLimits, validRemainingFollowups } from './api.js';
 
 export const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const text = value => typeof value === 'string' && value.length <= 16000;
@@ -17,6 +17,31 @@ const REJECTION_COPY = Object.freeze({
   POLICY_BOUNDARY: 'The response crossed the monitoring-only boundary and was not shown.',
   CLIENT_CONTRACT: 'The response could not be read by this version of the app. Nothing was shown.'
 });
+
+const PREPARATION_COPY = Object.freeze({
+  saved_report_changed: 'The saved report changed while the review was being prepared. Reload the saved report, check its dates and evidence, then choose Prepare review again.',
+  saved_report_missing: 'The saved report is no longer available for this enclosure. Reload the saved report to check what is available. If none is saved, generate a report separately before preparing a review.',
+  saved_report_unavailable: 'The saved report could not be read for this review. Reload the saved report to check it before preparing again.',
+  settings_changed: 'AI settings changed while the review was being prepared. Check Keeper AI Settings, then reopen Reports to check availability before preparing again.',
+  restore_changed: 'The workspace was restored while the review was being prepared. Reopen Reports to load the current saved report and check AI availability before preparing again.',
+  workspace_changed: 'The workspace changed while the review was being prepared. Reopen Reports in the intended workspace and check the saved report before preparing again.'
+});
+
+export function keeperPreparationError(error) {
+  const code = error?.code;
+  const preparation = code === 'SNAPSHOT_MISMATCH' && error?.status === 409 ? sanitizeServerPreparation(error?.preparation) : undefined;
+  const stale = code === 'SNAPSHOT_MISMATCH';
+  let message = preparation ? PREPARATION_COPY[preparation.reason] : stale
+    ? 'The displayed saved report could not be matched to the current review context. Reload the saved report, check it, then choose Prepare review again.'
+    : /EXPIRED|CONTEXT|STALE|NOT_FOUND/.test(String(code || '')) || error?.status === 410
+      ? 'The report context is no longer available for preparation. Reopen Reports and check the saved report before preparing again.'
+      : code === 'MODEL_NOT_VALIDATED' ? 'The saved model needs a successful test. Ask the Owner to test it in Keeper AI Settings, then reopen Reports.'
+        : code === 'RESPONSE_INVALID' ? 'The prepared review could not be read by this version of the app. Reopen Reports before preparing again. Reference: client_contract/CLIENT_CONTRACT.'
+          : /TIMEOUT/.test(String(code || '')) || error?.name === 'AbortError' ? 'Preparation did not finish in time. Check the saved report, then choose Prepare review again when ready.'
+            : 'Preparation could not complete. Check the saved report and AI availability before choosing Prepare review again.';
+  message += ' Your question and notes choice are unchanged. Nothing was sent to Google.';
+  return { message, reload: stale && (!preparation || preparation.reason.startsWith('saved_report_')) };
+}
 
 export function keeperError(error) {
   const code = String(error?.code || '');

@@ -15,16 +15,60 @@ beforeEach(async () => {
 afterEach(() => teardownReportsTestContext(controller));
 
 describe('Keeper / deterministic Reports public composition ports', () => {
-  function wireKeeper(statusRequest) {
+  function wireKeeper(statusRequest, extraPorts = {}) {
     const api = { status: vi.fn(statusRequest), prepare: vi.fn(), turn: vi.fn(), evidence: vi.fn(), end: vi.fn(async () => null) };
     bindKeeperReview(ctx, { api, getReportContext: () => ({ snapshot: ctx.state.reportsView.snapshot, scopeId: 'orchard', blocked: false, demo: false, epoch: 1 }),
-      canUseProvider: () => true, getIdentityKey: () => 'synthetic-verified-owner', getActiveTabId: () => 'tab-reports' }, { signal: controller.signal });
+      canUseProvider: () => true, getIdentityKey: () => 'synthetic-verified-owner', getActiveTabId: () => 'tab-reports', ...extraPorts }, { signal: controller.signal });
     bindReports(ctx, { ...ctx.deps, onReportSnapshot: () => keeperSnapshotChanged(ctx), onReportInvalidated: options => invalidateKeeperReview(ctx, options), isReviewBusy: () => Boolean(ctx.state.keeperReview.busy) }, { signal: controller.signal });
     return api;
   }
   const available = () => ({ configured: true, enabled: true, validated: true, model: 'gemini-example', model_name: 'Gemini example', daily_limit: 20,
     usage: { day: '2026-10-15', calls: 0, prompt_tokens: 0, output_tokens: 0, thinking_tokens: 0 },
     limits: { input_tokens: 16000, output_tokens: 2000, followups: 10, idle_minutes: 30, lifetime_minutes: 120 } });
+
+  it.each(['saved', 'absent', 'failure'])('reloads retained Reports after preparation failure without clearing the draft or generating (%s)', async outcome => {
+    const api = wireKeeper(async () => available(), { reloadSavedReport: async ({ scopeId, signal }) => {
+      expect(scopeId).toBe('orchard');
+      return loadLatestReport(ctx, { signal });
+    } });
+    ctx.deps.requestLatestReport.mockResolvedValue(snapshot());
+    await loadLatestReport(ctx); await enterKeeperReview(ctx);
+    api.prepare.mockRejectedValue({ code: 'SNAPSHOT_MISMATCH', status: 409, preparation: { reason: 'saved_report_changed' } });
+    change('keeper-preset', 'custom');
+    element('keeper-question').value = 'Which evidence should I check?';
+    element('keeper-include-notes').checked = true;
+    element('keeper-prepare-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await vi.waitFor(() => expect(element('keeper-error').hidden).toBe(false));
+    const statusReads = api.status.mock.calls.length;
+    expect(element('btn-download-report').disabled).toBe(false);
+    const original = ctx.state.reportsView.snapshot;
+    if (outcome === 'absent') ctx.deps.requestLatestReport.mockResolvedValue({ ...snapshot(), status: 'absent', saved_at: null, report: null });
+    else if (outcome === 'failure') ctx.deps.requestLatestReport.mockRejectedValue(new Error('PRIVATE_SENTINEL'));
+    else ctx.deps.requestLatestReport.mockResolvedValue({ ...snapshot(), saved_at: '2026-07-10T13:00:01Z' });
+    const count = ctx.deps.requestLatestReport.mock.calls.length;
+    const recovery = document.querySelector('[data-keeper-reload-report]'); recovery.focus(); recovery.click();
+    await vi.waitFor(() => expect(ctx.state.keeperReview.preparationReload).toBeNull());
+    expect(ctx.deps.requestLatestReport).toHaveBeenCalledTimes(count + 1);
+    expect(api.status).toHaveBeenCalledTimes(statusReads);
+    expect(api.prepare).toHaveBeenCalledOnce();
+    expect(api.turn).not.toHaveBeenCalled();
+    expect(ctx.deps.requestReport).not.toHaveBeenCalled();
+    expect(element('keeper-question').value).toBe('Which evidence should I check?');
+    expect(element('keeper-preset').value).toBe('custom');
+    expect(element('keeper-include-notes').checked).toBe(true);
+    if (outcome === 'failure') {
+      expect(ctx.state.reportsView.snapshot).toBe(original);
+      expect(element('btn-download-report').disabled).toBe(false);
+      expect(element('keeper-error').textContent).toContain('Could not reload saved report.');
+      expect(document.activeElement).toBe(document.querySelector('[data-keeper-reload-report]'));
+    } else {
+      expect(element('keeper-working').hidden).toBe(false);
+      expect(element('keeper-working').closest('[hidden]')).toBeNull();
+      expect(element('keeper-working').textContent).toContain('Saved report reloaded.');
+      expect(element('keeper-prepare-form').hidden).toBe(outcome === 'absent');
+      expect(document.activeElement).toBe(element(outcome === 'absent' ? 'keeper-review-heading' : 'keeper-prepare'));
+    }
+  });
 
   it('does not grab focus or scroll a keeper who moved to another control during a pending follow-up', async () => {
     const api = wireKeeper(async () => available());

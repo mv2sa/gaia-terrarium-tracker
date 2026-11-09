@@ -134,7 +134,11 @@ test('Reports at 320px with 200% text retain all selections, keyboard download a
   await expect(page.locator('#app-loading-splash')).toBeHidden();
   await expect(page.locator('#reports-result')).toBeVisible();
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-  await expect(page.locator('#reports-sections input[type="checkbox"]')).toHaveCount(11);
+   await expect(page.locator('#reports-sections input[type="checkbox"]')).toHaveCount(11);
+   await expect(page.locator('#reports-sections-disclosure')).not.toHaveAttribute('open');
+   await page.locator('#reports-sections-disclosure > summary').focus();
+   await page.keyboard.press('Enter');
+   await expect(page.locator('#reports-sections-disclosure')).toHaveAttribute('open', '');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expectReadableReportsLayout(page);
   await page.locator('#btn-download-report').focus();
@@ -251,7 +255,8 @@ test('Integrated Reports POST saves once and real latest restores the exact down
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(size => { document.documentElement.style.fontSize = size; }, textSize);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect(page.locator('#reports-sections input')).toHaveCount(11);
+     await expect(page.locator('#reports-sections input')).toHaveCount(11);
+     if (!await page.locator('#reports-sections-disclosure').evaluate(details => details.open)) await page.locator('#reports-sections-disclosure > summary').click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expectReadableReportsLayout(page);
     await page.mouse.move(0, 0);

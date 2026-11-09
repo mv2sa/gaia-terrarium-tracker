@@ -318,9 +318,15 @@ function strictNativeIdentity(value) {
   if (value.pid < 2 || value.pgid < 2 || value.start === '0') fail();
 }
 function strictAbsence(chain, check) {
-  let bootId;
-  try { bootId = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch (_) { fail(); }
-  if (!/^[a-f0-9-]{36}$/.test(bootId)) fail();
+  function readBootId() {
+    check();
+    let value;
+    try { value = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch (_) { fail(); }
+    check();
+    if (!/^[a-f0-9-]{36}$/.test(value)) fail();
+    return value;
+  }
+  const bootId = readBootId();
   const identities = [chain.registry.supervisor, chain.registry.owner,
     ...chain.previous.groups, ...chain.previous.coordinators];
   const pids = new Map(), processGroups = new Set();
@@ -331,24 +337,58 @@ function strictAbsence(chain, check) {
     pids.set(value.pid, value);
   }
   for (const value of chain.previous.groups) processGroups.add(value.pgid);
-  const { identity } = require('../local-ci/delivery-supervision');
-  for (const pid of pids.keys()) {
+  const { identity, consumeProcStatReadWitness } = require('../local-ci/delivery-supervision');
+  let accommodatedPid = null;
+  for (let pass = 0; pass < 2; pass++) {
     check();
-    try { identity(pid); fail(); }
-    catch (error) { if (!['ENOENT', 'ESRCH'].includes(error.code)) fail(); }
-  }
-  let entries;
-  try { entries = fs.readdirSync('/proc'); } catch (_) { fail(); }
-  for (const entry of entries) {
+    if (pass > 0 && readBootId() !== bootId) fail();
+    for (const pid of pids.keys()) {
+      check();
+      let returned = false;
+      try { identity(pid); returned = true; }
+      catch (error) {
+        if (consumeProcStatReadWitness(error, pid) !== 'absent') fail();
+      }
+      check();
+      if (returned) fail();
+    }
     check();
-    if (!/^\d+$/.test(entry) || Number(entry) < 2) continue;
-    let found;
-    try { found = identity(Number(entry)); }
-    catch (error) { if (['ENOENT', 'ESRCH'].includes(error.code)) continue; fail(); }
-    if (pids.has(found.pid) || processGroups.has(found.group)) fail();
+    let entries;
+    try { entries = fs.readdirSync('/proc'); } catch (_) { fail(); }
+    check();
+    let restart = false;
+    for (const entry of entries) {
+      check();
+      if (!/^\d+$/.test(entry) || Number(entry) < 2) continue;
+      const pid = Number(entry);
+      if (pass > 0 && pid === accommodatedPid) fail();
+      let found;
+      try { found = identity(pid); }
+      catch (error) {
+        const witness = consumeProcStatReadWitness(error, pid);
+        check();
+        if (witness === 'absent') continue;
+        if (pass !== 0 || witness !== 'terminal-teardown' || accommodatedPid !== null || pids.has(pid)) fail();
+        check();
+        let returned = false;
+        try { identity(pid); returned = true; }
+        catch (confirmationError) {
+          if (consumeProcStatReadWitness(confirmationError, pid) !== 'absent') fail();
+        }
+        check();
+        if (returned) fail();
+        accommodatedPid = pid;
+        restart = true;
+        break;
+      }
+      check();
+      if (found.pid === accommodatedPid || pids.has(found.pid) || processGroups.has(found.group)) fail();
+    }
+    check();
+    if (restart) continue;
+    return bootId;
   }
-  check();
-  return bootId;
+  fail();
 }
 function nativeProof(chain, bootId, manifest) {
   const proof = { policy: 'absent-same-boot-v1', bootId, requestId: chain.requestId,

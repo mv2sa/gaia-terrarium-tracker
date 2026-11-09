@@ -378,11 +378,12 @@ describe('diagnostic-retention helper', () => {
 
       fs.chmodSync(handle.runDir, 0o700);
 
-      // Recreate directory with fresh inode
-      fs.rmSync(handle.runDir, { recursive: true, force: true });
-      const dummyPath = path.join(scratchDir, 'dummy-inode-holder');
-      fs.mkdirSync(dummyPath, { mode: 0o700 });
+      // Keep the original inode alive so the replacement cannot reuse it.
+      const originalIdentity = fs.lstatSync(handle.runDir);
+      fs.renameSync(handle.runDir, path.join(tmpRoot, 'replaced-run-dir'));
       fs.mkdirSync(handle.runDir, { mode: 0o700 });
+      const replacementIdentity = fs.lstatSync(handle.runDir);
+      expect([replacementIdentity.dev, replacementIdentity.ino]).not.toEqual([originalIdentity.dev, originalIdentity.ino]);
       fs.writeFileSync(path.join(handle.runDir, 'owner.json'), JSON.stringify({ token: handle.token, runId: handle.runId }), { mode: 0o600 });
 
       expect(retention.verifyRun(handle.runId)).toEqual({ ok: false, reason: 'IDENTITY_SUBSTITUTION' });

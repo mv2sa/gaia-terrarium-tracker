@@ -638,7 +638,9 @@
               <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4 id="reports-enclosure-name">Loading enclosure…</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
             </div>
             <div id="reports-scope-blocked" class="reports-scope-blocked" hidden><p id="reports-scope-message" role="alert"></p><button type="button" id="btn-resolve-report-scope" class="btn secondary" hidden>Use selected enclosure</button></div>
-            <fieldset id="reports-sections" class="data-report-fieldset"><legend>Include sections</legend><div class="reports-section-choices">
+            <details id="reports-sections-disclosure" class="reports-sections-disclosure">
+              <summary><span class="reports-sections-summary"><span>Include sections</span><span id="reports-sections-count" class="reports-sections-count" aria-live="polite" aria-atomic="true">11/11 selected</span></span></summary>
+              <fieldset id="reports-sections" class="data-report-fieldset"><legend class="visually-hidden">Include sections</legend><div class="reports-section-choices">
               <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-targets" data-dirty-ignore="true" checked><span>Targets</span><span class="switch-state" aria-hidden="true"></span></label>
               <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-schedules" data-dirty-ignore="true" checked><span>Schedules</span><span class="switch-state" aria-hidden="true"></span></label>
               <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-residents" data-dirty-ignore="true" checked><span>Residents</span><span class="switch-state" aria-hidden="true"></span></label>
@@ -650,7 +652,8 @@
               <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-plants" data-dirty-ignore="true" checked><span>Plants</span><span class="switch-state" aria-hidden="true"></span></label>
               <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-cleanup-crew" data-dirty-ignore="true" checked><span>Cleanup crew</span><span class="switch-state" aria-hidden="true"></span></label>
               <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="chk-report-substrate" data-dirty-ignore="true" checked><span>Substrate</span><span class="switch-state" aria-hidden="true"></span></label>
-            </div></fieldset>
+              </div></fieldset>
+            </details>
             <div id="reports-recovery" class="reports-scope-blocked" hidden><p id="reports-recovery-warning">The earlier report may still finish or already be saved. A new report will not stop it and may replace the saved report.</p><label class="form-check"><input type="checkbox" id="reports-recovery-ack" data-dirty-ignore="true" aria-describedby="reports-recovery-warning"> I understand and want to generate another report.</label></div>
             <div class="form-group"><div class="reports-generate-row"><button type="submit" id="btn-generate-report" class="btn primary" disabled>Generate report</button><button type="button" id="btn-reload-report" class="btn secondary" disabled>Reload saved report</button></div></div>
             <div id="reports-progress" class="reports-progress data-report-progress-container" hidden>

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
-const { once } = require('events');
+const { waitForChildClose } = require('./helpers/delivery-waits');
 const { validateProjectCloseoutCandidate, verifyProjectCloseoutAcceptance, MAX_PROJECT_CLOSEOUT_LIFETIME_MS } =
   require('../scripts/delivery/project-closeout-acceptance');
 const { gitEnvironment } = require('../scripts/delivery/admin-acceptance-private');
@@ -35,8 +35,44 @@ function profileReport(binding) {
   };
 }
 
+function observeSnapshotChild(child, state) {
+  let childError, closeResult;
+  child.once('error', error => { childError = error; });
+  child.once('close', (code, signal) => {
+    state.closedChildPid = child.pid;
+    state.childCloseCode = code;
+    state.childCloseSignal = signal;
+    closeResult = { code, signal };
+  });
+  const settlement = waitForChildClose(child,
+    { timeoutMs: 10000, message: 'Owned fake snapshot child did not close.' });
+  settlement.catch(() => {});
+  return { settlement, get error() { return childError; }, get closeResult() { return closeResult; } };
+}
+
+async function settleSnapshotChild(child, observation) {
+  try {
+    if (child.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) child.stdin.end();
+  } catch (_) { /* The owned child handle below remains the settlement authority. */ }
+  try { return { ...await observation.settlement, error: observation.error }; }
+  catch (error) {
+    if (observation.closeResult) return { ...observation.closeResult, error };
+    if (child.exitCode === null && child.signalCode === null) {
+      try { child.kill('SIGKILL'); } catch (_) { /* The bounded close observation reports teardown failure. */ }
+    }
+    try {
+      const settled = await waitForChildClose(child,
+        { timeoutMs: 5000, message: 'Owned fake snapshot child did not close after bounded teardown.' });
+      return { ...settled, error };
+    } catch (settlementError) {
+      throw new AggregateError([error, settlementError], 'Owned fake snapshot child teardown did not settle.');
+    }
+  }
+}
+
 function snapshotDependencies(fixture, { controller, releaseConsumer = true, transformReport } = {}) {
-  const state = { modes: [], cleanupCalls: 0, bindingPath: null };
+  const state = { modes: [], cleanupCalls: 0, bindingPath: null, childPid: null,
+    closedChildPid: null, childCloseCode: null, childCloseSignal: null };
   return {
     state,
     snapshotImpl: async () => {
@@ -57,9 +93,19 @@ function snapshotDependencies(fixture, { controller, releaseConsumer = true, tra
       const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], {
         detached: true, stdio: ['pipe', 'ignore', 'ignore']
       });
-      const release = request.registerConsumer({ pid: child.pid });
-      child.stdin.end();
-      await once(child, 'close');
+      state.childPid = child.pid;
+      const observation = observeSnapshotChild(child, state);
+      let release;
+      try { release = request.registerConsumer({ pid: child.pid }); }
+      catch (error) {
+        try { await settleSnapshotChild(child, observation); }
+        catch (settlementError) {
+          throw new AggregateError([error, settlementError], 'Consumer registration failed before child teardown completed.');
+        }
+        throw error;
+      }
+      const settled = await settleSnapshotChild(child, observation);
+      if (settled.error) throw settled.error;
       if (releaseConsumer) release();
       if (controller?.abortAfterProfile) controller.abortAfterProfile();
       const report = profileReport(request.adminBinding);
@@ -388,7 +434,41 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
     expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(rootReceiptBefore);
   });
 
-  test('cancellation and unknown snapshot cleanup never issue evidence or release owned coordination', async () => {
+  test('fake snapshot child settles before a consumer-registration failure escapes', async () => {
+    const snapshots = snapshotDependencies(fixture);
+    const binding = { commands: [] };
+    const bindingPath = path.join(fixture.rootDir, 'registration-failure-binding.json');
+    fs.writeFileSync(bindingPath, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
+    const registrationError = new Error('Fixture consumer registration failed.');
+
+    await expect(snapshots.runSnapshotProcessImpl({ adminBinding: binding, adminBindingPath: bindingPath,
+      registerConsumer: () => { throw registrationError; } })).rejects.toBe(registrationError);
+    expect(snapshots.state.childPid).toBeGreaterThan(1);
+    expect(snapshots.state.closedChildPid).toBe(snapshots.state.childPid);
+    expect(snapshots.state.childCloseCode).toBe(0);
+    expect(snapshots.state.childCloseSignal).toBeNull();
+  });
+
+  test('a close deadline stays failed after bounded owned-child teardown', async () => {
+    const report = jest.fn(value => value);
+    const snapshots = snapshotDependencies(fixture, { transformReport: report });
+    const binding = { commands: [] };
+    const bindingPath = path.join(fixture.rootDir, 'close-deadline-binding.json');
+    fs.writeFileSync(bindingPath, JSON.stringify(binding), { flag: 'wx', mode: 0o600 });
+    jest.useFakeTimers();
+    try {
+      const running = snapshots.runSnapshotProcessImpl({ adminBinding: binding, adminBindingPath: bindingPath,
+        registerConsumer: () => () => {} });
+      jest.advanceTimersByTime(10000);
+      await expect(running).rejects.toThrow('Owned fake snapshot child did not close.');
+      expect(snapshots.state.closedChildPid).toBe(snapshots.state.childPid);
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('cancellation after the fake profile child closes never issues evidence or releases coordination', async () => {
     fixture.commitCloseout();
     const controller = new AbortController();
     const snapshots = snapshotDependencies(fixture, { controller: { abortAfterProfile: () => controller.abort() } });
@@ -405,7 +485,10 @@ describe('project-closeout-v2 fresh acceptance and source admission', () => {
     })).rejects.toThrow(/cancelled/);
     expect(createProjectCloseoutStore({ commonDir: fixture.commonDir }).listEvidence()).toEqual([]);
     expect(fs.existsSync(path.join(fixture.gitDir, 'ex02-full-gate/lock'))).toBe(false);
+  });
 
+  test('unknown snapshot release consumer stays owned and blocks evidence publication', async () => {
+    fixture.commitCloseout();
     const unknown = snapshotDependencies(fixture, { releaseConsumer: false });
     await expect(validateProjectCloseoutCandidate({
       cwd: fixture.repoDir,

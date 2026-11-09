@@ -118,7 +118,7 @@ describe('deferred historical selected-probe means', () => {
     expect(slot.dataset.summaryState).toBe(status);
     for (const name of ['temperature', 'humidity']) {
       const metricElement = slot.querySelector(`[data-summary-metric="${name}"]`);
-      expect(metricElement.textContent).toContain(`${displayed} selected probe-time coverage`);
+      expect(slot.querySelector(`[data-overview-detail="${name}"]`).textContent).toContain(`${displayed} selected probe-time coverage`);
       expect(metricElement.querySelector('dd').textContent).toBe(support ? name === 'temperature' ? '24.6°C' : '65.3% RH' : 'Unavailable');
       expect(dto.metrics[name].status).toBe(status);
       expect(dto.metrics[name].supported_ms).toBe(3 * support);
@@ -141,7 +141,7 @@ describe('deferred historical selected-probe means', () => {
     // Publication rejects malformed DTOs elsewhere. The presentation helper still guards its
     // numeric inputs instead of coercing null to 0 when exercised directly.
     document.body.innerHTML = summaryMarkup(ctx, dto, 'UTC');
-    for (const metricElement of document.querySelectorAll('.overview-mean-metric')) {
+    for (const metricElement of document.querySelectorAll('[data-overview-detail="temperature"], [data-overview-detail="humidity"]')) {
       expect(metricElement.textContent).toContain('Selected probe-time coverage unavailable');
     }
     for (const probe of document.querySelectorAll('details li')) expect(probe.textContent).toContain('Coverage unavailable');
@@ -400,7 +400,10 @@ describe('deferred historical selected-probe means', () => {
     await loadOverview(ctx); await frames();
     summaryRead = () => response(summary());
     ctx.deps.fetch.mockImplementation(url => url.startsWith('/api/overview/sensor-summary?') ? summaryRead(url) : response({}, 503));
-    await loadOverview(ctx, { append: true }); await frames();
+    await loadOverview(ctx, { append: true });
+    expect(slots()[0].querySelector('dd').textContent).toBe('Loading…');
+    expect(slots()[0].textContent).not.toContain('Unavailable');
+    await frames();
     expect(slots()[0].dataset.summaryState).toBe('partial'); expect(reads()).toHaveLength(2);
     held.resolve(response(summary())); await vi.advanceTimersByTimeAsync(0);
   });

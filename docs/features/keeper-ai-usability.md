@@ -1,0 +1,63 @@
+# Keeper AI and evidence-workspace usability correction
+
+This Owner-approved slice corrects existing Reports and Overview workflows. It does not activate
+scheduled AI, revive Oracle, change sensor calculations, or alter saved care records. Delivery and
+runtime evidence belong in the [Keeper AI tracker](../projects/project-keeper-ai.md).
+
+## Report preparation and section controls
+
+- Preparation is an explicit, zero-provider operation against the displayed saved report. A failed
+  preparation is not described as an ended conversation. Preserve the selected question and notes
+  choice when no review was acquired; a genuinely revoked conversation still ends.
+- Snapshot, scope, actor, model/configuration and restore fences remain fail-closed. A server may
+  add only `preparation: { reason }` to an authorized `409 SNAPSHOT_MISMATCH` response, with a closed
+  reason: `saved_report_changed`, `saved_report_missing`, `saved_report_unavailable`,
+  `settings_changed`, `restore_changed`, or `workspace_changed`. No payload, path, timestamp,
+  arbitrary property or raw exception is a diagnostic field.
+- Recovering a stale displayed report is a manual, current-scope read of the latest saved report.
+  It never retries preparation, generates a report, changes provider configuration or contacts
+  Google. A confirmed completed read is distinct from retaining an older snapshot after failure.
+- The eleven Include sections switches sit in one native disclosure, closed initially. A selected
+  count reflects restored per-enclosure preferences and edits. Closing does not deselect sections;
+  opening or closing makes no request or storage write. All-off remains a valid existing selection.
+  Generate and Reload saved report stay outside the disclosure.
+
+## Overview loading and details
+
+- History pending, valid/partial history and terminal unavailability have distinct presentation.
+  Pending values never claim Unavailable and never borrow latest readings as a historical mean.
+- Stable compact metric/disclosure regions precede acquisition. The two means and concise
+  metric-specific partial qualification stay visible. Supporting material uses four independent
+  native disclosures, closed on first entry: Sources & timing, Temperature details, Humidity
+  details, and Methodology.
+- Sources & timing retains separate latest-source/check provenance and the actual elapsed-24-hour
+  historical window. Temperature/humidity contribution, coverage and extrema remain independent;
+  extrema are selected-probe means, not observation extremes. Existing All probes, Saved target
+  ranges and probe-exclusion access remain available.
+- Same-context refresh preserves open disclosures, focus and useful committed historical results,
+  with explicit refreshing state and their original window. Different workspace/view generation,
+  enclosure or saved selection cannot inherit that state, including A-to-B-to-A transitions.
+- Overview thumbnails use the existing reserved frame with an intentional loading veil until the
+  image loads, including cached-complete, failed and detached-image cases. Accessible names and
+  explicit original-photo recovery remain. No automatic original-file thumbnail fallback occurs.
+  Timeline media defaults remain unchanged. Splash timing remains unchanged.
+
+## Header and acceptance
+
+Center the visible enclosure label/name/chevron composition within the text column beside the
+unchanged brand mark, and center the subtitle within its responsive row. Preserve native brand
+navigation, picker hit areas, long-name identity/ellipsis, dates, status and measured sticky geometry.
+
+Focused tests must exercise intermediate loading states, independent history/image completion,
+scope and selection changes, keyboard disclosures/picker use, closed section payloads, partial
+history, cached thumbnails and failure recovery. Check desktop, tablet, mobile, 320px, enlarged
+text and short landscape. Physical Firefox Android evidence does not certify tablet/foldable UX.
+Exact full local acceptance and independent review precede an authorized app-only milestone rollout.
+Healthy deployment is not physical Owner acceptance.
+
+## Separate care capability
+
+[Keeper AI Care Profiles](keeper-ai-care-profiles.md) is a separate later capability and remains
+owed. Its HIGH reasoning and absence of an application token cap do not change report review.
+Google-grounding permission/provenance gates must be resolved rather than substituting a different
+source pathway or describing a preview-only result as complete profile assistance.

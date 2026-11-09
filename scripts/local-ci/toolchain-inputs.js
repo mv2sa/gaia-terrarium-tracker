@@ -7,6 +7,7 @@ const { NODE_VERSION, LIMITS, SYSTEM_ROOTS, inside, controlledEnvironment, execu
   assertPrivateRoot, assertLinuxProfile, systemTool, executionPaths, sourceInputs, fingerprint, resolveToolPaths, preparedTools } = require('./toolset-profile');
 const { nativeSeeds, nativeClosure, classifyNativeSeeds } = require('./toolset-native');
 const { freshPython, admitApportHook, assertApportAbsent, admitSetuptools, verifyInstalledPython, canonicalPythonSites, admitCoverage } = require('./python-startup-policy');
+const { createToolsetCaptureMetrics } = require('./capture-metrics');
 
 function browserInputs(root, io = fs, { run = execute, node = path.join(root, 'node/bin/node'), packageRoot = path.join(root, 'dependencies/node_modules/playwright-core') } = {}) {
   const env = controlledEnvironment({ root });
@@ -189,21 +190,29 @@ function discoverInputs({ root, fsImpl = fs, run = execute, readOnly = false }) 
 }
 
 function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,
-  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, readOnly = false }) {
-  const { execution, inputs, env, glibc = false } = discover({ root, fsImpl: io, run, readOnly });
+  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, readOnly = false, metricsClock } = {}) {
+  const captureMetrics = createToolsetCaptureMetrics({ clock: metricsClock });
+  const discovered = captureMetrics.measure('discovery', () => discover({ root, fsImpl: io, run, readOnly }));
+  const { execution, inputs, env, glibc = false } = discovered;
   const dependencyRoot = path.join(root, 'dependencies/node_modules');
   const dependencies = [{ id: 'node-dependencies', kind: 'tree', path: dependencyRoot }];
   // Canonical directory roots only; only declared trees/files are traversed. Native discovery
   // resolves Linux /bin and /lib aliases beneath /usr before declaring library files.
   const admitted = [...new Set([root, '/usr', '/etc', ...inputs.map(input => input.kind === 'tree' ? input.path : path.dirname(input.path))]
     .filter(file => io.existsSync(file)).map(file => io.realpathSync(file)))];
-  const preliminary = fingerprintImpl({ inputs: [...inputs, ...dependencies], allowedRoots: admitted, limits: LIMITS, fsImpl: io });
-  const classification = classifyNativeSeeds(seeds([...inputs, ...dependencies], { fsImpl: io, maxEntries: LIMITS.entries }), { fsImpl: io, glibc });
-  const closure = native({ seeds: classification.runtimeSeeds, payloads: classification.payloads,
-    allowedRoots: [...admitted, ...SYSTEM_ROOTS], fsImpl: io, run, env, maxEntries: LIMITS.entries });
+  const preliminary = captureMetrics.measure('preliminaryFingerprint', () => fingerprintImpl({
+    inputs: [...inputs, ...dependencies], allowedRoots: admitted, limits: LIMITS, fsImpl: io
+  }));
+  captureMetrics.recordFingerprint('preliminaryFingerprint', preliminary);
+  let classification, closure;
+  captureMetrics.measure('nativeClosure', () => {
+    classification = classifyNativeSeeds(seeds([...inputs, ...dependencies], { fsImpl: io, maxEntries: LIMITS.entries }), { fsImpl: io, glibc });
+    closure = native({ seeds: classification.runtimeSeeds, payloads: classification.payloads,
+      allowedRoots: [...admitted, ...SYSTEM_ROOTS], fsImpl: io, run, env, maxEntries: LIMITS.entries });
+  });
   // One bounded combined traversal is authoritative. Separate digests permit the coordinator
   // to distinguish dependency changes, but never bypass the aggregate 100k / 4 GiB limit.
-  const all = fingerprintImpl({
+  const all = captureMetrics.measure('combinedFingerprint', () => fingerprintImpl({
     inputs: [...inputs, ...dependencies, ...closure],
     allowedRoots: admitted,
     limits: LIMITS,
@@ -212,11 +221,14 @@ function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl 
       base: [...inputs, ...dependencies].map(input => input.id),
       deps: dependencies.map(input => input.id)
     }
-  });
+  }));
+  captureMetrics.recordFingerprint('combinedFingerprint', all);
   const baseDigest = all.groups?.base?.digest || all.groups?.base;
-  if (baseDigest !== preliminary.digest) {
-    throw Object.assign(new Error('Toolset changed during native discovery: UNSTABLE'), { code: 'INPUT_FINGERPRINT_UNSTABLE' });
-  }
+  captureMetrics.measure('driftVerification', () => {
+    if (baseDigest !== preliminary.digest) {
+      throw Object.assign(new Error('Toolset changed during native discovery: UNSTABLE'), { code: 'INPUT_FINGERPRINT_UNSTABLE' });
+    }
+  });
   const depDigest = all.groups?.deps?.digest || all.groups?.deps;
   const depFiles = all.groups?.deps?.files ?? 0;
   const depBytes = all.groups?.deps?.bytes ?? 0;
@@ -224,11 +236,12 @@ function captureToolset({ root, fsImpl: io = fs, run = execute, fingerprintImpl 
     content: all.digest, classification, execution, environment: env })).digest('hex');
   return { toolchainDigest, dependencyDigest: depDigest, execution, dependencyRoot,
     accounting: { files: all.files, bytes: all.bytes, depFiles, depBytes, dependencies: { files: depFiles, bytes: depBytes } },
-    environment: env, nativeClassification: classification };
+    environment: env, nativeClassification: classification, captureMetrics: captureMetrics.snapshot() };
 }
 
 function resolveGateToolset({ cwd, toolRoot, fsImpl: io = fs, run = execute, fingerprintImpl = fingerprint,
-  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, platform = process.platform, arch = process.arch, readOnly = false } = {}) {
+  discover = discoverInputs, native = nativeClosure, seeds = nativeSeeds, platform = process.platform, arch = process.arch,
+  readOnly = false, metricsClock } = {}) {
   assertLinuxProfile(platform, arch);
   cwd = io.realpathSync(cwd);
   const root = toolRoot || defaultToolRoot(cwd, run);
@@ -239,7 +252,9 @@ function resolveGateToolset({ cwd, toolRoot, fsImpl: io = fs, run = execute, fin
   if (JSON.stringify(preparedTools(root, io)) !== JSON.stringify(status.tools || {})) throw new Error('Tool declarations differ from prepared status');
   const source = fingerprintImpl({ inputs: sourceInputs(cwd), allowedRoots: [cwd], limits: LIMITS, fsImpl: io });
   if (source.digest !== status.sourceDigest) throw new Error('Toolset manifests changed; prepare explicitly');
-  const result = captureToolset({ root, fsImpl: io, run, fingerprintImpl, discover, native, seeds, readOnly });
+  const captureOptions = { root, fsImpl: io, run, fingerprintImpl, discover, native, seeds, readOnly };
+  if (metricsClock !== undefined) captureOptions.metricsClock = metricsClock;
+  const result = captureToolset(captureOptions);
   if (io.existsSync(path.join(root, 'prepare.lock')) || io.readFileSync(path.join(root, 'ready.json'), 'utf8') !== JSON.stringify(status)) {
     throw new Error('Toolset publication changed during capture');
   }

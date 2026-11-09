@@ -129,8 +129,9 @@ reservation, destination activation, complete size estimate or write-permission 
 
 This separately authorized card extends the advisory policy above to the existing manual native-point
 preview/apply workflow. The original selective-export contract remains unchanged. Legacy synchronous,
-ordinary upload-job and protected-profile restore paths are not silently included in this rollout;
-destination adapters and full C08 completion remain C08-b work.
+ordinary upload-job and protected-profile restore paths are not silently included in this rollout.
+The reusable destination capacity contract is C08-b; actual local/NAS destination adapters and
+fault-domain qualification remain C09 work.
 
 ### Admission boundaries
 
@@ -171,3 +172,57 @@ and source/sentinel bytes remain unchanged on output refusal, shared-volume acco
 and existing cancellation/resume behavior survives. Strict changed-module coverage and the exact
 integrated release gate remain required. Native generated-data proof is distinct from live-data,
 physical disk-full, NAS, target-hardware, production activation and full F/I qualification.
+
+## C08-b reusable destination/shared-filesystem assessment
+
+`assessFutureAllocations(allocations, { fs, path, clock, effectiveUid })` in
+`lib/backup-capacity-preflight.js` provides a non-throwing, engine-neutral assessment. Each allocation
+supplies a non-sensitive unique `id`, `targetPath`, and `phases` keyed by coexisting phase IDs. Phase
+demands are `{ kind: 'exact', bytes }`, `{ kind: 'lower_bound', bytes, estimate_bytes }`, or
+`{ kind: 'estimate', bytes }`. Lossless nonnegative integers become canonical decimal strings in
+output; malformed demands remain unknown/advisory. Exact demand establishes its own lower bound.
+
+The result contains redacted `members` and `pools`, plus overall `status`, `checked_at` and
+`process_identity`. Member evidence distinguishes directory identity, readiness, provisional or
+changed measurements, minimum/estimate bytes and demand completeness. Pools report their member IDs,
+per-phase totals and peak demand. No host paths, raw filesystem errors, credentials or BigInts are
+serialized. Callers must supply non-sensitive IDs and complete future-demand descriptions; the
+assessor does not discover payloads, write files, reserve capacity or enforce a second set of quotas.
+
+### Measurement and proof boundaries
+
+- Inspect and sample each participating root, then re-resolve all sampled roots before interpreting
+  the result. Lossless device/inode identity is compared against that same measured directory.
+  A changed device, inode, directory type, readiness or selected ancestor invalidates stale proof.
+- Established, consistently measured roots sharing a verified device form one pool. Unknown,
+  provisional and faulted members retain their own evidence, cannot inflate a blocking pool and
+  cannot erase a qualified independent shortage. An optional estimate fault cannot erase a valid
+  independently supplied lower bound.
+- Divergent same-device availability readings leave pooled comparisons advisory. Individual
+  justified shortages remain usable; the minimum path reading is not compared with pooled demand
+  as an invented quota proof. Comparable readings qualify only reported filesystem availability,
+  not hidden per-user/project quotas, independent fault domains or physical NAS behavior.
+- Pool demand is the maximum of per-phase sums, not the sum of mutually exclusive phases or of
+  each member's individual peak. Already allocated bytes are reflected in current free space.
+  Meeting a lower bound is advisory; only a fully exact, verified declared envelope can report
+  instantaneous sufficiency. Unknown, provisional or root/unverified observations never do so.
+
+Existing manual restore admission passes its destination, upload and continuity-scratch future
+phase demands to this assessor. `lib/backup-recovery/capacity.js` retains the restore-specific
+`RESTORE_DISK_FULL` conversion and managed lock/checkpoint semantics. Pre-upload and fresh post-upload
+checks remain at their existing materializer callsites. Selective export's existing public helper
+signatures, metadata and export disk-full error are unchanged.
+
+### Verification and retained limits
+
+`tests/backup-capacity-pools.test.js` owns public-assessor proof for shared/distinct filesystems,
+phase peaks, exact/lower-bound/estimated demand, input-order equivalence, malformed observations,
+provisional roots, identity changes and redaction. Existing restore-capacity suites prove unchanged
+refusal/publication, same-job recovery, partial-allocation accounting and late disk-full behavior.
+Delivery and current review/qualification status belong in the Blue Whale tracker.
+
+All existing entry, file, upload, private-copy, scratch and duration limits remain at their existing
+owners. No reserve floor, quota increase, bypass flag, source-data rewrite or automatic cleanup is
+introduced. Capacity remains a point-in-time observation, not an apply reservation or guarantee
+against runtime `ENOSPC`. C09 destination writing/atomic publication/readback/fault-domain qualification,
+capture operating-envelope work and production activation remain separate.

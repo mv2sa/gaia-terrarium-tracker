@@ -12,6 +12,15 @@ export function sanitizeServerRejection(value) {
   return Object.freeze({ stage, reason });
 }
 
+const PREPARATION_REASONS = new Set(['saved_report_changed', 'saved_report_missing', 'saved_report_unavailable',
+  'settings_changed', 'restore_changed', 'workspace_changed']);
+
+export function sanitizeServerPreparation(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'reason')
+    || typeof value.reason !== 'string' || !PREPARATION_REASONS.has(value.reason)) return undefined;
+  return Object.freeze({ reason: value.reason });
+}
+
 export function clientContractError(message) {
   return Object.assign(new Error(message), { code: 'RESPONSE_INVALID',
     rejection: Object.freeze({ stage: 'client_contract', reason: 'CLIENT_CONTRACT' }) });
@@ -65,9 +74,12 @@ export function createKeeperApi({ fetch, apiPathForTerrarium }) {
       try { data = await response.json(); }
       catch { throw Object.assign(clientContractError('Unreadable response'), { status: response.status }); }
       const rejection = sanitizeServerRejection(data?.rejection);
+      const preparation = path === '/reviews/prepare' && response.status === 409 && data?.code === 'SNAPSHOT_MISMATCH'
+        ? sanitizeServerPreparation(data.preparation) : undefined;
       if (!response.ok) throw Object.assign(new Error('Keeper request failed'), {
         code: typeof data?.code === 'string' ? data.code.slice(0, 100) : 'REQUEST_FAILED', status: response.status,
         ...(rejection ? { rejection } : {}),
+        ...(preparation ? { preparation } : {}),
         retryAfter: retryAfterValue(data?.retry_after) ?? retryAfterValue(response.headers?.get?.('Retry-After'))
       });
       return data;

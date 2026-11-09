@@ -328,7 +328,7 @@ describe('asErrorRecord and restoreFailureWithCleanup', () => {
           }
         },
         fsImpl: {
-          statSync: () => ({ dev: 999n }),
+          statSync: (p) => ({ dev: 999n, ino: p === '/tmp/dst' ? 1n : 2n, isDirectory: () => true }),
           lstatSync: () => ({ isSymbolicLink: () => false, isFile: () => true })
         }
       };
@@ -502,8 +502,8 @@ describe('asErrorRecord and restoreFailureWithCleanup', () => {
         job: { categoryCheckpoints: { resident_profiles: { phase: 'complete' }, timelapse: { phase: 'complete' }, notes: { phase: 'complete' } } },
         fsImpl: {
           statSync: (p) => {
-            if (p.includes('staging-sep')) return { dev: 100n };
-            return { dev: 200n }; // dest and scratch share 200n
+            if (p.includes('staging-sep')) return { dev: 100n, ino: 1n, isDirectory: () => true };
+            return { dev: 200n, ino: p === '/tmp/dest-shared' ? 2n : 3n, isDirectory: () => true }; // dest and scratch share 200n
           },
           lstatSync: (p) => {
             if (p === '/tmp/dest-shared' || p === '/tmp/staging-sep') return { isSymbolicLink: () => false, isDirectory: () => true };

@@ -349,6 +349,14 @@ test('idle Overview remains clean after Reports scope/range changes without gene
   expect(reportApi.progress).toEqual([]);
 
   await page.locator('#reports-timeframe').selectOption('7');
+  const sectionsDisclosure = page.locator('#reports-sections-disclosure');
+  const sectionsSummary = sectionsDisclosure.locator('summary');
+  await expect(sectionsDisclosure).not.toHaveAttribute('open');
+  await expect(sectionsSummary).toBeVisible();
+  await expect(sectionsSummary).toContainText('Include sections');
+  await sectionsSummary.click();
+  await expect(sectionsDisclosure).toHaveAttribute('open', '');
+  await expect(page.locator('#chk-report-lengths')).toBeVisible();
   await page.locator('#chk-report-lengths').uncheck();
   expect(reportApi.generations).toEqual([]);
   expect(reportApi.progress).toEqual([]);

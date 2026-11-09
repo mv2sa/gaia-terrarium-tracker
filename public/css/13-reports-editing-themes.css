@@ -37,6 +37,12 @@
   .app-header { padding-inline: var(--space-1-25); }
 }
 
+/* Center only the text column beside the mark; mobile's subtitle has its own row. */
+.header-enclosure-context,
+.header-enclosure-row > p {
+  text-align: center;
+}
+
 .terrarium-switcher-label {
   display: block;
   font-size: var(--text-xs);
@@ -49,14 +55,17 @@
 
 .terrarium-switcher-shell {
   position: relative;
-  display: inline-grid;
+  display: grid;
+  width: fit-content;
   min-width: 0;
   max-width: 100%;
   /* Center the visible label/name stack, not a row padded by the touch target. */
   min-height: 0;
   align-items: center;
   margin: 0;
-  padding: var(--space-0-5) calc(var(--text-base) + var(--space-4)) var(--space-0-5) 0;
+  margin-inline: auto;
+  /* Equal outer insets center the visible emoji/name/chevron composition. */
+  padding: var(--space-0-5) calc(var(--text-base) + var(--space-4)) var(--space-0-5) var(--space-2);
 }
 
 .terrarium-switcher-label.no-switch,
@@ -94,12 +103,14 @@
   cursor: default;
 }
 
-.terrarium-switcher-shell.no-switch { padding-right: 0; }
+.terrarium-switcher-shell.no-switch { padding-inline: 0; }
 
 .terrarium-logo-title {
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
+  /* Center the group with layout, but retain the readable prefix when clipped. */
+  text-align: start;
   margin: 0;
   line-height: 1.15;
   font-family: 'Outfit', sans-serif;

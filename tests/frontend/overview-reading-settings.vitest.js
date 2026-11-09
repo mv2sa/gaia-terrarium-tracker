@@ -181,7 +181,8 @@ it('defers historical means until a validated summary supplies converted values/
   document.body.innerHTML = sensorReadings(ctx, { probes, overview: selection });
   const slot = document.querySelector('[data-overview-summary]');
   const allProbes = document.querySelector('.overview-probe-disclosure');
-  expect([...slot.querySelectorAll('dd')].map(node => node.textContent)).toEqual(['Unavailable', 'Unavailable']);
+  expect([...slot.querySelectorAll('dd')].map(node => node.textContent)).toEqual(['Loading…', 'Loading…']);
+  expect(slot.textContent).not.toContain('Unavailable');
   expect(slot.textContent).toContain('24 hrs Temperature Mean');
   expect(slot.textContent).toContain('24 hrs Humidity Mean');
   expect(slot.textContent).not.toMatch(/25°C|77°F/);
@@ -205,18 +206,20 @@ it('defers historical means until a validated summary supplies converted values/
   expect(validated).toBe(dto);
   slot.querySelector('[data-summary-content]').innerHTML = summaryMarkup(ctx, validated, 'UTC');
   const metrics = slot.querySelectorAll('.overview-mean-metric');
+  const temperatureDetails = slot.querySelector('[data-overview-detail="temperature"]');
+  const humidityDetails = slot.querySelector('[data-overview-detail="humidity"]');
   expect(metrics[0].textContent).toContain('77°F');
-  expect(metrics[0].textContent).toContain('lowest 68°F (bottom); highest 86°F (top)');
-  expect(metrics[0].textContent).toContain('Partial history · 2 of 3 selected probes contributing · 50% selected probe-time coverage');
+  expect(temperatureDetails.textContent).toContain('lowest 68°F (bottom); highest 86°F (top)');
+  expect(temperatureDetails.textContent).toContain('Partial history · 2 of 3 selected probes contributing · 50% selected probe-time coverage');
   expect(metrics[1].querySelector('dd').textContent).toBe('Unavailable');
-  expect(metrics[1].textContent).toContain('Unavailable · 0 of 3 selected probes contributing · 0% selected probe-time coverage');
+  expect(humidityDetails.textContent).toContain('Unavailable · 0 of 3 selected probes contributing · 0% selected probe-time coverage');
   expect(document.querySelector('.overview-probe-disclosure')).toBe(allProbes);
   expect(allProbes.textContent).toContain('All probes (2)');
   expect(allProbes.textContent).toContain('Upper canopy');
   expect(allProbes.textContent).toContain('Lower shelter');
   expect(allProbes.textContent).toContain('86°F');
   expect(allProbes.textContent).toContain('68°F');
-  expect(slot.querySelector('details').textContent).toContain('missing · Unavailable · 0% coverage');
+  expect(slot.querySelector('[data-overview-detail="coverage"]').textContent).toContain('missing · Unavailable · 0% coverage');
 });
 
 it('explicit missing named selection never falls back, including mismatched supplied probe', () => {

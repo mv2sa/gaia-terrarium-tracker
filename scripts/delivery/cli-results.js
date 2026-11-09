@@ -2,6 +2,7 @@
 
 const path = require('path');
 const { projectAllocationStatus } = require('./source-allocation-guard');
+const { failureDiagnosticProperty, projectFailureDiagnostic } = require('./failure-diagnostic');
 
 const SOURCE_CATEGORIES = new Set(['argument', 'local-state', 'remote', 'receipt', 'head', 'base', 'tree', 'review',
   'checks-unknown', 'checks-pending', 'checks-failed', 'protection', 'push', 'pr', 'merge', 'concurrent']);
@@ -663,7 +664,30 @@ function adminAnchorResult(result, action) {
 function adminValidationResult(result) {
   const refusal = { ok: false, code: 'DELIVERY_OPERATION_REFUSED', readOnly: false, authority: false,
     fullRun: false, receiptPublished: false };
-  if (!isRecord(result) || result.ok !== true || !isRecord(result.evidence)) return refusal;
+  const diagnosticField = failureDiagnosticProperty(result);
+  let failureDiagnostic;
+  if (diagnosticField.present && diagnosticField.valid) {
+    try {
+      const { PROFILE_COMMAND_IDS } = require('./project-closeout-profile');
+      failureDiagnostic = projectFailureDiagnostic(diagnosticField.value, {
+        expectedDomain: 'project-closeout-v2',
+        expectedStage: 'profile-command',
+        commandIds: PROFILE_COMMAND_IDS
+      });
+    } catch (_) {
+      failureDiagnostic = null;
+    }
+  }
+  if (diagnosticField.present && result?.ok === true) return refusal;
+  if (!isRecord(result)) return refusal;
+  if (result.ok !== true || !isRecord(result.evidence)) {
+    try {
+      if (diagnosticField.present && !Object.getOwnPropertyDescriptor(result, 'evidence') && failureDiagnostic) {
+        return { ...refusal, failureDiagnostic };
+      }
+    } catch (_) { /* A malformed wrapper is a plain refusal. */ }
+    return refusal;
+  }
   const evidence = result.evidence;
   if (evidence.kind === 'project-closeout-v2-evidence') {
     try { require('./project-closeout-store').validateEvidenceSchema(evidence); }
@@ -718,13 +742,27 @@ function safeResult(result, action) {
   if (action === 'admin validate') return adminValidationResult(result);
   if (action === 'source status' || action === 'source reconcile') return observationalResult(result, action);
   if (action === 'source recovery-plan' || action === 'source recover-push') return sourceRecoveryResult(result, action);
+  const diagnosticField = failureDiagnosticProperty(result);
+  if (action.startsWith('deploy ') && diagnosticField.present && result?.ok === true) {
+    return { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
+  }
   if (!result || (action === 'doctor' ? result.success !== true : result.ok !== true)) {
     const safe = { ok: false, code: 'DELIVERY_OPERATION_REFUSED' };
     if (action.startsWith('source ') && SOURCE_CATEGORIES.has(result?.error?.category)) {
       safe.error = { category: result.error.category,
         ...(result.error.category === 'local-state' && HOOK_CODES.has(result?.error?.code) ? { code: result.error.code } : {}) };
     }
-    if (action.startsWith('deploy ') && DEPLOY_CODES.has(result?.code)) safe.code = result.code;
+    if (action.startsWith('deploy ') && DEPLOY_CODES.has(result?.code)) {
+      safe.code = result.code;
+      if (diagnosticField.present && diagnosticField.valid && ['DEPLOY_FAILED', 'DEPLOY_PROCESS', 'DEPLOY_IMAGE'].includes(result.code)) {
+        const failureDiagnostic = projectFailureDiagnostic(diagnosticField.value, { expectedDomain: 'image-deployment' });
+        const validCode = failureDiagnostic?.stage === 'local-image-inspection'
+          ? ['DEPLOY_FAILED', 'DEPLOY_PROCESS', 'DEPLOY_IMAGE'].includes(result.code)
+          : failureDiagnostic?.stage === 'sqlite-final-verification'
+            ? ['DEPLOY_FAILED', 'DEPLOY_PROCESS'].includes(result.code) : false;
+        if (failureDiagnostic && validCode) safe.failureDiagnostic = failureDiagnostic;
+      }
+    }
     if (action === 'release plan') {
       if (RELEASE_CATEGORIES.has(result?.error?.category)) safe.error = { category: result.error.category };
       safe.publicationAuthorization = false; safe.deploymentAuthorization = false;

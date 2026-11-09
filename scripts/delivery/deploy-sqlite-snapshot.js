@@ -392,7 +392,17 @@ function beginCommonSnapshot({ config, fsImpl = require('fs'), pathImpl = requir
       finish() {
         if (closed) refuse();
         cleanupPrivateDirectories();
-        verifyAll();
+        try { verifyAll(); }
+        catch (error) {
+          try {
+            if (error && (typeof error === 'object' || typeof error === 'function')) {
+              Object.defineProperty(error, 'deliverySnapshotFailureStage', {
+                value: 'final-verification', configurable: true
+              });
+            }
+          } catch (_) { /* Preserve the original verification failure. */ }
+          throw error;
+        }
         closeDescriptors();
         closed = true;
       },

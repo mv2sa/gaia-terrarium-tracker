@@ -225,6 +225,51 @@ describe('private controlled gate toolset inputs', () => {
     };
     expect(() => resolveGateToolset(tampered)).toThrow(/UNSTABLE/);
   });
+  it('measures bounded toolset phases separately from the unchanged two-pass accounting', () => {
+    let tick = 0n;
+    const metricsClock = () => { tick += 2000000n; return tick; };
+    const baseline = captureToolset({ ...options, root });
+    const before = fs.readdirSync(root).sort();
+    const measured = captureToolset({ ...options, root, metricsClock });
+    const metrics = measured.captureMetrics;
+
+    expect(measured.toolchainDigest).toBe(baseline.toolchainDigest);
+    expect(measured.dependencyDigest).toBe(baseline.dependencyDigest);
+    expect(measured.accounting).toEqual(baseline.accounting);
+    expect(metrics).toMatchObject({
+      schemaVersion: 1,
+      durationUnit: 'ms',
+      captureCount: 1,
+      fingerprintPassCount: 2,
+      phases: {
+        discovery: { status: 'completed', timingStatus: 'available', durationMs: 2 },
+        preliminaryFingerprint: { status: 'completed', timingStatus: 'available', durationMs: 2 },
+        nativeClosure: { status: 'completed', timingStatus: 'available', durationMs: 2 },
+        combinedFingerprint: { status: 'completed', timingStatus: 'available', durationMs: 2 },
+        driftVerification: { status: 'completed', timingStatus: 'available', durationMs: 2 }
+      },
+      inspections: {
+        discovery: { status: 'unobserved', files: null, bytes: null },
+        preliminaryFingerprint: { status: 'available' },
+        nativeClosure: { status: 'unobserved', files: null, bytes: null },
+        combinedFingerprint: { status: 'available' },
+        driftVerification: { status: 'available', files: 0, bytes: 0 }
+      },
+      authoritative: { status: 'available', files: measured.accounting.files, bytes: measured.accounting.bytes }
+    });
+    expect(metrics.fingerprintInspections.files).toBe(
+      metrics.inspections.preliminaryFingerprint.files + metrics.inspections.combinedFingerprint.files);
+    expect(metrics.fingerprintInspections.bytes).toBe(
+      metrics.inspections.preliminaryFingerprint.bytes + metrics.inspections.combinedFingerprint.bytes);
+    expect(JSON.stringify(metrics)).not.toContain(root);
+    expect(fs.readdirSync(root).sort()).toEqual(before);
+
+    const primary = new Error('primary discovery failure');
+    let observed;
+    try { captureToolset({ ...options, root, discover: () => { throw primary; }, metricsClock: () => { throw new Error('private clock detail'); } }); }
+    catch (error) { observed = error; }
+    expect(observed).toBe(primary);
+  });
   it.each(['venv/lib/module.py', 'launchers/node', 'dependencies/node_modules/pkg/index.js'])('invalidates %s by content, not timestamps', file => {
     const first = resolveGateToolset(options);
     write(path.join(root, file), 'changed runtime');

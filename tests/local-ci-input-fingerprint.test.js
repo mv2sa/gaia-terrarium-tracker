@@ -25,6 +25,53 @@ test('stable order, logical identities, content and modes determine digest, not 
   expect(fs.statSync(path.join(a, 'x')).mode & 0o777).toBe(0o600);
   expect(capture(inputs).digest).not.toBe(one.digest);
 });
+test('same-sized changed bytes are re-read when mtime and reported file identity are restored', () => {
+  const file = path.join(a, 'same-size');
+  fs.writeFileSync(file, 'first');
+  const stableTime = new Date('2020-01-02T03:04:05.000Z');
+  fs.utimesSync(file, stableTime, stableTime);
+  const original = fs.statSync(file), opened = new Map(), readSync = jest.fn(fs.readSync);
+  const stableStat = stat => ({
+    dev: original.dev, ino: original.ino, mode: original.mode, size: original.size,
+    mtimeMs: original.mtimeMs, ctimeMs: original.ctimeMs,
+    isFile: () => stat.isFile(), isDirectory: () => stat.isDirectory(), isSymbolicLink: () => stat.isSymbolicLink()
+  });
+  const io = {
+    ...fs,
+    lstatSync(target, ...args) {
+      const stat = fs.lstatSync(target, ...args);
+      return target === file ? stableStat(stat) : stat;
+    },
+    openSync(target, ...args) {
+      const fd = fs.openSync(target, ...args);
+      if (target === file) opened.set(fd, target);
+      return fd;
+    },
+    fstatSync(fd, ...args) {
+      const stat = fs.fstatSync(fd, ...args);
+      return opened.has(fd) ? stableStat(stat) : stat;
+    },
+    readSync(...args) { return readSync(...args); },
+    closeSync(fd, ...args) {
+      const result = fs.closeSync(fd, ...args);
+      opened.delete(fd);
+      return result;
+    }
+  };
+  const manifest = [input('same-size', file)];
+  const before = fingerprintInputs({ inputs: manifest, allowedRoots: [a, b], fsImpl: io });
+  fs.writeFileSync(file, 'other');
+  fs.utimesSync(file, stableTime, stableTime);
+  const restored = fs.statSync(file);
+  expect(restored.size).toBe(original.size);
+  expect(restored.mtimeMs).toBe(original.mtimeMs);
+  expect(restored.ino).toBe(original.ino);
+
+  const readsBeforeSecondCapture = readSync.mock.calls.length;
+  const after = fingerprintInputs({ inputs: manifest, allowedRoots: [a, b], fsImpl: io });
+  expect(after.digest).not.toBe(before.digest);
+  expect(readSync.mock.calls.length).toBeGreaterThan(readsBeforeSecondCapture);
+});
 test('synthetic writer, reader, and effect trace volatility without dropping qualified inputs', () => {
   const policy = path.join(a, 'nss-policy.json'), writer = path.join(a, 'writer.js');
   const reader = path.join(a, 'reader.js'), effect = path.join(b, 'effect.json');

@@ -317,6 +317,14 @@ for (const [name, width, textSize] of [['desktop', 1280, '100%'], ['mobile large
     await expect(page.locator('#reports-error')).not.toContainText(/Private|FUTURE_REPORT_FAILURE|not replace|Reference acquisition/);
     await expect(page.locator('#reports-status')).toBeHidden();
     await expect(page.locator('#btn-generate-report')).toBeDisabled();
+    const sectionsDisclosure = page.locator('#reports-sections-disclosure');
+    const sectionsSummary = sectionsDisclosure.locator('summary');
+    await expect(sectionsDisclosure).not.toHaveAttribute('open');
+    await expect(sectionsSummary).toBeVisible();
+    await expect(sectionsSummary).toContainText('Include sections');
+    await sectionsSummary.click();
+    await expect(sectionsDisclosure).toHaveAttribute('open', '');
+    await expect(page.locator('#chk-report-notes')).toBeVisible();
     await page.locator('#chk-report-notes').uncheck();
     await expect(page.locator('#btn-generate-report')).toBeDisabled();
     expect(await page.locator('#reports-metadata').textContent()).toBe(metadata);

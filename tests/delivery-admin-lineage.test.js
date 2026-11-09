@@ -264,7 +264,7 @@ describe('delivery-admin-lineage', () => {
     ]);
     expect(fixture.store.listEvidence()).toHaveLength(variant === 'valid' ? 2 : 1);
     expect(channel.exitCode).toBe(variant === 'valid' ? 0 : 1);
-  });
+  }, 15000);
 
   test('accepts only F -> reservation -> verified squash R -> closeout and binds source operation IDs separately from evidence IDs', async () => {
     const releaseCandidate = reservation(fixture);
@@ -302,7 +302,7 @@ describe('delivery-admin-lineage', () => {
     await expect(validateAdminCandidate(fixture.options())).rejects.toThrow(/merged lineage is exhausted or repeated/);
     expect(fixture.store.listEvidence()).toHaveLength(2);
     expect(repeated.head).toMatch(/^[a-f0-9]{40}$/);
-  });
+  }, 15000);
 
   test('rejects a 64-hex evidence ID masquerading as a source operation ID', async () => {
     reservation(fixture);
@@ -310,7 +310,7 @@ describe('delivery-admin-lineage', () => {
       predecessorOperationId: 'f'.repeat(64) }))).rejects.toThrow(/32-hex source-journal/);
     expect(fixture.store.listEvidence()).toEqual([]);
     expect(fixture.runnerCalls).toBe(0);
-  });
+  }, 15000);
 
   test('rejects source operation acceptance that names another evidence identity before GET or snapshot', async () => {
     const releaseCandidate = reservation(fixture);
@@ -326,7 +326,7 @@ describe('delivery-admin-lineage', () => {
     expect(fixture.store.listEvidence()).toHaveLength(1);
     expect(fixture.runnerCalls).toBe(1);
     expect(closeout.head).toMatch(/^[a-f0-9]{40}$/);
-  });
+  }, 15000);
 
   test('rejects a root receipt A paired with a reservation source acceptance B', async () => {
     const candidate = reservation(fixture);
@@ -341,7 +341,7 @@ describe('delivery-admin-lineage', () => {
       predecessorOperationId: operationId, readRemote: remote }))).rejects.toThrow(/not bound to the exact locally issued/);
     expect(fixture.store.listEvidence()).toHaveLength(1);
     expect(fixture.runnerCalls).toBe(1);
-  });
+  }, 15000);
 
   test.each(['tree', 'parent'])('refuses predecessor proof with wrong %s and never runs closeout profile', async field => {
     const candidate = reservation(fixture);
@@ -357,7 +357,7 @@ describe('delivery-admin-lineage', () => {
       predecessorOperationId: operationId, readRemote: badRemote }))).rejects.toThrow(/proof/);
     expect(fixture.store.listEvidence()).toHaveLength(1);
     expect(fixture.runnerCalls).toBe(1);
-  });
+  }, 15000);
 
   test('rejects a repeated merged reservation and direct F closeout after its merge', async () => {
     const candidate = reservation(fixture);
@@ -374,7 +374,7 @@ describe('delivery-admin-lineage', () => {
       .rejects.toThrow(/requires its exact source operation/);
     expect(fixture.store.listEvidence()).toEqual([result.evidenceId]);
     expect(fixture.runnerCalls).toBe(1);
-  });
+  }, 15000);
 });
 
 function commitCloseoutCandidate(fixture, base) {

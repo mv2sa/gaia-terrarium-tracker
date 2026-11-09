@@ -331,7 +331,7 @@ describe('fleet overview', () => {
     expect(document.getElementById('overview-status').getAttribute('role')).toBe('status');
   });
 
-  it('re-shows the loading mark on a later enclosure load', async () => {
+  it('retains the settled cards without a branding interruption on same-context refresh', async () => {
     const ctx = evidenceFixture();
     ctx.deps.fetch.mockResolvedValue(response(page([enclosure()])));
     await loadOverview(ctx);
@@ -339,7 +339,8 @@ describe('fleet overview', () => {
     const second = deferred();
     ctx.deps.fetch.mockReturnValueOnce(second.promise);
     const pending = loadOverview(ctx);
-    await vi.waitFor(() => expect(document.querySelector('.evidence-loading-mark')).not.toBeNull());
+    expect(document.querySelector('.overview-card')).not.toBeNull();
+    expect(document.querySelector('.evidence-loading-mark')).toBeNull();
     second.resolve(response(page([enclosure('second-enclosure')])));
     await pending;
     expect(document.querySelector('.evidence-loading-mark')).toBeNull();

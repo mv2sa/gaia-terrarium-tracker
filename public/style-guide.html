@@ -93,12 +93,14 @@
           </div>
           <div class="reports-enclosure-context"><p class="evidence-eyebrow">Selected enclosure</p><h4>Example enclosure</h4><p class="evidence-meta">Follows the enclosure selected in the header.</p></div>
         </div>
-        <fieldset class="data-report-fieldset"><legend>Include sections</legend><div class="reports-section-choices">
+        <details id="sg-reports-sections-disclosure" class="reports-sections-disclosure">
+          <summary><span class="reports-sections-summary"><span>Include sections</span><span id="sg-reports-sections-count" class="reports-sections-count" aria-live="polite" aria-atomic="true">11/11 selected</span></span></summary>
+        <fieldset class="data-report-fieldset"><legend class="visually-hidden">Include sections</legend><div class="reports-section-choices">
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-targets" data-dirty-ignore="true" checked><span>Targets</span><span class="switch-state" aria-hidden="true"></span></label>
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-schedules" data-dirty-ignore="true" checked><span>Schedules</span><span class="switch-state" aria-hidden="true"></span></label>
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-residents" data-dirty-ignore="true" checked><span>Residents</span><span class="switch-state" aria-hidden="true"></span></label>
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-profiles" data-dirty-ignore="true" checked><span>Care profiles</span><span class="switch-state" aria-hidden="true"></span></label>
-          <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-notes" data-dirty-ignore="true"><span>Notes</span><span class="switch-state" aria-hidden="true"></span></label>
+          <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-notes" data-dirty-ignore="true" checked><span>Notes</span><span class="switch-state" aria-hidden="true"></span></label>
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-weights" data-dirty-ignore="true" checked><span>Weights</span><span class="switch-state" aria-hidden="true"></span></label>
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-lengths" data-dirty-ignore="true" checked><span>Resident lengths</span><span class="switch-state" aria-hidden="true"></span></label>
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-sensors" data-dirty-ignore="true" checked><span>Sensors</span><span class="switch-state" aria-hidden="true"></span></label>
@@ -106,6 +108,7 @@
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-cleanup-crew" data-dirty-ignore="true" checked><span>Cleanup crew</span><span class="switch-state" aria-hidden="true"></span></label>
           <label class="form-check"><input type="checkbox" class="switch-input" role="switch" id="sg-chk-report-substrate" data-dirty-ignore="true" checked><span>Substrate</span><span class="switch-state" aria-hidden="true"></span></label>
         </div></fieldset>
+        </details>
         <div class="form-group"><div class="reports-generate-row"><button type="button" class="btn primary">Generate report</button><button type="button" class="btn secondary">Check saved report</button></div></div>
       </div>
       <!-- Static examples: waiting, server-confirmed phases, then a validated saved report. No request runs here. -->
@@ -157,11 +160,18 @@
       <fieldset class="reading-display-fields"><legend class="form-label">Choose mean probes</legend><label class="form-check reading-probe-choice"><input type="checkbox" checked><span>Upper ledge · Recorded label: upper</span></label><label class="form-check reading-probe-choice"><input type="checkbox" checked><span>Lower shelter · Unavailable (saved selection)</span></label><label class="form-check reading-probe-choice"><input type="checkbox"><span>New probe</span></label></fieldset>
       <div class="reading-display-actions"><button type="button" class="btn secondary">Save reading display</button></div>
       <div class="overview-historical-summary" data-style-guide-overview-mean role="region" aria-label="24-hour selected-probe means">
-        <p class="evidence-meta overview-mean-period">Synthetic Demo sensor history<br>Calculation window (24 elapsed hours): <time datetime="2026-07-09T12:00:00Z">Jul 9, 2026, 12:00 PM</time> – <time datetime="2026-07-10T12:00:00Z">Jul 10, 2026, 12:00 PM</time> · UTC. End excluded.</p>
-        <div class="overview-mean-metric" data-summary-metric="temperature"><dl class="overview-readings"><div><dt>24 hrs Temperature Mean</dt><dd>24°C</dd></div></dl><p class="evidence-meta">Partial history · 2 of 3 selected probes contributing · 50% selected probe-time coverage</p><p class="evidence-meta overview-mean-range">Selected-probe 24-hour means: lowest 20°C (lower); highest 28°C (upper). Not observation extremes.</p></div>
-        <div class="overview-mean-metric" data-summary-metric="humidity"><dl class="overview-readings"><div><dt>24 hrs Humidity Mean</dt><dd>Unavailable</dd></div></dl><p class="evidence-meta">Unavailable · 0 of 3 selected probes contributing · 0% selected probe-time coverage</p><p class="evidence-meta">Selected-probe 24-hour mean range unavailable.</p></div>
-        <p class="evidence-meta overview-mean-limitation">Each contributing probe’s supported-time mean has equal weight. Different probes may cover different hours; coverage is selected probe-time, not time with all probes reporting.</p>
-        <details class="photo-details overview-mean-details"><summary>Probe coverage &amp; exclusions</summary><h5>24 hrs Temperature Mean</h5><ul><li class="evidence-meta">lower · 20°C · 75% coverage · 18 of 24 h supported · Incomplete coverage</li><li class="evidence-meta">upper · 28°C · 75% coverage · 18 of 24 h supported · Incomplete coverage</li><li class="evidence-meta">shelter · Unavailable · 0% coverage · 0 of 24 h supported · Selected probe unavailable</li></ul><h5>24 hrs Humidity Mean</h5><ul><li class="evidence-meta">All three selected probes · Unavailable · 0% coverage · No supported history</li></ul></details>
+        <div class="overview-mean-values">
+          <div class="overview-mean-metric" data-summary-metric="temperature"><dl class="overview-readings"><div><dt>24 hrs Temperature Mean</dt><dd><span class="overview-mean-value">24°C</span></dd></div></dl><p class="evidence-meta overview-mean-qualifier"><span>Partial history</span></p></div>
+          <div class="overview-mean-metric" data-summary-metric="humidity"><dl class="overview-readings"><div><dt>24 hrs Humidity Mean</dt><dd><span class="overview-mean-value">Unavailable</span></dd></div></dl><p class="evidence-meta overview-mean-qualifier"><span>Unavailable</span></p></div>
+        </div>
+        <p class="evidence-meta overview-summary-progress" data-summary-phase>History summary</p>
+        <div class="overview-summary-details">
+          <details class="photo-details overview-summary-detail" data-overview-detail="sources"><summary>Sources &amp; timing</summary><div class="overview-summary-detail-body"><p class="evidence-meta overview-mean-period">Synthetic Demo sensor history<br>Calculation window (24 elapsed hours): <time datetime="2026-07-09T12:00:00Z">Jul 9, 2026, 12:00 PM</time> – <time datetime="2026-07-10T12:00:00Z">Jul 10, 2026, 12:00 PM</time> · UTC. End excluded.</p></div></details>
+          <details class="photo-details overview-summary-detail" data-overview-detail="temperature"><summary>Temperature details</summary><div class="overview-summary-detail-body"><p class="evidence-meta">Partial history · 2 of 3 selected probes contributing · 50% selected probe-time coverage</p><p class="evidence-meta overview-mean-range">Selected-probe 24-hour means: lowest 20°C (lower); highest 28°C (upper). Not observation extremes.</p></div></details>
+          <details class="photo-details overview-summary-detail" data-overview-detail="humidity"><summary>Humidity details</summary><div class="overview-summary-detail-body"><p class="evidence-meta">Unavailable · 0 of 3 selected probes contributing · 0% selected probe-time coverage</p><p class="evidence-meta">Selected-probe 24-hour mean range unavailable.</p></div></details>
+          <details class="photo-details overview-summary-detail" data-overview-detail="methodology"><summary>Methodology</summary><div class="overview-summary-detail-body"><p class="evidence-meta overview-mean-limitation">Each contributing probe’s supported-time mean has equal weight. Different probes may cover different hours; coverage is selected probe-time, not time with all probes reporting.</p></div></details>
+          <details class="photo-details overview-summary-detail overview-mean-details" data-overview-detail="coverage"><summary>Probe coverage &amp; exclusions</summary><div class="overview-summary-detail-body"><h5>24 hrs Temperature Mean</h5><ul><li class="evidence-meta">lower · 20°C · 75% coverage · 18 of 24 h supported · Incomplete coverage</li><li class="evidence-meta">upper · 28°C · 75% coverage · 18 of 24 h supported · Incomplete coverage</li><li class="evidence-meta">shelter · Unavailable · 0% coverage · 0 of 24 h supported · Selected probe unavailable</li></ul><h5>24 hrs Humidity Mean</h5><ul><li class="evidence-meta">All three selected probes · Unavailable · 0% coverage · No supported history</li></ul></div></details>
+        </div>
       </div>
       <p class="section-desc">Setup tasks across enclosures</p><div class="setup-check-row info"><strong>Example sensors</strong><span class="setup-check-badge info">Check unavailable</span><button type="button" class="btn secondary">Retest</button></div>
     </section>
@@ -555,6 +565,13 @@ Recorded its new position.</textarea><div class="caretaker-modal-actions"><butto
     <div class="sensor-trends-header" data-neutral-populated-meta><div><h3>Sensor Telemetry Trends · settled example</h3></div><span class="sensor-trends-meta">24h · hourly averages · 5 usable rows · server authority</span></div>
   </div></section>
   <script type="module">
+    const reportSections = document.getElementById('sg-reports-sections-disclosure');
+    const updateReportSectionCount = () => {
+      const switches = [...reportSections.querySelectorAll('input[type="checkbox"]')];
+      document.getElementById('sg-reports-sections-count').textContent = `${switches.filter(input => input.checked).length}/${switches.length} selected`;
+    };
+    reportSections.addEventListener('change', updateReportSectionCount);
+    updateReportSectionCount();
     document.querySelector('[data-neutral-settings] .settings-section-toggle').addEventListener('click', event => {
       const button = event.currentTarget;
       const expanded = button.getAttribute('aria-expanded') !== 'true';

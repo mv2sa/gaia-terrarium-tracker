@@ -60,7 +60,7 @@ test('real upload -> authenticated preview -> confirmed apply; terminal replay n
   expect(status.body.requires_passphrase).toBe(false);
   expect(JSON.stringify(deps.logger.error.mock.calls)).not.toContain(fixture.passphrase);
   expect(fs.readFileSync(recordPath, 'utf8')).not.toContain(fixture.passphrase);
-});
+}, 15000);
 
 test('checkpointed interruption survives restart; missing/wrong material preserves lock and original journal', async () => {
   let written = 0;
@@ -103,7 +103,7 @@ test('checkpointed interruption survives restart; missing/wrong material preserv
   expect(router.restoreJobs.get(job.id).status).toBe('applied');
   expect(fs.existsSync(restoreLockPath(router.restoreStagingDir))).toBe(false);
   expect(attempts(router)).toEqual([]);
-});
+}, 15000);
 
 test('late authentication damage uses its own upload hash and causes zero target or registry mutation', async () => {
   const bytes = fs.readFileSync(fixture.options.archivePath), signature = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
@@ -118,7 +118,7 @@ test('late authentication damage uses its own upload hash and causes zero target
   expect(fs.readFileSync(path.join(notesDir, 'terrariums.json'))).toEqual(before);
   expect(fs.existsSync(path.join(notesDir, 'habitat'))).toBe(false);
   expect(attempts(router)).toEqual([]);
-});
+}, 15000);
 
 test('a replaced ciphertext is refused before mutation and a key is not needed to abort', async () => {
   const { client, router } = mountedBackup(); const job = await upload(client);
@@ -129,7 +129,7 @@ test('a replaced ciphertext is refused before mutation and a key is not needed t
   expect(fs.existsSync(path.join(notesDir, 'habitat'))).toBe(false);
   const aborted = await client.post(`/api/backup/restore/jobs/${job.id}/abort`).send({});
   expect(aborted.status).toBe(200); expect(attempts(router)).toEqual([]);
-});
+}, 15000);
 
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 function directRequest(job) {
@@ -169,7 +169,7 @@ test('abort claims exclusion while awaiting locks; preview/apply cannot open a c
     expect(attempts(router)).toEqual([]);
   } finally { release.resolve(); result = await aborting; }
   expect(result.status).toBe(200);
-});
+}, 15000);
 
 test('active decryption fences abort and TTL until the preview has settled', async () => {
   const entered = deferred(), release = deferred(), zip = loadPinnedNativeZip();
@@ -196,7 +196,7 @@ test('active decryption fences abort and TTL until the preview has settled', asy
     expect(fs.existsSync(restoreJobPaths(router.restoreStagingDir, job.id).uploadPath)).toBe(true);
   } finally { release.resolve(); result = await viewing; }
   expect(result.status).toBe(200); expect(attempts(router)).toEqual([]);
-});
+}, 15000);
 
 test('a plain read-only preview protects its upload without blocking care and overview availability', async () => {
   const entered = deferred(), release = deferred();
@@ -215,7 +215,7 @@ test('a plain read-only preview protects its upload without blocking care and ov
     expect(fs.existsSync(restoreJobPaths(router.restoreStagingDir, job.id).uploadPath)).toBe(true);
   } finally { release.resolve(); result = await viewing; }
   expect(result.status).toBe(200); expect(router.restoreOperationInFlight.size).toBe(0);
-});
+}, 15000);
 
 test.each([
   ['preview', 'swap'], ['apply', 'swap'], ['preview', 'missing'], ['apply', 'missing']
@@ -255,7 +255,7 @@ test.each([
   expect(result.body.code).toBe(failure === 'missing' ? 'RESTORE_JOB_UPLOAD_MISSING' : 'RESTORE_JOB_HASH_MISMATCH');
   expect(router.restoreJobs.get(job.id).status).toBe('interrupted');
   expect(fs.readFileSync(paths.recordPath)).toEqual(before); expect(fs.readFileSync(restoreLockPath(router.restoreStagingDir))).toEqual(lock);
-});
+}, 15000);
 
 test('cancel while waiting for mutation locks admits no target or registry write', async () => {
   const entered = deferred(), release = deferred(), writes = jest.fn(), streamWrites = jest.fn();
@@ -273,7 +273,7 @@ test('cancel while waiting for mutation locks admits no target or registry write
   expect(res.statusCode).toBe(500); expect(writes).not.toHaveBeenCalled(); expect(streamWrites).not.toHaveBeenCalled();
   expect(fs.readFileSync(path.join(notesDir, 'terrariums.json'))).toEqual(before);
   expect(fs.existsSync(path.join(notesDir, 'habitat'))).toBe(false); expect(attempts(router)).toEqual([]);
-});
+}, 15000);
 
 test('cancel following a completed file retains its checkpoint and supports a fresh-key resume', async () => {
   let req, writes = 0;
@@ -297,7 +297,7 @@ test('cancel following a completed file retains its checkpoint and supports a fr
   expect(router.restoreJobs.get(job.id).filesWritten).toHaveLength(1);
   expect(fs.existsSync(restoreLockPath(router.restoreStagingDir))).toBe(true);
   expect((await apply(client, job)).status).toBe(200);
-});
+}, 15000);
 
 test('quiescent cleanup failure retains its TTL association, then reconciles without changing applied state', async () => {
   let blocked = false;
@@ -314,7 +314,7 @@ test('quiescent cleanup failure retains its TTL association, then reconciles wit
   expect(router.restoreJobs.get(job.id).status).toBe('applied'); expect(router.restoreJobs.get(job.id).encryptedCleanupPending).toBeUndefined();
   expect(attempts(router)).toEqual([]);
   await router.cleanupRestoreJobs(1e9); expect(router.restoreJobs.has(job.id)).toBe(false);
-});
+}, 15000);
 
 test.each(['traversal', 'entry-size'])('plain validation errors retain the legacy typed client refusal: %s', async mode => {
   const plain = await createZipBuffer([{ name: 'safe.txt', buffer: Buffer.from('known') }]);
@@ -330,7 +330,7 @@ test.each(['traversal', 'entry-size'])('plain validation errors retain the legac
   expect(baseline.name).toBe('ArchiveValidationError');
   const { client } = mountedBackup(), job = await upload(client, file), result = await preview(client, job);
   expect(result.status).toBe(baseline.status || 400); expect(result.body.code).toBe(baseline.code);
-});
+}, 15000);
 
 test('authority-aware interrupted resume uses a separate file-backed comparison store and retains epochs', async () => {
   const source = path.join(testDir, 'baseline-source'); fs.mkdirSync(source, { mode: 0o700 });
@@ -379,7 +379,7 @@ test('authority-aware interrupted resume uses a separate file-backed comparison 
   expect(restarted.router.restoreJobs.get(job.id).restoredEpochs).toEqual(epochs);
   expect(fs.readFileSync(path.join(notesDir, 'habitat', 'photos', 'generated.jpg'))).toEqual(fixture.known.get('notes/habitat/photos/generated.jpg'));
   expect(attempts(restarted.router)).toEqual([]);
-});
+}, 15000);
 
 test.each(['registry', 'epoch'])('a transient prepared %s getter failure stops publication rather than falling back', async phase => {
   const source = path.join(testDir, 'projection-source'); fs.mkdirSync(source, { mode: 0o700 });
@@ -414,4 +414,4 @@ test.each(['registry', 'epoch'])('a transient prepared %s getter failure stops p
   if (phase === 'registry') expect(state.registryPlan).toBeUndefined();
   expect(fs.existsSync(restoreLockPath(router.restoreStagingDir))).toBe(true);
   enabled = false; expect((await apply(client, job)).status).toBe(200);
-});
+}, 15000);

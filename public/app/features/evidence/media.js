@@ -2,6 +2,7 @@ import { escapeAttr } from '../../domain/html-escape.js';
 import { evidenceCaption } from './caption.js';
 import { displayClockOptions, clockFormat } from '../../core/clock-preference.js';
 import { localClock } from '../../domain/display-clock.js';
+import { settleOverviewPreview } from './preview-loading.js';
 
 function localMediaUrl(url) {
   return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !/[\\\u0000-\u001f]/.test(url) ? url : '';
@@ -49,18 +50,24 @@ export function probeStatusText(at, liveBasis, timezone) {
   return `${label} · last reading ${time}`;
 }
 
-export function mediaMarkup(media, caption, label) {
+export function mediaMarkup(media, caption, label, { overview = false } = {}) {
   const thumbnail = localMediaUrl(media?.thumbnail_url);
   const original = localMediaUrl(media?.original_url);
-  const content = `${thumbnail ? `<img src="${escapeAttr(thumbnail)}" alt="${escapeAttr(label)}" loading="lazy" decoding="async">` : ''}<span class="evidence-thumbnail-error"${thumbnail ? ' hidden' : ''}>${original ? 'Preview unavailable · Open photo' : 'Photo unavailable'}</span>`;
+  const content = `${thumbnail ? `<img${overview ? ' data-overview-preview' : ''} src="${escapeAttr(thumbnail)}" alt="${escapeAttr(label)}" loading="lazy" decoding="async">` : ''}${overview && thumbnail ? '<span class="overview-preview-placeholder" data-overview-preview-placeholder aria-hidden="true">Loading preview…</span>' : ''}<span class="evidence-thumbnail-error"${thumbnail ? ' hidden' : ''}>${original ? 'Preview unavailable · Open photo' : 'Photo unavailable'}</span>`;
+  const state = overview ? ` data-overview-preview-state="${thumbnail ? 'loading' : 'unavailable'}" aria-busy="${!!thumbnail}"` : '';
   return original
-    ? `<button type="button" class="evidence-media evidence-image-button" data-evidence-original="${escapeAttr(original)}" data-caption="${escapeAttr(caption)}" aria-label="Open photo: ${escapeAttr(label)} · ${escapeAttr(caption)}">${content}</button>`
-    : `<div class="evidence-media">${content}</div>`;
+    ? `<button type="button" class="evidence-media evidence-image-button"${state} data-evidence-original="${escapeAttr(original)}" data-caption="${escapeAttr(caption)}" aria-label="Open photo: ${escapeAttr(label)} · ${escapeAttr(caption)}">${content}</button>`
+    : `<div class="evidence-media"${state}>${content}</div>`;
 }
 
 export function bindEvidenceMedia(ctx, root) {
+  root.addEventListener('load', event => settleOverviewPreview(event.target), true);
   root.addEventListener('error', event => {
     if (event.target.tagName !== 'IMG') return;
+    if (event.target.hasAttribute('data-overview-preview')) {
+      settleOverviewPreview(event.target, true);
+      return;
+    }
     event.target.hidden = true;
     const message = event.target.parentElement.querySelector('.evidence-thumbnail-error');
     if (message) message.hidden = false;

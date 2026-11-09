@@ -450,6 +450,45 @@ test('default probe command is read-only, networkless and fixed; child environme
   }
 });
 
+test.each([
+  ['structured empty inspect result', '[]', 'DEPLOY_IMAGE', 'local-image-missing', 'failed', null],
+  ['generic Docker inspection failure', null, 'DEPLOY_FAILED', 'unknown', 'nonzero', 7]
+])('%s produces one bounded producer diagnostic without changing refusal', async (_label, output, code, cause, outcome, exitCode) => {
+  const value = fixture(), originalRun = value.deps.run;
+  const run = async (command, argv, options) => {
+    if (argv.includes('image') && argv.includes('inspect')) {
+      if (output !== null) return output;
+      throw Object.assign(new Error('PRIVATE_ERROR_SENTINEL'), {
+        code: 7,
+        signal: null,
+        stdout: 'PRIVATE_STDOUT_SENTINEL',
+        stderr: 'PRIVATE_STDERR_SENTINEL'
+      });
+    }
+    return originalRun(command, argv, options);
+  };
+  const result = await createImageDeployment({ ...value.deps, run }).plan(value.input);
+  expect(result).toMatchObject({
+    ok: false,
+    code,
+    failureDiagnostic: {
+      version: 1,
+      domain: 'image-deployment',
+      stage: 'local-image-inspection',
+      cause,
+      outcome,
+      exitCode,
+      signal: null,
+      cleanupCertain: false
+    }
+  });
+  expect(result.failureDiagnostic.runId).toMatch(/^[a-f0-9-]{36}$/);
+  expect(Object.keys(result)).toEqual(['ok', 'code', 'message', 'failureDiagnostic']);
+  expect(JSON.stringify(result)).not.toMatch(/PRIVATE_(?:ERROR|STDOUT|STDERR)_SENTINEL/);
+  expect(fs.readFileSync(value.envFile)).toEqual(value.before);
+  expect(fs.existsSync(path.join(value.stateDir, 'deployment-plan.json'))).toBe(false);
+});
+
 test('classic and containerd identities keep index, selected child and config distinct', async () => {
   const value = fixture(); value.state.descriptor = true; value.state.indexAsImage = true;
   const input = await prepared(value);

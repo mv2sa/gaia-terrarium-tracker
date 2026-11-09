@@ -11,6 +11,74 @@ const { createTransitionFixture } = require('./helpers/source-push-recovery-tran
 
 const fixtures = new Set();
 const workers = new Set();
+const ALLOCATION_CUTS = new Set(['after-mkdir', 'during-owner-publication', 'during-await', 'after-claim', 'after-transfer']);
+const ALLOCATION_STATES = new Set(['idle', 'unknown', 'present']);
+const ALLOCATION_PHASES = new Set(['idle', 'unknown', 'owner-published', 'guarded-work', 'registry-validated',
+  'awaiting-authorization', 'claim-writing', 'claim-persisted', 'inputs-writing', 'inputs-persisted',
+  'successor-writing', 'successor-persisted', 'handoff-writing', 'handoff-persisted',
+  'reservation-transfer-writing', 'reservation-transferred', 'cleanup-started']);
+const OWNER_LIVENESS = new Set(['absent', 'unknown', 'alive', 'different-owner']);
+const DIAGNOSTIC_PROGRESS = new Set(['started', 'worker-launched', 'marker-observed', 'allocation-observed',
+  'projection-observed', 'child-signalled', 'child-exited', 'retained-observed', 'assertions-complete']);
+const EXIT_SIGNALS = new Set(['SIGKILL', 'spawn-error']);
+
+function diagnosticField(value, key) {
+  try {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor && Object.prototype.hasOwnProperty.call(descriptor, 'value') ? descriptor.value : undefined;
+  } catch (_) { return undefined; }
+}
+
+function allocationSummary(value) {
+  const enumValue = (key, values) => {
+    const item = diagnosticField(value, key);
+    return typeof item === 'string' && values.has(item) ? item : null;
+  };
+  const boolValue = key => {
+    const item = diagnosticField(value, key);
+    return typeof item === 'boolean' ? item : null;
+  };
+  return {
+    state: enumValue('state', ALLOCATION_STATES),
+    busy: boolValue('busy'),
+    phase: enumValue('phase', ALLOCATION_PHASES),
+    ownerLiveness: enumValue('ownerLiveness', OWNER_LIVENESS),
+    uncertain: boolValue('uncertain'),
+    authority: boolValue('authority')
+  };
+}
+
+function exitSummary(value) {
+  const code = diagnosticField(value, 'code');
+  const signal = diagnosticField(value, 'signal');
+  return {
+    code: Number.isSafeInteger(code) ? code : null,
+    signal: typeof signal === 'string' && EXIT_SIGNALS.has(signal) ? signal : null
+  };
+}
+
+function writeAllocationFailureWitness(cut, expectedPhase, witness) {
+  try {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'allocation-failure-diagnostic-'));
+    fs.chmodSync(directory, 0o700);
+    const file = path.join(directory, 'witness.json');
+    const snapshot = {
+      version: 1,
+      cut: ALLOCATION_CUTS.has(cut) ? cut : 'unknown',
+      expectedPhase: ALLOCATION_PHASES.has(expectedPhase) ? expectedPhase : 'unknown',
+      progress: DIAGNOSTIC_PROGRESS.has(witness.progress) ? witness.progress : 'started',
+      allocation: witness.allocation,
+      projectedAllocation: witness.projectedAllocation,
+      retained: witness.retained,
+      exit: witness.exit,
+      markerPresent: witness.markerPresent === true
+    };
+    fs.writeFileSync(file, `${JSON.stringify(snapshot)}\n`, { flag: 'wx', mode: 0o600 });
+    fs.chmodSync(file, 0o600);
+  } catch (_) { /* diagnostic I/O must not mask the original test failure */ }
+}
+
 afterEach(async () => {
   for (const worker of workers) {
     if (worker.child.exitCode === null && worker.child.signalCode === null) worker.child.kill('SIGKILL');
@@ -124,7 +192,7 @@ function launchWorker(fixture, cut) {
   return worker;
 }
 
-function waitForMarker(worker) {
+function waitForMarker(worker, witness) {
   return new Promise((resolve, reject) => {
     let settled = false, watcher;
     const finish = error => {
@@ -133,12 +201,16 @@ function waitForMarker(worker) {
       watcher?.close();
       if (error) reject(error); else resolve();
     };
-    const check = () => { if (fs.existsSync(worker.markerPath)) finish(); };
+    const check = () => {
+      witness.markerPresent = fs.existsSync(worker.markerPath);
+      if (witness.markerPresent) finish();
+    };
     watcher = fs.watch(path.dirname(worker.markerPath), (_event, name) => {
       if (!name || String(name) === path.basename(worker.markerPath)) check();
     });
     worker.exitPromise.then(({ code, signal }) => {
-      if (!fs.existsSync(worker.markerPath)) finish(new Error(`Worker exited before allocation barrier (${signal || code}).`));
+      witness.markerPresent = fs.existsSync(worker.markerPath);
+      if (!witness.markerPresent) finish(new Error(`Worker exited before allocation barrier (${signal || code}).`));
     });
     check();
   });
@@ -180,10 +252,24 @@ test.each([
 ])('real child SIGKILL at %s leaves honest busy allocation status (%s)', async (cut, phase) => {
   // Authorization/native callbacks are synthetic fixture seams; the guard files, /proc liveness,
   // process pause/termination, and post-kill observations use real filesystem/process behavior.
-  const fixture = makeFixture(), worker = launchWorker(fixture, cut);
+  const witness = {
+    progress: 'started',
+    allocation: allocationSummary(null),
+    projectedAllocation: allocationSummary(null),
+    retained: allocationSummary(null),
+    exit: exitSummary(null),
+    markerPresent: false
+  };
+  let fixture, worker, failed = false;
   try {
-    await waitForMarker(worker);
+    fixture = makeFixture();
+    worker = launchWorker(fixture, cut);
+    witness.progress = 'worker-launched';
+    await waitForMarker(worker, witness);
+    witness.progress = 'marker-observed';
     const allocation = createSourceJournal({ commonDir: fixture.common }).allocationStatus();
+    witness.allocation = allocationSummary(allocation);
+    witness.progress = 'allocation-observed';
     if (cut === 'after-mkdir' || cut === 'during-owner-publication') {
       expect(allocation).toMatchObject({ state: 'unknown', busy: true, phase, owner: null,
         ownerLiveness: 'unknown', uncertain: true, authority: false });
@@ -193,13 +279,21 @@ test.each([
         owner: { pid: worker.child.pid }, ownerLiveness: 'alive', uncertain: false, authority: false });
     }
     const projection = lifecycleFor(fixture.common, fixture.checkout).status();
+    witness.projectedAllocation = allocationSummary(diagnosticField(projection, 'allocationGuard'));
+    witness.progress = 'projection-observed';
     expect(projection.allocationGuard).toEqual(allocation);
     expect(JSON.stringify(projection)).not.toContain('token');
     expect(fs.existsSync(path.join(fixture.plan.journal.registry.path, '.allocation'))).toBe(true);
     worker.child.kill('SIGKILL');
-    expect(await worker.exitPromise).toEqual({ code: null, signal: 'SIGKILL' });
+    witness.progress = 'child-signalled';
+    const exit = await worker.exitPromise;
+    witness.exit = exitSummary(exit);
+    witness.progress = 'child-exited';
+    expect(exit).toEqual({ code: null, signal: 'SIGKILL' });
 
     const retained = createSourceJournal({ commonDir: fixture.common }).allocationStatus();
+    witness.retained = allocationSummary(retained);
+    witness.progress = 'retained-observed';
     const unknownCut = ['after-mkdir', 'during-owner-publication'].includes(cut);
     expect(retained).toMatchObject({ state: unknownCut ? 'unknown' : 'present', busy: true,
       phase, uncertain: true, authority: false });
@@ -211,9 +305,17 @@ test.each([
     }
     const history = fixture.journal.status();
     expect(history).toContainEqual(expect.objectContaining({ operationId: fixture.predecessorId }));
+    witness.progress = 'assertions-complete';
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
-    if (worker.child.exitCode === null && worker.child.signalCode === null) worker.child.kill('SIGKILL');
-    await worker.exitPromise;
+    if (worker) {
+      if (worker.child.exitCode === null && worker.child.signalCode === null) worker.child.kill('SIGKILL');
+      const exit = await worker.exitPromise;
+      if (witness.exit.code === null && witness.exit.signal === null) witness.exit = exitSummary(exit);
+    }
+    if (failed) writeAllocationFailureWitness(cut, phase, witness);
   }
 });
 

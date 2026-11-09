@@ -265,10 +265,15 @@ describe('delivery-admin-acceptance', () => {
   test('runs release validation through the fixed snapshot mode, stores real outcomes and verifies with a fresh candidate', async () => {
     const committed = commitReleaseCandidate(fixture);
     const result = await validateAdminCandidate(fixture.baseOptions());
-    expect(result).toEqual({ evidenceId: expect.stringMatching(/^[a-f0-9]{64}$/), authority: false });
+    expect(result).toMatchObject({ evidenceId: expect.stringMatching(/^[a-f0-9]{64}$/), authority: false,
+      captureMetrics: { schemaVersion: 1, durationUnit: 'ms', captureCount: 3, completedCaptureCount: 3 } });
+    expect(result.captureMetrics.captures.map(item => item.phase)).toEqual([
+      'initialCandidate', 'publicationCandidate', 'evidenceFenceCandidate'
+    ]);
     expect(fixture.state.runnerModes).toEqual(['admin-release-reservation-v1']);
     expect(fixture.state.availabilityCalls).toBe(2);
     const evidence = fixture.store.readEvidence(result.evidenceId);
+    expect(evidence).not.toHaveProperty('captureMetrics');
     expect(evidence).toMatchObject({
       kind: 'administrative-acceptance', acceptanceClass: RELEASE_RESERVATION_CLASS,
       head: committed.head, tree: committed.tree, comparisonBase: fixture.sourceCommit,
@@ -485,6 +490,9 @@ describe('delivery-admin-acceptance', () => {
     expect(verify).toMatchObject({ valid: true, authority: false, verifiedCandidate: inputCandidate });
     expect(callback).toHaveBeenCalledTimes(1);
     expect(captures).toBe(2);
+    expect(verify.captureMetrics).toMatchObject({ schemaVersion: 1, durationUnit: 'ms', captureCount: 2,
+      completedCaptureCount: 2 });
+    expect(verify.captureMetrics.captures.map(item => item.phase)).toEqual(['freshCandidate', 'outgoingFenceCandidate']);
     expect(lockCalls).toBe(1);
 
     expect(() => verifyAdminAcceptance({
@@ -493,6 +501,28 @@ describe('delivery-admin-acceptance', () => {
       validateCandidate: () => Promise.resolve({ ok: true }),
       bootIdImpl: () => fixture.bootId
     })).toThrow(/must not return a promise/);
+  });
+
+  test('invalid measurement clocks do not change admission and capture failures retain their original exception', async () => {
+    commitReleaseCandidate(fixture);
+    const result = await validateAdminCandidate(fixture.baseOptions());
+    const candidate = fixture.captureCandidateImpl();
+    const invalidClock = () => { throw new Error('private measurement clock detail'); };
+    const verified = verifyAdminAcceptance({ cwd: fixture.repoDir, evidenceId: result.evidenceId, candidate,
+      captureCandidateImpl: fixture.captureCandidateImpl, bootIdImpl: () => fixture.bootId, metricsClock: invalidClock });
+    expect(verified.valid).toBe(true);
+    expect(verified.captureMetrics.captureCount).toBe(2);
+    expect(verified.captureMetrics.captures.every(item => item.timingStatus === 'unknown' && item.durationMs === null)).toBe(true);
+    expect(JSON.stringify(verified.captureMetrics)).not.toContain('private measurement clock detail');
+
+    const primary = new Error('primary candidate capture failure');
+    let observed;
+    try {
+      verifyAdminAcceptance({ cwd: fixture.repoDir, evidenceId: result.evidenceId, candidate,
+        captureCandidateImpl: () => { throw primary; }, bootIdImpl: () => fixture.bootId,
+        metricsClock: invalidClock });
+    } catch (error) { observed = error; }
+    expect(observed).toBe(primary);
   });
 
   test.each([RELEASE_RESERVATION_CLASS, PROJECT_CLOSEOUT_CLASS])('the actual %s engine/verifier composes with fresh outgoing Git context checks', async acceptanceClass => {

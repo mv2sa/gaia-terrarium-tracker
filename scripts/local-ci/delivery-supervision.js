@@ -6,21 +6,83 @@ const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
+const { types: utilTypes } = require('util');
 const context = new AsyncLocalStorage();
 const trustedObservations = new WeakSet();
+const procStatReadWitnesses = new WeakMap();
+const PROC_STAT_CLASSIFIER_MAX_BYTES = 4096;
+const PROC_STAT_FIELD_COUNT = 50;
+const PROC_STAT_SIGNED_FIELDS = new Set([1, 2, 3, 4, 5, 13, 14, 15, 16, 17, 35, 36, 41, 49]);
+const PROC_STAT_DEFAULTS = [[1, '0'], [2, '-1'], [3, '-1'], [4, '0'], [5, '-1'],
+  [17, '0'], [18, '0'], [22, '0'], [30, '0'], [31, '0'], [33, '0'], [34, '0']];
+const PROC_STAT_UINT64_MAX = 18446744073709551615n;
+const PROC_STAT_INT64_MIN = -9223372036854775808n;
+const PROC_STAT_INT64_MAX = 9223372036854775807n;
+let identityGeneration = 0n;
 const POLICY = Object.freeze({ startupMs: 10000, termMs: 2000, killMs: 3000, pollMs: 25,
   validateMs: 90 * 60 * 1000, sourceMs: 100 * 60 * 1000, networkMs: 120000, pushMs: 95 * 60 * 1000,
   outputBytes: 16 * 1024 * 1024, frameBytes: 2048, groups: 32, coordinators: 64 });
 const CONTROL_KEYS = ['DELIVERY_CONTROL_SOCKET', 'DELIVERY_CONTROL_TOKEN'];
 
+function nativeProcStatAbsence(error) {
+  if (utilTypes.isProxy(error) || !utilTypes.isNativeError(error)) return null;
+  const descriptor = Object.getOwnPropertyDescriptor(error, 'code');
+  if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) return null;
+  return descriptor.value === 'ENOENT' || descriptor.value === 'ESRCH' ? descriptor.value : null;
+}
+function canonicalProcStatInteger(value, signed) {
+  if (value.length > 20 || !(signed ? /^(?:0|[1-9][0-9]*|-[1-9][0-9]*)$/ : /^(?:0|[1-9][0-9]*)$/).test(value)) return false;
+  const number = BigInt(value);
+  return signed ? number >= PROC_STAT_INT64_MIN && number <= PROC_STAT_INT64_MAX
+    : number <= PROC_STAT_UINT64_MAX;
+}
+function terminalTeardownStat(text, pid, closeParen, fields) {
+  // This cap bounds only added selector work; readFileSync above remains its existing read protocol.
+  if (text.length > PROC_STAT_CLASSIFIER_MAX_BYTES
+    || Buffer.byteLength(text, 'utf8') > PROC_STAT_CLASSIFIER_MAX_BYTES) return false;
+  if (text[text.length - 1] !== '\n' || text.indexOf('\n') !== text.length - 1) return false;
+  const prefix = `${pid} (`;
+  if (closeParen < prefix.length || !text.startsWith(prefix) || text[closeParen + 1] !== ' ') return false;
+  const comm = text.slice(prefix.length, closeParen);
+  if (comm.length > 64 || !/^[\x20-\x7e]*$/.test(comm) || fields.length !== PROC_STAT_FIELD_COUNT
+    || fields[0] !== 'X') return false;
+  for (let index = 1; index < PROC_STAT_FIELD_COUNT; index++) {
+    const value = index === PROC_STAT_FIELD_COUNT - 1
+      ? fields[index].slice(0, -1) : fields[index];
+    if (!canonicalProcStatInteger(value, PROC_STAT_SIGNED_FIELDS.has(index))) return false;
+  }
+  if (fields[19] === '0') return false;
+  return PROC_STAT_DEFAULTS.every(([index, value]) => fields[index] === value);
+}
+
 function identity(pid) {
+  identityGeneration += 1n;
   if (!Number.isSafeInteger(pid) || pid < 2) throw new Error('Invalid process identity.');
-  const text = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-  const fields = text.slice(text.lastIndexOf(')') + 2).split(' ');
+  let text;
+  try { text = fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); }
+  catch (error) {
+    if (nativeProcStatAbsence(error)) procStatReadWitnesses.set(error,
+      { pid, kind: 'absent', freshness: identityGeneration });
+    throw error;
+  }
+  const closeParen = text.lastIndexOf(')');
+  const fields = text.slice(closeParen + 2).split(' ');
   const parent = Number(fields[1]), group = Number(fields[2]);
   if (!Number.isSafeInteger(parent) || parent < 0 || !Number.isSafeInteger(group) || group < 0
-      || !/^\d+$/.test(fields[19] || '')) throw new Error('Unavailable process identity.');
+      || !/^\d+$/.test(fields[19] || '')) {
+    const error = new Error('Unavailable process identity.');
+    if (terminalTeardownStat(text, pid, closeParen, fields)) procStatReadWitnesses.set(error,
+      { pid, kind: 'terminal-teardown', freshness: identityGeneration });
+    throw error;
+  }
   return { pid, parent, group, start: fields[19], state: fields[0] };
+}
+function consumeProcStatReadWitness(error, requestedPid) {
+  if (error === null || (typeof error !== 'object' && typeof error !== 'function')) return null;
+  const witness = procStatReadWitnesses.get(error);
+  if (!witness) return null;
+  procStatReadWitnesses.delete(error);
+  return witness.freshness === identityGeneration && witness.pid === requestedPid ? witness.kind : null;
 }
 function descendant(pid, root) {
   for (let n = 0; n < 256 && pid > 1; n++) {
@@ -285,7 +347,7 @@ async function connectSupervision(control, { signal } = {}) {
     close() { signal?.removeEventListener('abort', abort); release(); for (const socket of connections) socket.destroy(); connections.clear(); } };
 }
 
-module.exports = { POLICY, identity, groupAlive, createSupervision, connectSupervision, bridgeEnvironment, bridgeFromEnvironment, validateControlParent,
+module.exports = { POLICY, identity, consumeProcStatReadWitness, groupAlive, createSupervision, connectSupervision, bridgeEnvironment, bridgeFromEnvironment, validateControlParent,
   isSupervisionObservation: value => trustedObservations.has(value),
   isConfirmedTerminationObservation: value => trustedObservations.has(value) && value.type === 'terminal'
     && value.status === 'terminal-confirmed' && value.registrationSealed === true,

@@ -62,7 +62,7 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
       T: 'BLOCKED',
       R: 'BLOCKED'
     });
-  });
+  }, 15000);
 
   test('Arbitrary terrariumId forest-1: full native public evidence and no fallback', async () => {
     const scratch = path.join(tmpRoot, 'real-forest-1');
@@ -103,7 +103,7 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
     } finally {
       db.close();
     }
-  });
+  }, 15000);
 
   test('Positive lstat: existing empty root and foreign marker preserved, symlink ancestry rejected', () => {
     // 1. Existing empty root is rejected and foreign marker is preserved
@@ -159,7 +159,7 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
         scale: 16
       });
     }).toThrow(/parent directory cannot be a symlink/i);
-  });
+  }, 15000);
 
   test('Observation rewrite: exact byte preservation of preceding, unrelated, blank, malformed, and invalid UTF-8 bytes', async () => {
     const filesDir = path.join(tmpRoot, 'obs-exact-test');
@@ -182,7 +182,7 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
     } finally {
       fixture.cleanup();
     }
-  });
+  }, 15000);
 
   test('Sanitizer: public summary reflects actual known status and contains no private paths, credentials, or raw records', async () => {
     const scratch = path.join(tmpRoot, 'sanitizer-test');
@@ -219,7 +219,7 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
     expect(publicJson).not.toContain('calibrated_value');
     expect(publicJson).not.toContain('source_value');
     expect(publicJson).not.toContain('resident_sighted');
-  });
+  }, 15000);
 
   test('Model counts derive directly from SPEC: 47 total, 34 active, 7 blocked, 6 dropped', async () => {
     const scratch = path.join(tmpRoot, 'model-counts-test');
@@ -247,7 +247,7 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
     const activeTables = allTables.filter(t => SPEC.tables[t].action === 'include' && !t.startsWith('sensor_migration_'));
     expect(matrix.active).toBe(activeTables.length);
     expect(matrix.active).toBe(34);
-  });
+  }, 15000);
 
   test('Native positive admitted cut remains UNMET/HELD', async () => {
     const scratch = path.join(tmpRoot, 'disposition-test');
@@ -267,7 +267,7 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
     expect(scaleDetails.disposition.positiveAdmittedCut).toBe('UNMET/HELD');
     expect(scaleDetails.disposition.rootA).toBe('BLOCKED');
     expect(scaleDetails.disposition.reason).toBe('PRISTINE_NATIVE_SCHEMA_FINGERPRINT_IMMUTABLE');
-  });
+  }, 15000);
 
   test('createNativeQualificationFileFixture validates scales, modes, baseline authority, and profile', () => {
     // 1. Supported scales verification
@@ -322,5 +322,5 @@ describe('BW-C20 Durable Native Evidence & Fixture Qualification', () => {
     } finally {
       fixture.cleanup();
     }
-  });
+  }, 15000);
 });

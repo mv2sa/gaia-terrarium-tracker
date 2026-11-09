@@ -27,6 +27,12 @@ function sections(ctx) {
 function restoreSections(ctx) {
   const saved = loadSectionPreferences(storage(ctx), ctx.state.reportsView.scopeId);
   for (const key of REPORT_SECTION_KEYS) node(ctx, controlId(key)).checked = saved[key];
+  updateSectionCount(ctx);
+}
+
+function updateSectionCount(ctx) {
+  const count = node(ctx, 'reports-sections-count');
+  if (count) count.textContent = `${Object.values(sections(ctx)).filter(Boolean).length}/${REPORT_SECTION_KEYS.length} selected`;
 }
 
 export function invalidateReports(ctx, { reason = 'changed' } = {}) {
@@ -152,6 +158,7 @@ export function bindReports(ctx, ports = ctx.deps, { signal } = {}) {
   const changed = event => {
     if (!event.target.matches('input, select')) return;
     if (event.target.id === 'reports-recovery-ack') { updateReportControls(ctx); return; }
+    updateSectionCount(ctx);
     invalidateReports(ctx, { reason: 'controls' });
     node(ctx, 'reports-custom-range').hidden = node(ctx, 'reports-timeframe').value !== 'custom';
     saveSectionPreferences(storage(ctx), view.scopeId, sections(ctx));

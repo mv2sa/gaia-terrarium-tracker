@@ -4,12 +4,15 @@ import { bindEvidenceMedia, factualTime, mediaMarkup, sourceLabel } from '../evi
 import { evidenceLoading, evidenceStatus, settleChecklist } from '../evidence/view-state.js';
 import { temperature, sensorReadings } from './readings.js';
 import { startOverviewLivePoll, stopOverviewLivePoll } from './live-poll.js';
-import { deferOverviewSummaries, retryOverviewSummary } from './summary-requests.js';
+import { deferOverviewSummaries, retryOverviewSummary, markOverviewSummariesRefreshing, settleOverviewSummaryRefresh, hasCommittedOverviewSummary } from './summary-requests.js';
+import { captureOverviewCards, overviewContext, restoreOverviewCards } from './render-state.js';
+import { settleOverviewPreviews } from '../evidence/preview-loading.js';
 import {
   bindLiveCamera,
   liveCameraEnabled,
   overviewLiveControlsMarkup,
   overviewLiveStatusMarkup,
+  pauseLiveMonitorMode,
   scheduleMonitorFromGrid,
   setOverviewLoaded,
   startLiveMonitorMode,
@@ -57,7 +60,7 @@ function targetMarkup(ctx, targets = {}) {
     const format = value => key.startsWith('temperature') ? temperature(ctx, value) : Number.isFinite(value) ? `${Math.round(value)}%` : 'Not set';
     return `<div><dt>${label}</dt><dd>${e(format(range.min))} – ${e(format(range.max))}</dd></div>`;
   });
-  return `<details class="overview-targets"><summary>Saved target ranges</summary><p class="evidence-meta">Keeper-saved context, not a welfare assessment. ${e(sourceLabel(targets.status))} · ${e(sourceLabel(targets.source))}</p>${rows.length ? `<dl>${rows.join('')}</dl>` : '<p class="evidence-meta">No saved ranges available.</p>'}</details>`;
+  return `<details class="overview-targets" data-overview-detail="targets"><summary>Saved target ranges</summary><p class="evidence-meta">Keeper-saved context, not a welfare assessment. ${e(sourceLabel(targets.status))} · ${e(sourceLabel(targets.source))}</p>${rows.length ? `<dl>${rows.join('')}</dl>` : '<p class="evidence-meta">No saved ranges available.</p>'}</details>`;
 }
 
 export function overviewCard(ctx, item, timezone) {
@@ -75,20 +78,22 @@ export function overviewCard(ctx, item, timezone) {
   // file-ingestion capability, so a live-configured enclosure is offered the control even when
   // `has_camera` is false; every card without a stored live config keeps its existing markup.
   const liveEnabled = liveCameraEnabled(ctx, item);
-  return `<article class="glass-card overview-card theme-${theme}" data-enclosure="${escapeAttr(enclosure.id)}">
+  const readingKey = JSON.stringify([sensors.overview?.mode || 'legacy', sensors.overview?.selected_probe || sensors.probes?.[0]?.recorded_label || sensors.probes?.[0]?.label]);
+  return `<article class="glass-card overview-card theme-${theme}" data-enclosure="${escapeAttr(enclosure.id)}" data-reading-key="${escapeAttr(readingKey)}">
     <header class="overview-card-heading"><span class="overview-enclosure-icon" aria-hidden="true">${e(enclosure.icon || '🏡')}</span><div><p class="evidence-eyebrow">Enclosure</p><h3>${e(title)}</h3></div></header>
     <div class="overview-card-body"><section class="overview-sensors" aria-label="${escapeAttr(title)} sensors"><h4>Sensor readings <span class="evidence-source-state">${e(sourceLabel(sensors.status))}</span></h4>
-    <p class="evidence-meta">${e(sourceLabel(sensors.source))} · ${e(factualTime(sensors.checked_at, 'checked', timezone))}</p>
+    ${sensors.overview?.mode === 'mean' ? '' : `<p class="evidence-meta">${e(sourceLabel(sensors.source))} · ${e(factualTime(sensors.checked_at, 'checked', timezone))}</p>`}
     ${sensorReadings(ctx, sensors, timezone)}
+    ${['unavailable', 'error', 'partial'].includes(item.targets?.status) ? `<p class="evidence-meta">Saved target ranges ${item.targets.status === 'partial' ? 'partly available' : 'unavailable'}.</p>` : ''}
     ${targetMarkup(ctx, item.targets)}</section>
     <section class="overview-camera" aria-label="${escapeAttr(title)} camera" data-overview-camera><h4>Camera <span class="evidence-source-state">${e(sourceLabel(camera.status))}</span></h4>
     <div class="overview-camera-media">
-      <div class="overview-camera-frame overview-camera-snapshot" data-overview-snapshot-frame>${camera.media ? mediaMarkup(camera.media, `${title} · ${cameraTime}`, `${title} camera preview`) : '<div class="evidence-media evidence-missing">No camera preview available.</div>'}</div>
+      <div class="overview-camera-frame overview-camera-snapshot" data-overview-snapshot-frame>${camera.media ? mediaMarkup(camera.media, `${title} · ${cameraTime}`, `${title} camera preview`, { overview: true }) : '<div class="evidence-media evidence-missing">No camera preview available.</div>'}</div>
       ${liveEnabled ? `<div class="overview-camera-frame overview-camera-live" data-overview-live-frame hidden><button type="button" class="evidence-media evidence-image-button" aria-label="${escapeAttr(title)} live camera frame"><img class="overview-live-image" data-overview-live-image alt="${escapeAttr(title)} live camera frame" decoding="async"><span class="evidence-thumbnail-error" hidden>Live frame unavailable · Open photo</span></button></div>` : ''}
     </div>
     ${liveEnabled ? overviewLiveControlsMarkup(ctx, item) : ''}
     ${liveEnabled ? overviewLiveStatusMarkup() : ''}
-    ${camera.freshness !== 'fresh' ? `<p class="evidence-meta">${e(sourceLabel(camera.freshness))}</p>` : ''}<details class="photo-details"><summary>Photo details</summary><p class="evidence-meta">${e(cameraTime)} · ${e(sourceLabel(camera.freshness))}</p><p class="evidence-meta">${e(factualTime(camera.checked_at, 'checked', timezone))}</p></details></section></div>
+    ${camera.freshness !== 'fresh' ? `<p class="evidence-meta">${e(sourceLabel(camera.freshness))}</p>` : ''}<details class="photo-details" data-overview-detail="photo"><summary>Photo details</summary><p class="evidence-meta">${e(cameraTime)} · ${e(sourceLabel(camera.freshness))}</p><p class="evidence-meta">${e(factualTime(camera.checked_at, 'checked', timezone))}</p></details></section></div>
     <footer class="overview-card-links"><a class="btn secondary" href="?${escapeAttr(reportQuery)}" data-scoped-view="tab-reports" data-terrarium="${escapeAttr(enclosure.id)}">Reports<span class="visually-hidden"> for ${e(title)}</span> →</a><a class="btn secondary" href="?tab=tab-timeline&amp;${escapeAttr(query)}" data-scoped-view="tab-timeline" data-terrarium="${escapeAttr(enclosure.id)}">Timeline<span class="visually-hidden"> for ${e(title)}</span> →</a><a class="btn secondary" href="?tab=tab-trends&amp;${escapeAttr(query)}" data-scoped-view="tab-trends" data-terrarium="${escapeAttr(enclosure.id)}">Trends<span class="visually-hidden"> for ${e(title)}</span> →</a>${failed ? `<button type="button" class="btn secondary" data-overview-source-retry aria-label="Retry unavailable sources for ${escapeAttr(title)}">Retry</button>` : ''}</footer></article>`;
 }
 
@@ -128,7 +133,14 @@ export async function loadOverview(ctx, { append = false, background = false } =
   if (!root) return;
   const existing = pageState(ctx, 'overviewView');
   if (append && (existing.busy || !existing.cursor)) return;
+  const context = overviewContext(ctx);
+  const retainCards = root.dataset.overviewContext === context && root.dataset.overviewGeneration === String(existing.generation) && !!root.querySelector('[data-enclosure]');
+  // A same-domain successor takes responsibility for reacquiring pending history. The old page
+  // must not briefly present its cancellation as terminal source failure while we repaint.
+  if (retainCards && ctx.state.overviewSummaryPage?.current()) ctx.state.overviewSummaryPage.reacquiring = true;
   const page = beginPage(ctx, 'overviewView', append);
+  if (retainCards) root.dataset.overviewGeneration = String(page.view.generation);
+  page.append = append;
   const { view, current, signal } = page;
   ctx.state.overviewSummaryPage = page;
   // beginPage aborts previous work even on append. Resume every unfinished retained card,
@@ -142,19 +154,28 @@ export async function loadOverview(ctx, { append = false, background = false } =
   }
   if (more) more.setAttribute('aria-disabled', 'true');
   if (refresh) refresh.setAttribute('aria-disabled', 'true');
-  if (!append && !background) {
+  if (!append && !background && !retainCards) {
     // The live-monitor banner belongs to a finished Overview: hide it while the grid is loading,
     // then reveal it from the settled state, so it can never sit above the loading placeholder.
     setOverviewLoaded(false, ctx);
     root.innerHTML = evidenceLoading('Loading enclosures…', { mark: true });
     if (more) more.hidden = true;
   }
+  if (!append && retainCards) markOverviewSummariesRefreshing(ctx, root);
   const query = new URLSearchParams({ limit: '24' });
   if (append) query.set('cursor', view.cursor);
   const deadline = pageDeadline(page, root, Date.now(), () => {
+    if (!append && !background) {
+      stopLiveCameraFeeds();
+      pauseLiveMonitorMode();
+    }
+    if (retainCards) {
+      root.dataset.overviewGeneration = String(view.generation);
+      settleOverviewSummaryRefresh(ctx, root);
+    }
     if (!background) {
       evidenceStatus(doc, 'overview', 'Enclosures could not finish loading. Please retry.', true);
-      if (!append) {
+      if (!append && !retainCards) {
         root.replaceChildren();
         syncLiveCameraCards(ctx);
       }
@@ -181,8 +202,12 @@ export async function loadOverview(ctx, { append = false, background = false } =
     if (!current()) return;
     if (!Array.isArray(data.items) || data.items.some(item => !item.terrarium?.id)) throw new Error('The overview response could not be read. Retry to check again.');
     const added = appendUnique(view, data.items);
+    const retained = !append && retainCards ? captureOverviewCards(root, slot => hasCommittedOverviewSummary(ctx, slot)) : new Map();
     if (!append) root.replaceChildren();
     root.insertAdjacentHTML('beforeend', added.map(item => overviewCard(ctx, item, data.timezone)).join(''));
+    root.dataset.overviewContext = context;
+    root.dataset.overviewGeneration = String(view.generation);
+    settleOverviewPreviews(root);
     view.overviewTimezone = data.timezone;
     deferOverviewSummaries(ctx, page, data.timezone);
     if (!view.items.length) root.innerHTML = ctx.deps.renderEmptyState({ icon: '🏡', title: 'No enclosures to show', message: 'Add an enclosure in Settings to begin. Reference zones are shown in Trends, not in this overview.' });
@@ -191,6 +216,7 @@ export async function loadOverview(ctx, { append = false, background = false } =
     // Re-apply any active live views to the freshly rendered cards before paint, so a background
     // refresh cannot leave a detached <img> polling or flash the saved snapshot over a live frame.
     syncLiveCameraCards(ctx);
+    restoreOverviewCards(root, retained);
     // Monitor mode: start any newly rendered eligible tiles (e.g. after Load more).
     scheduleMonitorFromGrid(ctx);
     view.cursor = data.next_cursor || null;
@@ -210,9 +236,17 @@ export async function loadOverview(ctx, { append = false, background = false } =
     }
   } catch (error) {
     if (!current()) return;
+    if (!append && !background) {
+      // Recorded cards can remain useful after a foreground failure, but a failed view must
+      // not keep live requests running or let monitor callbacks restart them automatically.
+      stopLiveCameraFeeds();
+      pauseLiveMonitorMode();
+    }
+    // An ordinary append failure does not cancel the independently resumed summary jobs/frames.
+    if (retainCards && !append) settleOverviewSummaryRefresh(ctx, root);
     if (!background) {
       evidenceStatus(doc, 'overview', error.message, true);
-      if (!append) {
+      if (!append && !retainCards) {
         root.replaceChildren();
         syncLiveCameraCards(ctx);
       }

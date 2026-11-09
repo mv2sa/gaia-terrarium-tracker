@@ -51,6 +51,75 @@ for (const [name, authStatus] of [['auth-disabled display Owner', { enabled: fal
   });
 }
 
+for (const [name, width, enlarged, reason] of [['desktop', 1280, false, 'saved_report_changed'],
+  ['320px with 200% text', 320, true, 'saved_report_changed'], ['legacy server at 320px', 320, false, undefined]]) {
+  test(`Keeper preparation failure preserves the draft and reloads saved evidence only at ${name}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const f = await fixture(page);
+    let latestReads = 0, preparations = 0, releaseReload;
+    const reloadGate = new Promise(resolve => { releaseReload = resolve; });
+    const generationRequests = [];
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/reports' && request.method() === 'POST') generationRequests.push(request); });
+    await page.route('**/api/reports/latest?*', async route => {
+      latestReads++;
+      if (latestReads > 1) await reloadGate;
+      const current = structuredClone(saved);
+      if (latestReads > 1) current.saved_at = '2026-10-15T13:00:00Z';
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(current) });
+    });
+    await page.route('**/api/keeper-ai/reviews/prepare?*', async route => {
+      preparations++;
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'SNAPSHOT_MISMATCH',
+        message: 'PRIVATE_SENTINEL', ...(reason ? { preparation: { reason, path: 'PRIVATE_SENTINEL' } } : {}) }) });
+    });
+    await page.goto(`/?tab=tab-reports&terrarium=${scope.id}`);
+    await expect(page.locator('#app-loading-splash')).toBeHidden();
+    await expect(page.locator('#keeper-prepare-form')).toBeVisible();
+    if (enlarged) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await page.locator('#keeper-preset').selectOption('custom');
+    await page.locator('#keeper-question').fill('Which recorded gaps should I inspect?');
+    await page.locator('#keeper-include-notes').check();
+    const storage = await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }));
+    const url = new URL(`/api/keeper-ai/reviews/prepare?terrarium=${scope.id}`, page.url()).href;
+    const rejection = page.waitForResponse(response => response.url() === url && response.status() === 409);
+    const consoleRejection = page.waitForEvent('console', message => expected422Console(message, url, 409));
+    await page.locator('#keeper-prepare').focus(); await page.keyboard.press('Enter');
+    await rejection; await consoleRejection;
+    await expect(page.locator('#keeper-error [data-keeper-outcome]')).toHaveText('Could not prepare review.');
+    await expectReviewFeedbackInViewport(page, '#keeper-error');
+    await expect(page.locator('#keeper-prepare')).toBeFocused();
+    await expect(page.locator('#keeper-error')).toContainText(reason ? 'The saved report changed' : 'could not be matched');
+    await expect(page.locator('#keeper-error')).not.toContainText(/review has ended|expired|PRIVATE_SENTINEL/);
+    await expect(page.locator('#keeper-question')).toHaveValue('Which recorded gaps should I inspect?');
+    await expect(page.locator('#keeper-include-notes')).toBeChecked();
+    await expect(page.locator('#keeper-manifest')).toBeHidden();
+    await expect(page.locator('#btn-download-report')).toBeEnabled();
+    const reload = page.locator('[data-keeper-reload-report]');
+    await expect(reload).toBeVisible();
+    expect((await reload.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`keeper-preparation-failure-${width}-${reason || 'legacy'}.png`), fullPage: true, animations: 'disabled' });
+    expect(preparations).toBe(1); expect(latestReads).toBe(1);
+    await reload.focus(); await page.keyboard.press('Enter');
+    await expect(reload).toBeDisabled();
+    await expect.poll(() => latestReads).toBe(2);
+    await page.keyboard.press('Enter');
+    expect(latestReads).toBe(2);
+    releaseReload();
+    await expect(page.locator('#keeper-working')).toContainText('Saved report reloaded.');
+    await expect(page.locator('#reports-metadata')).toContainText('2026-10-15T13:00:00Z');
+    await expect(page.locator('#keeper-preset')).toHaveValue('custom');
+    await expect(page.locator('#keeper-question')).toHaveValue('Which recorded gaps should I inspect?');
+    await expect(page.locator('#keeper-include-notes')).toBeChecked();
+    await expect(page.locator('#keeper-prepare')).toBeEnabled();
+    expect(preparations).toBe(1); expect(latestReads).toBe(2);
+    expect(generationRequests).toHaveLength(0);
+    expect(f.requests.map(request => request.path)).toEqual(['/api/keeper-ai/status']);
+    expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual(storage);
+    expect(f.errors).toHaveLength(1); expect(f.errors[0]).toMatch(/status of 409\b/);
+  });
+}
+
 for (const [name, width, enlarged] of [['desktop keyboard', 1280, false], ['320px with 200% text', 320, true]]) {
   test(`Keeper review: pinned consent, insightful results, evidence and follow-up at ${name}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });

@@ -3,6 +3,13 @@
 const fsDefault = require('fs');
 const path = require('path');
 const { fail, compatibility } = require('./deploy-policy');
+const {
+  SQLITE_FAILURE_PREFIX,
+  attachFailureDiagnostic,
+  observedFailureStatus,
+  projectFailureDiagnosticFrom,
+  sqliteFailureFromChildOutput
+} = require('./failure-diagnostic');
 
 const RUNTIME_HELPERS = ['deploy-sqlite-snapshot.js', 'deploy-probe-semantics.js'];
 const MAX_RUNTIME_HELPER_BYTES = 256 * 1024;
@@ -88,20 +95,38 @@ function createInlineProbe(sources) {
     "const snapshot=beginCommonSnapshot({config,fsImpl:fs,pathImpl:path,osImpl:os});",
     "const DatabaseImpl=function(file,options){if(!snapshot.isPrivateDatabase(file)||options?.readonly!==true||options?.fileMustExist!==true)throw Error('SQLite copy required');return new Database(file,options);};",
     "let evidence;",
+    "let primaryFailure,hasPrimaryFailure=false,finalVerificationFailed=false;",
     "try{",
     "const marker=readMarker({stateDir:config.stateDir});",
     "if(fs.readdirSync(config.stateDir).some(name=>name!=='app-data-format.json'))throw Error('pending or unknown marker state');",
     "const result=probeStartup({...config,requireMarker:true,markerReader:()=>marker,renderMarkdown:createBaselineMarkdownRenderer(),DatabaseImpl,fsImpl:snapshot.fsImpl});",
     "const semantic=createSemanticEvidence(result,marker,crypto);",
     "evidence={proofVersion:semantic.proofVersion,readOnly:true,compatible:true,migrationRequired:false,pending:false,marker:'compatible',baseline:'compatible',database:'compatible',dataFormat:result.app_data_format_version,semanticHash:semantic.semanticHash};",
-    "snapshot.finish();",
-    "}finally{snapshot.close();}",
-    "process.stdout.write(JSON.stringify(evidence));"
+    "try{snapshot.finish()}catch(error){hasPrimaryFailure=true;primaryFailure=error;const descriptor=error&&(typeof error==='object'||typeof error==='function')?Object.getOwnPropertyDescriptor(error,'deliverySnapshotFailureStage'):null;if(descriptor&&Object.hasOwn(descriptor,'value')&&descriptor.value==='final-verification')finalVerificationFailed=true;else throw error}",
+    "}catch(error){if(!hasPrimaryFailure){hasPrimaryFailure=true;primaryFailure=error}}",
+    "try{snapshot.close()}catch(error){if(!hasPrimaryFailure){hasPrimaryFailure=true;primaryFailure=error}}",
+    `if(hasPrimaryFailure){if(finalVerificationFailed&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(process.argv[2]||'')){try{const bytes=Buffer.from('${SQLITE_FAILURE_PREFIX}'+JSON.stringify({version:1,domain:'image-deployment',stage:'sqlite-final-verification',cause:'final-revalidation-failed',runId:process.argv[2],outcome:'failed',exitCode:null,signal:null,cleanupCertain:false}));if(bytes.length<=2048){for(let offset=0;offset<bytes.length;){const written=fs.writeSync(1,bytes,offset,bytes.length-offset);if(!Number.isInteger(written)||written<=0)break;offset+=written}}}catch(_){}}throw primaryFailure}else process.stdout.write(JSON.stringify(evidence));`
   ].join('');
 }
 
-function createProbe({ docker, probeInstallation, fsImpl = fsDefault }) {
+function ownDataValue(value, key) {
+  try {
+    const descriptor = value && Object.getOwnPropertyDescriptor(value, key);
+    return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+  } catch (_) {
+    return undefined;
+  }
+}
+
+function diagnosticOutput(error) {
+  const output = ownDataValue(error, 'stdout');
+  if (typeof output === 'string') return output;
+  return Buffer.isBuffer(output) && output.length <= 4096 ? Buffer.prototype.toString.call(output, 'utf8') : null;
+}
+
+function createProbe({ docker, probeInstallation, fsImpl = fsDefault, failureContext = {} }) {
   const helperSources = probeInstallation ? null : RUNTIME_HELPERS.map(name => readRuntimeHelper(name, fsImpl));
+  const runId = failureContext?.runId;
   const inlineProbe = helperSources ? createInlineProbe(helperSources) : null;
   return async function probe(request, render, identity) {
     if (probeInstallation) return compatibility(await probeInstallation({ request, render, identity }), identity);
@@ -125,9 +150,41 @@ function createProbe({ docker, probeInstallation, fsImpl = fsDefault }) {
       args.push('--mount', `type=bind,src=${volume.source},dst=${volume.target},readonly`);
     }
     args.push('--entrypoint', 'node', identity.ref, '-e', inlineProbe, Buffer.from(JSON.stringify(config)).toString('base64url'));
+    if (typeof runId === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(runId)) args.push(runId);
     let output;
+    let failed = false, failure;
     try { output = await docker(args); }
-    finally { verifyRuntimeHelpers(helperSources, fsImpl); }
+    catch (error) {
+      failed = true;
+      failure = error;
+      const diagnostic = sqliteFailureFromChildOutput(diagnosticOutput(error), {
+        runId,
+        status: observedFailureStatus(error)
+      });
+      if (diagnostic) attachFailureDiagnostic(error, diagnostic, {
+        expectedRunId: runId,
+        expectedDomain: 'image-deployment',
+        expectedStage: 'sqlite-final-verification'
+      });
+    }
+    try { verifyRuntimeHelpers(helperSources, fsImpl); }
+    catch (error) {
+      if (!failed) { failed = true; failure = error; }
+      else {
+        const diagnostic = projectFailureDiagnosticFrom(failure, {
+          expectedRunId: runId,
+          expectedDomain: 'image-deployment',
+          expectedStage: 'sqlite-final-verification'
+        });
+        if (diagnostic) attachFailureDiagnostic(failure, { ...diagnostic, cleanupCertain: false }, {
+          expectedRunId: runId,
+          expectedDomain: 'image-deployment',
+          expectedStage: 'sqlite-final-verification',
+          replaceSamePrimary: true
+        });
+      }
+    }
+    if (failed) throw failure;
     const evidence = JSON.parse(output);
     return compatibility({ ...evidence, imageConfig: identity.config }, identity);
   };

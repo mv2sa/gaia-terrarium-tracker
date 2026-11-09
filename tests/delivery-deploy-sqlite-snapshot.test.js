@@ -391,6 +391,36 @@ test('descriptor-close failure prevents completion and still closes the remainin
   expect(liveInputs(value)).toEqual(before);
 });
 
+test('finish tags only final revalidation failure and close completes remaining owned cleanup', () => {
+  const value = makeRoot({ auth: false }), before = liveInputs(value);
+  let mutated = false, snapshot;
+  try {
+    snapshot = beginCommonSnapshot({ config: value.config, osImpl: tempOs, hooks: {
+      onCopyChunk({ source, kind }) {
+        if (mutated || source !== value.sensorAuthorityDb || kind !== 'main') return;
+        mutated = true;
+        fs.appendFileSync(value.sensorAuthorityDb, Buffer.from('final-fence-drift'));
+      }
+    } });
+    const directory = snapshot.fsImpl.mkdtempSync(tempPrefix);
+    const copy = path.join(directory, 'authority.db');
+    snapshot.fsImpl.copyFileSync(value.sensorAuthorityDb, copy);
+    let primary;
+    try { snapshot.finish(); } catch (error) { primary = error; }
+    expect(mutated).toBe(true);
+    expect(primary).toBeInstanceOf(Error);
+    expect(Object.getOwnPropertyDescriptor(primary, 'deliverySnapshotFailureStage')).toMatchObject({
+      value: 'final-verification',
+      enumerable: false
+    });
+    expect(() => snapshot.close()).not.toThrow();
+  } finally {
+    snapshot?.close();
+    value.writer?.close();
+  }
+  expect(liveInputs(value)).not.toEqual(before);
+});
+
 test('private cleanup failure cannot complete proof; retrying owned cleanup removes its scratch', () => {
   const value = makeRoot({ auth: false }), injected = Object.create(fs);
   let scratch, failCleanup = false;

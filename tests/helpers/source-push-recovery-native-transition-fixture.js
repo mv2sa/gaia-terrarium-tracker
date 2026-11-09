@@ -2,28 +2,54 @@
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { fork } = require('child_process');
 const { waitForChildMessage } = require('./delivery-waits');
+const { projectNativeVerifierDiagnostics } = require('./source-push-recovery-native-observation');
+const { NATIVE_STACK_BOOTSTRAP_SOURCE } = require('./source-push-recovery-native-observation-transport');
 
 const journalPath = require.resolve('../../scripts/delivery/source-journal');
 const storePath = require.resolve('../../scripts/delivery/source-push-recovery-store');
 const proofPath = require.resolve('../../scripts/delivery/source-supervision-evidence');
 const supervisionPath = require.resolve('../../scripts/local-ci/delivery-supervision');
+const observationPath = require.resolve('./source-push-recovery-native-observation');
+const sourceRoot = fs.realpathSync(path.resolve(path.dirname(proofPath), '../..'));
+const BASE_FAILURE_STAGES = new Set(['base-fixture-setup', 'base-fixture-proof']);
+let baseFailureStage = 'base-fixture-setup';
+
+function retainBaseFailureStage() {
+  if (!BASE_FAILURE_STAGES.has(baseFailureStage)) return;
+  try {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'source-recovery-native-stage-'));
+    fs.chmodSync(directory, 0o700);
+    const checkpoint = path.join(directory, 'stage.json');
+    fs.writeFileSync(checkpoint, JSON.stringify({ version: 1, stage: baseFailureStage }), { flag: 'wx', mode: 0o600 });
+    fs.chmodSync(checkpoint, 0o600);
+  } catch (_) { /* A stage checkpoint cannot replace the original fixture failure. */ }
+}
+function setBaseFailureStage(stage) {
+  if (BASE_FAILURE_STAGES.has(stage)) baseFailureStage = stage;
+}
 
 async function startNativeRecoveryTransition({ cwd, planPath, approvalPath, execution, predecessorId,
   intentId, fault = 'none', faultPid } = {}) {
   const workerFile = path.join(cwd, 'recovery-transition-worker.js');
   const supervisorFile = path.join(cwd, 'recovery-transition-supervisor.js');
-  fs.writeFileSync(workerFile, `
+  fs.writeFileSync(workerFile, `${NATIVE_STACK_BOOTSTRAP_SOURCE}
     const fs = require('fs');
+    const crypto = require('crypto');
     const path = require('path');
     const { execFileSync } = require('child_process');
     const native = require(${JSON.stringify(supervisionPath)});
     const { createSourceJournal } = require(${JSON.stringify(journalPath)});
     const { createSourcePushRecoveryStore } = require(${JSON.stringify(storePath)});
-    const { verifyCurrentPushTermination, verifyTransferredPushTermination } = require(${JSON.stringify(proofPath)});
+    const evidence = require(${JSON.stringify(proofPath)});
+    const observation = require(${JSON.stringify(observationPath)});
+    const sourceRoot = ${JSON.stringify(sourceRoot)};
+    const sourceFile = path.join(sourceRoot, 'scripts', 'delivery', 'source-supervision-evidence.js');
+    const expectedSourceSha256 = crypto.createHash('sha256').update(fs.readFileSync(sourceFile)).digest('hex');
     process.once('message', async ({ config, control }) => {
-      let handle, client, transferredProof, transferredFailure;
+      let handle, client, transferredProof, transferredFailure, nativeObserver;
       try {
         if (config.faultPid) {
           const identity = native.identity;
@@ -37,6 +63,44 @@ async function startNativeRecoveryTransition({ cwd, planPath, approvalPath, exec
           storeDir: path.join(registry, 'operations') });
         const plan = store.readPrivateRecoveryInput(config.planPath, 'plan');
         const approval = store.readPrivateRecoveryInput(config.approvalPath, 'approval');
+        const recordedSupervisor = plan.value.nativeProof?.supervisor;
+        const recordedRootKnown = Boolean(recordedSupervisor && Number.isSafeInteger(recordedSupervisor.pid) &&
+          recordedSupervisor.pid >= 2 && Number.isSafeInteger(recordedSupervisor.pgid) && recordedSupervisor.pgid >= 2 &&
+          typeof recordedSupervisor.start === 'string' && recordedSupervisor.start !== '0' &&
+          /^\\d+$/.test(recordedSupervisor.start) && /^[a-f0-9-]{36}$/.test(recordedSupervisor.bootId || '') &&
+          recordedSupervisor.bootId === plan.value.nativeProof.bootId);
+        const recordedRootPids = recordedRootKnown ? [recordedSupervisor.pid] : null;
+        const recordedRootIdentities = recordedRootKnown ? [{ pid: recordedSupervisor.pid,
+          start: recordedSupervisor.start, pgid: recordedSupervisor.pgid }] : [];
+        nativeObserver = observation.createNativeVerifierObserver({ evidenceModule: evidence,
+          supervisionModule: native, checkout: sourceRoot, sourceFile, expectedSourceSha256,
+          context: 'cli-worker', recordedRootPids, recordedRootIdentities, nativeStackProvenance });
+        function emitNativeObservation() {
+          let diagnostic;
+          try {
+            const summary = nativeObserver.summary();
+            diagnostic = observation.projectNativeVerifierDiagnostics({ version: 1,
+              captureComplete: summary.captureComplete, observations: nativeObserver.records(), summaries: [summary],
+              invalidSidecars: 0, missingSummaries: 0, truncated: false });
+          } catch (_) { /* Diagnostic construction cannot alter the verifier result. */ }
+          if (!diagnostic) {
+            try { diagnostic = observation.projectNativeVerifierDiagnostics({ version: 1,
+              captureComplete: false, observations: [], summaries: [], invalidSidecars: 0,
+              missingSummaries: 0, truncated: false }); }
+            catch (_) { /* The empty fallback is best-effort only. */ }
+          }
+          if (!diagnostic) return;
+          try { process.send({ phase: 'native-observation', diagnostic }, () => {}); }
+          catch (_) { /* IPC diagnostics cannot change the guard result or error. */ }
+        }
+        function observeVerifier(method, receiver, args) {
+          try { return nativeStackProvenance.apply(method, receiver, args); }
+          finally { emitNativeObservation(); }
+        }
+        const verifyCurrentPushTermination = (...args) =>
+          observeVerifier(nativeObserver.verifyCurrentPushTermination, undefined, args);
+        const verifyTransferredPushTermination = (...args) =>
+          observeVerifier(nativeObserver.verifyTransferredPushTermination, undefined, args);
         const journal = createSourceJournal({ cwd: config.cwd });
         handle = await journal.beginPushRecovery({ plan, approval, execution: config.execution,
           authorize: async () => ({ authorized: true, operationId: config.execution.operationId,
@@ -129,7 +193,15 @@ async function startNativeRecoveryTransition({ cwd, planPath, approvalPath, exec
 
   const child = fork(supervisorFile, [], { cwd, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   const messages = [];
-  child.on('message', value => messages.push(value));
+  let latestNativeDiagnostic = null;
+  child.on('message', value => {
+    if (value?.phase === 'native-observation') {
+      try { latestNativeDiagnostic = projectNativeVerifierDiagnostics(value.diagnostic); }
+      catch (_) { latestNativeDiagnostic = null; }
+      return;
+    }
+    messages.push(value);
+  });
   async function waitForPhase(...phases) {
     const index = messages.findIndex(value => phases.includes(value?.phase));
     if (index >= 0) return messages.splice(index, 1)[0];
@@ -159,7 +231,10 @@ async function startNativeRecoveryTransition({ cwd, planPath, approvalPath, exec
     child.send({ phase: 'close' });
     return closed;
   }
-  return { child, report, waitForPhase, finishVerified, terminate, close };
+  return { child, report, waitForPhase, finishVerified, terminate, close,
+    nativeDiagnostics() {
+      return latestNativeDiagnostic ? projectNativeVerifierDiagnostics(latestNativeDiagnostic) : null;
+    } };
 }
 
-module.exports = { startNativeRecoveryTransition };
+module.exports = { startNativeRecoveryTransition, retainBaseFailureStage, setBaseFailureStage };

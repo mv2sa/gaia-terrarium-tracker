@@ -43,6 +43,24 @@ function validRecoveryOptions(options) {
     validRecoveryFile(options.approvalInput, 16384, process.getuid());
 }
 
+function closeoutFailureDiagnostic(value) {
+  try {
+    const { failureDiagnosticProperty, projectFailureDiagnostic } = require('./failure-diagnostic');
+    const property = failureDiagnosticProperty(value);
+    if (!property.present || !property.valid) return null;
+    const { PROFILE_COMMAND_IDS } = require('./project-closeout-profile');
+    const diagnostic = projectFailureDiagnostic(property.value, {
+      expectedDomain: 'project-closeout-v2',
+      expectedStage: 'profile-command',
+      commandIds: PROFILE_COMMAND_IDS
+    });
+    return diagnostic && diagnostic.commandId && ['unknown', 'fixed-command-failed'].includes(diagnostic.cause)
+      ? diagnostic : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 // Private fixed coordinator child: command output never enters terminal JSON.
 function installWorker(channel = process, dependencies = {}) {
   const controller = new AbortController();
@@ -72,10 +90,16 @@ function installWorker(channel = process, dependencies = {}) {
   const finish = (value, diagnosticMode = null) => {
     if (terminal) return;
     terminal = true;
+    const primaryDiagnostic = closeoutFailureDiagnostic(value);
     if (controller.signal.aborted || supervision?.signal.aborted || poisoned) value = diagnosticMode
       ? { ...value, ok: false, success: false,
-        error: value.error || (diagnosticMode === 'ready' ? 'READY_CANCELLED' : 'PREFLIGHT_CANCELLED') } : { ok: false };
-    supervision?.close();
+        error: value.error || (diagnosticMode === 'ready' ? 'READY_CANCELLED' : 'PREFLIGHT_CANCELLED') }
+      : { ok: false, ...(primaryDiagnostic ? { failureDiagnostic: primaryDiagnostic } : {}) };
+    try { supervision?.close(); }
+    catch (cleanupError) {
+      if (!primaryDiagnostic) throw cleanupError;
+      value = { ...value, failureDiagnostic: { ...primaryDiagnostic, cleanupCertain: false } };
+    }
     channel.exitCode = value.ok ? 0 : 1;
     send('result', { value }, () => { if (channel.connected) channel.disconnect(); });
     channel.removeListener('message', receive);
@@ -189,11 +213,18 @@ function installWorker(channel = process, dependencies = {}) {
       });
       if (!controller.signal.aborted) send('progress', { phase: 'finalizing', elapsedMs: Math.floor(performance.now() - began) });
       finish(value, ['preflight', 'ready'].includes(message.action) ? message.action : null);
-    } catch (_) {
+    } catch (error) {
       if (message.action === 'ready') finish({ ok: false, success: false, fullRun: false, receiptPublished: false,
         authority: false, fullGateRequired: true, mode: 'ready', selectedCoverageOnly: true,
         error: 'READY_FAILED', timings: [] }, 'ready');
-      else finish({ ok: false, ...(message.action === 'validate' ? { coordinatorStatus: 'failed' } : {}) });
+      else {
+        const closeoutV2 = message.action === 'admin' &&
+          message.options.acceptanceClass === require('./admin-change-policy').PROJECT_CLOSEOUT_V2_CLASS;
+        const failureDiagnostic = closeoutV2
+          ? closeoutFailureDiagnostic(error) : null;
+        finish({ ok: false, ...(message.action === 'validate' ? { coordinatorStatus: 'failed' } : {}),
+          ...(failureDiagnostic ? { failureDiagnostic } : {}) });
+      }
     }
   }
   const startup = setTimeout(() => { fail(); channel.exitCode = 1; if (channel.connected) channel.disconnect(); }, POLICY.startupMs);

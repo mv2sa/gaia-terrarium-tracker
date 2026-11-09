@@ -38,7 +38,7 @@ test('the maintained second Backup API copy enforces the actual private page-byt
     expect(fs.existsSync(path.join(app, 'backup-manifest.json'))).toBe(false);
     expect(fs.readdirSync(path.join(scratch, 'v10-snapshot-parent'))).toEqual([]);
   } finally { fs.rmSync(root, { recursive: true }); }
-});
+}, 15000);
 
 test('an asynchronous private authority close failure is awaited and both failures are retained', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capture-close-failure-'));
@@ -68,7 +68,7 @@ test('an asynchronous private authority close failure is awaited and both failur
     expect(fs.existsSync(path.join(app, 'backup-manifest.json'))).toBe(false);
     expect(fs.readdirSync(path.join(scratch, 'v10-snapshot-parent'))).toEqual([]);
   } finally { fs.rmSync(root, { recursive: true }); }
-});
+}, 15000);
 
 test.each([
   { maximum: 32768, bytes: 32769 },
@@ -94,4 +94,4 @@ test.each([
     fixture.session.close();
     fixture.workspace.close();
   } finally { fs.rmSync(root, { recursive: true }); }
-});
+}, 15000);

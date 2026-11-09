@@ -7,11 +7,14 @@ const { commandIdentity } = require('../local-ci/command-manifest');
 const { PROJECT_CLOSEOUT_COMMANDS, signalBoundSpawn } = require('../local-ci/admin-profile');
 const { spawnCommand, laneTmpDir, validResult } = require('../local-ci/lane-runner');
 const { prepareScratch, buildCommandEnv, tmpScratchDir } = require('../local-ci/scratch-env');
-const { readPrivateRegularFile } = require('./admin-store-private');
+const { readPrivateRegularFile, writeExclusivePrivateFile } = require('./admin-store-private');
 const { ACCEPTANCE_CLASS, COMMANDS, canonicalJsonString } = require('./project-closeout-store');
+const { attachFailureDiagnostic, createFailureDiagnostic } = require('./failure-diagnostic');
 
 const MODE = 'admin-project-closeout-v2';
 const BINDING_KIND = 'project-closeout-v2-profile-binding';
+const PROFILE_FAILURE_RECORD_NAME = 'project-closeout-v2-failure.json';
+const MAX_PROFILE_FAILURE_RECORD_BYTES = 4096;
 const SNAPSHOT_CHILD_UMASK = 0o022;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const HASH_64 = /^[a-f0-9]{64}$/;
@@ -19,6 +22,7 @@ const OID_40 = /^[a-f0-9]{40}$/;
 const COMPONENTS = Object.freeze([
   'sourceDigest', 'policyDigest', 'checkerDigest', 'dependencyDigest', 'toolchainDigest', 'environmentDigest'
 ]);
+const PROFILE_COMMAND_IDS = Object.freeze(PROJECT_CLOSEOUT_COMMANDS.map(command => command.id));
 const PROFILE_COMMANDS = Object.freeze(PROJECT_CLOSEOUT_COMMANDS.map(commandIdentity));
 const BINDING_KEYS = Object.freeze([
   'version', 'kind', 'acceptanceClass', 'mode', 'validationRunId', 'qualificationId', 'repository',
@@ -153,6 +157,67 @@ function validateProjectCloseoutReport(report, binding) {
   return true;
 }
 
+function ownDataValue(value, key) {
+  try {
+    const descriptor = value && Object.getOwnPropertyDescriptor(value, key);
+    return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+  } catch (_) {
+    return undefined;
+  }
+}
+
+function commandFailureDiagnostic(binding, commandId, result, cause) {
+  const exitCode = ownDataValue(result, 'exitCode');
+  const signal = ownDataValue(result, 'signal');
+  const common = { domain: 'project-closeout-v2', stage: 'profile-command',
+    cause, runId: binding.validationRunId, commandId, cleanupCertain: false };
+  if (typeof signal === 'string' && (exitCode === null || exitCode === undefined)) {
+    const signaled = createFailureDiagnostic({ ...common, outcome: 'signaled', exitCode: null, signal }, {
+      expectedDomain: 'project-closeout-v2', expectedStage: 'profile-command',
+      expectedRunId: binding.validationRunId, commandIds: PROFILE_COMMAND_IDS
+    });
+    if (signaled) return signaled;
+  }
+  if (Number.isSafeInteger(exitCode) && exitCode > 0 && exitCode <= 255 && (signal === null || signal === undefined)) {
+    return createFailureDiagnostic({ ...common, outcome: 'nonzero', exitCode, signal: null }, {
+      expectedDomain: 'project-closeout-v2', expectedStage: 'profile-command',
+      expectedRunId: binding.validationRunId, commandIds: PROFILE_COMMAND_IDS
+    });
+  }
+  return createFailureDiagnostic({ ...common, outcome: 'failed', exitCode: null, signal: null }, {
+    expectedDomain: 'project-closeout-v2', expectedStage: 'profile-command',
+    expectedRunId: binding.validationRunId, commandIds: PROFILE_COMMAND_IDS
+  });
+}
+
+function fixedSnapshotFailurePath(cwd) {
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd) || path.resolve(cwd) !== cwd) return null;
+  const parent = path.dirname(cwd);
+  const bindingPath = path.join(parent, 'project-closeout-v2-binding.json');
+  if (process.env.EX02_PROJECT_CLOSEOUT_V2_BINDING !== bindingPath) return null;
+  return path.join(parent, PROFILE_FAILURE_RECORD_NAME);
+}
+
+function retainFailureDiagnostic(cwd, diagnostic) {
+  if (!diagnostic) return;
+  try {
+    const file = fixedSnapshotFailurePath(cwd);
+    if (!file) return;
+    writeExclusivePrivateFile(file, canonicalJsonString(diagnostic), { maxBytes: MAX_PROFILE_FAILURE_RECORD_BYTES });
+  } catch (_) {
+    // Retention is best-effort; never replace the failed fixed command.
+  }
+}
+
+function commandFailureError(commandId, diagnostic) {
+  const error = new Error(`PROJECT_CLOSEOUT_V2_COMMAND_FAILED:${commandId}`);
+  attachFailureDiagnostic(error, diagnostic, {
+    expectedDomain: 'project-closeout-v2', expectedStage: 'profile-command',
+    expectedRunId: diagnostic?.runId, commandIds: PROFILE_COMMAND_IDS
+  });
+  return error;
+}
+
 async function executeProjectCloseoutProfile({
   binding,
   cwd = process.cwd(),
@@ -180,13 +245,28 @@ async function executeProjectCloseoutProfile({
     fs.mkdirSync(env.TMPDIR, { recursive: true, mode: 0o700 });
     if (env.HOME) fs.mkdirSync(env.HOME, { recursive: true, mode: 0o700 });
     check();
-    const result = await runCommandImpl(command, {
-      cwd: path.resolve(cwd), env, out: { write: () => true }, inherit: false, nowImpl: now,
-      signal, spawnImpl: signalBoundSpawn(signal)
-    });
+    let result;
+    try {
+      result = await runCommandImpl(command, {
+        cwd: path.resolve(cwd), env, out: { write: () => true }, inherit: false, nowImpl: now,
+        signal, spawnImpl: signalBoundSpawn(signal)
+      });
+    } catch (error) {
+      const diagnostic = commandFailureDiagnostic(binding, PROFILE_COMMAND_IDS[index], null, 'unknown');
+      retainFailureDiagnostic(cwd, diagnostic);
+      attachFailureDiagnostic(error, diagnostic, {
+        expectedDomain: 'project-closeout-v2', expectedStage: 'profile-command',
+        expectedRunId: binding.validationRunId, commandIds: PROFILE_COMMAND_IDS
+      });
+      throw error;
+    }
     check();
-    if (!validResult(command, result) || result.status !== 'pass') {
-      throw new Error(`PROJECT_CLOSEOUT_V2_COMMAND_FAILED:${command.id}`);
+    const valid = validResult(command, result);
+    if (!valid || result.status !== 'pass') {
+      const diagnostic = commandFailureDiagnostic(binding, PROFILE_COMMAND_IDS[index], result,
+        valid && ['fail', 'error'].includes(result.status) ? 'fixed-command-failed' : 'unknown');
+      retainFailureDiagnostic(cwd, diagnostic);
+      throw commandFailureError(PROFILE_COMMAND_IDS[index], diagnostic);
     }
     results.push({ id: PROFILE_COMMANDS[index], status: result.status, exitCode: result.exitCode,
       signal: result.signal || null, durationMs: result.durationMs });
@@ -207,8 +287,10 @@ async function executeProjectCloseoutProfile({
 module.exports = {
   MODE,
   BINDING_KIND,
+  PROFILE_FAILURE_RECORD_NAME,
   SNAPSHOT_CHILD_UMASK,
   PROFILE_COMMANDS,
+  PROFILE_COMMAND_IDS,
   buildProjectCloseoutBinding,
   validateProjectCloseoutBinding,
   readProjectCloseoutBinding,

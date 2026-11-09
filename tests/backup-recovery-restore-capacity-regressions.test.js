@@ -55,6 +55,45 @@ async function scenario(prepare = () => {}) {
   return { common, apply, fixture };
 }
 
+function makeAdmissionState({ destination, staging, scratch } = {}) {
+  const dirs = {
+    '/destination': destination || { dev: 2n, ino: 2n, available: 100n },
+    '/staging': staging || { dev: 1n, ino: 1n, available: 100n },
+    ...(scratch ? { '/scratch': scratch } : {})
+  };
+  const missing = () => Object.assign(new Error('missing generated path'), { code: 'ENOENT' });
+  const fsImpl = {
+    lstatSync: target => {
+      if (!dirs[target]) throw missing();
+      return { isSymbolicLink: () => false, isDirectory: () => true };
+    },
+    statSync: target => {
+      const dir = dirs[target];
+      if (!dir) throw missing();
+      return { dev: dir.dev, ino: dir.ino, size: 0, isDirectory: () => true };
+    },
+    statfsSync: target => {
+      const dir = dirs[target];
+      if (!dir) throw missing();
+      return { bsize: 1n, bavail: dir.available, blocks: 1000n };
+    }
+  };
+  return {
+    state: {
+      stagingDir: '/staging',
+      destination: { path: '/destination' },
+      ...(scratch ? { operationContext: { dir: '/scratch' }, continuityBytes: Buffer.alloc(30) } : {}),
+      uploadPath: '/staging/upload',
+      manifestBytes: Buffer.alloc(30),
+      manifestResult: { manifest: { files: [] } },
+      closure: { profileNodes: [], mediaFiles: [] },
+      job: {},
+      fsImpl
+    },
+    fsImpl
+  };
+}
+
 test('real completed categories still require capacity for the absent bootstrap marker', async () => {
   const { common, apply } = await scenario();
   let rejectMarker = true, available = 1000000000n, markerOpens = 0;
@@ -139,14 +178,19 @@ test.each([NaN, -1, Number.MAX_SAFE_INTEGER + 1, 'device', null])('invalid devic
   expect(io.statSync).toHaveBeenCalledTimes(1);
 });
 
-test('continuity scratch is checked independently and combined with staging when only those volumes match', () => {
+test('continuity scratch is checked independently and combined with staging using restore phase priority', () => {
   const io = {
     lstatSync: target => {
       if (['/destination', '/staging', '/scratch'].includes(target) || target.includes('recovery-evidence') ||
           target.endsWith('app-data-format.json')) return { isDirectory: () => true, isSymbolicLink: () => false };
       throw Object.assign(new Error('missing'), { code: 'ENOENT' });
     },
-    statSync: target => ({ dev: target === '/destination' ? 2n : 1n, size: 30 }),
+    statSync: target => ({
+      dev: target === '/destination' ? 2n : 1n,
+      ino: target === '/destination' ? 2n : (target === '/staging' ? 1n : 3n),
+      size: 30,
+      isDirectory: () => ['/destination', '/staging', '/scratch'].includes(target)
+    }),
     statfsSync: jest.fn(target => ({ bsize: 1n, blocks: 1000n, bavail: target === '/destination' ? 100n : 50n }))
   };
   const state = { stagingDir: '/staging', destination: { path: '/destination' }, operationContext: { dir: '/scratch' },
@@ -154,12 +198,40 @@ test('continuity scratch is checked independently and combined with staging when
     manifestResult: { manifest: { files: [] } }, job: {}, closure: { profileNodes: [], mediaFiles: [] }, fsImpl: io };
   // Staged upload and continuity archive each fit 50, but their concurrent sum does not.
   expect(() => capacity.assertPreUploadCapacity(state, { effectiveUid: () => 1000 }))
-    .toThrow(expect.objectContaining({ code: 'RESTORE_DISK_FULL', required_bytes: '60' }));
+    .toThrow(expect.objectContaining({ code: 'RESTORE_DISK_FULL', phase: 'upload', required_bytes: '60' }));
   // The upload is now allocated. It must not be charged again; only scratch's 30 remain.
   capacity.assertPostUploadCapacity(state, { effectiveUid: () => 1000 });
   io.statfsSync.mockImplementation(target => ({ bsize: 1n, blocks: 1000n, bavail: target === '/scratch' ? 0n : 100n }));
   expect(() => capacity.assertPostUploadCapacity(state, { effectiveUid: () => 1000 }))
-    .toThrow(expect.objectContaining({ code: 'RESTORE_DISK_FULL', phase: 'scratch' }));
+    .toThrow(expect.objectContaining({ code: 'RESTORE_DISK_FULL', phase: 'scratch', required_bytes: '30' }));
+});
+
+test('destination shared-pool proof wins over its smaller independent member minimum', () => {
+  const { state } = makeAdmissionState({
+    destination: { dev: 1n, ino: 2n, available: 20n },
+    staging: { dev: 1n, ino: 1n, available: 20n }
+  });
+  expect(() => capacity.assertPreUploadCapacity(state, { effectiveUid: () => 1000 }))
+    .toThrow(expect.objectContaining({ code: 'RESTORE_DISK_FULL', phase: 'destination', required_bytes: '61' }));
+});
+
+test('independent destination refusal outranks a separate upload-and-scratch pool refusal', () => {
+  const { state } = makeAdmissionState({
+    destination: { dev: 2n, ino: 2n, available: 30n },
+    staging: { dev: 1n, ino: 1n, available: 50n },
+    scratch: { dev: 1n, ino: 3n, available: 50n }
+  });
+  expect(() => capacity.assertPreUploadCapacity(state, { effectiveUid: () => 1000 }))
+    .toThrow(expect.objectContaining({ code: 'RESTORE_DISK_FULL', phase: 'destination', required_bytes: '31' }));
+});
+
+test('divergent shared readings do not erase an independently insufficient upload allocation', () => {
+  const { state } = makeAdmissionState({
+    destination: { dev: 1n, ino: 2n, available: 100n },
+    staging: { dev: 1n, ino: 1n, available: 10n }
+  });
+  expect(() => capacity.assertPreUploadCapacity(state, { effectiveUid: () => 1000 }))
+    .toThrow(expect.objectContaining({ code: 'RESTORE_DISK_FULL', phase: 'upload', required_bytes: '30' }));
 });
 
 test('recorded partial allocations do not become full new output demand', () => {

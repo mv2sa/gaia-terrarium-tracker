@@ -3,7 +3,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
+const { promisify } = require('util');
 const Database = require('better-sqlite3');
 const { createCurrentSensorAuthoritySchema } = require('../lib/sensor-authority-current-schema');
 const { contextEpoch } = require('../lib/occupancy-authority');
@@ -14,6 +15,8 @@ const { probeStartup } = require('../scripts/evergreen/startup-probe');
 const { beginCommonSnapshot } = require('../scripts/delivery/deploy-sqlite-snapshot');
 const { createSemanticEvidence } = require('../scripts/delivery/deploy-probe-semantics');
 const { createProbe } = require('../scripts/delivery/deploy-probe');
+const { SQLITE_FAILURE_PREFIX } = require('../scripts/delivery/failure-diagnostic');
+const { safeResult } = require('../scripts/delivery/cli-results');
 
 const roots = [];
 const databases = [];
@@ -159,17 +162,17 @@ function renderFor(value) {
   ] } } };
 }
 
-async function runInlineProbe(value, configId = '1') {
+async function runInlineProbe(value, configId = '1', runId) {
   let argsSeen;
   const probe = createProbe({ docker: async args => {
     argsSeen = args;
-    const code = args[args.indexOf('-e') + 1], payload = args.at(-1);
-    return execFileSync(process.execPath, ['-e', code, payload], {
+    const code = args[args.indexOf('-e') + 1], payload = args[args.indexOf('-e') + 2];
+    return execFileSync(process.execPath, ['-e', code, payload, ...(runId ? [runId] : [])], {
       cwd: path.resolve('.'), encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { HOME: os.homedir(), LANG: 'C.UTF-8', PATH: process.env.PATH }
     }).trim();
-  } });
+  }, ...(runId ? { failureContext: { runId } } : {}) });
   const proof = await probe({}, renderFor(value), { config: `sha256:${configId.repeat(64)}`, platform: 'linux/amd64', dataFormat: 2 });
   return { proof, argsSeen };
 }
@@ -177,7 +180,8 @@ async function runInlineProbe(value, configId = '1') {
 test('fixed inline probe emits explicit domain-bound v2 proof and keeps image config separate', async () => {
   const value = fixture({ auth: true, authorityWal: true });
   const before = liveDatabaseState(value);
-  const first = await runInlineProbe(value, '1');
+  const runId = '11111111-1111-4111-8111-111111111111';
+  const first = await runInlineProbe(value, '1', runId);
   const afterFirst = liveDatabaseState(value);
   const second = await runInlineProbe(value, '2');
   const afterSecond = liveDatabaseState(value);
@@ -191,7 +195,140 @@ test('fixed inline probe emits explicit domain-bound v2 proof and keeps image co
   expect(first.argsSeen).toEqual(expect.arrayContaining(['--read-only', '--network', 'none', '--pull', 'never']));
   expect(first.argsSeen).toContain('--tmpfs');
   expect(first.argsSeen[first.argsSeen.indexOf('--tmpfs') + 1]).toBe('/tmp:rw,nosuid,nodev,noexec,size=268435456,mode=1777');
+  expect(first.argsSeen.at(-1)).toBe(runId);
   expect(JSON.stringify(first.proof)).not.toContain('stateHash');
+});
+
+test('only the bounded fixed-child final-revalidation marker propagates SQLite cause', async () => {
+  const value = fixture(), runId = '22222222-2222-4222-8222-222222222222';
+  const childDiagnostic = {
+    version: 1,
+    domain: 'image-deployment',
+    stage: 'sqlite-final-verification',
+    cause: 'final-revalidation-failed',
+    runId,
+    outcome: 'failed',
+    exitCode: null,
+    signal: null,
+    cleanupCertain: false
+  };
+  const primary = Object.assign(new Error('PRIVATE_ERROR_SENTINEL'), {
+    code: 1,
+    signal: null,
+    stdout: `${SQLITE_FAILURE_PREFIX}${JSON.stringify(childDiagnostic)}`,
+    stderr: 'PRIVATE_STDERR_SENTINEL'
+  });
+  const originalError = primary, originalStdout = primary.stdout, originalStderr = primary.stderr;
+  const identity = { config: `sha256:${'1'.repeat(64)}`, platform: 'linux/amd64', dataFormat: 2 };
+  const render = renderFor(value);
+  const probe = createProbe({ docker: async () => { throw primary; }, failureContext: { runId } });
+  await expect(probe({}, render, identity)).rejects.toBe(primary);
+  expect(primary).toBe(originalError);
+  expect(primary.stdout).toBe(originalStdout);
+  expect(primary.stderr).toBe(originalStderr);
+  expect(primary.failureDiagnostic).toEqual({ ...childDiagnostic, outcome: 'nonzero', exitCode: 1, cleanupCertain: false });
+  const publicResult = safeResult({ ok: false, code: 'DEPLOY_FAILED', failureDiagnostic: primary.failureDiagnostic,
+    stdout: primary.stdout, stderr: primary.stderr }, 'deploy plan');
+  expect(JSON.stringify(publicResult)).not.toMatch(/PRIVATE_(?:ERROR|STDERR)_SENTINEL/);
+
+  const generic = Object.assign(new Error('final verify failed'), { code: 1, signal: null, stdout: 'PRIVATE_OUTPUT_SENTINEL' });
+  const genericProbe = createProbe({ docker: async () => { throw generic; }, failureContext: { runId } });
+  await expect(genericProbe({}, render, identity)).rejects.toBe(generic);
+  expect(generic.failureDiagnostic).toBeUndefined();
+});
+
+test.each([
+  ['final revalidation', false, false, true],
+  ['marker emission fault', true, false, false],
+  ['snapshot cleanup fault', false, true, true]
+])('real fixed child preserves its primary failure with %s', async (_label, failMarker, failCleanup, markerExpected) => {
+  const value = fixture();
+  value.authorityWriter?.close();
+  value.authorityWriter = null;
+  const runId = '33333333-3333-4333-8333-333333333333';
+  const preload = path.join(value.base, 'mutate-final-snapshot.js');
+  fs.writeFileSync(preload, [
+    `'use strict';`,
+    `const realFs = require('fs');`,
+    `const Module = require('module');`,
+    `const databasePath = ${JSON.stringify(value.sensorAuthorityDb)};`,
+    `let cleanupStarted = false, mutated = false, cleanupFaulted = false;`,
+    `const hookedFs = new Proxy(realFs, { get(target, key) {`,
+    `  if (key === 'rmSync') return (file, ...args) => { const result = Reflect.apply(target.rmSync, target, [file, ...args]); cleanupStarted = true; return result; };`,
+    `  if (key === 'lstatSync') return (file, ...args) => {`,
+    `    if (cleanupStarted && !mutated && file === databasePath) { mutated = true; realFs.appendFileSync(databasePath, Buffer.from('controlled final-fence mutation')); }`,
+    `    return Reflect.apply(target.lstatSync, target, [file, ...args]);`,
+    `  };`,
+    `  if (key === 'writeSync') return (descriptor, ...args) => {`,
+    `    if (descriptor === 1 && process.env.FAIL_MARKER === '1') throw new Error('controlled marker emit fault');`,
+    `    return Reflect.apply(target.writeSync, target, [descriptor, ...args]);`,
+    `  };`,
+    `  if (key === 'closeSync') return (descriptor, ...args) => {`,
+    `    const result = Reflect.apply(target.closeSync, target, [descriptor, ...args]);`,
+    `    if (mutated && process.env.FAIL_CLEANUP === '1' && !cleanupFaulted) { cleanupFaulted = true; throw new Error('controlled cleanup fault'); }`,
+    `    return result;`,
+    `  };`,
+    `  const result = Reflect.get(target, key, target); return typeof result === 'function' ? result.bind(target) : result;`,
+    `} });`,
+    `const load = Module._load;`,
+    `Module._load = function(request, parent, isMain) { const result = Reflect.apply(load, this, arguments); return request === 'fs' ? hookedFs : result; };`
+  ].join('\n'), { mode: 0o600 });
+
+  const identity = { config: `sha256:${'1'.repeat(64)}`, platform: 'linux/amd64', dataFormat: 2 };
+  let transportError, originalStdout, originalStderr;
+  const execFileAsync = promisify(execFile);
+  const probe = createProbe({ failureContext: { runId }, docker: async args => {
+    const position = args.indexOf('-e');
+    try {
+      const { stdout } = await execFileAsync(process.execPath, ['-e', args[position + 1], args[position + 2], runId], {
+        cwd: path.resolve('.'),
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+        timeout: 30000,
+        shell: false,
+        env: {
+          PATH: process.env.PATH,
+          HOME: os.homedir(),
+          LANG: 'C.UTF-8',
+          TMPDIR: '/tmp',
+          NODE_OPTIONS: `--require=${preload}`,
+          FAIL_MARKER: failMarker ? '1' : '0',
+          FAIL_CLEANUP: failCleanup ? '1' : '0'
+        }
+      });
+      return stdout;
+    } catch (error) {
+      transportError = error;
+      originalStdout = error.stdout;
+      originalStderr = error.stderr;
+      throw error;
+    }
+  } });
+
+  let caught;
+  try { await probe({}, renderFor(value), identity); }
+  catch (error) { caught = error; }
+  expect(caught).toBe(transportError);
+  expect(caught.code).toBe(1);
+  expect(caught.signal).toBeNull();
+  expect(caught.stdout).toBe(originalStdout);
+  expect(caught.stderr).toBe(originalStderr);
+  expect(caught.stderr).toContain('SQLite snapshot refused.');
+  expect(caught.stdout.startsWith(SQLITE_FAILURE_PREFIX)).toBe(markerExpected);
+  if (markerExpected) {
+    expect(Buffer.byteLength(caught.stdout)).toBeLessThan(2048);
+    const marker = JSON.parse(caught.stdout.slice(SQLITE_FAILURE_PREFIX.length));
+    expect(Object.keys(marker)).toEqual(['version', 'domain', 'stage', 'cause', 'runId', 'outcome', 'exitCode', 'signal', 'cleanupCertain']);
+    expect(marker).toMatchObject({ version: 1, domain: 'image-deployment', stage: 'sqlite-final-verification',
+      cause: 'final-revalidation-failed', runId, outcome: 'failed', exitCode: null, signal: null,
+      cleanupCertain: false });
+    expect(caught.failureDiagnostic).toMatchObject({ cause: 'final-revalidation-failed', runId,
+      outcome: 'nonzero', exitCode: 1, cleanupCertain: false });
+    expect(caught.stdout).not.toContain('"compatible":true');
+  } else {
+    expect(caught.stdout).toBe('');
+    expect(caught.failureDiagnostic).toBeUndefined();
+  }
 });
 
 test('fixed helper source is bounded, no-follow and revalidated across each inline probe', async () => {
