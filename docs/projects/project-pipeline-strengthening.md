@@ -1,11 +1,11 @@
 ---
 project: "Pipeline Strengthening"
 description: "Closed failure diagnostics, inactive reservation qualification and controlled capture evidence."
-status: active
+status: paused
 availability: "not-applicable"
 availability_note: "Reviewed tooling is merged and locally qualified; 3.16.21 is deployed. Reservation-v2 remains inactive and other operational holds remain."
-current: "Controlled cohorts pass; all nine full-gate integration failures have focused passing fixes and independent approval. Fresh full acceptance remains."
-next: "Run the repaired exact full candidate, then deliver exact-head-reviewed source, verify hook reuse and close out; operational holds remain."
+current: "CI reliability merged in #1058 after exact 43-command acceptance and independent review; source delivery is complete and operational holds remain."
+next: "No active CI implementation remains. Retain deferred quiet-window and operational acceptance holds; resume only with separate Owner approval."
 updated: "2026-11-10"
 ---
 
@@ -2065,3 +2065,79 @@ service/environment changes, new live probes/capture, writer operations, reserva
 activation, data rewriting/adoption/backfill/scheduling, public cutover and platform/user/model
 configuration changes remain excluded. All original worktrees, refs, dirty source and failure evidence
 remain preserved.
+
+## CI reliability source delivery verified (2026-11-10)
+
+The three approved contributor-CI improvements are source-delivered in
+PR #1058. This closes the CI implementation
+slice, not the held quiet-window proposal or any operational acceptance. Earlier milestone text and
+unchecked historical steps describe their state when recorded; this append supplies the verified
+closeout without rewriting that history.
+
+- [x] Deliver audited explicit timing contracts without changing callbacks, product latency/expiry,
+  native operational limits, browser retry policy or coverage thresholds.
+- [x] Deliver inspection-only resource observations and coordinator-owned heavy-run admission, with
+  explicit ownership, qualified execution storage and fail-closed cleanup.
+- [x] Deliver supported native/browser diagnostic cohorts, complete bounded inventories, retained
+  durations, safe failure categories and interruption-safe evidence rotation without partial receipts.
+- [x] Reconcile focused regressions and independent component/integration reviews, including the
+  failures found by controlled qualification and the first full-gate attempt.
+- [x] Pass fresh complete exact-candidate acceptance and independently review the committed head.
+- [x] Verify normal source push, real public-hook receipt reuse and the attributable source merge.
+
+### Exact acceptance and source provenance
+
+The accepted reviewed head is `3cd292c88e37696304f697444e8ba270ecba1951`, with tree
+`4a157bb8c8dea15cb5baa3b3c57fda74b5a5cb6f` and comparison base
+`c30a735f6b74bd0cf835893f88ba5178aeb99510`. The complete local run is
+`1de5c085-b0da-40b5-b072-2432fb29e060`, fingerprint
+`ff21ff972a8aa27c9ffc7268226b80d288380e28b1cb9f28ec2501987e72c2c9`.
+Parent reconciliation verifies all **43/43 canonical command identities and passing outcomes**,
+fresh source/tool/dependency/environment/policy/base/boot bindings, all **26 retained artifact
+hashes**, and known consumer/snapshot cleanup. The successful run takes **58.68 minutes**; this is a
+measurement, not a future timing guarantee.
+
+- Node: **21,392 passed**, 36 existing skips; 1,164 passing suites and nine existing skipped suites.
+- Strict backend: **556 files at 100%** statements, branches, functions and lines. Expanded Node:
+  **757 sources**, 94.85% statements, 92.71% branches, 97.35% functions and 96.47% lines; all unchanged
+  thresholds pass. The reviewed glue aggregate also passes.
+- Frontend: **3,641 tests / 200 suites**. Sensor Python: **1,087 passed**, 93.19% coverage against its
+  unchanged 90% requirement. Vision: **550 passed** under its 100% requirement.
+- Full smoke: **354 passed**, one existing skip, plus the canonical browser journeys. All four
+  visual commands pass with **49 registered cases / 280 comparisons** and zero failed comparisons.
+
+The exact-head independent terminal review is packaged with artifact SHA-256
+`821e72c5cd286c69557ff71ff20f255c513817bfc2ac197c6c5076aca034cd8a`. It is an actual retained
+independent-session report, not a generated approval or a GitHub approval. Source push operation
+`268c142b9aca31a727250641b923307d` verifies the published head. The real pre-push run
+`d98fe25d-04f8-4bf2-83bb-3d4349972c65` reuses the unchanged full receipt with clean termination;
+no new full run or unqualified heavy snapshot is substituted.
+
+Source merge operation `282dc36557eadc5b59341d1702d7c046` is verified and released. GitHub and local
+immutable objects independently corroborate squash commit `d467b62bad661e0962cd23f14693c35fb6aa0d38`,
+its identical accepted tree, and sole parent `c30a735f6b74bd0cf835893f88ba5178aeb99510`. Protection
+visibility is `unavailable-403`; the merge uses the existing explicitly reaffirmed
+`local-independent-v1` policy and actual review evidence, not a hosted-check waiver. Native anchor
+`07687da7bcb79d216a873dab188505e40b3b53f623326b5afcf93a9c68eb52b8` is exported before advancing the
+originating checkout's accepted comparison context. The first export refusal is retained: fetching
+only the missing immutable squash object resolves that prerequisite without moving the accepted ref.
+
+### Preserved limits and remaining holds
+
+This is CI-tooling source delivery only. No application deployment/restart, image publication,
+production/Pi/service/environment/data/writer operation, quiet-window work, reservation-v2 or C09/C20
+activation, public cutover, or platform/model configuration change is performed or authorized.
+The protected source-ownership catalog, care digests, cited callback bodies and body-shape pins remain
+unchanged. The six timeout arguments and exactly two matching whole-file SHA literals are the
+separately approved exceptions already recorded above.
+
+Unknown quota remains unknown; observed free space and nonrotational storage metadata do not reserve
+capacity or guarantee throughput. Report-local duplicate occurrences do not establish cross-run
+flake comparability or independently authenticate parameter-table cardinality. A hard-killed owner
+may leave blocking exclusion requiring deliberate inspection. Failed/recovery evidence and all
+original unrelated worktrees, refs and dirty changes remain retained. Cleanup is limited to verified
+merged, clean CI-owned branches/worktree and settled successful scratch; no forced removal is implied.
+
+The project is paused because this CI slice has no remaining implementation work and the remaining
+quiet-window/operational work is separately held. Source delivery is not deployment or Owner
+acceptance of those unrelated operations.
