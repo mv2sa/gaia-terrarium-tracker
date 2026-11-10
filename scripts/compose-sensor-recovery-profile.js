@@ -7,9 +7,63 @@ const { isDeepStrictEqual } = require('util');
 const SENSOR_RECOVERY_TARGET = '/data/sensor-recovery';
 const SENSOR_RECOVERY_HOST_SOURCE = '${SENSOR_RECOVERY_HOST_DIR:?Set the approved private sensor recovery host directory}';
 const SENSOR_RECOVERY_ROOT_EXPRESSION = '${SENSOR_RECOVERY_ROOT:-/data/sensor-recovery}';
+const SENSOR_HISTORY_PROFILE_DORMANT = 'dormant';
+const SENSOR_HISTORY_PROFILE_BACKUP = 'backup';
+const SENSOR_HISTORY_PROFILES = Object.freeze([
+  SENSOR_HISTORY_PROFILE_DORMANT,
+  SENSOR_HISTORY_PROFILE_BACKUP
+]);
+const SENSOR_CONTROL_FLAGS = Object.freeze([
+  'SENSOR_ASSIGNMENT_CONTROLS_ENABLED',
+  'SENSOR_ASSIGNMENT_PUBLISH_ENABLED',
+  'SENSOR_PURPOSE_EDIT_ENABLED'
+]);
 
 function fail(message) {
   throw new Error(`Compose preflight failed: ${message}`);
+}
+
+function isDisabled(value) {
+  return value === undefined || value === null || value === '' || value === '0';
+}
+
+function effectiveHistorySource(value) {
+  if (value !== undefined && value !== null && value !== '' && typeof value !== 'string') {
+    fail('SENSOR_HISTORY_SOURCE must be pi or server in .env and the reviewed Compose render.');
+  }
+  const selected = value || 'server';
+  const normalized = selected.trim().toLowerCase();
+  if (normalized !== 'pi' && normalized !== 'server') {
+    fail('SENSOR_HISTORY_SOURCE must be pi or server in .env and the reviewed Compose render.');
+  }
+  return normalized;
+}
+
+function validateBackupPosture({ envContent, baselineEnvironment, environment, parseEnvValue }) {
+  for (const [key, expected] of [
+    ['SENSOR_AUTHORITY_ARCHIVE_ENABLED', '1'],
+    ['SENSOR_AUTHORITY_ENABLED', '1'],
+    ['SENSOR_AUTHORITY_RUNTIME_SCHEMA', 'v10']
+  ]) {
+    if (parseEnvValue(envContent, key) !== expected ||
+        baselineEnvironment[key] !== expected || environment[key] !== expected) {
+      fail(`${key} must be ${expected} in .env and the reviewed Compose render.`);
+    }
+  }
+
+  for (const key of SENSOR_CONTROL_FLAGS) {
+    if (!isDisabled(parseEnvValue(envContent, key)) ||
+        !isDisabled(baselineEnvironment[key]) || !isDisabled(environment[key])) {
+      fail(`${key} must remain disabled in .env and the reviewed Compose render.`);
+    }
+  }
+
+  const configuredSource = effectiveHistorySource(parseEnvValue(envContent, 'SENSOR_HISTORY_SOURCE'));
+  const baselineSource = effectiveHistorySource(baselineEnvironment.SENSOR_HISTORY_SOURCE);
+  const renderedSource = effectiveHistorySource(environment.SENSOR_HISTORY_SOURCE);
+  if (configuredSource !== baselineSource || configuredSource !== renderedSource) {
+    fail('SENSOR_HISTORY_SOURCE must match its configured effective source in the reviewed Compose render.');
+  }
 }
 
 function isWithin(parent, candidate) {
@@ -226,9 +280,13 @@ function validateSensorRecoveryProfile({
   composeConfig,
   protectedRoots,
   parseEnvValue,
+  sensorHistoryProfile = SENSOR_HISTORY_PROFILE_DORMANT,
   lstatSync = fs.lstatSync,
   realpathSync = fs.realpathSync
 }) {
+  if (!SENSOR_HISTORY_PROFILES.includes(sensorHistoryProfile)) {
+    fail('sensor history profile must be dormant or backup.');
+  }
   parseRawOverlay(rawOverlay);
   const volume = validateOverlayDelta(baselineConfig, composeConfig);
   const configuredSource = parseEnvValue(envContent, 'SENSOR_RECOVERY_HOST_DIR');
@@ -243,13 +301,17 @@ function validateSensorRecoveryProfile({
       (volumeKeys !== 'bind,source,target,type' && volumeKeys !== 'bind,read_only,source,target,type') ||
       volume.source !== root.source || volume.read_only === true ||
       (volume.read_only !== undefined && volume.read_only !== false) ||
-      !bindRecord || (bindKeys !== '' && bindKeys !== 'create_host_path') ||
-      (bindKeys === 'create_host_path' && bind.create_host_path !== false)) {
+       !bindRecord || (bindKeys !== '' && bindKeys !== 'create_host_path') ||
+       (bindKeys === 'create_host_path' && bind.create_host_path !== false)) {
     fail('sensor recovery mount must be one writable bind with host auto-creation disabled.');
   }
+  const baselineEnvironment = baselineConfig.services.app.environment;
   const environment = composeConfig.services.app.environment;
-  const archiveFlag = environment.SENSOR_AUTHORITY_ARCHIVE_ENABLED;
-  if (archiveFlag !== undefined && archiveFlag !== null && archiveFlag !== '' && archiveFlag !== '0') {
+  if (sensorHistoryProfile === SENSOR_HISTORY_PROFILE_BACKUP) {
+    validateBackupPosture({ envContent, baselineEnvironment, environment, parseEnvValue });
+  } else if (!isDisabled(parseEnvValue(envContent, 'SENSOR_AUTHORITY_ARCHIVE_ENABLED')) ||
+      !isDisabled(baselineEnvironment.SENSOR_AUTHORITY_ARCHIVE_ENABLED) ||
+      !isDisabled(environment.SENSOR_AUTHORITY_ARCHIVE_ENABLED)) {
     fail('sensor-authority archive capability must remain disabled for this dormant profile.');
   }
   assertIsolatedFromMappedRoots({ root, protectedRoots, lstatSync, realpathSync });
@@ -267,4 +329,9 @@ function validateSensorRecoveryProfile({
   }
 }
 
-module.exports = { validateSensorRecoveryProfile };
+module.exports = {
+  SENSOR_HISTORY_PROFILE_DORMANT,
+  SENSOR_HISTORY_PROFILE_BACKUP,
+  SENSOR_HISTORY_PROFILES,
+  validateSensorRecoveryProfile
+};

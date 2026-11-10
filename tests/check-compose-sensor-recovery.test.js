@@ -54,6 +54,22 @@ function internalEnv(hostRoot, archiveFlag) {
   ].join('\n') + '\n';
 }
 
+function backupEnv(hostRoot, overrides = {}) {
+  const values = {
+    SENSOR_AUTHORITY_ARCHIVE_ENABLED: '1',
+    SENSOR_AUTHORITY_ENABLED: '1',
+    SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v10',
+    SENSOR_HISTORY_SOURCE: 'pi',
+    ...overrides
+  };
+  return [
+    internalEnv(hostRoot).trimEnd(),
+    ...Object.entries(values)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => `${key}=${value}`)
+  ].join('\n') + '\n';
+}
+
 function baseConfig(cwd, archiveFlag, hostRoot = path.join(path.dirname(cwd), 'approved-recovery-root')) {
   const envContent = internalEnv(hostRoot, archiveFlag);
   const sourceMap = expectedVolumeSources({ cwd, envContent, composeConfig: { services: { app: { environment: {} } } } });
@@ -156,12 +172,43 @@ describe('internal sensor-recovery compose profile', () => {
     return [hostRoot, externalRoot].includes(path.resolve(value)) ? fakeHostStat(value) : fs.lstatSync(value);
   }
 
-  function profileArgs() {
+  function profileArgs(sensorHistoryProfile) {
     return [
+      ...(sensorHistoryProfile ? ['--sensor-history-profile', sensorHistoryProfile] : []),
       '--compose-file', BASE_COMPOSE_FILE,
       '--compose-file', INTERNAL_COMPOSE_FILE,
       '--compose-file', SENSOR_RECOVERY_COMPOSE_FILE
     ];
+  }
+
+  function backupProfileOptions({
+    envOverrides = {},
+    baselineOverrides = {},
+    renderedOverrides = {},
+    sensorHistoryProfile = 'backup'
+  } = {}) {
+    const base = baseConfig(cwd, '1');
+    const baselineEnvironment = base.services.app.environment;
+    Object.assign(baselineEnvironment, {
+      SENSOR_AUTHORITY_ENABLED: '1',
+      SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v10',
+      SENSOR_HISTORY_SOURCE: 'pi'
+    });
+    for (const [key, value] of Object.entries(baselineOverrides)) {
+      if (value === undefined) delete baselineEnvironment[key];
+      else baselineEnvironment[key] = value;
+    }
+    const rendered = recoveryConfig(base, hostRoot);
+    for (const [key, value] of Object.entries(renderedOverrides)) {
+      if (value === undefined) delete rendered.services.app.environment[key];
+      else rendered.services.app.environment[key] = value;
+    }
+    return helperOptions({
+      base,
+      rendered,
+      envContent: backupEnv(hostRoot, envOverrides),
+      sensorHistoryProfile
+    });
   }
 
   function helperOptions({
@@ -170,6 +217,7 @@ describe('internal sensor-recovery compose profile', () => {
     envContent = internalEnv(hostRoot),
     rawOverlay = REVIEWED_OVERLAY,
     protectedRoots = [],
+    sensorHistoryProfile = 'dormant',
     lstat = lstatSync,
     realpath = fs.realpathSync
   } = {}) {
@@ -181,6 +229,7 @@ describe('internal sensor-recovery compose profile', () => {
       composeConfig: rendered,
       protectedRoots,
       parseEnvValue,
+      sensorHistoryProfile,
       lstatSync: lstat,
       realpathSync: realpath
     };
@@ -240,10 +289,41 @@ describe('internal sensor-recovery compose profile', () => {
       path.join(cwd, BASE_COMPOSE_FILE), path.join(cwd, INTERNAL_COMPOSE_FILE),
       path.join(cwd, SENSOR_RECOVERY_COMPOSE_FILE)
     ]);
+    expect(result.sensorHistoryProfile).toBe('dormant');
     expect(result.renderedHash).toBe(crypto.createHash('sha256').update(actualText).digest('hex'));
     expect(result.renderedHash).not.toBe(crypto.createHash('sha256').update(JSON.stringify(base)).digest('hex'));
+    expect(logger.log).toHaveBeenCalledWith('Compose sensor history profile selected: dormant.');
     expect(JSON.stringify(logger.log.mock.calls)).not.toContain(hostRoot);
     expect(sourceReads).toEqual([path.join(cwd, '.env'), path.join(cwd, SENSOR_RECOVERY_COMPOSE_FILE)]);
+  });
+
+  test('selects the named backup posture only on the exact internal recovery profile', () => {
+    const base = baseConfig(cwd, '1');
+    Object.assign(base.services.app.environment, {
+      SENSOR_AUTHORITY_ENABLED: '1',
+      SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v10',
+      SENSOR_HISTORY_SOURCE: 'pi'
+    });
+    const rendered = recoveryConfig(base, hostRoot);
+    fs.writeFileSync(path.join(cwd, '.env'), backupEnv(hostRoot));
+    const execFile = jest.fn((_command, args) =>
+      args.includes(path.join(cwd, SENSOR_RECOVERY_COMPOSE_FILE))
+        ? JSON.stringify(rendered)
+        : JSON.stringify(base));
+    const logger = { log: jest.fn() };
+    const result = run({
+      argv: profileArgs('backup'), cwd,
+      readFileSync: fs.readFileSync,
+      existsSync: fs.existsSync,
+      lstatSync,
+      realpathSync: fs.realpathSync,
+      execFile,
+      logger
+    });
+    expect(result.sensorHistoryProfile).toBe('backup');
+    expect(result.composeFiles).toHaveLength(3);
+    expect(execFile).toHaveBeenCalledTimes(2);
+    expect(logger.log).toHaveBeenCalledWith('Compose sensor history profile selected: backup.');
   });
 
   test('keeps two-file internal render on one ordinary path without adding a baseline render', () => {
@@ -412,6 +492,102 @@ describe('internal sensor-recovery compose profile', () => {
     nullBase.services.app.environment.SENSOR_AUTHORITY_ARCHIVE_ENABLED = null;
     nullConfig.services.app.environment.SENSOR_AUTHORITY_ARCHIVE_ENABLED = null;
     expect(() => validateSensorRecoveryProfile(helperOptions({ base: nullBase, rendered: nullConfig }))).not.toThrow();
+  });
+
+  test('rejects sensor-history profile names outside the narrow dormant/backup enum', () => {
+    expect(() => validateSensorRecoveryProfile(helperOptions({ sensorHistoryProfile: 'unknown' })))
+      .toThrow('sensor history profile must be dormant or backup');
+  });
+
+  test.each(['pi', 'server'])('accepts a named backup posture with an existing %s history source', source => {
+    expect(() => validateSensorRecoveryProfile(backupProfileOptions({
+      envOverrides: { SENSOR_HISTORY_SOURCE: source },
+      baselineOverrides: { SENSOR_HISTORY_SOURCE: source }
+    }))).not.toThrow();
+  });
+
+  test('accepts off assignment and Purpose controls as unset, empty, or exact string zero', () => {
+    for (const value of [undefined, '', '0']) {
+      const envOverrides = {};
+      const baselineOverrides = {};
+      const renderedOverrides = {};
+      for (const key of [
+        'SENSOR_ASSIGNMENT_CONTROLS_ENABLED',
+        'SENSOR_ASSIGNMENT_PUBLISH_ENABLED',
+        'SENSOR_PURPOSE_EDIT_ENABLED'
+      ]) {
+        envOverrides[key] = value;
+        baselineOverrides[key] = value;
+        renderedOverrides[key] = value;
+      }
+      expect(() => validateSensorRecoveryProfile(backupProfileOptions({
+        envOverrides, baselineOverrides, renderedOverrides
+      }))).not.toThrow();
+    }
+  });
+
+  test.each([
+    ['archive flag missing from .env', { envOverrides: { SENSOR_AUTHORITY_ARCHIVE_ENABLED: undefined } }],
+    ['archive flag off in .env', { envOverrides: { SENSOR_AUTHORITY_ARCHIVE_ENABLED: '0' } }],
+    ['archive flag off in baseline render', { baselineOverrides: { SENSOR_AUTHORITY_ARCHIVE_ENABLED: '0' } }],
+    ['archive flag off in final render', { renderedOverrides: { SENSOR_AUTHORITY_ARCHIVE_ENABLED: '0' } }],
+    ['authority source missing from .env', { envOverrides: { SENSOR_AUTHORITY_ENABLED: undefined } }],
+    ['authority source off in .env', { envOverrides: { SENSOR_AUTHORITY_ENABLED: '0' } }],
+    ['authority source off in baseline render', { baselineOverrides: { SENSOR_AUTHORITY_ENABLED: '0' } }],
+    ['authority source off in final render', { renderedOverrides: { SENSOR_AUTHORITY_ENABLED: '0' } }],
+    ['runtime schema missing from .env', { envOverrides: { SENSOR_AUTHORITY_RUNTIME_SCHEMA: undefined } }],
+    ['runtime schema wrong in .env', { envOverrides: { SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v9' } }],
+    ['runtime schema wrong in baseline render', { baselineOverrides: { SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v9' } }],
+    ['runtime schema wrong in final render', { renderedOverrides: { SENSOR_AUTHORITY_RUNTIME_SCHEMA: 'v9' } }]
+  ])('requires the exact configured and rendered backup prerequisite (%s)', (_name, overrides) => {
+    expect(() => validateSensorRecoveryProfile(backupProfileOptions(overrides)))
+      .toThrow();
+  });
+
+  test.each([
+    ['configured enabled flag', { envOverrides: { SENSOR_ASSIGNMENT_CONTROLS_ENABLED: '1' } }],
+    ['identical enabled baseline and overlay', {
+      envOverrides: { SENSOR_ASSIGNMENT_CONTROLS_ENABLED: '1' },
+      baselineOverrides: { SENSOR_ASSIGNMENT_CONTROLS_ENABLED: '1' }
+    }],
+    ['enabled baseline against safe configured env', {
+      envOverrides: { SENSOR_ASSIGNMENT_PUBLISH_ENABLED: '0' },
+      baselineOverrides: { SENSOR_ASSIGNMENT_PUBLISH_ENABLED: '1' }
+    }],
+    ['enabled final render', { renderedOverrides: { SENSOR_PURPOSE_EDIT_ENABLED: '1' } }],
+    ['malformed configured value', { envOverrides: { SENSOR_ASSIGNMENT_CONTROLS_ENABLED: 'false' } }],
+    ['malformed baseline value', { baselineOverrides: { SENSOR_ASSIGNMENT_PUBLISH_ENABLED: false } }],
+    ['malformed final value', { renderedOverrides: { SENSOR_PURPOSE_EDIT_ENABLED: 0 } }]
+  ])('rejects enabled or malformed control posture (%s)', (_name, overrides) => {
+    expect(() => validateSensorRecoveryProfile(backupProfileOptions(overrides)))
+      .toThrow();
+  });
+
+  test('checks the effective history source without changing it', () => {
+    for (const source of ['', undefined]) {
+      expect(() => validateSensorRecoveryProfile(backupProfileOptions({
+        envOverrides: { SENSOR_HISTORY_SOURCE: source },
+        baselineOverrides: { SENSOR_HISTORY_SOURCE: source }
+      }))).not.toThrow();
+    }
+    expect(() => validateSensorRecoveryProfile(backupProfileOptions({
+      envOverrides: { SENSOR_HISTORY_SOURCE: undefined },
+      baselineOverrides: { SENSOR_HISTORY_SOURCE: null }
+    }))).not.toThrow();
+    expect(() => validateSensorRecoveryProfile(backupProfileOptions({
+      envOverrides: { SENSOR_HISTORY_SOURCE: 'pi' },
+      baselineOverrides: { SENSOR_HISTORY_SOURCE: 'server' }
+    }))).toThrow('must match its configured effective source');
+    expect(() => validateSensorRecoveryProfile(backupProfileOptions({
+      renderedOverrides: { SENSOR_HISTORY_SOURCE: 'server' }
+    }))).toThrow('changes settings outside its reviewed environment root and bind mount');
+    for (const value of ['invalid', '  ', 0, false]) {
+      const overrides = typeof value === 'string'
+        ? { envOverrides: { SENSOR_HISTORY_SOURCE: value }, baselineOverrides: { SENSOR_HISTORY_SOURCE: value } }
+        : { baselineOverrides: { SENSOR_HISTORY_SOURCE: value } };
+      expect(() => validateSensorRecoveryProfile(backupProfileOptions(overrides)))
+        .toThrow('SENSOR_HISTORY_SOURCE must be pi or server');
+    }
   });
 
   test('requires a canonical checkout and only accepts its exact non-symlink data leaf', () => {

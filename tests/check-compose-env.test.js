@@ -269,7 +269,7 @@ describe('Compose environment preflight', () => {
     }));
     const logger = { log: jest.fn() };
 
-    run({
+    const result = run({
       cwd: '/repo',
       existsSync: () => true,
       readFileSync: () => 'PI_API_URL=http://pi:8080\n',
@@ -288,13 +288,27 @@ describe('Compose environment preflight', () => {
     expect(logger.log).toHaveBeenCalledWith(
       'Compose image preflight passed: development mode is fail-closed.'
     );
+    expect(logger.log).toHaveBeenCalledWith('Compose sensor history profile selected: dormant.');
+    expect(result.sensorHistoryProfile).toBe('dormant');
   });
 
   test('parses explicit compose files and rejects malformed arguments', () => {
     expect(parseArgs(['--compose-file', 'docker-compose.yml', '--compose-file', 'docker-compose.internal.yml']))
       .toEqual(['docker-compose.yml', 'docker-compose.internal.yml']);
+    expect(parseArgs([
+      '--sensor-history-profile', 'backup', '--compose-file', 'docker-compose.yml'
+    ])).toEqual(['docker-compose.yml']);
+    expect(Array.isArray(parseArgs(['--sensor-history-profile', 'dormant']))).toBe(true);
     expect(() => parseArgs(['--other'])).toThrow('Usage:');
     expect(() => parseArgs(['--compose-file'])).toThrow('Usage:');
+    expect(() => parseArgs(['--compose-file', ''])).toThrow('Usage:');
+    expect(() => parseArgs(['--compose-file', '--sensor-history-profile', 'backup'])).toThrow('Usage:');
+    expect(() => parseArgs(['--sensor-history-profile'])).toThrow('Usage:');
+    expect(() => parseArgs(['--sensor-history-profile', '--compose-file'])).toThrow('Usage:');
+    expect(() => parseArgs(['--sensor-history-profile', 'unknown'])).toThrow('Usage:');
+    expect(() => parseArgs([
+      '--sensor-history-profile', 'backup', '--sensor-history-profile', 'dormant'
+    ])).toThrow('Usage:');
   });
 
   test('validates safe unique compose files inside the checkout', () => {
@@ -318,12 +332,23 @@ describe('Compose environment preflight', () => {
 
   test('requires the exact internal compose set in order', () => {
     expect(() => validateInternalComposeFiles('/repo', 'development', [])).not.toThrow();
+    expect(() => validateInternalComposeFiles('/repo', 'development', [], 'backup'))
+      .toThrow('restricted to the internal deployment profile');
     expect(() => validateInternalComposeFiles('/repo', 'internal', [
       '/repo/docker-compose.yml', '/repo/docker-compose.internal.yml'
     ])).not.toThrow();
     expect(() => validateInternalComposeFiles('/repo', 'internal', [
       '/repo/docker-compose.internal.yml', '/repo/docker-compose.yml'
     ])).toThrow('requires exactly');
+    expect(validateInternalComposeFiles('/repo', 'internal', [
+      '/repo/docker-compose.yml', '/repo/docker-compose.internal.yml',
+      '/repo/docker-compose.sensor-recovery.yml'
+    ], 'backup')).toBe(true);
+    expect(() => validateInternalComposeFiles('/repo', 'internal', [
+      '/repo/docker-compose.yml', '/repo/docker-compose.internal.yml'
+    ], 'backup')).toThrow('backup sensor history profile requires exactly');
+    expect(() => validateInternalComposeFiles('/repo', 'internal', [], 'unknown'))
+      .toThrow('sensor history profile must be dormant or backup');
   });
 
   test('validates retained internal mounts, disabled local CLIs, port, MTU, and writable scratch', () => {

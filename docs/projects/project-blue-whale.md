@@ -4,12 +4,244 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "C08-b capacity admission passed the combined full gate and is deployed in 3.16.21; current-data backward proof remains unestablished."
-next: "Owner read-only capacity checks and a valid backward-proof window; C09, C20 F/I and operational activations remain separately held."
+current: "C02-a is reviewed; the Owner-approved synthetic rehearsal stop is complete and containment diagnostics precede renewed full-gate acceptance."
+next: "Verify runner containment, complete the exact full gate and source delivery, and retain every unrelated operational hold."
 updated: "2026-11-10"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## C02-a full-gate and source delivery authorized (2026-11-10)
+
+The Owner explicitly authorized proceeding through the exact integrated full local gate, source
+commit/push/PR/merge, merged-source verification, tracker handoff and safe cleanup. This supersedes
+only the full-gate and source-publication hold in the construction record below. Deployment, real
+source access, operational export/restore, archive activation and every unrelated operational/card
+hold remain unchanged. No application release reservation or deployment is manufactured for this
+checker/test/documentation-only source slice.
+
+The reviewed checker and generated qualification sources are unchanged from the final focused
+372-test/strict-coverage candidate. The integration owner is preparing a worktree-private qualified
+toolset and SSD-backed isolated full-gate scratch, preserving the existing primary-checkout edit and
+all other worktrees. A first setup-input preflight refused unsafe input ancestry before creating a
+toolset; the retry supplies private owned copies without changing original files or safety checks.
+Only actual terminal acceptance, review/PR/merge identities and cleanup results will be recorded as
+delivery evidence. Preparation and prior focused results do not substitute for the complete gate.
+
+The first exact full gate, run `315e9f3a-2ff7-4ad1-a133-a701aa96a2cd` on tree
+`1c4425cd3a5e9704ac9d8895167159cac24aa8d8`, **failed** at `check-evergreen-rename`: the generated
+helper introduced two literal legacy image-repository occurrences. Twenty-four later commands were
+not started, and native cleanup was certain. The bounded repair references the existing
+`OLD_IMAGE_REPOSITORY` policy constant instead; generated image values and application behavior are
+unchanged. No rename inventory/baseline, assertion, deadline or gate is relaxed. A fresh exact full
+gate is required for the repaired candidate; the failed run is retained as a failure.
+
+The second exact gate, run `84bc9f47-5677-41d8-87c1-c20347deb0c2` on repaired tree
+`35d05a9a87e0dc7eb98849b0d1f3f22044c14615`, **failed** after 38 commands passed. The smoke command
+failed at the unchanged Trends stale-response case's initial 15-second loading-settlement assertion;
+its stale/newer-range assertions were not reached. All other browser commands passed; four visual
+commands were not started. Native cleanup was certain and no receipt was accepted. Retained trace
+triage and a bounded focused browser diagnostic are investigating the startup failure before another
+complete run; no product assertion, timeout, frontend behavior or operational hold is changed.
+
+Independent read-only trace analysis, reproduced by the parent, found **18** same-origin JavaScript
+requests failing with `ERR_NETWORK_CHANGED`, including the Trends view model. The failing case then
+passed **3/3** bounded controlled repetitions. A whole-spec diagnostic subsequently passed **10/11**
+cases but failed a different unchanged after-render case; its trace showed **38** module requests
+with the same network-change error during initial startup. This is repeated transport-failure
+evidence, not a proven Trends regression or an established host-network root cause. The original
+failed gate artifacts and both diagnostic results are retained privately. No timeout increase,
+automatic test retry, browser-network bypass, production/frontend edit or new full-gate attempt is
+used to conceal the failures. Bounded external-facts and independent strategy review are evaluating
+safe containment before another full run; publication still requires a genuine passing receipt.
+
+The final bounded observed whole-spec diagnostic passed **11/11** cases with unchanged assertions
+and no network-change errors. All **11** observed Chromium launches shared the passive NETLINK
+observer's network namespace; the window contained **56** network-notification lines. This clean
+diagnostic does not establish a causal trigger, containment or full-gate acceptance. Independent
+strategy and upstream-source review found no justified test/timeout change or supported Chromium
+flag workaround; private network namespaces would add unqualified runner variables. No host service,
+interface, route or container was changed. A stable runner window, or separately authorized host-
+network investigation, is the remaining decision boundary before another complete gate attempt.
+
+The reviewed construction and truthful failure record are preserved in local source checkpoint
+`b17aac76e0ca27e52900715e15fd606373878e9f` (tree `7c39a5be19cae4c643d319d1ca3c8661ab417f47`). Native
+source inspection pins the unchanged remote base `d60facfe413e849beead56062dd5632e4d6eece4` but reports
+`acceptance.reusable:false`. Private PR title/body drafts are prepared; nothing is pushed, published
+or merged, and no deployment/live-data/activation authority is inferred from this local checkpoint.
+
+The Owner subsequently authorized bounded read-only host/process/network investigation. Allowlisted
+metadata identified container `1b883de52422`, a `delivery-engine` synthetic application rehearsal
+created on 2026-11-01, restart-looping with more than 3,875 restarts. Its rehearsal and network labels
+match its generated project, all nine bind sources belong to that matching generated rehearsal root,
+and published ports are loopback-only. No container environment or mount contents were read. Both
+browser failure windows overlap virtual-interface journal events; one nearby Docker journal record
+explicitly identifies this container. This is a strong trigger candidate, not yet causal containment
+proof. No container, service, network or restart policy was changed. Pausing this exact synthetic
+container requires separate Owner approval; all production workloads and held resources stay intact.
+
+The Owner explicitly approved stopping **only** that exact verified synthetic container and leaving
+it stopped through validation. Fresh revalidation confirmed the complete container/project/network
+identity, matching rehearsal labels, all nine mount records and loopback port bindings. An initial
+comparison refused Docker's reordered mount array before any mutation; comparing the complete
+records by unique destination confirmed unchanged bindings, not a bypass for real drift. The exact
+container stopped cleanly at restart count **3,886**. Its container, mounts, network, images and
+`unless-stopped` restart policy remain preserved. No other mutating Docker command or host service,
+interface, route, production workload or activation setting was changed. A bounded unchanged Trends
+spec repetition with passive event capture is testing containment before a renewed full gate.
+
+That post-stop diagnostic passed **33/33** unchanged Trends cases across three repeated full specs.
+During the 47.9-second test run the observer recorded **zero** link/address/route notification lines
+and no observer errors; no network-change failure occurred. The exact rehearsal container remained
+exited with restart count **3,886**, and its retained restart policy/resources were not changed.
+This establishes the bounded containment check, not full acceptance or a universal causality claim.
+A fresh complete exact-candidate gate is now authorized to proceed without browser/test changes.
+
+## C02-a locally qualified and reviewed; release and operational use held (2026-11-10)
+
+The bounded C02-a construction outcome is complete on the retained
+`feat/blue-whale-c02a-backup-profile` worktree branch from
+`d60facfe413e849beead56062dd5632e4d6eece4`. This is an **uncommitted, locally qualified candidate**,
+not source delivery, deployment, full C02 completion or permission to operate the profile on real data.
+The final result supersedes the pending construction wording in the dated admission record below.
+
+The checker now accepts an explicitly named BACKUP posture only for the existing exact internal
+three-file profile and reviewed configured/baseline/rendered safety settings. Dormant remains the
+default and refuses archive enablement; the overlay, application runtime and activation defaults are
+unchanged. The generated qualification validates that posture before composing the real source and
+exporting, downloads through the public endpoint, reconstructs only from downloaded bytes and proves
+the physical/canonical-history distinction, exact revisions/lineage, source preservation, G2 retry and
+release behavior, selected failure cases and owned cleanup. The
+[feature contract](../features/blue-whale-bw-c02a-backup-profile.md) defines the limits without claiming
+uninterrupted ingestion, physical hardware qualification or a whole-operation timeout.
+
+### Final focused acceptance and independent review
+
+Parent final acceptance passed **372 tests across eleven suites with zero skips**, including all ten
+new generated-profile cases, and **100% statements, branches, functions and lines** for both changed
+production scripts. This run used the already prepared common-directory qualified Node/dependencies
+as borrowed focused inputs; it is not a full-gate receipt or independent preparation of this worktree.
+The checker production hashes recorded in the admission review remain unchanged. Final test hashes:
+
+- `tests/blue-whale-c02a-backup-profile.test.js`:
+  `b83b3e77a559d085941bb9356f0338332436dcca3324d28c32d46173d4c995d7`.
+- `tests/helpers/blue-whale-c02a-fixture.js`:
+  `f8bc2ae893a1635075780ed83843b5c4e0187f1a571964e850251e2575ec4c64`.
+
+The privately retained final focused log has SHA-256
+`dd6df0adc5eb58cefe3245f63658c4424820598177c99fe2123b3073d9f1f24f`; its coverage-summary JSON has
+SHA-256 `0dd2f998b91c2c385a9d24caa2f0e534afb12b7d538e36f07145991731c35396`.
+Independent security review approves the checker boundary with no findings. Independent correctness
+review approves the complete checker/test/feature-contract candidate with no must-fix or follow-up
+findings. Tracker finalization is parent-owned and does not change those reviewed behavior contracts.
+
+The exact final focused command, with `E` an exclusively created private evidence directory and
+`E/scratch` and `E/coverage` pre-created privately, was:
+
+```sh
+T="$(git rev-parse --path-format=absolute --git-common-dir)/ex02-toolset"
+NODE_PATH="$T/dependencies/node_modules" TMPDIR="$E/scratch" \
+  PATH="$T/node/bin:$T/dependencies/node_modules/.bin:$PATH" \
+  "$T/node/bin/node" "$T/dependencies/node_modules/jest/bin/jest.js" \
+  --runInBand --no-cache --coverage \
+  --coverageReporters=text --coverageReporters=json-summary \
+  --coverageDirectory="$E/coverage" \
+  --collectCoverageFrom=scripts/check-compose-env.js \
+  --collectCoverageFrom=scripts/compose-sensor-recovery-profile.js \
+  --coverageThreshold='{"global":{"branches":100,"functions":100,"lines":100,"statements":100}}' \
+  --json --outputFile="$E/jest-results.json" --runTestsByPath \
+  tests/check-compose-env.test.js tests/check-compose-sensor-recovery.test.js \
+  tests/blue-whale-c02a-backup-profile.test.js \
+  tests/backup-sensor-authority-composition.test.js tests/backup-sensor-authority-export.test.js \
+  tests/sensor-logical-authority-export-maintenance.test.js \
+  tests/sensor-logical-authority-export-recovery.test.js \
+  tests/sensor-authority-dla-export.test.js tests/sensor-authority-dla-evidence.test.js \
+  tests/sensor-backup-history.test.js tests/sensor-backup-history-queries.test.js
+```
+
+Parent production-script lint, size/complexity, architecture, incremental and explicit new-file test
+hygiene, coverage-ignore, observation-write, zero-finding Knip, documentation budget/index, scoped
+Markdown and whitespace checks pass. Both new test files are below 800 lines. Existing Compose-test
+soft-size warnings and 218 unchanged legacy hygiene findings are disclosed, not new exemptions.
+An initial direct Knip invocation lacked its executable search path; adding the existing qualified
+dependency bin directory resolved it without configuration or pipeline changes. Historical failed
+fixture and intermediate cleanup/import diagnostics below remain failures, not retroactive passes.
+
+### Retained handoff and holds
+
+Full-suite/release gates, commit/publication/merge, deployment, live source access, operational export
+or restore, archival activation, C03, C09 destination/NAS work, full C20 F/I, engine/format adoption,
+scheduling, retention/GC, key custody/activation, trust/hardware rollout and public cutover remain
+separately held. C02-a adds no new roadmap dependency, launches no next card and leaves C08-b closed.
+Current-data backward proof and physical Owner checks remain separate. The primary checkout remains
+on `master` with its unrelated edit preserved. The dirty unmerged C02-a worktree must be retained;
+its files are not safe branch/worktree cleanup candidates. A future explicitly authorized delivery
+session must qualify the exact integrated candidate through the repository's full local gate before
+publication, and obtain separate operational/deployment authorization rather than inferring it here.
+Parent-owned settled test scratch and caches were removed after inspection; only the private final
+focused log, Jest results and coverage summary are retained. No uncertain or foreign resource was removed.
+
+## C02-a local construction admitted; generated qualification pending (2026-11-10)
+
+The Owner selected the bounded C02-a plan and authorized implementation. The scope is an explicit
+BACKUP validation posture in the existing Compose checker plus generated public export/download,
+downloaded-DLA materialization and historical readback proof. The Owner accepted retaining the
+existing shared export/dormant-restore capability; BACKUP is not an export-only authorization mode.
+No application-runtime exporter, engine, archive format or capability split is planned. The
+[C02-a feature contract](../features/blue-whale-bw-c02a-backup-profile.md) records the configuration,
+coverage and evidence boundaries.
+
+One parent integration owner coordinates two disjoint construction lanes: the existing compose
+checker/profile helper and their focused tests; and the new generated qualification test with its
+test-only fixture support. The integration owner owns documentation and independently reruns focused
+acceptance, strict changed-checker coverage, and scoped structural checks before independent review.
+No writers overlap. Source construction starts from `d60facfe413e849beead56062dd5632e4d6eece4` on
+`feat/blue-whale-c02a-backup-profile`; the unrelated primary-checkout loading-splash edit is preserved.
+The baseline passed **337 tests across ten focused suites** before implementation. This is borrowed-
+qualified-toolset component evidence, not an exact-candidate full-gate receipt.
+
+The checker lane is now reconciled against its four owned files. Parent verification independently
+passed **209 tests across the two Compose suites**, with **100% statements, branches, functions and
+lines** for both changed scripts. Production-script lint and the complexity check pass. Generated
+export/download/readback qualification and independent reviews remain pending; these checker results
+alone do not establish C02-a acceptance or operational safety on real sources.
+
+Independent read-only security review approves the settled four-file checker diff with no material
+findings or follow-ups. Parent whitespace verification passed. Reviewed production SHA-256 values
+are `68ddfd8d3023c2bea87b001a0bd4b51fe95ef061bb3199c9587500bbd61622c6` for
+`scripts/check-compose-env.js` and
+`281dae91b4d2a860a1e36ed7af95c05a20b6dabda9a7fe43b0817c7cea080c9d` for
+`scripts/compose-sensor-recovery-profile.js`. The generated integration lane was intentionally
+excluded while actively authored and still requires parent acceptance and independent review.
+
+The first parent run of the new generated qualification suite **failed**: six independent cases
+passed, while all four checker-matrix cases supplied an asynchronous render stub to the synchronous
+checker (`JSON.parse` received a Promise). Inspection also found an invalid generated internal-image
+posture, a relative recovery-host root, and a disconnected checker/export fixture boundary. The same
+test-only lane owns bounded corrections, including verified cleanup settlement and coherent fixture
+extraction without weaker assertions, quotas or deadlines. No application-runtime or checker change
+is assigned for these test-fixture defects. The original failed diagnostic is not qualification.
+
+After those corrections, parent integrated acceptance passed **372 tests across eleven suites**,
+including all ten new generated-profile cases, with zero skips. Scoped structural checking then
+identified unused helper exports and a dynamic helper import that Knip could not attribute. Parent
+removed the unused exports and made the live helper dependency a named import. An intermediate
+over-removal failed one generated test and was corrected rather than waived; the final ten-case
+suite, explicit two-file hygiene scan and zero-finding Knip check pass. Production checker hashes
+and their security/100%-coverage evidence are unchanged. Final integrated review remains pending.
+
+C02 still depends only on delivered C01 and gate G. C09 and completed C20:F are not added as C02
+prerequisites. C03 retains its original dependencies and separate private-production-data permission.
+C08-b remains deployed and closed in 3.16.21 as recorded in the final delivery entry below; unchanged
+C07/C08, historical browser/CI investigations and old checkpoints are not reopened.
+
+Application configuration, activation defaults and live data remain untouched. Full-suite/release
+gates, publication/merge, deployment, operational archive use/restore, C09 destinations/NAS, full C20
+F/I, engine/format adoption, scheduling, retention/GC, key custody/activation, trust/hardware rollout
+and public cutover remain separately held. Reviewed source construction does not grant these powers.
+The existing current-data backward-proof and physical Owner-verification limits remain unresolved,
+not prerequisites invented for this offline construction card. Final focused results, independent
+review and the exact outstanding handoff will be recorded after they exist.
 
 ## C08-b locally qualified; full-gate delivery remains held (2026-11-08)
 

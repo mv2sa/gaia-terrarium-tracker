@@ -8,7 +8,12 @@ const {
   QUARANTINED_INTERNAL_RELEASES,
   quarantinedReleaseForImage
 } = require('./release-ci/quarantined-releases');
-const { validateSensorRecoveryProfile } = require('./compose-sensor-recovery-profile');
+const {
+  SENSOR_HISTORY_PROFILE_BACKUP,
+  SENSOR_HISTORY_PROFILE_DORMANT,
+  SENSOR_HISTORY_PROFILES,
+  validateSensorRecoveryProfile
+} = require('./compose-sensor-recovery-profile');
 
 const DEFAULT_DEVELOPMENT_IMAGE = 'terrarium-tracker-dev:local';
 const INTERNAL_IMAGE_RE = /^ghcr\.io\/mv2sa\/(?:terrarium-tracker|gaia-terrarium-tracker)@sha256:[a-f0-9]{64}$/;
@@ -171,16 +176,39 @@ function validateVersionHealthcheck(composeConfig) {
   }
 }
 
-function parseArgs(argv = []) {
+function parsePreflightArgs(argv) {
   const composeFiles = [];
+  let sensorHistoryProfile = SENSOR_HISTORY_PROFILE_DORMANT;
+  let sensorHistoryProfileSeen = false;
   for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] !== '--compose-file' || index + 1 >= argv.length || !argv[index + 1]) {
-      throw new Error('Usage: check-compose-env [--compose-file <path>]...');
+    const option = argv[index];
+    if (option === '--compose-file') {
+      const file = argv[index + 1];
+      if (index + 1 >= argv.length || !file || file.startsWith('--')) {
+        throw new Error('Usage: check-compose-env [--sensor-history-profile <dormant|backup>] [--compose-file <path>]...');
+      }
+      composeFiles.push(file);
+      index += 1;
+      continue;
     }
-    composeFiles.push(argv[index + 1]);
-    index += 1;
+    if (option === '--sensor-history-profile') {
+      const profile = argv[index + 1];
+      if (sensorHistoryProfileSeen || index + 1 >= argv.length || !profile || profile.startsWith('--') ||
+          !SENSOR_HISTORY_PROFILES.includes(profile)) {
+        throw new Error('Usage: check-compose-env [--sensor-history-profile <dormant|backup>] [--compose-file <path>]...');
+      }
+      sensorHistoryProfile = profile;
+      sensorHistoryProfileSeen = true;
+      index += 1;
+      continue;
+    }
+    throw new Error('Usage: check-compose-env [--sensor-history-profile <dormant|backup>] [--compose-file <path>]...');
   }
-  return composeFiles;
+  return { composeFiles, sensorHistoryProfile };
+}
+
+function parseArgs(argv = []) {
+  return parsePreflightArgs(argv).composeFiles;
 }
 
 function validateComposeFiles({ cwd, composeFiles, lstatSync = fs.lstatSync, realpathSync = fs.realpathSync }) {
@@ -207,8 +235,19 @@ function expectedInternalComposeFiles(cwd) {
   return [BASE_COMPOSE_FILE, INTERNAL_COMPOSE_FILE].map(file => path.resolve(cwd, file));
 }
 
-function validateInternalComposeFiles(cwd, mode, composeFiles) {
+function validateInternalComposeFiles(
+  cwd,
+  mode,
+  composeFiles,
+  sensorHistoryProfile = SENSOR_HISTORY_PROFILE_DORMANT
+) {
+  if (!SENSOR_HISTORY_PROFILES.includes(sensorHistoryProfile)) {
+    throw new Error('Compose preflight failed: sensor history profile must be dormant or backup.');
+  }
   if (mode !== 'internal') {
+    if (sensorHistoryProfile === SENSOR_HISTORY_PROFILE_BACKUP) {
+      throw new Error('Compose preflight failed: backup sensor history profile is restricted to the internal deployment profile.');
+    }
     if (composeFiles.includes(path.resolve(cwd, SENSOR_RECOVERY_COMPOSE_FILE))) {
       throw new Error('Compose preflight failed: sensor recovery overlay is restricted to the internal deployment profile.');
     }
@@ -216,8 +255,14 @@ function validateInternalComposeFiles(cwd, mode, composeFiles) {
   }
   const expected = expectedInternalComposeFiles(cwd);
   const recovery = [...expected, path.resolve(cwd, SENSOR_RECOVERY_COMPOSE_FILE)];
+  const isRecoveryProfile = composeFiles.length === recovery.length &&
+    composeFiles.every((file, index) => file === recovery[index]);
+  if (sensorHistoryProfile === SENSOR_HISTORY_PROFILE_BACKUP) {
+    if (isRecoveryProfile) return true;
+    throw new Error(`Compose preflight failed: backup sensor history profile requires exactly ${BASE_COMPOSE_FILE}, then ${INTERNAL_COMPOSE_FILE}, then ${SENSOR_RECOVERY_COMPOSE_FILE}.`);
+  }
   if (composeFiles.length === expected.length && composeFiles.every((file, index) => file === expected[index])) return false;
-  if (composeFiles.length === recovery.length && composeFiles.every((file, index) => file === recovery[index])) return true;
+  if (isRecoveryProfile) return true;
   throw new Error(`Compose preflight failed: internal mode requires exactly ${BASE_COMPOSE_FILE} then ${INTERNAL_COMPOSE_FILE}, optionally followed by ${SENSOR_RECOVERY_COMPOSE_FILE}.`);
 }
 
@@ -381,9 +426,11 @@ function run({
   validateReleaseMetadataOverrides(envContent);
   const expected = parseEnvValue(envContent, 'PI_API_URL');
   const configuredMode = imageModeConfig(envContent).mode;
-  const requestedFiles = parseArgs(argv);
+  const parsedArgs = parsePreflightArgs(argv);
+  const requestedFiles = parsedArgs.composeFiles;
+  const sensorHistoryProfile = parsedArgs.sensorHistoryProfile;
   const composeFiles = validateComposeFiles({ cwd, composeFiles: requestedFiles, lstatSync, realpathSync });
-  const sensorRecoveryProfile = validateInternalComposeFiles(cwd, configuredMode, composeFiles);
+  const sensorRecoveryProfile = validateInternalComposeFiles(cwd, configuredMode, composeFiles, sensorHistoryProfile);
   const composeArgs = ['compose', ...composeFiles.flatMap(file => ['-f', file]), 'config', '--format', 'json'];
   const renderedJson = execFile('docker', composeArgs, {
     cwd,
@@ -418,6 +465,7 @@ function run({
         composeConfig,
         protectedRoots: [...expectedVolumeSources({ cwd, envContent, composeConfig: baselineConfig }).values()],
         parseEnvValue,
+        sensorHistoryProfile,
         lstatSync,
         realpathSync
       });
@@ -430,8 +478,9 @@ function run({
       : 'Compose sensor preflight passed: sensorless mode is intentionally configured.'
   );
   logger.log(`Compose image preflight passed: ${imageMode} mode is fail-closed.`);
+  logger.log(`Compose sensor history profile selected: ${sensorHistoryProfile}.`);
   logger.log(`Compose render binding: ${renderedHash}; files: ${composeFiles.join(',') || 'implicit-development-defaults'}.`);
-  return { imageMode, renderedHash, composeFiles,
+  return { imageMode, renderedHash, composeFiles, sensorHistoryProfile,
     markerStateSource: expectedVolumeSources({ cwd, envContent, composeConfig })
       .get(composeConfig.services.app.environment.EVERGREEN_INSTALLATION_STATE_DIR || '/data/evergreen-installation-state') };
 }

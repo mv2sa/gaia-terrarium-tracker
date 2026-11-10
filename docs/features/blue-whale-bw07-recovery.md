@@ -610,6 +610,9 @@ historical evidence, security guards, and runtime invariants.
 
 ### 9.3 Open Milestone BW-07 production recovery handover
 
+The bounded [C02-a BACKUP posture](blue-whale-bw-c02a-backup-profile.md) defines explicit checker
+selection and generated qualification; it does not lift the operational holds below.
+
 1. **Isolated R1 and DLA status:** Gaia 3.11.0 delivers the BW-07 foundation as an isolated, dormant
    capability with the private recovery mount root `./data/sensor-recovery` deployed mode `0700` and
    `SENSOR_AUTHORITY_ARCHIVE_ENABLED` unset (default-off). The host profile enforces this off state;
