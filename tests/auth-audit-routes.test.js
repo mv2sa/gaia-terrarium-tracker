@@ -86,7 +86,7 @@ describe('Auth Audit Routes and Invitation Logging', () => {
 
     const res2 = await request(app).get('/api/auth/audit/download');
     expect(res2.status).toBe(401);
-  });
+  }, 30000);
 
   test('allows owner/admin and denies keeper/demo roles', async () => {
     const { app, root } = makeApp();
@@ -267,7 +267,7 @@ describe('Auth Audit Routes and Invitation Logging', () => {
       outcome: 'failure',
       role: 'keeper'
     });
-  });
+  }, 15000);
 
   test('handles read errors gracefully in routes', async () => {
     const { app, root } = makeApp();

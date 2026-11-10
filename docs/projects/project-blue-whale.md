@@ -4,12 +4,528 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "C02-a source delivered in PR #1056 after all 43 full-gate commands; archive defaults remain OFF and operational use stays held."
-next: "Select the next eligible bounded card; C03 still requires C20:F and private-data permission. No automatic dispatch or operational activation."
+current: "C20-Fa repaired candidate passes focused/native proof and controlled Jest execution; full gate two follows on latest master. No source publication."
+next: "Pass the current full gate, complete exact-head review and supported PR/merge, verify the merged source and close out safely. No deployment or activation."
 updated: "2026-11-10"
 ---
 
 # Project Blue Whale — Execution Tracker
+
+## C20-Fa first complete gate failed; focused corrections isolated (2026-11-10)
+
+The exact full gate on head `89fc03421af0c7aac66799ce3e0ec46802246310`, tree
+`887f0a4ef30c428cb0a13a393fe9425c95c8735c`, terminates **failed** as run
+`82a844a1-6437-4d32-a72a-b0d4e23b42e6`. Its Node corpus reports **21,417 passing, two failing and 36
+skipped tests**; this is not full acceptance or a coverage receipt. The eight canonical browser/visual
+commands did not start. Authoritative terminal status reports no live owner and certain cleanup.
+All failed evidence is retained; no source operation, PR/merge or deployment was attempted.
+
+The Fa named-writer control observed actual child `CLOSE` with `SIGTERM` rather than the required
+graceful exit. Its bootstrap currently publishes `READY` before registering termination handlers;
+the bounded test-only lane owns readiness-order correction and a deterministic real-child witness,
+not relaxed close assertions, sleeps, retries or operational deadlines. Core source-session launch
+spawns Node directly, so this is not an unexamined flock-parent signal assumption.
+
+The unchanged auth-audit invitation-history integration exceeded its implicit five-second Jest
+framework default. Its real in-process server/Supertest/auth/persistence sequence includes multiple
+invitation operations; retained request timings include 1,419 ms and 2,684 ms issue calls. Read-only
+classification maps that declaration to the existing **15-second integration** budget, not the
+30-second spawned cold-server class. Parent adds only that explicit per-test argument, preserving
+every body, setup, response/audit assertion and production latency/expiry/operation limit; no global
+timeout, policy allowlist or baseline exemption is introduced. Focused acceptance and independent
+review must close both corrections before another complete run.
+
+The Owner suggested refreshing upstream again. Parent fetched immediately while preserving the live
+writer's paths; remote and local `origin/master` still equal `d467b62bad661e0962cd23f14693c35fb6aa0d38`.
+No nonexistent newer improvement was claimed and no rebase was performed beneath active edits.
+Source delivery remains authorized after genuine passing qualification; no deployment/activation,
+numeric-envelope acceptance or broader Blue Whale milestone authority is inferred from this failure.
+
+Parent's auth-only replay passes **10/10 tests**, strict hygiene is clean and independent review
+approves the exact one-line 15-second framework argument, with the original body byte-for-byte
+preserved. The Fa correction registers both termination handlers and holds a referenced keepalive
+before publishing a bounded structured readiness witness. The real-child control checks those
+states, child liveness and busy source admission, then requires actual `CLOSE` with **code 0 / no
+signal** before reacquisition. No close assertion, operation budget or writer deadline is relaxed.
+
+Explicit helper hygiene also surfaced two event/deadline Promise patterns outside the default
+test-file selection. Native event/abort-signal waits replace them with one total readiness deadline,
+bounded buffering and listener disposal. A pinned-Node API probe caught an invalid zero low-water
+mark before native qualification; parent uses the accepted value one and adds a direct fragmented
+READY-reader/disposal control. The corrected composed replay passes **38 tests across four suites,
+zero skips**, and the real graceful-close/source-reacquisition case passes **three bounded selected
+repetitions**. Filtered cases in those repetitions are disclosed rather than counted as corpus passes.
+Effective Fa lint, strict worker/profile/auth hygiene and explicit size/complexity checks pass.
+Independent Fa lifecycle review, refreshed source-bound native proof and controlled integration remain
+required before the next complete gate. The original failed run is retained without retroactive
+acceptance, and no broad CI reporting change is bundled into these bounded corrections.
+
+Independent Fa review approves the settled readiness/lifecycle delta for renewed proof. Parent's
+fresh actual profile exits zero with report SHA-256
+`a72769212b57ae1fe826154399272e6317a67983e6733ec76292620afec86ff6` and verified 415-entry source graph
+`083ba2363a9b051d51e85225c4d2e48e5ebe2c0f96a781be81aaa434036a0796`. Its readiness witness reports exactly
+one handler per termination signal, a referenced keepalive and held shared lease. Both workload
+captures and all storage/source/sentinel/point-preservation cases pass; normal worker close,
+quiescent group and certain successful cleanup verify. Observed worker duration is 38,276.860 ms.
+This is refreshed generated-native component proof, not a retroactive full-gate receipt.
+
+A brief location reload interrupted only the parent's inspection command; the source worktree and
+successful native result were preserved and reconciled without rerunning that completed profile.
+Upstream subsequently advanced to `1be1c79a` (PR #1059), a documentation-only CI delivery closeout.
+Parent preserves the corrected source checkpoint before rebasing that latest metadata; no gate,
+application, dependency or measured Fa source changed upstream. Full gate two will consume the
+integrated exact candidate. Deployment, activation and the broader operational holds remain excluded.
+
+The subsequent controlled cohort found a **different** inherited Auth declaration: its first
+unauthenticated-route case observed 16,041 ms whole-case duration, including cold in-process
+`require('../server')`; the already-repaired invitation-history case passed. Independent review
+matched the actual `server-invitations` precedent, which also bootstraps in process, and approves
+**30 seconds only for that first cold-server declaration**. Invitation history remains 15 seconds;
+all other declarations, bodies, mocks, assertions and product/operation deadlines remain unchanged.
+No spawn-only heuristic, global timeout, classifier edit or exemption is used to justify it.
+
+After the single-declaration correction, the controlled Jest child completes with exit zero and no
+reported failed cases. The diagnostic remains explicitly nonpassing at its generic inventory/impact
+boundary (850 observations, 500 retained; `native-inventory-invalid`, helper impact unassessed).
+Its source failure is not hidden or promoted to complete readiness. Parent freezes this repaired
+candidate for a fresh complete gate covering the full corpus, coverage and every canonical late
+browser/visual command. Full gate one remains failed, not partly reused as an acceptance receipt.
+
+## C20-Fa latest-CI integration and source delivery authorized (2026-11-10)
+
+The Owner subsequently instructed integration with the latest CI improvements and source merge,
+explicitly with **no deployment**. This supersedes the earlier stop-before-full-gate and local-only
+publication boundary for this C20-Fa source slice. It authorizes the required current exact-candidate
+full local gate, exact-head independent review, supported push/PR/merge, merged-source verification,
+tracker closeout and safe owned cleanup. It does not activate archives, deploy an image, grant
+private/live-data access, accept numeric operating limits, complete C20:F or dispatch C20-Fb.
+
+Parent fetched and cleanly rebased the unpublished local checkpoint onto
+`d467b62b` (PR #1058), incorporating the reviewed CI timing, resource admission and supported cohort
+diagnostics. The rebased source checkpoint is `7a7be792`; no feature implementation conflict or
+unrelated user edit was discarded. All **159 repository paths** in the retained generated-native
+execution graph still match their recorded hashes, so that bounded proof is preserved within its
+original measurement scope rather than rerun merely for commit-ID changes. The new timeout-hygiene
+checker independently accepts all three Fa test files. Those are integration preflights, not a
+full-gate receipt or source publication.
+
+Read-only doctor found the expected missing worktree-private toolset, unprepared generated hooks and
+system-discovery refusal of user-local optional lint binaries. Resource observations identify SSD
+storage and sufficient blocks/inodes, while quota visibility remains unknown rather than unlimited.
+Parent supplies exclusively owned copies of the retained pinned Node archive and optional verified
+lint executables to supported worktree-private preparation; no borrowed dependencies are promoted to
+full proof, no original permissions/configuration are altered, and no lock or resource guard is
+bypassed. Ordinary validation retains the documented mask and shared heavy-run admission.
+
+Private toolset preparation completed successfully. Supported hook preparation initially refused
+group-writable paths inherited when this owned checkout was created/rebased. Parent removed write
+bits only from enumerated owned hook-entry paths and worktree-private Git metadata, then supported
+preparation verified the generated hooks. Shared repository configuration, user initializers, other
+worktrees and tracked file bytes were not changed. Doctor now reports every prerequisite/hook/toolset
+ready, with an explicit conditional resource observation for unknown quota rather than a strict
+capacity guarantee.
+
+The first readiness invocation could not load `acorn` in the allowlisted origin worker before
+snapshot creation. Parent reproduced that module-load failure and used an ignored link to this
+worktree's own qualified dependency tree; controlled snapshots still copy and independently verify
+that private tree, not borrowed checkout dependencies. This origin-dependency compatibility gap is
+retained as a pipeline follow-up, not hidden by a loader override or a weakened qualification.
+
+The controlled readiness replay then caught three new legacy-name literals in the Fa fixtures at
+`check-evergreen-rename`; no Node diagnostic or full gate acceptance followed. Real backup and
+continuity wire values now reference the existing schema constant, and the synthetic report uses a
+neutral fixture label. No rename inventory/baseline exception or protocol value change was introduced.
+Parent's corrected rename check and **27/27 focused tests** pass. Because fixture source/content
+changed, a fresh actual generated profile was run with the independently prepared private inputs,
+rather than rebinding the old receipt. It exits zero with report SHA-256
+`30253804958d0f5cc6778cd2c09150b023137547c5a4a5f7b1d89fa9daf67c37` and verified 415-entry source graph
+`04930b840d27219133cf05b90b87278c5cf0563ec6081a80a5791a0678d0d5b2`. Both 32/4,096-reading captures,
+the intended real storage refusal, prior-point preservation, source/sentinel integrity and certain
+group/resource settlement verify. The worker window is 37,441.162 ms; positive captures are
+11,631.295/12,696.147 ms and coherent-cut ports 360.798/1,331.616 ms. These remain bounded generated
+observations, not accepted production operating limits.
+
+Task-aware readiness classifies generic test-helper/profile paths as unassessed. Parent does not
+override that safeguard or represent a partial selection as complete readiness: selected controlled
+checks remain diagnostic and the complete exact-candidate full gate is still required for delivery.
+
+Controlled Babel readiness exposed one Fa report-serialization fixture assertion that assumed the
+SQLite identity always had a package-qualified label. Isolated snapshots copy dependencies inside
+the repository, where the collector intentionally emits repository-relative identities instead.
+Parent now checks the actual canonical binding and its bytes, not one legal spelling. The original
+graph collection and strict collector predicates remain unchanged. An earlier bounded-graph fixture
+hypothesis did not resolve the case and was reverted; a standalone focused-wrapper pass was not
+misrepresented as controlled instrumentation proof.
+
+After that correction, the controlled Jest child exits zero and the Fa failure disappears. The
+diagnostic still refuses complete readiness: its generic native inventory is invalid/incomplete
+(839 observations, 500 retained in the broad projection), and helper/profile impact remains
+unassessed. Parent retains that nonpassing result and does not waive it or call it full acceptance.
+The authoritative full Node corpus/coverage and all other required commands must instead succeed
+through the current complete gate; passive/bounded diagnostic projections do not replace them.
+
+Because the declared source set changed, parent refreshed actual native proof again with the final
+test assertions and private qualified inputs. It exits zero with report SHA-256
+`65b509efa164530d2258095c9487972643d3ec12a642f2aec6703f0004464ed4` and verified 415-entry graph
+`1c90f3a7a31f56074c6723cfcd2ce3aad05d22d10eeb1b827f36f91092457ad6`. Both workload captures and every
+failure/source/sentinel/point-preservation assertion pass; the worker closes normally, the owned
+group is quiescent and successful resource/root cleanup settles. Its observed window is 38,748.786 ms
+and reported worker RSS 243,347,456 bytes, with the original measurement limitations unchanged.
+No complete full-gate receipt, exact-head delivery approval or remote effect is inferred from this
+preflight record. The complete candidate, including lifecycle documentation, is frozen for full
+qualification and subsequent attributable source delivery; deployment remains explicitly excluded.
+
+The cumulative source diff remains the eighteen owned test/profile/documentation paths. No application
+release reservation, image build/publication, deployment, operational export/restore, key/trust work,
+scheduling, retention/GC, C09 destination qualification or public cutover is part of this source delivery.
+The primary checkout's loading-splash edit and every unrelated worktree remain preserved. Actual gate,
+review, PR/merge and cleanup identities will be recorded only after they exist.
+
+## C20-Fa generated native qualification passes; full gate held (2026-11-10)
+
+After the reviewed fault-only correction, parent independently passes **27/27 focused tests across
+three suites with zero skips**, effective Node/Jest lint, strict hygiene, explicit new-file
+size/complexity and zero-finding Knip. The storage helper targets the owned `snapshots` publication
+directory and refuses unsettled or replaced-directory restoration. Parent removed a duplicated helper
+input-list entry; the preloaded native-binding implementation and all other settled worker behavior
+remain intact. Independent review approves the narrow correction for a fresh generated attempt.
+
+The second actual CLI profile exits **0** with report SHA-256
+`84e7baf238cc7b7b4bfae8621d7a57967c505bce912d55d7b1398ee90ab761de`. Its verified **415-entry** bounded
+source graph has SHA-256 `5fed824664ba91a02894d86941b986ce001463cd7e4f926acd8354a45284442e`.
+Parent independently compares every declared candidate-code hash and resolved Node/Restic hash,
+checks mode-0600 report ownership and scans for credential/private-path canaries. Before/after source
+binding, actual typed fixture content, runtime/engine identities and the SQLite binding verify.
+Qualified Node remains 22.22.1 and the existing Restic 0.19.1 pin remains unchanged.
+
+Both baseline and larger captures return verified points for **two terrariums, two sensor identities,
+four revisions, 34 application files and two media files**, preserving respectively 32 and 4,096
+physical sensor readings and the independent byte-sensitive source expectations. Writer-busy,
+new-launch fencing, cancellation and low-scratch cases reach their intended refusal boundaries.
+The real storage fault now returns `ERR_RESTIC_EXIT_NONZERO` and **no complete point**: app snapshot
+delta is one, media delta zero, and the previous point's two native snapshots and manifest remain
+readable. Permissions restore after settlement. No automatic GC command is issued, and the complete
+six-case GC observation totals zero. Every case preserves source evidence and the foreign sentinel.
+
+### Observed local generated profile
+
+| Observation | Baseline: 32 readings | Larger: 4,096 readings |
+| --- | ---: | ---: |
+| Complete positive capture, ms | 11,975.217 | 13,760.351 |
+| Coherent source-cut port including acquisition/release, ms | 488.749 | 2,056.016 |
+| Exclusive callback including test-only verifier, ms | 475.672 | 2,044.562 |
+| Actual application dataset staging, ms | 468.602 | 1,956.208 |
+| Test-only verifier under the cut, ms | 6.268 | 88.154 |
+| Sampled scratch file-length high-water, bytes | 889,474 | 12,572,932 |
+| Logical owned-allocation peak, bytes | 1,074,462,720 | 1,076,322,304 |
+| Two private SQLite copy sizes combined, bytes | 1,441,792 | 5,160,960 |
+| Restic logical data added, bytes | 219,647 | 6,303,770 |
+| Restic packed data added, bytes | 35,313 | 357,663 |
+
+The complete worker window is **40,053.774 ms**, including setup, faults and verification. Its reported
+kernel high-water at the final pre-serialization observation is **238,039,040 RSS bytes**; the
+independent supervisor observes **238,419,968 bytes** across 998 samples, including later output work.
+Neither is whole-server/process-tree memory, and sampled observation is not an exact final lifetime
+peak; Restic-descendant RSS remains unmeasured. Controlled synthetic writer settlement takes **5.243 ms**,
+not an operational host shutdown qualification. Scratch observations are sampled regular-file lengths,
+not exact peaks, allocated blocks or physical I/O. Logical source reads/writes and both private-copy
+roles remain separately recorded in the private report; no native SQLite or Restic-child physical-I/O
+claim is inferred. The source cut includes the explicitly measured test verifier overhead.
+
+The owned worker closes normally, the independently observed process group is quiescent with zero
+survivors, resource closure settles and the successful owned run root is removed. Parent verifies
+the supplied fixture root is empty. Attempt one's failed root/report remain unchanged; its failure
+is not retroactively promoted to a pass. These are local Linux x64/ext4 SSD generated-data results,
+not target Pi/NAS, private production history, universal scaling, C20-Fb or full F/I qualification.
+
+### Proposed follow-on repeat-qualification limits, not enabled policy
+
+For exactly this pinned local workload family, propose **30 seconds per positive capture**, **5
+seconds for the coherent-cut port including verifier overhead**, and **384 MiB for worker-lifetime
+RSS** as initial repeat-qualification investigation thresholds. A **32 MiB sampled-scratch** trigger
+is observational only, never a proof/admission bound on a true peak. These proposals leave the
+existing 120-second operation, 2 GiB logical temporary-allocation and payload/private-snapshot caps
+unchanged. They are not installed/enforced, not Owner-accepted, not physical storage reservations and
+not production safety limits. One successful local run at two sizes cannot establish repeatability,
+growth bounds, whole-host headroom or an acceptable acquisition interruption. Production envelope
+acceptance requires target-specific evidence and explicit Owner agreement; no such permission is
+inferred from this card.
+
+Independent final read-only review approves the bounded local checkpoint with **no material must-fix
+or evidence overclaim** after inspecting the actual report, all fifteen candidate-code identities,
+focused results, failure/settlement evidence and this measurement/limits interpretation. Parent
+finalizes only lifecycle documentation/index after that approval; measured code and tool inputs are
+unchanged. Git history identifies the resulting requested local commit. This remains local
+construction only; no
+full-gate receipt, source publication/merge, application release, deployment, archive activation,
+private-data operation or completed C20:F is claimed. Stop before the full release gate as instructed;
+all unrelated operational, C20-Fb, numeric-acceptance and downstream dependencies remain held.
+
+## C20-Fa first native attempt failed truthfully; storage-fault target correction (2026-11-10)
+
+The actual generated CLI profile exited **1**, reporting `C20_FA_STORAGE_FAULT_UNOBSERVED`. Its
+private report SHA-256 is `08627c24ab0100afd50b1ea01db7c87fda42a10b74fdb58c87a86196470a43e6`.
+Parent inspected the report: the 414-entry source closure verifies, actual engine/Node inputs bind,
+the worker closes normally, the owned process group is quiescent with no survivors, and owned handle
+cleanup settles. The failed run root and report remain retained. This is a failure, not native Fa
+acceptance or an excuse to weaken its assertions.
+
+Live-writer refusal, the baseline 32-reading capture, cancellation and low-scratch refusal reached
+their intended boundaries with unchanged source evidence. The storage-failure case incorrectly
+returned a complete point: chmod on the repository's top directory does not deny writes through its
+already-existing writable subdirectories. The profile correctly rejected that observation, leaving
+the overall corpus incomplete and its total GC observation null rather than claiming success.
+
+The same terminal source specialist now owns only a bounded capture-helper correction and a new
+storage-fault test: deny publication at the verified owned repository write leaf after source-cut
+release, restore only that same owned identity after settlement, and retain prior-point/no-false-point
+assertions. No exporter, runtime engine, quota, timeout, production configuration or gate change is
+admitted. Parent will independently run the corrected focused control and a fresh complete generated
+profile; old failed evidence is not overwritten or retried in place.
+
+## C20-Fa integrated focused candidate reviewed; native qualification started (2026-11-10)
+
+The source writer reached a real terminal completion. Parent inspected its policy/worker/new capture
+helper rather than treating progress notices as terminal acceptance. The controls writer's expanded
+tests and typed report allowance were preserved after its separate pause. Authoritative child state
+was idle before parent reconciled the small remaining integration mismatch in that one test file;
+no paused-child inference permit was granted, accounting reset or replacement writer launched.
+
+The first composed replay reports **23 passes / two failures**: its signal assertion observed the
+wrong injected seam, and numeric GC expectations no longer matched the intentionally structured
+null/observed/complete result. Parent fixed those expectations without weakening TERM/KILL, close,
+unref, retention or completeness assertions; unused bindings were removed. The corrected composed
+run passes **25/25 tests across two suites**, zero skips, with effective lint and strict hygiene clean.
+
+Dead-code checking then found one undeclared direct transitive `bindings` import. Parent instead
+selects the actually loaded native module from the Node/Jest module caches, canonicalizes and
+deduplicates candidates inside the resolved SQLite package, and retains exact hashing/refusal. The
+first local-cache-only approach failed one report control and remains a failed diagnostic. Using the
+actual Node module cache and explicitly preloading the report test's native binding, as the worker
+does, passes the final **25/25** cases. The complete six-case zero-GC counterpart is asserted in
+addition to incomplete/null observations; unavailable evidence was not relabeled zero.
+
+Final effective Node/Jest lint, strict two-file hygiene, explicit size/complexity checks on all thirteen
+new code files and zero-finding Knip pass. No new size/complexity finding, baseline, ignored dependency,
+deadline increase, full gate or policy exemption was introduced. Independent read-only review approves
+the fixed closure/extraction, lifecycle/measurement boundaries and narrow native-binding/test delta
+for a bounded native attempt after those focused checks. That approval is not native acceptance.
+
+Parent has started the actual CLI profile with the existing pinned Restic engine and qualified Node
+in a fresh private generated fixture root. Original operation limits and conservative group/failure
+retention remain. Only the terminal result, inspected report and verified source/tool/fixture identities
+can establish the generated measurement outcome. No successful native profile, local commit, full-gate
+receipt, publication, deployment or completed C20:F is pre-asserted here.
+
+## C20-Fa fixed-closure simplification and bounded control lanes admitted (2026-11-10)
+
+The Owner supplied another genuine normal **Continue** after the explicit fixed-preloaded-closure
+recommendation. Parent reverified all preserved hashes and the retained child's idle state; native
+same-child admission accepted a narrower source-only correction. The retained writer now owns only
+the policy/worker and a coherent capture-instrumentation extraction. The existing fixture specialist
+owns report privacy and the still-missing regression controls in disjoint files. The approved fixture
+is not reimplemented. This is a bounded work split after verified terminal ownership, not overlapping
+replacement writers, a safety-budget reset or a new roadmap/framework.
+
+Parent handles the small repeatedly under-delivered supervisor boundary directly: sort the declared
+graph keys mechanically, permit only the known boolean fixture attestation, reject contradictory
+success/failure/cleanup frames and detach an unresolved child's event-loop reference only after the
+bounded uncertain stop path. Monitoring disposal never means death or cleanup permission is proven.
+The independent tests must exercise these boundaries before native qualification; source edits and
+admission alone are not acceptance. Frozen generated sources replace the unnecessary loader
+interceptor without widening production scope or reducing source-bound evidence requirements.
+
+The disjoint controls writer subsequently stopped with `OMOS_INFERENCE_SAFETY_PAUSE`. Parent
+preserved its expanded meta-tests and narrow boolean report allowance; syntax and strict hygiene
+pass, while effective lint identifies three unfinished unused bindings. Its write scope remains
+reserved. The source correction writer remains active independently; behavioral acceptance that
+imports those changing dependencies is deferred until that lane settles, not falsely reported as a
+current pass. No replacement writer, safety reset, model reordering or premature native run follows
+from this partial blocker.
+
+Parent continues through actual focused/native proof, integrated independent review and the requested
+local commit, stopping **before the full release gate**. No publication/merge, deployment, live-data
+operation, activation, completed C20:F or Owner numeric-envelope acceptance follows from this resumption.
+
+## C20-Fa second pause reconciled; corrected partial remains unaccepted (2026-11-10)
+
+The resumed retained writer changed seven test/profile artifacts before another
+`OMOS_INFERENCE_SAFETY_PAUSE`. Parent preserved those changes rather than assuming the continuation
+did no work. Native task state is stopped and the child session is idle; its implementation paths
+remain reserved, with no overlapping replacement or safeguard reset. Parent's actual combined replay
+now reports **13 passing tests and one failing graph-schema control**, zero skips. The earlier
+10-case pass does not qualify this changed candidate. No native profile, commit or full gate ran.
+
+Bounded read-only runtime triage binds this exact child to authorization at **15:12:14 UTC** and a
+**15:32:37 UTC** `permit-cap` pause with count **8**. The first run similarly stopped at count eight.
+This establishes the observed OMOS model-request guard cause, not provider-chain exhaustion, paid
+transport count, token-budget exhaustion or proof of a runaway loop. Source changes demonstrate real
+progress; whether the guard recognized all legitimate progress is not established by these logs.
+No budget/permit reset, model reordering, host/client patch or production action was attempted.
+
+The current failure is concrete producer/consumer key-order disagreement. Parent no-write predicates
+also reproduce rejection of the approved fixture's boolean `secretCanariesExcluded` by the worker
+frame privacy validator. Independent partial re-review is checking the remaining lifecycle, source
+binding and serialization controls before another retained-child correction instruction is frozen.
+
+Effective scoped ESLint currently fails on 15 unfinished-control imports/helpers, and strict hygiene
+fails on two Promise-wrapped timer waits. Explicit checks of all twelve new code files find the worker
+at **931 lines**, beyond the 800-line soft target; it needs a coherent split, not cramming or a budget
+exemption. Complexity passes. Ordinary tracked-file size/complexity scans alone did not enumerate
+these untracked additions and are not represented as new-file acceptance. Preserve the accepted
+fixture and completed corrections; do not repeat them or run unsafe native qualification merely to
+produce another known failure. Full release gates remain the explicit stopping boundary, with the
+requested local commit still outstanding and publication/deployment excluded.
+
+Independent re-review still **holds native execution** and preserves the completed meter, keepalive,
+timing, Restic-summary and truthful-evidence corrections. The narrowed remaining work is:
+
+- Compare the graph's declared key set using an actually sorted array. The current manually sorted
+  sequence reverses `lazyInputSha256` and `lazyInputs`, unconditionally rejecting its producer.
+- Permit the specifically typed boolean attestations `secretCanariesExcluded` and
+  `ownerApprovedDeploymentEnvelope` without weakening general credential/environment protections.
+  Current broad key-name regular expressions reject these legitimate success/preflight reports.
+- Dispose the unresolved child process's event-loop reference after bounded uncertain stop, retain
+  its resources and never claim confirmed death. Contradictory `ok`/failure/cleanup frames must fail.
+- Make partial failure accumulation null-safe so a missing larger-workload result cannot replace the
+  original classified baseline failure with an incidental TypeError.
+- Complete real positive and negative controls for termination, writer lifetime, changed source
+  inputs, missing decisive observations, full report shapes and retained partial failures. Finish the
+  intended controls rather than deleting their currently unused imports or hiding timer hazards.
+
+The reviewer recommends simplifying source binding within the approved finite profile: preload the
+known lazy dependencies and actual SQLite binding outside measured capture, freeze their bounded
+closure, then reject changed inputs or unexpected newly loaded modules. This avoids growing a runtime
+`Module._load` interceptor/lazy-load protocol for a fixed test case. The current purported hashing
+overhead also includes module execution and nested load windows. Split capture instrumentation out
+of the oversized worker while keeping resource-wrapper installation before recovery-service loading;
+no new framework, production surface, budget exemption or full-gate expansion is justified.
+
+Parent's post-review replay retains the same **13 passes / one graph-schema failure**, zero skips.
+All usable source is privately checkpointed and the remaining work stays on the retained child.
+Another supported same-child continuation needs a fresh normal parent message; repeated internal
+completion notices are not authority to clear the pause. The profile remains unaccepted and no local
+commit, native success, full release gate, publication or deployment is claimed.
+
+## C20-Fa retained correction continuation admitted (2026-11-10)
+
+The Owner supplied a fresh normal **Continue, stop at full gate** message. Parent verified the
+branch/base and all 15 preserved source-checkpoint hashes without drift, then native same-child
+admission accepted continuation of the retained profile writer's bounded six-point correction list.
+The restarted host no longer had a local background-board record; authoritative status identified
+the retained child, and supported native continuation—not a replacement, budget reset or fabricated
+parent message—was used. Admission is not evidence that corrections or native qualification passed.
+
+The independently reviewed fixture and existing baseline evidence are reused. Parent owns corrected
+focused/native verification, integrated independent review, documentation and the requested local
+identity-scoped commit. Stop **before the full release gate**; source publication/merge, deployment,
+live/private data, activation, numeric envelope acceptance and every unrelated operational hold remain
+unchanged. No full-gate receipt, native profile success, completed C20:F or local commit is claimed at
+this continuation checkpoint.
+
+## C20-Fa isolated characterization construction admitted (2026-11-10)
+
+The Owner selected the existing isolated staging topology, then authorized execution and a local
+commit with **no deployment**. This admits the bounded C20-Fa generated Strategy B characterization,
+focused verification, independent review and local commit; it does not authorize full release gates,
+source publication/merge, real/private-data access, activation or operational use. The
+[feature contract](../features/blue-whale-bw-c20-fa-capture-envelope.md) fixes the measurement and
+failure-evidence boundaries. C20:F still requires only G; production adoption is not a prerequisite
+to this offline card, while numeric envelope acceptance remains an Owner decision after measurement.
+
+The isolated `feat/blue-whale-c20-fa` worktree starts at
+`c30a735f6b74bd0cf835893f88ba5178aeb99510`. Parent owns integration, acceptance, documentation and
+commit. Two disjoint test-only lanes own the new deterministic fixture/content expectations and the
+qualification runner/measurement controls. No production module, existing source-proof receipt or
+gate policy is in write scope. The unrelated primary-checkout loading-splash edit and all other
+worktrees remain untouched. Baseline, construction, profile and review outcomes will be recorded
+only after they exist; this admission record claims none of them passed.
+
+Parent baseline on the unchanged construction base passed **138 tests across nine suites**. Its one
+conditional native case was not exercised without an engine setting; a separate parent replay with
+the pinned Restic engine passed **39/39 capture cases with zero skips**, including that native canary.
+The engine's resolved SHA-256 matches the existing qualification pin
+`20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639` (Restic 0.19.1, Linux amd64).
+These are focused baseline results with borrowed qualified Node/dependencies, not a new source-bound
+C20-Fa profile result or exact-candidate full-gate receipt. The first fixture-only parent replay
+passes its three generated-stager tests; required fixture portability/cutoff/cleanup corrections are
+still under construction, so that replay is not final fixture or integrated acceptance.
+
+After those corrections, parent acceptance passes **4/4 real-stager fixture tests**, including the
+non-default source-cutoff binding and wrong-cutoff refusal. Strict new-file hygiene is clean.
+Independent read-only review approves all four settled fixture artifacts without findings; parent
+verified their exact hashes and repeated the same four-case acceptance after review. The designated
+reviewer had stopped with an account-pool quota error and supplied no review; the retained independent
+oracle provided the actual scoped approval after supported session-location reconciliation. No model
+policy or gate was changed. This closes fixture/content expectation review only, not the still-active
+profile lane, native resource qualification, complete C20-Fa acceptance or source delivery.
+
+### Profile partial preserved; inference-safety boundary
+
+The retained profile writer stopped with **`OMOS_INFERENCE_SAFETY_PAUSE`**; native status reports
+`stopped`. Its eight new profile/worker/measurement/meta-test files are preserved and remain reserved
+to that lane. No replacement writer, safety/accounting reset, model-policy change or native profile
+execution was used to bypass the pause. A genuine fresh parent continuation is needed before native
+same-child admission can resume its remaining bounded work.
+
+Parent independently passes the current **6 profile meta-tests** and combined **10 fixture/profile
+tests**, with zero skips, but this is not native qualification. Source inspection already identifies
+two unconditional qualification blockers: the meter checks an unregistered `statSync` patch and marks
+coverage incomplete; source-graph comparison requires a `complete` field the collector never supplies.
+Read-only independent partial review is checking the remaining measurement/lifecycle boundaries.
+These guards and meaningful regression controls must be corrected before any passing profile claim.
+
+Parent size, complexity, architecture, observation-write, strict new-file hygiene and whitespace checks
+pass. Explicit scoped ESLint with effective Node/Jest globals and `no-undef` first caught an unused
+fixture import; parent removed it and its now-unused authority-helper export without changing fixture
+behavior. Earlier scope-only ESLint claims are not effective-rule evidence. Explicit lint now passes;
+dead-code checking passes with zero findings using a temporary borrowed dependency link, removed after
+the check. The initial unlinked dependency-discovery failure remains a failed diagnostic, not a gate
+waiver. No baseline, threshold, timeout or dependency bytes were changed.
+
+Native measurements, corrected runner acceptance, integrated independent review and the requested
+local commit remain outstanding. Full release gates, publication/merge, deployment, live/private-data
+access, activation, C20:F acceptance and every unrelated operational hold remain unperformed/held.
+
+Independent partial review does **not approve** the profile. It confirms the two unconditional
+blockers and identifies the bounded remaining correction set:
+
+1. Make measurement API coverage and source-graph completeness contracts internally consistent,
+   including the supervisor's exact worker-frame schema; do not fix one producer while breaking its
+   consumer.
+2. Bound timeout/protocol-failure settlement independently of the child `close` event. Unconfirmed
+   termination or inherited open pipes must return a bounded failure and preserve scratch, not hang.
+3. Keep the synthetic named writer genuinely alive after `READY` until controlled release. An
+   unresolved Promise and signal listeners alone do not retain Node's event loop; independent review
+   reproduced the early clean exit with the qualified runtime.
+4. Bind the actual bounded worker/native dependency closure before measurement and compare it after,
+   with explicit lazy-input handling rather than end-only hashing or a universal source ledger.
+5. Require decisive timing observations, preserve actual execution/supervisor/tool evidence on
+   post-execution failures, and make execution flags truthful for preflight refusals. Measure writer
+   settlement and repository growth/reuse or explicitly leave them unavailable.
+6. Add meaningful happy/negative controls for exact counters, missing measurements, graph drift/frame
+   schema, writer liveness, timeout without close, inherited pipes, uncertain groups, malformed output
+   and safe failure-report serialization. The current six tests do not establish these behaviors.
+
+Parent's post-review combined fixture/meta replay passes **10/10 tests with zero skips**; that result
+does not cover the enumerated defects and is not promoted to native qualification. Existing fixture
+fidelity, dynamic-cutoff integration and conservative parent cleanup directions remain preserved.
+After genuine external continuation, resume the same retained profile writer with this correction
+list, not a new writer or repeated fixture implementation. Then perform corrected focused/native
+qualification, exact integrated independent review and the authorized local commit. No commit was
+made for the known-defective partial, and no deployment/publication/full-gate authority is inferred.
+
+Use current manual capture/source-session ports rather than the historical Strategy A witness
+harness. Qualify one generated workload family and a bounded refusal/cancellation matrix, preserving
+all existing quotas and deadlines. Report worker RSS, cut duration, full capture duration, observed
+scratch, logical reservations and cumulative processing distinctly; unavailable measurements remain
+unavailable. No false complete point, unsafe cleanup or full-history-cost omission is acceptable.
+
+C02-a's verified source delivery and C08-b's deployed 3.16.21 outcome stay closed. This card does not
+complete C20:F, dispatch C20-Fb or unlock C03. C03's private-data permission, C09, full F/I, deployment,
+engine/format adoption, live export/restore, key custody/activation, scheduling, retention/GC,
+hardware/trust rollout and public cutover remain separately held. Preserve the stopped synthetic
+rehearsal container and existing backward-proof/physical Owner-verification limits.
 
 ## C02-a full-gate and source delivery authorized (2026-11-10)
 
