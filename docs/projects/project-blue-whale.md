@@ -3,10 +3,10 @@ project: "Blue Whale"
 description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
-availability_note: "Backup/recovery and sensor-authority code exist; retired migration tooling and held/planned recovery lanes are not current capabilities."
-current: "C08-b implemented and independently reviewed; 175 focused capacity tests and strict two-module coverage pass; source delivery remains held"
-next: "Obtain explicit full-gate/source-delivery authorization for C08-b; C09 and operational activation remain separately held"
-updated: "2026-11-08"
+availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
+current: "C08-b capacity admission passed the combined full gate and is deployed in 3.16.21; current-data backward proof remains unestablished."
+next: "Owner read-only capacity checks and a valid backward-proof window; C09, C20 F/I and operational activations remain separately held."
+updated: "2026-11-10"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -8138,3 +8138,50 @@ preserves all current upstream trackers, including Reports and Evergreen. All 64
 hashes are unchanged after composition. No protected artwork was inspected or edited, and upstream
 content stays intact. The genuine integrated 39-command gate is next; no old-base receipt is reused
 as latest-master acceptance. Merge/source verification/cleanup and automatic Plan handoff remain owed.
+
+## C08-b combined source and app-only delivery (2026-11-10)
+
+The Owner subsequently authorized the combined, already reviewed candidate through source delivery,
+image publication and deployment. This milestone concerns **C08-b shared capacity assessment and
+existing manual restore admission** only. It does not complete Blue Whale or release C09, C20 F/I,
+adoption, keys, scheduling, destination writing or the other operational holds recorded above.
+Earlier project and handoff narratives remain historical; no new user-owned session is created by
+this C08-b delivery record.
+
+The shared non-throwing assessment and restore integration retain their lower-bound/uncertainty,
+pooling, lock/checkpoint ownership and runtime disk-full contracts. The reviewed **175-case** scoped
+capacity evidence and strict two-module 100% coverage remain component proof. The combined exact
+application run `cb55e5d1-e1f7-4088-af82-cd977d952f3c` later passed all **43 commands**, including
+21,237 Node tests, the complete smoke corpus and all 49 visual cases / 280 comparisons. Full source
+acceptance and its limits are recorded in the
+[integrated delivery milestone](project-pipeline-strengthening.md#verified-integrated-source-and-deployment-2026-11-10).
+No deadline, coverage threshold, allocation premise or required assertion was relaxed.
+
+PR #1051 produced application squash `4ff210e3e4717a615f501ab44f5a981f7b07bd1c`, with exact accepted
+tree `b08d423bfd85f92bc6b9fff31a3922cb44fb2a42` and sole reviewed parent. Separate ledger PR #1052
+reserved **3.16.21** for that application revision through the active v1 administrative class;
+the build stays bound to the application revision, not the ledger-only commit. Native anchor/review/merge
+provenance and the original source lanes remain retained. Reservation-v2 stays inactive.
+
+The exact application image was rehearsed and published for amd64/arm64 under both existing
+namespaces, with independently verified index
+`sha256:e7d52cf577347a1ceb985e20bf836c90b7dc29962f179efa6d646981b24ecc4d`, metadata, attestations and
+license labels. The existing production namespace remains selected. Native reviewed/Owner-approved
+image-only apply succeeded **2026-11-10 02:35 UTC**; independent `deploy verify` and API/runtime
+inspection confirm **3.16.21 / 4ff210e3 / format 2**, healthy with zero restarts. UID/GID
+`10001:10001`, all nine mount identities/ACLs, port 3003 and MTU 1280 are preserved. Only the image
+reference assignment changed in the environment. No live export, restore preview/apply, migration,
+backfill, key activation, sensor-service pause or new quota framework was performed for this delivery.
+
+Two missing backup-staging host roots were separately repaired under exact Owner authority before
+rollout, by private new-root creation and a restricted ownership helper followed by the unchanged
+3.16.20 app rebind. Other seven roots, their ACLs and all environment bytes were independently
+preserved. Their earlier disappearance cause and old staging-content recovery are not claimed.
+
+Fresh read-only reverse-plan attempts against retained 3.16.20 remain refused by common-cut final
+revalidation. This does not establish incompatibility, identify the past failing predicate, or
+authorize rollback. Keep the prior immutable image and protected preimage, but require a positive
+fresh backward proof and separate approval before rollback. No ingestion pause, sidecar deletion,
+held export/import path or generated C20 barrier was used to force acceptance. Owner capacity/UX
+observation and physical hardware acceptance remain separate; this record makes no new job or
+device-qualification claim.
