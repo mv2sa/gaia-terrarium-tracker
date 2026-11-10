@@ -4,9 +4,9 @@ description: "Deterministic reports workspace with bounded optional Gemini revie
 status: paused
 availability: "partial"
 availability_note: "Deterministic Reports and default-disabled, explicitly requested Gemini review exist; later roadmap items are not implied delivered."
-current: "Owner paused before the next full gate. Three controlled scheduling diagnostics pass; full acceptance and delivery remain unestablished."
-next: "Await explicit resume; preserve evidence, remove temporary diagnostic affordances before final source, and complete authorized delivery gates."
-updated: "2026-11-08"
+current: "Reviewed Keeper/Overview corrections passed combined full acceptance and are deployed in 3.16.21; the wider roadmap remains paused."
+next: "Owner read-only Reports/Overview checks and a valid backward-proof window; future roadmap, provider and data operations remain separately held."
+updated: "2026-11-10"
 ---
 
 # Project Keeper AI — Execution Tracker
@@ -5533,3 +5533,56 @@ OpenChamber remain unmodified; only bounded parent recovery is used. Consider up
 than provider-chain reordering or a host fork. Publication also reports **22 existing production npm
 advisories, including two critical**; package manifests are unchanged from 3.16.19, and unrelated
 forced dependency upgrades are not included. Dependency remediation needs its own reviewed scope.
+
+## Combined correction delivery; wider roadmap remains paused (2026-11-10)
+
+The Owner subsequently authorized the frozen combined candidate through source delivery, image
+publication and app-only deployment. This records the admitted Keeper/Reports/Overview correction
+slice, not a resumption or completion of the wider Keeper AI roadmap. The existing paused/partial
+classification, request-only provider safeguards and separate activation/data/hardware holds remain.
+Earlier pause and failed-run checkpoints are retained verbatim as historical evidence.
+
+The delivered corrections include bounded preparation-failure feedback, draft-preserving action
+recovery, the scoped Reports disclosure, distinct Overview loading/unavailable states and thumbnail
+veil, detail/coverage controls, and header geometry. The reviewed care-source tuple disposition is
+retained; no blind source-pin refresh or live provider activation is inferred. Temporary shared
+browser instrumentation was removed before final verification. The sub-1,400 ms failed-boot handoff,
+at-least-1,500 ms normal splash, strict greater-than-12-hour idle eligibility, four browser workers
+and zero retries remain, without relaxed deadlines, assertions or visual tolerances.
+
+The exact combined application run `cb55e5d1-e1f7-4088-af82-cd977d952f3c` passed **43/43 commands**:
+21,237 Node tests with 36 existing skips, 354 smoke tests with one existing skip, all 49 visual cases /
+280 comparisons, fresh strict/expanded coverage and the remaining frontend/Python/lint/structure
+gates. The authoritative source and evidence limits are in the
+[integrated delivery milestone](project-pipeline-strengthening.md#verified-integrated-source-and-deployment-2026-11-10).
+No focused run, partial visual inventory or old-base receipt was promoted to a new full-gate pass.
+
+PR #1051 produced exact application squash `4ff210e3e4717a615f501ab44f5a981f7b07bd1c`, tree
+`b08d423bfd85f92bc6b9fff31a3922cb44fb2a42`, with its sole reviewed parent. Separate ledger PR #1052
+reserved **3.16.21** naming that application revision through active v1 acceptance; build identity is
+the application commit rather than the ledger-only commit. Both architectures and both publication
+namespaces independently verify index
+`sha256:e7d52cf577347a1ceb985e20bf836c90b7dc29962f179efa6d646981b24ecc4d`, metadata, attestations and
+license labels. The established production namespace remains selected; no public cutover occurs.
+
+The fresh native plan received exact independent review and one-use Owner attestation. Under the
+explicitly bounded supervised-call direction, native image-only apply succeeded **2026-11-10 02:35
+UTC** and stopped the call group immediately. Consumed approval, protected environment preimage and
+the verified durable journal are retained. Native `deploy verify` plus independent API/runtime
+inspection confirm **3.16.21 / 4ff210e3 / format 2**, healthy with zero restarts, UID/GID
+`10001:10001`, unchanged nine mount roots/ACLs, port 3003 and MTU 1280. Only the image-reference
+assignment changed; no sensor-service pause, migration, adoption, scheduling or configuration
+activation was performed. The separately authorized prerequisite staging-root repair did not alter
+the other seven roots or environment bytes.
+
+Fresh read-only backward probes against retained 3.16.20 still refuse common-cut final revalidation;
+no current backward-compatibility result or rollback authority is fabricated. The exact prior
+failure predicate, historical network-error cause and original Owner incident code remain
+unobserved. These limits are distinct from the successful forward deployment verification.
+
+No live report-generation POST, saved-slot replacement, report-content checksum acceptance, live
+Gemini request or new physical-device/hardware acceptance was performed in this delivery. Earlier
+3.16.20 saved-report evidence remains historical, not a fresh 3.16.21 claim. Owner read-only
+Reports/Overview observation remains appropriate before separately requested generation/provider
+checks. Original source lanes, the six dirty handoff edits, protected primary splash test and rebase
+backup remain preserved; no broader cleanup or project-resume authority follows from this record.
