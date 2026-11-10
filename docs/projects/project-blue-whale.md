@@ -4,8 +4,8 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "C02-a is reviewed; the Owner-approved synthetic rehearsal stop is complete and containment diagnostics precede renewed full-gate acceptance."
-next: "Verify runner containment, complete the exact full gate and source delivery, and retain every unrelated operational hold."
+current: "C02-a source delivered in PR #1056 after all 43 full-gate commands; archive defaults remain OFF and operational use stays held."
+next: "Select the next eligible bounded card; C03 still requires C20:F and private-data permission. No automatic dispatch or operational activation."
 updated: "2026-11-10"
 ---
 
@@ -8417,3 +8417,75 @@ fresh backward proof and separate approval before rollback. No ingestion pause, 
 held export/import path or generated C20 barrier was used to force acceptance. Owner capacity/UX
 observation and physical hardware acceptance remain separate; this record makes no new job or
 device-qualification claim.
+
+## C02-a source delivery verified; operational use held (2026-11-10)
+
+The Owner-authorized C02-a source outcome is delivered in **PR #1056**, merged as
+`7ee92bca2b207e2d97f01fd9f0db9916a649e1ff`. Independent GitHub and local-object inspection verified
+its sole parent `d60facfe413e849beead56062dd5632e4d6eece4` and exact tree
+`f2d235da72e2ff7db47836fb58b59d884d21dd3e`, identical to accepted source head
+`7f379ab16a5df9fdbb08215fca150d651d0e04a3`. This entry supersedes the earlier pending gate/delivery
+metadata without rewriting the retained failure, authorization and construction records above.
+
+The fresh exact full local gate **`23f23b9f-a3e7-48d9-b5a7-f419eba32089` passed all 43 commands**,
+including the complete smoke corpus and all four blocking visual commands. The accepted fingerprint
+is `d9fb588c96c7502c470307a4d88e2d97c29be27097bfb89ec43caa88cb6edf3f`; native retention and cleanup
+completed with no receipt drift. Earlier focused 372-case/strict checker coverage remains supporting
+component evidence, not the authority substituted for this complete run.
+
+Independent security and correctness construction reviews approved the work. A separate exact-head
+read-only review verified the full cumulative diff, current identities and actual native receipt,
+approved with no findings, and was exported with its real terminal session/message provenance.
+The native review package binds artifact SHA-256
+`c2e44e4181a2bdc2b6daef2b33f8b6f2d2b526602a33df78c0af15df3f5a8eae` to the accepted source.
+The first final-review preset was refused on model cooldown; the retained independent oracle supplied
+the actual approval instead. No exhausted reviewer result was treated as approval and no model
+configuration, fallback order, cooldown or safety budget was changed.
+
+Native source push, PR creation and merge completed as verified attributable operations
+`eecbdea3d4c0b65d4f311d263b60a1ec`, `99601ca7f2f64988eec49867a05fb496` and
+`be4401c812f42ed9dda379cfe372b856`. Merge used explicit `local-independent-v1` review and Owner
+assurance because GitHub protection/rules APIs returned 403; this is operator enforcement, not a
+server-enforced protection or fabricated GitHub approval. No returned hosted check was ignored.
+The resulting merged SHA/tree/parent were independently corroborated; release handoff was not blocked.
+
+The native administrative anchor
+`bc5450b8eba90e9c656acc2c46a65da43581a2b54667104b91a601946c20e1d2` was registered and exported
+before advancing the originating comparison ref. Initial export correctly refused a missing local
+squash object; fetching only the exact independently verified commit supplied that prerequisite while
+preserving the old comparison ref. This closeout changes only allowed lifecycle metadata, appends
+this milestone, and regenerates the index under `project-closeout-v1`; it is not another application
+gate or a broad documentation bypass. Its fresh checks/review/source-operation evidence remains
+separate from the 43-command application's receipt.
+
+### Runner containment and follow-up
+
+The two earlier failed full-gate attempts remain failures. The generated-image literal issue was
+fixed through the existing image-policy constant, without a rename exemption. Repeated Chromium
+startup `ERR_NETWORK_CHANGED` failures were investigated without changing assertions, timeouts,
+browser flags or application/frontend code. Read-only host investigation identified an old isolated
+synthetic delivery-engine rehearsal restart loop; its bindings and labels were verified before the
+Owner explicitly approved stopping only that exact container. Post-stop unchanged Trends repetition
+passed 33/33 with zero observed network notifications, followed by the genuine complete gate pass.
+
+That synthetic rehearsal remains **stopped**, with its container, nine generated-root mounts,
+network, images and restart policy preserved. No production service, sensor acquisition, Tailscale,
+host networking or unrelated container was stopped or reconfigured. A separate backlog item records
+review of retained rehearsal lifecycle/ownership and validation isolation; original retention intent
+and initial crash cause remain unproven. Do not automatically delete, repair or restart held resources.
+
+### Delivery boundary
+
+This delivers the reviewed BACKUP checker posture and generated public-download/DLA/history proof,
+not complete operational C02 or production history protection. The shared export/dormant-restore
+capability remains accurately disclosed. Archive and other activation defaults stay **OFF**. C02's
+prerequisites remain delivered C01 and G; C03 retains C20:F and separate private-data permission.
+C09, full C20 F/I, engine/format adoption, live export/restore, scheduling, retention/GC, key
+custody/activation, hardware/trust rollout and public cutover remain separately held. No follow-on
+card was dispatched.
+
+No application image, release reservation, deployment, live-data operation or new production health
+claim was required or performed for this checker/test/documentation-only source slice. The previously
+deployed 3.16.21 C08-b outcome remains closed; current-data backward proof and physical Owner checks
+stay separate. Cleanup is limited to this session's provably merged branches, clean worktree and
+settled owned scratch; the unrelated primary-checkout edit and every other worktree are preserved.
