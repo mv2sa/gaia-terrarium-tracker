@@ -3,10 +3,10 @@ project: "Pipeline Strengthening"
 description: "Closed failure diagnostics, inactive reservation qualification and controlled capture evidence."
 status: active
 availability: "not-applicable"
-availability_note: "Inactive implementation is reviewed and scoped-qualified; browser-boundary verification and exact full acceptance remain pending."
-current: "All 58 probe-free browser cases and four visual commands pass; source is reviewed and scoped-qualified. Exact full CI and the local commit remain pending."
-next: "Freeze final source; verify all 43 commands, full smoke, fresh coverage, exact receipt and cleanup, then one local commit; other holds remain."
-updated: "2026-11-09"
+availability_note: "Reviewed tooling is merged and locally qualified; 3.16.21 is deployed. Reservation-v2 remains inactive and other operational holds remain."
+current: "Combined source passed all 43 gates, merged and deployed as 3.16.21; fresh backward proof and physical Owner acceptance remain."
+next: "Obtain fresh backward proof in a valid common-cut window; retain all inactive-policy/data holds and physical Owner checks."
+updated: "2026-11-10"
 ---
 
 # Pipeline Strengthening
@@ -1714,3 +1714,71 @@ receipt and clean unlocked terminal state. Only that acceptance permits the sing
 Record actual acceptance and commit facts outside the source they certify. Publication, master
 merge, deployment, admission activation, live-data/service operations, shared cleanup, user-config
 changes and excluded item **3** remain held.
+
+## Verified integrated source and deployment (2026-11-10)
+
+The Owner subsequently authorized carrying the accepted combined candidate through source delivery,
+image publication and deployment. This supersedes the earlier candidate-specific delivery holds,
+not the separate activation, data-operation, hardware, platform or public-cutover holds. The earlier
+readiness text and unchecked historical gate item are preserved verbatim; this milestone records
+the actual later completion and remaining limits.
+
+The exact full run `cb55e5d1-e1f7-4088-af82-cd977d952f3c` passed **43/43 commands**. Parent reconciliation
+verified **21,237 Node tests** with 36 existing skips, **354 smoke tests** with one existing skip,
+and **49 visual cases / 280 comparisons** across all four canonical commands. Strict backend
+coverage covers **556 files at 100%** on all four metrics; the reviewed glue file is also 100%.
+The fresh 754-file expanded map is **95.06% statements / 92.99% branches / 97.36% functions /
+96.58% lines**. Required frontend, Python, lint and structural checks passed. Four browser workers,
+zero retries, the sub-1,400 ms failure handoff, at-least-1,500 ms normal splash and strict
+greater-than-12-hour idle boundary remain; no assertion, threshold or deadline was weakened.
+
+One normal-hook commit, `cb17a99424fe1b4d97f0f7345bf3ee1763db1552`, preserves accepted tree
+`b08d423bfd85f92bc6b9fff31a3922cb44fb2a42` and all 162 accepted file identities. Independently reviewed
+PR #1051 produced application squash
+`4ff210e3e4717a615f501ab44f5a981f7b07bd1c`, with that exact tree and sole parent
+`753b60a23963fa27296fa0f64acb781af98b12fb`. The native merge record and real terminal review were
+anchored before advancing the originating comparison ref; the old receipt is historical acceptance,
+not a fabricated fresh receipt on advanced master.
+
+The active `release-reservation-v1` path passed all eight fixed checks and a separate exact-head
+review. PR #1052 produced ledger-only squash
+`a740390dd204e8a3ee0a039adcafe03f1054e894`, appending only version **3.16.21** naming the application
+squash. Builds use the application revision, not the ledger commit. Reservation-v2 remains inactive.
+
+Both architecture rehearsal and dual publication passed. Independent registry, platform, metadata,
+attestation and license checks verified one index in both namespaces:
+`sha256:e7d52cf577347a1ceb985e20bf836c90b7dc29962f179efa6d646981b24ecc4d`.
+The amd64 child is `sha256:6bc57fdc25961cd2b5e8a5dd9bd26b1067b277b9132efa02a702ffe7f314c769`;
+the arm64 child is `sha256:5fd67b449ad5579bfb4085574c1cbacc76b312c3b4eb9ab35836a7c7f9d82ea4`.
+The production reference remains the old namespace; dual publication is not a namespace cutover.
+
+Before rollout, two absent backup-staging host roots were found still mounted as unlinked inodes.
+The separately reviewed and Owner-authorized repair created only those private `0700`,
+UID/GID `10001:10001` roots and rebound the existing 3.16.20 app. A restricted immutable-image helper
+used only `CAP_CHOWN` and the two new-root binds. Independent postconditions verified the other seven
+roots and ACLs, environment bytes, UID, ports and MTU unchanged. The disappearance cause and recovery
+of earlier staging contents are not claimed. No unrelated writer or sensor service was paused.
+
+Native source/target compatibility passed without migration or pending state. Exact plan
+`950a1143305f85c75a2485ca428eb624de2b35cbb29162c7091fd5de5dd2dcd7` received independent review and fresh
+one-use Owner approval. Under the explicitly bounded supervised-call direction, the second call
+succeeded at **2026-11-10 02:35 UTC** and consumed approval once; no third call ran. Native
+`deploy verify` and independent version/runtime inspection confirm **3.16.21**, application revision
+`4ff210e3e4717a615f501ab44f5a981f7b07bd1c`, format **2**, healthy with zero restarts, UID/GID
+`10001:10001`, all nine mount identities/ACLs, port 3003 and MTU 1280. Only `TERRARIUM_IMAGE_REF`
+changed in the environment; the protected preimage and durable journal remain retained.
+
+Fresh read-only reverse-plan attempts against 3.16.20 remain refused by the common-cut final
+revalidation fence at this record. Their exact failing predicate is not reconstructed from the
+finite diagnostic; observed live database/WAL movement is not retroactive causal proof. No source,
+gate or writer state was changed to force a pass. The old immutable image remains retained, but
+**fresh backward compatibility and rollback authority are not established**. Physical Owner/browser
+and hardware acceptance also remain separate. Earlier failed probes, unused expired authority,
+private repair evidence and original source lanes are preserved rather than relabeled successful.
+
+The build reported 22 inherited npm audit findings, including two critical findings; dependency
+maps and the lockfile are unchanged from the accepted base. No automatic dependency fix was applied;
+a separately scoped security assessment remains appropriate. A native specialist permit-cap pause
+also showed distinct patches with identical acknowledgments, suggesting a progress-classification
+false positive; the safeguard stayed intact and supported fresh-input recovery was used. No
+OpenCode, OpenChamber, OMOS, Antigravity, user-config or model-chain change was made.
