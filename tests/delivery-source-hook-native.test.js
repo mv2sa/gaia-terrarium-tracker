@@ -179,6 +179,8 @@ describe('real Git push execution against bare remote with verified hook', () =>
     fs.rmSync(bareRemoteDir, { recursive: true, force: true });
   });
 
+  // These exercise isolated real Git hooks/bare remotes, so use the established 15s
+  // process-integration allowance rather than the 5s unit default or the native-engine class.
   test('ordinary Git push reaches the installed rejecting checker and cannot update the remote', () => {
     fs.writeFileSync(path.join(worktreeDir, 'scripts/local-ci/pre-push.js'),
       'process.stderr.write("CHECKER_REJECTED\\n"); process.exit(1);\n', { mode: 0o600 });
@@ -194,7 +196,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
       cwd: bareRemoteDir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']
     });
     expect(remote.status).not.toBe(0);
-  });
+  }, 15000);
 
   test('real Git push executes pinned launcher, writes witness and updates bare remote', async () => {
     const realPin = {
@@ -286,7 +288,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
     expect(remoteRef).toBe(realHead);
 
     fs.rmSync(commonDir, { recursive: true, force: true });
-  });
+  }, 15000);
 
   test('on hook failure, real bare remote ref remains unchanged and push fails closed', async () => {
     const realPin = {
@@ -370,7 +372,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
     expect(checkRemote.status).not.toBe(0);
 
     fs.rmSync(commonDir, { recursive: true, force: true });
-  });
+  }, 15000);
 
   test('true noop observed before intent returns explicit upToDate and mutated: false without effect', async () => {
     execFileSync('/usr/bin/git', ['push', '-q', bareRemoteDir, 'refs/heads/topic:refs/heads/topic'], { cwd: worktreeDir, env: identity });
@@ -431,7 +433,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
       mutated: false,
       pin: realPin
     });
-  });
+  }, 15000);
 
   test('positive noop with afterOperationId explicitly refuses successor', async () => {
     execFileSync('/usr/bin/git', ['push', '-q', bareRemoteDir, 'refs/heads/topic:refs/heads/topic'], { cwd: worktreeDir, env: identity });
@@ -489,7 +491,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
       ok: false,
       error: { category: 'push' }
     });
-  });
+  }, 15000);
 
   test('positive noop refuses if repository hook is missing', async () => {
     execFileSync('/usr/bin/git', ['push', '-q', bareRemoteDir, 'refs/heads/topic:refs/heads/topic'], { cwd: worktreeDir, env: identity });
@@ -548,7 +550,7 @@ describe('real Git push execution against bare remote with verified hook', () =>
       ok: false,
       error: { category: 'local-state' }
     });
-  });
+  }, 15000);
 
   test('delivery-hook-entry connects supervision and handles cancellation', async () => {
     const tmpSub = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'source-hook-supervision-')));

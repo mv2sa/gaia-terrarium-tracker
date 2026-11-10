@@ -2,6 +2,15 @@
 
 const { runTier1Checks, runTier2Bootstrap, bootstrapCommandsForStages, describeTier1Failure, EXTERNAL_LINT_TOOLS } = require('../scripts/local-ci/preflight');
 
+function readyBrowserResourceObservers() {
+  return {
+    capacity: jest.fn(() => ({ disk: { freeBytes: 16 * 1024 ** 3 }, inodes: { freeInodes: 100000 } })),
+    storage: jest.fn(() => ({ status: 'available', performanceClass: 'solid-state' })),
+    quota: jest.fn(() => ({ visibility: 'mount-options', status: 'within-limit' })),
+    admission: jest.fn(() => ({ status: 'clear' }))
+  };
+}
+
 describe('local-ci preflight', () => {
   describe('runTier1Checks — git history (structure stage only)', () => {
     it('warns on a shallow clone when structure is requested', () => {
@@ -109,13 +118,18 @@ describe('local-ci preflight', () => {
 
     it('passes when the dry-run install location already exists on disk', () => {
       const spawnImpl = () => ({ status: 0, stdout: 'Install location:    /home/user/.cache/ms-playwright/chromium-1228\n' });
-      const { findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl: () => true });
+      const resourceObservers = readyBrowserResourceObservers();
+      const { findings, resourceReadiness } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl,
+        existsSyncImpl: () => true, resourceObservers });
       expect(findings.filter(item => item.stage === 'browser/visual')).toEqual([]);
+      expect(resourceReadiness.status).toBe('ready');
+      for (const observer of Object.values(resourceObservers)) expect(observer).toHaveBeenCalledTimes(1);
     });
 
     it('fails closed when Playwright dry-run reports no install locations', () => {
       const spawnImpl = () => ({ status: 0, stdout: 'Playwright cache status unavailable\n' });
-      const { ok, findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl });
+      const { ok, findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl,
+        resourceObservers: readyBrowserResourceObservers() });
 
       expect(ok).toBe(false);
       expect(findings).toEqual([
@@ -132,7 +146,8 @@ describe('local-ci preflight', () => {
       // Only the reported Playwright cache path is "missing" here — node_modules itself still
       // resolves, so this isolates the browser/visual finding from the unrelated preflight one.
       const existsSyncImpl = target => !target.includes('ms-playwright');
-      const { ok, findings } = runTier1Checks(['visual'], { ...baseDeps, spawnImpl, existsSyncImpl });
+      const { ok, findings } = runTier1Checks(['visual'], { ...baseDeps, spawnImpl, existsSyncImpl,
+        resourceObservers: readyBrowserResourceObservers() });
       expect(ok).toBe(false);
       expect(findings).toEqual([expect.objectContaining({ level: 'error', stage: 'browser/visual', bootstrappable: true })]);
     });
@@ -150,7 +165,8 @@ describe('local-ci preflight', () => {
         ].join('\n')
       });
       const existsSyncImpl = target => !target.includes('ffmpeg-1011');
-      const { ok, findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl });
+      const { ok, findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl,
+        resourceObservers: readyBrowserResourceObservers() });
       expect(ok).toBe(false);
       expect(findings).toHaveLength(1);
       expect(findings[0].message).toContain('missing 1 of 3');
@@ -166,19 +182,22 @@ describe('local-ci preflight', () => {
           'Install location:    /home/user/.cache/ms-playwright/ffmpeg-1011'
         ].join('\n')
       });
-      const { findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl: () => true });
+      const { findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl: () => true,
+        resourceObservers: readyBrowserResourceObservers() });
       expect(findings.filter(item => item.stage === 'browser/visual')).toEqual([]);
     });
 
     it('probes with `npx --no-install` so the verify-only probe can never itself trigger an install', () => {
       const spawnImpl = jest.fn(() => ({ status: 0, stdout: 'Install location:    /home/user/.cache/ms-playwright/chromium-1228\n' }));
-      runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl: () => true });
+      runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl: () => true,
+        resourceObservers: readyBrowserResourceObservers() });
       expect(spawnImpl).toHaveBeenCalledWith('npx', ['--no-install', 'playwright', 'install', '--dry-run', 'chromium'], expect.anything());
     });
 
     it('does not duplicate an error when the dry-run itself cannot run (already covered by node_modules check)', () => {
       const spawnImpl = () => ({ status: 1, stdout: '' });
-      const { findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl: () => true });
+      const { findings } = runTier1Checks(['browser'], { ...baseDeps, spawnImpl, existsSyncImpl: () => true,
+        resourceObservers: readyBrowserResourceObservers() });
       expect(findings.filter(item => item.stage === 'browser/visual')).toEqual([]);
     });
   });

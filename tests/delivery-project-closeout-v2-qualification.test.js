@@ -123,9 +123,18 @@ describe('project-closeout-v2 checker dependency qualification', () => {
     const absentGit = gitAdapter(absentSource.root), presentGit = gitAdapter(presentSource.root);
     const absent = deriveCheckerClosure({ git: absentGit, tree: absentGit.text(['rev-parse', 'HEAD^{tree}']) }).closure;
     const present = deriveCheckerClosure({ git: presentGit, tree: presentGit.text(['rev-parse', 'HEAD^{tree}']) }).closure;
+    const repositoryConfig = path.resolve(__dirname, '../playwright.smoke.config.js');
+    const mirroredConfigs = [absentSource.root, presentSource.root]
+      .map(root => path.join(root, 'playwright.smoke.config.js'));
     expect(absent.optionalConfig).toEqual({ path: '.npmrc', present: false });
     expect(present.optionalConfig).toMatchObject({ path: '.npmrc', present: true, mode: '100644', type: 'blob' });
     expect(present.optionalConfig.oid).toMatch(/^[a-f0-9]{40}$/);
+    for (const mirroredConfig of mirroredConfigs) {
+      expect(fs.readFileSync(mirroredConfig)).toEqual(fs.readFileSync(repositoryConfig));
+      expect(fs.statSync(mirroredConfig).mode & 0o777).toBe(fs.statSync(repositoryConfig).mode & 0o777);
+    }
+    expect(absent.entries.some(entry => entry.path === 'playwright.smoke.config.js')).toBe(true);
+    expect(present.entries.some(entry => entry.path === 'playwright.smoke.config.js')).toBe(true);
     expect(absent.digest).not.toBe(present.digest);
   });
 
@@ -184,6 +193,7 @@ describe('project-closeout-v2 checker dependency qualification', () => {
       const qualification = store.readQualification(store.listQualifications()[0]);
       expect(qualification.sourceCommit).toBe(fixture.sourceCommit);
       expect(qualification.checkerClosure.entries.some(entry => entry.path === 'server.js')).toBe(false);
+      expect(qualification.checkerClosure.entries.some(entry => entry.path === 'playwright.smoke.config.js')).toBe(true);
       expect(qualification.checkerClosure.optionalConfig.present).toBe(true);
       expect(fs.readFileSync(fixture.rootReceiptPath)).toEqual(receiptBefore);
 

@@ -12,6 +12,14 @@ function candidate() {
   return { fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40), comparisonBase: 'c'.repeat(40) };
 }
 
+const isolatedResourceObservers = {
+  capacity: () => ({ disk: { freeBytes: 16 * 1024 ** 3 }, inodes: { freeInodes: 100000 } }),
+  storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+  quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+  admission: () => ({ status: 'clear' }), processObserver: () => ({ status: 'clear' })
+};
+const isolatedLease = () => () => {};
+
 describe('diagnostic snapshot exclusion ownership', () => {
   let root;
   beforeEach(() => {
@@ -34,7 +42,7 @@ describe('diagnostic snapshot exclusion ownership', () => {
     const beforeRun = fs.readFileSync(runPath);
     const events = [];
     const dispos = { cwd: path.join(root, 'snapshot'), verify: jest.fn(() => events.push('verify')), cleanup: jest.fn(() => events.push('cleanup')) };
-    const result = await runCandidateDiagnostic({ cwd: root, mode: 'preflight',
+    const result = await runCandidateDiagnostic({ cwd: root, mode: 'preflight', resourceObservers: isolatedResourceObservers, acquireLease: isolatedLease,
       capture: jest.fn(() => { events.push('capture'); return candidate(); }),
       snapshot: jest.fn(() => dispos),
       run: jest.fn(async ({ registerConsumer }) => {
@@ -61,7 +69,7 @@ describe('diagnostic snapshot exclusion ownership', () => {
     const store = receiptStore(root);
     const existing = store.lock();
     const capture = jest.fn(() => candidate());
-    const result = await runCandidateDiagnostic({ cwd: root, capture,
+    const result = await runCandidateDiagnostic({ cwd: root, capture, resourceObservers: isolatedResourceObservers, acquireLease: isolatedLease,
       snapshot: jest.fn(), run: jest.fn(), evidenceFactory: () => ({ publish: jest.fn() }) });
     expect(capture).not.toHaveBeenCalled();
     expect(result.success).toBe(false);
@@ -87,7 +95,7 @@ describe('diagnostic snapshot exclusion ownership', () => {
       error.cleanupUnknown = true;
       throw error;
     });
-    const result = await runCandidateDiagnostic({ cwd: root, mode: 'preflight',
+    const result = await runCandidateDiagnostic({ cwd: root, mode: 'preflight', resourceObservers: isolatedResourceObservers, acquireLease: isolatedLease,
       capture: () => candidate(), snapshot: () => disposable, run,
       receiptStoreImpl: () => ({ lock: options => { expect(options).toEqual({ reclaim: false }); return unlock; } }),
       evidenceFactory: () => evidence,
@@ -116,7 +124,7 @@ describe('diagnostic snapshot exclusion ownership', () => {
     const unlock = jest.fn(() => events.push('unlock'));
     unlock.registerConsumer = jest.fn(() => () => events.push('consumer-released'));
     const disposable = { cwd: path.join(root, 'snapshot'), verify: jest.fn(), cleanup: jest.fn(() => events.push('cleanup')) };
-    const result = await runCandidateDiagnostic({ cwd: root, mode: 'preflight',
+    const result = await runCandidateDiagnostic({ cwd: root, mode: 'preflight', resourceObservers: isolatedResourceObservers, acquireLease: isolatedLease,
       capture: () => candidate(), snapshot: () => disposable,
       run: async ({ registerConsumer }) => {
         registerConsumer({ pid: process.pid })();

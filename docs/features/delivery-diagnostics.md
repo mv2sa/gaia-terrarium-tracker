@@ -41,6 +41,12 @@ Receipt reuse retains the exact candidate, command-policy, comparison-base, mach
 bounds. The coordinator owns initial/final observations; pre-push supplies an internal outgoing
 validation callback after initial capture, before policy inspection or execution.
 
+Initial receipt verification does not require the OS temporary device to qualify as SSD storage;
+it still checks capacity, inodes and exclusive admission. An exact receipt must pass every freshness
+and identity fence. A cache miss or forced execution requires strict qualified-SSD readiness before
+evidence, full snapshot creation or stages. This preserves normal hook reuse without an environment
+bypass, a new receipt field or permission to run heavy tests on tmpfs or unqualified storage.
+
 An interrupted verification grants no acceptance but preserves the previous receipt bytes. The next
 caller must perform full fresh verification. Detected drift revokes acceptance. Forced replacement or
 a reuse miss durably enters revocation before deleting acceptance or preparing a new execution;
@@ -91,6 +97,46 @@ infrastructure-unknown work, and bind to the run and candidate. Native test deta
 relative file identities and pseudonymous case IDs only, never raw titles, exceptions, fixtures or
 environment values. Bounded case/file projections disclose omitted counts instead of discarding a
 large legitimate failure report. Failed export preserves prior evidence and discloses uncertainty.
+
+Named `native` and `browser` cohorts extend this same readiness coordinator, not a second runner or
+receipt path. The native selection uses its existing source-declared four-file profile and exact
+public-CLI positive. The browser selection uses the existing first-paint/idle six-case boundary
+cohort, frontend prerequisites and four canonical visual commands; it does not claim complete smoke
+execution. Browser native JSON discovery is matched to source declarations before executed outcomes
+are accepted. Existing visual reporters retain the `visual-full` role and their registered inventories.
+No product latency/expiry, browser retry, screenshot tolerance or native operational limit changes.
+
+Complete named inventories never rely on the passive flake ledger's 200-row projection or the broad
+legacy failure summary's disclosed truncation. Duplicate occurrence IDs must not fabricate comparable
+flake identities. Source drift, missing/extra/skipped/unknown cases, omitted positive controls and
+malformed reporter evidence remain failures. Reports retain bounded pseudonymous identities,
+relative source locations, timing/policy observations and original report hashes, not raw test output
+or payloads. Raw browser/Jest reports remain owned temporary inputs and are removed after projection;
+cleanup uncertainty never grants acceptance. The public reproduction command requires replacement
+of its private-scratch placeholder and remains a diagnostic command.
+
+The named browser cohort's Node prerequisite uses an internal registered mode bound to the exact
+sorted preflight-file selection. Native Jest declaration locations and selected-source hashes bind
+report-local occurrence identities, including repeated parameterized names at one declaration.
+Those identities do not establish independent parameter-table cardinality or make legacy duplicate
+flake identities comparable across runs. Native totals, selected files, source stability, locations
+and statuses must agree; complete inventories retain every valid duration. Default preflight and
+unnamed readiness do not implicitly opt into the registered mode.
+
+This mode admits at most 900 retained cases and a 128-KiB report; the ceiling is a safety bound, not
+an expected case count. Consumers enforce the same bound. Honest overflow is nonpassing, explicitly
+incomplete and marked `report-budget`, with omissions disclosed. Other failures retain an allowlisted
+category rather than raw messages, stacks or payloads. Full private summaries may use 144 KiB only
+after validation as registered browser-Node evidence; other records retain their 128-KiB limit.
+The existing aggregate evidence and ready IPC limits remain unchanged. Timing-bearing maximum-size
+report, private Node-failure and complete canonical browser/visual envelopes have separate tests.
+
+Execution coordinators hold shared heavy-run exclusion before capture through confirmed consumer
+and coordinator cleanup. Selected Node execution does not reacquire it. Snapshot construction alone
+checks capacity, storage and integrity without reserving execution; an explicit opaque in-process
+admission is validated when supplied. No ancestry-based ownership, automatic stale reclamation,
+resource queue or host daemon is introduced. Doctor remains inspection-only and reports unknown quota
+or incomplete resource observations honestly; resource refusal also prevents explicit bootstrap.
 
 ## Declared and executed visual comparisons
 

@@ -1,6 +1,7 @@
 'use strict';
 
 const EventEmitter = require('events');
+const { spawn: realSpawn } = require('child_process');
 const {
   BARRIER_LANES,
   WORKER_LANES,
@@ -40,6 +41,16 @@ function deferred() {
     reject(err);
   };
   return dfd;
+}
+
+function syntheticChild(pid = 4321) {
+  const child = new EventEmitter();
+  child.pid = pid;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdout.setEncoding = jest.fn();
+  child.stderr.setEncoding = jest.fn();
+  return child;
 }
 
 describe('local-ci lane-runner', () => {
@@ -643,6 +654,59 @@ describe('local-ci lane-runner', () => {
   });
 
   describe('spawnCommand (real process)', () => {
+    it('preserves the default spawn options shape when no signal is provided', async () => {
+      const command = { id: 'cmd-default-options', run: { cmd: 'node', args: [] } };
+      const child = syntheticChild();
+      const spawnImpl = jest.fn(() => child);
+      const pending = spawnCommand(command, { out: { write: jest.fn(() => true) }, spawnImpl });
+      expect(spawnImpl).toHaveBeenCalledWith('node', [], {
+        cwd: undefined, env: undefined, stdio: ['ignore', 'pipe', 'pipe']
+      });
+      child.emit('close', 0, null);
+      expect(await pending).toMatchObject({ id: command.id, status: 'pass', exitCode: 0, signal: null });
+    });
+
+    it('forwards the exact signal and waits for close after an abort error from a started child', async () => {
+      const command = { id: 'cmd-aborted-started', run: { cmd: 'node', args: [] } };
+      const controller = new AbortController();
+      const child = syntheticChild();
+      const spawnImpl = jest.fn(() => child);
+      let settled = false;
+      const pending = spawnCommand(command, { signal: controller.signal, out: { write: jest.fn(() => true) }, spawnImpl })
+        .then(result => { settled = true; return result; });
+      expect(spawnImpl.mock.calls[0][2].signal).toBe(controller.signal);
+      controller.abort();
+      const abortError = Object.assign(new Error('aborted child'), { name: 'AbortError', code: 'ABORT_ERR' });
+      child.emit('error', abortError);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      child.emit('close', null, 'SIGTERM');
+      const result = await pending;
+      expect(result).toMatchObject({ id: command.id, status: 'error', exitCode: null, signal: 'SIGTERM', error: abortError });
+      expect(settled).toBe(true);
+    });
+
+    it('aborts a tiny real child and resolves only after its close event', async () => {
+      const command = { id: 'cmd-real-abort', run: { cmd: process.execPath, args: ['-e', 'process.stdin.resume()'] } };
+      const controller = new AbortController();
+      let child;
+      let closed;
+      const spawnImpl = (binary, args, options) => {
+        child = realSpawn(binary, args, options);
+        child.once('spawn', () => controller.abort());
+        child.once('close', (code, signal) => { closed = { code, signal }; });
+        return child;
+      };
+      const result = await spawnCommand(command, { signal: controller.signal,
+        out: { write: jest.fn(() => true) }, spawnImpl });
+      expect(controller.signal.aborted).toBe(true);
+      expect(child.pid).toEqual(expect.any(Number));
+      expect(closed).toEqual({ code: null, signal: 'SIGTERM' });
+      expect(child.signalCode).toBe('SIGTERM');
+      expect(result.status).toBe('error');
+      expect(result).toMatchObject({ signal: 'SIGTERM', error: { name: 'AbortError', code: 'ABORT_ERR' } });
+    }, 15000);
+
     it('returns pass with exitCode 0 on exit 0', async () => {
       const command = {
         id: 'cmd-pass',

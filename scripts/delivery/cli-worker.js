@@ -118,9 +118,10 @@ function installWorker(channel = process, dependencies = {}) {
     if (message.type !== 'start' || Object.keys(message).sort().join(',') !== 'action,control,method,options,requestId,type,version'
          || !['validate', 'preflight', 'ready', 'source', 'admin'].includes(message.action) || !message.options || typeof message.options !== 'object'
          || (['validate', 'preflight', 'ready'].includes(message.action) && message.method !== null)
-         || (message.action === 'ready' && Object.keys(message.options).some(key =>
-           !['cwd', 'scratchParent', 'hookDisabled', 'reviewAssertions'].includes(key) ||
-           key === 'hookDisabled' && typeof message.options[key] !== 'boolean'))
+          || (message.action === 'ready' && Object.keys(message.options).some(key =>
+            !['cwd', 'scratchParent', 'hookDisabled', 'reviewAssertions', 'cohort'].includes(key) ||
+            key === 'hookDisabled' && typeof message.options[key] !== 'boolean' ||
+            key === 'cohort' && !['native', 'browser'].includes(message.options[key])))
          || (message.action === 'admin' && message.method !== 'validate')
          || (message.action === 'source' && !['inspect', 'push', 'pr', 'merge', 'status', 'reconcile', 'recoverPush'].includes(message.method))
          || (message.action === 'source' && message.method === 'recoverPush' && !validRecoveryOptions(message.options))) return fail();

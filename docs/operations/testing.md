@@ -14,6 +14,8 @@ The executable local command manifest remains the source of truth for blocking c
 | Bounded flake search | `npm run test:flake-hunt -- --runs=3 --seed=42 <test-files>` | Repeats selected files; any failure stays nonzero; never creates a full receipt |
 | Inspect flake argv | `node scripts/detect-flaky-tests.js --dry-run <test-files>` | No runner spawned; explicit files, limits, config and seed shown |
 | Inspect test hazards | `npm run check:test-hygiene -- <test-files>` | Full strict AST check of explicit files; no automatic code or test deletion |
+| Controlled native cohort | `npm run delivery -- delivery ready --cohort native --scratch-parent /absolute/private/ssd-scratch` | Existing four-file native profile, exact public positive, Babel instrumentation and four-worker policy; diagnostic only |
+| Controlled browser cohort | `npm run delivery -- delivery ready --cohort browser --scratch-parent /absolute/private/ssd-scratch` | Six first-paint/idle cases, frontend prerequisites and all four canonical visual commands; not the complete smoke corpus or a receipt |
 | Complete local acceptance | `npm run ci:all` | Exact snapshot, all blocking commands including browser/visual, final integrity checks and reusable private receipt |
 | Force fresh complete run | `npm run ci:all -- --force` | Invalidates reuse, never bypasses a gate |
 | Schema policy | `npm run check:schema-versions` | Static registry/window check; not live data migration or proof of complete retirement |
@@ -25,6 +27,28 @@ pipeline runs the structure/lint barrier before heavy workers. A failing barrier
 Node/frontend/Python workers; an already running command is allowed to settle and clean up normally.
 Within-stage summaries still run each configured check. No fixed subsecond or ten-second promise is
 made; use actual command durations to diagnose feedback cost.
+
+Shared heavy-run admission belongs to the full, diagnostic and partial-stage coordinators, not the
+selected Node executor. Use `npm run ci:node` or `npm run ci:all` for coordinated Node execution.
+Bare full `npm test` remains an uncoordinated diagnostic execution and does not reserve shared disk
+or establish a full-gate receipt. Snapshot construction alone neither acquires execution ownership
+nor authorizes tests. Unknown cleanup retains coordination ownership; no automatic lease reclamation
+or permission to remove another run's state is provided.
+
+Named cohorts disclose source identity, complete selected case inventories, native report references,
+policy settings and measured durations. Browser discovery and execution must agree; missing, extra,
+skipped, malformed, retried or unknown selected cases refuse success. The configured worker maximum
+is not an observed concurrency count: unknown observations remain explicit. Native cohorts require
+their declared public positive to execute. The public reproduction command contains a scratch-parent
+placeholder that must be replaced with a verified private SSD directory; an inner Node command is
+not a standalone reproduction of the controlled snapshot boundary.
+
+Resource inspection reports available blocks, inodes, nonrotational device observations, quota
+visibility and competing-run uncertainty. Device metadata is not an I/O-throughput or future-latency
+guarantee. Unknown quota is not unlimited quota, and inode estimates excluding Git metadata remain
+lower bounds. Doctor never writes a calibration, lock, temporary directory or configuration. Explicit
+bootstrap cannot run after a resource-admission refusal. A hard-killed owner may leave shared admission
+unknown; no automatic recovery or permission to remove its state is implied.
 
 ## Prerequisites and scratch
 

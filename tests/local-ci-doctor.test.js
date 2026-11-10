@@ -39,7 +39,13 @@ describe('read-only delivery doctor', () => {
     options = { cwd, scratchParent: scratch, fsImpl: io, platform: 'linux', arch: 'x64', env: {},
       resolveGithubCli: jest.fn(() => ({ verify: () => '/usr/bin/gh' })),
       run: jest.fn((_, args) => args.includes('core.hooksPath') ? '.husky/_' : args.includes('-S') ? '["cpython",[3,14],false]' : path.join(cwd, '.git/ex02-toolset')),
-      lookup: jest.fn(() => '/usr/bin/python3'), resolveToolset: jest.fn(() => ({ toolchainDigest: 'private', environment: { SECRET: 'DO_NOT_REPORT' } })) };
+      lookup: jest.fn(() => '/usr/bin/python3'), resolveToolset: jest.fn(() => ({ toolchainDigest: 'private', environment: { SECRET: 'DO_NOT_REPORT' } })),
+      resourceObservers: {
+        capacity: () => ({ disk: { freeBytes: 2 * 1024 ** 3 }, inodes: { freeInodes: 10000 } }),
+        storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+        quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+        admission: () => ({ status: 'clear' })
+      } };
   });
   afterEach(() => { fs.rmSync(cwd, { recursive: true, force: true }); fs.rmSync(scratch, { recursive: true, force: true }); });
   it('reuses the strict resolver with read-only policy and changes no filesystem state', () => {
@@ -52,6 +58,19 @@ describe('read-only delivery doctor', () => {
       expect(JSON.stringify(result)).not.toContain('DO_NOT_REPORT');
       for (const spy of writes) expect(spy).not.toHaveBeenCalled();
     } finally { writes.forEach(spy => spy.mockRestore()); }
+  });
+  it('reports observable capacity separately from unknown storage and quota status', () => {
+    options.resourceObservers = {
+      capacity: () => ({ disk: { freeBytes: 2 * 1024 ** 3 }, inodes: { freeInodes: 10000 } }),
+      storage: () => ({ status: 'unavailable', performanceClass: 'unknown' }),
+      quota: () => ({ visibility: 'unavailable', status: 'unknown' }),
+      admission: () => ({ status: 'clear' })
+    };
+    const report = inspectDoctor(options);
+    expect(report.success).toBe(false);
+    expect(report.checks.find(item => item.id === 'resource-readiness')).toMatchObject({ status: 'conditional',
+      readiness: { status: 'conditional', disk: { status: 'sufficient' }, inodes: { status: 'sufficient' },
+        storage: { performanceClass: 'unknown' }, quota: { status: 'unknown' }, admission: { status: 'clear' } } });
   });
   it('reports independent actionable failures without raw errors, paths or environment values', () => {
     options.platform = 'darwin'; options.env.HUSKY = '0'; options.scratchParent = cwd;

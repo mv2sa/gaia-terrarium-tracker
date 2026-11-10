@@ -9,8 +9,9 @@
 // serial gate's semantics exactly: every command of a stage runs (within-stage full summary)
 // and a failed stage ends its lane. Once any lane has failed, no lane starts another command;
 // commands already running finish normally. Later stages (browser, then visual) run one after
-// another only when every early lane passed. Nothing here signals a child: on an internal runner
-// failure the snapshot executable kills its own process group (see snapshot-runner.js).
+// another only when every early lane passed. No cancellation policy lives here: an explicitly
+// supplied AbortSignal is forwarded to that child, while the snapshot executable remains
+// authoritative for descendant process-group cleanup (see snapshot-runner.js).
 //
 // Results are reported in canonical manifest order, never completion order, so full-gate
 // acceptance compares exactly as it did for the serial runner.
@@ -67,7 +68,7 @@ function pipePrefixed(stream, prefix, out, onError) {
   return () => { if (pending) emit(`${prefix}${pending}\n`); pending = ''; };
 }
 
-function spawnCommand(command, { env, cwd, out, inherit = false, nowImpl = Date.now, spawnImpl = spawn } = {}) {
+function spawnCommand(command, { env, cwd, out, inherit = false, nowImpl = Date.now, spawnImpl = spawn, signal } = {}) {
   return new Promise(resolve => {
     const startedAt = nowImpl();
     let error = null, settled = false, flushers = [];
@@ -81,7 +82,9 @@ function spawnCommand(command, { env, cwd, out, inherit = false, nowImpl = Date.
     };
     let child;
     try {
-      child = spawnImpl(command.run.cmd, command.run.args, { cwd, env, stdio: ['ignore', inherit ? 'inherit' : 'pipe', inherit ? 'inherit' : 'pipe'] });
+      const options = { cwd, env, stdio: ['ignore', inherit ? 'inherit' : 'pipe', inherit ? 'inherit' : 'pipe'] };
+      if (signal !== undefined) options.signal = signal;
+      child = spawnImpl(command.run.cmd, command.run.args, options);
     } catch (spawnError) {
       return finish({ status: 'error', signal: null, error: spawnError });
     }

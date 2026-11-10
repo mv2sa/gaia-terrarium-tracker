@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const { performance } = require('perf_hooks');
 const { captureCandidate, compareCandidate, git } = require('./candidate-inputs');
 const { createCandidateSnapshot, validateScratchParent } = require('./candidate-snapshot');
@@ -10,7 +11,12 @@ const { receiptStore } = require('./gate-receipt');
 const { PREFLIGHT_COMMANDS, PROFILE_COMMAND } = require('./delivery-preflight-profile');
 const { createFailureSummary } = require('./failure-summary');
 const { createDiagnosticEvidence } = require('./diagnostic-evidence');
-const { selectProfile, describeProfile } = require('./delivery-ready-profile');
+const { selectProfile, describeProfile, READY_COHORTS } = require('./delivery-ready-profile');
+const { cohortReproduction, diagnosticReproduction } = require('./diagnostic-report');
+const { BROWSER_NODE_DIAGNOSTIC_MODE, DIAGNOSTIC_MODE_FILES } = require('./native-qualification-profile');
+const BROWSER_NODE_FILES = DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE];
+const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
+  defaultLeasePath } = require('./resource-readiness');
 
 function safeRunId() { return `diagnostic-${Date.now().toString(36)}`; }
 function evidenceFor(cwd, gitImpl) {
@@ -37,7 +43,18 @@ function validReport(report, expectedCommands) {
   return true;
 }
 
-function inspectDiagnosticReport({ report, mode, profile }) {
+function acquireDiagnosticResources({ cwd, scratchParent, resourceObservers, leasePath, acquireLease }) {
+  const target = scratchParent || os.tmpdir();
+  if (scratchParent) validateScratchParent(scratchParent, { cwd, requiredBytes: 0, checkSpace: false });
+  const readiness = assessResourceReadiness({ target, requiredBytes: 0, requiredInodes: 1,
+    headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: resourceObservers, leasePath });
+  assertSnapshotReadiness(readiness);
+  const release = acquireLease({ leasePath, admissionObserver: resourceObservers.admission,
+    processObserver: resourceObservers.processObserver, target });
+  return { readiness, release };
+}
+
+function inspectDiagnosticReport({ report, mode, profile, candidate }) {
   const expected = mode === 'preflight' ? PREFLIGHT_COMMANDS : profile.expectedCommands;
   let status = validReport(report, expected) ? 'completed' : 'infrastructure-unknown';
   let failure = status === 'infrastructure-unknown' ? 'DIAGNOSTIC_REPORT_INVALID' : undefined;
@@ -56,6 +73,30 @@ function inspectDiagnosticReport({ report, mode, profile }) {
       status = 'infrastructure-unknown'; failure = 'DIAGNOSTIC_REPORT_INVALID';
     } else if (!profile.impactAssessed || report.profile.selectedChecksPassed !== true) {
       status = 'failed'; failure = profile.impactAssessed ? 'DIAGNOSTIC_CHECKS_FAILED' : 'DIAGNOSTIC_IMPACT_UNASSESSED';
+    }
+    if (status === 'completed') {
+      let diagnostic;
+      try { diagnostic = require('./failure-summary').safeDiagnosticPayload(report.diagnosticReport); }
+      catch (_) { diagnostic = null; }
+      if (!diagnostic || diagnostic.outcome !== 'passed' || diagnostic.source?.stable !== true) {
+        status = 'infrastructure-unknown'; failure = 'DIAGNOSTIC_REPORT_INVALID';
+      } else if (!diagnostic.execution || diagnostic.execution.coverageProvider !== 'babel' ||
+          diagnostic.execution.maxWorkers !== 4 || diagnostic.execution.coverageEntries !== diagnostic.execution.eligibleSources) {
+        status = 'infrastructure-unknown'; failure = 'DIAGNOSTIC_REPORT_INVALID';
+      } else if (profile.cohort === 'browser' &&
+          (JSON.stringify(profile.selectedTestFiles) !== JSON.stringify(BROWSER_NODE_FILES) ||
+           diagnostic.caseInventory?.mode !== BROWSER_NODE_DIAGNOSTIC_MODE ||
+           JSON.stringify(diagnostic.repro) !== JSON.stringify(diagnosticReproduction(BROWSER_NODE_FILES, BROWSER_NODE_DIAGNOSTIC_MODE)))) {
+        status = 'infrastructure-unknown'; failure = 'DIAGNOSTIC_REPORT_INVALID';
+      } else if (!profile.cohort && diagnostic.caseInventory?.mode !== undefined) {
+        status = 'infrastructure-unknown'; failure = 'DIAGNOSTIC_REPORT_INVALID';
+      } else if (profile.cohort === 'native' && (diagnostic.native?.mode !== 'diagnostic-native-cohort-v1' ||
+          diagnostic.native.criticalPositive?.status !== 'passed')) {
+        status = 'failed'; failure = 'DIAGNOSTIC_CHECKS_FAILED';
+      } else if (profile.cohort === 'browser' && !require('./delivery-ready-profile').validateBrowserCohortReport(
+        report.cohortReport, { profile, candidateTree: candidate?.candidateTree })) {
+        status = 'infrastructure-unknown'; failure = 'DIAGNOSTIC_REPORT_INVALID';
+      }
     }
   }
   return { status, failure };
@@ -93,12 +134,44 @@ async function finalizeDiagnosticSnapshot({ mode, disposable, candidate, capture
   return { disposable, failure, status, cleanupUnknown, recaptured };
 }
 
+function diagnosticResult({ passed, mode, signal, failure, cleanupUnknown, evidenceError, evidenceId,
+  failureSummary, profile, report, resourceReadiness, timings, candidate }) {
+  // Keep the full diagnostic in private failure evidence, but transport it once.
+  const publicSummary = mode === 'ready' && report?.diagnosticReport && failureSummary
+    ? Object.fromEntries(Object.entries(failureSummary).filter(([key]) => key !== 'diagnostic')) : failureSummary;
+  return {
+    success: passed,
+    ...(candidate?.candidateTree ? { candidateTree: candidate.candidateTree } : {}),
+    fullRun: false,
+    receiptPublished: false,
+    authority: false,
+    fullGateRequired: true,
+    mode,
+    selectedCoverageOnly: true,
+    ...(signal.aborted ? { error: mode === 'preflight' ? 'PREFLIGHT_CANCELLED' : 'READY_CANCELLED' } : failure ? { error: failure } : {}),
+    ...(cleanupUnknown ? { cleanupUnknown: true } : {}),
+    ...(evidenceError ? { evidenceState: 'unknown' } : {}),
+    ...(evidenceId ? { evidenceId } : {}),
+    ...(publicSummary ? { failureSummary: publicSummary } : {}),
+    ...(profile ? { profile: describeProfile(profile, profile.impactAssessed && report?.profile?.selectedChecksPassed === true) } : {}),
+    ...(profile?.cohort ? { reproduction: cohortReproduction(profile.cohort) } : {}),
+    ...(mode === 'ready' && report?.diagnosticReport ? { diagnosticReport: report.diagnosticReport } : {}),
+    ...(report?.cohortReport ? { cohortReport: report.cohortReport } : {}),
+    ...(resourceReadiness ? { resourceReadiness } : {}),
+    timings
+  };
+}
+
 async function runCandidateDiagnostic({ mode = 'preflight', cwd = process.cwd(), env = process.env, scratchParent, signal,
   capture = captureCandidate, snapshot = createCandidateSnapshot, run = runSnapshotProcess,
   receiptStoreImpl = receiptStore, evidenceFactory = evidenceFor, gitImpl = git,
+  cohort,
+  resourceObservers = {}, leasePath = defaultLeasePath(), acquireLease = acquireHeavyRunLease,
   now = () => performance.now() } = {}) {
   if (!['preflight', 'ready'].includes(mode)) throw new Error('INVALID_DIAGNOSTIC_MODE');
+  if (cohort !== undefined && (mode !== 'ready' || !READY_COHORTS.includes(cohort))) throw new Error('READY_COHORT_INVALID');
   let unlock, disposable, candidate, report, failure, profile, cleanupUnknown = false, recaptured = false;
+  let releaseHeavyLease, resourceReadiness = null;
   let consumerRegistered = 0, consumerReleased = 0;
   const controller = new AbortController();
   const interrupt = () => controller.abort();
@@ -120,14 +193,18 @@ async function runCandidateDiagnostic({ mode = 'preflight', cwd = process.cwd(),
   try {
     check();
     cwd = fs.realpathSync(cwd);
-    if (scratchParent) validateScratchParent(scratchParent, { cwd, requiredBytes: 0 });
+    const resources = acquireDiagnosticResources({ cwd, scratchParent, resourceObservers, leasePath, acquireLease });
+    resourceReadiness = resources.readiness;
+    releaseHeavyLease = resources.release;
     // Exclusion is acquired before source capture. Never reclaim, read, publish,
     // invalidate, or record a receipt through this diagnostic lane.
     unlock = receiptStoreImpl(cwd).lock({ reclaim: false });
     candidate = await phase('capture', () => capture({ cwd, env }));
-    if (mode === 'ready') profile = selectProfile({ cwd, candidate, gitImpl });
+    if (mode === 'ready') profile = selectProfile({ cwd, candidate, gitImpl, cohort });
     check();
-    disposable = await phase('snapshot', () => snapshot({ cwd, candidate, scratchParent }));
+    disposable = await phase('snapshot', () => snapshot({ cwd, candidate, scratchParent, resourceObservers,
+      admission: releaseHeavyLease.admission }));
+    resourceReadiness = disposable.resourceReadiness || resourceReadiness;
     await phase('verify-before', () => disposable.verify());
     check();
     const snapshotMode = mode === 'preflight' ? 'delivery-preflight' : 'delivery-ready';
@@ -147,13 +224,13 @@ async function runCandidateDiagnostic({ mode = 'preflight', cwd = process.cwd(),
         };
       };
       report = await phase('execute', () => run({ cwd: disposable.cwd, origin: cwd, candidate, signal,
-        mode: snapshotMode, registerConsumer, profile }));
+        mode: snapshotMode, registerConsumer, profile, cohort: profile?.cohort }));
       if (run !== runSnapshotProcess && (consumerRegistered === 0 || consumerReleased !== consumerRegistered)) {
         cleanupUnknown = true;
         status = 'retention-unknown';
         failure = 'DIAGNOSTIC_CONSUMER_OWNERSHIP_UNCONFIRMED';
       }
-      if (!cleanupUnknown) ({ status, failure } = inspectDiagnosticReport({ report, mode, profile }));
+      if (!cleanupUnknown) ({ status, failure } = inspectDiagnosticReport({ report, mode, profile, candidate }));
     } catch (error) {
       if (error?.cleanupUnknown === true) {
         cleanupUnknown = true;
@@ -212,25 +289,15 @@ async function runCandidateDiagnostic({ mode = 'preflight', cwd = process.cwd(),
       }
     }
   }
+  if (releaseHeavyLease && !cleanupUnknown) {
+    try { releaseHeavyLease(); releaseHeavyLease = null; }
+    catch (_) { cleanupUnknown = true; evidenceError = true; failure = 'DIAGNOSTIC_RESOURCE_LEASE_CLEANUP_UNKNOWN'; }
+  }
   externalSignal?.removeEventListener('abort', interrupt);
   process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', interrupt);
   const passed = status === 'completed' && !failure && !evidenceError && !cleanupUnknown && !signal.aborted;
-  return {
-    success: passed,
-    fullRun: false,
-    receiptPublished: false,
-    authority: false,
-    fullGateRequired: true,
-    mode,
-    selectedCoverageOnly: true,
-    ...(signal.aborted ? { error: mode === 'preflight' ? 'PREFLIGHT_CANCELLED' : 'READY_CANCELLED' } : failure ? { error: failure } : {}),
-    ...(cleanupUnknown ? { cleanupUnknown: true } : {}),
-    ...(evidenceError ? { evidenceState: 'unknown' } : {}),
-    ...(evidenceId ? { evidenceId } : {}),
-    ...(failureSummary ? { failureSummary } : {}),
-    ...(profile ? { profile: describeProfile(profile, profile.impactAssessed && report?.profile?.selectedChecksPassed === true) } : {}),
-    timings
-  };
+  return diagnosticResult({ passed, mode, signal, failure, cleanupUnknown, evidenceError, evidenceId,
+    failureSummary, profile, report, resourceReadiness, timings, candidate });
 }
 
 function runDeliveryPreflight(options = {}) { return runCandidateDiagnostic({ ...options, mode: 'preflight' }); }

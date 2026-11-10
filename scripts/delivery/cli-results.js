@@ -3,6 +3,7 @@
 const path = require('path');
 const { projectAllocationStatus } = require('./source-allocation-guard');
 const { failureDiagnosticProperty, projectFailureDiagnostic } = require('./failure-diagnostic');
+const { resourceReadinessSummary } = require('../local-ci/resource-readiness');
 
 const SOURCE_CATEGORIES = new Set(['argument', 'local-state', 'remote', 'receipt', 'head', 'base', 'tree', 'review',
   'checks-unknown', 'checks-pending', 'checks-failed', 'protection', 'push', 'pr', 'merge', 'concurrent']);
@@ -33,6 +34,7 @@ const READY_ERRORS = new Set([
   'READY_CANDIDATE_BINDING_INVALID', 'READY_CHANGED_PATH_INVALID', 'READY_TEST_SELECTION_LIMIT',
   'READY_DIAGNOSTIC_REPORT_SLOT_OCCUPIED', 'READY_BINDING_INVALID', 'READY_DIAGNOSTIC_REPORT_UNSAFE',
   'READY_DIAGNOSTIC_REPORT_CHANGED', 'READY_DIAGNOSTIC_REPORT_INVALID', 'READY_SNAPSHOT_DRIFT',
+  'READY_COHORT_INVALID',
   'READY_CANCELLED', 'READY_FAILED', 'DIAGNOSTIC_EVIDENCE_LOCATION_UNKNOWN', 'DIAGNOSTIC_REPORT_INVALID',
   'DIAGNOSTIC_CHECKS_FAILED', 'DIAGNOSTIC_RESULTS_INCOMPLETE', 'DIAGNOSTIC_IMPACT_UNASSESSED',
   'DIAGNOSTIC_ORIGIN_DRIFT', 'DIAGNOSTIC_CLEANUP_UNKNOWN', 'DIAGNOSTIC_CANCELLED',
@@ -57,6 +59,8 @@ function preflightResult(result) {
   const diagnostic = { fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
     fullGateRequired: true, mode: 'preflight' };
   const flagsValid = Object.entries(diagnostic).every(([key, value]) => result?.[key] === value);
+  const resourceReadiness = result?.resourceReadiness === undefined ? undefined : resourceReadinessSummary(result.resourceReadiness);
+  const resourceValid = result?.resourceReadiness === undefined || resourceReadiness !== null;
   const timings = [];
   const seen = new Set();
   let timingsValid = Array.isArray(result?.timings) && result.timings.length <= PREFLIGHT_PHASES.size;
@@ -73,11 +77,12 @@ function preflightResult(result) {
   const summary = result?.failureSummary === undefined ? undefined
     : projectFailureSummary(result.failureSummary, [expected.PROFILE_COMMAND.id], expected.PREFLIGHT_TEST_FILES);
   const evidenceValid = result?.evidenceId === undefined || /^[a-f0-9]{64}$/.test(result.evidenceId);
-  const ok = result?.success === true && flagsValid && timingsValid && evidenceValid &&
+  const ok = result?.success === true && flagsValid && timingsValid && evidenceValid && resourceValid &&
     (result?.failureSummary === undefined || summary !== null) && !Object.hasOwn(result, 'error') &&
     result.cleanupUnknown !== true && result.evidenceState !== 'unknown';
   return { ok, ...(!ok ? { code: PREFLIGHT_ERRORS.has(result?.error) || READY_ERRORS.has(result?.error) ? result.error : 'DELIVERY_OPERATION_REFUSED' } : {}),
     ...diagnostic, ...(timingsValid ? { timings } : {}), ...(summary ? { failureSummary: summary } : {}),
+    ...(resourceReadiness ? { resourceReadiness } : {}),
     ...(result?.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
     ...(result?.evidenceState === 'unknown' ? { evidenceState: 'unknown' } : {}),
     ...(evidenceValid && result?.evidenceId ? { evidenceId: result.evidenceId } : {}) };
@@ -448,9 +453,11 @@ function releasePreviewResult(result) {
 
 function readyProfile(result) {
   const profile = result?.profile;
-  if (!isRecord(profile) || Object.keys(profile).sort().join(',') !==
-      'categories,fullGateRequired,impactAssessed,name,omittedStages,ready,selectedChecksPassed,selectedCommandIds,selectedTestFiles' ||
+  const expectedKeys = ['categories', 'fullGateRequired', 'impactAssessed', 'name', 'omittedStages', 'ready',
+    'selectedChecksPassed', 'selectedCommandIds', 'selectedTestFiles', ...(profile?.cohort === undefined ? [] : ['cohort'])];
+  if (!isRecord(profile) || Object.keys(profile).sort().join(',') !== expectedKeys.sort().join(',') ||
       !READY_PROFILES.has(profile.name) || typeof profile.impactAssessed !== 'boolean' ||
+      profile.cohort !== undefined && !['native', 'browser'].includes(profile.cohort) ||
       profile.fullGateRequired !== true || profile.ready !== false || typeof profile.selectedChecksPassed !== 'boolean' ||
       !Array.isArray(profile.categories) || profile.categories.length > READY_CATEGORIES.size ||
       profile.categories.some(value => !READY_CATEGORIES.has(value)) || new Set(profile.categories).size !== profile.categories.length ||
@@ -464,16 +471,25 @@ function readyProfile(result) {
       profile.omittedStages.some(value => !READY_STAGES.has(value)) || new Set(profile.omittedStages).size !== profile.omittedStages.length) return null;
   const knownCommands = new Set(require('../local-ci/command-manifest').ALL_STAGE_COMMANDS.map(command => command.id));
   knownCommands.add('delivery-ready-node');
+  if (profile.cohort === 'browser') knownCommands.add(require('../local-ci/browser-cohort').command.id);
   if (profile.selectedCommandIds.some(id => !knownCommands.has(id))) return null;
   const { PREFLIGHT_TEST_FILES } = require('../local-ci/delivery-preflight-profile');
-  if (PREFLIGHT_TEST_FILES.some(file => !profile.selectedTestFiles.includes(file))) return null;
+  if (profile.cohort === 'native') {
+    const { DIAGNOSTIC_MODE_FILES } = require('../local-ci/native-qualification-profile');
+    if (JSON.stringify(profile.selectedTestFiles) !== JSON.stringify(DIAGNOSTIC_MODE_FILES['diagnostic-native-cohort-v1'])) return null;
+  } else if (profile.cohort === 'browser') {
+    const { BROWSER_NODE_DIAGNOSTIC_MODE, DIAGNOSTIC_MODE_FILES } = require('../local-ci/native-qualification-profile');
+    const BROWSER_NODE_FILES = DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE];
+    if (JSON.stringify(profile.selectedTestFiles) !== JSON.stringify(BROWSER_NODE_FILES)) return null;
+  } else if (PREFLIGHT_TEST_FILES.some(file => !profile.selectedTestFiles.includes(file))) return null;
   return { name: profile.name, impactAssessed: profile.impactAssessed, categories: [...profile.categories],
+    ...(profile.cohort ? { cohort: profile.cohort } : {}),
     selectedTestFiles: [...profile.selectedTestFiles], selectedCommandIds: [...profile.selectedCommandIds],
     omittedStages: [...profile.omittedStages], fullGateRequired: true, ready: false,
     selectedChecksPassed: profile.selectedChecksPassed };
 }
 
-function projectFailureSummary(summary, expectedIds, readyFiles) {
+function projectFailureSummary(summary, expectedIds, readyFiles, nativeMode) {
   if (!isRecord(summary) || Object.keys(summary).sort().join(',') !==
       'artifactIds,candidate,cleanupCertain,commands,failed,failedCount,notStarted,notStartedCount,outcome,runId,version' &&
       Object.keys(summary).sort().join(',') !==
@@ -493,8 +509,10 @@ function projectFailureSummary(summary, expectedIds, readyFiles) {
   const definitions = new Map(commandManifest.ALL_STAGE_COMMANDS.map(command => [command.id, command]));
   const preflight = require('../local-ci/delivery-preflight-profile').PROFILE_COMMAND;
   definitions.set(preflight.id, preflight);
+  const browser = require('../local-ci/browser-cohort').command;
+  definitions.set(browser.id, browser);
   if (readyFiles) {
-    const dynamic = require('../local-ci/delivery-ready-profile').nodeCommand(readyFiles);
+      const dynamic = require('../local-ci/delivery-ready-profile').nodeCommand(readyFiles, nativeMode);
     definitions.set(dynamic.id, dynamic);
   }
   for (const row of summary.commands) {
@@ -532,10 +550,11 @@ function projectFailureSummary(summary, expectedIds, readyFiles) {
       const selected = new Set(readyFiles);
       if (diagnostic.failedFiles.some(file => !selected.has(file))) return null;
       if (diagnostic.repro) {
-        const match = /^require\('\.\/scripts\/local-ci\/node-tests'\)\.runInstrumentedDiagnostic\(\{rootDir:process\.cwd\(\),files:(\[[\s\S]*\])\}\)\.then\(r=>\{process\.exitCode=r\.exitCode\},\(\)=>\{process\.exitCode=2\}\)$/.exec(diagnostic.repro.args[1]);
-        let files;
-        try { files = match && JSON.parse(match[1]); } catch (_) { return null; }
+        const match = /^require\('\.\/scripts\/local-ci\/node-tests'\)\.runInstrumentedDiagnostic\(\{rootDir:process\.cwd\(\),files:(\[[\s\S]*?\])(?:,nativeMode:("[a-z0-9-]+"))?\}\)\.then\(r=>\{process\.exitCode=r\.exitCode\},\(\)=>\{process\.exitCode=2\}\)$/.exec(diagnostic.repro.args[1]);
+        let files, reproNativeMode;
+        try { files = match && JSON.parse(match[1]); if (match?.[2]) reproNativeMode = JSON.parse(match[2]); } catch (_) { return null; }
         if (!Array.isArray(files) || files.some(file => !selected.has(file))) return null;
+        if (nativeMode !== reproNativeMode) return null;
       }
     }
   }
@@ -595,15 +614,19 @@ function projectGateStatusFailureSummary(summary, knownIds) {
 function readyResult(result) {
   const fixed = { mode: 'ready', ready: false, authority: false, fullRun: false,
     receiptPublished: false, fullGateRequired: true, selectedCoverageOnly: true };
+  const resourceReadiness = result?.resourceReadiness === undefined ? undefined : resourceReadinessSummary(result.resourceReadiness);
   const refusal = code => ({ ok: false, success: false, code: READY_ERRORS.has(code) ? code : 'DELIVERY_OPERATION_REFUSED',
     ...fixed, ...(result?.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
-    ...(result?.evidenceState === 'unknown' ? { evidenceState: 'unknown' } : {}) });
+    ...(result?.evidenceState === 'unknown' ? { evidenceState: 'unknown' } : {}),
+    ...(resourceReadiness ? { resourceReadiness } : {}) });
   const allowedFields = ['ok', 'success', 'fullRun', 'receiptPublished', 'authority', 'fullGateRequired', 'mode',
-    'selectedCoverageOnly', 'error', 'cleanupUnknown', 'evidenceState', 'evidenceId', 'failureSummary', 'profile', 'timings'];
+    'selectedCoverageOnly', 'error', 'cleanupUnknown', 'evidenceState', 'evidenceId', 'failureSummary', 'profile', 'timings', 'resourceReadiness',
+    'diagnosticReport', 'cohortReport', 'reproduction', 'candidateTree'];
   if (!isRecord(result) || result.mode !== 'ready' || result.ok !== (result.success === true) ||
       Object.keys(result).some(key => !allowedFields.includes(key)) ||
       result.fullRun !== false || result.receiptPublished !== false || result.authority !== false ||
-      result.fullGateRequired !== true || result.selectedCoverageOnly !== true) return refusal();
+      result.fullGateRequired !== true || result.selectedCoverageOnly !== true ||
+      result.resourceReadiness !== undefined && !resourceReadiness) return refusal();
   const timings = [];
   const phases = new Set(['capture', 'snapshot', 'verify-before', 'execute', 'verify-after', 'recapture', 'cleanup']);
   if (!Array.isArray(result.timings) || result.timings.length > phases.size) return refusal();
@@ -615,8 +638,14 @@ function readyResult(result) {
   }
   const profile = result.profile === undefined ? undefined : readyProfile(result);
   if (result.profile !== undefined && !profile) return refusal(result.error);
+  let reproduction;
+  if (profile?.cohort) {
+    reproduction = require('../local-ci/diagnostic-report').cohortReproduction(profile.cohort);
+    if (result.reproduction !== undefined && JSON.stringify(result.reproduction) !== JSON.stringify(reproduction)) return refusal(result.error);
+  } else if (result.reproduction !== undefined) return refusal(result.error);
   if (result.success === true && (!profile || profile.impactAssessed !== true || profile.selectedChecksPassed !== true ||
-      result.error !== undefined || result.cleanupUnknown === true || result.evidenceState !== undefined)) return refusal(result.error);
+      result.error !== undefined || result.cleanupUnknown === true || result.evidenceState !== undefined ||
+      resourceReadiness?.status === 'blocked')) return refusal(result.error);
   if (result.cleanupUnknown !== undefined && typeof result.cleanupUnknown !== 'boolean') return refusal(result.error);
   if (result.evidenceState !== undefined && result.evidenceState !== 'unknown') return refusal(result.error);
   if (result.evidenceId !== undefined && !/^[a-f0-9]{64}$/.test(result.evidenceId)) return refusal(result.error);
@@ -625,15 +654,60 @@ function readyResult(result) {
   let failureSummary;
   if (result.failureSummary !== undefined) {
     const expectedIds = profile?.selectedCommandIds;
-    failureSummary = projectFailureSummary(result.failureSummary, expectedIds, profile?.selectedTestFiles);
+    const diagnosticMode = profile?.cohort === 'native' ? require('../local-ci/delivery-ready-profile').NATIVE_COHORT_MODE
+      : profile?.cohort === 'browser' ? require('../local-ci/native-qualification-profile').BROWSER_NODE_DIAGNOSTIC_MODE : undefined;
+    failureSummary = projectFailureSummary(result.failureSummary, expectedIds, profile?.selectedTestFiles, diagnosticMode);
     if (!failureSummary) return refusal(error);
   }
+  const candidateTree = result.candidateTree ?? failureSummary?.candidate?.candidateTree;
+  if (candidateTree !== undefined && !isRevision(candidateTree) ||
+      result.candidateTree !== undefined && failureSummary && result.candidateTree !== failureSummary.candidate.candidateTree ||
+      result.success === true && !isRevision(candidateTree)) return refusal(error);
+  let diagnosticReport;
+  if (result.diagnosticReport !== undefined) {
+    try { diagnosticReport = require('../local-ci/failure-summary').safeDiagnosticPayload(result.diagnosticReport); }
+    catch (_) { return refusal(error); }
+    if (profile?.cohort === 'browser') {
+      const { BROWSER_NODE_DIAGNOSTIC_MODE, DIAGNOSTIC_MODE_FILES } = require('../local-ci/native-qualification-profile');
+      const BROWSER_NODE_FILES = DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE];
+      const expectedRepro = require('../local-ci/diagnostic-report').diagnosticReproduction(
+        BROWSER_NODE_FILES, BROWSER_NODE_DIAGNOSTIC_MODE);
+      if (JSON.stringify(profile.selectedTestFiles) !== JSON.stringify(BROWSER_NODE_FILES) ||
+          diagnosticReport.caseInventory?.mode !== BROWSER_NODE_DIAGNOSTIC_MODE ||
+          JSON.stringify(diagnosticReport.repro) !== JSON.stringify(expectedRepro)) return refusal(error);
+    } else if (diagnosticReport.caseInventory?.mode !== undefined) return refusal(error);
+    if (result.success === true && (diagnosticReport.outcome !== 'passed' || diagnosticReport.source?.stable !== true)) return refusal(error);
+  }
+  if (result.success === true && (!diagnosticReport || diagnosticReport.caseInventory?.complete !== true ||
+      diagnosticReport.execution?.coverageProvider !== 'babel' || diagnosticReport.execution.maxWorkers !== 4 ||
+      diagnosticReport.execution.coverageEntries !== diagnosticReport.execution.eligibleSources)) return refusal(error);
+  let cohortReport;
+  if (result.cohortReport !== undefined) {
+    if (profile?.cohort !== 'browser') return refusal(error);
+    try {
+      const { validateBrowserCohortReport } = require('../local-ci/delivery-ready-profile');
+      const manifest = require('../local-ci/command-manifest');
+      const trustedCommands = manifest.ALL_STAGE_COMMANDS.filter(command => profile.selectedCommandIds.includes(command.id));
+      cohortReport = validateBrowserCohortReport(result.cohortReport, {
+        profile: { trustedCommands }, candidateTree
+      });
+    } catch (_) { cohortReport = null; }
+    if (!cohortReport || result.success === true && (!cohortReport.completeInventory || !cohortReport.passed)) return refusal(error);
+  } else if (profile?.cohort === 'browser') return refusal(error);
+  if (result.success === true && profile?.cohort === 'native' &&
+      (!diagnosticReport || diagnosticReport.outcome !== 'passed' || diagnosticReport.source?.stable !== true ||
+       diagnosticReport.caseInventory?.complete !== true || diagnosticReport.native?.mode !== 'diagnostic-native-cohort-v1' ||
+       diagnosticReport.native.criticalPositive?.status !== 'passed')) return refusal(error);
   if (profile && failureSummary && failureSummary.commands.length !== profile.selectedCommandIds.length) return refusal(error);
   return { ok: result.success === true, success: result.success === true, ...fixed,
+    ...(candidateTree ? { candidateTree } : {}),
     ...(error ? { error } : {}), ...(result.cleanupUnknown === true ? { cleanupUnknown: true } : {}),
     ...(result.evidenceState === 'unknown' ? { evidenceState: 'unknown' } : {}),
     ...(result.evidenceId ? { evidenceId: result.evidenceId } : {}),
-    ...(failureSummary ? { failureSummary } : {}), ...(profile ? { profile } : {}), timings };
+    ...(failureSummary ? { failureSummary } : {}), ...(profile ? { profile } : {}),
+    ...(diagnosticReport ? { diagnosticReport } : {}), ...(cohortReport ? { cohortReport } : {}),
+    ...(reproduction ? { reproduction } : {}),
+    ...(resourceReadiness ? { resourceReadiness } : {}), timings };
 }
 
 function safeAcceptanceIdentity(value) {

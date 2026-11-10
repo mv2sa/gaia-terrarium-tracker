@@ -7,15 +7,29 @@ const { selectProfile, describeProfile } = require('../scripts/local-ci/delivery
 const { executeDeliveryReady } = require('../scripts/local-ci/delivery-ready-profile');
 const { runLanes } = require('../scripts/local-ci/lane-runner');
 const { runDeliveryReady: runReady } = require('../scripts/local-ci/delivery-ready');
+const { DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE } = require('../scripts/local-ci/native-qualification-profile');
+const { safeTestReport, diagnosticReproduction } = require('../scripts/local-ci/diagnostic-report');
 
 // These tests isolate diagnostic coordination. Native prerequisite refusal and
 // public worker composition are exercised by delivery-public-readiness.test.js.
 function runDeliveryReady(options) {
   return runReady({ ...options, validateHookReadinessImpl: () => ({ verified: true }),
-    resolveGithubCliImpl: () => ({ verify: () => {} }) });
+    resolveGithubCliImpl: () => ({ verify: () => {} }), resourceObservers: options.resourceObservers || {
+      capacity: () => ({ disk: { freeBytes: 16 * 1024 ** 3 }, inodes: { freeInodes: 100000 } }),
+      storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+      quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+      admission: () => ({ status: 'clear' }), processObserver: () => ({ status: 'clear' })
+    }, acquireLease: options.acquireLease || (() => jest.fn()) });
 }
 
 const pinned = { fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40), comparisonBase: 'c'.repeat(40) };
+
+function nodeReport(files) {
+  return safeTestReport({ parsed: { testCases: files.map(file => ({ testId: `${file}::fixture`, status: 'passed' })) },
+    files, outcome: 'passed', exitCode: 0, signal: null, repro: diagnosticReproduction(files),
+    sourceIdentity: 'd'.repeat(64), sourceStable: true, execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null,
+      seed: 42, eligibleSources: 1, coverageEntries: 1, inventorySha256: 'e'.repeat(64) } });
+}
 
 describe('delivery-ready bounded profile selection', () => {
   test.each(['scripts/delivery/cli.js', 'public/index.css', 'vision/profile.py'])('places selected diagnostics after the complete cheap barrier for %s', file => {
@@ -40,6 +54,51 @@ describe('delivery-ready bounded profile selection', () => {
     expect(profile.selectedTestFiles).toContain('tests/delivery-change-impact.test.js');
     expect(profile.fullGateRequired).toBe(true);
     expect(profile.readyAdvisory).toBe(true);
+  });
+
+  test('registered native cohort uses only the exact existing four-file native profile and remains non-authorizing', () => {
+    const profile = selectProfile({ cwd: '/repo', candidate: pinned, cohort: 'native', gitImpl: () => 'tests/other.test.js\0' });
+    expect(profile.cohort).toBe('native');
+    expect(profile.selectedTestFiles).toEqual(require('../scripts/local-ci/native-qualification-profile').DIAGNOSTIC_MODE_FILES['diagnostic-native-cohort-v1']);
+    const node = profile.trustedCommands.find(command => command.id === 'delivery-ready-node');
+    expect(node.run.args[1]).toContain(`nativeMode:"diagnostic-native-cohort-v1"`);
+    expect(profile.fullGateRequired).toBe(true);
+    expect(profile.trustedCommands.some(command => command.id === 'test')).toBe(false);
+  });
+
+  test('browser cohort selects the bounded browser command and all existing canonical visual contracts', () => {
+    const profile = selectProfile({ cwd: '/repo', candidate: pinned, cohort: 'browser', gitImpl: () => 'tests/smoke/login.spec.js\0' });
+    expect(profile.cohort).toBe('browser');
+    expect(profile.selectedCommandIds).toEqual(expect.arrayContaining([
+      'delivery-ready-browser',
+      'test-visual', 'test-arcadia-visual', 'test-evergreen-visual', 'test-settings-visual'
+    ]));
+    expect(profile.trustedCommands.filter(command => command.stage === 'visual').map(command => command.id)).toEqual([
+      'test-visual', 'test-arcadia-visual', 'test-evergreen-visual', 'test-settings-visual'
+    ]);
+    expect(profile.selectedCommandIds).not.toContain('test-smoke');
+    expect(profile.selectedTestFiles).toEqual([...require('../scripts/local-ci/delivery-preflight-profile').PREFLIGHT_TEST_FILES].sort());
+  });
+
+  test('the known static pin catalog is tooling, without treating arbitrary pilot implementation as assessed', () => {
+    const catalog = selectProfile({ cwd: '/repo', candidate: pinned,
+      gitImpl: () => 'tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data.js\0' });
+    expect(catalog).toMatchObject({ profile: 'delivery', impactAssessed: true, fullGateRequired: true });
+    const engine = selectProfile({ cwd: '/repo', candidate: pinned,
+      gitImpl: () => 'tools/blue-whale/bw-c20-durable-admission/pilot-ledger.js\0' });
+    expect(engine.impactAssessed).toBe(false);
+    const reporter = selectProfile({ cwd: '/repo', candidate: pinned, gitImpl: () => 'tests/visual-comparison-reporter.js\0' });
+    expect(reporter).toMatchObject({ profile: 'delivery', impactAssessed: true, fullGateRequired: true });
+  });
+
+  test('explicit cohorts keep their declared selection and disclose unrelated omitted stages', () => {
+    const native = selectProfile({ cwd: '/repo', candidate: pinned, cohort: 'native',
+      gitImpl: () => 'public/index.css\0vision/profile.py\0' });
+    expect(native.stages).toEqual(['structure', 'lint', 'node']);
+    expect(native.omittedStages).toEqual(['frontend', 'python', 'browser', 'visual']);
+    const browser = selectProfile({ cwd: '/repo', candidate: pinned, cohort: 'browser', gitImpl: () => 'vision/profile.py\0' });
+    expect(browser.omittedStages).toContain('python');
+    expect(browser.fullGateRequired).toBe(true);
   });
 
   test('profile selection is closed for Python/docs and marks unmapped production impact unassessed', () => {
@@ -75,7 +134,7 @@ describe('delivery-ready bounded profile selection', () => {
       return {
         commands: profile.expectedCommands,
         results: profile.trustedCommands.map(command => ({ id: command.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 })),
-        profile: describeProfile(profile, true)
+        profile: describeProfile(profile, true), diagnosticReport: nodeReport(profile.selectedTestFiles)
       };
     });
     const result = await runDeliveryReady({ cwd: process.cwd(), env: {}, capture, snapshot, run,
@@ -94,6 +153,38 @@ describe('delivery-ready bounded profile selection', () => {
     expect(events).toContain('cleanup');
     expect(events.at(-1)).toBe('unlock');
     expect(result).not.toHaveProperty('commands');
+  });
+
+  test('native cohort passes the current fixed profile and exact critical positive through delivery ready without authority', async () => {
+    const nativeMode = 'diagnostic-native-cohort-v1';
+    const files = DIAGNOSTIC_MODE_FILES[nativeMode];
+    const positive = DIAGNOSTIC_MODE_CRITICAL_POSITIVE[nativeMode];
+    const parsed = { testCases: files.map(file => ({ testId: file === positive.file
+      ? `${file}::${positive.fullName}` : `${file}::fixture case`, status: 'passed' })) };
+    const diagnosticReport = safeTestReport({ parsed, files, outcome: 'passed', exitCode: 0, signal: null,
+      repro: diagnosticReproduction(files, nativeMode), sourceIdentity: 'd'.repeat(64), sourceStable: true,
+      nativeMode, criticalPositiveStatus: 'passed', execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null,
+        seed: 42, eligibleSources: 1, coverageEntries: 1, inventorySha256: 'e'.repeat(64) } });
+    const profile = selectProfile({ cwd: '/repo', candidate: pinned, cohort: 'native', gitImpl: () => 'tests/unused.test.js\0' });
+    const unlock = jest.fn(); unlock.registerConsumer = jest.fn(() => jest.fn());
+    const result = await runDeliveryReady({ cwd: process.cwd(), env: {}, cohort: 'native', capture: () => pinned,
+      snapshot: () => ({ cwd: '/tmp/snapshot', verify: jest.fn(), cleanup: jest.fn() }),
+      gitImpl: () => 'tests/unused.test.js\0',
+      receiptStoreImpl: () => ({ lock: () => unlock }), evidenceFactory: () => ({ publish: jest.fn() }),
+      run: async ({ registerConsumer }) => {
+        registerConsumer({ pid: process.pid })();
+        return { commands: profile.expectedCommands,
+          results: profile.trustedCommands.map(command => ({ id: command.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 })),
+          profile: describeProfile(profile, true), diagnosticReport };
+      }
+    });
+    expect(result).toMatchObject({ success: true, mode: 'ready', fullRun: false, receiptPublished: false, authority: false,
+      profile: { cohort: 'native', selectedChecksPassed: true, fullGateRequired: true, ready: false },
+      diagnosticReport: { outcome: 'passed', native: { mode: nativeMode, criticalPositive: { status: 'passed' } } } });
+    expect(result.profile.selectedTestFiles).toEqual(files);
+    expect(result).not.toHaveProperty('commands');
+    expect(result.failureSummary).not.toHaveProperty('diagnostic');
+    expect(result.diagnosticReport).toEqual(diagnosticReport);
   });
 
   test.each(['fake-id', 'missing', 'reordered'])('refuses %s selected-command result evidence', async mutation => {
@@ -145,6 +236,10 @@ describe('delivery-ready bounded profile selection', () => {
             if (++starts === 3) releaseWorkers();
             await workerBarrier;
             activeWorkers--;
+          }
+          if (command.id === 'delivery-ready-node') {
+            const profile = selectProfile({ cwd, candidate: pinned, gitImpl: () => 'public/index.css\0vision/profile.py\0' });
+            fs.writeFileSync(path.join(scratch, 'delivery-diagnostic-report.json'), JSON.stringify(nodeReport(profile.selectedTestFiles)), { mode: 0o600 });
           }
           return { id: command.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 };
         } })

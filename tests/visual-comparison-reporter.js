@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { fsyncDirectory } = require('../lib/atomic-write');
 const registryData = require('./visual-comparison-registry.json');
-const { validateComparisonExecutions } = require('../scripts/local-ci/visual-comparison-results');
+const { validateComparisonExecutions, VISUAL_REPORT_ROLES } = require('../scripts/local-ci/visual-comparison-results');
 
 const KNOWN_COMMAND_IDS = new Set([
   'test-visual',
@@ -38,7 +38,7 @@ class VisualComparisonReporter {
     this.hasGenuineFailure = false;
     this.isInterrupted = false;
     this.isListMode = false;
-    this.role = 'visual-full';
+    this.role = VISUAL_REPORT_ROLES.full;
     this.mode = 'visual';
     this.requireComplete = true;
     this.completeInventory = true;
@@ -56,7 +56,7 @@ class VisualComparisonReporter {
 
     const isBrowser = this._detectExactBrowserRole(config, argv);
     if (isBrowser) {
-      this.role = 'browser';
+      this.role = VISUAL_REPORT_ROLES.browser;
       this.mode = 'browser';
       this.requireComplete = false;
       this.completeInventory = false;
@@ -65,12 +65,12 @@ class VisualComparisonReporter {
 
     const isPartial = this._detectPartialSelection(config, argv);
     if (isPartial) {
-      this.role = 'visual-diagnostic';
+      this.role = VISUAL_REPORT_ROLES.diagnostic;
       this.mode = 'partial';
       this.requireComplete = false;
       this.completeInventory = false;
     } else {
-      this.role = 'visual-full';
+      this.role = VISUAL_REPORT_ROLES.full;
       this.mode = 'visual';
       this.requireComplete = true;
       this.completeInventory = true;

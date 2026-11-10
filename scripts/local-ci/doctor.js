@@ -7,6 +7,7 @@ const { resolveGateToolset } = require('./toolchain-inputs');
 const { assertLinuxProfile, systemTool, execute, defaultToolRoot, preparedTools } = require('./toolset-profile');
 const { resolveGithubCli: defaultGithubCli } = require('../delivery/source-tools');
 const { validateHookReadiness } = require('../delivery/hook-readiness');
+const { HEADROOM_BYTES, assessResourceReadiness } = require('./resource-readiness');
 
 const SETUP = 'node scripts/local-ci/toolset-prepare.js --help';
 
@@ -23,6 +24,7 @@ const ALLOWED_HOOK_CODES = new Set([
 function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImpl: io = fs,
   run = execute, resolveToolset = resolveGateToolset, lookup = systemTool, resolveGithubCli = defaultGithubCli,
   platform = process.platform, arch = process.arch, env = process.env,
+  resourceObservers = {},
   glibc = Boolean(process.report?.getReport().header.glibcVersionRuntime) } = {}) {
   const checks = [];
   const check = (id, inspect, action) => {
@@ -70,9 +72,18 @@ function inspectDoctor({ cwd = process.cwd(), scratchParent = os.tmpdir(), fsImp
       if (ancestor === path.dirname(ancestor)) break;
     }
     io.accessSync(scratchParent, fs.constants.W_OK | fs.constants.X_OK);
-    const space = io.statfsSync(scratchParent);
-    if (space.bavail * space.bsize < 512 * 1024 ** 2) throw new Error('space');
   }, 'Choose a canonical writable scratch parent outside checkout/toolset and npm ancestors, with safe ancestry and at least 512 MiB free (actual snapshot may need more).');
+  const scratchCheck = checks.find(item => item.id === 'scratch');
+  if (scratchCheck?.status === 'ready') {
+    const readiness = assessResourceReadiness({ target: scratchParent, requiredBytes: 0, requiredInodes: 1,
+      headroomBytes: HEADROOM_BYTES, fsImpl: io, observers: resourceObservers });
+    const capacityBlocked = ['insufficient', 'unavailable'].includes(readiness.disk.status) ||
+      ['insufficient', 'unavailable'].includes(readiness.inodes.status);
+    const admissionBlocked = ['active', 'unknown', 'unavailable'].includes(readiness.admission.status);
+    checks.push({ id: 'resource-readiness', status: capacityBlocked || admissionBlocked ? 'blocked' : readiness.status, readiness,
+      ...(capacityBlocked || admissionBlocked ? { action: 'Choose scratch storage with known free blocks and inodes, and wait until no local-CI heavy run is active or uncertain.' }
+        : readiness.status === 'conditional' ? { action: 'Storage is not performance-qualified or quota status is not fully observable; review the explicit unknown/unverified fields before relying on a strict resource guarantee.' } : {}) });
+  }
   check('toolset', () => resolveToolset({ cwd, fsImpl: io, run, platform, arch, readOnly: true }),
     `Toolset is missing, stale, unsupported or unsafe. Inspect prerequisites, then prepare explicitly: ${SETUP}. No automatic repair was attempted.`);
   return { version: 1, readOnly: true, success: checks.every(item => item.status === 'ready'), checks };

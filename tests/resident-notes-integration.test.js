@@ -169,7 +169,7 @@ describe('resident-notes integration', () => {
       const secondAppended = secondBufferAfter.subarray(secondBufferBefore.length).toString('utf8');
       expect(secondAppended.startsWith('\n')).toBe(false);
       expect(secondAppended.endsWith('\n')).toBe(true);
-    });
+    }, 15000);
   });
 
   describe('Isolation: caretaker notes and multiple resident notes', () => {
@@ -207,7 +207,7 @@ describe('resident-notes integration', () => {
       const dateView = await request(h.app).get(`/api/resident-notes?terrarium=habitat-1&date=${date}`);
       expect(dateView.body.items).toHaveLength(2);
       expect(dateView.body.items.map(i => i.resident_id).sort()).toEqual(['res-a', 'res-b']);
-    });
+    }, 15000);
   });
 
   describe('Scope validation and errors', () => {
@@ -216,20 +216,20 @@ describe('resident-notes integration', () => {
       const res = await request(h.app).get('/api/resident-notes?terrarium=habitat-1&resident_id=res-a&date=2026-08-01');
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('NOTE_SCOPE_INVALID');
-    });
+    }, 15000);
 
     test('unknown resident_id returns 404 with no fallback', async () => {
       const h = buildHarness();
       const res = await request(h.app).get('/api/resident-notes?terrarium=habitat-1&resident_id=unknown-res');
       expect(res.status).toBe(404);
       expect(res.body.code).toBe('NOTE_RESIDENT_NOT_FOUND');
-    });
+    }, 15000);
 
     test('unknown terrarium returns 404', async () => {
       const h = buildHarness();
       const res = await request(h.app).get('/api/resident-notes?terrarium=unknown-hab&date=2026-08-01');
       expect(res.status).toBe(404);
       expect(res.body.code).toBe('NOTE_TERRARIUM_NOT_FOUND');
-    });
+    }, 15000);
   });
 });

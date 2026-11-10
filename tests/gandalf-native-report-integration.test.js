@@ -46,7 +46,18 @@ describe('normal full Node runner native cases reach passive ledger', () => {
   test('real native pass/fail cases are separate, private and not fabricated from command status', async () => {
     const store = gateEvidence(root);
     const runs = [];
+    const resourceObservers = {
+      capacity: target => {
+        const space = fs.statfsSync(target);
+        return { disk: { freeBytes: space.bavail * space.bsize }, inodes: { freeInodes: space.favail ?? space.ffree } };
+      },
+      storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+      quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+      admission: () => ({ status: 'clear' }),
+      processObserver: () => ({ status: 'clear' })
+    };
     const gate = () => ensureFullGate({ cwd: root, force: true, capture: () => candidate, commands: ['test'],
+      leasePath: path.join(root, 'heavy-run-lease'), resourceObservers,
       snapshot: () => ({ cwd: snapshot, verify() {}, cleanup() {} }),
       run: async () => {
         const result = runNodeTests({ rootDir: snapshot, logger });

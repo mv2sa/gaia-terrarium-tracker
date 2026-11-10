@@ -6,8 +6,11 @@ const os = require('os');
 const crypto = require('crypto');
 const { git, sourceIdentity, digest } = require('./candidate-inputs');
 const { fingerprintInputs } = require('./input-fingerprint');
+const { HEADROOM_BYTES, assessResourceReadiness, assertHeavyRunAdmission, assertSnapshotReadiness,
+  candidateInodeEstimate } = require('./resource-readiness');
 
-function validateScratchParent(parent = os.tmpdir(), { cwd = process.cwd(), candidate = null, requiredBytes = 0, io = fs } = {}) {
+function validateScratchParent(parent = os.tmpdir(), { cwd = process.cwd(), candidate = null, requiredBytes = 0,
+  io = fs, checkSpace = true } = {}) {
   // npm prepends ancestor .bin directories. Never nest beneath the origin or
   // any installed dependencies, even when that nested directory is ignored.
   if (!path.isAbsolute(parent) || io.realpathSync(parent) !== parent || !io.lstatSync(parent).isDirectory() ||
@@ -28,18 +31,25 @@ function validateScratchParent(parent = os.tmpdir(), { cwd = process.cwd(), cand
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const next = path.dirname(ancestor); if (next === ancestor) break; ancestor = next;
   }
-  const space = io.statfsSync(parent);
-  if (space.bavail * space.bsize < requiredBytes + 512 * 1024 ** 2) {
-    throw new Error('Insufficient snapshot disk space; use --scratch-parent /absolute/private/disk-backed-directory outside the checkout and npm ancestors. No shared data was removed.');
+  if (checkSpace) {
+    const space = io.statfsSync(parent);
+    if (space.bavail * space.bsize < requiredBytes + HEADROOM_BYTES) {
+      throw new Error('Insufficient snapshot disk space; use --scratch-parent /absolute/private/disk-backed-directory outside the checkout and npm ancestors. No shared data was removed.');
+    }
   }
   return parent;
 }
 
-function privateDirectory(cwd, candidate, parent = os.tmpdir(), requiredBytes = 0) {
-  validateScratchParent(parent, { cwd, candidate, requiredBytes, io: fs });
+function privateDirectory(cwd, candidate, parent = os.tmpdir(), requiredBytes = 0, { checkSpace = true } = {}) {
+  validateScratchParent(parent, { cwd, candidate, requiredBytes, io: fs, checkSpace });
   const directory = fs.mkdtempSync(path.join(parent, 'candidate-'));
-  fs.chmodSync(directory, 0o700);
-  return directory;
+  try {
+    fs.chmodSync(directory, 0o700);
+    return directory;
+  } catch (error) {
+    try { fs.rmSync(directory, { recursive: true }); } catch (_) { error.cleanupUnknown = true; }
+    throw error;
+  }
 }
 
 // Same logical input and root-relative depth as root/dependencies/node_modules
@@ -150,16 +160,34 @@ function candidateSourceBytes(cwd, candidate) {
   return total;
 }
 
-function createCandidateSnapshot({ cwd, candidate, scratchParent }) {
+function createCandidateSnapshot({ cwd, candidate, scratchParent, resourceObservers = {}, admission } = {}) {
+  if (admission) assertHeavyRunAdmission(admission);
   if (candidate.entries.some(entry => entry.path.startsWith('.local-ci-tmp/') || entry.path.startsWith('node_modules/'))) {
     throw new Error('Generated/dependency roots must not be tracked.');
   }
   const depBytes = candidate.accounting?.depBytes ?? candidate.accounting?.dependencies?.bytes ?? (candidate.dependencyRoot ? (candidate.accounting?.bytes || 0) : 0);
   const sourceBytes = candidateSourceBytes(cwd, candidate);
   const requiredBytes = depBytes + sourceBytes;
-  const directory = privateDirectory(cwd, candidate, scratchParent, requiredBytes);
+  if (!Number.isSafeInteger(depBytes) || depBytes < 0 || !Number.isSafeInteger(sourceBytes) || sourceBytes < 0 ||
+      !Number.isSafeInteger(requiredBytes)) throw new Error('Unable to determine candidate byte requirements; no snapshot was created.');
+  let inodeEstimate;
+  try { inodeEstimate = candidateInodeEstimate(candidate); }
+  catch (_) { throw new Error('Unable to determine candidate inode requirements; no snapshot was created.'); }
+  const selectedScratch = validateScratchParent(scratchParent, { cwd, candidate, requiredBytes, io: fs, checkSpace: false });
+  const readinessObservers = admission ? { ...resourceObservers, admission: () => {
+    assertHeavyRunAdmission(admission);
+    return { status: 'clear', lease: 'owned-by-this-run' };
+  } } : resourceObservers;
+  const readiness = assessResourceReadiness({ target: selectedScratch, requiredBytes,
+    requiredInodes: inodeEstimate.requiredInodes, fsImpl: fs, observers: readinessObservers, includeAdmission: Boolean(admission) });
+  readiness.inodes = { ...readiness.inodes, estimate: 'lower-bound', basis: inodeEstimate.basis };
+  if (readiness.status === 'ready') readiness.status = 'conditional';
+  assertSnapshotReadiness(readiness, { requireAdmission: Boolean(admission) });
+  const directory = privateDirectory(cwd, candidate, selectedScratch, requiredBytes, { checkSpace: false });
   const checkout = path.join(directory, 'checkout');
-  const cleanup = () => fs.rmSync(directory, { recursive: true });
+  const cleanup = () => {
+    fs.rmSync(directory, { recursive: true });
+  };
   try {
     fs.mkdirSync(checkout, { mode: 0o700 });
     git(checkout, ['init', '-q', '--template=']);
@@ -181,6 +209,7 @@ function createCandidateSnapshot({ cwd, candidate, scratchParent }) {
     fs.writeFileSync(path.join(directory, 'python-source.json'), JSON.stringify({ version: 1, root: checkout,
       origin: cwd, tree: candidate.candidateTree }), { flag: 'wx', mode: 0o600 });
     function verify() {
+      if (admission) assertHeavyRunAdmission(admission);
       const after = sourceIdentity(checkout);
       if (after.sourceDigest !== candidate.sourceDigest) throw new Error('Snapshot inputs changed during full gate: sourceDigest.');
       if (after.candidateTree !== candidate.candidateTree) throw new Error('Snapshot inputs changed during full gate: candidateTree.');
@@ -188,10 +217,14 @@ function createCandidateSnapshot({ cwd, candidate, scratchParent }) {
       if (git(checkout, ['rev-parse', 'HEAD']).trim() !== candidate.comparisonBase) throw new Error('Snapshot inputs changed during full gate: HEAD.');
       if (dependencyFingerprint(path.join(checkout, 'node_modules')) !== candidate.dependencyDigest) throw dependencyFailure(checkout, dependenciesBefore);
     }
-    return { cwd: checkout, cleanup, verify };
+    return { cwd: checkout, cleanup, verify, resourceReadiness: readiness };
   } catch (error) {
-    cleanup();
-    if (error.code === 'ENOSPC') throw new Error('Snapshot ran out of disk space; use --scratch-parent /absolute/private/disk-backed-directory. Only the owned snapshot was removed.');
+    try { cleanup(); } catch (_) { error.cleanupUnknown = true; }
+    if (error.code === 'ENOSPC') {
+      const failure = new Error('Snapshot ran out of disk space; use --scratch-parent /absolute/private/disk-backed-directory. Only the owned snapshot was removed.');
+      if (error.cleanupUnknown) failure.cleanupUnknown = true;
+      throw failure;
+    }
     throw error;
   }
 }

@@ -23,7 +23,7 @@ const REVIEWED_HASHES = Object.freeze({
   'tests/blue-whale-bw-c20-pilot-allocation-inventory.test.js': '4d9ef5bc3e46d79c90e6bfd3efdd2a02da740266d6c63fb348ee2bb988b3aa79',
   'tests/blue-whale-bw-c20-pilot-care-append.test.js': 'ed0b3e95057498fc9089d9c96cea642fd1e037dad7efa93260c5c1844365b26c',
   'tests/blue-whale-bw-c20-pilot-length-append.test.js': 'd6c978c9d8064ac26b7f688af0da788a03bc5efe2a6ce5322064bd41754b2498',
-  'tests/blue-whale-bw-c20-pilot-length-preference-native-admission.test.js': '9d44e304770674b7dc4c99ca958f15bdf84ba0cece8c34ee9aa34a4cb0c33093',
+  'tests/blue-whale-bw-c20-pilot-length-preference-native-admission.test.js': 'e996ef2ea6a6465c74eccd587f36b32c9fafbc9374308ca90fef4118ce6a4741',
   'tests/blue-whale-bw-c20-pilot-weight-preference-native-admission.test.js': '94a8f20d0f9e94f86dca3d64925a93a3ed0e4a1573f1afd97ee710f0291d44c3',
   'tests/blue-whale-bw-c20-pilot-care-continuity.test.js': 'a58c6a36bdfc51b11a04d6ba6313a8427290b02560d92a1bcc4f11fca9919bbd',
   'tests/blue-whale-bw-c20-pilot-care-unbound-writers.test.js': '8166d612b0b83ab23f576f728120f083cef8bfb072f759a53bdc22d492be4e31',
@@ -112,7 +112,7 @@ const NATIVE_TEST_CITATIONS = Object.freeze({
     describePath: ['BW-C20 genuine native length-preference admission'], selections: ['v9'],
     lineRange: '51-123',
     bodyShape: '35d1e8448f2dbf5e5012a26790fc1d79a2b6ca470b30286aad3cae38ee214e15',
-    sha256: '9d44e304770674b7dc4c99ca958f15bdf84ba0cece8c34ee9aa34a4cb0c33093'
+    sha256: 'e996ef2ea6a6465c74eccd587f36b32c9fafbc9374308ca90fef4118ce6a4741'
   },
   weight_unit_preference: {
     file: 'tests/blue-whale-bw-c20-pilot-weight-preference-native-admission.test.js',

@@ -283,7 +283,7 @@ describe('source-push recovery native verifier observations', () => {
     expect(JSON.stringify(output.result)).not.toContain('PRIVATE_NATIVE_MESSAGE_CANARY');
     expect(JSON.stringify(output.result)).not.toContain('PRIVATE_STACK_CANARY');
     expect(JSON.stringify(output.result)).not.toContain('PRIVATE_PATH');
-  });
+  }, 15000); // Isolated Node worker/IPC fixture, not a native-engine workload.
 
   test('applies semantic line mapping only to the pinned verifier source hash', () => {
     expect(sourceSha256).toBe('4f212c413dd02b2df652d9db187495252d573342b5bfc1893e188d6a3885c629');

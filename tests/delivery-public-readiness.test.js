@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -8,16 +9,24 @@ const { runDelivery } = require('../scripts/delivery/cli');
 const { safeResult } = require('../scripts/delivery/cli-results');
 const { installWorker } = require('../scripts/delivery/cli-worker');
 const { runDeliveryReady } = require('../scripts/local-ci/delivery-ready');
-const { selectProfile } = require('../scripts/local-ci/delivery-ready-profile');
+const { selectProfile, describeProfile, buildBrowserCohortReport } = require('../scripts/local-ci/delivery-ready-profile');
 const { createFailureSummary } = require('../scripts/local-ci/failure-summary');
+const { safeTestReport, diagnosticReproduction } = require('../scripts/local-ci/diagnostic-report');
+const { BROWSER_NODE_DIAGNOSTIC_MODE } = require('../scripts/local-ci/native-qualification-profile');
 const { PROFILE_COMMAND, PREFLIGHT_TEST_FILES } = require('../scripts/local-ci/delivery-preflight-profile');
+const { parseDeliveryArgs, prepareInputs } = require('../scripts/delivery/cli-args');
 
 const candidate = { fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40), comparisonBase: 'c'.repeat(40) };
 const flags = { fullRun: false, receiptPublished: false, authority: false, fullGateRequired: true, selectedCoverageOnly: true };
 
 function readyReport() {
   const selected = selectProfile({ cwd: '/fixture', candidate, gitImpl: () => 'scripts/delivery/cli.js\0' });
-  return { ok: true, success: true, ...flags, mode: 'ready', timings: [], profile: {
+  const files = selected.selectedTestFiles;
+  const diagnosticReport = safeTestReport({ parsed: { testCases: files.map(file => ({ testId: `${file}::fixture`, status: 'passed' })) },
+    files, outcome: 'passed', exitCode: 0, signal: null, repro: diagnosticReproduction(files), sourceIdentity: 'c'.repeat(64), sourceStable: true,
+    execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
+      eligibleSources: 1, coverageEntries: 1, inventorySha256: 'd'.repeat(64) } });
+  return { ok: true, success: true, ...flags, mode: 'ready', candidateTree: candidate.candidateTree, diagnosticReport, timings: [], profile: {
     name: selected.profile, categories: selected.categories, impactAssessed: selected.impactAssessed,
     selectedTestFiles: selected.selectedTestFiles, selectedCommandIds: selected.selectedCommandIds,
     omittedStages: selected.omittedStages, fullGateRequired: true, ready: false, selectedChecksPassed: true
@@ -43,6 +52,15 @@ describe('public readiness and diagnostic result composition', () => {
     expect(result.result.profile.selectedTestFiles).toEqual(expect.arrayContaining(PREFLIGHT_TEST_FILES));
     expect(result.result.profile.omittedStages).toContain('visual');
     expect(fs.readdirSync(root)).toEqual([]);
+  });
+
+  test('delivery-ready cohort selector is narrowly typed and forwarded as a registered option', () => {
+    for (const cohort of ['native', 'browser']) {
+      const parsed = prepareInputs(parseDeliveryArgs(['delivery', 'ready', '--cwd', root, '--cohort', cohort]));
+      expect(parsed).toMatchObject({ action: 'delivery ready', options: { cwd: root, cohort } });
+    }
+    expect(() => parseDeliveryArgs(['delivery', 'ready', '--cwd', root, '--cohort', 'custom'])).toThrow();
+    expect(() => parseDeliveryArgs(['preflight', '--cwd', root, '--cohort', 'native'])).toThrow();
   });
 
   test.each(['--command', '--skip-hooks', '--receipt'])('rejects unauthorized readiness option %s before dispatch', async flag => {
@@ -82,6 +100,44 @@ describe('public readiness and diagnostic result composition', () => {
     }
   });
 
+  test.each(['missing-report', 'missing-policy', 'wrong-workers', 'missing-map-entry', 'incomplete-inventory'])
+  ('default readiness refuses %s rather than trusting a success flag', mutation => {
+    const report = readyReport();
+    if (mutation === 'missing-report') delete report.diagnosticReport;
+    if (mutation === 'missing-policy') delete report.diagnosticReport.execution;
+    if (mutation === 'wrong-workers') report.diagnosticReport.execution.maxWorkers = 1;
+    if (mutation === 'missing-map-entry') report.diagnosticReport.execution.coverageEntries = 0;
+    if (mutation === 'incomplete-inventory') report.diagnosticReport.caseInventory.complete = false;
+    expect(safeResult(report, 'delivery ready')).toMatchObject({ ok: false, success: false, authority: false, fullRun: false });
+  });
+
+  test('browser report source is bound to the coordinator and failure summary, never to itself', () => {
+    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'public/index.css\0' });
+    const summary = createFailureSummary({ runId: 'bound-browser-proof', candidate,
+      commands: profile.selectedCommandIds, trustedCommands: profile.trustedCommands, results: [], outcome: 'not-started' });
+    const baseline = readyReport();
+    const files = profile.selectedTestFiles;
+    const diagnosticReport = safeTestReport({ parsed: { testCases: files.map((file, index) => ({
+      testId: `${file}::fixture-${index}`, status: 'passed', inventoryValid: true,
+      inventoryId: crypto.createHash('sha256').update(String(index)).digest('hex')
+    })) }, files, outcome: 'passed', exitCode: 0, signal: null,
+    repro: diagnosticReproduction(files, BROWSER_NODE_DIAGNOSTIC_MODE), sourceIdentity: 'c'.repeat(64), sourceStable: true,
+    diagnosticMode: BROWSER_NODE_DIAGNOSTIC_MODE, inventoryMode: BROWSER_NODE_DIAGNOSTIC_MODE,
+    execution: baseline.diagnosticReport.execution });
+    const report = { ...baseline, ok: false, success: false, diagnosticReport,
+      profile: describeProfile(profile, false), failureSummary: summary,
+      cohortReport: buildBrowserCohortReport({ cwd: root, profile, candidateTree: candidate.candidateTree }) };
+    expect(safeResult(report, 'delivery ready').cohortReport.candidateTree).toBe(candidate.candidateTree);
+    for (const tree of ['PRIVATE_INVALID_TREE', 'f'.repeat(40)]) {
+      const poisoned = { ...report, cohortReport: { ...report.cohortReport, candidateTree: tree } };
+      const projected = safeResult(poisoned, 'delivery ready');
+      expect(projected).toMatchObject({ ok: false, code: 'DELIVERY_OPERATION_REFUSED' });
+      expect(projected).not.toHaveProperty('cohortReport');
+      expect(JSON.stringify(projected)).not.toContain('PRIVATE_INVALID_TREE');
+    }
+    expect(safeResult({ ...report, candidateTree: 'f'.repeat(40) }, 'delivery ready')).toMatchObject({ code: 'DELIVERY_OPERATION_REFUSED' });
+  });
+
   test('the supervised worker preserves a real diagnostic-shaped result without authority', async () => {
     const channel = new EventEmitter(); channel.connected = true;
     channel.send = jest.fn((value, callback) => callback?.());
@@ -97,6 +153,22 @@ describe('public readiness and diagnostic result composition', () => {
     const value = channel.send.mock.calls.find(([message]) => message.type === 'result')[0].value;
     expect(safeResult(value, 'delivery ready')).toMatchObject({ ok: true, ready: false, ...flags });
     expect(channel.exitCode).toBe(0);
+  });
+
+  test('worker forwards only the registered delivery-ready cohort selector', async () => {
+    const channel = new EventEmitter(); channel.connected = true;
+    channel.send = jest.fn((value, callback) => callback?.());
+    const closed = new Promise(resolve => { channel.disconnect = () => { channel.connected = false; resolve(); }; });
+    const report = { ok: false, success: false, fullRun: false, receiptPublished: false, authority: false,
+      fullGateRequired: true, mode: 'ready', selectedCoverageOnly: true, error: 'DIAGNOSTIC_CHECKS_FAILED', timings: [] };
+    const run = jest.fn(async options => { expect(options.cohort).toBe('native'); return report; });
+    installWorker(channel, { runDeliveryReady: run,
+      connectSupervision: async (_control, { signal }) => ({ signal, run: action => action(), close: jest.fn() }) });
+    channel.emit('message', { version: 1, requestId: 'e'.repeat(32), type: 'start', action: 'ready', method: null,
+      options: { cwd: root, cohort: 'native' }, control: {} });
+    await closed;
+    expect(run).toHaveBeenCalledWith({ cwd: root, cohort: 'native', signal: expect.any(AbortSignal) });
+    expect(channel.exitCode).toBe(1);
   });
 
   test('preflight exposes bounded failed commands, durable evidence identity and cleanup uncertainty', () => {

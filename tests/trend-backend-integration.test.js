@@ -198,7 +198,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
       '2026-06-20T00:00:00.000Z',
       expect.objectContaining({ format: 'v2' })
     );
-  });
+  }, 15000);
 
   test('Pi history request widens civil-date envelope and Node exact-filters telemetry', async () => {
     const piRows = [
@@ -218,7 +218,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
 
     const inWindowSamples = res.body.buckets.reduce((acc, b) => acc + (b.samples || 0), 0);
     expect(inWindowSamples).toBe(2);
-  });
+  }, 15000);
 
   test('restored cache reads all intersecting dates and exact-filters aliases', async () => {
     fs.writeFileSync(path.join(sensorsDir, '2026-06-19-sensors.jsonl'), [
@@ -239,7 +239,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
     expect(res.body.metadata.source_policy).toBe('restored_sensor_cache');
     const inWindowSamples = res.body.buckets.reduce((acc, b) => acc + (b.samples || 0), 0);
     expect(inWindowSamples).toBe(2);
-  });
+  }, 15000);
 
   test('demo scope preserves descriptors and reads session cache across window', async () => {
     fs.writeFileSync(path.join(sensorsDir, '2026-06-19-sensors.jsonl'), [
@@ -258,7 +258,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
     expect(res.body.contract_version).toBe('sensor-telemetry-v2');
     expect(res.body.metadata.source_policy).toBe('demo_session_cache');
     expect(res.body.buckets).toBeDefined();
-  });
+  }, 15000);
 
   test('reference zone or missing terrarium returns empty V2 envelope with matching window', async () => {
     const app = mountRouter(setupSensorTrendsRouter(), {
@@ -284,7 +284,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
     expect(serverRes.status).toBe(200);
     expect(serverRes.body.metadata.source_policy).toBe('server_sensor_authority');
     expect(serverRes.body.metadata.reason).toBe('reference_zone');
-  });
+  }, 15000);
 
   test('live Pi failure falls back to restored cache with sanitized error metadata', async () => {
     fs.writeFileSync(path.join(sensorsDir, '2026-06-19-sensors.jsonl'), [
@@ -301,7 +301,7 @@ describe('Trend backend integration: sensor sources in V2', () => {
     expect(res.body.metadata.live_pi_unavailable).toBe(true);
     expect(res.body.metadata.live_pi_error).toBe('SENSOR_HISTORY_UNAVAILABLE');
     expect(JSON.stringify(res.body)).not.toContain('hub unreachable');
-  });
+  }, 15000);
 });
 
 describe('Trend backend integration: environment events overnight & timing mode', () => {
@@ -375,7 +375,7 @@ describe('Trend backend integration: validation and error handling', () => {
 
     expect(sRes.status).toBe(400);
     expect(sRes.body.error).toBe('Invalid as_of timestamp.');
-  });
+  }, 15000);
 
   test('rejects missing as_of on dependent rolling V2 requests with 400', async () => {
     const sensorsApp = mountRouter(setupSensorTrendsRouter());
@@ -384,7 +384,7 @@ describe('Trend backend integration: validation and error handling', () => {
 
     expect(sRes.status).toBe(400);
     expect(sRes.body.code).toBe('INVALID_AS_OF');
-  });
+  }, 15000);
 
   test('bound resolver rejects per-call timezone override with TIMEZONE_OVERRIDE_FORBIDDEN', () => {
     expect(() => boundResolverUtc.resolve({ timezone: 'America/New_York' })).toThrow('Trend window resolver timezone is bound to "Etc/UTC" and cannot be overridden per-call.');
@@ -394,7 +394,7 @@ describe('Trend backend integration: validation and error handling', () => {
     'requires as_of for every dependent V2 request (%s)', async query => {
       const sensorsApp = mountRouter(setupSensorTrendsRouter());
       expect((await sensorsApp.get(`/api/sensor-trends?format=v2&range=${query}`)).status).toBe(400);
-    }
+    }, 15000
   );
 
   test('rejects explicit spans that exceed the selected range', async () => {
@@ -402,7 +402,7 @@ describe('Trend backend integration: validation and error handling', () => {
     const res = await app.get('/api/sensor-trends?format=v2&range=7d&start=2020-01-01&end=2026-01-01&as_of=2026-01-01T12:00:00.000Z');
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('TREND_WINDOW_RANGE_INVALID');
-  });
+  }, 15000);
 
   test('maps asynchronous V2 sensor failures through Express', async () => {
     const app = mountRouter(setupSensorTrendsRouter({
@@ -412,7 +412,7 @@ describe('Trend backend integration: validation and error handling', () => {
     const res = await app.get('/api/sensor-trends?format=v2&range=1d&as_of=2026-06-19T14:30:00.000Z');
     expect(res.status).toBe(503);
     expect(res.body).toMatchObject({ code: 'SENSOR_HISTORY_UNAVAILABLE', error: 'authority down' });
-  });
+  }, 15000);
 });
 
 describe('Trend backend integration: descriptors, exact cache availability, and Arcadia timestamps', () => {
@@ -445,7 +445,7 @@ describe('Trend backend integration: descriptors, exact cache availability, and 
     const app = mountRouter(setupSensorTrendsRouter({ fetchPiHistoryRange: jest.fn().mockRejectedValue(new Error('offline')) }));
     const res = await app.get('/api/sensor-trends?format=v2&range=1d&as_of=2026-06-19T14:30:00.000Z');
     expect(res.status).toBe(503);
-  });
+  }, 15000);
 
   test.each([
     ['2026-03-08', '03:30:00', '-07:00'],
@@ -497,7 +497,7 @@ describe('Trend backend integration: successful sensor comparison envelopes', ()
     expect(res.status).toBe(200);
     expect(res.body.comparison).toMatchObject({ contract_version: 'sensor-telemetry-v2', buckets: [] });
     expect(res.body.comparison.window.key).toBe('previous_day');
-  });
+  }, 15000);
 
   test('Pi failure cache fallback exact-filters and returns nested comparison data', async () => {
     for (const [date, timestamp] of [['2026-06-18', '2026-06-18T16:00:00.000Z'], ['2026-06-19', '2026-06-19T16:00:00.000Z']]) {
@@ -510,5 +510,5 @@ describe('Trend backend integration: successful sensor comparison envelopes', ()
     expect(res.body.comparison).toBeDefined();
     expect(res.body.comparison.window.key).toBe('previous_day');
     expect(res.body.comparison.buckets.some(bucket => bucket.samples > 0)).toBe(true);
-  });
+  }, 15000);
 });

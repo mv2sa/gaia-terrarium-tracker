@@ -3,6 +3,7 @@
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
+const os = require('os');
 const { captureCandidate, compareCandidate, candidateDrift } = require('./candidate-inputs');
 const { createCandidateSnapshot, createCandidateInspector } = require('./candidate-snapshot');
 const { receiptStore, reusableReceipt, bootId } = require('./gate-receipt');
@@ -11,6 +12,8 @@ const { gateEvidence } = require('./gate-evidence');
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 const { createFailureSummary } = require('./failure-summary');
 const { createDiagnosticEvidence } = require('./diagnostic-evidence');
+const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
+  assertHeavyRunAdmission, defaultLeasePath } = require('./resource-readiness');
 
 async function runFullCandidate(options) {
   const report = await runSnapshotProcess({ ...options, mode: 'run' });
@@ -37,7 +40,9 @@ async function inspectSnapshotCommands(ctx, inspector) {
 
 async function verifyReusableReceipt(ctx) {
   const { previous, candidate, startedAt, boot, commands, cwd, env, capture, revoke, controller, now, getBootId, store, runId, token } = ctx;
+  assertHeavyRunAdmission(ctx.admission);
   const verified = capture({ cwd, env });
+  assertHeavyRunAdmission(ctx.admission);
   if (!compareCandidate(candidate, verified)) {
     ctx.drift = candidateDrift(candidate, verified);
     revoke();
@@ -62,11 +67,16 @@ async function verifyReusableReceipt(ctx) {
     cleanupState: 'clean'
   }, token);
   return { success: true, reused: true, candidateTree: candidate.candidateTree, fingerprint: candidate.fingerprint,
-    sourceDigest: candidate.sourceDigest, runId: previous.runId, verifiedCandidate: verified };
+    sourceDigest: candidate.sourceDigest, runId: previous.runId, verifiedCandidate: verified,
+    ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}) };
 }
 
 async function executeCandidateRun(ctx) {
   const { previous, candidate, revoke, store, runId, token, cwd, env, scratchParent, snapshot, evidenceFactory, run, controller, commands, now, startedAt, boot, getBootId, capture } = ctx;
+  // Receipt verification may use non-SSD OS temporary storage, but a cache miss
+  // must qualify the selected execution scratch before revocation, evidence, copy,
+  // or any expensive stage can begin.
+  assertSnapshotReadiness(ctx.resourceReadiness);
   if (previous) ctx.receiptDrift = candidateDrift(previous, candidate);
   revoke();
   store.recordRun?.({
@@ -81,8 +91,11 @@ async function executeCandidateRun(ctx) {
     cleanupState: 'running'
   }, token);
   ctx.evidence = evidenceFactory(cwd);
-  if (!ctx.disposable) ctx.disposable = snapshot({ cwd, candidate, scratchParent });
+  if (!ctx.disposable) ctx.disposable = snapshot({ cwd, candidate, scratchParent, admission: ctx.admission,
+    resourceObservers: ctx.resourceObservers });
+  ctx.resourceReadiness = ctx.disposable.resourceReadiness || ctx.resourceReadiness;
   ctx.disposable.verify();
+  ctx.onResourceReadiness?.(ctx.resourceReadiness);
   store.setPhase?.('running');
   store.recordRun?.({
     version: 1,
@@ -110,7 +123,9 @@ async function executeCandidateRun(ctx) {
   ctx.nativeIdentityComplete = true;
   ctx.evidencePath = ctx.evidence.preserve({ snapshot: ctx.disposable.cwd, runId, candidate, startedAt, endedAt: now(), status: 'passed', results: ctx.results, nativeIdentityComplete: ctx.nativeIdentityComplete });
   ctx.disposable.cleanup(); ctx.disposable = null;
+  assertHeavyRunAdmission(ctx.admission);
   const verified = capture({ cwd, env });
+  assertHeavyRunAdmission(ctx.admission);
   if (!compareCandidate(candidate, verified)) {
     ctx.drift = candidateDrift(candidate, verified);
     revoke();
@@ -132,7 +147,8 @@ async function executeCandidateRun(ctx) {
     candidate: { fingerprint, candidateTree },
     cleanupState: 'clean'
   }, token);
-  return { success: true, reused: false, candidateTree, fingerprint, sourceDigest, runId, evidencePath: ctx.evidencePath, verifiedCandidate: verified, receiptDrift: ctx.receiptDrift };
+  return { success: true, reused: false, candidateTree, fingerprint, sourceDigest, runId, evidencePath: ctx.evidencePath, verifiedCandidate: verified, receiptDrift: ctx.receiptDrift,
+    ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}) };
 }
 
 function handleGateFailure(error, ctx) {
@@ -201,6 +217,7 @@ function handleGateFailure(error, ctx) {
   ctx.failedMessage = ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message;
   if (ctx.cleanupUncertain) ctx.disposable = null;
   return { success: false, reused: false, error: ctx.cleanupUncertain ? 'Full gate cleanup unconfirmed.' : error.message, drift: ctx.drift, receiptDrift,
+    ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}),
     ...(ctx.cleanupUncertain ? { cleanupUnknown: true } : {}), ...(evidencePath ? { runId, evidencePath } : {}),
     ...(failureSummary ? { failureSummary } : {}) };
 }
@@ -211,12 +228,14 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   capture = captureCandidate, snapshot = createCandidateSnapshot, storeFactory = receiptStore,
   run = runFullCandidate, now = Date.now, getBootId = bootId,
   commands, inspector = createCandidateInspector, scratchParent, evidenceFactory = gateEvidence,
-  signal: externalSignal, validateCandidate } = {}) {
+  signal: externalSignal, validateCandidate, resourceObservers = {}, leasePath = defaultLeasePath(),
+  acquireLease = acquireHeavyRunLease, onResourceReadiness } = {}) {
   const ctx = {
-    cwd, force, env, capture, snapshot, run, now, getBootId, scratchParent, evidenceFactory,
+    cwd, force, env, capture, snapshot, run, now, getBootId, scratchParent, evidenceFactory, resourceObservers, onResourceReadiness,
     runId: crypto.randomUUID(), startedAt: now(), results: [], drift: [], receiptDrift: [],
     executionStarted: false, nativeIdentityComplete: false, revocationStarted: false,
-    cleanupUncertain: false, disposable: null, evidence: null, evidencePath: undefined
+    cleanupUncertain: false, disposable: null, evidence: null, evidencePath: undefined,
+    resourceReadiness: null, releaseHeavyLease: null, admission: null
   };
   const controller = new AbortController();
   ctx.controller = controller;
@@ -226,6 +245,14 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
 
   try {
     ctx.cwd = fs.realpathSync(cwd);
+    const resourceTarget = scratchParent || os.tmpdir();
+    ctx.resourceReadiness = assessResourceReadiness({ target: resourceTarget, requiredBytes: 0, requiredInodes: 1,
+      headroomBytes: HEADROOM_BYTES, fsImpl: fs, observers: resourceObservers, leasePath });
+    assertSnapshotReadiness(ctx.resourceReadiness, { requireSolidState: false });
+    ctx.releaseHeavyLease = acquireLease({ leasePath, admissionObserver: resourceObservers.admission,
+      processObserver: resourceObservers.processObserver, target: resourceTarget });
+    ctx.admission = ctx.releaseHeavyLease?.admission;
+    assertHeavyRunAdmission(ctx.admission);
     ctx.store = storeFactory(ctx.cwd);
     ctx.unlock = ctx.store.lock();
     ctx.token = ctx.unlock.token;
@@ -247,7 +274,9 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
       cleanupState: 'running'
     }, ctx.token);
 
+    assertHeavyRunAdmission(ctx.admission);
     ctx.candidate = capture({ cwd: ctx.cwd, env });
+    assertHeavyRunAdmission(ctx.admission);
     if (ctx.previous) {
       ctx.receiptDrift = candidateDrift(ctx.previous, ctx.candidate);
       if (ctx.receiptDrift.length) revoke();
@@ -273,16 +302,24 @@ async function ensureFullGate({ cwd = process.cwd(), force = false, env = proces
   } catch (error) {
     return handleGateFailure(error, ctx);
   } finally {
-    try { if (ctx.disposable && !ctx.cleanupUncertain) ctx.disposable.cleanup(); } finally {
-      process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', interrupt);
-      externalSignal?.removeEventListener('abort', interrupt);
-      if (ctx.unlock) {
-        if (ctx.cleanupUncertain) return { success: false, reused: false, error: ctx.failedMessage || 'Full gate cleanup unconfirmed.', cleanupUnknown: true,
-          ...(ctx.failureSummary ? { failureSummary: ctx.failureSummary } : {}) };
-        try { ctx.unlock(); }
-        catch (_) { return { success: false, reused: false, error: 'Full gate cleanup unconfirmed.', cleanupUnknown: true }; }
-      }
+    if (ctx.disposable && !ctx.cleanupUncertain) {
+      try { ctx.disposable.cleanup(); }
+      catch (_) { ctx.cleanupUncertain = true; }
+      ctx.disposable = null;
     }
+    process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', interrupt);
+    externalSignal?.removeEventListener('abort', interrupt);
+    if (!ctx.cleanupUncertain && ctx.unlock) {
+      try { ctx.unlock(); ctx.unlock = null; }
+      catch (_) { ctx.cleanupUncertain = true; }
+    }
+    if (!ctx.cleanupUncertain && ctx.releaseHeavyLease) {
+      try { ctx.releaseHeavyLease(); ctx.releaseHeavyLease = null; ctx.admission = null; }
+      catch (_) { ctx.cleanupUncertain = true; }
+    }
+    if (ctx.cleanupUncertain) return { success: false, reused: false, error: ctx.failedMessage || 'Full gate cleanup unconfirmed.', cleanupUnknown: true,
+      ...(ctx.resourceReadiness ? { resourceReadiness: ctx.resourceReadiness } : {}),
+      ...(ctx.failureSummary ? { failureSummary: ctx.failureSummary } : {}) };
   }
 }
 

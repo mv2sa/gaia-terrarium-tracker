@@ -41,8 +41,21 @@ function installedNpmCli({ selected = process.env.npm_execpath, node = process.e
   }
   throw new Error('Installed npm CLI unavailable: run Jest through npm/npx or provide a standard Node/npm installation');
 }
-const ensureFullGate = options => ensureGate({ scratchParent: scratch.directory, ...options });
-const createCandidateSnapshot = options => createSnapshot({ scratchParent: scratch.directory, ...options });
+const snapshotResourceObservers = {
+  capacity: target => {
+    const space = fs.statfsSync(target);
+    return { disk: { freeBytes: space.bavail * space.bsize }, inodes: { freeInodes: space.favail ?? space.ffree } };
+  },
+  storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+  quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+  admission: () => ({ status: 'clear' }),
+  processObserver: () => ({ status: 'clear' })
+};
+const leasePath = () => path.join(scratch.directory, 'candidate-lease');
+const ensureFullGate = options => ensureGate({ scratchParent: scratch.directory, leasePath: leasePath(),
+  resourceObservers: snapshotResourceObservers, ...options });
+const createCandidateSnapshot = options => createSnapshot({ scratchParent: scratch.directory,
+  leasePath: leasePath(), resourceObservers: snapshotResourceObservers, ...options });
 function git(...args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8' }); }
 beforeEach(() => {
   scratch = snapshotFixtureDirectory();
@@ -215,6 +228,64 @@ test('full pass publishes after snapshot cleanup; unchanged exact candidate reus
   expect(deps.run).toHaveBeenCalledTimes(2);
 });
 
+test('valid receipt reuses after fresh verification on non-SSD temp, but a cache miss is refused before work', async () => {
+  const captureSpy = jest.fn(capture);
+  const snapshotSpy = jest.fn(createCandidateSnapshot);
+  const runSpy = jest.fn(async () => [{ id: 'test', status: 'pass' }, { id: 'visual', status: 'pass' }]);
+  const verified = await ensureFullGate(options({ capture: captureSpy, snapshot: snapshotSpy, run: runSpy }));
+  expect(verified.success).toBe(true);
+  const receipt = receiptStore(root).read();
+  const snapshotsBeforeReuse = snapshotSpy.mock.calls.length;
+  const capturesBeforeReuse = captureSpy.mock.calls.length;
+  const unqualifiedObservers = { ...snapshotResourceObservers,
+    storage: () => ({ status: 'unavailable', performanceClass: 'unknown' }) };
+  const validateCandidate = jest.fn(async () => {});
+  const reuseSnapshot = jest.fn();
+  const reuseRun = jest.fn();
+
+  const reused = await ensureFullGate(options({ capture: captureSpy, snapshot: reuseSnapshot, run: reuseRun,
+    resourceObservers: unqualifiedObservers, validateCandidate }));
+  expect(reused).toMatchObject({ success: true, reused: true,
+    resourceReadiness: { status: 'conditional', storage: { performanceClass: 'unknown' } } });
+  expect(validateCandidate).toHaveBeenCalledTimes(1);
+  expect(captureSpy).toHaveBeenCalledTimes(capturesBeforeReuse + 2);
+  expect(reuseSnapshot).not.toHaveBeenCalled();
+  expect(reuseRun).not.toHaveBeenCalled();
+  expect(receiptStore(root).read()).toEqual(receipt);
+
+  receiptStore(root).invalidate(); // test-owned receipt: model a genuine cache miss without force
+  const refusedSnapshot = jest.fn();
+  const refusedEvidence = jest.fn();
+  const refusedRun = jest.fn();
+  const refused = await ensureFullGate(options({ resourceObservers: unqualifiedObservers,
+    snapshot: refusedSnapshot, evidenceFactory: refusedEvidence, run: refusedRun }));
+  expect(refused).toMatchObject({ success: false, error: expect.stringContaining('not verified solid-state storage') });
+  expect(refusedSnapshot).not.toHaveBeenCalled();
+  expect(refusedEvidence).not.toHaveBeenCalled();
+  expect(refusedRun).not.toHaveBeenCalled();
+  expect(receiptStore(root).read()).toBeNull();
+  expect(snapshotSpy).toHaveBeenCalledTimes(snapshotsBeforeReuse);
+});
+
+test('forced unqualified-scratch execution revokes a valid receipt before refusing work', async () => {
+  const deps = options();
+  expect((await ensureFullGate(deps)).success).toBe(true);
+  expect(receiptStore(root).read()).not.toBeNull();
+  const unqualifiedObservers = { ...snapshotResourceObservers,
+    storage: () => ({ status: 'unavailable', performanceClass: 'unknown' }) };
+  const snapshot = jest.fn();
+  const evidence = jest.fn();
+  const run = jest.fn();
+
+  const refused = await ensureFullGate({ ...options({ snapshot, evidenceFactory: evidence, run,
+    resourceObservers: unqualifiedObservers }), force: true });
+  expect(refused).toMatchObject({ success: false, error: expect.stringContaining('not verified solid-state storage') });
+  expect(snapshot).not.toHaveBeenCalled();
+  expect(evidence).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+  expect(receiptStore(root).read()).toBeNull();
+});
+
 test.each(['warn', 'fail', 'missing', 'signal', 'throw'])('forced %s invalidates prior pass', async outcome => {
   const deps = options(); await ensureFullGate(deps);
   deps.run.mockImplementation(async () => {
@@ -246,6 +317,72 @@ test('concurrent full gate rejects without deleting the active owner evidence; a
   finally { controller.abort(); release(); await first; }
   expect(await first).toMatchObject({ success: false });
   expect(receiptStore(root).read()).toBeNull();
+});
+
+test('shared admission blocks a same-process coordinator on another worktree and stays held through gate unlock', async () => {
+  const otherRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'full-gate-other-worktree-'));
+  execFileSync('git', ['init', '-q'], { cwd: otherRoot });
+  let continueRun;
+  let startedRun;
+  const readinessReported = jest.fn();
+  const runStarted = new Promise(resolve => { startedRun = resolve; });
+  const waiting = new Promise(resolve => { continueRun = resolve; });
+  const storeFactory = cwd => {
+    const store = receiptStore(cwd), lock = store.lock.bind(store);
+    store.lock = (...args) => {
+      const unlock = lock(...args);
+      const wrapped = () => {
+        expect(fs.existsSync(leasePath())).toBe(true);
+        return unlock();
+      };
+      Object.defineProperty(wrapped, 'token', { value: unlock.token });
+      return wrapped;
+    };
+    return store;
+  };
+  const first = ensureFullGate(options({ storeFactory, snapshot: createCandidateSnapshot, onResourceReadiness: readinessReported, run: async () => {
+    expect(readinessReported).toHaveBeenCalledWith(expect.objectContaining({ status: 'conditional',
+      inodes: expect.objectContaining({ estimate: 'lower-bound' }) }));
+    startedRun(); await waiting;
+    return [{ id: 'test', status: 'pass' }, { id: 'visual', status: 'pass' }];
+  } }));
+  let firstResult;
+  try {
+    await runStarted;
+    expect(fs.existsSync(leasePath())).toBe(true);
+    const secondCapture = jest.fn(() => { throw new Error('second worktree capture must not start'); });
+    const secondRun = jest.fn();
+    const second = await ensureFullGate({ cwd: otherRoot, capture: secondCapture, run: secondRun });
+    expect(second.success).toBe(false);
+    expect(secondCapture).not.toHaveBeenCalled();
+    expect(secondRun).not.toHaveBeenCalled();
+    expect(fs.existsSync(leasePath())).toBe(true);
+  } finally {
+    continueRun(); firstResult = await first;
+  }
+  expect(firstResult).toMatchObject({ success: true });
+  expect(readinessReported).toHaveBeenCalledTimes(1);
+  expect(fs.existsSync(leasePath())).toBe(false);
+  fs.rmSync(otherRoot, { recursive: true, force: true });
+});
+
+test('shared admission remains held when coordinator unlock cleanup is unconfirmed', async () => {
+  const storeFactory = cwd => {
+    const store = receiptStore(cwd), lock = store.lock.bind(store);
+    store.lock = (...args) => {
+      const unlock = lock(...args);
+      const wrapped = () => {
+        expect(fs.existsSync(leasePath())).toBe(true);
+        throw new Error('coordinator unlock unknown');
+      };
+      Object.defineProperty(wrapped, 'token', { value: unlock.token });
+      return wrapped;
+    };
+    return store;
+  };
+  const result = await ensureFullGate(options({ storeFactory, snapshot: createCandidateSnapshot }));
+  expect(result).toMatchObject({ success: false, cleanupUnknown: true, error: 'Full gate cleanup unconfirmed.' });
+  expect(fs.existsSync(leasePath())).toBe(true);
 });
 
 test('dependency changes and changed comparison base invalidate reuse', async () => {

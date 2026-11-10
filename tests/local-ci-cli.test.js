@@ -2,9 +2,18 @@
 
 const { parseArgs, resolveRequestedStages, computeDisclosure, formatDisclosureBanner, main } = require('../scripts/local-ci/cli');
 const { STAGE_ORDER } = require('../scripts/local-ci/command-manifest');
+const { formatResourceReadiness } = require('../scripts/local-ci/resource-readiness');
 
 function makeLogger() {
   return { log: jest.fn(), error: jest.fn(), warn: jest.fn() };
+}
+
+function readyResourceReadiness() {
+  return { version: 1, status: 'ready',
+    disk: { status: 'sufficient', freeBytes: 16 * 1024 ** 3, requiredBytes: 512 * 1024 ** 2 },
+    inodes: { status: 'sufficient', freeInodes: 100000, requiredInodes: 1 },
+    storage: { status: 'available', performanceClass: 'solid-state' },
+    quota: { visibility: 'mount-options', status: 'within-limit' }, admission: { status: 'clear' } };
 }
 
 describe('local-ci cli — parseArgs', () => {
@@ -533,10 +542,20 @@ describe('local-ci cli — main()', () => {
   });
 
   it('all routes exclusively through ensureFullGate and propagates reuse and failure', async () => {
-    const deps = baseDeps({ argv: ['all'] });
+    const readiness = readyResourceReadiness();
+    const ensureFullGateImpl = jest.fn(async ({ onResourceReadiness }) => {
+      onResourceReadiness(readiness);
+      return { success: true, reused: false };
+    });
+    const deps = baseDeps({ argv: ['all'], ensureFullGateImpl });
     expect(await main(deps)).toEqual({ success: true, reused: false });
-    expect(deps.ensureFullGateImpl).toHaveBeenCalledWith({ cwd: deps.cwd });
+    const forwarded = deps.ensureFullGateImpl.mock.calls[0][0];
+    expect(Object.keys(forwarded).sort()).toEqual(['cwd', 'onResourceReadiness']);
+    expect(forwarded.cwd).toBe(deps.cwd);
+    expect(forwarded.onResourceReadiness).toEqual(expect.any(Function));
+    expect(deps.logger.log).toHaveBeenCalledWith(`local-ci ${formatResourceReadiness(readiness)}`);
     expect(deps.runStageImpl).not.toHaveBeenCalled();
+    expect(deps.runTier2BootstrapImpl).not.toHaveBeenCalled();
     expect(deps.writeSummaryImpl).not.toHaveBeenCalled();
     deps.ensureFullGateImpl.mockResolvedValueOnce({ success: true, reused: true });
     expect((await main(deps)).reused).toBe(true);
@@ -574,10 +593,21 @@ describe('local-ci cli — main()', () => {
   });
 
   it('full --force and explicit absolute scratch parent reach the coordinator without bootstrap', async () => {
-    const deps = baseDeps({ argv: ['all', '--force', '--scratch-parent', '/reviewed/scratch'] });
+    const readiness = readyResourceReadiness();
+    const ensureFullGateImpl = jest.fn(async ({ onResourceReadiness }) => {
+      onResourceReadiness(readiness);
+      return { success: true, reused: false };
+    });
+    const deps = baseDeps({ argv: ['all', '--force', '--scratch-parent', '/reviewed/scratch'], ensureFullGateImpl });
     await main(deps);
-    expect(deps.ensureFullGateImpl).toHaveBeenCalledWith({ cwd: deps.cwd, force: true, scratchParent: '/reviewed/scratch' });
+    const forwarded = deps.ensureFullGateImpl.mock.calls[0][0];
+    expect(Object.keys(forwarded).sort()).toEqual(['cwd', 'force', 'onResourceReadiness', 'scratchParent']);
+    expect(forwarded).toMatchObject({ cwd: deps.cwd, force: true, scratchParent: '/reviewed/scratch' });
+    expect(forwarded.onResourceReadiness).toEqual(expect.any(Function));
+    expect(deps.logger.log).toHaveBeenCalledWith(`local-ci ${formatResourceReadiness(readiness)}`);
     expect(deps.runTier2BootstrapImpl).not.toHaveBeenCalled();
+    expect(deps.runStageImpl).not.toHaveBeenCalled();
+    expect(deps.writeSummaryImpl).not.toHaveBeenCalled();
     expect(parseArgs(['--scratch-parent=/reviewed/scratch']).flags.scratchParent).toBe('/reviewed/scratch');
     expect(parseArgs(['--scratch-parent=relative']).errors).toHaveLength(1);
     expect(parseArgs(['--scratch-parent']).errors).toHaveLength(1);

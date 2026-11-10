@@ -27,6 +27,210 @@ describe('Test Hygiene Detector (scripts/check-test-hygiene.js)', () => {
     expect(checkSource('test("case", () => { expect.assertions(1); if (ready) expect(value).toBe(1); });',
       'tests/count.test.js')).toEqual([]);
   });
+
+  describe('Jest integration fixture timeout policy', () => {
+    test('flags an actual HTTP integration-like fixture that inherits the unit default', () => {
+      const source = `
+        const request = require('supertest');
+        const app = require('../server');
+        test('real authorization server request', async () => {
+          const response = await request(app).get('/api/auth/status');
+          expect(response.status).toBe(200);
+        });
+      `;
+      const findings = checkSource(source, 'tests/authorization-server-integration.test.js');
+      expect(findings.map(finding => finding.rule)).toEqual(['jest-test-timeout']);
+      expect(findings[0].message).toContain('reviewed class budget is 15000ms');
+    });
+
+    test('does not classify a pure calculation case solely because its file is named integration', () => {
+      const source = `
+        test('computes a daily total from deterministic values', () => {
+          expect([2, 3].reduce((sum, value) => sum + value, 0)).toBe(5);
+        });
+      `;
+      expect(checkSource(source, 'tests/sensor-report-daily-consistency-integration.test.js')).toEqual([]);
+    });
+
+    test('gandalf-cli-fast-smoke-is-bound-to-the-audited-callback-AST', () => {
+      const file = path.join(__dirname, 'gandalf-command-integration.test.js');
+      const source = fs.readFileSync(file, 'utf8');
+      expect(checkSource(source, 'tests/gandalf-command-integration.test.js')
+        .some(finding => finding.rule === 'jest-test-timeout')).toBe(false);
+
+      const current = "spawnSync('node', ['scripts/detect-flaky-tests.js', '--help'], { cwd: root, encoding: 'utf8' })";
+      const changed = "spawnSync('node', ['scripts/full-workflow.js'], { cwd: root, encoding: 'utf8' })";
+      const mutated = source.replace(current, changed);
+      expect(mutated).not.toBe(source);
+      const findings = checkSource(mutated, 'tests/gandalf-command-integration.test.js');
+      expect(findings.some(finding => finding.rule === 'jest-test-timeout' &&
+        finding.snippet.includes('detect-flaky-tests handles --help flag'))).toBe(true);
+    });
+
+    test('classifies bounded Node and Git subprocess fixtures as integration, not native-engine work', () => {
+      const gitProcess = `
+        const { spawnSync } = require('child_process');
+        test('ordinary Git push executes the isolated hook', () => { spawnSync('/usr/bin/git', ['push']); });
+      `;
+      const nodeWorker = `
+        const { fork } = require('child_process');
+        test('runs a Node worker fixture and checks its response', async () => { await fork(process.execPath, ['worker.js']); });
+      `;
+      const nativeEngine = `
+        test('restic backup preserves the native repository contract', async () => { await repo.backup({ inputDir, tag: 'check' }); });
+      `;
+      expect(checkSource(gitProcess, 'tests/delivery-source-hook-native.test.js')[0].message)
+        .toContain('reviewed class budget is 15000ms');
+      expect(checkSource(nodeWorker, 'tests/source-push-recovery-native-observation.test.js')[0].message)
+        .toContain('reviewed class budget is 15000ms');
+      expect(checkSource(nativeEngine, 'tests/backup-engine-restic-native.test.js')[0].message)
+        .toContain('reviewed class budget is 300000ms');
+
+      const nativeAndProcess = `
+        const { spawnSync } = require('child_process');
+        test('native SQL operation with a local process control', async () => {
+          await fixture.db.exec('BEGIN');
+          spawnSync('/usr/bin/git', ['status']);
+        });
+      `;
+      expect(checkSource(nativeAndProcess, 'tests/delivery-source-hook-native.test.js')[0].message)
+        .toContain('reviewed class budget is 300000ms');
+    });
+
+    test('recognizes regular, parameterized, skipped, only, and it registrations', () => {
+      const source = `
+        const request = require('supertest');
+        test('regular', async () => { await request(app).get('/'); });
+        test.each([1])('parameterized %s', async () => { await request(app).get('/'); });
+        test.skip('skipped', async () => { await request(app).get('/'); });
+        test.only.each([1])('only parameterized %s', async () => { await request(app).get('/'); });
+        it.each([1]).skip('skipped parameterized %s', async () => { await request(app).get('/'); });
+        test.each\`value
+          one
+        \`('tagged template %s', async () => { await request(app).get('/'); });
+        it.only('only regular', async () => { await request(app).get('/'); });
+      `;
+      const findings = checkSource(source, 'tests/http-integration.test.js');
+      expect(findings.map(finding => finding.rule)).toEqual(Array(7).fill('jest-test-timeout'));
+    });
+
+    test('ignores dynamic modifiers, callback-less skips, and Playwright details callbacks', () => {
+      const source = `
+        const request = require('supertest');
+        const modifier = 'skip';
+        test[modifier]('dynamic modifier', async () => { await request(app).get('/'); });
+        test.skip(shouldSkip, 'conditional Playwright skip');
+        test.skip('callback-less Jest skip');
+        test('Playwright details', { tag: '@visual' }, async () => { await request(app).get('/'); });
+      `;
+      expect(checkSource(source, 'tests/http-integration.test.js')).toEqual([]);
+    });
+
+    test('recognizes cold-server and native classes without conflating their reviewed budgets', () => {
+      const coldServer = `
+        const { spawn } = require('child_process');
+        function startServerWithRetry() { return spawn(process.execPath, ['server.js']); }
+        function stopServer() { return Promise.resolve(); }
+        const request = (port, method) => http.request({ port, method });
+        beforeEach(async () => { await startServerWithRetry(); });
+        afterEach(async () => { await stopServer(); });
+        test('waits for the cold server response', async () => { await request(3000, 'GET'); });
+      `;
+      const native = `
+        const { spawnSync } = require('child_process');
+        test('native command control', () => { spawnSync('native-tool', []); });
+      `;
+      const coldFindings = checkSource(coldServer, 'tests/auth-v2-local-auth-regression.test.js');
+      const nativeFinding = checkSource(native, 'tests/native-control.test.js')[0];
+      expect(coldFindings).toHaveLength(3);
+      expect(coldFindings[0].message).toContain('reviewed class budget is 30000ms');
+      expect(nativeFinding.message).toContain('reviewed class budget is 300000ms');
+      expect(checkSource(`
+        const { spawnSync } = require('child_process');
+        test('native command control', () => { spawnSync('native-tool', []); }, 300000);
+      `, 'tests/native-control.test.js')).toEqual([]);
+
+      const explicitColdServer = `
+        const { spawn } = require('child_process');
+        function startServerWithRetry() { return spawn(process.execPath, ['server.js']); }
+        function stopServer() { return Promise.resolve(); }
+        const request = () => http.request({ port: 3000, method: 'GET' });
+        beforeEach(async () => { await startServerWithRetry(); }, 30000);
+        afterEach(async () => { await stopServer(); }, 30000);
+        test('waits for the cold server response', async () => { await request(); }, 30000);
+      `;
+      expect(checkSource(explicitColdServer, 'tests/auth-v2-local-auth-regression.test.js')).toEqual([]);
+    });
+
+    test('accepts per-case budgets and Jest 30 file-global registration-time budgets', () => {
+      const source = `
+        const request = require('supertest');
+        const operationTimeoutMs = 12000;
+        test('explicit override', async () => { await request(app).get('/'); }, operationTimeoutMs);
+        test.each([1]).skip('explicit each timeout %s', async () => { await request(app).get('/'); }, 15000);
+      `;
+      expect(checkSource(source, 'tests/http-integration.test.js')).toEqual([]);
+
+      const fileGlobal = `
+        const { spawn } = require('child_process');
+        const request = () => http.request({ port: 3000, method: 'GET' });
+        const server = spawn(process.execPath, ['server.js']);
+        test('registered before suite setter', async () => { await request(); });
+        describe('cold server suite', () => {
+          jest.setTimeout(30000);
+          test('registered after suite setter', async () => { await request(); });
+        });
+      `;
+      expect(checkSource(fileGlobal, 'tests/auth-v2-local-auth-regression.test.js')).toEqual([]);
+
+      const invalidSuite = `
+        const request = require('supertest');
+        jest.setTimeout(5000);
+        test('unit-sized suite override', async () => { await request(app).get('/'); });
+      `;
+      expect(checkSource(invalidSuite, 'tests/http-integration.test.js').map(finding => finding.rule))
+        .toEqual(['jest-test-timeout']);
+
+      const helperSetter = `
+        const request = require('supertest');
+        function configureTimeout() { jest.setTimeout(30000); }
+        configureTimeout();
+        test('helper setter is not an inherited budget', async () => { await request(app).get('/'); });
+      `;
+      expect(checkSource(helperSetter, 'tests/http-integration.test.js').map(finding => finding.rule))
+        .toEqual(['jest-test-timeout']);
+
+      const conditionalSetter = `
+        const request = require('supertest');
+        if (enableSlowCases) jest.setTimeout(30000);
+        test('conditional setter is not an inherited budget', async () => { await request(app).get('/'); });
+      `;
+      expect(checkSource(conditionalSetter, 'tests/http-integration.test.js').map(finding => finding.rule))
+        .toEqual(['jest-test-timeout']);
+
+      const dynamicSetter = `
+        const request = require('supertest');
+        jest.setTimeout(computeTimeout());
+        test('dynamic setter is invalid', async () => { await request(app).get('/'); });
+      `;
+      expect(checkSource(dynamicSetter, 'tests/http-integration.test.js').map(finding => finding.rule))
+        .toEqual(['jest-test-timeout']);
+    });
+
+    test('flags missing, unit-sized, and non-static budgets but honors a reasoned case exemption', () => {
+      const source = `
+        const request = require('supertest');
+        test('missing', async () => { await request(app).get('/'); });
+        test('unit sized', async () => { await request(app).get('/'); }, 5000);
+        test('dynamic', async () => { await request(app).get('/'); }, getTimeout());
+        // @hygiene-exempt: jest-test-timeout (external harness owns this case timeout)
+        test('audited exception', async () => { await request(app).get('/'); }, 0);
+      `;
+      expect(checkSource(source, 'tests/http-integration.test.js').map(finding => finding.rule))
+        .toEqual(Array(3).fill('jest-test-timeout'));
+    });
+  });
+
   let tempDir;
 
   beforeEach(() => {

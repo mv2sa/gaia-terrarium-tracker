@@ -7,7 +7,7 @@ const input = require('./cli-inputs');
 const ACTIONS = Object.freeze({
   doctor: { optional: ['scratch-parent'] },
   preflight: { optional: ['scratch-parent'] },
-  'delivery ready': { optional: ['scratch-parent'] },
+  'delivery ready': { optional: ['scratch-parent', 'cohort'] },
   setup: { required: ['node-distribution'], optional: ['shellcheck', 'hadolint'] },
   validate: { optional: ['force', 'scratch-parent'] },
   'gate status': {},
@@ -39,7 +39,8 @@ const HELP = `Repository-owned delivery (JSON stdout; nonzero on refusal).
 Usage: node scripts/delivery.js COMMAND [FLAGS]
   doctor [--scratch-parent DIR]                 read-only readiness inspection
   preflight [--scratch-parent DIR]              diagnostic; never grants acceptance
-  delivery ready [--scratch-parent DIR]         bounded changed-profile diagnostics; never grants acceptance
+  delivery ready [--cohort native|browser] [--scratch-parent DIR]
+                                                 bounded changed-profile diagnostics; never grants acceptance
   setup --node-distribution FILE [--shellcheck FILE] [--hadolint FILE]
                                                 explicit isolated setup/downloads
   validate [--force] [--scratch-parent DIR]      await exact full-gate acceptance
@@ -149,6 +150,8 @@ function parseDeliveryArgs(args) {
   if (action === 'checkout prepare' && Object.keys(flags).some(key => key !== 'cwd')) input.refuse('flag');
   if (action === 'deploy recover' && (!['verify', 'reconcile', 'rollback', 'resume-target', 'resume-source'].includes(flags.mode) ||
       ['rollback', 'resume-target', 'resume-source'].includes(flags.mode) !== Object.hasOwn(flags, 'approval'))) input.refuse('argument');
+  if (Object.hasOwn(flags, 'cohort') && !['delivery ready'].includes(action)) input.refuse('flag');
+  if (flags.cohort && !['native', 'browser'].includes(flags.cohort)) input.refuse('argument');
   if (flags.number && (!/^[1-9]\d*$/.test(flags.number) || !Number.isSafeInteger(Number(flags.number)))) input.refuse('argument');
   for (const key of ['operation-id', 'after-operation']) if (flags[key]) input.operationId(flags[key]);
   if (flags.base) input.ref(flags.base);
@@ -169,6 +172,7 @@ function prepareInputs(parsed, deps = {}) {
       (cwd !== fs.realpathSync(process.cwd()) || path.resolve(process.cwd()) !== cwd)) input.refuse('path');
   const options = { cwd };
   if (action === 'delivery ready' && (deps.env || process.env).HUSKY === '0') options.hookDisabled = true;
+  if (flags.cohort) options.cohort = flags.cohort;
   if (flags['scratch-parent']) options.scratchParent = input.root(flags['scratch-parent']);
   if (flags['state-dir']) options.stateDir = input.privateStateDir(flags['state-dir']);
   if (flags['operation-id']) options.operationId = input.operationId(flags['operation-id']);

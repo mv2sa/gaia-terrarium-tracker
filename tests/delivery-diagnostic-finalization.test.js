@@ -36,6 +36,15 @@ function reproduction(files) {
     JSON.stringify(files) + '}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=2})'] };
 }
 
+const isolatedResourceObservers = {
+  capacity: () => ({ disk: { freeBytes: 16 * 1024 ** 3 }, inodes: { freeInodes: 100000 } }),
+  storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+  quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+  admission: () => ({ status: 'clear' }),
+  processObserver: () => ({ status: 'clear' })
+};
+const isolatedLease = () => () => {};
+
 describe('diagnostic finalization and bounded failure evidence regressions', () => {
   let root;
   beforeEach(() => {
@@ -56,6 +65,7 @@ describe('diagnostic finalization and bounded failure evidence regressions', () 
     const capture = jest.fn().mockReturnValueOnce(candidate).mockImplementationOnce(() => { controller.abort(); return candidate; });
     const cleanup = jest.fn();
     const result = await runCandidateDiagnostic({ cwd: root, signal: controller.signal, capture,
+      resourceObservers: isolatedResourceObservers, acquireLease: isolatedLease,
       snapshot: () => ({ cwd: path.join(root, 'disposable'), verify() {}, cleanup }),
       run: async ({ registerConsumer }) => {
         await admittedChild(registerConsumer);
@@ -73,6 +83,7 @@ describe('diagnostic finalization and bounded failure evidence regressions', () 
     const gitImpl = () => 'lib/new-domain.js\0';
     const profile = selectProfile({ cwd: root, candidate, gitImpl });
     const result = await runCandidateDiagnostic({ cwd: root, mode: 'ready', capture: () => candidate, gitImpl,
+      resourceObservers: isolatedResourceObservers, acquireLease: isolatedLease,
       snapshot: () => ({ cwd: path.join(root, 'disposable'), verify() {}, cleanup() {} }),
       run: async ({ registerConsumer }) => {
         await admittedChild(registerConsumer);
@@ -95,18 +106,35 @@ describe('diagnostic finalization and bounded failure evidence regressions', () 
     expect(JSON.stringify(report)).not.toContain('PRIVATE_TITLE_SENTINEL');
   });
 
-  test('more than 500 cases retain a late failure and explicitly disclose bounded truncation', () => {
+  test('broad legacy diagnostic bounds retain a late failure and disclose bounded truncation', () => {
     const file = PREFLIGHT_TEST_FILES[0];
     const testCases = Array.from({ length: 501 }, (_, index) => ({ testId: `${file}::PRIVATE_TITLE_${index}`,
       status: index === 500 ? 'failed' : 'passed' }));
     const report = safeTestReport({ parsed: { testCases }, files: PREFLIGHT_TEST_FILES, outcome: 'failed',
       exitCode: 1, signal: null, repro: reproduction(PREFLIGHT_TEST_FILES) });
     expect(report.failedFiles).toEqual([file]);
-    expect(report.testCases.length).toBeLessThanOrEqual(500);
+    expect(report.testCases).toHaveLength(500);
+    expect(report.outcome).toBe('failed');
     expect(report.testCases).toContainEqual({ testId: testDigest(`${file}::PRIVATE_TITLE_500`), status: 'failed' });
     expect(report.truncation).toMatchObject({ observedCases: 501, omittedCases: 1, omittedFailedFiles: 0 });
+    expect(safeDiagnosticPayload(report).testCases).toHaveLength(500);
     expect(safeDiagnosticPayload(report).truncation).toEqual(report.truncation);
     expect(JSON.stringify(report)).not.toContain('PRIVATE_TITLE_');
+  });
+
+  test.each(['skipped', 'duplicate'])('a genuine failure remains failed with an incomplete %s neighbor', kind => {
+    const file = 'tests/failure-neighbor.test.js';
+    const testCases = [{ testId: `${file}::failed`, status: 'failed' },
+      { testId: `${file}::${kind === 'duplicate' ? 'failed' : 'neighbor'}`, status: kind === 'skipped' ? 'skipped' : 'passed' }];
+    const report = safeTestReport({ parsed: { error: 'INCOMPLETE_CASE_INVENTORY', testCases, infrastructureFailure: false },
+      files: [file], outcome: 'failed', exitCode: 1, signal: null, repro: reproduction([file]),
+      sourceIdentity: 'b'.repeat(64), sourceStable: true });
+    expect(report.outcome).toBe('failed');
+    expect(report.caseInventory.complete).toBe(false);
+    expect(report.testCases.some(test => test.status === 'failed')).toBe(true);
+    const drift = safeTestReport({ parsed: { testCases }, files: [file], outcome: 'failed', exitCode: 1, signal: null,
+      repro: reproduction([file]), sourceIdentity: 'b'.repeat(64), sourceStable: false });
+    expect(drift.outcome).toBe('infrastructure-unknown');
   });
 
   test('existing diagnostic storage refuses writable ancestry without changing retained pointer/report bytes', () => {

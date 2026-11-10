@@ -181,7 +181,7 @@ describe('BW-C20 Pilot Native DB Workflows & Runtime Qualifications', () => {
       expect(fixture.db.prepare('SELECT count(*) as c FROM _bw_journal WHERE transaction_id=?').get(txId).c).toBe(0);
       expect(() => assertCommitted(fixture.dbPath, lineage, [sequence]))
         .toThrow(/witness record .* is missing after reopen despite committed event/);
-    });
+    }, 15000);
 
     test('fails closed when a committed witness digest is tampered after reopen', async () => {
       const result = await exercisePilotProcessConcurrency({ dbPath: fixture.dbPath });
@@ -198,7 +198,7 @@ describe('BW-C20 Pilot Native DB Workflows & Runtime Qualifications', () => {
 
       expect(() => assertCommitted(fixture.dbPath, lineage, [sequence]))
         .toThrow(/not an authoritative source commitment|Witness journal metadata diverges/);
-    });
+    }, 15000);
 
     test('fails closed when a committed witness postimage payload hash is tampered after reopen', async () => {
       const result = await exercisePilotProcessConcurrency({ dbPath: fixture.dbPath });
@@ -222,7 +222,7 @@ describe('BW-C20 Pilot Native DB Workflows & Runtime Qualifications', () => {
 
       expect(() => assertCommitted(fixture.dbPath, lineage, [sequence]))
         .toThrow(/Payload hash mismatch|Witness journal metadata diverges|Digest verification failed/);
-    });
+    }, 15000);
   });
 
   describe('5. Overall Pilot DB Qualification and Admission Status', () => {

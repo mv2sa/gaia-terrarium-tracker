@@ -5,8 +5,10 @@ const path = require('path');
 const crypto = require('crypto');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-write');
 const { safeDiagnosticPayload } = require('./failure-summary');
+const { BROWSER_NODE_DIAGNOSTIC_MODE } = require('./native-qualification-profile');
 
 const MAX_RECORD_BYTES = 128 * 1024;
+const MAX_BROWSER_NODE_RECORD_BYTES = 144 * 1024;
 const MAX_TOTAL_BYTES = 512 * 1024 + 1024;
 const SLOT_NAMES = Object.freeze(['failure-a.json', 'failure-b.json', 'failure-c.json']);
 const POINTER_NAME = 'current.json';
@@ -30,9 +32,33 @@ function safeParent(dir, io = fs) {
   }
 }
 
+function recordLimitForSummary(summary) {
+  try {
+    return safeDiagnosticPayload(summary?.diagnostic)?.caseInventory?.mode === BROWSER_NODE_DIAGNOSTIC_MODE
+      ? MAX_BROWSER_NODE_RECORD_BYTES : MAX_RECORD_BYTES;
+  } catch (_) { return MAX_RECORD_BYTES; }
+}
+
+function recordLimitForBytes(bytes) {
+  let summary;
+  try { summary = JSON.parse(bytes.toString('utf8')); } catch (_) { return MAX_RECORD_BYTES; }
+  return recordLimitForSummary(summary);
+}
+
+function identityFor(stat) {
+  return { dev: stat.dev, ino: stat.ino, mode: stat.mode, uid: stat.uid, nlink: stat.nlink,
+    size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs };
+}
+
+function sameIdentity(left, right) {
+  return Boolean(left && right && Object.keys(left).every(key => left[key] === right[key]) &&
+    Object.keys(right).every(key => right[key] === left[key]));
+}
+
 function readPrivate(file, io = fs) {
   const before = io.lstatSync(file);
-  if (!before.isFile() || before.isSymbolicLink() || before.uid !== process.getuid() || (before.mode & 0o077) || before.nlink !== 1 || before.size > MAX_RECORD_BYTES || io.realpathSync(file) !== file) {
+  if (!before.isFile() || before.isSymbolicLink() || before.uid !== process.getuid() || (before.mode & 0o077) || before.nlink !== 1 ||
+      before.size > MAX_BROWSER_NODE_RECORD_BYTES || io.realpathSync(file) !== file) {
     throw new Error('Diagnostic evidence record unsafe.');
   }
   const fd = io.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -42,6 +68,7 @@ function readPrivate(file, io = fs) {
     const bytes = io.readFileSync(fd);
     const after = io.fstatSync(fd);
     if (bytes.length !== opened.size || after.size !== opened.size || after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs) throw new Error('Diagnostic evidence record changed.');
+    if (bytes.length > recordLimitForBytes(bytes)) throw new Error('Diagnostic evidence record exceeds profile budget.');
     return bytes;
   } finally { io.closeSync(fd); }
 }
@@ -105,13 +132,18 @@ function createDiagnosticEvidence({ directory, fsImpl = fs, createIfMissing = tr
     const permitted = new Set([...SLOT_NAMES, POINTER_NAME, PENDING_NAME]);
     if (entries.length > 5 || entries.some(name => !permitted.has(name))) throw new Error('Diagnostic evidence slot inventory unsafe.');
     let bytes = 0;
+    const identities = new Map();
     for (const name of entries) {
       const file = path.join(directory, name);
+      const before = fsImpl.lstatSync(file);
       const content = readPrivate(file, fsImpl);
+      const after = fsImpl.lstatSync(file);
+      if (!sameIdentity(identityFor(before), identityFor(after))) throw new Error('Diagnostic evidence record changed.');
       bytes += content.length;
       if (bytes > MAX_TOTAL_BYTES) throw new Error('Diagnostic evidence total budget exceeded.');
+      identities.set(name, identityFor(after));
     }
-    return { entries, bytes };
+    return { entries, bytes, identities };
   }
 
   function readPointer() {
@@ -124,6 +156,46 @@ function createDiagnosticEvidence({ directory, fsImpl = fs, createIfMissing = tr
     try { value = JSON.parse(readPrivate(pointer, fsImpl).toString('utf8')); } catch (_) { throw new Error('Diagnostic evidence pointer unavailable.'); }
     if (value.version !== 1 || !SLOT_NAMES.includes(value.current) || (value.previous !== null && !SLOT_NAMES.includes(value.previous)) || value.current === value.previous) throw new Error('Diagnostic evidence pointer invalid.');
     return value;
+  }
+
+  function assertPointerState(expected) {
+    const file = path.join(directory, POINTER_NAME);
+    let actual;
+    try { actual = JSON.parse(readPrivate(file, fsImpl).toString('utf8')); }
+    catch (error) {
+      if (!expected && error.code === 'ENOENT') return;
+      throw new Error('Diagnostic evidence pointer changed during slot rotation.');
+    }
+    if (!expected || Object.keys(actual).sort().join(',') !== 'current,previous,version' ||
+        actual.version !== expected.version || actual.current !== expected.current || actual.previous !== expected.previous) {
+      throw new Error('Diagnostic evidence pointer changed during slot rotation.');
+    }
+  }
+
+  function removeUnreferencedSlot(name, old, expectedIdentity) {
+    if (!SLOT_NAMES.includes(name) || name === old?.current || name === old?.previous || !expectedIdentity) {
+      throw new Error('Diagnostic evidence rotation target is not an unreferenced slot.');
+    }
+    const file = path.join(directory, name);
+    const before = fsImpl.lstatSync(file);
+    if (!before.isFile() || before.isSymbolicLink() || before.uid !== process.getuid() || (before.mode & 0o077) ||
+        before.nlink !== 1 || fsImpl.realpathSync(file) !== file || !sameIdentity(identityFor(before), expectedIdentity)) {
+      throw new Error('Diagnostic evidence rotation slot changed.');
+    }
+    readPrivate(file, fsImpl);
+    const verified = fsImpl.lstatSync(file);
+    if (!verified.isFile() || verified.isSymbolicLink() || verified.uid !== process.getuid() || (verified.mode & 0o077) ||
+        verified.nlink !== 1 || fsImpl.realpathSync(file) !== file || !sameIdentity(identityFor(verified), expectedIdentity)) {
+      throw new Error('Diagnostic evidence rotation slot changed.');
+    }
+    fsImpl.unlinkSync(file);
+    fsyncDirectory(fsImpl, directory);
+    try {
+      fsImpl.lstatSync(file);
+      throw new Error('Diagnostic evidence rotation slot was substituted.');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
   }
 
   function read() {
@@ -150,36 +222,39 @@ function createDiagnosticEvidence({ directory, fsImpl = fs, createIfMissing = tr
     }
     validateSummary(summary);
     const bytes = Buffer.from(JSON.stringify(summary));
-    if (bytes.length > MAX_RECORD_BYTES) throw new Error('Diagnostic evidence exceeds record budget.');
+    if (bytes.length > recordLimitForSummary(summary)) throw new Error('Diagnostic evidence exceeds record budget.');
     privateDirectory(directory, fsImpl);
     const old = readPointer();
-    if (inventory().entries.includes(PENDING_NAME)) throw new Error('Diagnostic evidence pending slot requires inspection.');
+    let state = inventory();
+    if (state.entries.includes(PENDING_NAME)) throw new Error('Diagnostic evidence pending slot requires inspection.');
     const nextSlot = SLOT_NAMES.find(name => name !== old?.current && name !== old?.previous);
     if (!nextSlot) throw new Error('Diagnostic evidence slots exhausted.');
+    if (state.entries.includes(nextSlot)) {
+      assertPointerState(old);
+      removeUnreferencedSlot(nextSlot, old, state.identities.get(nextSlot));
+      assertPointerState(old);
+      state = inventory();
+      if (state.entries.includes(PENDING_NAME) || state.entries.includes(nextSlot)) {
+        throw new Error('Diagnostic evidence slot rotation did not complete safely.');
+      }
+    }
     const nextPath = path.join(directory, nextSlot);
-    const oldCurrent = old ? readPrivate(path.join(directory, old.current), fsImpl) : null;
-    const oldPrevious = old?.previous ? readPrivate(path.join(directory, old.previous), fsImpl) : null;
     const pointerValue = { version: 1, current: nextSlot, previous: old?.current || null };
     const pointerBytes = Buffer.byteLength(JSON.stringify(pointerValue));
-    if (bytes.length + (oldCurrent?.length || 0) + (oldPrevious?.length || 0) + pointerBytes > MAX_TOTAL_BYTES) {
+    if (state.bytes + bytes.length + pointerBytes > MAX_TOTAL_BYTES) {
       throw new Error('Diagnostic evidence exceeds total budget.');
     }
     const temp = path.join(directory, PENDING_NAME);
     const fd = fsImpl.openSync(temp, 'wx', 0o600);
     try { fsImpl.writeFileSync(fd, bytes); fsImpl.fsyncSync(fd); } finally { fsImpl.closeSync(fd); }
-    try {
-      fsImpl.renameSync(temp, nextPath);
-      fsyncDirectory(fsImpl, directory);
-      writeFileAtomicDurable(fsImpl, pointer, JSON.stringify(pointerValue));
-      fsyncDirectory(fsImpl, directory);
-    } catch (error) {
-      try { fsImpl.unlinkSync(temp); } catch (_) { /* no temp remains */ }
-      throw error;
-    }
+    fsImpl.renameSync(temp, nextPath);
+    fsyncDirectory(fsImpl, directory);
+    writeFileAtomicDurable(fsImpl, pointer, JSON.stringify(pointerValue));
+    fsyncDirectory(fsImpl, directory);
     return { artifactId: 'failure-summary-v1', sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
   }
 
   return { read, publish, directory };
 }
 
-module.exports = { createDiagnosticEvidence, validateSummary, MAX_RECORD_BYTES, MAX_TOTAL_BYTES };
+module.exports = { createDiagnosticEvidence, validateSummary, MAX_RECORD_BYTES, MAX_BROWSER_NODE_RECORD_BYTES, MAX_TOTAL_BYTES };

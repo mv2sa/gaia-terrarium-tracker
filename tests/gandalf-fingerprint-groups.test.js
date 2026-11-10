@@ -374,19 +374,19 @@ describe('Gandalf duplicate-read reduction and fingerprint groups', () => {
 
       const statfsSpy = jest.spyOn(fs, 'statfsSync').mockReturnValue({
         bavail: Math.floor(availableSpace / 4096),
-        bsize: 4096
+        bsize: 4096,
+        ffree: 100000
       });
+      const resourceObservers = { storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+        quota: () => ({ visibility: 'unavailable', status: 'unknown' }) };
 
       // Test that privateDirectory / candidate-snapshot check passes without throwing insufficient space
       try {
         // If candidate-snapshot used entireToolsetBytes, it would throw 'Insufficient snapshot disk space'
         // With actualCopiedDeps + sourceBytes, it succeeds past the space check.
         // It will fail later on git/copy operations since candidateTree is dummy, but space check passes!
-        try {
-          createCandidateSnapshot({ cwd: gitDir, candidate, scratchParent: scratch.directory });
-        } catch (error) {
-          expect(error.message).not.toContain('Insufficient snapshot disk space');
-        }
+        expect(() => createCandidateSnapshot({ cwd: gitDir, candidate, scratchParent: scratch.directory, resourceObservers }))
+          .toThrow('pack-objects');
       } finally {
         statfsSpy.mockRestore();
       }
@@ -395,13 +395,14 @@ describe('Gandalf duplicate-read reduction and fingerprint groups', () => {
       const tooLowSpace = actualDepBytes + sourceBytes + 500 * 1024 * 1024; // Less than 512MB margin
       const statfsLowSpy = jest.spyOn(fs, 'statfsSync').mockReturnValue({
         bavail: Math.floor(tooLowSpace / 4096),
-        bsize: 4096
+        bsize: 4096,
+        ffree: 100000
       });
 
       try {
         expect(() => {
-          createCandidateSnapshot({ cwd: gitDir, candidate, scratchParent: scratch.directory });
-        }).toThrow('Insufficient snapshot disk space');
+          createCandidateSnapshot({ cwd: gitDir, candidate, scratchParent: scratch.directory, resourceObservers });
+        }).toThrow('insufficient disk capacity');
       } finally {
         statfsLowSpy.mockRestore();
       }

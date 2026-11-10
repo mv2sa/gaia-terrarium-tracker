@@ -7,12 +7,20 @@ const { git } = require('./candidate-inputs');
 const { runLanes, laneTmpDir } = require('./lane-runner');
 const { prepareScratch, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
 const fs = require('fs');
+const crypto = require('crypto');
+const { DIAGNOSTIC_MODE_FILES, BROWSER_NODE_DIAGNOSTIC_MODE } = require('./native-qualification-profile');
+const { loadRegistry, validateComparisonExecutions, VISUAL_REPORT_ROLES } = require('./visual-comparison-results');
+const browserCohort = require('./browser-cohort');
 
 const MAX_CHANGED_TESTS = 100;
+const READY_COHORTS = Object.freeze(['native', 'browser']);
+const NATIVE_COHORT_MODE = 'diagnostic-native-cohort-v1';
 const BARRIER_STAGES = Object.freeze(['structure', 'lint']);
 const UI_PATH = /^(?:public\/|playwright(?:\.[^/]+)?\.js$|tests\/(?:visual|smoke|arcadia-browser|evergreen-browser)\/|tests\/.*(?:visual|browser).*\.spec\.js$|DESIGN\.md$)/;
 const PYTHON_PATH = /^(?:vision\/|sensors\/|tests\/.*(?:vision|python|sensor).*\.py$)/;
-const DELIVERY_PATH = /^(?:scripts\/(?:local-ci|delivery)\/|tests\/(?:delivery|local-ci)-)/;
+const DELIVERY_PATH = /^(?:scripts\/(?:local-ci|delivery|test-hygiene)\/|scripts\/(?:detect-flaky-tests|check-test-hygiene|local-ci)\.js$|tests\/(?:delivery|local-ci)-)/;
+const PIN_CATALOG = 'tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data.js';
+const VISUAL_REPORTER = 'tests/visual-comparison-reporter.js';
 const DOC_PATH = /^(?:docs\/|README(?:\.md)?$)/;
 const NODE_TEST = /^tests\/[A-Za-z0-9_./-]+\.test\.js$/;
 
@@ -28,7 +36,7 @@ function classifyFiles(files) {
   for (const file of files) {
     if (UI_PATH.test(file)) categories.add('ui');
     else if (PYTHON_PATH.test(file)) categories.add('python');
-    else if (DELIVERY_PATH.test(file) || NODE_TEST.test(file)) categories.add('delivery');
+    else if (DELIVERY_PATH.test(file) || NODE_TEST.test(file) || file === PIN_CATALOG || file === VISUAL_REPORTER) categories.add('delivery');
     else if (DOC_PATH.test(file)) categories.add('docs');
     else unknownProduction = true;
   }
@@ -47,31 +55,42 @@ function changedFilesForCandidate({ cwd, candidate, gitImpl }) {
   return files;
 }
 
-function nodeCommand(files) {
+function nodeCommand(files, diagnosticMode) {
   const entry = "const {runInstrumentedDiagnostic}=require('./scripts/local-ci/node-tests');" +
-    `runInstrumentedDiagnostic({rootDir:process.cwd(),files:${JSON.stringify(files)}}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=2});`;
+    `runInstrumentedDiagnostic({rootDir:process.cwd(),files:${JSON.stringify(files)}` +
+    `${diagnosticMode ? `,nativeMode:${JSON.stringify(diagnosticMode)}` : ''}}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=2});`;
   return Object.freeze({ id: 'delivery-ready-node', stage: 'node', run: Object.freeze({ cmd: 'node', args: Object.freeze(['-e', entry]) }) });
 }
 
-function selectProfile({ cwd, candidate, gitImpl = git }) {
+function selectProfile({ cwd, candidate, gitImpl = git, cohort } = {}) {
+  if (cohort !== undefined && !READY_COHORTS.includes(cohort)) throw new Error('READY_COHORT_INVALID');
   const changedFiles = changedFilesForCandidate({ cwd, candidate, gitImpl });
   const classification = classifyFiles(changedFiles);
   const changedTests = changedFiles.filter(file => NODE_TEST.test(file));
-  if (changedTests.length > MAX_CHANGED_TESTS) throw new Error('READY_TEST_SELECTION_LIMIT');
-  const nodeFiles = [...new Set([...PREFLIGHT_TEST_FILES, ...changedTests])].sort();
+  if (cohort === undefined && changedTests.length > MAX_CHANGED_TESTS) throw new Error('READY_TEST_SELECTION_LIMIT');
+  const diagnosticMode = cohort === 'native' ? NATIVE_COHORT_MODE
+    : cohort === 'browser' ? BROWSER_NODE_DIAGNOSTIC_MODE : undefined;
+  const nodeFiles = cohort === 'native' ? [...DIAGNOSTIC_MODE_FILES[NATIVE_COHORT_MODE]]
+    : cohort === 'browser' ? [...DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE]]
+      : [...new Set([...PREFLIGHT_TEST_FILES, ...changedTests])].sort();
   const selected = new Map();
   for (const stage of BARRIER_STAGES) for (const command of commandsForStage(stage)) selected.set(command.id, command);
-  const dynamicNode = nodeCommand(nodeFiles);
+  const dynamicNode = nodeCommand(nodeFiles, diagnosticMode);
   selected.set(dynamicNode.id, dynamicNode);
   const stages = [...BARRIER_STAGES, 'node'];
 
-  if (classification.categories.includes('ui')) {
+  if (cohort === 'browser') {
+    for (const command of commandsForStage('frontend')) selected.set(command.id, command);
+    selected.set(browserCohort.command.id, browserCohort.command);
+    for (const command of commandsForStage('visual')) selected.set(command.id, command);
+    stages.push('frontend', 'browser', 'visual');
+  } else if (cohort === undefined && classification.categories.includes('ui')) {
     for (const stage of ['frontend', 'browser', 'visual']) {
       for (const command of commandsForStage(stage)) selected.set(command.id, command);
       stages.push(stage);
     }
   }
-  if (classification.categories.includes('python')) {
+  if (cohort === undefined && classification.categories.includes('python')) {
     for (const command of commandsForStage('python')) selected.set(command.id, command);
     stages.push('python');
   }
@@ -81,9 +100,11 @@ function selectProfile({ cwd, candidate, gitImpl = git }) {
   const commands = ALL_STAGE_COMMANDS.filter(command => selected.has(command.id));
   const firstHeavy = commands.findIndex(command => !BARRIER_STAGES.includes(command.stage));
   commands.splice(firstHeavy < 0 ? commands.length : firstHeavy, 0, dynamicNode);
+  if (cohort === 'browser') commands.splice(commands.findIndex(command => command.stage === 'visual'), 0, browserCohort.command);
   const stageOrder = BARRIER_STAGES.concat(['node', 'frontend', 'python', 'browser', 'visual'].filter(stage => stages.includes(stage)));
   return {
     profile: classification.profile,
+    ...(cohort ? { cohort } : {}),
     impactAssessed: classification.impactAssessed,
     categories: classification.categories,
     changedFiles,
@@ -100,9 +121,135 @@ function selectProfile({ cwd, candidate, gitImpl = git }) {
 
 function describeProfile(profile, selectedChecksPassed) {
   return { name: profile.profile, impactAssessed: profile.impactAssessed, categories: profile.categories,
+    ...(profile.cohort ? { cohort: profile.cohort } : {}),
     selectedTestFiles: profile.selectedTestFiles, selectedCommandIds: profile.selectedCommandIds,
     omittedStages: profile.omittedStages, fullGateRequired: true, ready: false,
     selectedChecksPassed: selectedChecksPassed === true };
+}
+
+function readVisualReport(cwd, command, registry, expectedRole = VISUAL_REPORT_ROLES.full) {
+  const name = `.local-ci-tmp/visual-comparisons/${command.id}.json`;
+  const file = path.join(cwd, name);
+  const directory = path.dirname(file);
+  const dirStat = fs.lstatSync(directory);
+  const stat = fs.lstatSync(file);
+  if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || dirStat.uid !== process.getuid() || (dirStat.mode & 0o077) ||
+      !stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.uid !== process.getuid() ||
+      (stat.mode & 0o077) || stat.size > 1024 * 1024 || fs.realpathSync(file) !== file) throw new Error('READY_VISUAL_REPORT_UNSAFE');
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  let bytes;
+  try {
+    const opened = fs.fstatSync(fd);
+    if (opened.dev !== stat.dev || opened.ino !== stat.ino || opened.size !== stat.size || opened.nlink !== 1) throw new Error('READY_VISUAL_REPORT_CHANGED');
+    const buffer = Buffer.alloc(stat.size + 1);
+    let length = 0, count;
+    while (length < buffer.length && (count = fs.readSync(fd, buffer, length, buffer.length - length, null))) length += count;
+    const after = fs.fstatSync(fd);
+    if (length !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw new Error('READY_VISUAL_REPORT_CHANGED');
+    bytes = buffer.subarray(0, length);
+  } finally { fs.closeSync(fd); }
+  const report = JSON.parse(bytes.toString('utf8'));
+  const reportKeys = 'authority,commandId,completeInventory,executions,ok,role,summary,timestamp,version';
+  const summaryKeys = 'completeInventory,executedCases,failedComparisons,passed,registeredCases,totalExecutions';
+  if (!report || Object.keys(report).sort().join(',') !== reportKeys || report.authority !== false || report.version !== 1 ||
+      report.commandId !== command.id || report.role !== expectedRole ||
+      typeof report.ok !== 'boolean' || typeof report.timestamp !== 'string' || !Number.isFinite(Date.parse(report.timestamp)) ||
+      !report.summary || Object.keys(report.summary).sort().join(',') !== summaryKeys ||
+      !Array.isArray(report.executions)) throw new Error('READY_VISUAL_REPORT_INVALID');
+  const browserRole = expectedRole === VISUAL_REPORT_ROLES.browser;
+  if (report.completeInventory !== !browserRole || report.summary.completeInventory !== report.completeInventory ||
+      report.summary.passed !== report.ok) throw new Error('READY_VISUAL_REPORT_INVALID');
+  const validated = validateComparisonExecutions({ commandId: command.id, executions: report.executions,
+    registry, requireComplete: !browserRole, mode: browserRole ? 'browser' : 'visual' });
+  if (validated.unknownCount !== 0 || validated.malformedCount !== 0 || validated.duplicates.length !== 0) {
+    throw new Error('READY_VISUAL_REPORT_INVALID');
+  }
+  const summary = validated.summary;
+  if (report.summary.registeredCases !== summary.registeredCases || report.summary.executedCases !== summary.executedCases ||
+      report.summary.totalExecutions !== summary.totalExecutions || report.summary.failedComparisons !== summary.failedComparisons ||
+      report.completeInventory !== summary.completeInventory || report.ok && !validated.ok) throw new Error('READY_VISUAL_REPORT_MISMATCH');
+  if (browserRole && report.executions.length !== 0) throw new Error('READY_BROWSER_VISUAL_COMPARISON_PRESENT');
+  const caseIds = registry.filter(entry => entry.commandId === command.id).map(entry => entry.caseId).sort();
+  return { commandId: command.id, role: expectedRole, name, retained: false,
+    sha256: crypto.createHash('sha256').update(bytes).digest('hex'), completeInventory: report.completeInventory,
+    passed: report.ok, caseIds: browserRole ? [] : caseIds,
+    caseInventory: report.executions.map(({ version, caseId, snapshotName, project, testId, status, soft }) =>
+      ({ version, caseId, snapshotName, project, testId, status, soft })),
+    summary: { registeredCases: summary.registeredCases, executedCases: summary.executedCases,
+      totalExecutions: summary.totalExecutions, failedComparisons: summary.failedComparisons,
+      completeInventory: summary.completeInventory, passed: report.ok } };
+}
+
+function buildBrowserCohortReport({ cwd, profile, candidateTree } = {}) {
+  const registry = loadRegistry();
+  const visualCommands = profile.trustedCommands.filter(command => command.stage === 'visual');
+  let browser = null;
+  try {
+    const raw = require('../delivery/admin-store-private').readPrivateRegularFile(path.join(cwd, browserCohort.REPORT), { maxBytes: 128 * 1024 }).text;
+    browser = browserCohort.validateBrowserReport(JSON.parse(raw), candidateTree);
+  } catch (_) { /* Missing or malformed native evidence stays incomplete. */ }
+  const reports = visualCommands.map(command => {
+    const expectedCaseIds = registry.filter(entry => entry.commandId === command.id).map(entry => entry.caseId).sort();
+    try { return readVisualReport(cwd, command, registry); }
+    catch (_) { return { commandId: command.id, role: 'unavailable', name: `.local-ci-tmp/visual-comparisons/${command.id}.json`,
+      retained: false, sha256: null, completeInventory: false, passed: false, caseIds: expectedCaseIds,
+      caseInventory: [], summary: null }; }
+  });
+  const completeInventory = reports.length === visualCommands.length && reports.every(report => report.completeInventory) &&
+    browser?.completeInventory === true;
+  return { version: 1, cohort: 'browser', candidateTree, completeInventory,
+    passed: completeInventory && browser.outcome === 'passed' && reports.every(report => report.passed), browser, reports };
+}
+
+function validateBrowserCohortReport(report, { profile, candidateTree } = {}) {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(candidateTree || '') ||
+      !report || Object.keys(report).sort().join(',') !== 'browser,candidateTree,cohort,completeInventory,passed,reports,version' ||
+      report.version !== 1 || report.cohort !== 'browser' || report.candidateTree !== candidateTree ||
+      typeof report.completeInventory !== 'boolean' || typeof report.passed !== 'boolean' ||
+      !Array.isArray(report.reports)) return null;
+  const registry = loadRegistry();
+  const visualCommands = profile.trustedCommands.filter(command => command.stage === 'visual');
+  if (report.reports.length !== visualCommands.length) return null;
+  const browser = report.browser === null ? null : browserCohort.validateBrowserReport(report.browser, candidateTree);
+  if (report.browser !== null && !browser) return null;
+  const reports = [];
+  for (let index = 0; index < visualCommands.length; index++) {
+    const command = visualCommands[index], item = report.reports[index];
+    const expectedCaseIds = registry.filter(entry => entry.commandId === command.id).map(entry => entry.caseId).sort();
+    if (!item || Object.keys(item).sort().join(',') !== 'caseIds,caseInventory,commandId,completeInventory,name,passed,retained,role,sha256,summary' ||
+        item.commandId !== command.id || item.name !== `.local-ci-tmp/visual-comparisons/${command.id}.json` ||
+        item.retained !== false || typeof item.completeInventory !== 'boolean' || typeof item.passed !== 'boolean' ||
+        !Array.isArray(item.caseIds) || JSON.stringify(item.caseIds) !== JSON.stringify(expectedCaseIds) ||
+        !Array.isArray(item.caseInventory)) return null;
+    if (item.role === 'unavailable') {
+      if (item.sha256 !== null || item.completeInventory || item.passed || item.summary !== null || item.caseInventory.length) return null;
+    } else {
+      if (item.role !== VISUAL_REPORT_ROLES.full || !/^[a-f0-9]{64}$/.test(item.sha256 || '') ||
+          !item.summary || Object.keys(item.summary).sort().join(',') !==
+            'completeInventory,executedCases,failedComparisons,passed,registeredCases,totalExecutions' ||
+          typeof item.summary.passed !== 'boolean' || item.summary.passed !== item.passed ||
+          item.summary.completeInventory !== item.completeInventory ||
+           ![item.summary.registeredCases, item.summary.executedCases, item.summary.totalExecutions, item.summary.failedComparisons]
+             .every(value => Number.isSafeInteger(value) && value >= 0) ||
+           item.summary.registeredCases !== expectedCaseIds.length ||
+           item.completeInventory && item.summary.executedCases !== expectedCaseIds.length) return null;
+      const inventory = validateComparisonExecutions({ commandId: command.id, executions: item.caseInventory,
+        registry, requireComplete: true, mode: 'visual' });
+      if (inventory.unknownCount !== 0 || inventory.malformedCount !== 0 || inventory.duplicates.length !== 0 ||
+          inventory.summary.registeredCases !== item.summary.registeredCases ||
+          inventory.summary.executedCases !== item.summary.executedCases ||
+          inventory.summary.totalExecutions !== item.summary.totalExecutions ||
+          inventory.summary.failedComparisons !== item.summary.failedComparisons ||
+          item.completeInventory !== inventory.summary.completeInventory || item.passed && !inventory.ok) return null;
+      reports.push(item);
+    }
+  }
+  const completeInventory = report.reports.length === visualCommands.length && report.reports.every(item => item.completeInventory) &&
+    browser?.completeInventory === true;
+  const passed = completeInventory && browser.outcome === 'passed' && report.reports.every(item => item.passed);
+  if (report.completeInventory !== completeInventory || report.passed !== passed) return null;
+  return { version: 1, cohort: 'browser', candidateTree, completeInventory, passed,
+    browser, reports: report.reports };
 }
 
 async function executeDeliveryReady({ cwd = process.cwd(), baseEnv = process.env, signal,
@@ -111,11 +258,14 @@ async function executeDeliveryReady({ cwd = process.cwd(), baseEnv = process.env
   if (fs.existsSync(path.join(cwd, '.local-ci-tmp/delivery-diagnostic-report.json'))) throw new Error('READY_DIAGNOSTIC_REPORT_SLOT_OCCUPIED');
   const binding = JSON.parse(fs.readFileSync(bindingPath, 'utf8'));
   if (binding.version !== 1 || binding.root !== cwd || typeof binding.origin !== 'string' ||
-      !/^[a-f0-9]{40,64}$/.test(binding.candidateTree || '') || !/^[a-f0-9]{40,64}$/.test(binding.comparisonBase || '')) {
+      !/^[a-f0-9]{40,64}$/.test(binding.candidateTree || '') || !/^[a-f0-9]{40,64}$/.test(binding.comparisonBase || '') ||
+      Object.keys(binding).sort().join(',') !== (binding.cohort === undefined
+        ? 'candidateTree,comparisonBase,origin,root,version' : 'candidateTree,cohort,comparisonBase,origin,root,version') ||
+      binding.cohort !== undefined && !READY_COHORTS.includes(binding.cohort)) {
     throw new Error('READY_BINDING_INVALID');
   }
   const candidate = { candidateTree: binding.candidateTree, comparisonBase: binding.comparisonBase };
-  const profile = selectProfile({ cwd, candidate, gitImpl });
+  const profile = selectProfile({ cwd, candidate, gitImpl, cohort: binding.cohort });
   const selected = profile.trustedCommands;
   const out = { write: () => true };
   prepareScratch({ opts: { root: cwd } });
@@ -136,11 +286,24 @@ async function executeDeliveryReady({ cwd = process.cwd(), baseEnv = process.env
     runCommandImpl: undefined
   });
   const diagnosticReport = readDiagnosticReport(cwd);
+  const nodeReportComplete = diagnosticReport?.outcome === 'passed' && diagnosticReport.source?.stable === true &&
+    diagnosticReport.caseInventory?.complete === true && diagnosticReport.execution?.coverageProvider === 'babel' &&
+    diagnosticReport.execution.maxWorkers === 4 && diagnosticReport.execution.coverageEntries === diagnosticReport.execution.eligibleSources &&
+    (profile.cohort !== 'browser' || diagnosticReport.caseInventory.mode === BROWSER_NODE_DIAGNOSTIC_MODE &&
+      JSON.stringify(profile.selectedTestFiles) === JSON.stringify(DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE]));
+  const nativePositivePassed = profile.cohort !== 'native' ||
+    diagnosticReport?.native?.mode === NATIVE_COHORT_MODE && diagnosticReport.native.criticalPositive?.status === 'passed';
+  const cohortReport = profile.cohort === 'browser'
+    ? buildBrowserCohortReport({ cwd, profile, candidateTree: binding.candidateTree }) : undefined;
+  const browserReportPassed = profile.cohort !== 'browser' ||
+    Boolean(validateBrowserCohortReport(cohortReport, { profile, candidateTree: binding.candidateTree })?.passed);
+  const selectedChecksPassed = run.success && profile.readyAdvisory && nodeReportComplete && nativePositivePassed && browserReportPassed;
   return {
     commands: profile.expectedCommands,
     wallTimeMs: run.wallTimeMs,
-    profile: describeProfile(profile, run.success && profile.readyAdvisory),
+    profile: describeProfile(profile, selectedChecksPassed),
     ...(diagnosticReport ? { diagnosticReport } : {}),
+    ...(cohortReport ? { cohortReport } : {}),
     results: run.results.map(({ id, status, exitCode, signal, durationMs }) => ({ id, status, exitCode: Number.isSafeInteger(exitCode) ? exitCode : null,
       signal: typeof signal === 'string' ? signal : null,
       durationMs: Number.isFinite(durationMs) && durationMs >= 0 && durationMs <= 86400000 ? durationMs : null })),
@@ -164,9 +327,10 @@ function readDiagnosticReport(cwd) {
     const after = fs.fstatSync(fd);
     if (bytes.length !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw new Error('READY_DIAGNOSTIC_REPORT_CHANGED');
     const value = JSON.parse(bytes.toString('utf8'));
-    if (value.version !== 1 || !['failed', 'not-started', 'infrastructure-unknown'].includes(value.outcome)) throw new Error('READY_DIAGNOSTIC_REPORT_INVALID');
-    return value;
+    if (!['passed', 'failed', 'not-started', 'infrastructure-unknown'].includes(value.outcome)) throw new Error('READY_DIAGNOSTIC_REPORT_INVALID');
+    return require('./failure-summary').safeDiagnosticPayload(value);
   } finally { fs.closeSync(fd); }
 }
 
-module.exports = { selectProfile, describeProfile, classifyFiles, changedFilesForCandidate, nodeCommand, executeDeliveryReady, readDiagnosticReport, MAX_CHANGED_TESTS };
+module.exports = { selectProfile, describeProfile, classifyFiles, changedFilesForCandidate, nodeCommand, executeDeliveryReady,
+  readDiagnosticReport, buildBrowserCohortReport, validateBrowserCohortReport, READY_COHORTS, NATIVE_COHORT_MODE, MAX_CHANGED_TESTS };

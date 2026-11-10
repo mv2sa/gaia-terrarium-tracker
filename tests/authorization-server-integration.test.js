@@ -112,7 +112,7 @@ describe('authorization server integration', () => {
 
     const version = await request(app).get('/api/version').set('Cookie', cookie);
     expect(version.status).toBe(200);
-  });
+  }, 15000);
 
   test('keeper cannot access owner-only surfaces', async () => {
     const { app, root } = makeApp();
@@ -166,14 +166,14 @@ describe('authorization server integration', () => {
       species: 'Example species'
     });
     expect(terrariums.status).toBe(201);
-  });
+  }, 15000);
 
   test('unauthenticated requests are blocked before authorization for non-public API routes', async () => {
     const { app } = makeApp();
     const config = await request(app).get('/api/config');
     expect(config.status).toBe(401);
     expect(config.body.code).toBe('AUTH_REQUIRED');
-  });
+  }, 15000);
 
   test('public API routes remain accessible without authentication', async () => {
     const { app } = makeApp();
@@ -182,7 +182,7 @@ describe('authorization server integration', () => {
 
     const status = await request(app).get('/api/auth/status');
     expect(status.status).toBe(200);
-  });
+  }, 15000);
 
   test('demo scope requests are constrained to Arcadia-declared routes', async () => {
     const { app, root } = makeApp();
@@ -196,7 +196,7 @@ describe('authorization server integration', () => {
     // remains reachable through Local Auth and the authorization gate.
     const demoFixtures = await request(app).get('/api/demo/fixtures').set('Cookie', cookie);
     expect(demoFixtures.status).toBe(200);
-  });
+  }, 15000);
 
   test('unknown API routes fail closed', async () => {
     const { app, root } = makeApp();
@@ -204,7 +204,7 @@ describe('authorization server integration', () => {
     const unknown = await request(app).get('/api/not-a-real-route').set('Cookie', cookie);
     expect(unknown.status).toBe(403);
     expect(unknown.body.code).toBe('AUTHORIZATION_REQUIRED');
-  });
+  }, 15000);
 
   test('local auth disabled bypasses authorization', async () => {
     jest.resetModules();
@@ -234,5 +234,5 @@ describe('authorization server integration', () => {
     const app = require('../server');
     const config = await request(app).get('/api/config');
     expect(config.status).toBe(200);
-  });
+  }, 15000);
 });

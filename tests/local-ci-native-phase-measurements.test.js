@@ -185,8 +185,20 @@ test('real native startup, test body and post-coverage report boundary are separ
 
   const run = runInstrumentedDiagnostic({ rootDir: fixture.cwd, files: ['tests/diagnostic.test.js'],
     env: fixture.env, spawn: native.spawn });
-  await expect(run).resolves.toEqual({ exitCode: 0, fullRun: false, receiptPublished: false,
+  const result = await run;
+  const { diagnosticReport, ...legacyFlags } = result;
+  expect(legacyFlags).toEqual({ exitCode: 0, fullRun: false, receiptPublished: false,
     authority: false, selectedCoverageOnly: true });
+  expect(diagnosticReport).toMatchObject({ version: 1, outcome: 'passed', exitCode: 0, signal: null,
+    failedFiles: [], testCases: [expect.objectContaining({ testId: expect.stringMatching(/^jest:[a-f0-9]{64}$/), status: 'passed' })],
+    truncation: { observedCases: 1, omittedCases: 0, omittedFailedFiles: 0 },
+    caseInventory: { complete: true, files: [{ file: 'tests/diagnostic.test.js', observedCases: 1 }], unassignedCases: 0 },
+    source: { identity: expect.stringMatching(/^[a-f0-9]{64}$/), stable: true },
+    execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
+      eligibleSources: expect.any(Number), coverageEntries: expect.any(Number), inventorySha256: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+  expect(diagnosticReport.execution.eligibleSources).toBeGreaterThan(0);
+  expect(diagnosticReport.execution.coverageEntries).toBe(diagnosticReport.execution.eligibleSources);
+  expect(diagnosticReport.testCases).toHaveLength(1);
   const events = assertMeasuredOrdering(fixture);
   expect(native.state).toMatchObject({ startupWriteFailed: false, instrumentationPolicyMatches: true, nativeSpawnCount: 1 });
   expect(events.some(event => ['pure-coverage-transform', 'native-json-report-writer'].includes(event.phase))).toBe(false);

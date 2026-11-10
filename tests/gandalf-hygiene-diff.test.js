@@ -47,6 +47,25 @@ describe('incremental hygiene uses raw Git baseline blobs and token multisets', 
   test('unchanged old findings are disclosed, not blocking', () => {
     expect(run()).toMatchObject({ ok: true, legacyCount: 1, baselineCount: 1, violations: [] });
   });
+  test('unchanged missing Jest integration timeout in Git baseline remains blocking', () => {
+    write(`
+      const request = require('supertest');
+      test('real route integration response', async () => {
+        const response = await request(app).get('/api/status');
+        expect(response.status).toBe(200);
+      });
+    `, 'http-integration.test.js');
+    git(['add', 'tests/http-integration.test.js']);
+    git(['commit', '-qm', 'add missing integration budget to baseline']);
+    git(['update-ref', 'refs/remotes/origin/master', 'HEAD']);
+
+    const result = run();
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ legacyCount: 1, baselineCount: 1 });
+    expect(result.violations).toEqual([
+      expect.objectContaining({ file: 'tests/http-integration.test.js', rule: 'jest-test-timeout' })
+    ]);
+  });
   test('duplicate identical hazard consumes one baseline allowance only', () => {
     write(old + old);
     expect(run()).toMatchObject({ ok: false, legacyCount: 1 });

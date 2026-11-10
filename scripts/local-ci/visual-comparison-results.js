@@ -11,6 +11,7 @@ const KNOWN_COMMAND_IDS = new Set([
   'test-settings-visual'
 ]);
 const KNOWN_MODES = new Set(['visual', 'browser', 'partial']);
+const VISUAL_REPORT_ROLES = Object.freeze({ full: 'visual-full', browser: 'browser', diagnostic: 'visual-diagnostic' });
 
 const SAFE_SNAPSHOT_REGEX = /^[a-zA-Z0-9_.-]+\.png$/;
 const STRICT_HEX_TEST_ID_REGEX = /^[a-f0-9]{16}$|^[a-f0-9]{64}$/;
@@ -241,5 +242,6 @@ function validateComparisonExecutions({
 module.exports = {
   loadRegistry,
   validateComparisonExecutions,
-  validateRegistry
+  validateRegistry,
+  VISUAL_REPORT_ROLES
 };

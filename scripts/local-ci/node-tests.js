@@ -10,18 +10,35 @@ const { createDiagnosticRetention } = require('./diagnostic-retention');
 const { COVERAGE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage } = require('./node-coverage');
 const { coverageInventory } = require('./node-coverage-inventory');
 const { parseTestReport } = require('../detect-flaky-tests');
-const { safeTestReport, diagnosticReproduction } = require('./diagnostic-report');
+const { safeTestReport, diagnosticReproduction, FAILURE_CATEGORIES } = require('./diagnostic-report');
+const { DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE, BROWSER_NODE_DIAGNOSTIC_MODE,
+  isRegisteredJestDiagnosticMode } = require('./native-qualification-profile');
 
 const JEST_MAX_WORKERS = 4;
 const NATIVE_SEED = 42;
 
 // Shared executable instrumentation policy. Diagnostics change selection/reporting only.
-function instrumentedArguments(jestBin, args, runDir) {
+function instrumentedArguments(jestBin, args, runDir, { testLocationInResults = false } = {}) {
   return [jestBin, ...args, `--maxWorkers=${JEST_MAX_WORKERS}`, '--coverage', '--coverageProvider=babel',
     `--collectCoverageFrom=${JSON.stringify(EXPANDED_COVERAGE_GLOBS)}`, '--coverageThreshold={}',
     `--coverageDirectory=${runDir}`, '--coverageReporters=json', '--coverageReporters=text',
     '--coverageReporters=lcov', '--coverageReporters=clover', '--json',
-    `--outputFile=${path.join(runDir, 'native-jest-report.json')}`, `--seed=${NATIVE_SEED}`, '--showSeed'];
+    `--outputFile=${path.join(runDir, 'native-jest-report.json')}`, `--seed=${NATIVE_SEED}`, '--showSeed',
+    ...(testLocationInResults ? ['--testLocationInResults'] : [])];
+}
+
+function diagnosticFailureCategory(error, { parsed, signal, mode } = {}) {
+  if (FAILURE_CATEGORIES.has(error?.failureCategory)) return error.failureCategory;
+  if (signal?.aborted || error?.cancelled) return 'cancelled';
+  if (['DIAGNOSTIC_SOURCE_DRIFT', 'DIAGNOSTIC_ORIGIN_DRIFT', 'NATIVE_INVENTORY_SOURCE_DRIFT'].includes(error?.code) ||
+      parsed?.error === 'NATIVE_INVENTORY_SOURCE_DRIFT') return 'source-drift';
+  if (error?.code === 'DIAGNOSTIC_CHILD_FAILED' || Number.isSafeInteger(error?.exitCode) && error.exitCode !== 0) return 'child-failed';
+  if (['DIAGNOSTIC_MAP_INVALID', 'DIAGNOSTIC_MAP_EMPTY', 'DIAGNOSTIC_MAP_INVENTORY_MISMATCH'].includes(error?.code)) return 'coverage-map-inventory';
+  if (['DIAGNOSTIC_REPORT_LIMIT', 'BROWSER_NODE_CASE_LIMIT'].includes(error?.code) || parsed?.error === 'BROWSER_NODE_CASE_LIMIT') return 'report-budget';
+  if (parsed?.error || error?.code === 'DIAGNOSTIC_CASE_INVENTORY_INVALID') {
+    return mode === BROWSER_NODE_DIAGNOSTIC_MODE ? 'native-inventory-invalid' : 'unknown-infrastructure';
+  }
+  return 'unknown-infrastructure';
 }
 
 function verifyDiagnosticScratch(root, scratch) {
@@ -64,17 +81,44 @@ function saveSafeDiagnosticReport(file, report) {
   } finally { fs.closeSync(fd); }
 }
 
+function selectedSourceIdentity(root, files) {
+  const entries = files.map(file => {
+    const fullPath = path.resolve(root, file);
+    const relative = path.relative(root, fullPath);
+    if (!relative || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw new Error('DIAGNOSTIC_SOURCE_PATH_INVALID');
+    const stat = fs.lstatSync(fullPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || fs.realpathSync(fullPath) !== fullPath) throw new Error('DIAGNOSTIC_SOURCE_INVALID');
+    const bytes = fs.readFileSync(fullPath);
+    return [file, stat.mode & 0o7777, bytes.length, createHash('sha256').update(bytes).digest('hex')];
+  });
+  return createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+}
+
+function nativePositiveStatus(parsed, nativeMode) {
+  if (nativeMode === undefined) return undefined;
+  const control = DIAGNOSTIC_MODE_CRITICAL_POSITIVE[nativeMode];
+  if (!control) return undefined;
+  const identity = `${control.file}::${control.fullName}`;
+  const matches = (parsed?.testCases || []).filter(test => test?.testId === identity);
+  if (matches.length !== 1) return 'missing';
+  return matches[0].status === 'passed' ? 'passed'
+    : ['failed', 'skipped', 'pending', 'todo'].includes(matches[0].status) ? 'failed' : 'missing';
+}
+
 // Internal API only: no wrapper CLI selector enables instrumented partial assurance.
 // Output lives in a unique private directory, never conventional reports or receipts.
 async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process.env,
   spawn = require('child_process').spawn, jestBin = require.resolve('jest/bin/jest'),
-  inspect = () => {} } = {}) {
+  inspect = () => {}, nativeMode } = {}) {
   const root = fs.realpathSync(rootDir);
   if (!Array.isArray(files) || !files.length || files.some(file => typeof file !== 'string' ||
     !/^[a-zA-Z0-9_./-]+\.test\.js$/.test(file) || path.isAbsolute(file) || file.split('/').includes('..'))) {
     throw new Error('INVALID_DIAGNOSTIC_FILES');
   }
-  const repro = diagnosticReproduction(files);
+  if (nativeMode !== undefined && (!isRegisteredJestDiagnosticMode(nativeMode) ||
+      JSON.stringify(files) !== JSON.stringify(DIAGNOSTIC_MODE_FILES[nativeMode]))) throw new Error('INVALID_DIAGNOSTIC_NATIVE_MODE');
+  const browserNode = nativeMode === BROWSER_NODE_DIAGNOSTIC_MODE;
+  const repro = diagnosticReproduction(files, nativeMode);
   const scratch = safeDirectory(root, '.local-ci-tmp', fs);
   verifyDiagnosticScratch(root, scratch);
   const reportSlot = path.join(scratch, 'delivery-diagnostic-report.json');
@@ -85,13 +129,23 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
   const identity = fs.lstatSync(runDir);
   const checkAbort = () => { if (signal?.aborted) throw new Error('DIAGNOSTIC_CANCELLED'); };
   let commandStarted = false;
+  let sourceBefore = null;
+  let sourceAfter = null;
+  let execution;
   function persistSafeFailure(error) {
     let parsed = { error: 'MISSING_REPORT', testCases: [] };
-    try { parsed = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root }); }
+    try { parsed = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root, requireComplete: true,
+      ...(browserNode ? { inventoryMode: nativeMode, sourceIdentity: sourceBefore } : {}) }); }
     catch (_) { parsed = { error: 'INVALID_REPORT', testCases: [] }; }
+    let after = sourceAfter;
+    try { after ||= selectedSourceIdentity(root, files); } catch (_) { after = null; }
     const outcome = !commandStarted ? 'not-started' : Number.isSafeInteger(error?.exitCode) ? 'failed' : 'infrastructure-unknown';
-    const summary = safeTestReport({ parsed, files, outcome, exitCode: error?.exitCode, signal: error?.signal,
-      repro });
+    const category = diagnosticFailureCategory(error, { parsed, signal, mode: nativeMode });
+    const summary = safeTestReport({ parsed, files, outcome, exitCode: error?.exitCode, signal: error?.signal, repro,
+      sourceIdentity: sourceBefore, sourceStable: Boolean(sourceBefore && after && sourceBefore === after),
+      nativeMode: browserNode ? undefined : nativeMode, diagnosticMode: nativeMode,
+      ...(browserNode ? { inventoryMode: nativeMode } : {}),
+      criticalPositiveStatus: nativePositiveStatus(parsed, browserNode ? undefined : nativeMode), execution, failureCategory: category });
     const target = path.join(scratch, 'delivery-diagnostic-report.json');
     verifyDiagnosticScratch(root, scratch);
     saveSafeDiagnosticReport(target, summary);
@@ -118,25 +172,64 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
   });
   try {
     checkAbort();
-    const command = instrumentedArguments(jestBin, ['--runTestsByPath', ...files], runDir);
+    sourceBefore = selectedSourceIdentity(root, files);
+    const command = instrumentedArguments(jestBin, ['--runTestsByPath', ...files], runDir,
+      { testLocationInResults: browserNode });
     const normalized = JSON.parse(await execute([...command, '--showConfig'], true));
     const expectedFiles = coverageInventory(root, fs, normalized, jestBin);
+    execution = { maxWorkers: normalized.globalConfig.maxWorkers, observedWorkers: null,
+      coverageProvider: normalized.globalConfig.coverageProvider, seed: NATIVE_SEED,
+      eligibleSources: expectedFiles.length, coverageEntries: null,
+      inventorySha256: createHash('sha256').update(JSON.stringify(expectedFiles)).digest('hex') };
     fs.writeFileSync(path.join(runDir, 'jest-config.json'), JSON.stringify(normalized), { mode: 0o600 });
     fs.writeFileSync(path.join(runDir, 'eligible-sources.json'), JSON.stringify(expectedFiles), { mode: 0o600 });
     commandStarted = true;
     await execute(command);
     checkAbort();
+    const parsedReport = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root, requireComplete: true,
+      ...(browserNode ? { inventoryMode: nativeMode, sourceIdentity: sourceBefore } : {}) });
+    if (parsedReport.error) {
+      const failureCategory = parsedReport.error === 'BROWSER_NODE_CASE_LIMIT' ? 'report-budget'
+        : parsedReport.error === 'NATIVE_INVENTORY_SOURCE_DRIFT' ? 'source-drift' : 'native-inventory-invalid';
+      throw Object.assign(new Error('DIAGNOSTIC_CASE_INVENTORY_INVALID'), { code: parsedReport.error, failureCategory });
+    }
+    sourceAfter = selectedSourceIdentity(root, files);
+    if (sourceBefore !== sourceAfter) throw Object.assign(new Error('DIAGNOSTIC_SOURCE_DRIFT'), {
+      code: 'DIAGNOSTIC_SOURCE_DRIFT', failureCategory: 'source-drift' });
+    const criticalPositiveStatus = nativePositiveStatus(parsedReport, browserNode ? undefined : nativeMode);
+    if (DIAGNOSTIC_MODE_CRITICAL_POSITIVE[nativeMode] && criticalPositiveStatus !== 'passed') throw new Error('DIAGNOSTIC_CRITICAL_POSITIVE_INVALID');
     if (JSON.stringify(expectedFiles) !== JSON.stringify(coverageInventory(root, fs, normalized, jestBin))) {
-      throw new Error('DIAGNOSTIC_SOURCE_DRIFT');
+      throw Object.assign(new Error('DIAGNOSTIC_SOURCE_DRIFT'), {
+        code: 'DIAGNOSTIC_SOURCE_DRIFT', failureCategory: 'source-drift' });
     }
     const mapPath = path.join(runDir, 'coverage-final.json');
-    if (!fs.lstatSync(mapPath).isFile() || fs.realpathSync(mapPath) !== mapPath) throw new Error('DIAGNOSTIC_MAP_INVALID');
-    const coverageMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
-    if (!Object.keys(coverageMap).length) throw new Error('DIAGNOSTIC_MAP_EMPTY');
+    let coverageMap;
+    try {
+      if (!fs.lstatSync(mapPath).isFile() || fs.realpathSync(mapPath) !== mapPath) throw new Error('invalid map path');
+      coverageMap = JSON.parse(fs.readFileSync(mapPath, 'utf8'));
+    } catch (_) {
+      throw Object.assign(new Error('DIAGNOSTIC_MAP_INVALID'), { code: 'DIAGNOSTIC_MAP_INVALID', failureCategory: 'coverage-map-inventory' });
+    }
+    if (!Object.keys(coverageMap).length) {
+      throw Object.assign(new Error('DIAGNOSTIC_MAP_EMPTY'), { code: 'DIAGNOSTIC_MAP_EMPTY', failureCategory: 'coverage-map-inventory' });
+    }
+    const observedFiles = Object.keys(coverageMap).map(file => path.relative(root, path.resolve(root, file)).split(path.sep).join('/')).sort();
+    execution.coverageEntries = observedFiles.length;
+    if (JSON.stringify(observedFiles) !== JSON.stringify([...expectedFiles].sort())) {
+      throw Object.assign(new Error('DIAGNOSTIC_MAP_INVENTORY_MISMATCH'), {
+        code: 'DIAGNOSTIC_MAP_INVENTORY_MISMATCH', failureCategory: 'coverage-map-inventory' });
+    }
     // A private inspection callback supports isolated producer proofs, not acceptance.
     await inspect({ normalized, expectedFiles, coverageMap });
     checkAbort();
-    return { exitCode: 0, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true };
+    const diagnosticReport = safeTestReport({ parsed: parsedReport, files, outcome: 'passed', exitCode: 0, signal: null, repro,
+      sourceIdentity: sourceBefore, sourceStable: sourceBefore === sourceAfter,
+      nativeMode: browserNode ? undefined : nativeMode, diagnosticMode: nativeMode,
+      ...(browserNode ? { inventoryMode: nativeMode } : {}), criticalPositiveStatus, execution });
+    if (diagnosticReport.outcome !== 'passed') throw new Error('DIAGNOSTIC_CASE_INVENTORY_INVALID');
+    verifyDiagnosticScratch(root, scratch);
+    saveSafeDiagnosticReport(reportSlot, diagnosticReport);
+    return { exitCode: 0, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true, diagnosticReport };
   } catch (error) {
     let diagnosticReport = null;
     try { diagnosticReport = persistSafeFailure(error); } catch (_) { /* report retention is unknown; never copy raw Jest output */ }
@@ -168,13 +261,18 @@ function captureNativeReport({ root, runDir, result, io, logger }) {
     const failed = report.testCases.some(test => test.status === 'failed');
     const incomplete = Boolean(result.error || result.signal || ![0, 1].includes(result.status) || report.error ||
       report.infrastructureFailure || (result.status !== 0 && !failed) || (result.status === 0 && failed));
+    // The passive flake ledger has its own existing 200-row/64-KiB projection
+    // contract. It is not the selected cohort inventory or acceptance evidence.
     const testCases = report.testCases.slice(-200).map(test => ({
       testId: `jest:${createHash('sha256').update(test.testId).digest('hex')}`,
       status: test.status, durationMs: test.durationMs, seed: String(NATIVE_SEED),
       incompleteIdentity: incomplete || test.incompleteIdentity === true,
       ...(test.identityReason ? { identityReason: test.identityReason } : {})
     }));
-    io.writeFileSync(path.join(runDir, 'native-jest-outcomes.json'), JSON.stringify({ version: 1, testCases }), { flag: 'wx', mode: 0o600 });
+    const safeBytes = Buffer.from(JSON.stringify({ version: 1, testCases,
+      truncation: { observedCases: report.testCases.length, omittedCases: report.testCases.length - testCases.length } }));
+    if (safeBytes.length > 64 * 1024) throw new Error('NATIVE_JEST_OUTCOMES_LIMIT');
+    io.writeFileSync(path.join(runDir, 'native-jest-outcomes.json'), safeBytes, { flag: 'wx', mode: 0o600 });
     io.writeFileSync(path.join(root, '.local-ci-tmp/gate-native-jest.json'),
       JSON.stringify({ version: 1, directory: path.basename(runDir) }), { flag: 'wx', mode: 0o600 });
     if (report.error) logger.error('Native Jest diagnostic unavailable (missing, unsafe or invalid report).');
@@ -376,5 +474,7 @@ function runNodeTests({ rootDir = path.resolve(__dirname, '../..'), args = [], f
   }
 }
 
+// Execution exclusion belongs to ci:node/ci:all and controlled diagnostic
+// coordinators. This selected executor must not reacquire its parent's lease.
 if (require.main === module) process.exitCode = runNodeTests({ args: process.argv.slice(2) }).exitCode;
 module.exports = { runNodeTests, runInstrumentedDiagnostic };

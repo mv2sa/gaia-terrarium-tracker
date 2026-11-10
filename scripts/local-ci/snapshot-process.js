@@ -47,7 +47,7 @@ function snapshotEnvironment(candidate, origin, cwd) {
     PLAYWRIGHT_BROWSERS_PATH: execution.browserRoot };
 }
 
-function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath }) {
+function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerConsumer, adminBinding, adminBindingPath, cohort }) {
   const adminMode = ['admin-release-reservation-v1', 'admin-project-closeout-v1'].includes(mode);
   const projectCloseoutV2Mode = mode === 'admin-project-closeout-v2';
   const diagnosticMode = ['diagnostic-native-closeout-v2', 'diagnostic-native-cohort-v1', 'diagnostic-native-companions-v1'].includes(mode);
@@ -57,6 +57,10 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
   if (!adminMode && !projectCloseoutV2Mode && (adminBinding !== undefined || adminBindingPath !== undefined)) {
     throw new Error('Administrative binding requires an explicit fixed mode.');
   }
+  if (mode === 'delivery-ready' && cohort !== undefined && !['native', 'browser'].includes(cohort)) {
+    throw new Error('Invalid delivery-ready cohort.');
+  }
+  if (mode !== 'delivery-ready' && cohort !== undefined) throw new Error('Cohort selection requires delivery-ready mode.');
   const expectedBindingPath = path.join(path.dirname(cwd), projectCloseoutV2Mode
     ? 'project-closeout-v2-binding.json' : 'admin-profile-binding.json');
   if ((adminMode || projectCloseoutV2Mode) && (!adminBinding || adminBindingPath !== expectedBindingPath)) {
@@ -91,7 +95,8 @@ function runSnapshotProcess({ cwd, origin, candidate, signal, mode, registerCons
     const bindingFile = path.join(cwd, '.local-ci-tmp/delivery-ready-binding.json');
     fs.mkdirSync(path.dirname(bindingFile), { recursive: true, mode: 0o700 });
     fs.writeFileSync(bindingFile, JSON.stringify({ version: 1, root: cwd, origin,
-      candidateTree: candidate.candidateTree, comparisonBase: candidate.comparisonBase }), { flag: 'wx', mode: 0o600 });
+      candidateTree: candidate.candidateTree, comparisonBase: candidate.comparisonBase,
+      ...(cohort ? { cohort } : {}) }), { flag: 'wx', mode: 0o600 });
   }
   const node = candidate.execution.node;
   fs.accessSync(node, fs.constants.X_OK);

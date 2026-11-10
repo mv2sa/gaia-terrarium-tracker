@@ -11,7 +11,18 @@ const { fingerprintInputs } = require('../scripts/local-ci/input-fingerprint');
 const { controlledEnvironment, sourceInputs, MANIFESTS, NODE_VERSION } = require('../scripts/local-ci/toolset-profile');
 const { snapshotFixtureDirectory } = require('./helpers/local-ci-snapshot-fixture');
 let root, toolRoot, dependencyRoot, pythonToolRoot, scratch;
-const createCandidateSnapshot = options => createSnapshot({ scratchParent: scratch.directory, ...options });
+const resourceObservers = {
+  capacity: target => {
+    const space = fs.statfsSync(target);
+    return { disk: { freeBytes: space.bavail * space.bsize }, inodes: { freeInodes: space.favail ?? space.ffree } };
+  },
+  storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+  quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+  admission: () => ({ status: 'clear' }),
+  processObserver: () => ({ status: 'clear' })
+};
+const createCandidateSnapshot = options => createSnapshot({ scratchParent: scratch.directory,
+  leasePath: path.join(scratch.directory, 'candidate-lease'), resourceObservers, ...options });
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 beforeEach(() => {
   scratch = snapshotFixtureDirectory();
@@ -254,6 +265,8 @@ test('staged tree, not HEAD, identifies exact source and isolated snapshot bytes
   expect(compareCandidate(before, candidate)).toBe(false);
   const snapshot = createCandidateSnapshot({ cwd: root, candidate });
   try {
+    expect(snapshot.resourceReadiness).toMatchObject({ status: 'conditional',
+      inodes: { estimate: 'lower-bound', basis: expect.stringContaining('excludes Git metadata') } });
     expect(snapshot.cwd.startsWith(root + path.sep)).toBe(false);
     expect(fs.readFileSync(path.join(snapshot.cwd, 'source.js'), 'utf8')).toBe('staged');
     expect(fs.existsSync(path.join(snapshot.cwd, '.env'))).toBe(false);

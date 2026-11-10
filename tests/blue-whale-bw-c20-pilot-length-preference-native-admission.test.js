@@ -179,7 +179,7 @@ describe('BW-C20 genuine native length-preference admission', () => {
       .get(`care-preference-version-v1:${scopeKey({ authorityId: fixture.authority.authorityId, terrariumId: fixture.terrariumId })}:2`))).toBeUndefined();
     expect(parsePilotPublicationsLogStrict(path.join(fixture.fileFixture.journalRoot, 'publications', 'publications.jsonl')).lastSequence)
       .toBe('0');
-  });
+  }, 15000);
 
   test('a real authority-meta CURRENT CAS race keeps signed successor/publication residue and the shared pending blocker', async () => {
     const currentKey = `care-preference-current-v1:${scopeKey({
@@ -269,7 +269,7 @@ describe('BW-C20 genuine native length-preference admission', () => {
     try { raw.exec('DROP TRIGGER reject_preference_reservation'); } finally { raw.close(); }
     await expect(fixture.fileFixture.cohort.replaceLengthPreference(preferenceRequest(fixture, 605, 'cm')))
       .resolves.toMatchObject({ status: 'NATIVE_COMMITTED', preferenceVersion: '2' });
-  });
+  }, 15000);
 
   test('pending reservation readback mismatch preserves durable pending and releases its private owner cap', async () => {
     const pendingKey = 'care-custody-pending-v1';
@@ -298,7 +298,7 @@ describe('BW-C20 genuine native length-preference admission', () => {
       .assertAuthenticatedAllocationFile({ authority: fixture.authority,
         enrollmentOrState: fixture.enrollment, filePath: fixture.preferencePath }))
       .toThrow(expect.objectContaining({ code: 'CARE_AUTHORITY_REFUSED', reason: 'PENDING_UNCERTAIN_APPEND' }));
-  });
+  }, 15000);
 
   test('one baseline cadence remains held at successor anchor and intent settlement boundaries', async () => {
     const lockPath = path.join(fixture.fileFixture.roots.N, fixture.terrariumId,

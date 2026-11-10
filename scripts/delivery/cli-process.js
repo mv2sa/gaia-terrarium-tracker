@@ -4,6 +4,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { POLICY, createSupervision } = require('../local-ci/delivery-supervision');
+const { PREFLIGHT_RESULT_BYTES } = require('../local-ci/diagnostic-report');
 function childEnvironment(options = {}) {
   const env = { PATH: '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' };
   if (options?.reviewAssertions?.designReviewed === true) {
@@ -112,8 +113,8 @@ async function operation(action, options, method, deps = {}) {
     };
     const message = value => {
       if (finished || poisoned) return;
-       const frameLimit = value?.type === 'result' &&
-         (action === 'ready' || action === 'source' && method === 'status') ? 256 * 1024 : 65536;
+        const frameLimit = value?.type === 'result' && action === 'preflight' ? PREFLIGHT_RESULT_BYTES
+          : value?.type === 'result' && (action === 'ready' || action === 'source' && method === 'status') ? 256 * 1024 : 65536;
       if (!value || typeof value !== 'object' || value.version !== 1 || value.requestId !== requestId
           || Buffer.byteLength(JSON.stringify(value)) > frameLimit) return invalid();
       const keys = Object.keys(value).sort().join(',');

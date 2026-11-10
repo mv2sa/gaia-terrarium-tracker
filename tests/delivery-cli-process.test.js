@@ -4,13 +4,14 @@ const { EventEmitter } = require('events');
 const childProcess = require('child_process');
 const { setup, operation, preflight, sourceFactory } = require('../scripts/delivery/cli-process');
 const { installWorker } = require('../scripts/delivery/cli-worker');
+const { safeTestReport, diagnosticReproduction, PREFLIGHT_RESULT_BYTES } = require('../scripts/local-ci/diagnostic-report');
 
-async function fixture(options = {}, dependencies = {}) {
+async function fixture(options = {}, dependencies = {}, action = 'validate') {
   const child = new EventEmitter(); child.send = jest.fn(); child.pid = 12345;
   const supervision = { control: { socket: '/private/socket', token: 'a'.repeat(64) },
     terminate: jest.fn(async () => ({ cleanup: 'confirmed' })), close: jest.fn(async () => {}) };
   const fork = jest.fn(() => child);
-  const pending = operation('validate', { cwd: '/checkout', ...options }, undefined,
+  const pending = operation(action, { cwd: '/checkout', ...options }, undefined,
     { fork, createSupervision: async () => supervision, ...dependencies });
   await Promise.resolve();
   const requestId = child.send.mock.calls[0][0].requestId;
@@ -97,6 +98,22 @@ describe('delivery fixed child boundaries', () => {
     f.child.emit('close', 0, null);
     expect(await f.pending).toEqual({ ok: true, runId: 'retained-run' });
     expect(f.fork).toHaveBeenCalledWith(expect.stringContaining('cli-worker.js'), [], expect.objectContaining({ detached: true, execArgv: [] }));
+  });
+  it.each(['preflight', 'ready'])('transports one large bounded %s diagnostic without poisoning the worker frame', async action => {
+    const files = ['tests/large.test.js'];
+    const report = safeTestReport({ parsed: { testCases: Array.from({ length: 700 }, (_, index) => ({
+      testId: `${files[0]}::case-${index}`, status: 'passed', durationMs: 1
+    })) }, files, outcome: 'passed', exitCode: 0, signal: null, repro: diagnosticReproduction(files),
+    sourceIdentity: 'a'.repeat(64), sourceStable: true });
+    const value = { ok: true, success: true, fullRun: false, authority: false, receiptPublished: false,
+      ...(action === 'ready' ? { diagnosticReport: report } : { failureSummary: { diagnostic: report } }) };
+    const bytes = Buffer.byteLength(JSON.stringify(value));
+    expect(bytes).toBeGreaterThan(65536);
+    expect(bytes).toBeLessThan(PREFLIGHT_RESULT_BYTES - 1024);
+    const f = await fixture({}, {}, action);
+    f.send('ready'); f.send('result', { value }); f.child.emit('close', 0, null);
+    expect(await f.pending).toEqual(value);
+    expect(f.supervision.terminate).toHaveBeenCalledTimes(1);
   });
   it.each(['nonzero', 'signal', 'missing', 'duplicate', 'third-result', 'error', 'wrong-id', 'invalid', 'duplicate-ready'])('protocol failure is absorbing: %s', async kind => {
     const f = await fixture(); f.send('ready');
@@ -232,6 +249,12 @@ describe('delivery fixed child boundaries', () => {
         report = await runDeliveryPreflight({ ...options,
           capture: () => ({ fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40), comparisonBase: 'c'.repeat(40) }),
           snapshot: () => ({ cwd: '/synthetic-snapshot', verify() {}, cleanup() {} }),
+          resourceObservers: {
+            capacity: () => ({ disk: { freeBytes: 16 * 1024 ** 3 }, inodes: { freeInodes: 100000 } }),
+            storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+            quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+            admission: () => ({ status: 'clear' }), processObserver: () => ({ status: 'clear' })
+          }, acquireLease: () => () => {},
           receiptStoreImpl: () => ({ lock: options => { expect(options).toEqual({ reclaim: false }); return unlock; } }),
           evidenceFactory: () => ({ publish }),
           run: async ({ registerConsumer }) => {

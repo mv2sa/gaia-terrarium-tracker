@@ -298,11 +298,32 @@ test('internal tiny diagnostic uses pristine Babel producer and expanded instrum
     expect(fs.readFileSync(path.join(root, 'lib/a.js'), 'utf8')).toBe('module.exports = x => x ? 1 : 2;');
   });
   const result = await runInstrumentedDiagnostic({ rootDir: root, files: ['sample.test.js'], inspect });
-  expect(result).toEqual({ exitCode: 0, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true });
+  expect(result).toMatchObject({ exitCode: 0, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
+    diagnosticReport: { outcome: 'passed', source: { stable: true }, caseInventory: { complete: true } } });
   expect(inspect).toHaveBeenCalledTimes(1);
   expect(fs.readFileSync(path.join(root, 'coverage/node-policy.json'), 'utf8')).toBe('existing full receipt');
   expect(fs.readFileSync(path.join(root, '.node-coverage.lock/owner.json'), 'utf8')).toBe('existing owner');
-  expect(fs.readdirSync(path.join(root, '.local-ci-tmp'))).toEqual([]);
+  expect(fs.readdirSync(path.join(root, '.local-ci-tmp'))).toEqual(['delivery-diagnostic-report.json']);
+  expect(JSON.parse(fs.readFileSync(path.join(root, '.local-ci-tmp/delivery-diagnostic-report.json'), 'utf8'))).toEqual(result.diagnosticReport);
+}, 40000);
+
+test('instrumented diagnostic detects selected test source drift and retains only a safe unknown summary', async () => {
+  realFixture('backend');
+  const spawn = jest.fn((node, args, options) => {
+    const child = require('child_process').spawn(node, args, options);
+    if (!args.includes('--showConfig')) child.once('close', () => {
+      fs.writeFileSync(path.join(root, 'sample.test.js'), "test('changed after execution', () => {});");
+    });
+    return child;
+  });
+  await expect(runInstrumentedDiagnostic({ rootDir: root, files: ['sample.test.js'], spawn })).rejects.toThrow('DIAGNOSTIC_FAILED');
+  const reportPath = path.join(root, '.local-ci-tmp/delivery-diagnostic-report.json');
+  const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+  expect(report).toMatchObject({ outcome: 'infrastructure-unknown', source: { stable: false, identity: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    reportRefs: [{ role: 'jest-json', name: 'native-jest-report.json', retained: false }] });
+  expect(fs.readdirSync(path.join(root, '.local-ci-tmp'))).toEqual(['delivery-diagnostic-report.json']);
+  expect(fs.existsSync(path.join(root, 'coverage/node-policy.json'))).toBe(false);
+  expect(report.authority).toBeUndefined();
 }, 40000);
 
 test.each(['failure', 'cancel', 'running-cancel'])('instrumented diagnostic preserves reports and lock on %s and removes private output', async kind => {

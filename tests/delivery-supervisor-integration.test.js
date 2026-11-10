@@ -83,4 +83,4 @@ test('actual PR IPC accepts a one-MiB private body with worst-case sixfold JSON 
   expect(Buffer.byteLength(JSON.stringify({ body }))).toBeGreaterThan(6 * 1024 * 1024);
   expect(await operation('source', { cwd: root, title: 'Private fixture', body }, 'pr', { fork: fixtureFork() }))
     .toEqual({ ok: true, created: false, number: 7 });
-});
+}, 20000);

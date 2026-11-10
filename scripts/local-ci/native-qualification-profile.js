@@ -7,8 +7,10 @@ const { spawn } = require('child_process');
 const { commandIdentity } = require('./command-manifest');
 const { spawnCommand, laneTmpDir, validResult } = require('./lane-runner');
 const { prepareScratch, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
+const { PREFLIGHT_TEST_FILES } = require('./delivery-preflight-profile');
 
 const DEFAULT_DIAGNOSTIC_MODE = 'diagnostic-native-closeout-v2';
+const BROWSER_NODE_DIAGNOSTIC_MODE = 'diagnostic-browser-node-v1';
 
 const DIAGNOSTIC_MODES = Object.freeze([
   'diagnostic-native-closeout-v2',
@@ -30,7 +32,21 @@ const DIAGNOSTIC_MODE_FILES = Object.freeze({
     'tests/observation-lock-multiprocess.test.js',
     'tests/restore-atomic-publication.test.js',
     'tests/keeper-ai-owner-acceptance.test.js'
-  ])
+  ]),
+  [BROWSER_NODE_DIAGNOSTIC_MODE]: Object.freeze([...PREFLIGHT_TEST_FILES].sort())
+});
+
+const REGISTERED_JEST_DIAGNOSTIC_MODES = Object.freeze([...DIAGNOSTIC_MODES, BROWSER_NODE_DIAGNOSTIC_MODE]);
+
+function isRegisteredJestDiagnosticMode(mode) {
+  return REGISTERED_JEST_DIAGNOSTIC_MODES.includes(mode) && Array.isArray(DIAGNOSTIC_MODE_FILES[mode]);
+}
+
+const DIAGNOSTIC_MODE_CRITICAL_POSITIVE = Object.freeze({
+  'diagnostic-native-cohort-v1': Object.freeze({
+    file: 'tests/delivery-project-closeout-v2-native.test.js',
+    fullName: 'project-closeout-v2 native public and hook composition public CLI/worker runs the real six-command snapshot, then a witnessed Git hook admits local-bare transport'
+  })
 });
 
 function buildDiagnosticCommand(mode) {
@@ -40,7 +56,7 @@ function buildDiagnosticCommand(mode) {
     throw new Error('INVALID_DIAGNOSTIC_MODE');
   }
   const entry = "require('./scripts/local-ci/node-tests').runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
-    JSON.stringify(files) + "}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=1})";
+    JSON.stringify(files) + `,nativeMode:${JSON.stringify(mode)}}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=1})`;
   return Object.freeze({
     id: mode,
     stage: 'node',
@@ -340,8 +356,12 @@ async function executeNativeQualificationDiagnostic({
 
 module.exports = {
   DEFAULT_DIAGNOSTIC_MODE,
+  BROWSER_NODE_DIAGNOSTIC_MODE,
   DIAGNOSTIC_MODES,
+  REGISTERED_JEST_DIAGNOSTIC_MODES,
+  isRegisteredJestDiagnosticMode,
   DIAGNOSTIC_MODE_FILES,
+  DIAGNOSTIC_MODE_CRITICAL_POSITIVE,
   DIAGNOSTIC_COMMANDS,
   buildDiagnosticCommand,
   executeNativeQualificationDiagnostic,

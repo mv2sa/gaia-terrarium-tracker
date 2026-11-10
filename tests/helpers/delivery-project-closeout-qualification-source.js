@@ -9,9 +9,12 @@ const GIT_ENV = Object.freeze({ PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_N
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Marcos Santanna',
   GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com', GIT_COMMITTER_NAME: 'Marcos Santanna',
   GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com' });
-const ROOT_FILES = new Set(['.gitignore', 'package.json', 'package-lock.json', 'server.js', '.docs-size-baseline.json',
+const ROOT_FILES = new Set([
+  '.gitignore', 'package.json', 'package-lock.json', 'server.js', '.docs-size-baseline.json',
   '.filesize-baseline.json', '.knip-baseline.json', '.complexity-baseline.json', '.markdownlint-cli2.jsonc',
-  'docker-compose.yml', 'docker-compose.internal.yml', 'docker-compose.sensor-recovery.yml']);
+  'docker-compose.yml', 'docker-compose.internal.yml', 'docker-compose.sensor-recovery.yml',
+  'playwright.smoke.config.js'
+]);
 
 function git(cwd, args, encoding = 'utf8') {
   return execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd, env: GIT_ENV,

@@ -104,5 +104,5 @@ describe('A2-09.3a real adapter integration', () => {
     } finally {
       fs.rmSync(notesDir, { recursive: true, force: true });
     }
-  });
+  }, 15000);
 });

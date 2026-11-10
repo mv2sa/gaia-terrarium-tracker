@@ -10,17 +10,28 @@ const { ensureFullGate } = require('../scripts/local-ci/full-gate');
 const { runCommitChecks } = require('../scripts/local-ci/commit-checks');
 const { renderProjectTable } = require('../scripts/check-project-docs');
 
-const zero = '0'.repeat(40);
-const identity = {
+  const zero = '0'.repeat(40);
+  const identity = {
   ...process.env, GIT_AUTHOR_NAME: 'Marcos Santanna', GIT_COMMITTER_NAME: 'Marcos Santanna',
   GIT_AUTHOR_EMAIL: '2573094+mv2sa@users.noreply.github.com', GIT_COMMITTER_EMAIL: '2573094+mv2sa@users.noreply.github.com'
-};
+  };
 
 describe('pre-push outgoing candidate binding (real Git objects)', () => {
   let cwd, head, tree, options, gate, context;
   const git = (...args) => execFileSync('git', args, { cwd, env: identity, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
   const update = (oid = head, ref = 'refs/heads/topic') => `${ref} ${oid} ${ref} ${zero}\n`;
   const capture = opts => captureCandidate({ ...opts, toolchain: () => ({ digest: 'tools', browserRoot: '/unused' }), dependencies: () => 'deps' });
+  const leasePath = () => path.join(os.tmpdir(), `${path.basename(cwd)}-local-ci-heavy-run-lease`);
+  const resourceOptions = () => ({ leasePath: leasePath(), resourceObservers: {
+    capacity: target => {
+      const space = fs.statfsSync(target);
+      return { disk: { freeBytes: space.bavail * space.bsize }, inodes: { freeInodes: space.favail ?? space.ffree } };
+    },
+    storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+    quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+    admission: () => ({ status: 'clear' }),
+    processObserver: () => ({ status: 'clear' })
+  } });
   beforeEach(() => {
     cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'local-ci-push-'));
     git('init', '-q');
@@ -34,7 +45,7 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
     context = jest.fn(() => ({ ok: true }));
     options = { cwd, input: update(), captureCandidateImpl: capture, contextChecksImpl: context, ensureFullGateImpl: gate };
   });
-  afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  afterEach(() => { fs.rmSync(cwd, { recursive: true, force: true }); fs.rmSync(leasePath(), { recursive: true, force: true }); });
 
   it('parses stdin ref updates, not remote arguments or HEAD assumptions', () => {
     expect(parseUpdates(update())).toEqual([{ localRef: 'refs/heads/topic', localOid: head, remoteRef: 'refs/heads/topic', remoteOid: zero }]);
@@ -146,7 +157,7 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
   it('delegates a missing receipt to the full runner and fails closed on its failure', async () => {
     const run = jest.fn(() => [{ id: 'test', status: 'fail' }]);
     const store = { lock: () => () => {}, read: () => null, invalidate: jest.fn(), publish: jest.fn() };
-    const ensureFullGateImpl = opts => ensureFullGate({ ...opts, capture, commands: ['test'], run,
+    const ensureFullGateImpl = opts => ensureFullGate({ ...opts, ...resourceOptions(), capture, commands: ['test'], run,
       snapshot: () => ({ cwd, verify: () => {}, cleanup: () => {} }), storeFactory: () => store, getBootId: () => 'boot' });
     await expect(runPrePush({ ...options, ensureFullGateImpl })).rejects.toThrow(/verified success/);
     expect(run).toHaveBeenCalledTimes(1);
@@ -414,7 +425,7 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
         captureCandidateImpl: capture,
         contextChecksImpl: contextMutateWorking,
         ensureFullGateImpl: () => ensureFullGate({
-          cwd, capture, snapshot: () => ({ cwd, verify: () => {}, cleanup: () => {} })
+          ...resourceOptions(), cwd, capture, snapshot: () => ({ cwd, verify: () => {}, cleanup: () => {} })
         })
       })).rejects.toThrow(/Index and working|Full gate did not return verified success/);
     });
@@ -459,7 +470,7 @@ describe('pre-push outgoing candidate binding (real Git objects)', () => {
 
       // Valid unchanged candidate reuses receipt and returns verifiedCandidate
       const reuseGate = opts => ensureFullGate({
-        ...opts, capture, commands: ['test'], storeFactory: () => store, getBootId: () => 'boot', now: () => 1500,
+        ...opts, ...resourceOptions(), capture, commands: ['test'], storeFactory: () => store, getBootId: () => 'boot', now: () => 1500,
         snapshot: () => ({ cwd, verify: () => {}, cleanup: () => {} })
       });
       const valid = await runPrePush({ ...options, ensureFullGateImpl: reuseGate });

@@ -14,8 +14,10 @@ const { spawnSync } = require('child_process');
 const { PREFLIGHT_BOOTSTRAP_COMMANDS, STAGE_ORDER } = require('./command-manifest');
 const { buildCommandEnv, repoRoot } = require('./scratch-env');
 const { runCommand } = require('./process-runner');
+const { HEADROOM_BYTES, assessResourceReadiness, formatResourceReadiness } = require('./resource-readiness');
 
 const NODE_MODULES_STAGES = STAGE_ORDER.filter(stage => stage !== 'python');
+const HEAVY_STAGES = new Set(['node', 'frontend', 'python', 'browser', 'visual']);
 
 const EXTERNAL_LINT_TOOLS = [
   { binary: 'ruff', installHint: 'pip install ruff==0.15.21 (version pinned by CI)' },
@@ -150,16 +152,35 @@ function defaultExecImpl(command, options) {
 
 function runTier1Checks(
   stagesToRun,
-  { execImpl = defaultExecImpl, spawnImpl = spawnSync, existsSyncImpl = fs.existsSync, statSyncImpl = fs.statSync, root = repoRoot() } = {}
+  { execImpl = defaultExecImpl, spawnImpl = spawnSync, existsSyncImpl = fs.existsSync, statSyncImpl = fs.statSync,
+    root = repoRoot(), resourceTarget = root, resourceObservers = {} } = {}
 ) {
+  let resourceReadiness = null;
   const findings = [
     ...checkGitHistory({ stagesToRun, execImpl, root }),
     ...checkNodeModulesFreshness({ stagesToRun, existsSyncImpl, statSyncImpl, root }),
     ...checkExternalLintTools({ stagesToRun, spawnImpl }),
     ...checkPlaywrightCache({ stagesToRun, spawnImpl, existsSyncImpl })
   ];
+  if (stagesToRun.length > 0) {
+    resourceReadiness = assessResourceReadiness({ target: resourceTarget, requiredBytes: 0, requiredInodes: 1,
+      headroomBytes: HEADROOM_BYTES, observers: resourceObservers });
+    const heavyRequested = stagesToRun.some(stage => HEAVY_STAGES.has(stage));
+    const capacityErrors = ['insufficient', 'unavailable'].some(status =>
+      resourceReadiness.disk.status === status || resourceReadiness.inodes.status === status);
+    const admissionErrors = ['active', 'unknown', 'unavailable'].includes(resourceReadiness.admission.status);
+    const storageError = heavyRequested && (resourceReadiness.storage.status !== 'available' ||
+      resourceReadiness.storage.performanceClass !== 'solid-state');
+    const state = formatResourceReadiness(resourceReadiness);
+    if (heavyRequested && (capacityErrors || admissionErrors || storageError)) {
+      findings.push(finding('error', 'resources', `Heavy-stage resource admission refused: ${state}; no expensive stage should start.`));
+    }
+    if (resourceReadiness.status === 'conditional') {
+      findings.push(finding('warn', 'resources', `${state}; no quota or storage guarantee is inferred.`));
+    }
+  }
   const ok = !findings.some(item => item.level === 'error');
-  return { ok, findings };
+  return { ok, findings, resourceReadiness };
 }
 
 // Builds one actionable message from a failed tier-1 result that never overstates what

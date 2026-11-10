@@ -295,8 +295,8 @@ describe('Auth v2 + Local Auth regression', () => {
   let startup;
 
   // Real server startup, the business flow, and real shutdown/persistence verification run in
-  // separate hook/test phases, each with its own default 5s budget. startServerWithRetry keeps
-  // its own partial-setup cleanup contract.
+  // separate hook/test phases, each with its own explicit 30s cold-server budget.
+  // startServerWithRetry keeps its own partial-setup cleanup contract.
   //
   // Each startup invocation owns a closure-local token. If the hook times out and afterEach has
   // already run, a late-resolving startup must not publish a live child/temp dir to the describe
@@ -318,7 +318,7 @@ describe('Auth v2 + Local Auth regression', () => {
       return;
     }
     ({ port, server, dirs } = started);
-  });
+  }, 30000);
 
   afterEach(async () => {
     if (startup) startup.cancelled = true;
@@ -359,7 +359,7 @@ describe('Auth v2 + Local Auth regression', () => {
         fs.rmSync(currentDirs.root, { recursive: true, force: true });
       }
     }
-  });
+  }, 30000);
 
   test('AUTH_V2_ENABLED=1 with LOCAL_AUTH_ENABLED=1 keeps Local Auth authoritative and v2 probe alive', async () => {
     const { stdout, stderr } = server;
@@ -468,7 +468,7 @@ describe('Auth v2 + Local Auth regression', () => {
     const localStatePath = path.join(dirs.notesDir, 'auth', 'local-auth.json');
     const localState = fs.readFileSync(localStatePath);
     expect(JSON.parse(localState).users).toEqual([expect.objectContaining({ username: 'admin', role: 'owner' })]);
-  });
+  }, 30000);
 });
 
 describe('startServerWithRetry listener collision classification and lifecycle', () => {

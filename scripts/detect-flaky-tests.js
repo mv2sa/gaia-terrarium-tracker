@@ -6,6 +6,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync, execFileSync } = require('child_process');
 const { FlakeLedger } = require('./local-ci/flake-ledger');
+const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
+  formatResourceReadiness } = require('./local-ci/resource-readiness');
+const { BROWSER_NODE_DIAGNOSTIC_MODE, exactBrowserNodeFiles, buildBrowserNodeInventory } = require('./local-ci/diagnostic-report');
 
 const MAX_RUNS_ALLOWED = 50;
 const MAX_WORKERS_ALLOWED = 16;
@@ -359,8 +362,25 @@ function validCaseName(value) {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= 4096 && !value.includes('\0');
 }
 
-function parseAssertionCases(suites, relativeFiles, root) {
+function browserCaseCounts(testCases, files) {
+  const counts = new Map(files.map(file => [file, 0]));
+  const failed = new Set();
+  for (const test of testCases) {
+    const separator = test.testId.indexOf('::');
+    const file = separator > 0 ? test.testId.slice(0, separator) : null;
+    if (!counts.has(file)) continue;
+    counts.set(file, counts.get(file) + 1);
+    if (test.status === 'failed') failed.add(file);
+  }
+  return { fileCaseCounts: [...counts].map(([file, count]) => ({ file, count })), failedFiles: [...failed].sort() };
+}
+
+function parseAssertionCases(suites, relativeFiles, root, { requireComplete = false, includeNativeLocation = false } = {}) {
   const testCases = [];
+  const suiteFiles = new Set();
+  const expectedFiles = requireComplete
+    ? new Set(relativeFiles.map(file => normalizePath(root ? path.relative(root, path.resolve(root, file)) : file)))
+    : new Set();
   for (const suite of suites) {
     if (!suite || typeof suite !== 'object' || !Array.isArray(suite.assertionResults)) {
       return { error: 'INVALID_REPORT_SCHEMA', testCases: [] };
@@ -373,6 +393,9 @@ function parseAssertionCases(suites, relativeFiles, root) {
     } else if (validSuite) {
       suiteName = relativeFiles.find(file => suiteName.endsWith(`/${file}`)) || suiteName;
     }
+    if (requireComplete && (!validSuite || !suiteName)) return { error: 'INVALID_REPORT_SCHEMA', testCases: [] };
+    if (expectedFiles.size && !expectedFiles.has(suiteName)) return { error: 'UNEXPECTED_REPORT_FILE', testCases: [] };
+    if (validSuite) suiteFiles.add(suiteName);
     for (const test of suite.assertionResults) {
       if (!test || typeof test !== 'object') return { error: 'INVALID_REPORT_SCHEMA', testCases: [] };
       const title = Object.hasOwn(test, 'fullName') ? test.fullName : test.title;
@@ -381,24 +404,37 @@ function parseAssertionCases(suites, relativeFiles, root) {
         testId: valid ? `${suiteName}::${title}` : 'invalid-native-case-identity',
         status: caseStatus(test.status),
         durationMs: typeof test.duration === 'number' ? Math.round(test.duration) : null,
+        ...(includeNativeLocation ? { nativeLocation: Number.isSafeInteger(test.location?.line) &&
+          Number.isSafeInteger(test.location?.column) ? { line: test.location.line, column: test.location.column } : null } : {}),
         ...(valid ? {} : { incompleteIdentity: true, identityReason: 'INVALID_CASE_IDENTITY' })
       });
     }
   }
+  if (requireComplete && expectedFiles.size && [...expectedFiles].some(file => !suiteFiles.has(file))) return { error: 'MISSING_REPORT_FILE', testCases: [] };
   // Count across the entire report, after path normalization. No ordinal IDs:
   // runner randomization makes their association with cases unstable.
   const counts = new Map();
   for (const test of testCases) counts.set(test.testId, (counts.get(test.testId) || 0) + 1);
+  const occurrences = new Map();
   for (const test of testCases) {
     if (!test.incompleteIdentity && counts.get(test.testId) > 1) {
       test.incompleteIdentity = true;
       test.identityReason = 'DUPLICATE_CASE_IDENTITY';
     }
+    if (counts.get(test.testId) > 1) {
+      const occurrence = (occurrences.get(test.testId) || 0) + 1;
+      occurrences.set(test.testId, occurrence);
+      test.occurrenceId = `${test.testId}#occurrence:${occurrence}`;
+    }
   }
-  return { testCases };
+  return { testCases, suiteFiles: [...suiteFiles].sort() };
 }
 
-function parseTestReport(reportPath, runner, relativeFiles, { root } = {}) {
+function parseTestReport(reportPath, runner, relativeFiles, { root, requireComplete = false, inventoryMode, sourceIdentity } = {}) {
+  if (inventoryMode !== undefined && (inventoryMode !== BROWSER_NODE_DIAGNOSTIC_MODE || !exactBrowserNodeFiles(relativeFiles))) {
+    return { error: 'NATIVE_INVENTORY_SELECTION_INVALID', testCases: [] };
+  }
+  const namedInventory = inventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE;
   if (!reportPath || !fs.existsSync(reportPath)) {
     return { error: 'MISSING_REPORT', testCases: [] };
   }
@@ -432,6 +468,10 @@ function parseTestReport(reportPath, runner, relativeFiles, { root } = {}) {
   }
 
   const testCases = [];
+  const sourceFiles = new Set();
+  const expectedFiles = requireComplete
+    ? new Set(relativeFiles.map(file => normalizePath(root ? path.relative(root, path.resolve(root, file)) : file)))
+    : new Set();
 
   if (runner === 'jest' || runner === 'vitest') {
     if (!parsed || !Array.isArray(parsed.testResults)) {
@@ -441,9 +481,27 @@ function parseTestReport(reportPath, runner, relativeFiles, { root } = {}) {
       return { error: 'ZERO_TESTS_EXECUTED', testCases: [] };
     }
 
-    const assertions = parseAssertionCases(parsed.testResults, relativeFiles, root);
+    const assertions = parseAssertionCases(parsed.testResults, relativeFiles, root,
+      { requireComplete, includeNativeLocation: namedInventory });
     if (assertions.error) return assertions;
     testCases.push(...assertions.testCases);
+    assertions.suiteFiles.forEach(file => sourceFiles.add(file));
+    if (!namedInventory && requireComplete && Number.isSafeInteger(parsed.numTotalTests) && parsed.numTotalTests !== testCases.length) {
+      return { error: 'REPORT_TEST_COUNT_MISMATCH', testCases: [] };
+    }
+    if (namedInventory) {
+      if (!Number.isSafeInteger(parsed.numTotalTests) || parsed.numTotalTests !== testCases.length) {
+        return { error: 'REPORT_TEST_COUNT_MISMATCH', testCases: [], observedCases: testCases.length,
+          ...browserCaseCounts(testCases, relativeFiles), sourceFiles: [...sourceFiles].sort() };
+      }
+      const inventory = buildBrowserNodeInventory({ root, files: relativeFiles, sourceIdentity, testCases });
+      if (inventory.error === 'BROWSER_NODE_CASE_LIMIT') {
+        return { error: inventory.error, testCases: [], observedCases: testCases.length,
+          ...browserCaseCounts(testCases, relativeFiles), sourceFiles: [...sourceFiles].sort() };
+      }
+      testCases.splice(0, testCases.length, ...inventory.testCases);
+      if (inventory.error) return { error: inventory.error, testCases, sourceFiles: [...sourceFiles].sort() };
+    }
   } else if (runner === 'playwright') {
     if (!parsed || !Array.isArray(parsed.suites)) {
       return { error: 'INVALID_REPORT_SCHEMA', testCases: [] };
@@ -451,34 +509,82 @@ function parseTestReport(reportPath, runner, relativeFiles, { root } = {}) {
 
     function walkSuites(suiteList, ancestors = []) {
       for (const suite of suiteList) {
+        if (!suite || typeof suite !== 'object' || Array.isArray(suite)) return 'INVALID_REPORT_SCHEMA';
+        if (Object.hasOwn(suite, 'specs') && !Array.isArray(suite.specs) ||
+            Object.hasOwn(suite, 'suites') && !Array.isArray(suite.suites)) return 'INVALID_REPORT_SCHEMA';
         if (Array.isArray(suite.specs)) {
           for (const spec of suite.specs) {
-            const specFile = normalizePath(spec.file || '');
-            if (Array.isArray(spec.tests)) {
-              for (const test of spec.tests) {
-                if (Array.isArray(test.results) && test.results.length > 0) {
-                  for (let rIdx = 0; rIdx < test.results.length; rIdx++) {
-                    const res = test.results[rIdx];
-                    const status = caseStatus(res.status);
-                    const durationMs = typeof res.duration === 'number' ? Math.round(res.duration) : null;
-                    testCases.push({
-                      testId: JSON.stringify([specFile, ...ancestors, spec.title, test.projectName || test.projectId || 'default']),
-                      status,
-                      durationMs
-                    });
-                  }
+            if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+              if (requireComplete) return 'INVALID_REPORT_SCHEMA';
+              continue;
+            }
+            if ((!validCaseName(spec.file) || !validCaseName(spec.title) || !Array.isArray(spec.tests)) && requireComplete) {
+              return 'INVALID_REPORT_SCHEMA';
+            }
+            if (!Array.isArray(spec.tests)) continue;
+            let specFile = normalizePath(path.normalize(typeof spec.file === 'string' ? spec.file : ''));
+            if (requireComplete && root && path.isAbsolute(specFile)) {
+              const relative = normalizePath(path.relative(root, specFile));
+              if (!relative || relative.startsWith('../') || path.isAbsolute(relative)) return 'OUTSIDE_REPORT_ROOT';
+              specFile = relative;
+            }
+            if (expectedFiles.size && !expectedFiles.has(specFile)) return 'UNEXPECTED_REPORT_FILE';
+            sourceFiles.add(specFile);
+            const prepared = [];
+            for (const test of spec.tests) {
+              if (!test || typeof test !== 'object' || Array.isArray(test) || !Array.isArray(test.results)) {
+                if (requireComplete) return 'INVALID_REPORT_SCHEMA';
+                continue;
+              }
+               // Native Playwright JSON stores the title on spec, not test.
+               if (!validCaseName(spec.title) || test.results.length === 0) {
+                if (requireComplete) return 'INVALID_REPORT_SCHEMA';
+                continue;
+              }
+              const project = test.projectName || test.projectId || 'default';
+              if (typeof project !== 'string' || !validCaseName(project)) return 'INVALID_REPORT_SCHEMA';
+               const id = JSON.stringify([specFile, ...ancestors, spec.title, project]);
+              prepared.push({ test, id });
+            }
+            const counts = new Map();
+            for (const { id } of prepared) counts.set(id, (counts.get(id) || 0) + 1);
+            const occurrences = new Map();
+            for (const { test, id } of prepared) {
+              const occurrence = (occurrences.get(id) || 0) + 1;
+              occurrences.set(id, occurrence);
+              const occurrenceId = counts.get(id) > 1 ? `${id}#occurrence:${occurrence}` : undefined;
+              if (counts.get(id) > 1) {
+                // Duplicate declarations have distinct report identities but are not comparable:
+                // randomized order cannot bind a duplicate title to its source assertion.
+                const outcomes = test.results;
+                for (const res of outcomes) {
+                  if (!res || typeof res !== 'object' || Array.isArray(res)) return 'INVALID_REPORT_SCHEMA';
+                  testCases.push({ testId: id, occurrenceId, status: caseStatus(res.status),
+                    durationMs: typeof res.duration === 'number' ? Math.round(res.duration) : null,
+                    incompleteIdentity: true, identityReason: 'DUPLICATE_CASE_IDENTITY' });
+                }
+              } else {
+                for (const res of test.results) {
+                  if (!res || typeof res !== 'object' || Array.isArray(res)) return 'INVALID_REPORT_SCHEMA';
+                  testCases.push({ testId: id, status: caseStatus(res.status),
+                    durationMs: typeof res.duration === 'number' ? Math.round(res.duration) : null });
                 }
               }
             }
           }
         }
         if (Array.isArray(suite.suites)) {
-          walkSuites(suite.suites, [...ancestors, suite.title || '']);
+          if (suite.suites.some(child => !child || typeof child !== 'object' || Array.isArray(child))) return 'INVALID_REPORT_SCHEMA';
+          const error = walkSuites(suite.suites, [...ancestors, typeof suite.title === 'string' ? suite.title : '']);
+          if (error) return error;
         }
       }
+      return null;
     }
 
-    walkSuites(parsed.suites);
+    const error = walkSuites(parsed.suites);
+    if (error) return { error, testCases: [] };
+    if (requireComplete && expectedFiles.size && [...expectedFiles].some(file => !sourceFiles.has(file))) return { error: 'MISSING_REPORT_FILE', testCases: [] };
 
     if (testCases.length === 0) {
       return { error: 'ZERO_TESTS_EXECUTED', testCases: [] };
@@ -486,9 +592,14 @@ function parseTestReport(reportPath, runner, relativeFiles, { root } = {}) {
   }
 
   const executed = testCases.filter(test => ['passed', 'failed'].includes(test.status));
-  return { error: executed.length ? null : 'ZERO_TESTS_EXECUTED', testCases,
-    infrastructureFailure: parsed.wasInterrupted === true || parsed.numRuntimeErrorTestSuites > 0 ||
-      testCases.some(test => ['infra_failure', 'cancelled'].includes(test.status)) };
+  const infrastructureFailure = parsed.wasInterrupted === true || parsed.numRuntimeErrorTestSuites > 0 ||
+    testCases.some(test => ['infra_failure', 'cancelled'].includes(test.status));
+  if (requireComplete && testCases.some(test => !['passed', 'failed'].includes(test.status) ||
+      (test.incompleteIdentity && !(namedInventory && test.inventoryValid === true)))) {
+    return { error: 'INCOMPLETE_CASE_INVENTORY', testCases, sourceFiles: [...sourceFiles].sort(), infrastructureFailure };
+  }
+  return { error: executed.length ? null : 'ZERO_TESTS_EXECUTED', testCases, sourceFiles: [...sourceFiles].sort(),
+    infrastructureFailure };
 }
 
 function caseStatus(status) {
@@ -510,7 +621,7 @@ function executeAttempt({ cmdInfo, root, silent, spawnImpl, runner, relativeFile
   }
   // No optional pytest reporter plugin is installed: process-level diagnosis only, never case evidence.
   if (runner === 'pytest') return { record: { ...base, status: result.status === 0 ? 'passed' : 'failed' }, outcomes: [] };
-  const report = parseTestReport(reportPath, runner, relativeFiles);
+  const report = parseTestReport(reportPath, runner, relativeFiles, { root });
   if (report.error) return { record: { ...base, exitCode: 1, status: 'infra_failure', error: report.error }, outcomes: [] };
   const infra = report.infrastructureFailure === true;
   const failed = report.testCases.some(test => test.status === 'failed');
@@ -794,19 +905,29 @@ function printHelp() {
 }
 
 function runCli() {
+  let releaseHeavyRun;
   try {
     const parsed = parseCliArgs(process.argv.slice(2));
     if (parsed.showHelp) {
       printHelp();
-      process.exit(0);
+      process.exitCode = 0;
+      return;
     }
 
-    const result = detectFlakyTests(parsed);
-
-    if (result.dryRun) {
+    if (parsed.dryRun) {
+      const result = detectFlakyTests(parsed);
       console.log(JSON.stringify(result, null, 2));
-      process.exit(0);
+      process.exitCode = 0;
+      return;
     }
+
+    const root = fs.realpathSync(path.resolve(parsed.root));
+    const readiness = assessResourceReadiness({ target: root, requiredBytes: 0, requiredInodes: 1,
+      headroomBytes: HEADROOM_BYTES });
+    assertSnapshotReadiness(readiness);
+    releaseHeavyRun = acquireHeavyRunLease();
+    console.warn(formatResourceReadiness(readiness));
+    const result = detectFlakyTests({ ...parsed, root });
 
     console.log('\n--- Flake Detection Summary ---');
     console.log(`Runner:        ${result.runner}`);
@@ -825,10 +946,15 @@ function runCli() {
       }
     }
 
-    process.exit(result.finalExitCode);
+    process.exitCode = result.finalExitCode;
   } catch (err) {
     console.error(`Error: ${err.message}`);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    if (releaseHeavyRun) {
+      try { releaseHeavyRun(); }
+      catch (_) { console.error('Flake diagnostic heavy-run cleanup is unconfirmed; the owned lease was retained.'); process.exitCode = 1; }
+    }
   }
 }
 

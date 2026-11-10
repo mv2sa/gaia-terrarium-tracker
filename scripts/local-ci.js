@@ -12,9 +12,10 @@
 // scripts/local-ci/command-manifest.js for the exact command-to-ci.yml mapping.
 
 const { main } = require('./local-ci/cli');
+const { acquireHeavyRunLease } = require('./local-ci/resource-readiness');
 
 if (require.main === module) {
-  main();
+  main({ acquireHeavyRunLeaseImpl: acquireHeavyRunLease });
 }
 
 module.exports = { main };

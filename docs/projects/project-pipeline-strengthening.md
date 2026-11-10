@@ -4,8 +4,8 @@ description: "Closed failure diagnostics, inactive reservation qualification and
 status: active
 availability: "not-applicable"
 availability_note: "Reviewed tooling is merged and locally qualified; 3.16.21 is deployed. Reservation-v2 remains inactive and other operational holds remain."
-current: "Combined source passed all 43 gates, merged and deployed as 3.16.21; fresh backward proof and physical Owner acceptance remain."
-next: "Obtain fresh backward proof in a valid common-cut window; retain all inactive-policy/data holds and physical Owner checks."
+current: "Controlled cohorts pass; all nine full-gate integration failures have focused passing fixes and independent approval. Fresh full acceptance remains."
+next: "Run the repaired exact full candidate, then deliver exact-head-reviewed source, verify hook reuse and close out; operational holds remain."
 updated: "2026-11-10"
 ---
 
@@ -1782,3 +1782,286 @@ a separately scoped security assessment remains appropriate. A native specialist
 also showed distinct patches with identical acknowledgments, suggesting a progress-classification
 false positive; the safeguard stayed intact and supported fresh-input recovery was used. No
 OpenCode, OpenChamber, OMOS, Antigravity, user-config or model-chain change was made.
+
+## CI reliability milestone (2026-11-10, in progress)
+
+The Owner separately approved three contributor-CI improvements and normal source delivery, in a
+new isolated CI lane alongside the already-running Blue Whale project. This is not a reopening of
+the deployed combined delivery or approval of the deferred quiet-window proposal. Tooling-only
+changes do not require an application deployment or restart.
+
+### Outcome and execution ownership
+
+Future releases should detect unsuitable execution conditions before costly stages, use explicit
+bounded integration/cold-server/native fixture budgets with correct synchronization, and reproduce
+failures through supported CI-shaped Node/browser diagnostics. Focused diagnostics remain
+non-authorizing; exact full-candidate acceptance, strict coverage and canonical visuals remain required.
+
+One integration owner works only on `ci/reliability-consistency`, starting at
+`d60facfe413e849beead56062dd5632e4d6eece4`. Timing hygiene/test classification, resource readiness,
+and cohort reporting have disjoint specialist write scopes; the parent owns integration, documentation,
+independent review and final validation. Expensive runs and shared comparison-ref advancement must
+be coordinated with Blue Whale before execution. No dirty or unpublished source is adopted.
+
+- [x] Verify the clean isolated base and run cheap focused baselines.
+- [x] Complete explicit timing classification and audit affected fixture families without blanket increases.
+- [x] Complete inspection-only doctor/resource observations and safe heavy-run admission.
+- [x] Complete supported CI-shaped Node/browser cohort selection, inventories and safe reporting.
+- [ ] Reconcile focused regressions and independent exact-candidate review.
+- [ ] Run the complete integrated gate, deliver through normal source controls and verify the merged tree.
+- [ ] Retain evidence and remove only settled successful owned scratch and the provably merged clean task branch/worktree.
+
+### Baseline and current evidence
+
+The initial focused hygiene suite passed **21/21 cases**. The unchanged incremental hygiene gate
+scanned **1,433 files** and disclosed **218 legacy findings**, with no new findings. Eight existing
+CI component suites passed **231/231 cases**. These focused checks used borrowed dependencies for
+diagnosis because the isolated worktree had no installed dependencies or prepared toolset; they are
+not controlled-snapshot qualification or full acceptance.
+
+The timing checker extension subsequently passed **27/27 focused cases**. Its incremental audit
+discloses **484 legacy findings** under the extended rules. An unchanged finding being inherited is
+not evidence that its timing contract was audited or repaired; the affected fixture-family audit
+remains in progress. Blue Whale-specific fixtures are not edited without an ownership handoff.
+
+Resource implementation initially failed **8 focused cases**: two incorrect fixture expectation
+shapes and six snapshot tests contending on one shared lease. The parent retained those failures,
+isolated synthetic fixture leases, and independently obtained **131/131 passing cases** across five
+resource/snapshot/coordinator suites. Subsequent composition changes remain unverified and require
+fresh focused checks. No full-gate acceptance is claimed.
+
+Scratch inspection identified disk-backed nonrotational storage, ample free inodes and unavailable
+user-quota tooling; mount observations cannot establish unlimited quota or I/O performance. Free
+space changed from approximately **17 GiB** at baseline to **47 GiB** at a later observation; neither
+sample reserves capacity. Blue Whale has independently frozen its candidate and prepared a toolset,
+so this lane does not start competing heavy qualification or advance shared refs underneath it.
+
+Two retained specialist continuations encountered native permit-cap safety pauses. One same-child
+resume was explicitly refused; no safety counters, model policies or cooldowns were changed and no
+replacement session was used to evade admission. Partial source was preserved. A subsequent real
+Owner continuation admitted the retained timing and cohort specialists. Resource code is undergoing
+independent read-only architectural review before further integration; native completion is not
+accepted as proof without artifact inspection and parent-run acceptance.
+
+The in-progress independent resource review has identified must-fix issues before qualification:
+ancestry/same-PID implicit lease sharing can permit competing runs; full-gate snapshot construction
+does not propagate injected admission inputs; resource refusals can still enter explicit bootstrap;
+and the Linux device-number decoder misidentifies common NVMe devices. Injected-observer component
+passes do not establish those production paths. Resource edits remain frozen for review, then require
+specific ownership, bootstrap-negative and native storage-observer regressions before acceptance.
+
+The bounded timing-fixture audit adds explicit budgets to nine reviewed real-work fixture files,
+preserving their assertions and established 15/20/30-second family distinctions. Six short Gandalf
+CLI smoke declarations are classified as unit work rather than mechanically receiving native
+deadlines. Six Blue Whale-specific native findings remain untouched pending an ownership handoff.
+Parent execution of the eleven-file selection reports **138 passing / 2 failing cases**; incremental
+hygiene passes with **436 unchanged findings / 478 findings in the comparison base**. The two auth
+fixture failures occur in this checkout without local dependencies. A separate bounded adapter-import
+probe confirms `ERR_MODULE_NOT_FOUND` for `better-auth` despite the borrowed CommonJS `NODE_PATH`.
+Those auth cases require supported dependency preparation and rerun; no product assertion is relaxed
+and no runtime timing or complete acceptance claim is inferred from this diagnostic attempt.
+
+Independent timing review confirms the original callback bodies, parameter tables, titles and all
+assertions are preserved. It requests corrections to new-rule grandfathering, body-independent
+path/title exemptions and registration/timeout analysis. The parent confirms the six remaining
+native-budget findings are in the two pilot fixture files named by the implementation audit;
+different filenames in the review narrative are not used as source authority. Checker corrections
+are in progress, with native Jest semantics to be verified rather than assuming lexical behavior
+for `jest.setTimeout`. The new timing rule must not acquire implicit legacy allowances.
+
+The corrected timing checker now passes **47/47 parent-run tests**, including unchanged-baseline
+refusal and callback-mutation controls. Independent re-review approves the owned timing scope and
+confirms Jest's registration-time file-global setter semantics from the installed runtime source.
+Default hygiene correctly refuses exactly the six unresolved pilot fixture budgets; those cases
+are neither grandfathered nor hidden behind an exemption.
+
+Resource corrections pass **169/169 parent-run cases** across six suites. Independent re-review
+closes all six original findings. The selected Node executor no longer reacquires its coordinator's
+exclusive lease, and no-handle snapshot construction performs resource/integrity inspection without
+claiming execution admission. A separate parent-run boundary/accounting selection passes **24/24**:
+the actual copied Node CLI reaches real Jest and its tiny coverage policy beneath a private outer
+lease, real snapshot copies preserve source/dependencies, released admission refuses verification,
+and the disk-accounting fixture reaches the intended Git boundary rather than a different refusal.
+The temporary test-only copy adapter was removed; both snapshot boundary fixtures use real copying.
+These are component proofs, not final full-snapshot acceptance.
+
+The cohort continuation encountered another native permit-cap stop with partial source and no
+terminal handoff. The parent confirmed stopped/idle ownership, retained the partial artifacts, and
+completed the unfinished integration without resetting safety state or dispatching a replacement
+writer. A focused five-suite selection passes **87/87 cases**, including native JSON schema,
+source-bound browser discovery/execution, source drift, wrong reporter roles, 211-case accounting,
+redaction, and actual Node CLI boundaries. Architecture and complexity checks pass. The new browser
+profile selects the six existing first-paint/idle cases and all four unchanged canonical visuals;
+the native profile uses the existing four-file source declaration and its exact public positive,
+not an invented reconstruction of the earlier private 210-case controller. Broad legacy failure and
+passive flake-ledger projections retain their distinct disclosed bounds; neither is cohort or receipt
+authority. Independent review of the integrated cohort/reporting scope is in progress. Actual browser
+execution, controlled dependency qualification and complete final acceptance remain owed.
+
+The Owner assigns the six pilot timeout declarations to this CI lane only. Exactly six **15,000 ms**
+arguments are added; callbacks, assertions and native implementation remain unchanged. Parent execution
+passes **13 cases** and fails **7** because the sanitized pilot worker cannot resolve checkout-local
+`better-sqlite3`; those cases require dependency preparation rather than changed assertions. Default
+hygiene is now clean across **1,439 files**, with **430 unchanged findings** from the pre-existing rules.
+
+The timeout-only length-preference test is whole-file pinned in two fields of
+`pilot-writer-dispositions-data.js`. Read-only dependency audit identifies exactly those two stale
+literals, with the cited callback/body-shape unchanged and no care-digest cascade identified. The
+Owner's timeout ownership choice did not approve pin changes; the subsequent resource-window answer
+also leaves that separate pin choice unanswered. Both literals remain unchanged pending that decision.
+
+Independent cohort re-review closes all four reporting findings: captured candidate binding,
+single-copy bounded IPC transport, preservation of genuine failure verdicts and complete execution
+metadata on every passing readiness result. Parent reruns **272/272 cases across 14 suites**, including
+the real archiver/yauzl Buffer/string roundtrip and truncated-ZIP refusal. The selected Node and
+archive checks are diagnostic, not full-gate receipts. The Owner confirms the next serialized heavy
+validation window; read-only admission is clear before preparation, and supported private toolset
+preparation starts with verified owned input copies. No shared comparison ref is advanced.
+
+The Owner subsequently approves exactly the two verified whole-file pin replacements. Parent raw
+AST/preimage reconstruction proves the two test files differ only by their six timeout arguments,
+and the metadata differs only by those two literals. Independent source review confirms their hashes,
+the unchanged positive citation/body-shape and absence from the relevant care-digest inventories.
+Its single fixture-observer correction is applied and the boundary/archive rerun passes **4/4**.
+With checkout-local dependencies installed, all **101/101** cases pass across the two previously
+dependency-blocked auth suites, both pilot fixtures, the owning static-pin audit and care source-binding
+audit. These results do not activate C20 or qualify an operational writer.
+
+Controlled toolset preparation succeeds and its artifacts verify **Node 22.22.1, Jest 30.4.2 and
+Playwright 1.61.1** against the unchanged source manifests. The first checkout-local npm attempt
+refuses before installation because user/global config share one filename; the supported distinct
+private empty-file convention resolves that without modifying user configuration. Explicit checkout
+preparation verifies ready hooks and local dependencies. Parity, hygiene, architecture, documentation
+budgets, project metadata and zero-finding dead-code checks pass. An effective scoped test-lint check
+also proves Node/Jest globals and rejects an undefined-identifier negative control.
+
+A source-delivery audit catches a deterministic late regression before qualification: the push hook
+cannot select SSD scratch, so an unconditional pre-reuse SSD check would reject a valid receipt on
+unqualified OS temp. The corrected coordinator relaxes only that initial inspection requirement;
+actual cache-miss/forced execution remains strictly SSD-qualified before evidence, copying or stages.
+Fresh identity/command/boot/time checks, exclusive admission and forced revocation remain. Parent
+focused execution passes **82/82**, including reused-receipt, missing-receipt refusal and forced
+revocation controls; independent review approves the correction. Real public-hook reuse and complete
+candidate acceptance remain owed.
+
+One later reviewer request ends on an Antigravity quota refusal, without a visible native fallback
+continuation. No full-chain exhaustion is inferred. The remaining small independent review is routed
+to the existing oracle without changing model configuration; Context7 also reports a documentation
+quota limit, so its review uses current source and installed dependency documentation instead. These
+runtime limitations do not waive any source, test, qualification or delivery gate.
+
+Controlled native qualification passes through the supported public CLI on frozen tree
+`e8f625f9074a65277764a2d9e87293ec5b415ea1`, compared with the original `d60facfe` base:
+**28/28 commands and 35/35 cases** across the declared four-file profile, including the actual public
+CLI/witnessed-hook positive. The native report retains a complete unique inventory, stable selected
+source identity, Babel instrumentation, configured worker maximum **4**, seed **42**, and **757/757**
+eligible coverage entries. Observed worker concurrency remains unknown rather than fabricated. The
+critical positive takes **173,590 ms** within its unchanged native budget. Cleanup is confirmed;
+`authority`, `fullRun` and `receiptPublished` remain false. This is diagnostic qualification, not
+full acceptance or permission to activate a writer.
+
+The first attempt refuses before capture while the separate legacy Blue Whale coordinator is active.
+Its evidence is preserved; no foreign process is stopped or prompted. After that coordinator exits,
+read-only supported status confirms terminal success and known cleanup, resource admission is clear,
+and the unchanged candidate is retried. That foreign success is not this lane's evidence.
+
+After qualification, published master advances through C02-a source PR **#1056** and its closeout
+**#1057** to `c30a735f6b74bd0cf835893f88ba5178aeb99510`. At the Owner's direction, this lane rebases
+onto that clean published checkpoint before further qualification. Its staged changes are preserved
+in a private safety stash and binary patch; **61/61 non-index CI files remain byte-identical**,
+all nine non-index upstream paths remain intact, and the shared generated project index reconciles
+without conflict and passes regeneration. Toolset source manifests are unchanged. The earlier native
+pass remains old-base diagnostic history; the new integrated candidate still requires browser
+qualification and the complete exact-candidate gate. No dirty or unpublished source is adopted.
+
+The first integrated browser attempt stops before browser/visual execution: the selected Node
+preflight observes **812 cases**, but strict parsing treats repeated parameterized test names as
+incomplete identities and the generic failure projection retains only 500. The failure evidence hash,
+frozen source and confirmed cleanup are reconciled. A bounded native Jest diagnostic then proves
+**812/812 passing cases in 23/23 suites**, with **53 cases in 11 alias groups** sharing real declaration
+locations; the wrapper refuses before reading coverage, rather than evaluating a coverage failure.
+Raw native JSON is removed after sanitized analysis. No test, deadline or selection is weakened.
+
+The repair registers the exact sorted browser-Node selection internally and uses native Jest
+locations plus selected-source identity for report-local occurrence accounting. Legacy duplicate
+flake identities remain incomparable; occurrence accounting does not independently authenticate
+parameter-table cardinality. Default/unregistered diagnostics and the native positive remain unchanged.
+Parent focused verification passes **205/205**. Review requires timing retention, a mirrored consumer
+ceiling and realistic full-envelope tests; those corrections pass the same parent-run batch. A real
+duration-bearing producer then passes **812/812**, with **757/757** coverage entries, all durations
+retained, stable source, zero omissions and known cleanup. It is not a controlled browser pass.
+
+The registered profile has a **900-case safety ceiling**, not an expected count of 812. Timing-bearing
+900-case tests measure a **114,988-byte** all-failed report, **132,123-byte** private Node-failure
+summary and **187,108-byte** complete ready IPC envelope, including six browser cases and all
+49 visual cases/280 comparisons. Reports remain bounded at 128 KiB and IPC at 256 KiB; only validated
+registered-browser private records receive 144 KiB, retaining about 11.6% measured headroom while
+default records remain 128 KiB. Independent re-review closes timing and consumer-ceiling findings
+but identifies transient four-record staging during rotation. A bounded stale-slot/durability fix and
+interruption controls are in progress; the aggregate evidence budget remains unchanged and full
+browser/visual qualification and complete acceptance remain owed.
+
+The rotation correction subsequently passes **16/16 parent-run cases** and independent storage
+re-review. It durably removes only the verified-owned slot unreferenced by current/previous before
+pending staging, rechecks pointer state and actual inventory bytes, and retains interrupted pending
+data as blocking. Fourth-publication, pre-rename interruption and substituted-slot controls preserve
+active evidence and foreign bytes within the unchanged aggregate budget. No further storage-specific
+finding remains. Hygiene, architecture, parity, complexity and scoped lint pass; published master
+remains at the integrated `c30a735f` checkpoint and admission is clear before the next browser attempt.
+The verified duration-bearing producer is reused as focused evidence, not rerun or promoted to a
+browser/full-gate receipt.
+
+The second supported browser qualification passes on integrated frozen tree
+`0f6ef4a99ff9fe162b7e24967a2b33f219620ce9`, with comparison base `c30a735f`:
+**36/36 commands, 812/812 Node cases, six browser cases, and all four visual commands**. Node
+evidence retains every measured duration, a complete unique report-local inventory, stable selected
+source and **757/757** Babel coverage entries with configured worker maximum **4**. Native Playwright
+discovery/execution agree; observed browser workers are **2** within maximum **4**, retries **0**,
+repeat count **1** and the unchanged **45,000 ms** deadline. Visual reports retain `visual-full` roles
+and complete **49-case / 280-comparison** registered inventories, with zero failed comparisons.
+Parent verification reconstructs source hashes using canonical Git snapshot file modes, rather than
+confusing private checkout permissions with copied source drift. Cleanup is known and all diagnostic
+authority/full-run/receipt flags remain false. Full exact-candidate acceptance, exact-head source
+review, public-hook receipt reuse, normal source delivery and safe closeout remain outstanding.
+
+The first authoritative full-gate attempt on final tree `2ff80bd2`, compared with `c30a735f`, fails
+closed: **34 commands pass, one Node command fails, and eight browser/visual commands do not start**.
+Node reports **21,377 passing / nine failing / 36 skipped cases** across five failing suites. The
+failures identify a missing browser-spawn ownership-inventory entry, stale exact CLI/native-report
+expectations, unisolated resource observations in browser-cache fixtures, and a synthetic qualification
+mirror missing the smoke-config dependency. Two disjoint bounded repair lanes retain the production
+behavior and negative controls; no timeout, assertion, coverage requirement or checker refusal is
+weakened. Cleanup and the retained failure artifacts are verified; no full receipt is published.
+Passing cohort and component evidence is not stitched into full acceptance. The repaired exact
+candidate still owes independent review and a fresh complete gate before source delivery.
+
+The contract repairs subsequently pass **93/93** parent-run CLI/preflight/native-phase/resource cases
+and **217/217** runner/browser/ownership/qualification/pin-binding cases. Cancellation now passes
+through the existing inventoried lane runner rather than a second browser spawn adapter; its
+undefined-signal path is unchanged, and supplied-signal tests observe real child close before
+settlement. The synthetic qualification mirror copies only the missing smoke-config dependency and
+verifies its bytes, mode and closure presence. Exact callback/report assertions and isolated resource
+fixtures retain their negative controls. The protected ownership catalog is byte-identical to its
+approved preimage; no care digest or historical pin is changed. Independent review approves these
+bounded corrections and finds no need to replay the prior standalone browser cohort before the fresh
+full gate. Hygiene, architecture, complexity, parity and scoped lint pass; the repaired integrated
+candidate still needs complete exact acceptance, not reuse of the failed run.
+
+Final acceptance remains:
+
+```sh
+npm run check:local-ci-parity
+npm run check:test-hygiene
+npm run check:architecture
+npm run check:docs-size
+npm run check:project-docs
+npm run ci:all -- --scratch-parent /absolute/private/performance-qualified-scratch
+```
+
+The selected private SSD scratch parent is external to the checkout/toolset and must pass current
+readiness and ownership checks. All blocking commands, coverage and browser/visual inventories remain
+mandatory. Historical receipts do not certify this new candidate. Quiet-window work, production/Pi/
+service/environment changes, new live probes/capture, writer operations, reservation-v2/C09/C20 F/I
+activation, data rewriting/adoption/backfill/scheduling, public cutover and platform/user/model
+configuration changes remain excluded. All original worktrees, refs, dirty source and failure evidence
+remain preserved.

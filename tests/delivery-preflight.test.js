@@ -8,6 +8,7 @@ const { sourceIdentity } = require('../scripts/local-ci/candidate-inputs');
 const { runSnapshotProcess } = require('../scripts/local-ci/snapshot-process');
 const { runDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight');
 const { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, PROFILE_COMMAND, executeDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight-profile');
+const { safeTestReport, diagnosticReproduction } = require('../scripts/local-ci/diagnostic-report');
 
 let root;
 beforeEach(() => {
@@ -27,12 +28,20 @@ function fixture() {
   const unlock = jest.fn(() => events.push('unlock'));
   unlock.registerConsumer = jest.fn(() => () => events.push('consumer-released'));
   const receiptStoreImpl = jest.fn(() => ({ lock: options => { expect(options).toEqual({ reclaim: false }); events.push('lock'); return unlock; } }));
+  const resourceObservers = {
+    capacity: () => ({ disk: { freeBytes: 8 * 1024 ** 3 }, inodes: { freeInodes: 100000 } }),
+    storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
+    quota: () => ({ visibility: 'mount-options', status: 'within-limit' }),
+    admission: () => ({ status: 'clear' }),
+    processObserver: () => ({ status: 'clear' })
+  };
+  const acquireLease = jest.fn(() => { events.push('heavy-lease'); return () => events.push('heavy-release'); });
   const run = jest.fn(async ({ registerConsumer }) => {
     events.push('run');
     registerConsumer({ pid: 123 })();
     return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }] };
   });
-  return { cwd: root, capture, snapshot, run, events, disposable, receiptStoreImpl };
+  return { cwd: root, capture, snapshot, run, events, disposable, receiptStoreImpl, resourceObservers, acquireLease };
 }
 
 test.each(['success', 'failure', 'cancel', 'drift', 'reject', 'cleanup'])('coordinator preserves existing receipt, coverage and lock bytes on %s', async kind => {
@@ -72,11 +81,29 @@ test.each(['success', 'failure', 'cancel', 'drift', 'reject', 'cleanup'])('coord
 test('coordinator verifies execution order and refuses pre-cancel without snapshot allocation', async () => {
   const options = fixture();
   expect((await runDeliveryPreflight(options)).success).toBe(true);
-  expect(options.events).toEqual(['lock', 'capture', 'snapshot', 'verify', 'run', 'consumer-released', 'verify', 'capture', 'cleanup', 'unlock']);
+  expect(options.events).toEqual(['heavy-lease', 'lock', 'capture', 'snapshot', 'verify', 'run', 'consumer-released', 'verify', 'capture', 'cleanup', 'unlock', 'heavy-release']);
   const cancelled = fixture();
   const controller = new AbortController(); controller.abort();
   expect((await runDeliveryPreflight({ ...cancelled, signal: controller.signal })).error).toBe('PREFLIGHT_CANCELLED');
   expect(cancelled.snapshot).not.toHaveBeenCalled();
+});
+
+test('preflight transports its native inventory once inside the bounded command summary', async () => {
+  const options = fixture();
+  const diagnosticReport = safeTestReport({ parsed: { testCases: PREFLIGHT_TEST_FILES.map(file => ({
+    testId: `${file}::fixture`, status: 'passed'
+  })) }, files: PREFLIGHT_TEST_FILES, outcome: 'passed', exitCode: 0, signal: null,
+  repro: diagnosticReproduction(PREFLIGHT_TEST_FILES), sourceIdentity: 'a'.repeat(64), sourceStable: true });
+  options.run.mockImplementation(async ({ registerConsumer }) => {
+    registerConsumer({ pid: 123 })();
+    return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }],
+      diagnosticReport };
+  });
+  const result = await runDeliveryPreflight(options);
+  expect(result.success).toBe(true);
+  expect(result).not.toHaveProperty('diagnosticReport');
+  expect(result.failureSummary.diagnostic).toEqual(diagnosticReport);
+  expect(JSON.stringify(result).split(diagnosticReport.testCases[0].testId)).toHaveLength(2);
 });
 
 test('snapshot verification failures still recapture and clean up, without returning raw paths', async () => {

@@ -7,9 +7,15 @@ const acorn = require('acorn');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
 
-const TEST_CALL_NAMES = new Set(['test', 'it']);
+const {
+  createJestTimeoutContext,
+  getJestHookInfo,
+  getTestCallInfo,
+  jestTimeoutViolation
+} = require('./test-hygiene/jest-timeout-policy');
 const ASSERTION_CALL_NAMES = new Set(['expect', 'assert']);
-const VALID_EXEMPTION_RULES = new Set(['fixed-sleep', 'browser-install-skip', 'conditional-assertion']);
+const VALID_EXEMPTION_RULES = new Set(['fixed-sleep', 'browser-install-skip', 'conditional-assertion', 'jest-test-timeout']);
+const LEGACY_BASELINE_RULES = new Set(['parse-error', 'fixed-sleep', 'browser-install-skip', 'conditional-assertion']);
 
 function normalizePath(file) {
   return String(file || '').replace(/\\/g, '/').replace(/^\.\//, '');
@@ -115,18 +121,6 @@ function hasInitialAssertionsCount(callback) {
     callee.property.name === 'assertions' && arg.type === 'Literal' && Number.isInteger(arg.value) && arg.value > 0;
 }
 
-function isTestBlock(node) {
-  if (!node || node.type !== 'CallExpression') return false;
-  const callee = node.callee;
-  if (callee.type === 'Identifier' && TEST_CALL_NAMES.has(callee.name)) return true;
-  if (callee.type === 'MemberExpression') {
-    if (callee.object && callee.object.type === 'Identifier' && TEST_CALL_NAMES.has(callee.object.name)) {
-      if (callee.property && (callee.property.name === 'only' || callee.property.name === 'skip')) return true;
-    }
-  }
-  return false;
-}
-
 function tokenIdentity(source) {
   const tokens = acorn.tokenizer(source, { ecmaVersion: 'latest' });
   const parts = [];
@@ -151,6 +145,7 @@ function checkSource(source, filePath) {
   const { lineExemptions } = extractExemptions(comments);
   const exemptionsContext = { lineExemptions };
   const violations = [];
+  const timeoutContext = createJestTimeoutContext(ast, source, tokenIdentity);
 
   function addViolation(node, rule, message) {
     const line = node.loc ? node.loc.start.line : 1;
@@ -171,18 +166,29 @@ function checkSource(source, filePath) {
     });
   }
 
+  function checkJestBudget(node, budgetInfo) {
+    const message = jestTimeoutViolation(filePath, budgetInfo, timeoutContext);
+    if (message) addViolation(node, 'jest-test-timeout', message);
+  }
+
   function walk(node, parent, inTestContext) {
     if (!node || typeof node !== 'object') return;
 
     let currentTestContext = inTestContext;
 
-    if (isTestBlock(node)) {
-      const callback = node.arguments.find(arg => arg.type === 'ArrowFunctionExpression' || arg.type === 'FunctionExpression');
+    const testInfo = getTestCallInfo(node);
+    if (testInfo) {
+      const callback = testInfo.callback;
       currentTestContext = {
         inTest: true,
         callback,
         hasExactAssertionsCount: hasInitialAssertionsCount(callback)
       };
+      if (testInfo.kind === 'test') checkJestBudget(node, testInfo);
+    }
+    const hookInfo = getJestHookInfo(node);
+    if (hookInfo) {
+      checkJestBudget(node, hookInfo);
     }
     if (currentTestContext && /^(?:ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(node.type) &&
         node !== currentTestContext.callback) {
@@ -377,6 +383,7 @@ function checkIncremental({ root = process.cwd(), env = process.env } = {}) {
     if (!match || !match[3].startsWith('tests/') || !/\.(test|spec|vitest)\.(js|mjs)$/.test(match[3])) continue;
     if (match[1] !== '100644' && match[1] !== '100755') throw new Error('UNSAFE_BASE_TEST_FILE');
     for (const v of checkSource(git(['cat-file', 'blob', match[2]]), match[3])) {
+      if (!LEGACY_BASELINE_RULES.has(v.rule)) continue;
       counts.set(key(v), (counts.get(key(v)) || 0) + 1);
       baselineCount++;
     }
@@ -384,6 +391,7 @@ function checkIncremental({ root = process.cwd(), env = process.env } = {}) {
   const current = check({ root });
   let legacyCount = 0;
   const violations = current.violations.filter(v => {
+    if (!LEGACY_BASELINE_RULES.has(v.rule)) return true;
     const remaining = counts.get(key(v)) || 0;
     if (!remaining) return true;
     counts.set(key(v), remaining - 1);
@@ -412,8 +420,10 @@ function runCli() {
       console.log('  - Fixed Playwright sleeps (waitForTimeout, sleep, delay)');
       console.log('  - Browser-install skip masking (test.skip on uninstalled browser)');
       console.log('  - Conditional assertion hazards (unasserted branches without assertions count)');
+      console.log('  - Missing non-unit Jest budgets on classified integration/cold-server/native fixtures');
       console.log('\nExemptions:');
       console.log('  Inline comments: // @hygiene-exempt: <rule> (<reason>)');
+      console.log('  Jest budgets: regular/array-or-tagged each/skip/only; explicit static non-unit timeouts pass.');
       process.exit(0);
     } else if (arg === '--all') {
       all = true;

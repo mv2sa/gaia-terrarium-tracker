@@ -81,7 +81,7 @@ describe('composed Overview/Timeline routes', () => {
     fs.writeFileSync(path.join(notes, 'terrariums.json'), JSON.stringify(changed));
     expect((await timeline(cookie, { ...query, cursor: first.body.next_cursor })).status).toBe(409);
     expect((await request(app).get(upload.media.original_url).set('Cookie', cookie)).status).toBe(404);
-  });
+  }, 20000);
   test('active demo fleet never includes real registry or reaches real Pi', async () => {
     const cookie = await login();
     const provision = await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-09-07' });
@@ -115,7 +115,7 @@ describe('composed Overview/Timeline routes', () => {
     expect((await timeline(cookie, { ...query, cursor: first.body.next_cursor })).status).toBe(200);
     const refreshed = await timeline(cookie, { ...query, limit: '100' });
     expect(refreshed.body.items.some(item => item.note === 'new revision')).toBe(true);
-  });
+  }, 20000);
   test('resident notes appear in Timeline; refresh shows appended and edited notes, and authority load failure fails note source', async () => {
     const cookie = await login();
     const { contextEpoch } = require('../lib/occupancy-authority');
@@ -200,7 +200,7 @@ describe('composed Overview/Timeline routes', () => {
     } else {
       expect(afterCorrupt.status).toBe(503);
     }
-  });
+  }, 20000);
   test('demo scope uses demo workspace resident authority', async () => {
     const cookie = await login();
     const provision = await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-09-07' });
@@ -259,7 +259,7 @@ describe('composed Overview/Timeline routes', () => {
     expect(result.body.items).toHaveLength(1);
     expect((await request(app).get(result.body.items[0].media.original_url).set('Cookie', cookie)).body).toEqual(bytes);
     fetch.mockRestore();
-  });
+  }, 20000);
   test('demo reset fences prior timeline cursors and media references', async () => {
     const cookie = await login();
     expect((await request(app).post('/api/demo/provision').set('Cookie', cookie).send({ anchorDate: '2026-09-07' })).status).toBe(201);

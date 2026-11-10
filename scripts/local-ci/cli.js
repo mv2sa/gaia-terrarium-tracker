@@ -8,6 +8,7 @@ const { prepareScratch, cleanVisionBasetemp } = require('./scratch-env');
 const { runTier1Checks, runTier2Bootstrap, describeTier1Failure } = require('./preflight');
 const { runStage } = require('./stage-runner');
 const { ensureFullGate } = require('./full-gate');
+const { formatResourceReadiness } = require('./resource-readiness');
 const path = require('path');
 const {
   getCommitSha,
@@ -251,8 +252,18 @@ function dispatchFullGate({ flags, cwd, ensureFullGateImpl, reportFailure, logge
     reportFailure('argv', { consoleMessages: ['Full gate receipts require an exact all run; use explicit stages for bootstrap or keep-going diagnostics.'] });
     return;
   }
-  return ensureFullGateImpl({ cwd, ...(flags.force ? { force: true } : {}),
+  let readinessReported = false;
+  const reportReadiness = readiness => {
+    readinessReported = true;
+    const log = readiness?.status === 'conditional' && typeof logger.warn === 'function' ? logger.warn : logger.log;
+    log(`local-ci ${formatResourceReadiness(readiness)}`);
+  };
+  return ensureFullGateImpl({ cwd, onResourceReadiness: reportReadiness, ...(flags.force ? { force: true } : {}),
     ...(flags.scratchParent ? { scratchParent: flags.scratchParent } : {}) }).then(result => {
+    if (result?.resourceReadiness && !readinessReported) {
+      const log = result.resourceReadiness.status === 'conditional' && typeof logger.warn === 'function' ? logger.warn : logger.log;
+      log(`local-ci ${formatResourceReadiness(result.resourceReadiness)}`);
+    }
     logger.log(result.success ? `Full gate ${result.reused ? 'receipt reused' : 'passed'}.` : `Full gate failed: ${result.error}`);
     exit(result.success ? 0 : 1);
     return result;
@@ -342,6 +353,15 @@ function executePreflightAndBootstrap({
   logger,
   reportFailure
 }) {
+  const resourceFailures = tier1.findings.filter(item => item.level === 'error' && item.stage === 'resources');
+  if (resourceFailures.length > 0) {
+    const messages = resourceFailures.map(item => item.message);
+    reportFailure('resource-admission', {
+      consoleMessages: ['Resource admission failed; bootstrap installers and expensive stages were not started.'],
+      persistedMessages: [...messages, 'Resource admission failed before bootstrap or stage execution.']
+    });
+    return false;
+  }
   if (flags.bootstrap) {
     const tier2 = runTier2BootstrapImpl(requestedStages, { baseEnv, cwd, scratchOpts });
     if (!tier2.ok) {
@@ -445,7 +465,7 @@ function finalizeRunSummary({
 function main({
   argv = process.argv.slice(2),
   logger = console,
-  exit = process.exit,
+  exit = code => { process.exitCode = code; },
   cwd = process.cwd(),
   baseEnv = process.env,
   scratchOpts = {},
@@ -459,7 +479,8 @@ function main({
   writeFailureSummaryImpl = writeFailureSummary,
   readLastRunImpl = readLastRun,
   nowIso = () => new Date().toISOString()
-  ,ensureFullGateImpl = ensureFullGate
+  ,ensureFullGateImpl = ensureFullGate,
+  acquireHeavyRunLeaseImpl = null
 } = {}) {
   if (argv.includes('--help') || argv.includes('-h')) {
     logger.log(helpText());
@@ -486,55 +507,70 @@ function main({
     return dispatchFullGate({ flags, cwd, ensureFullGateImpl, reportFailure, logger, exit });
   }
 
-  logResumeDisclosure({ requestedStages, readLastRunImpl, scratchOpts, logger });
-
-  if (!prepareScratchForRun({ prepareScratchImpl, scratchOpts, reportFailure })) {
-    return;
+  const heavyRequested = requestedStages.some(stage => ['node', 'frontend', 'python', 'browser', 'visual'].includes(stage));
+  let releaseHeavyRun;
+  if (heavyRequested && acquireHeavyRunLeaseImpl) {
+    try { releaseHeavyRun = acquireHeavyRunLeaseImpl(); }
+    catch (_) {
+      reportFailure('resource-admission', {
+        consoleMessages: ['Resource admission refused an active or unknown local-CI heavy run; no stage started.']
+      });
+      return;
+    }
   }
+  try {
+    logResumeDisclosure({ requestedStages, readLastRunImpl, scratchOpts, logger });
 
-  const tier1 = runTier1ChecksImpl(requestedStages, {});
-  logTier1Findings(tier1.findings, logger);
+    if (!prepareScratchForRun({ prepareScratchImpl, scratchOpts, reportFailure })) return;
 
-  if (!executePreflightAndBootstrap({
-    flags,
-    requestedStages,
-    tier1,
-    runTier1ChecksImpl,
-    runTier2BootstrapImpl,
-    baseEnv,
-    cwd,
-    scratchOpts,
-    logger,
-    reportFailure
-  })) {
-    return;
+    const tier1 = runTier1ChecksImpl(requestedStages, {});
+    logTier1Findings(tier1.findings, logger);
+
+    if (!executePreflightAndBootstrap({
+      flags,
+      requestedStages,
+      tier1,
+      runTier1ChecksImpl,
+      runTier2BootstrapImpl,
+      baseEnv,
+      cwd,
+      scratchOpts,
+      logger,
+      reportFailure
+    })) return;
+
+    const stageResults = executeStagePipeline({
+      flags,
+      requestedStages,
+      baseEnv,
+      cwd,
+      scratchOpts,
+      runStageImpl,
+      cleanVisionBasetempImpl,
+      reportFailure
+    });
+    if (!stageResults) return;
+
+    finalizeRunSummary({
+      stageResults,
+      getCommitShaImpl,
+      cwd,
+      nowIso,
+      argv,
+      scratchOpts,
+      writeSummaryImpl,
+      logger,
+      exit
+    });
+  } finally {
+    if (releaseHeavyRun) {
+      try { releaseHeavyRun(); }
+      catch (_) {
+        logger.error('local-ci: heavy-run cleanup is unconfirmed; the owned lease was retained.');
+        exit(1);
+      }
+    }
   }
-
-  const stageResults = executeStagePipeline({
-    flags,
-    requestedStages,
-    baseEnv,
-    cwd,
-    scratchOpts,
-    runStageImpl,
-    cleanVisionBasetempImpl,
-    reportFailure
-  });
-  if (!stageResults) {
-    return;
-  }
-
-  finalizeRunSummary({
-    stageResults,
-    getCommitShaImpl,
-    cwd,
-    nowIso,
-    argv,
-    scratchOpts,
-    writeSummaryImpl,
-    logger,
-    exit
-  });
 }
 
 module.exports = {
