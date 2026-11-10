@@ -4,8 +4,8 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "C20-Fa repaired candidate passes focused/native proof and controlled Jest execution; full gate two follows on latest master. No source publication."
-next: "Pass the current full gate, complete exact-head review and supported PR/merge, verify the merged source and close out safely. No deployment or activation."
+current: "C20-Fa source merged in PR #1060 after exact full-gate and independent approval; generated envelope observations only. No deployment or activation."
+next: "Keep numeric envelope acceptance, C20-Fb and full C20 F/I separate; no follow-on execution, deployment or activation without explicit authorization."
 updated: "2026-11-10"
 ---
 
@@ -9005,3 +9005,75 @@ claim was required or performed for this checker/test/documentation-only source 
 deployed 3.16.21 C08-b outcome remains closed; current-data backward proof and physical Owner checks
 stay separate. Cleanup is limited to this session's provably merged branches, clean worktree and
 settled owned scratch; the unrelated primary-checkout edit and every other worktree are preserved.
+
+## C20-Fa exact-gated source delivery (2026-11-10)
+
+The Owner-authorized source slice is merged through PR #1060 as
+`75a5240abf57039a9d119bb282e2360bbf20ce20`, with tree
+`4c4cc9028e4439fbc0f32e95263b2e8a07b3c388` and sole parent
+`1be1c79a26d4d51d2a318bc3b06c461e414f861e`. The squash tree exactly matches accepted source head
+`998c9c3e203e811b9e6aa70ebbf5a912ea45314b`. Latest CI improvements and their documentation closeout
+were integrated through PRs #1058/#1059 before freezing that candidate. The cumulative source delta
+is 19 test/profile/documentation paths; no production application or CI gate-policy change is included.
+
+### Acceptance and independent review
+
+Full gate two passed **all 43 canonical commands**, including **21,420 passing Node tests**, 36 retained
+conditional skips, complete blocking browser checks and four complete visual inventories totaling
+**49 cases / 280 comparisons**. Its native receipt is run
+`35943b3f-82af-4269-8453-fecaa33d5078`, fingerprint
+`abae6ff2d5b03adb6abbcab828be57f62dcd668ae8eb7bdf0d0dbc237747914a`, bound to the exact source tree and
+comparison base above. Parent and independent reviewer each matched all canonical command identities
+in order and every successful outcome; terminal cleanup is clean. Full gate one remains failed, with
+its two failures and original evidence retained rather than retroactively accepted.
+
+The readiness-order correction establishes signal handlers, referenced keepalive and the shared lease
+before publishing READY. Real-child controls require source-busy refusal, actual graceful close with
+code zero/no signal, and successful source reacquisition. The two Auth changes are declaration-only
+framework budgets: 30 seconds for the first cold in-process server bootstrap and 15 seconds for
+invitation-history integration. Bodies, mocks, assertions and product/operation deadlines are unchanged.
+Parent's composed focused replay passed 38 tests across four suites; the real graceful-close control
+also passed three bounded selected repetitions, without counting filtered cases as corpus acceptance.
+
+Fresh generated-native report SHA-256
+`a72769212b57ae1fe826154399272e6317a67983e6733ec76292620afec86ff6` verifies its 415-entry execution
+graph, both 32/4,096-reading captures, typed readiness witness, source/sentinel preservation, actual
+storage refusal without a complete point, app/media snapshot deltas 1/0, prior-point preservation and
+certain child/group/resource settlement. This characterizes the existing isolated generated-data
+topology, not an operational host with external writers or accepted numeric production limits.
+
+Independent exact-head receipt-bound review approved with no findings. The actual terminal report was
+exported unchanged and packaged with verified GitHub author/operator identity; its retained artifact
+SHA-256 is `3409cad6688276c09ef3572ae19557ab497aaf465efa84b7e5bf72943fafaba9`.
+
+### Attributable delivery and administrative boundary
+
+Supported source push, PR creation and merge completed as verified operations
+`506dedb17ba53a4672bb77045d80ef94`, `5bca5eecd438c7d683493d07f2416d8a` and
+`0c9add07530a5e305e7c6cfde3db6af2`. Merge used explicit `local-independent-v1` review and fresh
+Owner assurance because protection/rules inspection returned HTTP 403. This is operator-only
+enforcement, not certified server protection or fabricated GitHub approval; no returned check was
+ignored. Native merge proof and local immutable objects corroborate the exact merged SHA/tree/parent.
+
+Administrative anchor
+`1cfa42a692101947ebe1935cd5d4539e3e7d2e4afd8657ca3db1952fb68e819b` was registered before advancing
+the originating comparison ref. Initial export refused the absent local squash object; fetching only
+that verified immutable commit supplied the prerequisite without moving the comparison ref, after
+which native export passed. This append-only lifecycle closeout and exact generated index use fresh
+`project-closeout-v2` documentation acceptance and independent review, not another application receipt.
+
+### Remaining limits and follow-up
+
+Optional task-aware readiness remains nonpassing at its generic helper-impact/case-inventory boundary;
+its successful Jest child is not called full readiness. The complete gate above is authoritative.
+Separate CI follow-up retains qualified-parser resolution before snapshot creation, concrete helper
+impact/inventory mapping (850 observations/500 retained), and quota-unknown advisory presentation.
+Those compatibility/reporting improvements are not silently added to this source slice or used to
+weaken admission. Failed diagnostic attempts remain evidence, not acceptance receipts.
+
+No image release, deployment, activation, live/private-data operation or new production health claim
+was performed. Numeric envelope acceptance, C20-Fb and complete C20 F/I remain separate; existing
+operational holds are unchanged and no follow-on card is dispatched. Safe closeout cleanup is limited
+to provably merged branches and the clean owned worktree after documentation delivery. Stable private
+gate/review/native/source-operation evidence is retained outside worktree-private metadata; the
+primary checkout's unrelated loading-splash edit and all other worktrees remain preserved.
