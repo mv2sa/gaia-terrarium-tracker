@@ -1,11 +1,11 @@
 ---
 project: "Delivery Preflight Guardrails"
 description: "Correct default inventories, bounded owning-test selection and effective test-source lint."
-status: active
+status: complete
 availability: "not-applicable"
-availability_note: "Reviewed CI fixes pass rebased focused and controlled-native checks; full acceptance and source delivery remain pending. No deployment from this lane."
-current: "Full-gate retry found one five-second integration default; its reviewed one-case correction passes all 24 focused tests. Fresh full acceptance is next."
-next: "Complete full acceptance, exact-head review and supported commit/merge, then qualify closeout and clean only merged resources. No deployment."
+availability_note: "Default diagnostic inventories, scoped owner selection/lint and sanitized refusals are source-merged and full-gated. No app deployment is required."
+current: "Guardrails merged in PR #1069 after exact 43-command acceptance and independent review; native full-source provenance is registered. No deployment."
+next: "No active CI implementation remains. Retain qualification and failure evidence and unrelated operational holds; resume only separately approved scope."
 updated: "2026-11-11"
 ---
 
@@ -607,3 +607,70 @@ does not establish full-corpus headroom or retroactively accept the failed run. 
 native-cohort file, execution manifest or substantive assertion changed after the earlier controlled
 native proof. A fresh exact full gate, including all previously unstarted browser/visual commands, remains required
 before source delivery. No blanket timeout, retry, worker, coverage or authority waiver was introduced.
+
+### Verified source delivery and native provenance (2026-11-11)
+
+This append supersedes earlier pending-delivery and unchecked acceptance statements as the current
+project state. Every original failure, refusal, pause and evidence boundary above remains historical;
+none is retroactively relabeled passing. The approved implementation, exact integrated acceptance,
+independent review and normal source merge are complete. No application deployment was performed
+or required for this tooling-only project.
+
+The final complete local run is `7e5e5d9a-9f8f-4c54-aee6-75c673a5ad74`, accepted tree
+`bdce1801f1d5473f0dfdfad3ef8d0df4a0875458`, fingerprint
+`5e01c8b54d897e25cb6454f3c7053ace7ab54918a5dac11017902d8c74e10308`, comparison base
+`ce11572801b03f14f1369940fafda969a5e8332a`. All **43 canonical commands pass**, including every
+browser and visual command. Parent verification and the independent reviewer separately matched
+actual source/component identities, command order/outcomes, current boot, fresh receipt, clean
+termination/consumer cleanup and all 26 retained artifact sizes and hashes. The retained artifact
+summary is correctly non-authorizing; the separately verified current full-gate receipt is the
+acceptance authority. No production or test source changed after that accepted tree.
+
+Actual final results are:
+
+- **1,177 Node suites / 21,597 passing cases**, with 36 existing skips separately disclosed.
+- **558 strict backend files at 100%** statements, branches, functions and lines; reviewed glue
+  passes; all **763 expanded sources** pass the unchanged aggregate thresholds (94.78% statements,
+  92.61% branches, 97.36% functions and 96.42% lines).
+- **200 frontend files / 3,659 cases**, **1,087 sensor cases**, **550 vision cases** and all six
+  Reports-liveness cases pass.
+- **378 browser journeys** pass, with one existing skip disclosed. All **109 visual tests** pass,
+  covering the complete **49-case inventory and 280 comparisons** with unchanged tolerances.
+
+Commit `d40010ba11580dec4c51a116581ecf03ca915449` preserves the accepted tree exactly and uses the
+required command-scoped author and committer identity. The actual independent terminal exact-head
+review was natively captured and packaged unchanged against that head/tree/base/run/fingerprint.
+Its retained owner-principal review artifact is
+`864bcf66782eebf914ffea53949a4eee5ce259eb5faa5443102dae6559937461`; this is explicitly
+operator-attested `local-independent-v1` provenance, not fabricated GitHub approval or cryptographic
+reviewer authentication. GitHub classic protection and ruleset visibility remained HTTP 403. Fresh
+remote observations returned no check runs, statuses or reviews; the existing explicit Owner policy
+was retained without inventing returned requirements or refreshing a user statement.
+
+Source PR **#1069** merged as `97c433d4f71fe8a544f0c9fd763b824a6a1afd68`, with the exact accepted
+tree and one parent equal to the accepted base. Supported source operations independently verified
+push, PR creation and merge; merge operation `75b3384e5c2978f68b18e16b881e68cb` records attributable
+verification, released ownership, no base movement and no blocked handoff. The parent independently
+queried the actual merged PR and immutable commit/tree/parent, rather than relying on matching desired
+state alone.
+
+The native source anchor was exported and its registered canonical bytes verified **before** the
+originating comparison ref advanced. The initial typed `immutable-object-unavailable` refusal stayed
+preserved and performed no implicit fetch. An explicit fetch of only the verified squash SHA made
+the object available without moving the accepted HEAD or comparison ref; native export then passed.
+Registered anchor `6f63bc9342b2f5ac6b9c3595091494699248f254a22e30ea7ba717277962d9f8` retains the
+genuine full-gate, exact review and attributable merge provenance for the normal independent checker
+qualification path. This is not qualification derived from synthetic fixtures or code presence alone.
+
+This bookkeeping delta changes only the existing tracker lifecycle/append and its exact generated
+index. It requires its own explicit `project-closeout-v2` checks and exact-head factual review;
+documentation evidence does not replace application acceptance or grant deployment/activation rights.
+Historical qualification and current documentation evidence keep their separate lifetimes and scope.
+
+The unrelated primary splash bytes and staging entry remain preserved; other worktrees and original
+recovery stashes are untouched. Safe cleanup is limited to this task's provably merged clean resources
+and settled owned fixture data after verified private archival. Retain required evidence and every
+dirty, unmerged, foreign or undecided resource. The supported Linux x86_64/glibc validation profile
+does not imply Mac/ARM/hardware qualification. No Pi/data/writer operation, release reservation,
+application restart, CARE refresh, platform fork, model/configuration change or unrelated operational
+hold was lifted by this delivery.
