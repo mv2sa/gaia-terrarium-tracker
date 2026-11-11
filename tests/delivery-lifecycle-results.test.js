@@ -1,25 +1,73 @@
 'use strict';
 
+const crypto = require('crypto');
 const { safeResult } = require('../scripts/delivery/cli-results');
+const { createFailureSummary, safeDiagnosticPayload } = require('../scripts/local-ci/failure-summary');
+const { safeTestReport, diagnosticReproduction, SELECTED_NODE_INVENTORY_MODE,
+  computeSelectedSourceIdentity } = require('../scripts/local-ci/diagnostic-report');
+const { PREFLIGHT_TEST_FILES, PROFILE_COMMAND } = require('../scripts/local-ci/delivery-preflight-profile');
 
 const diagnostic = { fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
   fullGateRequired: true, mode: 'preflight' };
-const report = () => ({ success: true, ...diagnostic, timings: [{ phase: 'capture', durationMs: 1.25 }, { phase: 'cleanup', durationMs: 0 }] });
+const candidate = { fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40) };
+const inspectedSource = computeSelectedSourceIdentity(process.cwd(), PREFLIGHT_TEST_FILES);
+if (inspectedSource.error) throw new Error('LIFECYCLE_RESULTS_SOURCE_FIXTURE_INVALID');
+const selectedDiagnosticReport = safeTestReport({
+  parsed: { testCases: PREFLIGHT_TEST_FILES.map((file, index) => ({
+    testId: `${file}::lifecycle-results-fixture-${index}`, status: 'passed', durationMs: index + 1,
+    inventoryValid: true, inventoryId: crypto.createHash('sha256')
+      .update(JSON.stringify([inspectedSource.sourceIdentity, file, index])).digest('hex')
+  })) },
+  files: PREFLIGHT_TEST_FILES, outcome: 'passed', exitCode: 0, signal: null,
+  repro: diagnosticReproduction(PREFLIGHT_TEST_FILES, undefined, SELECTED_NODE_INVENTORY_MODE),
+  diagnosticMode: SELECTED_NODE_INVENTORY_MODE, inventoryMode: SELECTED_NODE_INVENTORY_MODE,
+  sourceIdentity: inspectedSource.sourceIdentity, sourceStable: true,
+  execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
+    eligibleSources: 1, coverageEntries: 1,
+    inventorySha256: crypto.createHash('sha256').update('lifecycle-results-policy-fixture').digest('hex') }
+});
+const projectedDiagnostic = safeDiagnosticPayload(selectedDiagnosticReport);
+const summaryCandidate = { fingerprint: candidate.fingerprint, candidateTree: candidate.candidateTree };
+const trustedSummary = createFailureSummary({ runId: 'lifecycle-results-success', candidate,
+  commands: [PROFILE_COMMAND.id], trustedCommands: [PROFILE_COMMAND],
+  results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }],
+  outcome: 'passed', artifacts: ['diagnostic-report-v1'], diagnosticReport: selectedDiagnosticReport });
+const expectedProjectedFailureSummary = {
+  version: 1,
+  runId: trustedSummary.runId,
+  candidate: summaryCandidate,
+  outcome: 'passed',
+  failedCount: 0,
+  notStartedCount: 0,
+  commands: [{ id: PROFILE_COMMAND.id, stage: PROFILE_COMMAND.stage, status: 'pass', exitCode: 0,
+    signal: null, durationMs: 1 }],
+  failed: [],
+  notStarted: [],
+  artifactIds: ['diagnostic-report-v1'],
+  cleanupCertain: true,
+  diagnostic: projectedDiagnostic
+};
+const report = (overrides = {}) => ({ success: true, ...diagnostic,
+  timings: [{ phase: 'capture', durationMs: 1.25 }, { phase: 'cleanup', durationMs: 0 }],
+  failureSummary: trustedSummary, ...overrides });
 const id = '0123456789abcdef'.repeat(2);
 
 describe('delivery lifecycle result boundary', () => {
   it('normalizes actual coordinator-shaped success without raw fields or authority', () => {
     const result = safeResult({ ...report(), stdout: 'SECRET', path: '/SECRET', nested: { secret: 'SECRET' } }, 'preflight');
-    expect(result).toEqual({ ok: true, ...diagnostic, timings: [{ phase: 'capture', elapsedMs: 1.25 }, { phase: 'cleanup', elapsedMs: 0 }] });
+    expect(result).toEqual({ ok: true, ...diagnostic,
+      timings: [{ phase: 'capture', elapsedMs: 1.25 }, { phase: 'cleanup', elapsedMs: 0 }],
+      failureSummary: expectedProjectedFailureSummary });
     expect(JSON.stringify(result)).not.toContain('SECRET');
   });
   it('accepts the normalized timing spelling', () => {
     expect(safeResult({ ...report(), timings: [{ phase: 'execute', elapsedMs: 12 }] }, 'preflight'))
-      .toEqual({ ok: true, ...diagnostic, timings: [{ phase: 'execute', elapsedMs: 12 }] });
+      .toEqual({ ok: true, ...diagnostic, timings: [{ phase: 'execute', elapsedMs: 12 }],
+        failureSummary: expectedProjectedFailureSummary });
   });
   it.each(['PREFLIGHT_CANCELLED', 'PREFLIGHT_FAILED', 'PREFLIGHT_SNAPSHOT_DRIFT', 'PREFLIGHT_ORIGIN_DRIFT', 'PREFLIGHT_CLEANUP_FAILED'])
   ('retains only fixed failure enum %s', error => {
-    expect(safeResult({ ...report(), success: false, error, stderr: 'SECRET' }, 'preflight'))
+    expect(safeResult({ ...report({ success: false, error, failureSummary: undefined }), stderr: 'SECRET' }, 'preflight'))
       .toEqual({ ok: false, code: error, ...diagnostic, timings: [{ phase: 'capture', elapsedMs: 1.25 }, { phase: 'cleanup', elapsedMs: 0 }] });
   });
   it.each(Object.keys(diagnostic))('missing or contradictory %s refuses and cannot inherit authority', key => {
@@ -44,7 +92,8 @@ describe('delivery lifecycle result boundary', () => {
     [{ phase: 'execute', durationMs: 1, output: 'SECRET' }], [{ phase: 'execute', durationMs: 1, elapsedMs: 1 }],
     [{ phase: 'capture', durationMs: 1 }, { phase: 'capture', durationMs: 2 }]
   ])('refuses malformed/unbounded timings without retaining them: %j', timings => {
-    expect(safeResult({ ...report(), timings }, 'preflight')).toEqual({ ok: false, code: 'DELIVERY_OPERATION_REFUSED', ...diagnostic });
+    expect(safeResult({ ...report(), timings }, 'preflight')).toEqual({ ok: false,
+      code: 'DELIVERY_OPERATION_REFUSED', ...diagnostic, failureSummary: expectedProjectedFailureSummary });
   });
   it('accepts every bounded fixed phase', () => {
     const timings = ['capture', 'snapshot', 'verify-before', 'execute', 'verify-after', 'recapture', 'cleanup']

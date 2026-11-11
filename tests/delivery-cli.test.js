@@ -548,6 +548,35 @@ describe('strict delivery command boundary', () => {
     expect(JSON.stringify(result)).not.toContain('SECRET');
   });
 
+  it('projects only the bounded missing immutable-object prerequisite for anchor export', async () => {
+    deps.createSourceDelivery.mockReturnValue({ inspect: jest.fn(async () => ({ ok: true, pin })) });
+    deps.createReadonlyRemote = jest.fn(() => jest.fn());
+    deps.exportAnchor = jest.fn(async () => {
+      throw Object.assign(new Error('PRIVATE missing object at /private/git/objects'), {
+        code: 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE'
+      });
+    });
+    const artifact = { version: 1, policy: 'local-independent-v1', status: 'terminal', disposition: 'approve',
+      report: 'Independent review.', repo: pin.repo, head: pin.head, tree: pin.tree, baseOid: pin.baseOid,
+      fingerprint: 'd'.repeat(64), runId: 'review-run', reviewerIdentity: 'reviewer', reviewerSession: 'review-session',
+      operatorIdentity: 'operator', operatorSession: 'operator-session', authorIdentity: 'author', authorSession: 'author-session' };
+    const artifactRaw = JSON.stringify(artifact);
+    const artifactPath = file('missing-anchor-review-artifact.json', artifactRaw, true);
+    const localReview = file('missing-anchor-review.json', { artifactPath,
+      artifactSha256: require('crypto').createHash('sha256').update(artifactRaw).digest('hex'),
+      reviewerIdentity: 'reviewer', reviewerSession: 'review-session', operatorSession: 'operator-session', authorSession: 'author-session' });
+    const output = path.join(dir, 'missing-anchor.json');
+    const result = await runDelivery(['admin', 'anchor-export', '--cwd', dir, '--operation-id', '1'.repeat(32),
+      '--local-review', localReview, '--output', output], deps);
+    expect(result).toEqual({ exitCode: 1, result: { ok: false, code: 'DELIVERY_OPERATION_REFUSED',
+      readOnly: false, authority: false, prerequisite: {
+        category: 'immutable-object-unavailable', action: 'make-verified-object-available-locally'
+      } } });
+    expect(fs.existsSync(output)).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('PRIVATE');
+    expect(JSON.stringify(result)).not.toContain('/private/');
+  });
+
   it('admin anchor import and supervised validation dispatch only validated private/bounded inputs', async () => {
     const importFile = file('registered-anchor.json', '{}', true);
     deps.importAnchor = jest.fn(async () => ({ anchorId: 'b'.repeat(64), authority: false, path: '/private/anchor' }));

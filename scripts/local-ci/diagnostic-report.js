@@ -6,15 +6,20 @@ const fs = require('fs');
 const path = require('path');
 const { DIAGNOSTIC_MODES, DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE,
   BROWSER_NODE_DIAGNOSTIC_MODE } = require('./native-qualification-profile');
+const { SELECTED_NODE_INVENTORY_MODE } = require('./delivery-preflight-profile');
 
 const BROWSER_NODE_FILES = DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE];
 const MAX_BROWSER_NODE_CASES = 900;
 const MAX_BROWSER_NODE_SOURCE_BYTES = 64 * 1024 ** 2;
+const MAX_SELECTED_NODE_FILES = 123;
+const MAX_SELECTED_NODE_CASES = 900;
 const TEST_MODIFIERS = new Set(['concurrent', 'each', 'failing', 'only', 'skip', 'todo']);
 
 const STATUS = new Set(['passed', 'failed', 'skipped', 'pending', 'todo', 'unknown']);
 const MAX_REPORT_BYTES = 96 * 1024;
 const BROWSER_NODE_REPORT_BYTES = 128 * 1024;
+// Reuse the already-qualified source-bound envelope without increasing any transport budget.
+const SELECTED_NODE_REPORT_BYTES = BROWSER_NODE_REPORT_BYTES;
 // One bounded native report plus the pre-existing 64-KiB command/frame envelope.
 const PREFLIGHT_RESULT_BYTES = MAX_REPORT_BYTES + 64 * 1024;
 const MAX_REPRO_BYTES = 65536;
@@ -139,11 +144,50 @@ function buildBrowserNodeInventory({ root, files, sourceIdentity, testCases, fsI
   return { ...(error ? { error } : {}), testCases: prepared };
 }
 
+function buildSelectedNodeInventory({ root, files, sourceIdentity, testCases, fsImpl = fs } = {}) {
+  if (!validSelectedNodeFiles(files)) return { error: 'SELECTED_NODE_SELECTION_INVALID', testCases };
+  if (!/^[a-f0-9]{64}$/.test(sourceIdentity || '') || !Array.isArray(testCases)) {
+    return { error: 'NATIVE_INVENTORY_SOURCE_INVALID', testCases };
+  }
+  const inspected = computeSelectedSourceIdentity(root, files, { fsImpl });
+  if (inspected.error) return { error: inspected.error, testCases };
+  if (inspected.sourceIdentity !== sourceIdentity) return { error: 'NATIVE_INVENTORY_SOURCE_DRIFT', testCases };
+  if (testCases.length > MAX_SELECTED_NODE_CASES) return { error: 'SELECTED_NODE_CASE_LIMIT', testCases };
+
+  const counts = new Map();
+  const prepared = testCases.map(test => {
+    const separator = typeof test?.testId === 'string' ? test.testId.indexOf('::') : -1;
+    const file = separator > 0 ? test.testId.slice(0, separator) : null;
+    const fullName = separator > 0 ? test.testId.slice(separator + 2) : null;
+    const location = test?.nativeLocation;
+    const line = Number.isSafeInteger(location?.line) && location.line > 0 ? location.line : null;
+    const column = Number.isSafeInteger(location?.column) && location.column > 0 ? location.column : null;
+    const valid = files.includes(file) && typeof fullName === 'string' && fullName.trim().length > 0 && fullName.length <= 4096 &&
+      line !== null && column !== null && inspected.declarations.get(file)?.has(`${line}:${column}`);
+    if (!valid) return { ...test, inventoryValid: false };
+    const key = JSON.stringify([file, line, column, fullName]);
+    const occurrence = (counts.get(key) || 0) + 1;
+    counts.set(key, occurrence);
+    const inventoryId = crypto.createHash('sha256').update(JSON.stringify([
+      SELECTED_NODE_INVENTORY_MODE, sourceIdentity, file, line, column, fullName, occurrence
+    ])).digest('hex');
+    return { ...test, inventoryId, inventoryValid: true };
+  });
+  const error = prepared.some(test => test.inventoryValid !== true) ? 'SELECTED_NODE_INVENTORY_INVALID' : null;
+  return { ...(error ? { error } : {}), testCases: prepared };
+}
+
 function safeRelative(value) {
   if (typeof value !== 'string' || value.length > 512 || path.isAbsolute(value) || value.includes('\\') ||
       value.split('/').some(part => !part || part === '.' || part === '..' || part === '.git') ||
       !/^[A-Za-z0-9_./-]+$/.test(value)) return null;
   return value;
+}
+
+function validSelectedNodeFiles(files) {
+  return Array.isArray(files) && files.length > 0 && files.length <= MAX_SELECTED_NODE_FILES &&
+    new Set(files).size === files.length && files.every(file => safeRelative(file) &&
+      /^tests\/[A-Za-z0-9_./-]+\.test\.js$/.test(file));
 }
 
 function testDigest(value) {
@@ -156,13 +200,18 @@ function cohortReproduction(cohort) {
     '--scratch-parent', '<private-ssd-scratch-parent>'], replaceScratchParent: true };
 }
 
-function diagnosticReproduction(files, nativeMode) {
+function diagnosticReproduction(files, nativeMode, inventoryMode) {
   if (!Array.isArray(files) || !files.length || files.some(file => !safeRelative(file) || !file.endsWith('.test.js')) ||
       new Set(files).size !== files.length) throw new Error('Invalid diagnostic repro.');
   if (nativeMode !== undefined && (!DIAGNOSTIC_MODES.includes(nativeMode) && nativeMode !== BROWSER_NODE_DIAGNOSTIC_MODE ||
       JSON.stringify(files) !== JSON.stringify(DIAGNOSTIC_MODE_FILES[nativeMode]))) throw new Error('Invalid diagnostic native mode.');
+  if (inventoryMode !== undefined && inventoryMode !== SELECTED_NODE_INVENTORY_MODE ||
+      inventoryMode === SELECTED_NODE_INVENTORY_MODE && (nativeMode !== undefined || !validSelectedNodeFiles(files))) {
+    throw new Error('Invalid selected-node inventory mode.');
+  }
   const entry = "require('./scripts/local-ci/node-tests').runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
     JSON.stringify(files) + (nativeMode === undefined ? '' : `,nativeMode:${JSON.stringify(nativeMode)}`) +
+    (inventoryMode === undefined ? '' : `,inventoryMode:${JSON.stringify(inventoryMode)}`) +
     '}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=2})';
   if (Buffer.byteLength(entry) > MAX_REPRO_BYTES) throw new Error('Invalid diagnostic repro.');
   return { cmd: 'node', args: ['-e', entry] };
@@ -195,6 +244,15 @@ function boundedBrowserReport(report, observedCaseCount) {
     caseInventory: { ...report.caseInventory, complete: false } }, BROWSER_NODE_REPORT_BYTES);
 }
 
+function boundedSelectedNodeReport(report, observedCaseCount) {
+  const retained = report.testCases.filter(test => ['failed', 'unknown'].includes(test.status)).slice(0, 32);
+  const observed = Math.max(observedCaseCount, report.truncation.observedCases);
+  return boundReport({ ...report, outcome: 'infrastructure-unknown', failureCategory: 'report-budget',
+    testCases: retained, truncation: { observedCases: observed, omittedCases: Math.max(0, observed - retained.length),
+      omittedFailedFiles: report.truncation.omittedFailedFiles },
+    caseInventory: { ...report.caseInventory, complete: false } }, SELECTED_NODE_REPORT_BYTES);
+}
+
 function safeExecution(value) {
   if (value === undefined) return undefined;
   if (!value || Object.keys(value).sort().join(',') !==
@@ -207,7 +265,8 @@ function safeExecution(value) {
     eligibleSources: value.eligibleSources, coverageEntries: value.coverageEntries, inventorySha256: value.inventorySha256 };
 }
 
-function inventoryCases({ parsed, cases, expected, browserInventory, sourceIdentity, sourceStable, outcome, exitCode, signal }) {
+function inventoryCases({ parsed, cases, expected, browserInventory, selectedNodeInventory, sourceIdentity, sourceStable,
+  outcome, exitCode, signal }) {
   const observedCaseCount = Number.isSafeInteger(parsed?.observedCases) && parsed.observedCases >= cases.length
     ? parsed.observedCases : cases.length;
   const observedCases = [];
@@ -217,10 +276,10 @@ function inventoryCases({ parsed, cases, expected, browserInventory, sourceIdent
   let unassignedCases = 0;
   const hasFailedCase = cases.some(test => test?.status === 'failed');
   const caseCounts = new Map([...expected].sort().map(file => [file, 0]));
-  if (browserInventory && Array.isArray(parsed?.failedFiles)) {
+  if ((browserInventory || selectedNodeInventory) && Array.isArray(parsed?.failedFiles)) {
     for (const file of parsed.failedFiles) if (expected.has(file)) failedFiles.add(file);
   }
-  const suppliedFileCounts = browserInventory && Array.isArray(parsed?.fileCaseCounts);
+  const suppliedFileCounts = (browserInventory || selectedNodeInventory) && Array.isArray(parsed?.fileCaseCounts);
   if (suppliedFileCounts) for (const item of parsed.fileCaseCounts) {
     if (item && caseCounts.has(item.file) && Number.isSafeInteger(item.count) && item.count >= 0) {
       caseCounts.set(item.file, item.count);
@@ -233,7 +292,7 @@ function inventoryCases({ parsed, cases, expected, browserInventory, sourceIdent
   let incomplete = Boolean(runInvalid ||
     outcome === 'passed' && (!/^[a-f0-9]{64}$/.test(sourceIdentity || '') || sourceStable !== true || cases.some(test => test?.status !== 'passed')) ||
     outcome === 'failed' && cases.length > 0 && !hasFailedCase);
-  const browserReportSalt = browserInventory ? crypto.randomBytes(16).toString('hex') : null;
+  const reportOccurrenceSalt = browserInventory || selectedNodeInventory ? crypto.randomBytes(16).toString('hex') : null;
   for (let index = 0; index < cases.length; index++) {
     const test = cases[index];
     const baseId = typeof test?.testId === 'string' ? test.testId : '';
@@ -243,8 +302,10 @@ function inventoryCases({ parsed, cases, expected, browserInventory, sourceIdent
       : baseId ? `${baseId}${count > 1 ? `#occurrence:${count}` : ''}` : `invalid-case-identity:${index}`;
     const file = safeRelative(rawId.split('::', 1)[0]);
     const status = STATUS.has(test?.status) ? test.status : 'unknown';
-    const inventoryValid = browserInventory && test?.inventoryValid === true && /^[a-f0-9]{64}$/.test(test?.inventoryId || '');
-    const identityInvalid = browserInventory ? !inventoryValid : count > 1 || test?.incompleteIdentity === true;
+    const inventoryValid = (browserInventory || selectedNodeInventory) && test?.inventoryValid === true &&
+      /^[a-f0-9]{64}$/.test(test?.inventoryId || '');
+    const identityInvalid = browserInventory || selectedNodeInventory
+      ? !inventoryValid : count > 1 || test?.incompleteIdentity === true;
     if (!baseId || identityInvalid || status === 'unknown' || status === 'skipped' || status === 'pending' || status === 'todo' ||
         !file || !expected.has(file)) incomplete = true;
     if (file && expected.has(file)) observedFiles.add(file);
@@ -255,7 +316,9 @@ function inventoryCases({ parsed, cases, expected, browserInventory, sourceIdent
     if (file && expected.has(file) && status === 'failed') failedFiles.add(file);
     const durationMs = test?.durationMs;
     if (durationMs !== undefined && durationMs !== null && (!Number.isFinite(durationMs) || durationMs < 0 || durationMs > 86400000)) incomplete = true;
-    const publicIdentity = browserInventory && inventoryValid ? `browser-node:${browserReportSalt}:${test.inventoryId}` : rawId;
+    const publicIdentity = browserInventory && inventoryValid ? `browser-node:${reportOccurrenceSalt}:${test.inventoryId}`
+      : selectedNodeInventory && inventoryValid && test.incompleteIdentity === true
+        ? `selected-node:${reportOccurrenceSalt}:${test.inventoryId}` : rawId;
     observedCases.push({ testId: testDigest(publicIdentity), status: status === 'unknown' ? 'unknown' : status,
       ...(Number.isFinite(durationMs) && durationMs >= 0 && durationMs <= 86400000 ? { durationMs } : {}),
       priority: status === 'failed' || status === 'unknown' });
@@ -272,10 +335,12 @@ function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourc
   nativeMode, diagnosticMode = nativeMode, inventoryMode, criticalPositiveStatus, execution, failureCategory }) {
   if (!['passed', 'failed', 'not-started', 'infrastructure-unknown'].includes(outcome)) throw new Error('Invalid diagnostic outcome.');
   const browserInventory = inventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE;
-  if (inventoryMode !== undefined && !browserInventory ||
+  const selectedNodeInventory = inventoryMode === SELECTED_NODE_INVENTORY_MODE;
+  if (inventoryMode !== undefined && !browserInventory && !selectedNodeInventory ||
       (diagnosticMode === BROWSER_NODE_DIAGNOSTIC_MODE) !== browserInventory ||
-      browserInventory && !exactBrowserNodeFiles(files)) {
-    throw new Error('Invalid browser-node inventory selection.');
+      browserInventory && !exactBrowserNodeFiles(files) ||
+      selectedNodeInventory && (diagnosticMode !== SELECTED_NODE_INVENTORY_MODE || !validSelectedNodeFiles(files))) {
+    throw new Error('Invalid source-bound diagnostic inventory selection.');
   }
   if (failureCategory !== undefined && (!FAILURE_CATEGORIES.has(failureCategory) || outcome === 'passed')) {
     throw new Error('Invalid diagnostic failure category.');
@@ -283,12 +348,13 @@ function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourc
   const expected = new Set(files.map(safeRelative));
   if (expected.size !== files.length || expected.has(null)) throw new Error('Invalid diagnostic files.');
   const cases = Array.isArray(parsed?.testCases) ? parsed.testCases : [];
-  const inventory = inventoryCases({ parsed, cases, expected, browserInventory, sourceIdentity, sourceStable, outcome, exitCode, signal });
+  const inventory = inventoryCases({ parsed, cases, expected, browserInventory, selectedNodeInventory,
+    sourceIdentity, sourceStable, outcome, exitCode, signal });
   const { observedCaseCount, observedCases, failedFiles, caseCounts, unassignedCases, hasFailedCase, runInvalid } = inventory;
   let { incomplete } = inventory;
   const priorityCases = observedCases.filter(test => test.priority);
   const otherCases = observedCases.filter(test => !test.priority);
-  const retainedCases = !browserInventory && nativeMode === undefined && outcome !== 'passed'
+  const retainedCases = !browserInventory && !selectedNodeInventory && nativeMode === undefined && outcome !== 'passed'
     ? priorityCases.slice(0, MAX_CASES).concat(otherCases.slice(0, Math.max(0, MAX_CASES - priorityCases.length)))
     : observedCases;
   const testCases = retainedCases.map(({ testId, status, durationMs }) => ({ testId, status,
@@ -303,8 +369,9 @@ function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourc
   const safeOutcome = outcome === 'not-started' ? 'not-started'
     : runInvalid ? 'infrastructure-unknown' : outcome === 'failed' && hasFailedCase ? 'failed'
       : incomplete ? 'infrastructure-unknown' : outcome;
-  const registeredMode = diagnosticMode ?? nativeMode;
-  const trustedRepro = diagnosticReproduction(files, registeredMode);
+  const reproductionNativeMode = nativeMode ?? (browserInventory ? BROWSER_NODE_DIAGNOSTIC_MODE : undefined);
+  const trustedRepro = diagnosticReproduction(files, reproductionNativeMode,
+    selectedNodeInventory ? SELECTED_NODE_INVENTORY_MODE : undefined);
   if (!repro || JSON.stringify(repro) !== JSON.stringify(trustedRepro)) throw new Error('Invalid diagnostic repro.');
   if (sourceIdentity !== undefined && sourceIdentity !== null &&
       (typeof sourceIdentity !== 'string' || !/^[a-f0-9]{64}$/.test(sourceIdentity))) throw new Error('Invalid diagnostic source identity.');
@@ -314,6 +381,7 @@ function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourc
   const caseInventory = { complete: !incomplete && cases.length > 0,
     files: [...caseCounts].map(([file, observedCases]) => ({ file, observedCases })), unassignedCases };
   if (browserInventory) caseInventory.mode = BROWSER_NODE_DIAGNOSTIC_MODE;
+  if (selectedNodeInventory) caseInventory.mode = SELECTED_NODE_INVENTORY_MODE;
   const report = {
     version: 1,
     outcome: incomplete && outcome === 'passed' ? 'infrastructure-unknown' : safeOutcome,
@@ -339,17 +407,30 @@ function safeTestReport({ parsed, files, outcome, exitCode, signal, repro, sourc
     report.truncation = { observedCases: observedCaseCount, omittedCases: observedCaseCount, omittedFailedFiles };
     return boundedBrowserReport(report, observedCaseCount);
   }
-  try { return boundReport(report, browserInventory ? BROWSER_NODE_REPORT_BYTES : MAX_REPORT_BYTES); }
-  catch (error) {
-    if (!browserInventory || error.code !== 'DIAGNOSTIC_REPORT_LIMIT') throw error;
+  if (selectedNodeInventory && observedCaseCount > MAX_SELECTED_NODE_CASES) {
     report.failureCategory = 'report-budget';
     report.outcome = 'infrastructure-unknown';
     report.caseInventory.complete = false;
-    return boundedBrowserReport(report, observedCaseCount);
+    report.testCases = [];
+    report.truncation = { observedCases: observedCaseCount, omittedCases: observedCaseCount, omittedFailedFiles };
+    return boundedSelectedNodeReport(report, observedCaseCount);
+  }
+  const reportBudget = browserInventory ? BROWSER_NODE_REPORT_BYTES
+    : selectedNodeInventory ? SELECTED_NODE_REPORT_BYTES : MAX_REPORT_BYTES;
+  try { return boundReport(report, reportBudget); }
+  catch (error) {
+    if ((!browserInventory && !selectedNodeInventory) || error.code !== 'DIAGNOSTIC_REPORT_LIMIT') throw error;
+    report.failureCategory = 'report-budget';
+    report.outcome = 'infrastructure-unknown';
+    report.caseInventory.complete = false;
+    return browserInventory ? boundedBrowserReport(report, observedCaseCount)
+      : boundedSelectedNodeReport(report, observedCaseCount);
   }
 }
 
 module.exports = { safeRelative, safeTestReport, safeNativeModeSummary, safeExecution, testDigest, cohortReproduction,
-  diagnosticReproduction, boundReport, MAX_REPORT_BYTES, BROWSER_NODE_REPORT_BYTES, MAX_REPRO_BYTES, PREFLIGHT_RESULT_BYTES,
+  diagnosticReproduction, boundReport, MAX_REPORT_BYTES, BROWSER_NODE_REPORT_BYTES, SELECTED_NODE_REPORT_BYTES,
+  MAX_REPRO_BYTES, PREFLIGHT_RESULT_BYTES,
   FAILURE_CATEGORIES, BROWSER_NODE_DIAGNOSTIC_MODE, BROWSER_NODE_FILES, MAX_BROWSER_NODE_CASES,
-  exactBrowserNodeFiles, computeSelectedSourceIdentity, buildBrowserNodeInventory };
+  SELECTED_NODE_INVENTORY_MODE, MAX_SELECTED_NODE_FILES, MAX_SELECTED_NODE_CASES, validSelectedNodeFiles,
+  exactBrowserNodeFiles, computeSelectedSourceIdentity, buildBrowserNodeInventory, buildSelectedNodeInventory };

@@ -10,7 +10,7 @@ const { createDiagnosticRetention } = require('./diagnostic-retention');
 const { COVERAGE_POLICY, EXPANDED_COVERAGE_GLOBS, evaluateCoverage } = require('./node-coverage');
 const { coverageInventory } = require('./node-coverage-inventory');
 const { parseTestReport } = require('../detect-flaky-tests');
-const { safeTestReport, diagnosticReproduction, FAILURE_CATEGORIES } = require('./diagnostic-report');
+const { safeTestReport, diagnosticReproduction, FAILURE_CATEGORIES, SELECTED_NODE_INVENTORY_MODE } = require('./diagnostic-report');
 const { DIAGNOSTIC_MODE_FILES, DIAGNOSTIC_MODE_CRITICAL_POSITIVE, BROWSER_NODE_DIAGNOSTIC_MODE,
   isRegisteredJestDiagnosticMode } = require('./native-qualification-profile');
 
@@ -34,9 +34,11 @@ function diagnosticFailureCategory(error, { parsed, signal, mode } = {}) {
       parsed?.error === 'NATIVE_INVENTORY_SOURCE_DRIFT') return 'source-drift';
   if (error?.code === 'DIAGNOSTIC_CHILD_FAILED' || Number.isSafeInteger(error?.exitCode) && error.exitCode !== 0) return 'child-failed';
   if (['DIAGNOSTIC_MAP_INVALID', 'DIAGNOSTIC_MAP_EMPTY', 'DIAGNOSTIC_MAP_INVENTORY_MISMATCH'].includes(error?.code)) return 'coverage-map-inventory';
-  if (['DIAGNOSTIC_REPORT_LIMIT', 'BROWSER_NODE_CASE_LIMIT'].includes(error?.code) || parsed?.error === 'BROWSER_NODE_CASE_LIMIT') return 'report-budget';
+  if (['DIAGNOSTIC_REPORT_LIMIT', 'BROWSER_NODE_CASE_LIMIT', 'SELECTED_NODE_CASE_LIMIT'].includes(error?.code) ||
+      ['BROWSER_NODE_CASE_LIMIT', 'SELECTED_NODE_CASE_LIMIT'].includes(parsed?.error)) return 'report-budget';
   if (parsed?.error || error?.code === 'DIAGNOSTIC_CASE_INVENTORY_INVALID') {
-    return mode === BROWSER_NODE_DIAGNOSTIC_MODE ? 'native-inventory-invalid' : 'unknown-infrastructure';
+    return [BROWSER_NODE_DIAGNOSTIC_MODE, SELECTED_NODE_INVENTORY_MODE].includes(mode)
+      ? 'native-inventory-invalid' : 'unknown-infrastructure';
   }
   return 'unknown-infrastructure';
 }
@@ -109,7 +111,7 @@ function nativePositiveStatus(parsed, nativeMode) {
 // Output lives in a unique private directory, never conventional reports or receipts.
 async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process.env,
   spawn = require('child_process').spawn, jestBin = require.resolve('jest/bin/jest'),
-  inspect = () => {}, nativeMode } = {}) {
+  inspect = () => {}, nativeMode, inventoryMode } = {}) {
   const root = fs.realpathSync(rootDir);
   if (!Array.isArray(files) || !files.length || files.some(file => typeof file !== 'string' ||
     !/^[a-zA-Z0-9_./-]+\.test\.js$/.test(file) || path.isAbsolute(file) || file.split('/').includes('..'))) {
@@ -118,7 +120,12 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
   if (nativeMode !== undefined && (!isRegisteredJestDiagnosticMode(nativeMode) ||
       JSON.stringify(files) !== JSON.stringify(DIAGNOSTIC_MODE_FILES[nativeMode]))) throw new Error('INVALID_DIAGNOSTIC_NATIVE_MODE');
   const browserNode = nativeMode === BROWSER_NODE_DIAGNOSTIC_MODE;
-  const repro = diagnosticReproduction(files, nativeMode);
+  if (inventoryMode !== undefined && inventoryMode !== SELECTED_NODE_INVENTORY_MODE ||
+      inventoryMode === SELECTED_NODE_INVENTORY_MODE && nativeMode !== undefined) throw new Error('INVALID_DIAGNOSTIC_INVENTORY_MODE');
+  const sourceBoundInventoryMode = browserNode ? BROWSER_NODE_DIAGNOSTIC_MODE : inventoryMode;
+  const sourceBoundInventory = sourceBoundInventoryMode !== undefined;
+  const selectedNode = sourceBoundInventoryMode === SELECTED_NODE_INVENTORY_MODE;
+  const repro = diagnosticReproduction(files, nativeMode, selectedNode ? SELECTED_NODE_INVENTORY_MODE : undefined);
   const scratch = safeDirectory(root, '.local-ci-tmp', fs);
   verifyDiagnosticScratch(root, scratch);
   const reportSlot = path.join(scratch, 'delivery-diagnostic-report.json');
@@ -135,16 +142,18 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
   function persistSafeFailure(error) {
     let parsed = { error: 'MISSING_REPORT', testCases: [] };
     try { parsed = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root, requireComplete: true,
-      ...(browserNode ? { inventoryMode: nativeMode, sourceIdentity: sourceBefore } : {}) }); }
+      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode, sourceIdentity: sourceBefore } : {}) }); }
     catch (_) { parsed = { error: 'INVALID_REPORT', testCases: [] }; }
     let after = sourceAfter;
     try { after ||= selectedSourceIdentity(root, files); } catch (_) { after = null; }
     const outcome = !commandStarted ? 'not-started' : Number.isSafeInteger(error?.exitCode) ? 'failed' : 'infrastructure-unknown';
-    const category = diagnosticFailureCategory(error, { parsed, signal, mode: nativeMode });
+    const category = diagnosticFailureCategory(error, { parsed, signal,
+      mode: sourceBoundInventoryMode || nativeMode });
     const summary = safeTestReport({ parsed, files, outcome, exitCode: error?.exitCode, signal: error?.signal, repro,
       sourceIdentity: sourceBefore, sourceStable: Boolean(sourceBefore && after && sourceBefore === after),
-      nativeMode: browserNode ? undefined : nativeMode, diagnosticMode: nativeMode,
-      ...(browserNode ? { inventoryMode: nativeMode } : {}),
+      nativeMode: browserNode ? undefined : nativeMode,
+      diagnosticMode: sourceBoundInventoryMode || nativeMode,
+      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode } : {}),
       criticalPositiveStatus: nativePositiveStatus(parsed, browserNode ? undefined : nativeMode), execution, failureCategory: category });
     const target = path.join(scratch, 'delivery-diagnostic-report.json');
     verifyDiagnosticScratch(root, scratch);
@@ -174,7 +183,7 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     checkAbort();
     sourceBefore = selectedSourceIdentity(root, files);
     const command = instrumentedArguments(jestBin, ['--runTestsByPath', ...files], runDir,
-      { testLocationInResults: browserNode });
+      { testLocationInResults: sourceBoundInventory });
     const normalized = JSON.parse(await execute([...command, '--showConfig'], true));
     const expectedFiles = coverageInventory(root, fs, normalized, jestBin);
     execution = { maxWorkers: normalized.globalConfig.maxWorkers, observedWorkers: null,
@@ -187,9 +196,9 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     await execute(command);
     checkAbort();
     const parsedReport = parseTestReport(path.join(runDir, 'native-jest-report.json'), 'jest', files, { root, requireComplete: true,
-      ...(browserNode ? { inventoryMode: nativeMode, sourceIdentity: sourceBefore } : {}) });
+      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode, sourceIdentity: sourceBefore } : {}) });
     if (parsedReport.error) {
-      const failureCategory = parsedReport.error === 'BROWSER_NODE_CASE_LIMIT' ? 'report-budget'
+      const failureCategory = ['BROWSER_NODE_CASE_LIMIT', 'SELECTED_NODE_CASE_LIMIT'].includes(parsedReport.error) ? 'report-budget'
         : parsedReport.error === 'NATIVE_INVENTORY_SOURCE_DRIFT' ? 'source-drift' : 'native-inventory-invalid';
       throw Object.assign(new Error('DIAGNOSTIC_CASE_INVENTORY_INVALID'), { code: parsedReport.error, failureCategory });
     }
@@ -224,8 +233,9 @@ async function runInstrumentedDiagnostic({ rootDir, files, signal, env = process
     checkAbort();
     const diagnosticReport = safeTestReport({ parsed: parsedReport, files, outcome: 'passed', exitCode: 0, signal: null, repro,
       sourceIdentity: sourceBefore, sourceStable: sourceBefore === sourceAfter,
-      nativeMode: browserNode ? undefined : nativeMode, diagnosticMode: nativeMode,
-      ...(browserNode ? { inventoryMode: nativeMode } : {}), criticalPositiveStatus, execution });
+      nativeMode: browserNode ? undefined : nativeMode,
+      diagnosticMode: sourceBoundInventoryMode || nativeMode,
+      ...(sourceBoundInventory ? { inventoryMode: sourceBoundInventoryMode } : {}), criticalPositiveStatus, execution });
     if (diagnosticReport.outcome !== 'passed') throw new Error('DIAGNOSTIC_CASE_INVENTORY_INVALID');
     verifyDiagnosticScratch(root, scratch);
     saveSafeDiagnosticReport(reportSlot, diagnosticReport);

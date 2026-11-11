@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { writeFileAtomicDurable, fsyncDirectory } = require('../../lib/atomic-write');
 const { safeDiagnosticPayload } = require('./failure-summary');
 const { BROWSER_NODE_DIAGNOSTIC_MODE } = require('./native-qualification-profile');
+const { SELECTED_NODE_INVENTORY_MODE } = require('./diagnostic-report');
 
 const MAX_RECORD_BYTES = 128 * 1024;
 const MAX_BROWSER_NODE_RECORD_BYTES = 144 * 1024;
@@ -34,7 +35,8 @@ function safeParent(dir, io = fs) {
 
 function recordLimitForSummary(summary) {
   try {
-    return safeDiagnosticPayload(summary?.diagnostic)?.caseInventory?.mode === BROWSER_NODE_DIAGNOSTIC_MODE
+    return [BROWSER_NODE_DIAGNOSTIC_MODE, SELECTED_NODE_INVENTORY_MODE].includes(
+      safeDiagnosticPayload(summary?.diagnostic)?.caseInventory?.mode)
       ? MAX_BROWSER_NODE_RECORD_BYTES : MAX_RECORD_BYTES;
   } catch (_) { return MAX_RECORD_BYTES; }
 }

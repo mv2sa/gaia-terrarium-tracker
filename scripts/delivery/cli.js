@@ -45,8 +45,18 @@ async function runAdminAnchorExport(options, deps) {
     cwd: options.cwd, repository: inspected.pin.repo, allowHistorical: true
   });
   const { exportAnchor } = require('./admin-anchor');
-  const result = await (deps.exportAnchor || exportAnchor)({ cwd: options.cwd, mergeOperationId: options.operationId,
-    review: options.localReview, ...(options.output ? { output: options.output } : {}), readRemote });
+  let result;
+  try {
+    result = await (deps.exportAnchor || exportAnchor)({ cwd: options.cwd, mergeOperationId: options.operationId,
+      review: options.localReview, ...(options.output ? { output: options.output } : {}), readRemote });
+  } catch (error) {
+    if (error?.code === 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE') {
+      return { ok: false, authority: false, prerequisite: {
+        category: 'immutable-object-unavailable', action: 'make-verified-object-available-locally'
+      } };
+    }
+    throw error;
+  }
   return { ok: true, anchorId: result.anchorId, authority: result.authority };
 }
 

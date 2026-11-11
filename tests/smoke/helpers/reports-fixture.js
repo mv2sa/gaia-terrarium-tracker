@@ -93,7 +93,7 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
     if (url.pathname === '/api/overview') return json({ scope: 'installation', checked_at: '2026-07-10T12:00:00Z', timezone: 'Etc/UTC', items: [enclosure, secondEnclosure].map(terrarium => ({ terrarium, sensors: { status: 'not_configured', probes: [] }, camera: { status: 'not_configured' }, targets: { status: 'empty' } })), next_cursor: null });
     if (url.pathname === '/api/reports/latest') {
       latestRequests.push(url);
-      if (holdAfterUncertain && holdArmed) {
+      if (holdArmed) {
         holdArmed = false;
         holdStarted = true;
         await new Promise(resolve => { releaseHold = resolve; });
@@ -149,8 +149,9 @@ async function fixture(page, { failure = false, delayed = false, saved = false, 
     setLatestFailure: value => { latestFailure = value; },
     completedLatestSuccess: () => completed(false),
     completedLatestFailure: () => completed(true),
+    holdNextLatest: () => { holdArmed = true; holdStarted = false; },
     holdStarted: () => holdStarted,
-    releaseLatestHold: () => { releaseHold?.(); releaseHold = null; } };
+    releaseLatestHold: () => { holdArmed = false; releaseHold?.(); releaseHold = null; } };
 }
 
 async function waitForCompletedLatest(state, kind, previous) {

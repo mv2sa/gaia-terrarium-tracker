@@ -7,7 +7,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { parseTestReport } = require('../scripts/detect-flaky-tests');
 const { BROWSER_NODE_DIAGNOSTIC_MODE, BROWSER_NODE_FILES, MAX_BROWSER_NODE_CASES,
-  computeSelectedSourceIdentity } = require('../scripts/local-ci/diagnostic-report');
+  SELECTED_NODE_INVENTORY_MODE, MAX_SELECTED_NODE_CASES, PREFLIGHT_RESULT_BYTES, computeSelectedSourceIdentity } = require('../scripts/local-ci/diagnostic-report');
 const { DIAGNOSTIC_MODES, DIAGNOSTIC_MODE_FILES } = require('../scripts/local-ci/native-qualification-profile');
 const { safeTestReport, diagnosticReproduction, boundReport, testDigest, BROWSER_NODE_REPORT_BYTES } = require('../scripts/local-ci/diagnostic-report');
 const { safeDiagnosticPayload, createFailureSummary } = require('../scripts/local-ci/failure-summary');
@@ -15,6 +15,7 @@ const { createDiagnosticEvidence, MAX_RECORD_BYTES, MAX_BROWSER_NODE_RECORD_BYTE
   MAX_TOTAL_BYTES } = require('../scripts/local-ci/diagnostic-evidence');
 const { loadRegistry, validateComparisonExecutions } = require('../scripts/local-ci/visual-comparison-results');
 const { selectProfile, describeProfile, buildBrowserCohortReport } = require('../scripts/local-ci/delivery-ready-profile');
+const { PREFLIGHT_TEST_FILES, PROFILE_COMMAND } = require('../scripts/local-ci/delivery-preflight-profile');
 const { safeResult } = require('../scripts/delivery/cli-results');
 const { operation } = require('../scripts/delivery/cli-process');
 const { runCandidateDiagnostic } = require('../scripts/local-ci/delivery-preflight');
@@ -33,7 +34,8 @@ function makeReport({ countPerFile = 2, status = 'passed', durationMs = 86400000
   const testResults = BROWSER_NODE_FILES.map((file, fileIndex) => {
     const suitePath = path.join(root, file);
     const count = typeof countPerFile === 'function' ? countPerFile(fileIndex) : countPerFile;
-    const assertionResults = Array.from({ length: count }, (_, caseIndex) => ({ fullName: 'PRIVATE_CASE_SENTINEL', status,
+    const assertionResults = Array.from({ length: count }, (_, caseIndex) => ({ fullName: 'PRIVATE_CASE_SENTINEL',
+      status: typeof status === 'function' ? status(fileIndex, caseIndex) : status,
       duration: typeof durationMs === 'function' ? durationMs(fileIndex, caseIndex) : durationMs,
       location: { line: 1, column: EACH_LOCATION_COLUMN } }));
     return { name: suitePath, assertionResults };
@@ -44,8 +46,8 @@ function makeReport({ countPerFile = 2, status = 'passed', durationMs = 86400000
   return report;
 }
 
-function sourceIdentity() {
-  const result = computeSelectedSourceIdentity(root, BROWSER_NODE_FILES);
+function sourceIdentity(files = BROWSER_NODE_FILES) {
+  const result = computeSelectedSourceIdentity(root, files);
   if (result.error) throw new Error(result.error);
   return result.sourceIdentity;
 }
@@ -53,6 +55,18 @@ function sourceIdentity() {
 function parseNamed(identity = sourceIdentity()) {
   return parseTestReport(reportPath, 'jest', BROWSER_NODE_FILES, { root, requireComplete: true,
     inventoryMode: BROWSER_NODE_DIAGNOSTIC_MODE, sourceIdentity: identity });
+}
+
+function parseSelected(files = PREFLIGHT_TEST_FILES, identity = sourceIdentity(files)) {
+  return parseTestReport(reportPath, 'jest', files, { root, requireComplete: true,
+    inventoryMode: SELECTED_NODE_INVENTORY_MODE, sourceIdentity: identity });
+}
+
+function safeSelectedReport(parsed, files = PREFLIGHT_TEST_FILES, { outcome = 'passed', exitCode = 0, failureCategory } = {}) {
+  return safeTestReport({ parsed, files, outcome, exitCode, signal: null,
+    repro: diagnosticReproduction(files, undefined, SELECTED_NODE_INVENTORY_MODE),
+    sourceIdentity: sourceIdentity(files), sourceStable: true, diagnosticMode: SELECTED_NODE_INVENTORY_MODE,
+    inventoryMode: SELECTED_NODE_INVENTORY_MODE, execution, failureCategory });
 }
 
 function safeBrowserReport(parsed, { outcome = 'passed', exitCode = 0, failureCategory } = {}) {
@@ -176,6 +190,86 @@ describe('registered browser-node inventory', () => {
     expect(durationReport.testCases.some(test => test.durationMs === 86400000)).toBe(true);
   });
 
+  test('ordinary selected inventory accounts for duplicate occurrences without making them flake-comparable', () => {
+    makeReport({ countPerFile: index => index < 7 ? 36 : 35 });
+    const selected = parseSelected();
+    expect(selected.error).toBeNull();
+    expect(selected.testCases).toHaveLength(812);
+    expect(selected.testCases.every(test => test.inventoryValid && test.incompleteIdentity && test.nativeLocation)).toBe(true);
+    expect(new Set(selected.testCases.map(test => test.inventoryId)).size).toBe(812);
+
+    const legacy = parseTestReport(reportPath, 'jest', PREFLIGHT_TEST_FILES, { root, requireComplete: true });
+    expect(legacy.error).toBe('INCOMPLETE_CASE_INVENTORY');
+    expect(legacy.testCases.every(test => test.incompleteIdentity && test.identityReason === 'DUPLICATE_CASE_IDENTITY')).toBe(true);
+
+    const report = safeSelectedReport(selected);
+    expect(report).toMatchObject({ outcome: 'passed', caseInventory: {
+      mode: SELECTED_NODE_INVENTORY_MODE, complete: true, unassignedCases: 0
+    } });
+    expect(report.testCases).toHaveLength(812);
+    expect(new Set(report.testCases.map(test => test.testId)).size).toBe(812);
+    expect(report.testCases[0].durationMs).toBe(86400000);
+    expect(safeDiagnosticPayload(report).caseInventory.files.map(item => item.file)).toEqual([...PREFLIGHT_TEST_FILES].sort());
+
+    makeReport({ countPerFile: 1 });
+    const unique = safeSelectedReport(parseSelected());
+    const uniqueAgain = safeSelectedReport(parseSelected());
+    expect(unique.testCases[0].testId).toBe(uniqueAgain.testCases[0].testId);
+    expect(SELECTED_NODE_INVENTORY_MODE).not.toBe(BROWSER_NODE_DIAGNOSTIC_MODE);
+    expect(MAX_SELECTED_NODE_CASES).toBe(MAX_BROWSER_NODE_CASES);
+  });
+
+  test('ordinary selected failures retain the complete source-bound 813-case inventory and durations through evidence projections', () => {
+    const nativeReport = makeReport({
+      countPerFile: index => index < 8 ? 36 : 35,
+      status: (fileIndex, caseIndex) => (fileIndex + caseIndex) % 2 === 0 ? 'failed' : 'passed',
+      durationMs: (fileIndex, caseIndex) => (fileIndex + caseIndex) % 2 === 0 ? 86400000 : 0
+    });
+    expect(nativeReport.numTotalTests).toBe(813);
+    const parsed = parseSelected();
+    expect(parsed.error).toBeNull();
+    expect(parsed.testCases).toHaveLength(nativeReport.numTotalTests);
+    expect(parsed.testCases.every(test => test.inventoryValid && test.incompleteIdentity && test.nativeLocation)).toBe(true);
+
+    const report = safeSelectedReport(parsed, PREFLIGHT_TEST_FILES, {
+      outcome: 'failed', exitCode: 1, failureCategory: 'child-failed'
+    });
+    expect(report).toMatchObject({ outcome: 'failed', failureCategory: 'child-failed',
+      truncation: { observedCases: 813, omittedCases: 0, omittedFailedFiles: 0 },
+      caseInventory: { mode: SELECTED_NODE_INVENTORY_MODE, complete: true, unassignedCases: 0 } });
+    expect(report.testCases).toHaveLength(813);
+    expect(new Set(report.testCases.map(test => test.testId)).size).toBe(813);
+    expect(report.testCases.filter(test => test.status === 'failed')).toHaveLength(parsed.testCases.filter(test => test.status === 'failed').length);
+    expect(report.testCases.every(test => [0, 86400000].includes(test.durationMs))).toBe(true);
+    expect(report.testCases.map(({ status, durationMs }) => ({ status, durationMs })))
+      .toEqual(parsed.testCases.map(({ status, durationMs }) => ({ status, durationMs })));
+    expect(report.caseInventory.files).toEqual(PREFLIGHT_TEST_FILES.map(file => ({
+      file, observedCases: BROWSER_NODE_FILES.indexOf(file) < 8 ? 36 : 35
+    })).sort((left, right) => left.file.localeCompare(right.file)));
+    expect(safeDiagnosticPayload(report)).toEqual(report);
+
+    const summary = createFailureSummary({ runId: 'selected-failure-813', candidate,
+      commands: [PROFILE_COMMAND.id], trustedCommands: [PROFILE_COMMAND],
+      results: [{ id: PROFILE_COMMAND.id, status: 'fail', exitCode: 1, signal: null, durationMs: 1 }],
+      outcome: 'failed', diagnosticReport: report });
+    const evidence = createDiagnosticEvidence({ directory: path.join(root, 'selected-private-evidence') });
+    evidence.publish(summary);
+    const privateReport = evidence.read().current.diagnostic;
+    expect(privateReport).toEqual(report);
+    expect(privateReport.testCases).toHaveLength(813);
+    expect(privateReport.truncation).toMatchObject({ observedCases: 813, omittedCases: 0 });
+
+    const publicResult = safeResult({ success: false, fullRun: false, receiptPublished: false, authority: false,
+      selectedCoverageOnly: true, fullGateRequired: true, mode: 'preflight', error: 'DIAGNOSTIC_CHECKS_FAILED',
+      timings: [], failureSummary: summary }, 'preflight');
+    expect(publicResult.ok).toBe(false);
+    expect(publicResult.failureSummary.diagnostic).toEqual(report);
+    expect(publicResult.failureSummary.diagnostic.testCases).toHaveLength(813);
+    expect(publicResult.failureSummary.diagnostic.testCases.map(test => test.durationMs))
+      .toEqual(report.testCases.map(test => test.durationMs));
+    expect(Buffer.byteLength(JSON.stringify(publicResult))).toBeLessThanOrEqual(PREFLIGHT_RESULT_BYTES);
+  });
+
   test.each([
     ['missing location', test => { delete test.location; }],
     ['out-of-source location', test => { test.location = { line: 1000, column: 1 }; }],
@@ -236,7 +330,7 @@ describe('registered browser-node inventory', () => {
     expect(safeDiagnosticPayload(failed).testCases).toHaveLength(812);
 
     const bytes = Buffer.byteLength(JSON.stringify(passed));
-    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'public/index.css\0' });
+    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'M\0public/index.css\0' });
     const failedCommand = profile.trustedCommands.find(command => command.id === 'delivery-ready-node');
     expect(failedCommand).toBeDefined();
     const fullSummary = createFailureSummary({ runId: 'browser-node-measurement', candidate,
@@ -307,7 +401,7 @@ describe('registered browser-node inventory', () => {
     const failed = safeBrowserReport({ ...parsed,
       testCases: parsed.testCases.map(test => ({ ...test, status: 'failed' })) },
     { outcome: 'failed', exitCode: 1, failureCategory: 'child-failed' });
-    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'public/index.css\0' });
+    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'M\0public/index.css\0' });
     const summary = browserFailureSummary('browser-node-900-failure', failed, profile);
     const summaryBytes = Buffer.byteLength(JSON.stringify(summary));
     console.info('[browser-node-900-envelope-bytes]', JSON.stringify({ pass900: exactReportBytes,
@@ -322,7 +416,7 @@ describe('registered browser-node inventory', () => {
     const failed = safeBrowserReport(parsed, { outcome: 'failed', exitCode: 1, failureCategory: 'child-failed' });
     const evidenceDirectory = path.join(root, 'private-evidence');
     const evidence = createDiagnosticEvidence({ directory: evidenceDirectory });
-    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'public/index.css\0' });
+    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'M\0public/index.css\0' });
     const summary = browserFailureSummary('browser-node-evidence', failed, profile);
     const privateBytes = Buffer.byteLength(JSON.stringify(summary));
     console.info('[browser-node-evidence-900-bytes]', JSON.stringify({ summary: privateBytes,
@@ -349,7 +443,7 @@ describe('registered browser-node inventory', () => {
     const passing = safeBrowserReport(parseNamed());
     expect(passing.testCases).toHaveLength(900);
     const cohortProfile = selectProfile({ cwd: root, candidate, cohort: 'browser',
-      gitImpl: () => 'public/index.css\0' });
+      gitImpl: () => 'M\0public/index.css\0' });
     const cohortReport = populateBrowserVisualEvidence(cohortProfile);
     expect(cohortReport.completeInventory).toBe(true);
     expect(cohortReport.browser.cases).toHaveLength(6);
@@ -358,7 +452,7 @@ describe('registered browser-node inventory', () => {
     expect(cohortReport.reports.reduce((sum, item) => sum + item.caseInventory.length, 0)).toBe(280);
     expect(cohortReport.reports.reduce((sum, item) => sum + item.summary.totalExecutions, 0)).toBe(280);
     const result = await runCandidateDiagnostic({ cwd: root, mode: 'ready', cohort: 'browser', capture: () => candidate,
-      gitImpl: () => 'public/index.css\0', evidenceFactory: () => ({ publish: () => ({ sha256: 'e'.repeat(64) }) }),
+      gitImpl: () => 'M\0public/index.css\0', evidenceFactory: () => ({ publish: () => ({ sha256: 'e'.repeat(64) }) }),
       resourceObservers: {
         capacity: () => ({ disk: { freeBytes: 16 * 1024 ** 3 }, inodes: { freeInodes: 100000 } }),
         storage: () => ({ status: 'available', performanceClass: 'solid-state' }),
@@ -441,7 +535,7 @@ describe('registered browser-node inventory', () => {
   test('rotates large records within the aggregate budget and retains pending/current generations on interruption', () => {
     makeReport({ countPerFile: index => index < 3 ? 40 : 39, status: 'failed', durationMs: 86400000 });
     const failed = safeBrowserReport(parseNamed(), { outcome: 'failed', exitCode: 1, failureCategory: 'child-failed' });
-    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'public/index.css\0' });
+    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'M\0public/index.css\0' });
     const summaries = Array.from({ length: 5 }, (_, index) => browserFailureSummary(`browser-rotation-${index + 1}`, failed, profile));
 
     const normalDirectory = path.join(root, 'normal-rotation');

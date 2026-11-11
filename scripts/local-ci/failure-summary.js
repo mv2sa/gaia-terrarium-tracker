@@ -2,7 +2,8 @@
 
 const { ALL_STAGE_COMMANDS, commandIdentity } = require('./command-manifest');
 const { safeRelative, safeNativeModeSummary, safeExecution, diagnosticReproduction, FAILURE_CATEGORIES,
-  MAX_BROWSER_NODE_CASES, MAX_REPORT_BYTES, BROWSER_NODE_REPORT_BYTES, MAX_REPRO_BYTES } = require('./diagnostic-report');
+  MAX_BROWSER_NODE_CASES, MAX_SELECTED_NODE_CASES, MAX_REPORT_BYTES, BROWSER_NODE_REPORT_BYTES,
+  SELECTED_NODE_REPORT_BYTES, SELECTED_NODE_INVENTORY_MODE, validSelectedNodeFiles, MAX_REPRO_BYTES } = require('./diagnostic-report');
 const { BROWSER_NODE_DIAGNOSTIC_MODE, DIAGNOSTIC_MODE_FILES } = require('./native-qualification-profile');
 const BROWSER_NODE_FILES = DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE];
 
@@ -31,30 +32,32 @@ function resultFor(command, result) {
     stage: command.stage, status: result.status, exitCode, signal, durationMs };
 }
 
-function safeDiagnosticPayload(value) {
-  if (!value) return null;
-  if (value.version !== 1 || !['passed', 'failed', 'not-started', 'infrastructure-unknown'].includes(value.outcome) ||
-      !Array.isArray(value.failedFiles) || !Array.isArray(value.testCases)) {
-    throw new Error('Invalid diagnostic test report.');
-  }
-  const repro = value.repro;
+function parseDiagnosticReproduction(repro) {
   let reproFiles = null;
   let reproNativeMode;
+  let reproInventoryMode;
   if (repro) {
     if (repro.cmd !== 'node' || !Array.isArray(repro.args) || repro.args.length !== 2 || repro.args[0] !== '-e' ||
         repro.args.some(arg => typeof arg !== 'string' || arg.includes('\0')) || Buffer.byteLength(repro.args[1]) > MAX_REPRO_BYTES) {
       throw new Error('Invalid diagnostic repro command.');
     }
-    const match = /^require\('\.\/scripts\/local-ci\/node-tests'\)\.runInstrumentedDiagnostic\(\{rootDir:process\.cwd\(\),files:(\[[\s\S]*?\])(?:,nativeMode:("[a-z0-9-]+"))?\}\)\.then\(r=>\{process\.exitCode=r\.exitCode\},\(\)=>\{process\.exitCode=2\}\)$/.exec(repro.args[1]);
+    const match = /^require\('\.\/scripts\/local-ci\/node-tests'\)\.runInstrumentedDiagnostic\(\{rootDir:process\.cwd\(\),files:(\[[\s\S]*?\])(?:,nativeMode:("[a-z0-9-]+"))?(?:,inventoryMode:("[a-z0-9-]+"))?\}\)\.then\(r=>\{process\.exitCode=r\.exitCode\},\(\)=>\{process\.exitCode=2\}\)$/.exec(repro.args[1]);
     if (!match) throw new Error('Invalid diagnostic repro command.');
     try { reproFiles = JSON.parse(match[1]); } catch (_) { throw new Error('Invalid diagnostic repro files.'); }
     try { if (match[2]) reproNativeMode = JSON.parse(match[2]); } catch (_) { throw new Error('Invalid diagnostic native mode.'); }
+    try { if (match[3]) reproInventoryMode = JSON.parse(match[3]); } catch (_) { throw new Error('Invalid diagnostic inventory mode.'); }
     if (!Array.isArray(reproFiles) || !reproFiles.length || reproFiles.some(file => !safeRelative(file) || !file.endsWith('.test.js')) ||
         new Set(reproFiles).size !== reproFiles.length) throw new Error('Invalid diagnostic repro files.');
     try {
-      if (JSON.stringify(diagnosticReproduction(reproFiles, reproNativeMode)) !== JSON.stringify(repro)) throw new Error('invalid');
+      if (JSON.stringify(diagnosticReproduction(reproFiles, reproNativeMode, reproInventoryMode)) !== JSON.stringify(repro)) {
+        throw new Error('invalid');
+      }
     } catch (_) { throw new Error('Invalid diagnostic repro policy.'); }
   }
+  return { reproFiles, reproNativeMode, reproInventoryMode };
+}
+
+function projectDiagnosticCases(value, reproFiles) {
   if (value.failureCategory !== undefined && (!FAILURE_CATEGORIES.has(value.failureCategory) || value.outcome === 'passed')) {
     throw new Error('Invalid diagnostic failure category.');
   }
@@ -78,6 +81,18 @@ function safeDiagnosticPayload(value) {
     }
     return { testId: test.testId, status: test.status, ...(test.durationMs !== undefined ? { durationMs: test.durationMs } : {}) };
   });
+  return { failedFiles, testCases };
+}
+
+function safeDiagnosticPayload(value) {
+  if (!value) return null;
+  if (value.version !== 1 || !['passed', 'failed', 'not-started', 'infrastructure-unknown'].includes(value.outcome) ||
+      !Array.isArray(value.failedFiles) || !Array.isArray(value.testCases)) {
+    throw new Error('Invalid diagnostic test report.');
+  }
+  const repro = value.repro;
+  const { reproFiles, reproNativeMode, reproInventoryMode } = parseDiagnosticReproduction(repro);
+  const { failedFiles, testCases } = projectDiagnosticCases(value, reproFiles);
   const truncation = value.truncation || { observedCases: testCases.length, omittedCases: 0, omittedFailedFiles: 0 };
   if (Object.keys(truncation).sort().join(',') !== 'observedCases,omittedCases,omittedFailedFiles' ||
       Object.values(truncation).some(count => !Number.isSafeInteger(count) || count < 0) ||
@@ -90,9 +105,14 @@ function safeDiagnosticPayload(value) {
     if (!inventory || Object.keys(inventory).sort().join(',') !== expectedInventoryKeys ||
         typeof inventory.complete !== 'boolean' || !Number.isSafeInteger(inventory.unassignedCases) || inventory.unassignedCases < 0 ||
         !reproFiles || !Array.isArray(inventory.files) || inventory.files.length !== reproFiles.length) throw new Error('Invalid diagnostic case inventory.');
-    if (hasMode && (inventory.mode !== BROWSER_NODE_DIAGNOSTIC_MODE || reproNativeMode !== inventory.mode ||
-        JSON.stringify(reproFiles) !== JSON.stringify(BROWSER_NODE_FILES)) ||
-        reproNativeMode === BROWSER_NODE_DIAGNOSTIC_MODE && !hasMode) throw new Error('Invalid named diagnostic inventory.');
+    const expectedInventoryMode = reproInventoryMode ||
+      (reproNativeMode === BROWSER_NODE_DIAGNOSTIC_MODE ? BROWSER_NODE_DIAGNOSTIC_MODE : undefined);
+    if (hasMode && (!expectedInventoryMode || inventory.mode !== expectedInventoryMode) ||
+        expectedInventoryMode && !hasMode ||
+        expectedInventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE && JSON.stringify(reproFiles) !== JSON.stringify(BROWSER_NODE_FILES) ||
+        expectedInventoryMode === SELECTED_NODE_INVENTORY_MODE && !validSelectedNodeFiles(reproFiles)) {
+      throw new Error('Invalid named diagnostic inventory.');
+    }
     const seen = new Set();
     let observedCases = 0;
     const files = inventory.files.map(item => {
@@ -114,9 +134,13 @@ function safeDiagnosticPayload(value) {
   if (reproNativeMode === BROWSER_NODE_DIAGNOSTIC_MODE && caseInventory?.mode !== BROWSER_NODE_DIAGNOSTIC_MODE) {
     throw new Error('Named diagnostic inventory is required.');
   }
-  if (caseInventory?.mode === BROWSER_NODE_DIAGNOSTIC_MODE) {
-    const overflow = truncation.observedCases > MAX_BROWSER_NODE_CASES;
-    if (testCases.length > MAX_BROWSER_NODE_CASES || overflow &&
+  if (reproInventoryMode === SELECTED_NODE_INVENTORY_MODE && caseInventory?.mode !== SELECTED_NODE_INVENTORY_MODE) {
+    throw new Error('Selected diagnostic inventory is required.');
+  }
+  if ([BROWSER_NODE_DIAGNOSTIC_MODE, SELECTED_NODE_INVENTORY_MODE].includes(caseInventory?.mode)) {
+    const maxCases = caseInventory.mode === BROWSER_NODE_DIAGNOSTIC_MODE ? MAX_BROWSER_NODE_CASES : MAX_SELECTED_NODE_CASES;
+    const overflow = truncation.observedCases > maxCases;
+    if (testCases.length > maxCases || overflow &&
         (value.outcome === 'passed' || caseInventory.complete || value.failureCategory !== 'report-budget' ||
          truncation.omittedCases === 0)) throw new Error('Named diagnostic case limit exceeded.');
   }
@@ -168,7 +192,8 @@ function safeDiagnosticPayload(value) {
     ...(value.execution !== undefined ? { execution: safeExecution(value.execution) } : {}),
     ...(repro ? { repro: { cmd: 'node', args: [...repro.args] } } : {})
   };
-  const reportBudget = caseInventory?.mode === BROWSER_NODE_DIAGNOSTIC_MODE ? BROWSER_NODE_REPORT_BYTES : MAX_REPORT_BYTES;
+  const reportBudget = caseInventory?.mode === BROWSER_NODE_DIAGNOSTIC_MODE ? BROWSER_NODE_REPORT_BYTES
+    : caseInventory?.mode === SELECTED_NODE_INVENTORY_MODE ? SELECTED_NODE_REPORT_BYTES : MAX_REPORT_BYTES;
   if (Buffer.byteLength(JSON.stringify(safe)) > reportBudget) throw new Error('Diagnostic report budget exceeded.');
   return safe;
 }

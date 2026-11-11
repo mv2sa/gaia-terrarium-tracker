@@ -8,7 +8,8 @@ const { spawnSync, execFileSync } = require('child_process');
 const { FlakeLedger } = require('./local-ci/flake-ledger');
 const { HEADROOM_BYTES, assessResourceReadiness, assertSnapshotReadiness, acquireHeavyRunLease,
   formatResourceReadiness } = require('./local-ci/resource-readiness');
-const { BROWSER_NODE_DIAGNOSTIC_MODE, exactBrowserNodeFiles, buildBrowserNodeInventory } = require('./local-ci/diagnostic-report');
+const { BROWSER_NODE_DIAGNOSTIC_MODE, SELECTED_NODE_INVENTORY_MODE, exactBrowserNodeFiles,
+  validSelectedNodeFiles, buildBrowserNodeInventory, buildSelectedNodeInventory } = require('./local-ci/diagnostic-report');
 
 const MAX_RUNS_ALLOWED = 50;
 const MAX_WORKERS_ALLOWED = 16;
@@ -431,10 +432,13 @@ function parseAssertionCases(suites, relativeFiles, root, { requireComplete = fa
 }
 
 function parseTestReport(reportPath, runner, relativeFiles, { root, requireComplete = false, inventoryMode, sourceIdentity } = {}) {
-  if (inventoryMode !== undefined && (inventoryMode !== BROWSER_NODE_DIAGNOSTIC_MODE || !exactBrowserNodeFiles(relativeFiles))) {
+  const browserInventory = inventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE;
+  const selectedNodeInventory = inventoryMode === SELECTED_NODE_INVENTORY_MODE;
+  const sourceBoundInventory = browserInventory || selectedNodeInventory;
+  if (inventoryMode !== undefined && (!sourceBoundInventory || browserInventory && !exactBrowserNodeFiles(relativeFiles) ||
+      selectedNodeInventory && !validSelectedNodeFiles(relativeFiles))) {
     return { error: 'NATIVE_INVENTORY_SELECTION_INVALID', testCases: [] };
   }
-  const namedInventory = inventoryMode === BROWSER_NODE_DIAGNOSTIC_MODE;
   if (!reportPath || !fs.existsSync(reportPath)) {
     return { error: 'MISSING_REPORT', testCases: [] };
   }
@@ -482,20 +486,22 @@ function parseTestReport(reportPath, runner, relativeFiles, { root, requireCompl
     }
 
     const assertions = parseAssertionCases(parsed.testResults, relativeFiles, root,
-      { requireComplete, includeNativeLocation: namedInventory });
+      { requireComplete, includeNativeLocation: sourceBoundInventory });
     if (assertions.error) return assertions;
     testCases.push(...assertions.testCases);
     assertions.suiteFiles.forEach(file => sourceFiles.add(file));
-    if (!namedInventory && requireComplete && Number.isSafeInteger(parsed.numTotalTests) && parsed.numTotalTests !== testCases.length) {
+    if (!sourceBoundInventory && requireComplete && Number.isSafeInteger(parsed.numTotalTests) && parsed.numTotalTests !== testCases.length) {
       return { error: 'REPORT_TEST_COUNT_MISMATCH', testCases: [] };
     }
-    if (namedInventory) {
+    if (sourceBoundInventory) {
       if (!Number.isSafeInteger(parsed.numTotalTests) || parsed.numTotalTests !== testCases.length) {
         return { error: 'REPORT_TEST_COUNT_MISMATCH', testCases: [], observedCases: testCases.length,
           ...browserCaseCounts(testCases, relativeFiles), sourceFiles: [...sourceFiles].sort() };
       }
-      const inventory = buildBrowserNodeInventory({ root, files: relativeFiles, sourceIdentity, testCases });
-      if (inventory.error === 'BROWSER_NODE_CASE_LIMIT') {
+      const inventory = browserInventory
+        ? buildBrowserNodeInventory({ root, files: relativeFiles, sourceIdentity, testCases })
+        : buildSelectedNodeInventory({ root, files: relativeFiles, sourceIdentity, testCases });
+      if (inventory.error === 'BROWSER_NODE_CASE_LIMIT' || inventory.error === 'SELECTED_NODE_CASE_LIMIT') {
         return { error: inventory.error, testCases: [], observedCases: testCases.length,
           ...browserCaseCounts(testCases, relativeFiles), sourceFiles: [...sourceFiles].sort() };
       }
@@ -595,7 +601,7 @@ function parseTestReport(reportPath, runner, relativeFiles, { root, requireCompl
   const infrastructureFailure = parsed.wasInterrupted === true || parsed.numRuntimeErrorTestSuites > 0 ||
     testCases.some(test => ['infra_failure', 'cancelled'].includes(test.status));
   if (requireComplete && testCases.some(test => !['passed', 'failed'].includes(test.status) ||
-      (test.incompleteIdentity && !(namedInventory && test.inventoryValid === true)))) {
+      (test.incompleteIdentity && !(sourceBoundInventory && test.inventoryValid === true)))) {
     return { error: 'INCOMPLETE_CASE_INVENTORY', testCases, sourceFiles: [...sourceFiles].sort(), infrastructureFailure };
   }
   return { error: executed.length ? null : 'ZERO_TESTS_EXECUTED', testCases, sourceFiles: [...sourceFiles].sort(),

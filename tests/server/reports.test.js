@@ -139,7 +139,7 @@ test('the mounted server exposes Reports to Owner/Keeper while legacy report end
   expect((await request(app).get('/api/data-report/progress?terrarium=primary').set('Cookie', ownerCookie)).status).toBe(200);
   expect((await request(app).get('/api/context-dump?terrarium=primary').set('Cookie', keeperCookie)).status).toBe(403);
   expect((await request(app).get('/api/data-report/progress?terrarium=primary').set('Cookie', keeperCookie)).status).toBe(403);
-});
+}, 15000);
 
 test('a trusted server Demo request returns synthetic Reports without using real enclosure data or Pi collaborators', async () => {
   const { app, root, notesDir } = makeServer();

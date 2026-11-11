@@ -127,9 +127,47 @@ This mode admits at most 900 retained cases and a 128-KiB report; the ceiling is
 an expected case count. Consumers enforce the same bound. Honest overflow is nonpassing, explicitly
 incomplete and marked `report-budget`, with omissions disclosed. Other failures retain an allowlisted
 category rather than raw messages, stacks or payloads. Full private summaries may use 144 KiB only
-after validation as registered browser-Node evidence; other records retain their 128-KiB limit.
+after validation as registered browser-Node or source-bound selected-Node evidence; other records
+retain their 128-KiB limit.
 The existing aggregate evidence and ready IPC limits remain unchanged. Timing-bearing maximum-size
 report, private Node-failure and complete canonical browser/visual envelopes have separate tests.
+
+### Default inventory and selected-source guardrails
+
+Ordinary preflight and unnamed readiness use a separate source/location-bound selected-Node
+inventory, not the named browser cohort's exact-selection authorization. The expected files and
+trusted reproduction must match the complete selected report. Passing process exits alone, absent
+reports or an internally consistent strict subset do not establish selected success. Repeated names
+at the same declaration receive distinct run-local occurrences; cross-run duplicate flake identities
+remain incomparable. Valid durations, native totals, statuses and source-stability checks remain
+required. Unsupported or oversized inventories refuse specifically instead of silently truncating
+into a passing result.
+
+Unnamed readiness retains the fixed preflight baseline and surviving changed Node tests, then adds
+unchanged owners and contract canaries from small reviewed source/helper families. Selection uses
+the pinned status-aware Git delta: both rename paths inform impact, while only surviving candidate
+tests execute. Mandatory baseline deletion refuses; unsupported relevant ownership remains explicitly
+unassessed. Selection is bounded and deterministic, not a general dependency engine or public test
+selector. Default UI/Python additions and the fixed named cohorts retain their separate fences.
+
+A dedicated scoped Node/Jest source check runs before selected instrumented Node execution. It
+requires effective `no-undef` error rules and appropriate globals for every selected test and its
+supported repository-owned JavaScript helper closure. Ambient test ignores, unmatched configuration
+or inline source directives cannot turn an undefined-name control into success. Unsafe, missing,
+escaping or unsupported inputs refuse; this does not claim lint coverage for unsupported test
+flavors or enable a repository-wide legacy-test ruleset. Dependencies and execution paths remain
+the existing pinned, controlled ones.
+
+Static relative `require.resolve` worker/helper edges enter that closure. A closed set of reviewed
+fixture-copy importer, syntax and target combinations also includes their candidate test-helper
+counterparts. That policy declares those fixture relationships; it is not proof that arbitrary
+runtime values point outside the repository. New targets, unresolved bindings and unsupported
+dynamic forms refuse instead of silently omitting helper lint.
+
+The qualification-source mirror has a cheap independent completeness canary against the existing
+static checker-dependency closure. Required content and modes must be represented while intentional
+extra fixture files and framing remain. Presence on the default branch, a synthetic mirror or this
+canary alone never establishes native checker qualification.
 
 Execution coordinators hold shared heavy-run exclusion before capture through confirmed consumer
 and coordinator cleanup. Selected Node execution does not reacquire it. Snapshot construction alone
@@ -137,6 +175,11 @@ checks capacity, storage and integrity without reserving execution; an explicit 
 admission is validated when supplied. No ancestry-based ownership, automatic stale reclamation,
 resource queue or host daemon is introduced. Doctor remains inspection-only and reports unknown quota
 or incomplete resource observations honestly; resource refusal also prevents explicit bootstrap.
+Early resource refusal retains the safe observed readiness and a bounded prerequisite category/action
+without capture, lease or snapshot side effects. Missing local immutable anchor objects expose a
+specific prerequisite rather than raw Git errors. Neither refusal fetches objects, moves refs,
+repairs locks, reclaims owners or extends evidence; missing local prerequisites remain the caller's
+separate preparation responsibility.
 
 ## Declared and executed visual comparisons
 

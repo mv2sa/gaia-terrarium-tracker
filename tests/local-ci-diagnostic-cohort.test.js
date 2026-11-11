@@ -103,7 +103,7 @@ describe('CI-shaped diagnostic cohort evidence', () => {
   });
 
   function browserProfile() {
-    return selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'public/index.css\0' });
+    return selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'M\0public/index.css\0' });
   }
 
   function writeVisualReport(commandId, mutate = report => report) {

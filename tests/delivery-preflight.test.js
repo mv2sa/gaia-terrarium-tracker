@@ -7,7 +7,8 @@ const { execFileSync } = require('child_process');
 const { sourceIdentity } = require('../scripts/local-ci/candidate-inputs');
 const { runSnapshotProcess } = require('../scripts/local-ci/snapshot-process');
 const { runDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight');
-const { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, PROFILE_COMMAND, executeDeliveryPreflight } = require('../scripts/local-ci/delivery-preflight-profile');
+const { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, PROFILE_COMMAND, executeDeliveryPreflight,
+  SELECTED_NODE_INVENTORY_MODE } = require('../scripts/local-ci/delivery-preflight-profile');
 const { safeTestReport, diagnosticReproduction } = require('../scripts/local-ci/diagnostic-report');
 
 let root;
@@ -39,7 +40,16 @@ function fixture() {
   const run = jest.fn(async ({ registerConsumer }) => {
     events.push('run');
     registerConsumer({ pid: 123 })();
-    return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }] };
+    return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }],
+      diagnosticReport: safeTestReport({ parsed: { testCases: PREFLIGHT_TEST_FILES.map(file => ({
+        testId: `${file}::fixture`, status: 'passed', inventoryValid: true,
+        inventoryId: require('crypto').createHash('sha256').update(file).digest('hex')
+      })) }, files: PREFLIGHT_TEST_FILES, outcome: 'passed', exitCode: 0, signal: null,
+      repro: diagnosticReproduction(PREFLIGHT_TEST_FILES, undefined, SELECTED_NODE_INVENTORY_MODE),
+      diagnosticMode: SELECTED_NODE_INVENTORY_MODE, inventoryMode: SELECTED_NODE_INVENTORY_MODE,
+      sourceIdentity: 'a'.repeat(64), sourceStable: true,
+      execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
+        eligibleSources: 1, coverageEntries: 1, inventorySha256: 'b'.repeat(64) } }) };
   });
   return { cwd: root, capture, snapshot, run, events, disposable, receiptStoreImpl, resourceObservers, acquireLease };
 }
@@ -88,12 +98,51 @@ test('coordinator verifies execution order and refuses pre-cancel without snapsh
   expect(cancelled.snapshot).not.toHaveBeenCalled();
 });
 
+test.each([
+  ['disk', { freeBytes: 512 * 1024 ** 2 - 1, freeInodes: 100 }, 'disk-capacity-insufficient'],
+  ['inodes', { freeBytes: 4 * 1024 ** 3, freeInodes: 0 }, 'inode-capacity-insufficient']
+])('resource refusal preserves sanitized %s readiness before acquiring any lease or candidate state', async (_label, capacity, category) => {
+  const options = fixture();
+  options.resourceObservers = { ...options.resourceObservers,
+    capacity: () => ({ disk: { freeBytes: capacity.freeBytes }, inodes: { freeInodes: capacity.freeInodes } }) };
+  const result = await runDeliveryPreflight(options);
+  expect(result).toMatchObject({ success: false, error: 'DIAGNOSTIC_RESOURCE_PREREQUISITE_FAILED',
+    resourceReadiness: { status: 'blocked' }, resourceRefusal: { category } });
+  expect(options.acquireLease).not.toHaveBeenCalled();
+  expect(options.receiptStoreImpl).not.toHaveBeenCalled();
+  expect(options.capture).not.toHaveBeenCalled();
+  expect(options.snapshot).not.toHaveBeenCalled();
+  expect(options.run).not.toHaveBeenCalled();
+  expect(result).not.toHaveProperty('evidenceId');
+  expect(result).not.toHaveProperty('failureSummary');
+  expect(JSON.stringify(result)).not.toContain(root);
+});
+
+test('preflight refuses a passing command result when the complete selected-test report is missing', async () => {
+  const options = fixture();
+  options.run.mockImplementation(async ({ registerConsumer }) => {
+    registerConsumer({ pid: 123 })();
+    return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }] };
+  });
+  const result = await runDeliveryPreflight(options);
+  expect(result).toMatchObject({ success: false, error: 'DIAGNOSTIC_REPORT_INVALID', fullRun: false,
+    receiptPublished: false, authority: false, fullGateRequired: true });
+  expect(options.snapshot).toHaveBeenCalledTimes(1);
+  expect(result.failureSummary).toMatchObject({ outcome: 'infrastructure-unknown', cleanupCertain: true });
+  expect(result.failureSummary.diagnostic).toBeUndefined();
+});
+
 test('preflight transports its native inventory once inside the bounded command summary', async () => {
   const options = fixture();
   const diagnosticReport = safeTestReport({ parsed: { testCases: PREFLIGHT_TEST_FILES.map(file => ({
-    testId: `${file}::fixture`, status: 'passed'
+    testId: `${file}::fixture`, status: 'passed', inventoryValid: true,
+    inventoryId: require('crypto').createHash('sha256').update(file).digest('hex')
   })) }, files: PREFLIGHT_TEST_FILES, outcome: 'passed', exitCode: 0, signal: null,
-  repro: diagnosticReproduction(PREFLIGHT_TEST_FILES), sourceIdentity: 'a'.repeat(64), sourceStable: true });
+  repro: diagnosticReproduction(PREFLIGHT_TEST_FILES, undefined, SELECTED_NODE_INVENTORY_MODE),
+  diagnosticMode: SELECTED_NODE_INVENTORY_MODE, inventoryMode: SELECTED_NODE_INVENTORY_MODE,
+  sourceIdentity: 'a'.repeat(64), sourceStable: true,
+  execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
+    eligibleSources: 1, coverageEntries: 1, inventorySha256: 'b'.repeat(64) } });
   options.run.mockImplementation(async ({ registerConsumer }) => {
     registerConsumer({ pid: 123 })();
     return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }],

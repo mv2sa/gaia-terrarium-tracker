@@ -535,15 +535,26 @@ for (const fault of ['failed-progress', 'malformed-progress', 'failed-latest', '
     expect(writes.hidden).toEqual([false]);
     expect(state.requests).toHaveLength(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const generate = page.locator('#btn-generate-report');
+    state.holdNextLatest();
     armed = false;
-    // Model a saved result whose original transport is still pending. Keyboard
-    // recovery must confirm its exact identity, never replay the POST.
-    state.snapshots.set(enclosure.id, snapshot(report(enclosure), state.requests[0].searchParams.get('reportId')));
-    await check.focus(); await page.keyboard.press('Enter');
-    await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
-    await expect(status).toBeHidden();
-    await expect(page.locator('#btn-generate-report')).toBeEnabled();
-    state.release();
+    try {
+      // Hold the explicit identity read so success cannot race the manual keyboard action.
+      await expect(generate).toBeDisabled();
+      await check.focus(); await page.keyboard.press('Enter');
+      await expect.poll(() => state.holdStarted()).toBe(true);
+      await expect(status).toHaveText('Checking saved report…');
+      await expect(generate).toBeDisabled();
+      // Publish the exact matching saved result only after the manual check is visibly pending.
+      state.snapshots.set(enclosure.id, snapshot(report(enclosure), state.requests[0].searchParams.get('reportId')));
+      state.releaseLatestHold();
+      await expect(page.locator('#reports-status')).toContainText('Report ready and saved');
+      await expect(status).toBeHidden();
+      await expect(generate).toBeEnabled();
+    } finally {
+      state.releaseLatestHold();
+      state.release();
+    }
     expect(state.requests).toHaveLength(1);
     expect(state.errors).toEqual([]);
   });

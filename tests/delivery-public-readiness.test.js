@@ -11,7 +11,7 @@ const { installWorker } = require('../scripts/delivery/cli-worker');
 const { runDeliveryReady } = require('../scripts/local-ci/delivery-ready');
 const { selectProfile, describeProfile, buildBrowserCohortReport } = require('../scripts/local-ci/delivery-ready-profile');
 const { createFailureSummary } = require('../scripts/local-ci/failure-summary');
-const { safeTestReport, diagnosticReproduction } = require('../scripts/local-ci/diagnostic-report');
+const { safeTestReport, diagnosticReproduction, SELECTED_NODE_INVENTORY_MODE } = require('../scripts/local-ci/diagnostic-report');
 const { BROWSER_NODE_DIAGNOSTIC_MODE } = require('../scripts/local-ci/native-qualification-profile');
 const { PROFILE_COMMAND, PREFLIGHT_TEST_FILES } = require('../scripts/local-ci/delivery-preflight-profile');
 const { parseDeliveryArgs, prepareInputs } = require('../scripts/delivery/cli-args');
@@ -20,10 +20,15 @@ const candidate = { fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40), 
 const flags = { fullRun: false, receiptPublished: false, authority: false, fullGateRequired: true, selectedCoverageOnly: true };
 
 function readyReport() {
-  const selected = selectProfile({ cwd: '/fixture', candidate, gitImpl: () => 'scripts/delivery/cli.js\0' });
+  const selected = selectProfile({ cwd: '/fixture', candidate, gitImpl: () => 'M\0scripts/delivery/cli.js\0' });
   const files = selected.selectedTestFiles;
-  const diagnosticReport = safeTestReport({ parsed: { testCases: files.map(file => ({ testId: `${file}::fixture`, status: 'passed' })) },
-    files, outcome: 'passed', exitCode: 0, signal: null, repro: diagnosticReproduction(files), sourceIdentity: 'c'.repeat(64), sourceStable: true,
+  const diagnosticReport = safeTestReport({ parsed: { testCases: files.map((file, index) => ({
+    testId: `${file}::fixture`, status: 'passed', inventoryValid: true,
+    inventoryId: crypto.createHash('sha256').update(String(index)).digest('hex')
+  })) }, files, outcome: 'passed', exitCode: 0, signal: null,
+    repro: diagnosticReproduction(files, undefined, SELECTED_NODE_INVENTORY_MODE),
+    diagnosticMode: SELECTED_NODE_INVENTORY_MODE, inventoryMode: SELECTED_NODE_INVENTORY_MODE,
+    sourceIdentity: 'c'.repeat(64), sourceStable: true,
     execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
       eligibleSources: 1, coverageEntries: 1, inventorySha256: 'd'.repeat(64) } });
   return { ok: true, success: true, ...flags, mode: 'ready', candidateTree: candidate.candidateTree, diagnosticReport, timings: [], profile: {
@@ -112,7 +117,7 @@ describe('public readiness and diagnostic result composition', () => {
   });
 
   test('browser report source is bound to the coordinator and failure summary, never to itself', () => {
-    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'public/index.css\0' });
+    const profile = selectProfile({ cwd: root, candidate, cohort: 'browser', gitImpl: () => 'M\0public/index.css\0' });
     const summary = createFailureSummary({ runId: 'bound-browser-proof', candidate,
       commands: profile.selectedCommandIds, trustedCommands: profile.trustedCommands, results: [], outcome: 'not-started' });
     const baseline = readyReport();

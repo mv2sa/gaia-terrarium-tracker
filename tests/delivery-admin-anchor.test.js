@@ -255,6 +255,26 @@ describe('delivery-admin-anchor', () => {
     expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
   });
 
+  test('reports a missing local immutable merge object without fetching or issuing an anchor', async () => {
+    const output = path.join(fixture.rootDir, 'reviews', 'missing-object.json');
+    const gitImpl = args => {
+      if (args[0] === 'cat-file' && args[1] === '-e' && args[2] === `${fixture.squashCommit}^{commit}`) {
+        throw new Error('PRIVATE missing-object path');
+      }
+      return execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', ...args], {
+        cwd: fixture.repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+        env: { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+          GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1' }
+      }).trim();
+    };
+    await expect(fixture.invoke({ gitImpl, output })).rejects.toMatchObject({
+      code: 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE'
+    });
+    expect(fixture.remoteCalls).toBeGreaterThan(0);
+    expect(createAdminStore({ commonDir: fixture.commonDir }).listAnchors()).toEqual([]);
+    expect(fs.existsSync(output)).toBe(false);
+  });
+
   test('rejects wrong review digest and reviewer/author identity collision', async () => {
     const wrongHash = { ...fixture.review, artifactSha256: 'f'.repeat(64) };
     await expect(fixture.invoke({ review: wrongHash })).rejects.toThrow(/Review artifact digest/);

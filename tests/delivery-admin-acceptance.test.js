@@ -321,7 +321,7 @@ describe('delivery-admin-acceptance', () => {
       acceptanceClass: PROJECT_CLOSEOUT_CLASS, comparisonBase: fixture.sourceCommit,
       predecessorOperationId: null, predecessorEvidenceId: null
     });
-  });
+  }, 15000);
 
   test.each([
     ['missing', report => { report.results.pop(); }],

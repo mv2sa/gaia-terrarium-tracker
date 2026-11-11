@@ -3,16 +3,32 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { runDelivery: runPublicDelivery } = require('../scripts/delivery/cli');
+const { createFailureSummary } = require('../scripts/local-ci/failure-summary');
+const { safeTestReport, diagnosticReproduction, SELECTED_NODE_INVENTORY_MODE } = require('../scripts/local-ci/diagnostic-report');
+const { PREFLIGHT_TEST_FILES, PROFILE_COMMAND } = require('../scripts/local-ci/delivery-preflight-profile');
 // Ordinary dispatch-routing fixtures are isolated from the outer gate's design
 // assertion; assertion-specific tests provide their explicit environment below.
 const runDelivery = (args, deps = {}) => runPublicDelivery(args, { env: {}, ...deps });
 
 const operationId = '0123456789abcdef'.repeat(2);
+const preflightCandidate = { fingerprint: 'a'.repeat(64), candidateTree: 'b'.repeat(40) };
+const preflightDiagnostic = safeTestReport({ parsed: { testCases: PREFLIGHT_TEST_FILES.map((file, index) => ({
+  testId: `${file}::dispatch-fixture-${index}`, status: 'passed', inventoryValid: true,
+  inventoryId: crypto.createHash('sha256').update(file).digest('hex')
+})) }, files: PREFLIGHT_TEST_FILES, outcome: 'passed', exitCode: 0, signal: null,
+  repro: diagnosticReproduction(PREFLIGHT_TEST_FILES, undefined, SELECTED_NODE_INVENTORY_MODE),
+  diagnosticMode: SELECTED_NODE_INVENTORY_MODE, inventoryMode: SELECTED_NODE_INVENTORY_MODE,
+  sourceIdentity: 'c'.repeat(64), sourceStable: true,
+  execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
+    eligibleSources: 1, coverageEntries: 1, inventorySha256: 'd'.repeat(64) } });
+const preflightFailureSummary = createFailureSummary({ runId: 'preflight-dispatch', candidate: preflightCandidate,
+  commands: [PROFILE_COMMAND.id], trustedCommands: [PROFILE_COMMAND],
+  results: [{ id: PROFILE_COMMAND.id, status: 'pass', exitCode: 0, signal: null, durationMs: 1 }],
+  outcome: 'passed', diagnosticReport: preflightDiagnostic });
 const preflightReport = { success: true, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
-  fullGateRequired: true, mode: 'preflight', timings: [] };
-const preflightSafe = { ok: true, fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true,
-  fullGateRequired: true, mode: 'preflight', timings: [] };
+  fullGateRequired: true, mode: 'preflight', timings: [], failureSummary: preflightFailureSummary };
 const observationFlags = { readOnly: true, authority: false, releaseHandoffBlocked: true };
 const statusReport = { ok: true, ...observationFlags, operations: [] };
 const reconcileReport = { ok: true, ...observationFlags, operationId, kind: 'merge', effect: 'unknown', observation: 'inconclusive', attribution: 'unproven' };
@@ -40,7 +56,14 @@ describe('delivery lifecycle dispatch', () => {
 
   it.each([false, true])('routes preflight through its supervisor seam, scratch=%s', async scratch => {
     const args = ['preflight', '--cwd', dir, ...(scratch ? ['--scratch-parent', dir] : [])];
-    expect(await runDelivery(args, deps)).toEqual({ exitCode: 0, result: preflightSafe });
+    const routed = await runDelivery(args, deps);
+    expect(routed).toMatchObject({ exitCode: 0, result: { ok: true, fullRun: false, receiptPublished: false,
+      authority: false, selectedCoverageOnly: true, fullGateRequired: true, mode: 'preflight',
+      failureSummary: { outcome: 'passed', diagnostic: { outcome: 'passed', source: { stable: true },
+        caseInventory: { mode: SELECTED_NODE_INVENTORY_MODE, complete: true },
+        execution: { coverageProvider: 'babel', maxWorkers: 4 },
+        repro: diagnosticReproduction(PREFLIGHT_TEST_FILES, undefined, SELECTED_NODE_INVENTORY_MODE) } } } });
+    expect(routed.result.failureSummary.diagnostic.testCases).toHaveLength(PREFLIGHT_TEST_FILES.length);
     expect(deps.preflight).toHaveBeenCalledWith({ cwd: dir, ...(scratch ? { scratchParent: dir } : {}) });
     for (const [name, fn] of Object.entries(deps)) if (name !== 'preflight') expect(fn).not.toHaveBeenCalled();
   });

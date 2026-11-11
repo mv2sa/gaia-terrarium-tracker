@@ -8,6 +8,8 @@ const { commandIdentity } = require('./command-manifest');
 const { spawnCommand, laneTmpDir, validResult } = require('./lane-runner');
 const { prepareScratch, buildCommandEnv, tmpScratchDir } = require('./scratch-env');
 
+const SELECTED_NODE_INVENTORY_MODE = 'diagnostic-selected-node-v1';
+
 const PREFLIGHT_TEST_FILES = Object.freeze([
   'tests/delivery-cli.test.js', 'tests/delivery-cli-process.test.js', 'tests/delivery-lifecycle-args.test.js',
   'tests/delivery-lifecycle-dispatch.test.js', 'tests/delivery-source.test.js',
@@ -21,7 +23,8 @@ const PREFLIGHT_TEST_FILES = Object.freeze([
   'tests/delivery-readiness-docker.test.js', 'tests/delivery-public-noop.test.js'
 ]);
 const ENTRY = "require('./scripts/local-ci/node-tests').runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
-  JSON.stringify(PREFLIGHT_TEST_FILES) + "}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=1})";
+  JSON.stringify(PREFLIGHT_TEST_FILES) + `,inventoryMode:${JSON.stringify(SELECTED_NODE_INVENTORY_MODE)}` +
+  "}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=1})";
 const PROFILE_COMMAND = Object.freeze({ id: 'delivery-preflight-node', stage: 'node',
   run: Object.freeze({ cmd: 'node', args: Object.freeze(['-e', ENTRY]) }) });
 const PREFLIGHT_COMMANDS = Object.freeze([commandIdentity(PROFILE_COMMAND)]);
@@ -55,4 +58,5 @@ async function executeDeliveryPreflight({ cwd = process.cwd(), baseEnv = process
   fullRun: false, receiptPublished: false, authority: false, selectedCoverageOnly: true };
 }
 
-module.exports = { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, PROFILE_COMMAND, executeDeliveryPreflight };
+module.exports = { PREFLIGHT_TEST_FILES, PREFLIGHT_COMMANDS, PROFILE_COMMAND, executeDeliveryPreflight,
+  SELECTED_NODE_INVENTORY_MODE };

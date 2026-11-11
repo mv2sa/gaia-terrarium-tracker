@@ -4,7 +4,8 @@ const { EventEmitter } = require('events');
 const childProcess = require('child_process');
 const { setup, operation, preflight, sourceFactory } = require('../scripts/delivery/cli-process');
 const { installWorker } = require('../scripts/delivery/cli-worker');
-const { safeTestReport, diagnosticReproduction, PREFLIGHT_RESULT_BYTES } = require('../scripts/local-ci/diagnostic-report');
+const { safeTestReport, diagnosticReproduction, PREFLIGHT_RESULT_BYTES, SELECTED_NODE_INVENTORY_MODE } = require('../scripts/local-ci/diagnostic-report');
+const { PREFLIGHT_TEST_FILES } = require('../scripts/local-ci/delivery-preflight-profile');
 
 async function fixture(options = {}, dependencies = {}, action = 'validate') {
   const child = new EventEmitter(); child.send = jest.fn(); child.pid = 12345;
@@ -102,9 +103,11 @@ describe('delivery fixed child boundaries', () => {
   it.each(['preflight', 'ready'])('transports one large bounded %s diagnostic without poisoning the worker frame', async action => {
     const files = ['tests/large.test.js'];
     const report = safeTestReport({ parsed: { testCases: Array.from({ length: 700 }, (_, index) => ({
-      testId: `${files[0]}::case-${index}`, status: 'passed', durationMs: 1
-    })) }, files, outcome: 'passed', exitCode: 0, signal: null, repro: diagnosticReproduction(files),
-    sourceIdentity: 'a'.repeat(64), sourceStable: true });
+      testId: `${files[0]}::case-${index}`, status: 'passed', durationMs: 1,
+      inventoryValid: true, inventoryId: 'b'.repeat(64)
+    })) }, files, outcome: 'passed', exitCode: 0, signal: null,
+    sourceIdentity: 'a'.repeat(64), sourceStable: true, diagnosticMode: SELECTED_NODE_INVENTORY_MODE,
+    inventoryMode: SELECTED_NODE_INVENTORY_MODE, repro: diagnosticReproduction(files, undefined, SELECTED_NODE_INVENTORY_MODE) });
     const value = { ok: true, success: true, fullRun: false, authority: false, receiptPublished: false,
       ...(action === 'ready' ? { diagnosticReport: report } : { failureSummary: { diagnostic: report } }) };
     const bytes = Buffer.byteLength(JSON.stringify(value));
@@ -260,7 +263,16 @@ describe('delivery fixed child boundaries', () => {
           run: async ({ registerConsumer }) => {
             registerConsumer({ pid: process.pid })();
             return { commands: [...PREFLIGHT_COMMANDS], results: [{ id: PROFILE_COMMAND.id,
-              status: 'pass', exitCode: 0, signal: null, durationMs: 1 }] };
+              status: 'pass', exitCode: 0, signal: null, durationMs: 1 }],
+              diagnosticReport: safeTestReport({ parsed: { testCases: PREFLIGHT_TEST_FILES.map((file, index) => ({
+                testId: `${file}::fixture-${index}`, status: 'passed', inventoryValid: true,
+                inventoryId: String(index).padStart(64, '0')
+              })) }, files: PREFLIGHT_TEST_FILES, outcome: 'passed', exitCode: 0, signal: null,
+              repro: diagnosticReproduction(PREFLIGHT_TEST_FILES, undefined, SELECTED_NODE_INVENTORY_MODE),
+              diagnosticMode: SELECTED_NODE_INVENTORY_MODE, inventoryMode: SELECTED_NODE_INVENTORY_MODE,
+              sourceIdentity: 'c'.repeat(64), sourceStable: true,
+              execution: { coverageProvider: 'babel', maxWorkers: 4, observedWorkers: null, seed: 42,
+                eligibleSources: 1, coverageEntries: 1, inventorySha256: 'd'.repeat(64) } }) };
           },
           now: () => clock++ });
         return report;

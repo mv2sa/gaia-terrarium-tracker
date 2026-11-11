@@ -19,7 +19,12 @@ function fixture(root, acceptanceClass) {
   fs.mkdirSync(cwd, { mode: 0o700 }); fs.mkdirSync(origin, { mode: 0o700 });
   fs.mkdirSync(path.join(cwd, 'scripts/delivery'), { recursive: true, mode: 0o700 });
   fs.cpSync(path.join(repo, 'scripts/local-ci'), path.join(cwd, 'scripts/local-ci'), { recursive: true });
-  fs.cpSync(path.join(repo, 'lib'), path.join(cwd, 'lib'), { recursive: true });
+  const lib = path.join(cwd, 'lib');
+  fs.mkdirSync(lib, { mode: 0o700 });
+  // admin-store-private needs atomic-write; its module initialization loads atomic-write-stream.
+  for (const name of ['atomic-write.js', 'atomic-write-stream.js']) {
+    fs.copyFileSync(path.join(repo, 'lib', name), path.join(lib, name));
+  }
   fs.copyFileSync(path.join(repo, 'scripts/delivery/admin-store-private.js'), path.join(cwd, 'scripts/delivery/admin-store-private.js'));
   fs.writeFileSync(path.join(cwd, '.gitignore'), '.local-ci-tmp/\n');
   // A deliberately rejecting checker tests real profile dispatch/group cleanup,

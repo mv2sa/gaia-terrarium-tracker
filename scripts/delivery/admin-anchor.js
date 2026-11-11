@@ -34,7 +34,7 @@ function fail(message) {
 
 function defaultGit(cwd, args) {
   const env = { PATH: '/usr/bin:/bin', LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0',
-    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1' };
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ATTR_NOSYSTEM: '1', GIT_NO_LAZY_FETCH: '1' };
   return String(execFileSync('/usr/bin/git', ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd, env, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe']
   })).trim();
@@ -146,11 +146,17 @@ function verifyProof(proof, operation) {
 }
 
 function verifyLocalCommit(git, proof) {
+  try { git(['cat-file', '-e', `${proof.mergedCommit}^{commit}`]); }
+  catch (_) {
+    const error = new Error('The verified post-squash commit is unavailable in the local immutable object database.');
+    error.code = 'ADMIN_ANCHOR_IMMUTABLE_OBJECT_UNAVAILABLE';
+    throw error;
+  }
   let commitLine;
   try {
     commitLine = git(['rev-list', '--parents', '-n', '1', proof.mergedCommit]).split(/\s+/).filter(Boolean);
   } catch (_) {
-    fail('The verified post-squash commit is unavailable in the local immutable object database.');
+    fail('Local post-squash Git objects do not corroborate the exact remote merge proof.');
   }
   const tree = git(['rev-parse', `${proof.mergedCommit}^{tree}`]);
   if (commitLine.length !== 2 || commitLine[0] !== proof.mergedCommit || commitLine[1] !== proof.parent || tree !== proof.mergedTree) {

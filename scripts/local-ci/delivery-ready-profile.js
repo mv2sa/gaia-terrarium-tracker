@@ -11,32 +11,30 @@ const crypto = require('crypto');
 const { DIAGNOSTIC_MODE_FILES, BROWSER_NODE_DIAGNOSTIC_MODE } = require('./native-qualification-profile');
 const { loadRegistry, validateComparisonExecutions, VISUAL_REPORT_ROLES } = require('./visual-comparison-results');
 const browserCohort = require('./browser-cohort');
+const { SELECTED_NODE_INVENTORY_MODE } = require('./delivery-preflight-profile');
+const { MAX_SELECTED_TEST_FILES, NODE_TEST, safeChangedPath, parseNameStatusDiff, selectDependentTests } =
+  require('./delivery-test-selection');
 
 const MAX_CHANGED_TESTS = 100;
 const READY_COHORTS = Object.freeze(['native', 'browser']);
 const NATIVE_COHORT_MODE = 'diagnostic-native-cohort-v1';
 const BARRIER_STAGES = Object.freeze(['structure', 'lint']);
+function selectionError(code) { return Object.assign(new Error(code), { code }); }
 const UI_PATH = /^(?:public\/|playwright(?:\.[^/]+)?\.js$|tests\/(?:visual|smoke|arcadia-browser|evergreen-browser)\/|tests\/.*(?:visual|browser).*\.spec\.js$|DESIGN\.md$)/;
 const PYTHON_PATH = /^(?:vision\/|sensors\/|tests\/.*(?:vision|python|sensor).*\.py$)/;
 const DELIVERY_PATH = /^(?:scripts\/(?:local-ci|delivery|test-hygiene)\/|scripts\/(?:detect-flaky-tests|check-test-hygiene|local-ci)\.js$|tests\/(?:delivery|local-ci)-)/;
 const PIN_CATALOG = 'tools/blue-whale/bw-c20-durable-admission/pilot-writer-dispositions-data.js';
 const VISUAL_REPORTER = 'tests/visual-comparison-reporter.js';
 const DOC_PATH = /^(?:docs\/|README(?:\.md)?$)/;
-const NODE_TEST = /^tests\/[A-Za-z0-9_./-]+\.test\.js$/;
 
-function safeChangedPath(file) {
-  return typeof file === 'string' && file.length <= 512 && !path.isAbsolute(file) && !file.includes('\\') &&
-    /^[A-Za-z0-9_./-]+$/.test(file) && file.split('/').every(part => part && part !== '.' && part !== '..' && part !== '.git');
-}
-
-function classifyFiles(files) {
+function classifyFiles(files, ownedPaths = new Set()) {
   if (!Array.isArray(files) || files.length > 20000 || files.some(file => !safeChangedPath(file))) return { profile: 'mixed', impactAssessed: false, categories: [] };
   const categories = new Set();
   let unknownProduction = false;
   for (const file of files) {
     if (UI_PATH.test(file)) categories.add('ui');
     else if (PYTHON_PATH.test(file)) categories.add('python');
-    else if (DELIVERY_PATH.test(file) || NODE_TEST.test(file) || file === PIN_CATALOG || file === VISUAL_REPORTER) categories.add('delivery');
+    else if (DELIVERY_PATH.test(file) || NODE_TEST.test(file) || file === PIN_CATALOG || file === VISUAL_REPORTER || ownedPaths.has(file)) categories.add('delivery');
     else if (DOC_PATH.test(file)) categories.add('docs');
     else unknownProduction = true;
   }
@@ -45,37 +43,63 @@ function classifyFiles(files) {
   return { profile: [...categories][0], impactAssessed: true, categories: [...categories] };
 }
 
-function changedFilesForCandidate({ cwd, candidate, gitImpl }) {
+function changedEntriesForCandidate({ cwd, candidate, gitImpl = git } = {}) {
   if (!candidate || !/^[a-f0-9]{40,64}$/.test(candidate.comparisonBase || '') || !/^[a-f0-9]{40,64}$/.test(candidate.candidateTree || '')) {
-    throw new Error('READY_CANDIDATE_BINDING_INVALID');
+    throw selectionError('READY_CANDIDATE_BINDING_INVALID');
   }
-  const raw = gitImpl(cwd, ['diff', '--name-only', '-z', '--no-ext-diff', '--no-textconv', candidate.comparisonBase, candidate.candidateTree]);
-  const files = String(raw).split('\0').filter(Boolean);
-  if (files.some(file => !safeChangedPath(file))) throw new Error('READY_CHANGED_PATH_INVALID');
-  return files;
+  const raw = gitImpl(cwd, ['diff', '--name-status', '-z', '--no-ext-diff', '--no-textconv', '--find-renames',
+    candidate.comparisonBase, candidate.candidateTree]);
+  try { return parseNameStatusDiff(String(raw)); }
+  catch (error) { throw selectionError(error?.code === 'READY_CHANGED_PATH_LIMIT' ? error.code : 'READY_CHANGED_PATH_INVALID'); }
 }
 
-function nodeCommand(files, diagnosticMode) {
+function changedFilesForCandidate(options = {}) {
+  return [...new Set(changedEntriesForCandidate(options).flatMap(entry => entry.paths))].sort();
+}
+
+function nodeCommand(files, nativeMode, inventoryMode) {
   const entry = "const {runInstrumentedDiagnostic}=require('./scripts/local-ci/node-tests');" +
     `runInstrumentedDiagnostic({rootDir:process.cwd(),files:${JSON.stringify(files)}` +
-    `${diagnosticMode ? `,nativeMode:${JSON.stringify(diagnosticMode)}` : ''}}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=2});`;
+    `${nativeMode ? `,nativeMode:${JSON.stringify(nativeMode)}` : ''}` +
+    `${inventoryMode ? `,inventoryMode:${JSON.stringify(inventoryMode)}` : ''}}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=2});`;
   return Object.freeze({ id: 'delivery-ready-node', stage: 'node', run: Object.freeze({ cmd: 'node', args: Object.freeze(['-e', entry]) }) });
+}
+
+function testSourceLintCommand(files) {
+  const entry = "require('./scripts/local-ci/test-source-lint').lintSelectedTestSources(JSON.parse(process.argv[1]))" +
+    '.then(r=>{process.exitCode=r.ok?0:1},()=>{process.exitCode=2})';
+  return Object.freeze({ id: 'delivery-ready-test-source-lint', stage: 'lint',
+    run: Object.freeze({ cmd: 'node', args: Object.freeze(['-e', entry, JSON.stringify(files)]) }) });
 }
 
 function selectProfile({ cwd, candidate, gitImpl = git, cohort } = {}) {
   if (cohort !== undefined && !READY_COHORTS.includes(cohort)) throw new Error('READY_COHORT_INVALID');
-  const changedFiles = changedFilesForCandidate({ cwd, candidate, gitImpl });
-  const classification = classifyFiles(changedFiles);
-  const changedTests = changedFiles.filter(file => NODE_TEST.test(file));
-  if (cohort === undefined && changedTests.length > MAX_CHANGED_TESTS) throw new Error('READY_TEST_SELECTION_LIMIT');
+  const changedEntries = changedEntriesForCandidate({ cwd, candidate, gitImpl });
+  const changedFiles = [...new Set(changedEntries.flatMap(entry => entry.paths))].sort();
+  const dependencies = selectDependentTests(changedEntries);
+  const classification = classifyFiles(changedFiles, new Set(dependencies.matchedPaths));
+  const changedTests = [...new Set(changedEntries.flatMap(entry => entry.candidatePaths).filter(file => NODE_TEST.test(file)))].sort();
+  if (cohort === undefined && changedTests.length > MAX_CHANGED_TESTS) throw selectionError('READY_TEST_SELECTION_LIMIT');
+  if (cohort === undefined && PREFLIGHT_TEST_FILES.some(file => changedEntries.some(entry =>
+    entry.status === 'D' && entry.paths[0] === file || entry.status.startsWith('R') && entry.paths[0] === file))) {
+    throw selectionError('READY_REQUIRED_TEST_MISSING');
+  }
+  const impactAssessed = classification.impactAssessed && dependencies.unsupportedPaths.length === 0;
   const diagnosticMode = cohort === 'native' ? NATIVE_COHORT_MODE
     : cohort === 'browser' ? BROWSER_NODE_DIAGNOSTIC_MODE : undefined;
+  const inventoryMode = cohort === undefined ? SELECTED_NODE_INVENTORY_MODE : undefined;
   const nodeFiles = cohort === 'native' ? [...DIAGNOSTIC_MODE_FILES[NATIVE_COHORT_MODE]]
     : cohort === 'browser' ? [...DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE]]
-      : [...new Set([...PREFLIGHT_TEST_FILES, ...changedTests])].sort();
+      : [...new Set([...PREFLIGHT_TEST_FILES, ...changedTests, ...dependencies.tests])].sort();
+  if (cohort === undefined && nodeFiles.length > MAX_SELECTED_TEST_FILES) throw selectionError('READY_TEST_SELECTION_LIMIT');
   const selected = new Map();
   for (const stage of BARRIER_STAGES) for (const command of commandsForStage(stage)) selected.set(command.id, command);
-  const dynamicNode = nodeCommand(nodeFiles, diagnosticMode);
+  const lintCommand = testSourceLintCommand(nodeFiles);
+  const dynamicNode = nodeCommand(nodeFiles, diagnosticMode, inventoryMode);
+  if ([lintCommand, dynamicNode].some(command => commandIdentity(command).length > 8192)) {
+    throw selectionError('READY_TEST_SELECTION_LIMIT');
+  }
+  selected.set(lintCommand.id, lintCommand);
   selected.set(dynamicNode.id, dynamicNode);
   const stages = [...BARRIER_STAGES, 'node'];
 
@@ -99,13 +123,13 @@ function selectProfile({ cwd, candidate, gitImpl = git, cohort } = {}) {
   // Keep the command list in canonical gate order and bind each exact command identity.
   const commands = ALL_STAGE_COMMANDS.filter(command => selected.has(command.id));
   const firstHeavy = commands.findIndex(command => !BARRIER_STAGES.includes(command.stage));
-  commands.splice(firstHeavy < 0 ? commands.length : firstHeavy, 0, dynamicNode);
+  commands.splice(firstHeavy < 0 ? commands.length : firstHeavy, 0, lintCommand, dynamicNode);
   if (cohort === 'browser') commands.splice(commands.findIndex(command => command.stage === 'visual'), 0, browserCohort.command);
   const stageOrder = BARRIER_STAGES.concat(['node', 'frontend', 'python', 'browser', 'visual'].filter(stage => stages.includes(stage)));
   return {
     profile: classification.profile,
     ...(cohort ? { cohort } : {}),
-    impactAssessed: classification.impactAssessed,
+    impactAssessed,
     categories: classification.categories,
     changedFiles,
     selectedTestFiles: nodeFiles,
@@ -115,7 +139,7 @@ function selectProfile({ cwd, candidate, gitImpl = git, cohort } = {}) {
     stages: [...new Set(stageOrder)],
     omittedStages: ['structure', 'lint', 'node', 'frontend', 'python', 'browser', 'visual'].filter(stage => !stageOrder.includes(stage)),
     fullGateRequired: true,
-    readyAdvisory: classification.impactAssessed
+    readyAdvisory: impactAssessed
   };
 }
 
@@ -286,10 +310,18 @@ async function executeDeliveryReady({ cwd = process.cwd(), baseEnv = process.env
     runCommandImpl: undefined
   });
   const diagnosticReport = readDiagnosticReport(cwd);
+  const expectedNativeMode = profile.cohort === 'native' ? NATIVE_COHORT_MODE
+    : profile.cohort === 'browser' ? BROWSER_NODE_DIAGNOSTIC_MODE : undefined;
+  const expectedInventoryMode = profile.cohort === undefined ? SELECTED_NODE_INVENTORY_MODE
+    : profile.cohort === 'browser' ? BROWSER_NODE_DIAGNOSTIC_MODE : undefined;
+  const expectedRepro = require('./diagnostic-report').diagnosticReproduction(profile.selectedTestFiles,
+    expectedNativeMode, expectedInventoryMode === SELECTED_NODE_INVENTORY_MODE ? expectedInventoryMode : undefined);
+  const reportSelectionMatches = Boolean(diagnosticReport && diagnosticReport.caseInventory?.mode === expectedInventoryMode &&
+    JSON.stringify(diagnosticReport.repro) === JSON.stringify(expectedRepro));
   const nodeReportComplete = diagnosticReport?.outcome === 'passed' && diagnosticReport.source?.stable === true &&
     diagnosticReport.caseInventory?.complete === true && diagnosticReport.execution?.coverageProvider === 'babel' &&
     diagnosticReport.execution.maxWorkers === 4 && diagnosticReport.execution.coverageEntries === diagnosticReport.execution.eligibleSources &&
-    (profile.cohort !== 'browser' || diagnosticReport.caseInventory.mode === BROWSER_NODE_DIAGNOSTIC_MODE &&
+    reportSelectionMatches && (profile.cohort !== 'browser' ||
       JSON.stringify(profile.selectedTestFiles) === JSON.stringify(DIAGNOSTIC_MODE_FILES[BROWSER_NODE_DIAGNOSTIC_MODE]));
   const nativePositivePassed = profile.cohort !== 'native' ||
     diagnosticReport?.native?.mode === NATIVE_COHORT_MODE && diagnosticReport.native.criticalPositive?.status === 'passed';
@@ -332,5 +364,6 @@ function readDiagnosticReport(cwd) {
   } finally { fs.closeSync(fd); }
 }
 
-module.exports = { selectProfile, describeProfile, classifyFiles, changedFilesForCandidate, nodeCommand, executeDeliveryReady,
-  readDiagnosticReport, buildBrowserCohortReport, validateBrowserCohortReport, READY_COHORTS, NATIVE_COHORT_MODE, MAX_CHANGED_TESTS };
+module.exports = { selectProfile, describeProfile, classifyFiles, changedEntriesForCandidate, changedFilesForCandidate,
+  nodeCommand, testSourceLintCommand, executeDeliveryReady, readDiagnosticReport, buildBrowserCohortReport,
+  validateBrowserCohortReport, READY_COHORTS, NATIVE_COHORT_MODE, MAX_CHANGED_TESTS, MAX_SELECTED_TEST_FILES };

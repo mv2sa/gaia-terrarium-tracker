@@ -96,8 +96,13 @@ function groupAlive(pid) {
   // Inspect group membership, not merely the leader or its descendant tree.
   for (const entry of fs.readdirSync('/proc')) {
     if (!/^\d+$/.test(entry) || Number(entry) < 2) continue;
+    const requestedPid = Number(entry);
     let found;
-    try { found = identity(Number(entry)); } catch (error) { if (error.code === 'ENOENT' || error.code === 'ESRCH') continue; throw error; }
+    try { found = identity(requestedPid); } catch (error) {
+      const witness = consumeProcStatReadWitness(error, requestedPid);
+      if (witness === 'absent' || witness === 'terminal-teardown') continue;
+      throw error;
+    }
     if (found.group === pid && !['Z', 'X'].includes(found.state)) return true;
   }
   return false;

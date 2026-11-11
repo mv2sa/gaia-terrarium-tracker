@@ -8,8 +8,8 @@ const { execFileSync, spawn } = require('child_process');
 const { runCandidateDiagnostic } = require('../scripts/local-ci/delivery-preflight');
 const { receiptStore } = require('../scripts/local-ci/gate-receipt');
 const { selectProfile } = require('../scripts/local-ci/delivery-ready-profile');
-const { PREFLIGHT_COMMANDS, PREFLIGHT_TEST_FILES, PROFILE_COMMAND } = require('../scripts/local-ci/delivery-preflight-profile');
-const { safeTestReport, testDigest } = require('../scripts/local-ci/diagnostic-report');
+const { PREFLIGHT_COMMANDS, PREFLIGHT_TEST_FILES, PROFILE_COMMAND, SELECTED_NODE_INVENTORY_MODE } = require('../scripts/local-ci/delivery-preflight-profile');
+const { safeTestReport, testDigest, diagnosticReproduction } = require('../scripts/local-ci/diagnostic-report');
 const { safeDiagnosticPayload, createFailureSummary } = require('../scripts/local-ci/failure-summary');
 const { createDiagnosticEvidence } = require('../scripts/local-ci/diagnostic-evidence');
 
@@ -31,10 +31,7 @@ function profileReport(profile) {
     omittedStages: profile.omittedStages, fullGateRequired: true, ready: false, selectedChecksPassed: true };
 }
 
-function reproduction(files) {
-  return { cmd: 'node', args: ['-e', "require('./scripts/local-ci/node-tests').runInstrumentedDiagnostic({rootDir:process.cwd(),files:" +
-    JSON.stringify(files) + '}).then(r=>{process.exitCode=r.exitCode},()=>{process.exitCode=2})'] };
-}
+function reproduction(files, inventoryMode) { return diagnosticReproduction(files, undefined, inventoryMode); }
 
 const isolatedResourceObservers = {
   capacity: () => ({ disk: { freeBytes: 16 * 1024 ** 3 }, inodes: { freeInodes: 100000 } }),
@@ -80,7 +77,7 @@ describe('diagnostic finalization and bounded failure evidence regressions', () 
   });
 
   test.each(['missing-profile', 'false-green-profile'])('unassessed parent impact refuses %s worker evidence', async kind => {
-    const gitImpl = () => 'lib/new-domain.js\0';
+    const gitImpl = () => 'M\0lib/new-domain.js\0';
     const profile = selectProfile({ cwd: root, candidate, gitImpl });
     const result = await runCandidateDiagnostic({ cwd: root, mode: 'ready', capture: () => candidate, gitImpl,
       resourceObservers: isolatedResourceObservers, acquireLease: isolatedLease,
@@ -99,10 +96,12 @@ describe('diagnostic finalization and bounded failure evidence regressions', () 
   test('the actual default preflight file list fits retained reproduction policy', () => {
     const file = PREFLIGHT_TEST_FILES[0];
     const report = safeTestReport({ parsed: { testCases: [{ testId: `${file}::PRIVATE_TITLE_SENTINEL`, status: 'failed' }] },
-      files: PREFLIGHT_TEST_FILES, outcome: 'failed', exitCode: 1, signal: null, repro: reproduction(PREFLIGHT_TEST_FILES) });
+      files: PREFLIGHT_TEST_FILES, outcome: 'failed', exitCode: 1, signal: null,
+      repro: reproduction(PREFLIGHT_TEST_FILES, SELECTED_NODE_INVENTORY_MODE),
+      diagnosticMode: SELECTED_NODE_INVENTORY_MODE, inventoryMode: SELECTED_NODE_INVENTORY_MODE });
     expect(report.failedFiles).toEqual([file]);
     expect(report.testCases).toEqual([{ testId: testDigest(`${file}::PRIVATE_TITLE_SENTINEL`), status: 'failed' }]);
-    expect(safeDiagnosticPayload(report).repro).toEqual(reproduction(PREFLIGHT_TEST_FILES));
+    expect(safeDiagnosticPayload(report).repro).toEqual(reproduction(PREFLIGHT_TEST_FILES, SELECTED_NODE_INVENTORY_MODE));
     expect(JSON.stringify(report)).not.toContain('PRIVATE_TITLE_SENTINEL');
   });
 

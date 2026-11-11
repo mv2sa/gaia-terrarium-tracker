@@ -19,6 +19,18 @@ function finiteCount(value) {
 const RESOURCE_STATES = new Set(['ready', 'conditional', 'blocked']);
 const CAPACITY_STATES = new Set(['sufficient', 'insufficient', 'unavailable']);
 const ADMISSION_STATES = new Set(['clear', 'owned', 'active', 'unknown', 'unavailable']);
+const RESOURCE_REFUSAL_ACTIONS = Object.freeze({
+  'disk-capacity-insufficient': 'choose-private-ssd-with-more-space',
+  'disk-capacity-unavailable': 'verify-private-scratch-capacity',
+  'inode-capacity-insufficient': 'choose-private-scratch-with-more-inodes',
+  'inode-capacity-unavailable': 'verify-private-scratch-inodes',
+  'scratch-storage-unqualified': 'choose-performance-qualified-ssd',
+  'heavy-run-active': 'wait-for-heavy-run-completion',
+  'heavy-run-admission-changed': 'inspect-heavy-run-coordination',
+  'heavy-run-ownership-unknown': 'inspect-heavy-run-ownership',
+  'heavy-run-admission-unavailable': 'inspect-heavy-run-coordination',
+  'scratch-parent-invalid': 'choose-private-external-scratch'
+});
 
 function resourceReadinessSummary(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 ||
@@ -67,6 +79,46 @@ function formatResourceReadiness(value) {
   return `resource readiness ${summary.status}: disk=${summary.disk.status}(${bytes(summary.disk.freeBytes)}/${bytes(summary.disk.requiredBytes)} bytes), ` +
     `inodes=${summary.inodes.status}(${bytes(summary.inodes.freeInodes)}/${bytes(summary.inodes.requiredInodes)}${inodeBasis}), ` +
     `storage=${summary.storage.performanceClass}, quota=${summary.quota.status}, heavy-run=${summary.admission.status}`;
+}
+
+function resourceReadinessRefusal(readiness, { requireAdmission = true, requireSolidState = true } = {}) {
+  const summary = resourceReadinessSummary(readiness);
+  if (!summary) return { category: 'disk-capacity-unavailable', action: RESOURCE_REFUSAL_ACTIONS['disk-capacity-unavailable'] };
+  if (summary.disk.status === 'insufficient') {
+    return { category: 'disk-capacity-insufficient', action: RESOURCE_REFUSAL_ACTIONS['disk-capacity-insufficient'] };
+  }
+  if (summary.disk.status === 'unavailable') {
+    return { category: 'disk-capacity-unavailable', action: RESOURCE_REFUSAL_ACTIONS['disk-capacity-unavailable'] };
+  }
+  if (summary.inodes.status === 'insufficient') {
+    return { category: 'inode-capacity-insufficient', action: RESOURCE_REFUSAL_ACTIONS['inode-capacity-insufficient'] };
+  }
+  if (summary.inodes.status === 'unavailable') {
+    return { category: 'inode-capacity-unavailable', action: RESOURCE_REFUSAL_ACTIONS['inode-capacity-unavailable'] };
+  }
+  if (requireSolidState && (summary.storage.status !== 'available' || summary.storage.performanceClass !== 'solid-state')) {
+    return { category: 'scratch-storage-unqualified', action: RESOURCE_REFUSAL_ACTIONS['scratch-storage-unqualified'] };
+  }
+  if (requireAdmission && summary.admission.status === 'active') {
+    return { category: 'heavy-run-active', action: RESOURCE_REFUSAL_ACTIONS['heavy-run-active'] };
+  }
+  if (requireAdmission && summary.admission.status === 'unknown') {
+    return { category: 'heavy-run-ownership-unknown', action: RESOURCE_REFUSAL_ACTIONS['heavy-run-ownership-unknown'] };
+  }
+  if (requireAdmission && summary.admission.status === 'unavailable') {
+    return { category: 'heavy-run-admission-unavailable', action: RESOURCE_REFUSAL_ACTIONS['heavy-run-admission-unavailable'] };
+  }
+  return null;
+}
+
+function resourcePrerequisiteError(readiness, refusal, message) {
+  const error = new Error(message);
+  error.code = 'DIAGNOSTIC_RESOURCE_PREREQUISITE_FAILED';
+  const summary = resourceReadinessSummary(readiness);
+  if (summary) error.resourceReadiness = summary;
+  if (refusal && Object.hasOwn(RESOURCE_REFUSAL_ACTIONS, refusal.category) &&
+      RESOURCE_REFUSAL_ACTIONS[refusal.category] === refusal.action) error.resourceRefusal = { ...refusal };
+  return error;
 }
 
 function observeCapacity(target, io = fs) {
@@ -341,16 +393,25 @@ function assessResourceReadiness({ target, requiredBytes = 0, requiredInodes = 0
 
 function assertSnapshotReadiness(readiness, { requireAdmission = true, requireSolidState = true } = {}) {
   if (!readiness || ['insufficient', 'unavailable'].includes(readiness.disk?.status)) {
-    throw new Error('Snapshot resource readiness is unknown or has insufficient disk capacity; use --scratch-parent /absolute/private/disk-backed-directory. No snapshot was created.');
+    const category = readiness?.disk?.status === 'insufficient' ? 'disk-capacity-insufficient' : 'disk-capacity-unavailable';
+    throw resourcePrerequisiteError(readiness, { category, action: RESOURCE_REFUSAL_ACTIONS[category] },
+      'Snapshot resource readiness is unknown or has insufficient disk capacity; use --scratch-parent /absolute/private/disk-backed-directory. No snapshot was created.');
   }
   if (['insufficient', 'unavailable'].includes(readiness.inodes?.status)) {
-    throw new Error('Snapshot resource readiness is unknown or has insufficient inode capacity; choose scratch with more free inodes. No snapshot was created.');
+    const category = readiness.inodes.status === 'insufficient' ? 'inode-capacity-insufficient' : 'inode-capacity-unavailable';
+    throw resourcePrerequisiteError(readiness, { category, action: RESOURCE_REFUSAL_ACTIONS[category] },
+      'Snapshot resource readiness is unknown or has insufficient inode capacity; choose scratch with more free inodes. No snapshot was created.');
   }
   if (requireSolidState && (readiness.storage?.status !== 'available' || readiness.storage.performanceClass !== 'solid-state')) {
-    throw new Error('Snapshot scratch is not verified solid-state storage; choose performance-qualified SSD scratch.');
+    const category = 'scratch-storage-unqualified';
+    throw resourcePrerequisiteError(readiness, { category, action: RESOURCE_REFUSAL_ACTIONS[category] },
+      'Snapshot scratch is not verified solid-state storage; choose performance-qualified SSD scratch.');
   }
   if (requireAdmission && ['active', 'unknown', 'unavailable'].includes(readiness.admission?.status)) {
-    throw new Error('Another or unknown local-CI heavy run blocks snapshot admission; no shared data was changed.');
+    const category = readiness.admission.status === 'active' ? 'heavy-run-active'
+      : readiness.admission.status === 'unavailable' ? 'heavy-run-admission-unavailable' : 'heavy-run-ownership-unknown';
+    throw resourcePrerequisiteError(readiness, { category, action: RESOURCE_REFUSAL_ACTIONS[category] },
+      'Another or unknown local-CI heavy run blocks snapshot admission; no shared data was changed.');
   }
 }
 
@@ -469,6 +530,9 @@ module.exports = {
   candidateInodeEstimate,
   defaultLeasePath,
   formatResourceReadiness,
+  resourceReadinessRefusal,
+  resourcePrerequisiteError,
+  RESOURCE_REFUSAL_ACTIONS,
   inspectHeavyRunAdmission,
   observeCapacity,
   observeQuota,
