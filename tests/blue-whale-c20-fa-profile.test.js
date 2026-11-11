@@ -21,7 +21,7 @@ const { createLogicalIoMeter, decisiveTimingObserved } = require('./helpers/blue
 const { publishReportSibling, sanitizeNumericBoolean, validateReport } = require('./helpers/blue-whale-c20-fa-report');
 const {
   validateSourceGraph, validateFrame, parseWorkerOutput, MAX_WORKER_OUTPUT_BYTES,
-  CHILD_CLOSE_BUDGET_MS, superviseChild, WORKER_PATH
+  CHILD_CLOSE_BUDGET_MS, superviseChild, waitForGroupEmpty, WORKER_PATH
 } = require('./helpers/blue-whale-c20-fa-supervisor');
 const { createFaFixture, closeFaFixture } = require('./helpers/blue-whale-c20-fa-fixture');
 
@@ -100,6 +100,14 @@ function makeValidWorkerFrame(sourceGraph, changes = {}) {
 
 function flushMicrotasks() {
   return Promise.resolve().then(() => Promise.resolve()).then(() => Promise.resolve());
+}
+
+function conditionWait(listOwnedGroup) {
+  let now = 0, callback = null, cleared = 0;
+  const pending = waitForGroupEmpty({ pid: 123 }, 100, { listOwnedGroup, now: () => now,
+    setIntervalFn: value => { callback = value; return { timer: true }; },
+    clearIntervalFn: timer => { if (timer?.timer) cleared += 1; } });
+  return { pending, expire: () => { now = 101; callback(); }, get cleared() { return cleared; } };
 }
 
 function startFakeSupervision({ identityFailure = false, survivors = false } = {}) {
@@ -602,6 +610,21 @@ test('supervisor accepts a complete worker frame only after close and empty grou
     ownedProcessGroupQuiescent: true, hadOwnedGroupSurvivors: false, cleanupSettled: true,
     supervisorSampledWorkerPeakRssBytes: null, supervisorRssSampleCount: 0 }));
   expect(clock.active.size).toBe(0);
+});
+
+test('owned process-group condition wait disposes its interval on empty, probe-error, and expiry exits', async () => {
+  const empty = conditionWait(() => []);
+  await expect(empty.pending).resolves.toBe(true);
+  expect(empty.cleared).toBe(1);
+
+  const failedProbe = conditionWait(() => { throw new Error('test-only proc observation failure'); });
+  await expect(failedProbe.pending).resolves.toBe(false);
+  expect(failedProbe.cleared).toBe(1);
+
+  const expired = conditionWait(() => [123]);
+  expired.expire();
+  await expect(expired.pending).resolves.toBe(false);
+  expect(expired.cleared).toBe(1);
 });
 
 test('malformed, oversized, and contradictory worker frames are rejected', async () => {

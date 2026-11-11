@@ -68,15 +68,16 @@ function validateReport(report) {
   return report;
 }
 
-function createReportName(nonce = crypto.randomBytes(8).toString('hex')) {
+function createReportName(nonce = crypto.randomBytes(8).toString('hex'), milestone = 'C20-Fa') {
   if (typeof nonce !== 'string' || !/^[0-9a-f]{16}$/.test(nonce)) throw fixedError('C20_FA_REPORT_WRITE_FAILED');
-  return `blue-whale-c20-fa-${nonce}.json`;
+  if (!['C20-Fa', 'C20-Fb'].includes(milestone)) throw fixedError('C20_FA_REPORT_WRITE_FAILED');
+  return `blue-whale-c20-${milestone.slice(-2).toLowerCase()}-${nonce}.json`;
 }
 
-function publishReportSibling(fixtureRoot, report, nonce = undefined) {
+function publishReportSibling(fixtureRoot, report, nonce = undefined, milestone = 'C20-Fa') {
   const parent = path.dirname(fixtureRoot);
   const parentIdentity = directoryIdentity(parent, { code: 'C20_FA_REPORT_WRITE_FAILED' });
-  const fileName = createReportName(nonce);
+  const fileName = createReportName(nonce, milestone);
   const reportPath = path.join(parent, fileName);
   const bytes = Buffer.from(`${JSON.stringify(validateReport(report), null, 2)}\n`, 'utf8');
   if (bytes.length > MAX_REPORT_BYTES) throw fixedError('C20_FA_REPORT_WRITE_FAILED');

@@ -7,6 +7,8 @@ const { performance } = require('node:perf_hooks');
 const { PROJECT_ROOT, SAFE_FAILURE_CODES, fixedError, validateRunRoot } = require('./blue-whale-c20-fa-policy');
 
 const WORKER_PATH = require.resolve('./blue-whale-c20-fa-worker');
+const FB_WORKER_PATH = require.resolve('./blue-whale-c20-fb-worker');
+const FIXED_WORKER_PATHS = new Set([WORKER_PATH, FB_WORKER_PATH]);
 const PROFILE_TOTAL_BUDGET_MS = 900000;
 const GROUP_SETTLE_BUDGET_MS = 5000;
 const CHILD_CLOSE_BUDGET_MS = 2000;
@@ -132,18 +134,22 @@ function readRssBytes(pid) {
   return match ? Number(match[1]) * 1024 : null;
 }
 
-function waitForGroupEmpty(identity, timeoutMs) {
+function waitForGroupEmpty(identity, timeoutMs, dependencies = {}) {
   return new Promise(resolve => {
-    const started = performance.now();
+    const listGroup = dependencies.listOwnedGroup || listOwnedGroup;
+    const now = dependencies.now || (() => performance.now());
+    const setIntervalFn = dependencies.setIntervalFn || setInterval;
+    const clearIntervalFn = dependencies.clearIntervalFn || clearInterval;
+    const started = now();
+    const finish = value => { clearIntervalFn(interval); resolve(value); };
     const probe = () => {
       let members;
-      try { members = listOwnedGroup(identity); }
-      catch (_) { clearInterval(interval); clearTimeout(timeout); resolve(false); return; }
-      if (members.length === 0) { clearInterval(interval); clearTimeout(timeout); resolve(true); return; }
-      if (performance.now() - started >= timeoutMs) { clearInterval(interval); clearTimeout(timeout); resolve(false); }
+      try { members = listGroup(identity); }
+      catch (_) { finish(false); return; }
+      if (members.length === 0) { finish(true); return; }
+      if (now() - started >= timeoutMs) finish(false);
     };
-    const interval = setInterval(probe, 25);
-    const timeout = setTimeout(probe, timeoutMs + 1);
+    const interval = setIntervalFn(probe, dependencies.intervalMs || 25);
     probe();
   });
 }
@@ -197,15 +203,26 @@ function makeChildEnvironment({ fixtureRoot, runRoot, engineDir, nodePath }) {
   return env;
 }
 
+function validateWorkerPath(candidate = WORKER_PATH) {
+  if (typeof candidate !== 'string' || !path.isAbsolute(candidate) || path.resolve(candidate) !== candidate ||
+      !FIXED_WORKER_PATHS.has(candidate) || fs.realpathSync(candidate) !== candidate) {
+    throw fixedError('C20_FA_WORKER_SPAWN_FAILED');
+  }
+  return candidate;
+}
+
 function runSupervisedWorker(options = {}) {
   const { fixtureRoot, runRoot, engineDir, nodePath, spawnImpl = defaultSpawn,
-    totalBudgetMs = PROFILE_TOTAL_BUDGET_MS, supervisorDependencies = {} } = options;
+    totalBudgetMs = PROFILE_TOTAL_BUDGET_MS, supervisorDependencies = {}, workerPath = WORKER_PATH } = options;
   if (typeof spawnImpl !== 'function' || !Number.isSafeInteger(totalBudgetMs) ||
       totalBudgetMs <= 120000 || totalBudgetMs > 1800000) return Promise.reject(fixedError('C20_FA_WORKER_SPAWN_FAILED'));
+  let executablePath;
+  try { executablePath = validateWorkerPath(workerPath); }
+  catch (_) { return Promise.reject(fixedError('C20_FA_WORKER_SPAWN_FAILED')); }
   const env = makeChildEnvironment({ fixtureRoot, runRoot, engineDir, nodePath });
   let child;
   try {
-    child = spawnImpl(process.execPath, [WORKER_PATH], {
+    child = spawnImpl(process.execPath, [executablePath], {
       cwd: PROJECT_ROOT, env, detached: true, shell: false, windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -478,8 +495,8 @@ function superviseChild(child, { totalBudgetMs, dependencies: overrides = {} }) 
   });
 }
 
-module.exports = Object.freeze({ WORKER_PATH, PROFILE_TOTAL_BUDGET_MS, GROUP_SETTLE_BUDGET_MS,
+module.exports = Object.freeze({ WORKER_PATH, FB_WORKER_PATH, PROFILE_TOTAL_BUDGET_MS, GROUP_SETTLE_BUDGET_MS,
   CHILD_CLOSE_BUDGET_MS, GROUP_TERM_GRACE_MS,
   MAX_WORKER_OUTPUT_BYTES, safeRelativePath, validateSafeValue, validateSourceGraph, validateFrame,
-  readProcStat, readLeaderIdentity, listOwnedGroup, settleOwnedGroup, parseWorkerOutput,
-  makeChildEnvironment, runSupervisedWorker, superviseChild, waitForChildClose, childDependencies });
+  readProcStat, readLeaderIdentity, listOwnedGroup, waitForGroupEmpty, settleOwnedGroup, parseWorkerOutput,
+  makeChildEnvironment, validateWorkerPath, runSupervisedWorker, superviseChild, waitForChildClose, childDependencies });

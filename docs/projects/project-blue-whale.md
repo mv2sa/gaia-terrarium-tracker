@@ -4,9 +4,9 @@ description: "Scalable backup, storage, and disaster recovery."
 status: active
 availability: "partial"
 availability_note: "Backup/recovery and shared capacity admission are implemented; destination writing, adoption and later recovery milestones remain held."
-current: "C20-Fa source merged in PR #1060 after exact full-gate and independent approval; generated envelope observations only. No deployment or activation."
-next: "Keep numeric envelope acceptance, C20-Fb and full C20 F/I separate; no follow-on execution, deployment or activation without explicit authorization."
-updated: "2026-11-10"
+current: "C20-Fb rebase, required exact validation, commit and source-branch push are authorized after reviewed construction. No deployment or merge authority."
+next: "Integrate latest master, pass updated diagnostics and full gate, verify the pushed branch, then stop. Deployment, live data and numeric acceptance remain held."
+updated: "2026-11-11"
 ---
 
 # Project Blue Whale — Execution Tracker
@@ -9077,3 +9077,167 @@ operational holds are unchanged and no follow-on card is dispatched. Safe closeo
 to provably merged branches and the clean owned worktree after documentation delivery. Stable private
 gate/review/native/source-operation evidence is retained outside worktree-private metadata; the
 primary checkout's unrelated loading-splash edit and all other worktrees remain preserved.
+
+## C20-Fb construction authorized; stop before final commit/full CI (2026-11-11)
+
+After selecting the next bounded milestone, the Owner approved execution of the C20-Fb plan with
+the explicit instruction **“Execute and pause before final commit CI gate.”** Construction includes
+generated-data implementation, focused and native verification, independent review and reconciliation
+of evidence. Parent will pause before the final commit and complete CI gate; no commit, push, PR,
+merge, image release, deployment, activation or live/private-data operation is inferred. Existing
+numeric-envelope acceptance and full C20 F/I holds remain unchanged.
+
+The planned observable result is A capture, deliberate controlled source mutation, B capture, then
+independent preview/apply reconstruction of both retained descriptors into distinct fresh generated
+destinations. A must recover its earlier content after B exists, while B contains the deliberate
+changes. Missing/cross-paired/corrupt point evidence must refuse completion and preserve recoverable A.
+The implementation reuses current source coordination, repository ports, materialization and native
+supervision; it does not introduce another recovery framework or silently expand Fa report semantics.
+The feature contract is [generated retained reconstruction](../features/blue-whale-bw-c20-fb-retained-reconstruction.md).
+
+Kickoff verifies local/remote master `ce115728`, including unrelated later feedback delivery, while
+retaining Fa source PR #1060 and documentation closeout #1061 as historical evidence. Parent creates
+an isolated Fb branch/worktree and leaves the primary checkout's loading-splash edit untouched.
+Existing materialization tests already exercise real file/SQLite/DLA/continuity restoration; Fb's
+additional claim is native retained A/B reconstruction through fresh service/adapter instances, not
+another count of those existing unit/integration cases. Private tooling preparation and the focused
+service baseline precede implementation acceptance. No test/native/full-gate pass is claimed here.
+
+Parent subsequently prepares this worktree's own qualified Node/dependency/tool inputs and verifies
+the unchanged three-suite service/staging/materialization baseline: **63 tests pass, one retained
+skip, zero failures**. Production service and baseline-suite bytes still match kickoff. This is
+focused baseline evidence only, not Fb native qualification or full-CI acceptance. The Fb integration
+writer owns the new scenario/profile/tests and only necessary shared test-helper seams; parent owns
+the feature contract and tracker/index. Final commit, full CI and all delivery operations stay paused.
+
+The first writer handoff passes parent replay of **32 focused tests across four suites**, with
+effective lint, explicit helper hygiene, syntax, namespace, architecture and size/function checks
+clean. An initial Fa metadata case refused the new toolset's group-writable Git-private ancestor;
+parent removed only that owned directory's group-write bit, preserving dependency/source bytes and
+all shared ancestors, and the same composed focused command passed. This is not native Fb proof.
+
+The first actual Fb native attempt terminates **failed before fixture/capture**, with classified
+`C20_FB_WORKER_FAILED`, actual child close code 1/no signal, quiescent owned process group and
+settled consumers. Its report and failed root are retained. A fresh-process probe establishes the
+missing lazy SQLite binding preload: the cold collector refuses; after a benign in-memory database
+open/close the same preload yields a 430-entry graph. No capture success is inferred from this probe.
+
+Independent review refuses construction acceptance pending six concrete corrections: native binding
+preload ordering; actual restored notes/continuity authority representation; independently predeclared
+B mutation expectations; enforced source-payload denial during reconstruction; exact successful case
+inventory validation; and single-fault/classified-error controls. Parent independently confirms that
+the initial report builder can label an empty case list complete when its claimed count is 15.
+That defect is not accepted or hidden by the passing plumbing tests. The same integration writer
+owns the bounded corrections and regression tests; actual native proof and independent re-review
+remain required before the requested pre-commit/full-CI pause.
+
+### C20-Fb verified focused/native proof; construction closeout pending
+
+The correction pass adds independent predeclared mutation expectations, source-access guard canaries,
+real materialization/continuity authority checks and fixed-case evidence validation. Its first native
+attempt completes both captures and applies A, but terminates failed on restored registry ordering;
+that failed report/root remain preserved. The verifier now normalizes only registry terrarium-list
+ordering while deep-comparing fields and baseline contents; it does not weaken ordinary file/media
+byte checks or accept exporter-derived expected payloads. Parent's fresh complete native replay then
+passes the entire matrix, rather than relabeling the earlier partial attempt.
+
+Independent re-review closes the substantive fidelity findings but detects a remaining terminal
+decision defect: an incomplete `ok:true` worker can produce a failed report yet still return zero and
+request cleanup. Parent takes over that bounded correction, first reproducing the runner regression
+as **one failure / eight passes**, then requiring the outer evidence verdict before cleanup and
+honoring report failure/outcome in the CLI exit. The complete-case positive remains green. Parent's
+final composed focused command passes **46 tests across six suites, zero skips**, including both
+runner decisions. Earlier focused/native failures remain failed and retained.
+
+Fresh native proof for the corrected execution closure exits zero with report SHA-256
+`4e7bedaaeaf9d1ef8e933bf78fb89ac8b83d7445cddbee18d1d43a661c8949e6`: **433 verified graph entries**,
+with all **177 represented local source files** matching current bytes. It verifies all **15 fixed
+cases**: two complete publications, three completed-job reconstructions (A after B, B, A after faults),
+eight preview refusals and the two incomplete failure outcomes. Independent A/B expectations and
+original descriptors remain distinct/bound. The **16 guarded reconstruction-port operations** record
+zero source-access attempts; this is injected filesystem/database-port evidence, not OS-level
+isolation. Source/sentinel/exclusion checks pass. Actual child close is code zero/no signal, with no
+owned-group survivors, settled consumers and successful owned-run cleanup. The observed worker
+window is 105,168.490 ms, not an accepted production operating limit.
+
+Shared Fa policy/report/supervision bytes also receive fresh actual proof, report SHA-256
+`a093237f704059fc4925e49b7ccc1f6f6d6a4c2343c396c592c3540337d64eb5`: **415 verified entries**, both
+32/4,096-reading captures, the intended actual storage refusal, prior-point preservation and certain
+readiness/group/resource settlement. Parent verifies its represented inputs remain unchanged after
+the final Fb-only CLI correction, so that valid refreshed proof is reused. Historical Fa delivery
+receipts are not rebound to these new helper bytes.
+
+Explicit effective Node/Jest lint, helper hygiene, syntax, namespace, architecture and new-file
+size/function checks pass. Controlled-snapshot readiness attempts so far stop before tests: the origin
+facade's eager parser resolution requires an ignored link to this worktree's own qualified dependencies,
+and canonical hooks require removing group-write bits from enumerated owned hook-entry/metadata paths.
+Parent restores an unnecessary installer-mode change to its original prepared-manifest identity;
+qualified tool resolution and supported hook preparation then pass without rewriting records or
+changing dependency permissions. A subsequent diagnostic still refuses before execution; its exact
+preflight cause is under separate read-only inspection. No controlled test pass or full CI result is
+claimed. Independent final construction review and that diagnostic reconciliation remain pending.
+
+There is **no final commit**, full CI gate, source publication, deployment or live-data operation.
+The worktree and private evidence remain available for the Owner's explicit pre-commit/full-CI pause;
+this section records actual construction proof, not source-delivered Fb or completed C20:F/I.
+
+### C20-Fb reviewed construction checkpoint; requested pause
+
+Final independent review approves the generated-data construction checkpoint with **no remaining
+material findings**. The reviewer directly inspects the final CLI rejection/positive controls,
+46-test result, 433-entry Fb proof with 177 current local source hashes, and the unchanged refreshed
+Fa evidence with 159 current local source hashes. This is construction review, not exact-head
+source-delivery approval or permission for a final commit/full gate.
+
+Parent reconciles the controlled diagnostic refusal against the actual private SSD scratch target:
+blocks/inodes are sufficient and storage is solid-state; quota visibility remains unknown, while
+shared heavy-run admission is **active**. Admission refuses before snapshot/test execution, mapped
+to generic `DIAGNOSTIC_FAILED` with empty timings. No controlled test failure or pass is inferred.
+The other lane's admission/lease is neither bypassed nor cleared. Controlled-snapshot verification
+remains an explicit pending item once that owner settles; no new model polling loop or full CI run
+is started to work around it.
+
+Parent therefore pauses as instructed **before the final commit and full CI gate**, retaining the
+staged/uncommitted construction candidate, independent review and source-bound native evidence in
+the isolated Fb worktree. The primary loading-splash edit and unrelated worktrees are preserved.
+No source publication or broader milestone completion is claimed. Resume first with the pending
+controlled diagnostic; final commit/full CI and subsequent source delivery still need the Owner's
+separate authorization. No deployment, private-data, numeric-envelope or operational hold is lifted.
+
+### C20-Fb latest-master commit and source-branch push authorized (2026-11-11)
+
+The Owner subsequently instructs **“Rebase with master, commit and push. No deploy.”** This supersedes
+the prior construction pause for preserving the reviewed checkpoint, integrating latest master,
+running the validation required by normal commit/push safeguards, committing and verifying the
+published feature branch. It does **not** authorize PR creation/merge, deployment, image release,
+activation, live/private-data operations, numeric-envelope acceptance or completion of all C20:F/I.
+
+Parent fetches current master `6a85ee2b`, incorporating the diagnostic/selected-test guardrails in
+PR #1069 and documentation closeout #1070. The dependency manifests, production recovery service and
+Fa/Fb implementation paths are unchanged upstream. Existing native evidence is reused only after
+its represented source inputs are compared against the rebased bytes; any affected proof must be
+refreshed rather than rebound. Updated controlled diagnostics and the complete exact-candidate gate
+remain required for source push. Earlier blocked diagnostic attempts retain their original status.
+
+The reviewed construction checkpoint is committed locally and rebased cleanly onto that base. Parent
+matches all 177 Fb and 159 Fa represented local input hashes after rebase; no changed upstream
+delivery/local-CI source is in either native execution graph, so those bounded native proofs are
+preserved without a redundant native campaign. Shared heavy-run admission is now clear, while quota
+visibility remains unknown rather than asserted unlimited.
+
+The first updated controlled diagnostic passes its structure/general-lint barrier but refuses the
+selected-test source-lint step before Node execution. The new checker rejects the CLI regression's
+bare `require.resolve` alias. Parent replaces it with an explicit literal dependency resolver, retaining
+the original incomplete-evidence rejection and complete-case positive controls; no checker exception
+or policy change is introduced. Actual selected-source lint then passes all **49 selected test/helper
+files**, and all **nine** affected evidence/CLI regression cases pass. Both native source graphs still
+match. This is a bounded test-source integration correction, not retroactive acceptance of the failed
+diagnostic or a substitute for the pending exact full gate.
+
+The corrected controlled diagnostic now passes every selected structure/lint/Node command and
+**859/859 instrumented Jest cases**, with a complete inventory, zero omitted or unassigned cases,
+and matching 763-source coverage inventory. Its outcome is `DIAGNOSTIC_IMPACT_UNASSESSED`, not
+passing readiness: generic Fa/Fb helper/profile paths still lack a registered impact family. Parent
+does not manufacture coverage mapping or use the fixed native cohort to hide that classification.
+The authorized complete canonical gate will consume the exact integrated candidate; selected success
+and unchanged native evidence do not replace full acceptance.
