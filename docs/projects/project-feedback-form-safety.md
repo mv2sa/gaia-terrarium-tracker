@@ -1,11 +1,11 @@
 ---
 project: "Feedback and Form Safety"
 description: "Page-centered headers, working saved-report review, compact history, and non-destructive form saves."
-status: active
-availability: "partial"
-availability_note: "Existing features are available; these corrective behaviors are under implementation and are not deployed."
-current: "Reviewed corrections pass settled-source frontend, complete browser and visual stages. Frozen-candidate full acceptance and delivery remain."
-next: "Run the exact full gate, commit its identical accepted tree, then complete reviewed source delivery and immutable app-only deployment."
+status: complete
+availability: "current"
+availability_note: "Reviewed corrections are merged and deployed in 3.16.22 with exact image, revision, health and runtime verification."
+current: "3.16.22 is deployed healthy after exact full acceptance, independent review and verified immutable app-only delivery."
+next: "Owner may perform the non-destructive checks below; physical acceptance and unrelated operational holds remain separate."
 updated: "2026-11-11"
 ---
 
@@ -568,3 +568,101 @@ inventory and report-liveness profile. No deadline, tolerance, coverage or prote
 Deployment must use the existing immutable-image delivery tooling, retain the previous image and
 private journal/approval evidence, and verify exact revision, health, mount boundary, non-root user
 and network MTU. No current deployment, live provider, live generation or Owner acceptance is claimed.
+
+## Verified delivery and deployment closeout (2026-11-11)
+
+This append supersedes the earlier pending-delivery statements and unchecked delivery steps as
+historical checkpoints; their original bytes remain preserved. The approved implementation,
+acceptance, source delivery, immutable publication and app-only deployment are now complete.
+Physical Owner acceptance is not claimed or required to establish this deployment outcome.
+
+### Exact integrated acceptance and source
+
+- The final complete local gate passes with no production edit afterward: run
+  `7f0d06fc-9969-4bf1-8503-be5389b7f989`, fingerprint
+  `4f1fe94015a83949bcd209f267baf1fbdbd42ee26bc332c3f1f736072aee3e6c`, accepted tree
+  `f3ed902d60e8355f7ff4983815b201072db32278`.
+- The actual run passes **1,174 Node suites / 21,504 tests**, with 36 existing skips separately
+  reported; **200 frontend files / 3,659 tests**; all six report-liveness profiles; all **378**
+  browser journeys; and **109** visual tests covering all **49** inventory cases and **280**
+  comparisons. All remaining declared Python, structure, lint, documentation, build and artifact
+  checks pass. No gate, threshold, timeout, golden tolerance, ignore or baseline was weakened.
+- Commit `51dd8a324d4c9b033947360a221484a412fa8c7b` preserves the accepted tree exactly and uses the
+  required author/committer identity. The actual independent terminal approval is exported and
+  packaged against that exact head/tree/base/run/fingerprint, not reconstructed from a narrative.
+- Source PR **#1064** merges as `1ed4253ca15d4fb354f747424a58cfac750bad32`, with the accepted tree
+  and one parent equal to the accepted base. Native merge operation
+  `07f24cfe50b9d7432d88a889c8bfaf4a` records attributable verification and released ownership.
+  Server-side protection remains unavailable on the repository's plan; the existing explicit
+  `local-independent-v1` policy is honestly operator-attested, not fabricated GitHub approval.
+
+### Immutable release and runtime evidence
+
+- The source anchor was exported before comparison-base advancement. Its initial refusal exposed
+  a missing local squash object; fetching only the verified immutable SHA restored that explicit
+  prerequisite without moving the accepted HEAD or comparison ref, after which native export passed.
+- Reservation PR **#1065** contains exactly one canonical ledger append for **3.16.22**, revision
+  `1ed4253ca15d4fb354f747424a58cfac750bad32`, preserving all prior bytes. Its eight-check native
+  `release-reservation-v1` validation and independent exact-head review pass; verified squash
+  `de4660a0b7b113bba353356d316ee4c32ec4bcfa` lands the reservation.
+- The stock publication script builds the clean reserved source for **linux/amd64 and linux/arm64**,
+  publishes both supported namespaces with SBOM/provenance, and passes both namespace/index and
+  metadata verifiers. The parent independently verifies the published identity through native
+  release planning. The actual bundled QEMU capability is verified; no privileged emulator install
+  or builder modification was needed.
+- Immutable index: `sha256:01a64972f8526daa676a07f4b2d3239c148ac02ebe00596d1627621c6d6fd77b`.
+  The amd64 manifest is `sha256:72c804f723ada290784b5ab06ccf983f0108d85e079a2e968722217f61c4d2a2`;
+  arm64 is `sha256:11eb835c98c83df42b494df8a42401f2c8ccabe52cbcf1f52bd937a7d5b8770d`.
+- Native deployment plan `bbbcefe5f0c81a2d9f650a98b2267e64dbc8ee9c0262d0c57f123582d1dde161`
+  binds implementation `63044b60b39a8265e83a6dfdc206b62ad7669a6e4d41956a9b4f8b307c743dc8`.
+  Independent review recomputes that implementation identity. Both read-only compatibility proofs
+  are format-2 compatible, pending-free and migration-free; nine mount roles, metadata/ACL separation,
+  environment/render/envelope identities and the 170-second health bound are retained.
+- Native approval, app-only apply and a separate native verify all pass. The update preserves the
+  existing registry namespace and changes only the immutable app image using `--no-build --no-deps`.
+  Native verification confirms the exact index, platform manifest/config, API version/revision,
+  runtime envelope, mount boundary, non-root user and network MTU at or below 1280.
+- Independent post-apply observation confirms **3.16.22**, revision
+  `1ed4253ca15d4fb354f747424a58cfac750bad32`, format **2**, healthy with **zero restarts** and user
+  **10001:10001**. The amd64 config is
+  `sha256:3ccace63df7b66f421aedda380c414a27a2104ecb233f88552eae7c37707ed40`.
+- The previous 3.16.21 image, configuration preimage and private deployment journal/review remain
+  retained as rollback evidence. Rollback still requires fresh backward-compatibility verification
+  and separately bound authorization; no rollback or data rewrite occurred.
+
+### Limitations, follow-up and Owner checks
+
+The original intermittent trace `INCOMPLETE` and initial native cleanup `unknown` causes are not
+retroactively called proven. Confirmed fixture defects have causal regressions; the final exact
+gate passes unchanged safety policies. Concurrent administrative inspection/packaging can contend
+for the receipt lock; serializing those operations succeeded. One initial merge-admission receipt
+refusal had no journal allocation or remote effect, and its swallowed inner cause remains unknown;
+the unchanged evidence passed native diagnostics and the bounded serialized merge. A useful separate
+pipeline follow-up is fixed-code diagnostic distinction among contention, component drift and expiry,
+not relaxed admission or a second retry controller.
+
+The earlier adjacent 320px/200%-text Overview-card heading observation remains outside this correction.
+Physical Android, tablet and foldable acceptance is not inferred from automated viewport checks.
+The default review account pool was unavailable; actual independent reviews used the configured
+Oracle chain without changing model policy. No live Google request, live report generation or saved
+report replacement, migration, care-record repair, dependency change or hardware activation was used.
+
+Non-destructive Owner checks on the deployed version:
+
+1. At desktop and enlarged mobile text, inspect page-centered enclosure identity/subtitle, readable
+   brand/status and long-name picker navigation. In short landscape, open without forced scrolling,
+   then deliberately scroll to read and select first/last long-name options; exercise keyboard Escape.
+2. On Overview, confirm History summary starts closed and contains exactly the five technical
+   sections; All probes and Saved target ranges remain outside. Open a child and refresh the same
+   context to inspect preserved disclosure/focus behavior, without editing saved targets.
+3. In a care-profile draft, leave both identity fields blank to inspect the inline error, then enter
+   species or common name while leaving optional care-sheet/source blank. Discard the draft rather
+   than saving synthetic data into a real enclosure. Inspect a resident-less enclosure without
+   inventing a care card or changing inventory.
+4. Inspect the saved Reports/Keeper workspace without generating a report or requesting a live AI
+   review. Provider execution and physical keeper acceptance remain separately controlled.
+
+Documentation-only closeout is delivered through fresh `project-closeout-v2` checks and exact-head
+content review, not a second application receipt. The final session handoff records its merge and
+safe task-owned cleanup. Dirty/unmerged unrelated worktrees are excluded, and the primary checkout's
+unrelated loading-splash edit is preserved by byte identity throughout synchronization and cleanup.
